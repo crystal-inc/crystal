@@ -84,12 +84,13 @@ export function AiChatInput({
   placeholder = 'What would you like to create?',
 }: AiChatInputProps) {
   const lastEscapeAtRef = useRef<number | null>(null);
+  const hasContent = Boolean(value.trim()) || attachments.length > 0;
+  const primaryAction = hasContent ? 'send' : action;
+  const actionLabel = primaryAction === 'stop' ? 'Stop generation' : 'Send';
   const actionDisabled =
-    action === 'stop'
+    primaryAction === 'stop'
       ? onStop === undefined
-      : submitDisabled ||
-        sendDisabled ||
-        (!value.trim() && attachments.length === 0);
+      : inputDisabled || submitDisabled || sendDisabled || !hasContent;
 
   const submit = () => {
     if (inputDisabled || submitDisabled || sendDisabled) return;
@@ -205,31 +206,19 @@ export function AiChatInput({
       className='flex min-w-0 items-center justify-end gap-2'
     >
       {actionLeading}
-      {action === 'stop' && (value.trim() || attachments.length > 0) ? (
-        <button
-          type='button'
-          aria-label='Send'
-          title='Send'
-          disabled={submitDisabled || sendDisabled || inputDisabled}
-          onClick={submit}
-          className='flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground disabled:opacity-50'
-        >
-          <ChevronRight aria-hidden='true' size={16} strokeWidth={1.5} />
-        </button>
-      ) : null}
       <button
         type='button'
-        aria-label={action === 'stop' ? 'Stop generation' : 'Send'}
-        title={action === 'stop' ? 'Stop generation' : 'Send'}
+        aria-label={actionLabel}
+        title={actionLabel}
         disabled={actionDisabled}
-        onClick={action === 'stop' ? onStop : submit}
+        onClick={primaryAction === 'stop' ? onStop : submit}
         className={`flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed ${
-          action === 'send'
+          primaryAction === 'send'
             ? 'disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35 disabled:opacity-100'
             : 'disabled:opacity-50'
         }`}
       >
-        {action === 'stop' ? (
+        {primaryAction === 'stop' ? (
           <span
             aria-hidden='true'
             className='h-2.5 w-2.5 rounded-[2px] bg-current'

@@ -1,8 +1,12 @@
-import { eventIterator, oc } from '@orpc/contract'
-import { z } from 'zod'
-import { LocalAiIdSchema } from '../local-ai/id'
-import { AiAvailabilityDiagnosticCodeSchema, AiExecutionLocationSchema, AiOfferingIdSchema } from '../local-ai/offering'
-import { agentAttachmentProcedures } from './attachments'
+import { eventIterator, oc } from '@orpc/contract';
+import { z } from 'zod';
+import { LocalAiIdSchema } from '../local-ai/id';
+import {
+  AiAvailabilityDiagnosticCodeSchema,
+  AiExecutionLocationSchema,
+  AiOfferingIdSchema,
+} from '../local-ai/offering';
+import { agentAttachmentProcedures } from './attachments';
 
 /**
  * The unified design agent (`/rpc/agent/*`): sessions on one document, turns the server runs, and the
@@ -12,61 +16,104 @@ import { agentAttachmentProcedures } from './attachments'
  */
 
 /** No ':' — a turn id is the run segment of the `crystal:<turnId>:<toolCallId>` command ids its writes carry. */
-export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
-export const AgentSessionIdSchema = z.string().regex(AGENT_ID_PATTERN)
-export const AgentTurnIdSchema = z.string().regex(AGENT_ID_PATTERN)
+export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+export const AgentSessionIdSchema = z.string().regex(AGENT_ID_PATTERN);
+export const AgentTurnIdSchema = z.string().regex(AGENT_ID_PATTERN);
 /** An attachment of this session, created by completing an upload or attaching a URL. */
-export const AgentAttachmentIdSchema = z.string().regex(AGENT_ID_PATTERN)
-export const AgentLookAssetRefSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/)
+export const AgentAttachmentIdSchema = z.string().regex(AGENT_ID_PATTERN);
+export const AgentLookAssetRefSchema = z
+  .string()
+  .regex(/^sha256:[0-9a-f]{64}$/);
 
-export const AGENT_MESSAGE_MAX_CHARS = 20_000
-export const AGENT_MAX_ATTACHMENTS = 8
-export const AGENT_MAX_SELECTED_IDS = 256
-export const AGENT_MAX_UNDOABLE_TURNS = 10_000
+export const AGENT_MESSAGE_MAX_CHARS = 20_000;
+export const AGENT_MAX_ATTACHMENTS = 8;
+export const AGENT_MAX_SELECTED_IDS = 256;
+export const AGENT_MAX_UNDOABLE_TURNS = 10_000;
 
-const DocumentIdSchema = z.string().trim().min(1).max(512)
-const NodeIdSchema = z.string().min(1).max(512)
-const ModelIdSchema = z.string().trim().min(1).max(256)
-const Step = z.number().int().min(0)
-const Count = z.number().int().min(0)
-const UndoCount = Count.max(1_000_000)
-const PositiveUndoCount = UndoCount.min(1)
-const ToolName = z.string().min(1).max(64)
-const ToolCallId = z.string().min(1).max(512)
-const Subject = z.string().max(200).nullable()
-const Lint = z.object({ errorCount: Count, warningCount: Count }).strict()
+const DocumentIdSchema = z.string().trim().min(1).max(512);
+const NodeIdSchema = z.string().min(1).max(512);
+const ModelIdSchema = z.string().trim().min(1).max(256);
+const Step = z.number().int().min(0);
+const Count = z.number().int().min(0);
+const UndoCount = Count.max(1_000_000);
+const PositiveUndoCount = UndoCount.min(1);
+const ToolName = z.string().min(1).max(64);
+const ToolCallId = z.string().min(1).max(512);
+const Subject = z.string().max(200).nullable();
+const Lint = z.object({ errorCount: Count, warningCount: Count }).strict();
 
 /** Validated canvas work, scoped to its real nodes rather than the model's raw tool input. */
-export const AgentCanvasTargetSchema = z.object({
-  operation: z.enum(['create', 'edit', 'read', 'remove']),
-  pageId: NodeIdSchema,
-  nodeIds: z.array(NodeIdSchema).max(4096),
-  removedGeometry: z.array(z.object({
-    nodeId: NodeIdSchema,
-    points: z.array(z.object({ x: z.number().finite(), y: z.number().finite() }).strict()).length(4),
-  }).strict()).max(4096).optional(),
-}).strict().superRefine((target, context) => {
-  if (target.removedGeometry === undefined) return
-  if (target.operation !== 'remove') context.addIssue({ code: z.ZodIssueCode.custom, message: 'Only removals carry retained geometry' })
-  if (target.removedGeometry.some((geometry) => !target.nodeIds.includes(geometry.nodeId))) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Retained geometry must belong to a target node' })
-})
+export const AgentCanvasTargetSchema = z
+  .object({
+    operation: z.enum(['create', 'edit', 'read', 'remove']),
+    pageId: NodeIdSchema,
+    nodeIds: z.array(NodeIdSchema).max(4096),
+    removedGeometry: z
+      .array(
+        z
+          .object({
+            nodeId: NodeIdSchema,
+            points: z
+              .array(
+                z
+                  .object({ x: z.number().finite(), y: z.number().finite() })
+                  .strict(),
+              )
+              .length(4),
+          })
+          .strict(),
+      )
+      .max(4096)
+      .optional(),
+  })
+  .strict()
+  .superRefine((target, context) => {
+    if (target.removedGeometry === undefined) return;
+    if (target.operation !== 'remove')
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Only removals carry retained geometry',
+      });
+    if (
+      target.removedGeometry.some(
+        (geometry) => !target.nodeIds.includes(geometry.nodeId),
+      )
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Retained geometry must belong to a target node',
+      });
+  });
 export interface AgentCanvasTarget {
-  readonly operation: z.infer<typeof AgentCanvasTargetSchema>['operation']
-  readonly pageId: string
-  readonly nodeIds: readonly string[]
-  readonly removedGeometry?: readonly Readonly<{ nodeId: string; points: readonly Readonly<{ x: number; y: number }>[] }>[]
+  readonly operation: z.infer<typeof AgentCanvasTargetSchema>['operation'];
+  readonly pageId: string;
+  readonly nodeIds: readonly string[];
+  readonly removedGeometry?: readonly Readonly<{
+    nodeId: string;
+    points: readonly Readonly<{ x: number; y: number }>[];
+  }>[];
 }
 
 /** The caller's connected device, as `localAi.connect` established it. */
-export const AgentDeviceRefSchema = z.object({ deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema }).strict()
-export type AgentDeviceRef = z.infer<typeof AgentDeviceRefSchema>
+export const AgentDeviceRefSchema = z
+  .object({ deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema })
+  .strict();
+export type AgentDeviceRef = z.infer<typeof AgentDeviceRefSchema>;
 
 /** What a new session is pinned to. A device model runs on the user's own CLI through their Mac. */
 export const AgentSessionModelChoiceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('crystal'), modelId: ModelIdSchema }).strict(),
-  z.object({ kind: z.literal('device'), offeringId: AiOfferingIdSchema, device: AgentDeviceRefSchema }).strict(),
-])
-export type AgentSessionModelChoice = z.infer<typeof AgentSessionModelChoiceSchema>
+  z
+    .object({
+      kind: z.literal('device'),
+      offeringId: AiOfferingIdSchema,
+      device: AgentDeviceRefSchema,
+    })
+    .strict(),
+]);
+export type AgentSessionModelChoice = z.infer<
+  typeof AgentSessionModelChoiceSchema
+>;
 
 export const AgentSessionModelOptionSchema = z
   .object({
@@ -77,53 +124,105 @@ export const AgentSessionModelOptionSchema = z
     unavailableReason: AiAvailabilityDiagnosticCodeSchema.optional(),
     vision: z.boolean(),
   })
-  .strict()
-export type AgentSessionModelOption = z.infer<typeof AgentSessionModelOptionSchema>
+  .strict();
+export type AgentSessionModelOption = z.infer<
+  typeof AgentSessionModelOptionSchema
+>;
 
-export const AgentTurnStatusSchema = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled'])
-export type AgentTurnStatus = z.infer<typeof AgentTurnStatusSchema>
+export const AgentTurnStatusSchema = z.enum([
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+]);
+export type AgentTurnStatus = z.infer<typeof AgentTurnStatusSchema>;
 
 /** Undo is a separate result, never a terminal execution status. Counts describe inverse patch operations. */
 export const AgentUndoTurnResultSchema = z.discriminatedUnion('result', [
-  z.object({ result: z.literal('undone'), reverted: PositiveUndoCount, skipped: z.literal(0) }).strict(),
-  z.object({ result: z.literal('partial'), reverted: PositiveUndoCount, skipped: PositiveUndoCount }).strict(),
-  z.object({ result: z.literal('conflict'), reverted: z.literal(0), skipped: PositiveUndoCount }).strict(),
+  z
+    .object({
+      result: z.literal('undone'),
+      reverted: PositiveUndoCount,
+      skipped: z.literal(0),
+    })
+    .strict(),
+  z
+    .object({
+      result: z.literal('partial'),
+      reverted: PositiveUndoCount,
+      skipped: PositiveUndoCount,
+    })
+    .strict(),
+  z
+    .object({
+      result: z.literal('conflict'),
+      reverted: z.literal(0),
+      skipped: PositiveUndoCount,
+    })
+    .strict(),
   /** A retry reports the counts saved in a full or partial receipt. */
-  z.object({ result: z.literal('already-undone'), reverted: PositiveUndoCount, skipped: UndoCount }).strict(),
-  z.object({ result: z.literal('no-writes'), reverted: z.literal(0), skipped: z.literal(0) }).strict(),
-])
-export type AgentUndoTurnResult = z.infer<typeof AgentUndoTurnResultSchema>
+  z
+    .object({
+      result: z.literal('already-undone'),
+      reverted: PositiveUndoCount,
+      skipped: UndoCount,
+    })
+    .strict(),
+  z
+    .object({
+      result: z.literal('no-writes'),
+      reverted: z.literal(0),
+      skipped: z.literal(0),
+    })
+    .strict(),
+]);
+export type AgentUndoTurnResult = z.infer<typeof AgentUndoTurnResultSchema>;
 
-export const AgentUndoReceiptResultSchema = z.enum(['undone', 'partial'])
+export const AgentUndoReceiptResultSchema = z.enum(['undone', 'partial']);
 
 /** One session in a document's list. `title` is the user's first message, shortened. */
 export const AgentSessionSummarySchema = z
   .object({
     sessionId: AgentSessionIdSchema,
     documentId: DocumentIdSchema,
-    model: z.object({ id: ModelIdSchema, executionLocation: AiExecutionLocationSchema }).strict(),
+    model: z
+      .object({
+        id: ModelIdSchema,
+        executionLocation: AiExecutionLocationSchema,
+      })
+      .strict(),
     title: z.string().max(80).nullable(),
-    lastTurn: z.object({ turnId: AgentTurnIdSchema, status: AgentTurnStatusSchema }).strict().nullable(),
+    lastTurn: z
+      .object({ turnId: AgentTurnIdSchema, status: AgentTurnStatusSchema })
+      .strict()
+      .nullable(),
     createdAt: z.string().min(1).max(64),
   })
-  .strict()
-export type AgentSessionSummary = z.infer<typeof AgentSessionSummarySchema>
+  .strict();
+export type AgentSessionSummary = z.infer<typeof AgentSessionSummarySchema>;
 
 /** Where the user is: focus for the agent, never a restriction (it may change the whole document). */
 export const AgentEditorContextSchema = z
-  .object({ pageId: NodeIdSchema.nullable(), selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS) })
-  .strict()
-export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>
+  .object({
+    pageId: NodeIdSchema.nullable(),
+    selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS),
+  })
+  .strict();
+export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>;
 
 export const AgentSendMessageInputSchema = z
   .object({
     sessionId: AgentSessionIdSchema,
     text: z.string().trim().min(1).max(AGENT_MESSAGE_MAX_CHARS),
-    attachmentIds: z.array(AgentAttachmentIdSchema).max(AGENT_MAX_ATTACHMENTS).default([]),
+    attachmentIds: z
+      .array(AgentAttachmentIdSchema)
+      .max(AGENT_MAX_ATTACHMENTS)
+      .default([]),
     editorContext: AgentEditorContextSchema,
   })
-  .strict()
-export type AgentSendMessageInput = z.input<typeof AgentSendMessageInputSchema>
+  .strict();
+export type AgentSendMessageInput = z.input<typeof AgentSendMessageInputSchema>;
 
 /** Why a turn ended `failed`. Closed: the client's catalogue owns the words. */
 export const AGENT_TURN_FAILURE_CODES = [
@@ -144,134 +243,254 @@ export const AGENT_TURN_FAILURE_CODES = [
   'document-unavailable',
   'retries-exhausted',
   'internal',
-] as const
-export const AgentTurnFailureCodeSchema = z.enum(AGENT_TURN_FAILURE_CODES)
-export type AgentTurnFailureCode = (typeof AGENT_TURN_FAILURE_CODES)[number]
+] as const;
+export const AgentTurnFailureCodeSchema = z.enum(AGENT_TURN_FAILURE_CODES);
+export type AgentTurnFailureCode = (typeof AGENT_TURN_FAILURE_CODES)[number];
 
 /** Non-fatal facts the chat may show where they happened (a review step skipped, …). */
 export const AGENT_SESSION_NOTICE_CODES = [
   'lint-unavailable',
   'look-unavailable',
-  'critic-unavailable',
-  'review-bounded',
   'output-truncated',
   'history-compacted',
   'attachments-not-visible',
   'attachment-unavailable',
-] as const
-export const AgentSessionNoticeCodeSchema = z.enum(AGENT_SESSION_NOTICE_CODES)
-export type AgentSessionNoticeCode = (typeof AGENT_SESSION_NOTICE_CODES)[number]
+] as const;
+export const AgentSessionNoticeCodeSchema = z.enum(AGENT_SESSION_NOTICE_CODES);
+export type AgentSessionNoticeCode =
+  (typeof AGENT_SESSION_NOTICE_CODES)[number];
 
-export const AgentCanvasActivitySchema = z.object({
-  kind: z.literal('canvas.activity'),
-  activityId: ToolCallId,
-  phase: z.enum(['started', 'committed', 'completed']),
-  operation: z.enum(['read', 'look', 'edit', 'review']),
-  pageId: NodeIdSchema.nullable(),
-  nodeIds: z.array(NodeIdSchema).max(4096),
-  receipt: z.object({ generation: Count, serverSequence: Count.min(1), stateHash: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).strict().optional(),
-  createdIds: z.array(NodeIdSchema).max(4096).optional(),
-  removedIds: z.array(NodeIdSchema).max(4096).optional(),
-}).strict()
-export type AgentCanvasActivity = z.infer<typeof AgentCanvasActivitySchema>
+export const AgentCanvasActivitySchema = z
+  .object({
+    kind: z.literal('canvas.activity'),
+    activityId: ToolCallId,
+    phase: z.enum(['started', 'committed', 'completed']),
+    operation: z.enum(['read', 'look', 'edit', 'review']),
+    pageId: NodeIdSchema.nullable(),
+    nodeIds: z.array(NodeIdSchema).max(4096),
+    receipt: z
+      .object({
+        generation: Count,
+        serverSequence: Count.min(1),
+        stateHash: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+      })
+      .strict()
+      .optional(),
+    createdIds: z.array(NodeIdSchema).max(4096).optional(),
+    removedIds: z.array(NodeIdSchema).max(4096).optional(),
+  })
+  .strict();
+export type AgentCanvasActivity = z.infer<typeof AgentCanvasActivitySchema>;
 
 /** The closed event vocabulary (spec §8 + `turn.queued`, which carries the user's own message). */
-export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
-  /** Transient stream replay boundary; never appended to the durable journal. */
-  z.object({ kind: z.literal('stream.ready') }).strict(),
-  AgentCanvasActivitySchema,
-  z
-    .object({
-      kind: z.literal('turn.queued'),
-      ordinal: z.number().int().min(1),
-      text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
-      attachmentIds: z.array(AgentAttachmentIdSchema).max(AGENT_MAX_ATTACHMENTS),
-    })
-    .strict(),
-  z.object({ kind: z.literal('message.received'), messageId: AgentTurnIdSchema, text: z.string().max(AGENT_MESSAGE_MAX_CHARS), attachmentIds: z.array(AgentAttachmentIdSchema).max(AGENT_MAX_ATTACHMENTS) }).strict(),
-  z.object({ kind: z.literal('turn.started'), ordinal: z.number().int().min(1) }).strict(),
-  z.object({ kind: z.literal('turn.completed') }).strict(),
-  z.object({ kind: z.literal('turn.failed'), code: AgentTurnFailureCodeSchema }).strict(),
-  z.object({ kind: z.literal('turn.cancelled') }).strict(),
-  z.object({ kind: z.literal('turn.undone'), result: AgentUndoReceiptResultSchema, reverted: UndoCount, skipped: UndoCount }).strict(),
-  z.object({ kind: z.literal('message.delta'), step: Step, attempt: z.number().int().min(1), messageId: z.string().min(1).max(256).optional(), delta: z.string().max(65_536) }).strict(),
-  z.object({ kind: z.literal('message.completed'), step: Step, text: z.string().max(200_000) }).strict(),
-  z.object({ kind: z.literal('message.retracted'), step: Step }).strict(),
-  z.object({ kind: z.literal('tool.started'), step: Step, toolCallId: ToolCallId, name: ToolName, subject: Subject, count: Count }).strict(),
-  z.object({ kind: z.literal('tool.canvas-targets'), toolCallId: ToolCallId, targets: z.array(AgentCanvasTargetSchema).min(1).max(4096) }).strict(),
-  z.object({
-    kind: z.literal('tool.canvas-committed'), toolCallId: ToolCallId,
-    createdIds: z.array(NodeIdSchema).max(4096).optional(),
-    createdRootIds: z.array(NodeIdSchema).max(4096).optional(),
-    serverSequence: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  }).strict(),
-  z
-    .object({
-      kind: z.literal('tool.completed'),
-      toolCallId: ToolCallId,
-      name: ToolName,
-      subject: Subject,
-      count: Count,
-      changedIds: z.array(NodeIdSchema).max(4096),
-      createdIds: z.array(NodeIdSchema).max(4096).optional(),
-      createdRootIds: z.array(NodeIdSchema).max(4096).optional(),
-      serverSequence: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-      lint: Lint.nullable(),
-      photoAttribution: z.object({
-        credit: z.string().min(1).max(200),
-        pageUrl: z.string().url().max(2048).refine((value) => new URL(value).protocol === 'https:'),
-      }).strict().optional(),
-      photoAttributions: z.array(z.object({
-        credit: z.string().min(1).max(200),
-        pageUrl: z.string().url().max(2048).refine((value) => new URL(value).protocol === 'https:'),
-      }).strict()).min(1).max(4).optional(),
-    })
-    .strict(),
-  z.object({ kind: z.literal('tool.failed'), toolCallId: ToolCallId, name: ToolName, code: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/) }).strict(),
-  z.object({ kind: z.literal('look.image'), toolCallId: ToolCallId, assetRef: AgentLookAssetRefSchema }).strict(),
-  z.object({ kind: z.literal('review.lint'), round: z.number().int().min(1), errorCount: Count, warningCount: Count }).strict(),
-  z
-    .object({
-      kind: z.literal('review.critique'),
-      round: z.number().int().min(1),
-      overall: z.number().min(1).max(10),
-      scores: z.record(z.string().max(32), z.number().min(1).max(10)),
-      fixes: z.array(z.object({ target: z.string().max(200), fix: z.string().max(400) }).strict()).max(3),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('agent.spawned'),
-      childSessionId: AgentSessionIdSchema,
-      childTurnId: AgentTurnIdSchema,
-      /** The parent's host tool-call id, so its tool card can show the child. */
-      toolCallId: ToolCallId,
-      index: z.number().int().min(0).max(63),
-      frameId: NodeIdSchema.nullable(),
-      name: z.string().max(80).nullable(),
-      brief: z.string().min(1).max(8_000),
-      modelId: z.string().min(1).max(200),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('agent.completed'),
-      childSessionId: AgentSessionIdSchema,
-      childTurnId: AgentTurnIdSchema,
-      frameId: NodeIdSchema.nullable(),
-      status: z.enum(['completed', 'failed', 'cancelled']),
-      code: AgentTurnFailureCodeSchema.nullable(),
-      overall: z.number().min(1).max(10).nullable(),
-    })
-    .strict(),
-  z.object({ kind: z.literal('notice'), code: AgentSessionNoticeCodeSchema, severity: z.enum(['info', 'warning', 'error']) }).strict(),
-]).superRefine((payload, context) => {
-  if (payload.kind !== 'turn.undone') return
-  const result = AgentUndoTurnResultSchema.safeParse({ result: payload.result, reverted: payload.reverted, skipped: payload.skipped })
-  if (!result.success) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Undo receipt counts must match the result' })
-})
-export type AgentSessionEventPayload = z.infer<typeof AgentSessionEventPayloadSchema>
-export type AgentSessionEventKind = AgentSessionEventPayload['kind']
+export const AgentSessionEventPayloadSchema = z
+  .discriminatedUnion('kind', [
+    /** Transient stream replay boundary; never appended to the durable journal. */
+    z.object({ kind: z.literal('stream.ready') }).strict(),
+    AgentCanvasActivitySchema,
+    z
+      .object({
+        kind: z.literal('turn.queued'),
+        ordinal: z.number().int().min(1),
+        text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
+        attachmentIds: z
+          .array(AgentAttachmentIdSchema)
+          .max(AGENT_MAX_ATTACHMENTS),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('message.received'),
+        messageId: AgentTurnIdSchema,
+        text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
+        attachmentIds: z
+          .array(AgentAttachmentIdSchema)
+          .max(AGENT_MAX_ATTACHMENTS),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('turn.started'),
+        ordinal: z.number().int().min(1),
+      })
+      .strict(),
+    z.object({ kind: z.literal('turn.completed') }).strict(),
+    z
+      .object({
+        kind: z.literal('turn.failed'),
+        code: AgentTurnFailureCodeSchema,
+      })
+      .strict(),
+    z.object({ kind: z.literal('turn.cancelled') }).strict(),
+    z
+      .object({
+        kind: z.literal('turn.undone'),
+        result: AgentUndoReceiptResultSchema,
+        reverted: UndoCount,
+        skipped: UndoCount,
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('message.delta'),
+        step: Step,
+        attempt: z.number().int().min(1),
+        messageId: z.string().min(1).max(256).optional(),
+        delta: z.string().max(65_536),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('message.completed'),
+        step: Step,
+        text: z.string().max(200_000),
+      })
+      .strict(),
+    z.object({ kind: z.literal('message.retracted'), step: Step }).strict(),
+    z
+      .object({
+        kind: z.literal('tool.started'),
+        step: Step,
+        toolCallId: ToolCallId,
+        name: ToolName,
+        subject: Subject,
+        count: Count,
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('tool.canvas-targets'),
+        toolCallId: ToolCallId,
+        targets: z.array(AgentCanvasTargetSchema).min(1).max(4096),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('tool.canvas-committed'),
+        toolCallId: ToolCallId,
+        createdIds: z.array(NodeIdSchema).max(4096).optional(),
+        createdRootIds: z.array(NodeIdSchema).max(4096).optional(),
+        serverSequence: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('tool.completed'),
+        toolCallId: ToolCallId,
+        name: ToolName,
+        subject: Subject,
+        count: Count,
+        changedIds: z.array(NodeIdSchema).max(4096),
+        createdIds: z.array(NodeIdSchema).max(4096).optional(),
+        createdRootIds: z.array(NodeIdSchema).max(4096).optional(),
+        serverSequence: z
+          .number()
+          .int()
+          .min(0)
+          .max(Number.MAX_SAFE_INTEGER)
+          .optional(),
+        lint: Lint.nullable(),
+        photoAttribution: z
+          .object({
+            credit: z.string().min(1).max(200),
+            pageUrl: z
+              .string()
+              .url()
+              .max(2048)
+              .refine((value) => new URL(value).protocol === 'https:'),
+          })
+          .strict()
+          .optional(),
+        photoAttributions: z
+          .array(
+            z
+              .object({
+                credit: z.string().min(1).max(200),
+                pageUrl: z
+                  .string()
+                  .url()
+                  .max(2048)
+                  .refine((value) => new URL(value).protocol === 'https:'),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(4)
+          .optional(),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('tool.failed'),
+        toolCallId: ToolCallId,
+        name: ToolName,
+        code: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('look.image'),
+        toolCallId: ToolCallId,
+        assetRef: AgentLookAssetRefSchema,
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('review.lint'),
+        round: z.number().int().min(1),
+        errorCount: Count,
+        warningCount: Count,
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('agent.spawned'),
+        childSessionId: AgentSessionIdSchema,
+        childTurnId: AgentTurnIdSchema,
+        /** The parent's host tool-call id, so its tool card can show the child. */
+        toolCallId: ToolCallId,
+        index: z.number().int().min(0).max(63),
+        frameId: NodeIdSchema.nullable(),
+        name: z.string().max(80).nullable(),
+        brief: z.string().min(1).max(8_000),
+        modelId: z.string().min(1).max(200),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('agent.completed'),
+        childSessionId: AgentSessionIdSchema,
+        childTurnId: AgentTurnIdSchema,
+        frameId: NodeIdSchema.nullable(),
+        status: z.enum(['completed', 'failed', 'cancelled']),
+        code: AgentTurnFailureCodeSchema.nullable(),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('notice'),
+        code: AgentSessionNoticeCodeSchema,
+        severity: z.enum(['info', 'warning', 'error']),
+      })
+      .strict(),
+  ])
+  .superRefine((payload, context) => {
+    if (payload.kind !== 'turn.undone') return;
+    const result = AgentUndoTurnResultSchema.safeParse({
+      result: payload.result,
+      reverted: payload.reverted,
+      skipped: payload.skipped,
+    });
+    if (!result.success)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Undo receipt counts must match the result',
+      });
+  });
+export type AgentSessionEventPayload = z.infer<
+  typeof AgentSessionEventPayloadSchema
+>;
+export type AgentSessionEventKind = AgentSessionEventPayload['kind'];
 
 /** Durable seqs are positive; a transient ready marker repeats the replay cursor (possibly zero). */
 export const AgentSessionEventSchema = z
@@ -285,53 +504,113 @@ export const AgentSessionEventSchema = z
   .strict()
   .superRefine((event, context) => {
     if (event.payload.kind === 'stream.ready') {
-      if (event.turnId !== null || event.sessionPath.length > 0) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Stream readiness is not a turn or child event' })
-    } else if (event.seq < 1) context.addIssue({ code: z.ZodIssueCode.custom, path: ['seq'], message: 'Durable events require a positive sequence' })
-  })
-export type AgentSessionEvent = z.infer<typeof AgentSessionEventSchema>
+      if (event.turnId !== null || event.sessionPath.length > 0)
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Stream readiness is not a turn or child event',
+        });
+    } else if (event.seq < 1)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['seq'],
+        message: 'Durable events require a positive sequence',
+      });
+  });
+export type AgentSessionEvent = z.infer<typeof AgentSessionEventSchema>;
 
 /** Connection control, emitted once after journal history has drained; never persisted. */
 export const AgentSessionStreamItemSchema = z.union([
   AgentSessionEventSchema,
   z.object({ kind: z.literal('caught-up'), seq: Count }).strict(),
-])
-export type AgentSessionStreamItem = z.infer<typeof AgentSessionStreamItemSchema>
+]);
+export type AgentSessionStreamItem = z.infer<
+  typeof AgentSessionStreamItemSchema
+>;
 
 export const AgentLookImageSchema = z
-  .object({ mediaType: z.enum(['image/png', 'image/jpeg']), base64: z.string().min(1).max(16_000_000) })
-  .strict()
-export type AgentLookImage = z.infer<typeof AgentLookImageSchema>
+  .object({
+    mediaType: z.enum(['image/png', 'image/jpeg']),
+    base64: z.string().min(1).max(16_000_000),
+  })
+  .strict();
+export type AgentLookImage = z.infer<typeof AgentLookImageSchema>;
 
 export const agentContract = {
   ...agentAttachmentProcedures,
   createSession: oc
-    .input(z.object({ documentId: DocumentIdSchema, model: AgentSessionModelChoiceSchema.optional() }).strict())
+    .input(
+      z
+        .object({
+          documentId: DocumentIdSchema,
+          model: AgentSessionModelChoiceSchema.optional(),
+        })
+        .strict(),
+    )
     .output(AgentSessionSummarySchema),
   listSessions: oc
     .input(z.object({ documentId: DocumentIdSchema }).strict())
-    .output(z.object({ sessions: z.array(AgentSessionSummarySchema).max(200) }).strict()),
+    .output(
+      z
+        .object({ sessions: z.array(AgentSessionSummarySchema).max(200) })
+        .strict(),
+    ),
   /** Refresh a pinned device model after the same Mac opens a new authenticated connection. */
   rebindSession: oc
-    .input(z.object({ sessionId: AgentSessionIdSchema, device: AgentDeviceRefSchema }).strict())
+    .input(
+      z
+        .object({
+          sessionId: AgentSessionIdSchema,
+          device: AgentDeviceRefSchema,
+        })
+        .strict(),
+    )
     .output(z.object({ connected: z.literal(true) }).strict()),
-  sendMessage: oc.input(AgentSendMessageInputSchema).output(z.object({ turnId: AgentTurnIdSchema }).strict()),
+  sendMessage: oc
+    .input(AgentSendMessageInputSchema)
+    .output(z.object({ turnId: AgentTurnIdSchema }).strict()),
   /** Every event after `sinceSeq`, then live ones until the caller aborts; resume with the last `seq` seen. */
   events: oc
-    .input(z.object({ sessionId: AgentSessionIdSchema, sinceSeq: z.number().int().min(0) }).strict())
+    .input(
+      z
+        .object({
+          sessionId: AgentSessionIdSchema,
+          sinceSeq: z.number().int().min(0),
+        })
+        .strict(),
+    )
     .output(eventIterator(AgentSessionStreamItemSchema)),
   cancelTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
-    .output(z.object({ result: z.enum(['requested', 'already-ended']) }).strict()),
+    .output(
+      z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),
+    ),
   listUndoableTurns: oc
     .input(z.object({ sessionId: AgentSessionIdSchema }).strict())
-    .output(z.object({ turnIds: z.array(AgentTurnIdSchema).max(AGENT_MAX_UNDOABLE_TURNS) }).strict()),
+    .output(
+      z
+        .object({
+          turnIds: z.array(AgentTurnIdSchema).max(AGENT_MAX_UNDOABLE_TURNS),
+        })
+        .strict(),
+    ),
   undoTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
     .output(AgentUndoTurnResultSchema),
   listModels: oc
     .input(z.object({ device: AgentDeviceRefSchema.optional() }).strict())
-    .output(z.object({ models: z.array(AgentSessionModelOptionSchema).max(200) }).strict()),
+    .output(
+      z
+        .object({ models: z.array(AgentSessionModelOptionSchema).max(200) })
+        .strict(),
+    ),
   readLookImage: oc
-    .input(z.object({ sessionId: AgentSessionIdSchema, assetRef: AgentLookAssetRefSchema }).strict())
+    .input(
+      z
+        .object({
+          sessionId: AgentSessionIdSchema,
+          assetRef: AgentLookAssetRefSchema,
+        })
+        .strict(),
+    )
     .output(AgentLookImageSchema),
-}
+};

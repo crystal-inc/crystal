@@ -30,12 +30,18 @@ const ATTACHMENTS: readonly AiAttachmentRef[] = [
 function Harness({
   onSubmit,
   disabled = false,
+  action = 'send',
+  onStop,
+  surface,
   attachments = [],
   onAddAttachments,
   onRemoveAttachment,
 }: {
   onSubmit: (value: string) => void;
   disabled?: boolean;
+  action?: 'send' | 'stop';
+  onStop?: () => void;
+  surface?: 'floating' | 'work-surface';
   attachments?: readonly AiAttachmentRef[];
   onAddAttachments?: () => void;
   onRemoveAttachment?: (attachmentId: string) => void;
@@ -52,6 +58,9 @@ function Harness({
         setValue('');
       }}
       disabled={disabled}
+      action={action}
+      onStop={onStop}
+      surface={surface}
       autoFocus
       attachments={attachments}
       onAddAttachments={onAddAttachments}
@@ -76,9 +85,9 @@ describe('AiChatInput', () => {
     );
     expect(prompt.style.borderRadius).toBe('12px');
     expect(
-      screen.getByRole('button', { name: 'Send' }).classList.contains(
-        'rounded-[12px]',
-      ),
+      screen
+        .getByRole('button', { name: 'Send' })
+        .classList.contains('rounded-[12px]'),
     ).toBe(true);
   });
 
@@ -396,6 +405,68 @@ describe('AiChatInput', () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it.each(['floating', 'work-surface'] as const)(
+    'uses one action for stopping or sending a running %s draft',
+    async (surface) => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      const onStop = vi.fn();
+      render(
+        <Harness
+          onSubmit={onSubmit}
+          action='stop'
+          onStop={onStop}
+          surface={surface}
+        />,
+      );
+      const actions = screen.getByRole('group', { name: 'Composer actions' });
+      const action = within(actions).getByRole('button', {
+        name: 'Stop generation',
+      });
+      const input = screen.getByRole('textbox', { name: 'Ask AI' });
+      await user.click(action);
+      expect(onStop).toHaveBeenCalledOnce();
+      await user.type(input, '   ');
+      expect(within(actions).getAllByRole('button')).toEqual([action]);
+      expect(action.getAttribute('aria-label')).toBe('Stop generation');
+      await user.type(input, 'Follow-up');
+      expect(within(actions).getAllByRole('button')).toEqual([action]);
+      expect(action.getAttribute('aria-label')).toBe('Send');
+      expect(
+        screen.queryByRole('button', { name: 'Stop generation' }),
+      ).toBeNull();
+      await user.click(action);
+      expect(onSubmit).toHaveBeenCalledExactlyOnceWith('Follow-up');
+      expect(onStop).toHaveBeenCalledOnce();
+      expect(within(actions).getAllByRole('button')).toEqual([action]);
+      expect(action.getAttribute('aria-label')).toBe('Stop generation');
+      await user.type(input, 'Another draft');
+      await user.clear(input);
+      expect(within(actions).getAllByRole('button')).toEqual([action]);
+      expect(action.getAttribute('aria-label')).toBe('Stop generation');
+    },
+  );
+
+  it('uses only Send while running with attachments and no text', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const onStop = vi.fn();
+    render(
+      <Harness
+        onSubmit={onSubmit}
+        action='stop'
+        onStop={onStop}
+        attachments={ATTACHMENTS}
+      />,
+    );
+    const actions = screen.getByRole('group', { name: 'Composer actions' });
+    const send = within(actions).getByRole('button', { name: 'Send' });
+    expect(within(actions).getAllByRole('button')).toEqual([send]);
+    await user.click(send);
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith('');
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
   it('recalls the previous prompt with ArrowUp only from an empty composer', () => {
     const onValueChange = vi.fn();
     const view = render(
@@ -460,7 +531,9 @@ describe('AiChatInput', () => {
     const send = screen.getByRole('button', { name: 'Send' });
 
     expect(Array.from(actions.children)).toEqual([leading, send]);
-    expect(actions.parentElement?.classList.contains('justify-between')).toBe(true);
+    expect(actions.parentElement?.classList.contains('justify-between')).toBe(
+      true,
+    );
     expect(actions.classList.contains('min-w-0')).toBe(true);
   });
 

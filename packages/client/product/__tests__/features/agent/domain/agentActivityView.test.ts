@@ -30,14 +30,8 @@ const turnView = (events: readonly AgentSessionEvent[]) =>
     timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, events),
     pending: [],
   })[0]!;
-const labels = (turn: AgentChatTurnView) =>
-  buildAgentActivityView(turn).history.map((item) =>
-    item.kind === 'notice'
-      ? item.notice.message
-      : item.kind === 'text' || item.kind === 'user-message'
-        ? item.text
-        : item.label,
-  );
+const view = (events: readonly AgentSessionEvent[]) =>
+  buildAgentActivityView(turnView(events));
 const started = event(1, { kind: 'turn.started', ordinal: 1 });
 const editing = event(2, {
   kind: 'tool.started',
@@ -65,223 +59,186 @@ const writing = event(4, {
 const written = event(5, { kind: 'message.completed', step: 1, text: 'Done.' });
 const completed = event(6, { kind: 'turn.completed' });
 
+function workItems(activity: ReturnType<typeof buildAgentActivityView>) {
+  return activity.work.flatMap<AgentChatTurnView['items'][number]>((block) =>
+    block.kind === 'activity-group' ? block.items : [block],
+  );
+}
+
 describe('agent activity view', () => {
-  it('archives native commentary after steering and leaves only the last native message outside Worked', () => {
+  it('keeps native commentary, steering and tools in order, then separates only the distinct final answer', () => {
     const events = [
       started,
-      event(2, { kind: 'message.received', messageId: 'steer', text: 'Use green', attachmentIds: [] }),
-      event(3, { kind: 'message.delta', step: 0, attempt: 1, messageId: 'commentary', delta: 'Checking the canvas.' }),
-      event(4, { kind: 'message.delta', step: 0, attempt: 1, messageId: 'final', delta: '\n\nDone.' }),
-      event(5, { kind: 'message.completed', step: 0, text: 'Checking the canvas.\n\nDone.' }),
-      completed,
+      event(2, {
+        kind: 'message.received',
+        messageId: 'steer',
+        text: 'Use green',
+        attachmentIds: ['reference'],
+      }),
+      event(3, {
+        kind: 'message.delta',
+        step: 0,
+        attempt: 1,
+        messageId: 'commentary',
+        delta: 'Checking the canvas.',
+      }),
+      event(4, {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'edit',
+        name: 'edit',
+        subject: 'Hero',
+        count: 1,
+      }),
+      event(5, {
+        kind: 'message.delta',
+        step: 0,
+        attempt: 1,
+        messageId: 'final',
+        delta: '\n\nDone.',
+      }),
+      event(6, {
+        kind: 'message.completed',
+        step: 0,
+        text: 'Checking the canvas.\n\nDone.',
+      }),
     ];
-    const live = buildAgentActivityView(turnView(events.slice(0, 4)));
-    expect(live.messages.map(item => item.kind === 'text' || item.kind === 'user-message' ? item.text : '')).toEqual(['Use green', 'Checking the canvas.', '\n\nDone.']);
-    const done = buildAgentActivityView(turnView(events));
-    expect(done.messages).toMatchObject([{ kind: 'text', text: '\n\nDone.' }]);
-    expect(labels(turnView(events))).toEqual(expect.arrayContaining(['Use green', 'Checking the canvas.']));
-    expect(new Set([...done.messages, ...done.history].map(item => item.key)).size).toBe(done.messages.length + done.history.length);
+    const live = view(events);
+    expect(live.finalMessage).toBeNull();
+    expect(workItems(live)).toMatchObject([
+      { kind: 'user-message', text: 'Use green', attachmentCount: 1 },
+      { kind: 'text', text: 'Checking the canvas.' },
+      { kind: 'tool', key: 'tool:edit' },
+      { kind: 'text', text: '\n\nDone.' },
+    ]);
+    const done = view([...events, event(7, { kind: 'turn.completed' })]);
+    expect(done.finalMessage).toMatchObject({
+      kind: 'text',
+      text: '\n\nDone.',
+    });
+    expect(workItems(done)).toEqual(workItems(live).slice(0, -1));
   });
 
-  it('archives steered input and earlier answers in work chronology, retaining the final distinct answer', () => {
-    const events = [
+  it('archives interim commentary even without steering and leaves the final answer outside work', () => {
+    const done = view([
       started,
       event(2, {
         kind: 'message.completed',
         step: 0,
-        text: 'I will create red text.',
+        text: 'Preparing the design.',
       }),
       event(3, {
-        kind: 'message.received',
-        messageId: 'm1',
-        text: 'Actually green',
-        attachmentIds: ['reference'],
-      }),
-      event(4, {
-        kind: 'tool.started',
-        step: 1,
-        toolCallId: 'edit',
-        name: 'edit',
-        subject: null,
-        count: 1,
-      }),
-      event(5, {
-        kind: 'tool.completed',
-        toolCallId: 'edit',
-        name: 'edit',
-        subject: null,
-        count: 1,
-        changedIds: ['text'],
-        lint: null,
-      }),
-      event(6, {
-        kind: 'message.received',
-        messageId: 'm2',
-        text: 'And bold',
-        attachmentIds: [],
-      }),
-      event(7, {
         kind: 'message.completed',
-        step: 2,
-        text: 'Created green, bold text. You can edit it on the canvas.',
+        step: 1,
+        text: 'Created the design.',
       }),
-    ];
-    const active = buildAgentActivityView(turnView(events));
-    expect(
-      active.messages.map((item) =>
-        item.kind === 'text' || item.kind === 'user-message'
-          ? item.text
-          : item.kind,
-      ),
-    ).toEqual([
-      'I will create red text.',
-      'Actually green',
-      'And bold',
-      'Created green, bold text. You can edit it on the canvas.',
+      event(4, { kind: 'turn.completed' }),
     ]);
-    expect(
-      active.history.some(
-        (item) => item.kind === 'text' || item.kind === 'user-message',
-      ),
-    ).toBe(false);
-    const finished = buildAgentActivityView(
-      turnView([...events, event(8, { kind: 'turn.completed' })]),
+    expect(done.finalMessage).toMatchObject({
+      kind: 'text',
+      text: 'Created the design.',
+    });
+    expect(workItems(done)).toMatchObject([
+      { kind: 'text', text: 'Preparing the design.' },
+    ]);
+  });
+
+  it('advances current work from thinking to tools to writing without inventing persisted status rows', () => {
+    expect(view([started])).toMatchObject({
+      current: { label: 'Thinking…' },
+      work: [],
+      finalMessage: null,
+    });
+    expect(view([started, editing]).current).toMatchObject({
+      key: 'tool:edit',
+      label: 'Editing',
+    });
+    expect(view([started, editing, edited]).current).toMatchObject({
+      label: 'Editing',
+    });
+    expect(view([started, editing, edited, writing]).current?.label).toBe(
+      'Thinking…',
     );
-    expect(finished.messages).toEqual([
+    const done = view([started, editing, edited, writing, written, completed]);
+    expect(done.current).toBeNull();
+    expect(done.finalMessage?.text).toBe('Done.');
+    expect(done.work).toMatchObject([
       {
-        kind: 'text',
-        key: 'text:2',
-        text: 'Created green, bold text. You can edit it on the canvas.',
-        streaming: false,
+        kind: 'activity-group',
+        items: [{ kind: 'tool', status: 'completed' }],
       },
     ]);
-    expect(
-      finished.history.filter((item) => item.kind !== 'status'),
-    ).toMatchObject([
-      { kind: 'text', text: 'I will create red text.' },
-      { kind: 'user-message', text: 'Actually green', attachmentCount: 1 },
-      { kind: 'tool', key: 'tool:edit' },
-      { kind: 'user-message', text: 'And bold' },
-    ]);
   });
 
-  it('retains both distinct answers outside work for a turn without steering', () => {
-    const activity = buildAgentActivityView(
-      turnView([
-        started,
-        event(2, {
-          kind: 'message.completed',
-          step: 0,
-          text: 'Preparing the design.',
-        }),
-        event(3, {
-          kind: 'message.completed',
-          step: 1,
-          text: 'Created the design.',
-        }),
-        event(4, { kind: 'turn.completed' }),
-      ]),
-    );
-    expect(activity.messages).toMatchObject([
-      { kind: 'text', text: 'Preparing the design.' },
-      { kind: 'text', text: 'Created the design.' },
-    ]);
-    expect(activity.history.some((item) => item.kind === 'text')).toBe(false);
-  });
+  it.each(['turn.completed', 'turn.failed', 'turn.cancelled'] as const)(
+    'keeps partial output in finished work on %s',
+    (kind) => {
+      const payload: AgentSessionEventPayload =
+        kind === 'turn.failed' ? { kind, code: 'internal' } : { kind };
+      const done = view([started, writing, event(5, payload)]);
+      expect(done.current).toBeNull();
+      if (kind === 'turn.completed') {
+        expect(done.finalMessage?.text).toBe('Done');
+        expect(done.work).toHaveLength(0);
+      } else {
+        expect(done.finalMessage).toBeNull();
+        expect(workItems(done)).toMatchObject([
+          { kind: 'text', text: 'Done', streaming: false },
+        ]);
+      }
+    },
+  );
 
-  it('retains the immutable activity trace while only the current message grows', () => {
-    const previous = foldAgentEvents(EMPTY_AGENT_TIMELINE, [started, writing]);
-    const next = foldAgentEvent(
-      previous,
-      event(5, {
-        kind: 'message.delta',
-        step: 1,
-        attempt: 1,
-        delta: '.',
-      }),
-    );
-    expect(next.turns[0]!.activity).toBe(previous.turns[0]!.activity);
-    expect(next.turns[0]!.items).not.toBe(previous.turns[0]!.items);
-    expect(
-      labels(buildAgentChatView({ timeline: next, pending: [] })[0]!),
-    ).toEqual(['Thinking']);
-  });
-
-  it('moves prior generic activities into history as tools and writing replace the current row', () => {
-    expect(buildAgentActivityView(turnView([started]))).toMatchObject({
-      current: { label: 'Thinking…' },
-      history: [],
-    });
-    const editView = buildAgentActivityView(turnView([started, editing]));
-    expect(editView.current).toMatchObject({
-      key: 'tool:edit',
-      label: 'Editing: Hero…',
-    });
-    expect(editView.history.map((item) => item.kind)).toEqual([
-      'status',
-      'tool',
-    ]);
-    expect(labels(turnView([started, editing, edited]))).toEqual([
-      'Thinking',
-      'Editing: Hero · 1 layer',
-    ]);
-    expect(
-      buildAgentActivityView(turnView([started, editing, edited])).current,
-    ).toMatchObject({ label: 'Thinking…' });
-    const writingView = turnView([started, editing, edited, writing]);
-    expect(buildAgentActivityView(writingView).current).toMatchObject({
-      label: 'Writing…',
-    });
-    expect(labels(writingView)).toEqual([
-      'Thinking',
-      'Editing: Hero · 1 layer',
-      'Thinking',
-    ]);
-    const done = turnView([
-      started,
-      editing,
-      edited,
-      writing,
-      written,
-      completed,
-    ]);
-    expect(buildAgentActivityView(done).current).toBeNull();
-    expect(labels(done)).toEqual([
-      'Thinking',
-      'Editing: Hero · 1 layer',
-      'Thinking',
-      'Writing',
-      'Thinking',
-    ]);
-    expect(done.items.filter((item) => item.kind === 'text')).toEqual([
-      { kind: 'text', key: 'text:1', text: 'Done.', streaming: false },
-    ]);
-  });
-
-  it('reconstructs the same activity history from replay without repeating statuses per text delta', () => {
+  it('replays the same work groups without duplicates and excludes retracted drafts', () => {
     const events = [
       started,
       editing,
       edited,
       writing,
-      event(5, { kind: 'message.delta', step: 1, attempt: 1, delta: '.' }),
-      event(6, { kind: 'turn.completed' }),
+      event(5, { kind: 'message.retracted', step: 1 }),
+      event(6, {
+        kind: 'message.delta',
+        step: 1,
+        attempt: 2,
+        delta: 'Corrected',
+      }),
+      event(7, { kind: 'message.completed', step: 1, text: 'Corrected.' }),
+      event(8, { kind: 'turn.completed' }),
     ];
     const live = events.reduce(foldAgentEvent, EMPTY_AGENT_TIMELINE);
     const replay = foldAgentEvents(EMPTY_AGENT_TIMELINE, events);
-    expect(buildAgentChatView({ timeline: live, pending: [] })).toEqual(
-      buildAgentChatView({ timeline: replay, pending: [] }),
+    expect(
+      buildAgentChatView({ timeline: live, pending: [] }).map(
+        buildAgentActivityView,
+      ),
+    ).toEqual(
+      buildAgentChatView({ timeline: replay, pending: [] }).map(
+        buildAgentActivityView,
+      ),
     );
-    expect(labels(turnView(events))).toEqual([
-      'Thinking',
-      'Editing: Hero · 1 layer',
-      'Thinking',
-      'Writing',
-    ]);
+    expect(view(events).finalMessage?.text).toBe('Corrected.');
+    expect(workItems(view(events))).toMatchObject([{ kind: 'tool' }]);
     expect(foldAgentEvents(replay, events)).toBe(replay);
   });
 
-  it('follows the latest concurrent child tool after the spawn tool has completed', () => {
+  it('retains the immutable trace when only the current message grows', () => {
+    const previous = foldAgentEvents(EMPTY_AGENT_TIMELINE, [started, writing]);
+    const next = foldAgentEvent(
+      previous,
+      event(5, { kind: 'message.delta', step: 1, attempt: 1, delta: '.' }),
+    );
+    expect(next.turns[0]!.activity).toBe(previous.turns[0]!.activity);
+    expect(next.turns[0]!.items).not.toBe(previous.turns[0]!.items);
+    expect(view([started, writing]).current).toEqual(
+      view([
+        started,
+        writing,
+        event(5, { kind: 'message.delta', step: 1, attempt: 1, delta: '.' }),
+      ]).current,
+    );
+  });
+
+  it('follows concurrent nested child tools and returns to another running child after completion', () => {
     const spawn = event(2, {
       kind: 'tool.started',
       step: 0,
@@ -341,13 +298,11 @@ describe('agent activity view', () => {
         ['b'],
       ),
     ];
-    const view = buildAgentActivityView(turnView(events));
-    expect(view.current).toMatchObject({
+    expect(view(events).current).toMatchObject({
       key: 'b/tool:edit',
-      label: 'Editing: Card…',
+      label: 'Editing',
     });
-    expect(view.history.map((item) => item.kind)).toEqual(['status', 'tool']);
-    const afterMessage = turnView([
+    const afterMessage = [
       ...events,
       event(8, {
         kind: 'message.delta',
@@ -360,85 +315,61 @@ describe('agent activity view', () => {
         step: 1,
         text: 'The agents are building the cards.',
       }),
-    ]);
-    expect(buildAgentActivityView(afterMessage).current).toMatchObject({
+    ];
+    expect(view(afterMessage).current).toMatchObject({
       key: 'b/tool:edit',
-      label: 'Editing: Card…',
+      label: 'Editing',
     });
-    expect(labels(afterMessage)).toEqual(['Thinking', 'Subagents', 'Writing']);
-    const resumed = turnView([
-      ...events,
-      event(
-        8,
-        {
-          kind: 'tool.completed',
-          toolCallId: 'edit',
-          name: 'edit',
-          subject: 'Card',
-          count: 1,
-          changedIds: [],
-          lint: null,
-        },
-        ['b'],
-      ),
+    expect(view(afterMessage).work.map((block) => block.kind)).toEqual([
+      'activity-group',
+      'text',
     ]);
-    expect(buildAgentActivityView(resumed).current).toMatchObject({
-      key: 'a/tool:read',
-      label: 'Reading page…',
-    });
+    expect(
+      view([
+        ...events,
+        event(
+          8,
+          {
+            kind: 'tool.completed',
+            toolCallId: 'edit',
+            name: 'edit',
+            subject: 'Card',
+            count: 1,
+            changedIds: [],
+            lint: null,
+          },
+          ['b'],
+        ),
+      ]).current,
+    ).toMatchObject({ key: 'a/tool:read', label: 'Reading page' });
   });
 
-  it.each(['turn.completed', 'turn.cancelled', 'turn.failed'] as const)(
-    'stops the current activity on %s and keeps the prior history',
-    (kind) => {
-      const payload: AgentSessionEventPayload =
-        kind === 'turn.failed' ? { kind, code: 'internal' } : { kind };
-      const view = buildAgentActivityView(
-        turnView([started, writing, event(5, payload)]),
-      );
-      expect(view.current).toBeNull();
-      expect(view.history).toEqual([
-        { kind: 'status', key: 'activity:1', label: 'Thinking' },
-        { kind: 'status', key: 'activity:4', label: 'Writing' },
-      ]);
-    },
-  );
-
-  it('supports old turn fixtures by deriving running tools, writing, and queued status', () => {
+  it('derives current work for old fixtures without a trace and distinguishes queued from pending', () => {
     const oldView = (events: readonly AgentSessionEvent[]) => {
-      const { activity: _activity, ...view } = turnView(events);
-      return view;
+      const { activity: _activity, ...turn } = turnView(events);
+      return buildAgentActivityView(turn);
     };
-    expect(
-      buildAgentActivityView(oldView([started, editing])).current,
-    ).toMatchObject({ label: 'Editing: Hero…' });
-    expect(
-      buildAgentActivityView(oldView([started, writing])).current,
-    ).toMatchObject({ label: 'Writing…' });
-    expect(buildAgentActivityView(oldView([started])).current).toMatchObject({
-      label: 'Thinking…',
-    });
+    expect(oldView([started, editing]).current?.label).toBe('Editing');
+    expect(oldView([started, writing]).current?.label).toBe('Thinking…');
+    expect(oldView([started]).current?.label).toBe('Thinking…');
     const pending = buildAgentChatView({
       timeline: EMPTY_AGENT_TIMELINE,
       pending: [{ turnId: 'p', text: 'Hi' }],
     })[0]!;
-    expect(buildAgentActivityView(pending).current).toMatchObject({
-      label: 'Starting…',
-    });
-    const queued = turnView([
-      event(1, {
-        kind: 'turn.queued',
-        ordinal: 1,
-        text: 'Hi',
-        attachmentIds: [],
-      }),
-    ]);
-    expect(buildAgentActivityView(queued).current).toMatchObject({
-      label: 'Queued',
-    });
+    expect(buildAgentActivityView(pending).current?.label).toBe('Starting…');
+    expect(
+      view([
+        event(1, {
+          kind: 'turn.queued',
+          ordinal: 1,
+          text: 'Hi',
+          attachmentIds: [],
+        }),
+      ]).current?.label,
+    ).toBe('Queued');
   });
 
-  it('does not replace real tool activity with a discarded delta for a final message', () => {
+  it('does not replace a real tool with a discarded delta for an already completed message', () => {
     const events = [
       started,
       event(2, {
@@ -456,13 +387,10 @@ describe('agent activity view', () => {
       }),
       event(4, { kind: 'message.delta', step: 0, attempt: 1, delta: 'late' }),
     ];
-    expect(buildAgentActivityView(turnView(events)).current).toMatchObject({
-      label: 'Editing: Hero…',
-    });
-    expect(labels(turnView(events))).toEqual(['Thinking', 'Editing: Hero']);
+    expect(view(events).current?.label).toBe('Editing');
   });
 
-  it('uses active image tool facts immediately and returns to thinking when the tool fails', () => {
+  it('returns to thinking when an image tool fails, retaining its failed card', () => {
     const events = [
       started,
       event(2, {
@@ -474,11 +402,8 @@ describe('agent activity view', () => {
         count: 0,
       }),
     ];
-    expect(buildAgentActivityView(turnView(events)).current).toMatchObject({
-      key: 'tool:photos',
-      label: 'Searching photos (Pexels)…',
-    });
-    const failed = turnView([
+    expect(view(events).current?.label).toBe('Thinking…');
+    const failed = view([
       ...events,
       event(3, {
         kind: 'tool.failed',
@@ -487,44 +412,308 @@ describe('agent activity view', () => {
         code: 'unavailable',
       }),
     ]);
-    expect(buildAgentActivityView(failed).current).toMatchObject({
-      label: 'Thinking…',
-    });
-    expect(buildAgentActivityView(failed).history).toEqual([
-      expect.objectContaining({ kind: 'status', label: 'Thinking' }),
-      expect.objectContaining({ kind: 'tool', status: 'failed' }),
+    expect(failed.current?.label).toBe('Thinking…');
+    expect(workItems(failed)).toMatchObject([
+      { kind: 'tool', status: 'failed' },
     ]);
   });
 
-  it('ends Writing when a streamed message completes while keeping its text and prior activity', () => {
-    const turn = turnView([started, writing, written]);
-    expect(turn.phase).toBe('running');
-    expect(turn.items).toEqual([
-      { kind: 'text', key: 'text:1', text: 'Done.', streaming: false },
-    ]);
-    expect(buildAgentActivityView(turn).current).toMatchObject({
-      label: 'Thinking…',
-    });
-    expect(labels(turn)).toEqual(['Thinking', 'Writing']);
+  it.each(['read', 'native:claude:Write', 'native:codex:exec_command'])(
+    'shows Thinking during text streaming even while %s runs',
+    (name) => {
+      const tool = event(2, {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'parallel',
+        name,
+        subject: null,
+        count: 0,
+      });
+      expect(view([started, tool, writing]).current?.label).toBe('Thinking…');
+      expect(view([started, tool, writing, written]).current).not.toBeNull();
+    },
+  );
+
+  it('ends writing on completion of a message and restores a still-running tool', () => {
+    expect(view([started, writing, written]).current?.label).toBe('Thinking…');
+    expect(view([started, written]).current?.label).toBe('Thinking…');
+    expect(view([started, editing, writing, written]).current?.label).toBe(
+      'Editing',
+    );
+  });
+});
+
+it.each([
+  ['edit', 'Editing'],
+  ['read', 'Reading page'],
+  ['native:claude:Bash', 'Running command'],
+  ['native:claude:Read', 'Reading file'],
+  ['native:claude:Edit', 'Editing file'],
+  ['native:claude:Write', 'Writing file'],
+  ['native:codex:exec_command', 'Running command'],
+  ['native:codex:write_stdin', 'Running command'],
+  ['native:codex:apply_patch', 'Editing files'],
+  ['guide', 'Thinking…'],
+  ['future_tool', 'Thinking…'],
+])(
+  'retains the configured phase for %s after successful completion',
+  (name, label) => {
+    const events = [
+      started,
+      event(2, {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'live',
+        name,
+        subject: null,
+        count: 0,
+      }),
+    ];
+    expect(view(events).current?.label).toBe(label);
+    expect(
+      view([
+        ...events,
+        event(3, {
+          kind: 'tool.completed',
+          toolCallId: 'live',
+          name,
+          subject: null,
+          count: 0,
+          changedIds: [],
+          lint: null,
+        }),
+      ]).current?.label,
+    ).toBe(label);
+  },
+);
+
+it('keeps an active priority tool visible while a later ordinary tool runs', () => {
+  const events = [
+    started,
+    event(2, {
+      kind: 'tool.started',
+      step: 0,
+      toolCallId: 'edit',
+      name: 'edit',
+      subject: null,
+      count: 0,
+    }),
+    event(3, {
+      kind: 'tool.started',
+      step: 0,
+      toolCallId: 'guide',
+      name: 'guide',
+      subject: null,
+      count: 0,
+    }),
+  ];
+  expect(view(events).current).toMatchObject({
+    key: 'tool:edit',
+    label: 'Editing',
+  });
+  expect(
+    view([
+      ...events,
+      event(4, {
+        kind: 'tool.completed',
+        toolCallId: 'edit',
+        name: 'edit',
+        subject: null,
+        count: 0,
+        changedIds: [],
+        lint: null,
+      }),
+    ]).current?.label,
+  ).toBe('Thinking…');
+});
+
+describe('activity phase continuity', () => {
+  const reading = event(2, {
+    kind: 'tool.started',
+    step: 0,
+    toolCallId: 'read',
+    name: 'read',
+    subject: null,
+    count: 0,
+  });
+  const read = event(3, {
+    kind: 'tool.completed',
+    toolCallId: 'read',
+    name: 'read',
+    subject: null,
+    count: 0,
+    changedIds: [],
+    lint: null,
   });
 
-  it('does not invent a Writing phase for a completed-only message', () => {
-    const turn = turnView([started, written]);
-    expect(buildAgentActivityView(turn)).toMatchObject({
-      current: { label: 'Thinking…' },
-      history: [],
-    });
-    expect(labels(turnView([started, written, completed]))).toEqual([
-      'Thinking',
+  it('retains Reading page across steering and empty deltas without changing the completed tool', () => {
+    const activity = view([
+      started,
+      reading,
+      read,
+      event(4, {
+        kind: 'message.received',
+        messageId: 'steer',
+        text: 'Use green',
+        attachmentIds: [],
+      }),
+      event(5, { kind: 'message.delta', step: 1, attempt: 1, delta: '' }),
     ]);
+    expect(activity.current).toEqual({
+      key: 'tool:read',
+      label: 'Reading page',
+    });
+    expect(activity.liveWorkKey).toBe('work:tool:read');
+    expect(workItems(activity)).toContainEqual(
+      expect.objectContaining({
+        name: 'read',
+        status: 'completed',
+        statusLabel: null,
+      }),
+    );
   });
 
-  it('restores a running tool after the message finishes', () => {
-    const turn = turnView([started, editing, writing, written]);
-    expect(buildAgentActivityView(turn).current).toMatchObject({
-      key: 'tool:edit',
-      label: 'Editing: Hero…',
+  it.each<AgentSessionEventPayload>([
+    { kind: 'message.delta', step: 1, attempt: 1, delta: '  \n' },
+    { kind: 'message.completed', step: 1, text: '' },
+  ])(
+    'does not end the phase for assistant output without visible text ($kind)',
+    (payload) => {
+      expect(
+        view([started, reading, read, event(4, payload)]).current?.label,
+      ).toBe('Reading page');
+    },
+  );
+
+  it.each(['guide', 'edit'])(
+    'replaces the retained phase immediately when %s starts and after it completes',
+    (name) => {
+      const next = event(4, {
+        kind: 'tool.started',
+        step: 1,
+        toolCallId: 'next',
+        name,
+        subject: null,
+        count: 0,
+      });
+      const nextDone = event(5, {
+        kind: 'tool.completed',
+        toolCallId: 'next',
+        name,
+        subject: null,
+        count: 0,
+        changedIds: [],
+        lint: null,
+      });
+      for (const suffix of [[next], [next, nextDone]]) {
+        expect(view([started, reading, read, ...suffix]).current?.label).toBe(
+          name === 'edit' ? 'Editing' : 'Thinking…',
+        );
+      }
+    },
+  );
+
+  it('gives a still-running priority tool precedence over a later completed phase', () => {
+    expect(
+      view([started, editing, { ...reading, seq: 3 }, { ...read, seq: 4 }])
+        .current,
+    ).toEqual({ key: 'tool:edit', label: 'Editing' });
+  });
+
+  it('does not revive a completed phase after an earlier parallel tool fails', () => {
+    const events = [
+      started,
+      editing,
+      { ...reading, seq: 3 },
+      { ...read, seq: 4 },
+      event(5, {
+        kind: 'tool.failed',
+        toolCallId: 'edit',
+        name: 'edit',
+        code: 'unavailable',
+      }),
+    ];
+    expect(view(events).current?.label).toBe('Thinking…');
+  });
+
+  it('retains a child read phase until the child ends, then clears it', () => {
+    const events = [
+      started,
+      event(2, {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'spawn',
+        name: 'spawn_agents',
+        subject: null,
+        count: 1,
+      }),
+      event(3, {
+        kind: 'agent.spawned',
+        childSessionId: 'child',
+        childTurnId: 'child-turn',
+        toolCallId: 'spawn',
+        index: 0,
+        frameId: 'child-frame',
+        name: null,
+        brief: 'Read the page',
+        modelId: 'test',
+      }),
+      event(4, {
+        kind: 'tool.completed',
+        toolCallId: 'spawn',
+        name: 'spawn_agents',
+        subject: null,
+        count: 1,
+        changedIds: [],
+        lint: null,
+      }),
+      { ...reading, seq: 5, sessionPath: ['child'], turnId: 'child-turn' },
+      { ...read, seq: 6, sessionPath: ['child'], turnId: 'child-turn' },
+    ];
+    expect(view(events).current).toEqual({
+      key: 'child/tool:read',
+      label: 'Reading page',
     });
-    expect(labels(turn)).toEqual(['Thinking', 'Editing: Hero', 'Writing']);
+    expect(
+      view([...events, event(7, { kind: 'turn.completed' }, ['child'])]).current
+        ?.label,
+    ).toBe('Thinking…');
+  });
+
+  it('ends the phase as soon as assistant text arrives and does not revive it after writing', () => {
+    const events = [started, reading, read];
+    const streaming = view([...events, writing]);
+    expect(streaming.current?.label).toBe('Thinking…');
+    expect(streaming.liveWorkKey).toBeNull();
+    expect(view([...events, writing, written]).current?.label).toBe(
+      'Thinking…',
+    );
+  });
+
+  it('does not retain a failed priority tool', () => {
+    const activity = view([
+      started,
+      reading,
+      event(3, {
+        kind: 'tool.failed',
+        toolCallId: 'read',
+        name: 'read',
+        code: 'unavailable',
+      }),
+    ]);
+    expect(activity.current?.label).toBe('Thinking…');
+    expect(workItems(activity)).toContainEqual(
+      expect.objectContaining({ name: 'read', status: 'failed' }),
+    );
+  });
+
+  it.each<AgentSessionEventPayload>([
+    { kind: 'turn.completed' },
+    { kind: 'turn.cancelled' },
+    { kind: 'turn.failed', code: 'internal' },
+  ])('clears the retained phase immediately on $kind', (payload) => {
+    expect(
+      view([started, reading, read, event(4, payload)]).current,
+    ).toBeNull();
   });
 });

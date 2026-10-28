@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, lstatSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -100,6 +100,7 @@ describe('test-only embedded WebDriver', () => {
         security: {
           capabilities: [
             'local-library',
+            'native-product',
             {
               identifier: 'e2e-main',
               description: 'enables the E2E-only embedded WebDriver',
@@ -154,10 +155,37 @@ describe('test-only embedded WebDriver', () => {
     });
   });
 
+  it('packages shared product and E2E permissions directly from regular source files', () => {
+    const build = readFileSync(resolve(tauriRoot, 'build.rs'), 'utf8');
+    const pattern = build.match(/permissions_path_pattern\("([^"]+)"\)/)?.[1];
+    expect(pattern).toBeDefined();
+    const permissionFiles = globSync(pattern!, { cwd: tauriRoot });
+
+    expect(permissionFiles).toEqual(
+      expect.arrayContaining([
+        'permissions/native-product.toml',
+        'e2e-permissions/canvas.toml',
+        'e2e-permissions/local-library.toml',
+      ]),
+    );
+    for (const file of permissionFiles) {
+      expect(lstatSync(resolve(tauriRoot, file)).isSymbolicLink(), file).toBe(
+        false,
+      );
+    }
+    expect(
+      permissionFiles.filter((file) =>
+        readFileSync(resolve(tauriRoot, file), 'utf8').includes(
+          'identifier = "allow-native-product"',
+        ),
+      ),
+    ).toEqual(['permissions/native-product.toml']);
+  });
+
   it('loads app-command permissions only in the instrumented E2E build', () => {
     const build = readFileSync(resolve(tauriRoot, 'build.rs'), 'utf8');
     expect(build).toMatch(
-      /if env::var_os\("CARGO_FEATURE_E2E_RUNTIME"\)\.is_some\(\)[\s\S]*permissions_path_pattern\("e2e-permissions\/\*\.toml"\)/,
+      /if env::var_os\("CARGO_FEATURE_E2E_RUNTIME"\)\.is_some\(\)[\s\S]*permissions_path_pattern\("\*permissions\/\*\.toml"\)/,
     );
     expect(readFileSync(resolve(tauriRoot, 'build.rs'), 'utf8')).toMatch(
       /let library_commands[\s\S]*local_library_open/,

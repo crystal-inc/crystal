@@ -1,4 +1,5 @@
 import { canvasStateFixture } from '../_canvasStateFixture';
+import * as InsertionQueries from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 /**
  * NodeDragInteraction — OVERLAY model (read-only-core compatible).
  *
@@ -23,6 +24,7 @@ import {
 import { createNode } from '@repo/engine/nodes';
 import {
   WorldTransformCache,
+  getNodeRotatedVisualBounds,
   SpatialIndex,
   mapAffinePoint,
   transformAffine,
@@ -50,6 +52,11 @@ import {
   type DragSample,
 } from '../../src/interactions/gestures/NodeDragInteraction/CanvasNodeDragSession';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import {
+  SceneGeometrySystem,
+  materializeSceneGeometry,
+} from '../../src/systems/SceneGeometryProjection';
+import { drawnSceneRead } from '../../src/interactions/helpers/drawnSceneRead';
 import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 import {
   beginInteractionOps,
@@ -1763,6 +1770,38 @@ function at(x: number, y: number): DragSample {
   return { pointerWorld: { x, y }, modifiers: MOVE_MODIFIERS };
 }
 
+it.each([false, true])(
+  'searches insertion targets only for eligible moving roots, mixed=%s',
+  (mixed) => {
+    const s = setup({ componentSet: true, select: ['v1'] });
+    if (mixed)
+      s.graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 300, y: 300, width: 20, height: 20 },
+        }),
+        id: 'ordinary',
+      });
+    const session = startSession(
+      s,
+      'v1',
+      { x: 160, y: 120 },
+      mixed ? ['v1', 'ordinary'] : ['v1'],
+    );
+    const query = vi.spyOn(InsertionQueries, 'findCanvasInsertionTarget');
+    try {
+      session.sample(at(190, 150));
+      session.sample(at(900, 700));
+      if (mixed) expect(query).toHaveBeenCalled();
+      else expect(query).not.toHaveBeenCalled();
+      expect(s.localScene.getEffectiveParent('v1')).toBe('cs');
+    } finally {
+      session.cancel('pointer-cancel');
+      s.drag.destroy();
+      query.mockRestore();
+    }
+  },
+);
+
 describe('CanvasNodeDragSession — Move', () => {
   it('commits one Move for a travelled gesture and releases the projection', async () => {
     const s = setup({ select: ['r1'] });
@@ -2611,6 +2650,108 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
  * drag consults `prepareDuplicateForest` and `canAcceptChild`.
  */
 describe('CanvasNodeDragSession — Duplicate semantics and placement legality', () => {
+  it.each([
+    [1, false],
+    [2, false],
+    [1, true],
+    [2, true],
+  ])(
+    'fits %i variants throughout a drag and commit=%s',
+    async (count, commit) => {
+      const s = setup({ componentSet: true, select: ['v1'] });
+      if (count === 2)
+        s.graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: {
+                x: 130,
+                y: 20,
+                width: 100,
+                height: 100,
+                rotation: 0,
+              },
+              componentVariant: { coordinates: {} },
+            }),
+            id: 'v2',
+          },
+          'cs',
+        );
+      materializeSceneGeometry(s.graph, ['cs']);
+      const geometry = new SceneGeometrySystem();
+      geometry.init(s.ctx);
+      geometry.update();
+      const initial = drawnSceneRead(s.ctx);
+      const originalSet = getNodeRotatedVisualBounds(initial.graph, 'cs');
+      const version = s.graph.getVersion();
+      const session = startSession(s, 'v1', { x: 150, y: 100 });
+      const samples = [
+        {
+          pointer: { x: 510, y: 300 },
+          variant: { x: 470, y: 270 },
+          set: { x: 210, y: 50, width: 380, height: 340 },
+        },
+        {
+          pointer: { x: 390, y: 100 },
+          variant: { x: 350, y: 70 },
+          set: { x: 210, y: 50, width: 260, height: 140 },
+        },
+        {
+          pointer: { x: 150, y: 100 },
+          variant: { x: 110, y: 70 },
+          set: originalSet,
+        },
+        {
+          pointer: { x: 510, y: 300 },
+          variant: { x: 470, y: 270 },
+          set: { x: 210, y: 50, width: 380, height: 340 },
+        },
+      ];
+      try {
+        for (const { pointer, variant, set } of samples) {
+          session.sample(inMode('Move', pointer.x, pointer.y));
+          geometry.update();
+          const read = drawnSceneRead(s.ctx);
+          expect(getNodeRotatedVisualBounds(read.graph, 'v1')).toEqual({
+            ...variant,
+            width: 100,
+            height: 100,
+          });
+          expect(getNodeRotatedVisualBounds(read.graph, 'cs')).toEqual(
+            count === 1 ? { ...variant, width: 100, height: 100 } : set,
+          );
+          if (count === 2)
+            expect(getNodeRotatedVisualBounds(read.graph, 'v2')).toEqual({
+              x: 230,
+              y: 70,
+              width: 100,
+              height: 100,
+            });
+          expect(s.graph.getVersion()).toBe(version);
+        }
+        if (commit) await session.finish();
+        else session.cancel('pointer-cancel');
+        geometry.update();
+        const settled = drawnSceneRead(s.ctx);
+        expect(getNodeRotatedVisualBounds(settled.graph, 'v1')).toMatchObject(
+          commit ? { x: 470, y: 270 } : { x: 110, y: 70 },
+        );
+        expect(getNodeRotatedVisualBounds(settled.graph, 'cs')).toEqual(
+          commit
+            ? count === 1
+              ? { x: 470, y: 270, width: 100, height: 100 }
+              : { x: 210, y: 50, width: 380, height: 340 }
+            : originalSet,
+        );
+        expect(s.presence.current).toBeNull();
+      } finally {
+        session.cancel('reset');
+        geometry.destroy();
+        s.drag.destroy();
+        s.graph.destroy();
+      }
+    },
+  );
+
   it('keeps a moved variant in its set beyond the old set bounds, in preview and on release', async () => {
     const s = setup({ componentSet: true, select: ['v1'] });
     const second = {

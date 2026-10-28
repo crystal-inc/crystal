@@ -5,6 +5,7 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import { distanceToPlacedBox, type SceneGraphLike } from '@repo/engine/scene';
+import { canReparentNode } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import {
   createEffectiveTransformFrame,
@@ -37,7 +38,9 @@ export class DragOutsideParentProtection {
       context.presence.getLocalPresence(),
     );
     for (const id of rootIds) {
-      const parentId = graph.getNode(id)?.parentId;
+      const node = graph.getNode(id);
+      if (!node || !canReparentNode(node)) continue;
+      const parentId = node.parentId;
       const parent = parentId ? graph.getNode(parentId) : null;
       if (!parentId || !parent) continue;
       const { width, height } = parent.components.transform;

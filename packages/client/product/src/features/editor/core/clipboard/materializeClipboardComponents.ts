@@ -10,13 +10,12 @@ import {
 import {
   concatAffine,
   invertAffine,
-  nodeLocalAffine,
-  translateAffine,
   transformComponentFromAffine,
   type Affine2D,
 } from '@repo/engine/geometry';
 import { materializeInstanceRoot } from '@repo/engine/operations';
 import {
+  instanceContentAffine,
   deepCloneSubtree,
   isInsideComponentByLookup,
   generateComponentLayerId,
@@ -167,13 +166,7 @@ export function materializeClipboardComponents(
       // The variant's affine is a distinct scope in the canonical occurrence
       // walk. Keeping it on a transparent container preserves text, paths,
       // strokes and clipping without folding scale into primitive dimensions.
-      const bridge = concatAffine(
-        translateAffine(
-          -variant.components.transform.x,
-          -variant.components.transform.y,
-        ),
-        nodeLocalAffine(variant),
-      );
+      const bridge = instanceContentAffine(variant);
       const contentsWorld = concatAffine(world, bridge);
       const transform = transformComponentFromAffine(
         instance.components.transform,

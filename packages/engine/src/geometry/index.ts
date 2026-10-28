@@ -33,7 +33,7 @@ export {
   getParentWorldOffset,
   localPositionUnderParent,
 } from './worldTransform';
-export { getNodeWorldCorners } from './worldCorners';
+export { getNodeWorldCorners, mapWorldBoxCorners } from './worldCorners';
 export {
   transformBoxesCoincide,
   type TransformBox,

@@ -61,6 +61,7 @@
     "react": "catalog:react-19",
     "react-easy-crop": "6.2.3",
     "react-markdown": "^10.1.0",
+    "streamdown": "2.7.1",
     "tus-js-client": "4.3.1",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "catalog:",

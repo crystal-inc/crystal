@@ -130,6 +130,11 @@ impl Affine {
         }
     }
 
+    /// Canvas2D-order coefficients for rendering adapters without a scene→Skia dependency.
+    pub(crate) fn coefficients(&self) -> [f32; 6] {
+        [self.a, self.b, self.c, self.d, self.tx, self.ty]
+    }
+
     /// Map one LOCAL point through this affine. `pub(crate)` so a twin test can
     /// compare another projection's corners against the body's own matrix
     /// rather than against a second copy of the formula.
@@ -199,4 +204,20 @@ pub fn local_affine(eff: &EffectiveLocal) -> Affine {
         .concat(&Affine::skew_deg(eff.skew))
         .concat(&Affine::scale(flip_x, 1.0))
         .concat(&Affine::translate(-eff.w * 0.5, -eff.h * 0.5))
+}
+
+/// Cancel a source variant root's canvas placement before walking its content.
+/// Instances own X/Y/rotation; source dimensions, skew and reflection remain content.
+/// Left-multiply the root local affine by this base to retain only its centered
+/// skew/reflection. Read effective geometry so live root gestures cancel too.
+pub(crate) fn instance_source_pose_base(eff: &EffectiveLocal) -> Affine {
+    if eff.rotation == 0.0 {
+        return Affine::translate(-eff.x, -eff.y);
+    }
+    Affine::translate(eff.w * 0.5, eff.h * 0.5)
+        .concat(&Affine::rotate_deg(-eff.rotation))
+        .concat(&Affine::translate(
+            -(eff.x + eff.w * 0.5),
+            -(eff.y + eff.h * 0.5),
+        ))
 }

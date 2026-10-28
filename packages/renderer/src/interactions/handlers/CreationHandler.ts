@@ -68,7 +68,12 @@ import {
   normalizeCanvasModifiers,
 } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
-import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
+import {
+  SceneGeometryProjection,
+  projectCommitGeometry,
+  materializeEngineGeometry,
+} from '../../systems/SceneGeometryProjection';
+import { mergeGeometryPlans } from '../../systems/sceneGeometry/readPlan';
 import { CreationGeometryHistory } from '../helpers/CreationGeometryHistory';
 import {
   captureCreationPropertySession,
@@ -201,6 +206,7 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private readonly tracker = new DragTracker();
+  private readonly geometry = new SceneGeometryProjection();
   private config: ElementConfig | null = null;
   private snapSession: CreationSnapSession | null = null;
   private snapBypass = false;
@@ -588,12 +594,7 @@ export class CreationHandler extends BaseInputHandler {
         if (this.authoredCreation !== lifecycle) return;
         gesture.begin([nodeId]);
         lifecycle.gestureReady = true;
-        gesture.preview({
-          kind: 'node',
-          id: nodeId,
-          patch: lifecycle.latestPatch,
-          transformSpace: 'local',
-        });
+        this.publishAuthoredGeometry(lifecycle);
       },
     );
     lifecycle.insertion = task;
@@ -612,10 +613,22 @@ export class CreationHandler extends BaseInputHandler {
     const patch = this.authoredGeometryPatch(worldPoint);
     lifecycle.latestPatch = patch;
     if (!lifecycle.gestureReady) return;
-    lifecycle.gesture.preview({
-      kind: 'node',
-      id: lifecycle.nodeId,
-      patch,
+    this.publishAuthoredGeometry(lifecycle);
+  }
+
+  private publishAuthoredGeometry(lifecycle: AuthoredCreationLifecycle): void {
+    const source = new Map([[lifecycle.nodeId, lifecycle.latestPatch]]);
+    const derived = projectCommitGeometry(
+      this.geometry,
+      this.context.state,
+      source,
+      new Map(),
+      lifecycle.graph,
+    );
+    const overrides = mergeGeometryPlans(source, derived ?? new Map());
+    lifecycle.gesture.previewPresenceFrame({
+      nodeIds: [...overrides.keys()],
+      overrides,
       transformSpace: 'local',
     });
   }

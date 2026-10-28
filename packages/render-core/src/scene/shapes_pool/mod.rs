@@ -19,6 +19,7 @@ mod tests;
 mod walk;
 
 pub use affine::{local_affine, Aabb, Affine};
+pub(crate) use affine::instance_source_pose_base;
 pub use pinned::PinnedShapes;
 pub(crate) use walk::{
     SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions,

@@ -33,7 +33,8 @@ function projectNodeWorldBox<T, Extra>(
   return project(world, width, height, extra);
 }
 
-function mapWorldCorners(
+/** Project a placed box, including optional local stroke outsets, without rebuilding its affine. */
+export function mapWorldBoxCorners(
   world: Affine2D,
   width: number,
   height: number,
@@ -60,7 +61,7 @@ export function getNodeWorldCorners(
   id: string,
   outset?: SideValues<number>,
 ): WorldCorners | null {
-  return projectNodeWorldBox(graph, id, mapWorldCorners, outset);
+  return projectNodeWorldBox(graph, id, mapWorldBoxCorners, outset);
 }
 
 /** The identical corner envelope without materializing intermediate points. */

@@ -1,3 +1,4 @@
+import type { NodeComponents } from '@repo/engine/nodes';
 import { LocalMutationDeniedError } from '@repo/engine/scene';
 import {
   measureDevWork,
@@ -40,6 +41,8 @@ export interface NodePresenceFrame {
   readonly overrides: ReadonlyMap<string, NodeComponentOverride>;
   readonly transformSpace: 'world' | 'local';
   readonly rigidTranslation?: RigidGestureTranslation;
+  /** Sparse semantic changes that native box modifiers cannot express. */
+  readonly semanticOverrides?: ReadonlyMap<string, NodeComponentOverride>;
 }
 
 type NodeLiveEditInput =
@@ -76,6 +79,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   private overrides: ReadonlyMap<string, NodeComponentOverride> = new Map();
   private frameNodeIds: readonly string[] | undefined;
   private usedPresence = false;
+  private readonly presenceComponentIds = new Set<string>();
   private seedNodeIds: readonly string[] | undefined;
   private finalizeCommit: NodeLiveEditFinalize | undefined;
   private rigidTranslation: RigidGestureTranslation | undefined;
@@ -188,6 +192,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
     const routedToPresence = this.backendFor(intent.patch) === 'presence';
     if (routedToPresence) {
       this.usedPresence = true;
+      this.projectPresenceComponents(this.overrides);
     } else {
       this.localScene.overrideNode(intent.id, intent.patch);
     }
@@ -221,7 +226,38 @@ class NodeLiveEditProjection implements LiveEditProjection<
     this.frameNodeIds = frame.nodeIds;
     this.rigidTranslation = frame.rigidTranslation;
     this.usedPresence = true;
+    this.projectPresenceComponents(frame.semanticOverrides);
     this.publishCurrentFrame();
+  }
+
+  /** Native modifiers carry boxes and baked contours; semantic component changes
+   * must reach the native graph through this gesture's ordinary scene overlay. */
+  private projectPresenceComponents(
+    overrides?: ReadonlyMap<string, NodeComponentOverride>,
+  ): void {
+    if (!overrides?.size && this.presenceComponentIds.size === 0) return;
+    const nextIds = new Set<string>();
+    this.localScene.batch(() => {
+      for (const [id, patch] of overrides ?? []) {
+        let components: NodeComponentOverride | undefined;
+        for (const key in patch) {
+          if (key === 'transform' || key === 'points' || key === 'path')
+            continue;
+          components ??= {};
+          Object.assign(components, {
+            [key]: patch[key as keyof NodeComponents],
+          });
+        }
+        if (components) {
+          nextIds.add(id);
+          this.localScene.replaceOverride(id, components);
+        }
+      }
+      for (const id of this.presenceComponentIds)
+        if (!nextIds.has(id)) this.localScene.releaseOverride(id);
+    });
+    this.presenceComponentIds.clear();
+    for (const id of nextIds) this.presenceComponentIds.add(id);
   }
 
   private snapshot() {
@@ -291,6 +327,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
         }
         this.authoredEditPublisher?.clear();
         this.localScene.clear();
+        this.presenceComponentIds.clear();
         // Do not mutate the map owned by the last published snapshot.
         this.overrides = new Map();
         this.frameNodeIds = undefined;

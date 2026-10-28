@@ -527,6 +527,57 @@ function selectionCorners(
   return { corners, fixedAnchor };
 }
 
+describe('TransformInteraction resize — auto-fitting parent paint', () => {
+  it('resizes the Component Set background together with its wrapper before release', async () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createNode('frame', {
+      transform: { x: 100, y: 200, width: 320, height: 140, rotation: 0 },
+      componentSet: { defaultVariantId: 'first', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    for (const [id, x] of [
+      ['first', 20],
+      ['second', 200],
+    ] as const) {
+      const variant = createNode('frame', {
+        transform: { x, y: 20, width: 100, height: 100, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      });
+      variant.id = id;
+      graph.addNode(variant, set.id);
+    }
+    const selectedIds = new Set(['second']);
+    const { ctx, presence } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    const target = { x: grab.x + 80, y: grab.y };
+    try {
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+      const live = presence.getLocalPresence() as GesturePresence;
+      const boxes = presenceBodyBoxes(graph, ['set', 'first', 'second'], live);
+      const body =
+        boxes.get('set') ?? graph.getNode('set')!.components.transform;
+      expect(body.width).toBe(400);
+      expect(body.height).toBe(140);
+      expect(graph.getNode('set')!.components.transform.width).toBe(320);
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+      expect(graph.getNode('set')!.components.transform.width).toBe(400);
+      expect(presence.getLocalPresence()).toBeNull();
+    } finally {
+      await interaction.onPointerUp(ptr('pointercancel', target.x, target.y));
+      graph.destroy();
+    }
+  });
+});
+
 describe('TransformInteraction resize — parent-owned fill axes', () => {
   it.each([
     [

@@ -23,6 +23,9 @@ import {
 } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { effectiveWorldBox } from '../../src/rendering/helpers/effectiveWorldBox';
+import { materializeSceneGeometry } from '../../src/systems/SceneGeometryProjection';
 import {
   computeCombinedBounds,
   getWorldTransform,
@@ -1596,3 +1599,184 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expectTransformClose(graph, memberTransforms(fresh.graph, IDS), 0);
   });
 });
+
+describe('TransformInteraction rotate — dependent layout preview', () => {
+  it.each(['hug', 'component-set'] as const)(
+    'updates the %s parent background while its Auto Layout child rotates',
+    async (kind) => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame', {
+        transform: {
+          x: 100,
+          y: 200,
+          width: kind === 'hug' ? 100 : 240,
+          height: kind === 'hug' ? 40 : 80,
+          rotation: 0,
+        },
+        ...(kind === 'component-set'
+          ? {
+              componentSet: {
+                defaultVariantId: 'rotating-child',
+                variantAxes: [],
+              },
+            }
+          : {}),
+        children: {
+          clipContent: false,
+          ...(kind === 'hug'
+            ? {
+                flexLayout: {
+                  ...DEFAULT_FLEX_LAYOUT,
+                  direction: 'horizontal',
+                  distribution: { mode: 'packed', gap: 0 },
+                  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                  sizing: { horizontal: 'hug', vertical: 'hug' },
+                },
+              }
+            : {}),
+        },
+      });
+      const child = createNode('frame', {
+        transform: {
+          x: kind === 'hug' ? 0 : 20,
+          y: kind === 'hug' ? 0 : 20,
+          width: 100,
+          height: 40,
+          rotation: 0,
+        },
+        ...(kind === 'component-set'
+          ? { componentVariant: { coordinates: {} } }
+          : {}),
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'horizontal',
+            distribution: { mode: 'packed', gap: 0 },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      });
+      child.id = 'rotating-child';
+      graph.addNode(parent);
+      graph.addNode(child, parent.id);
+      if (kind === 'component-set')
+        graph.addNode(
+          createNode('frame', {
+            transform: { x: 200, y: 20, width: 20, height: 20, rotation: 0 },
+            componentVariant: { coordinates: {} },
+          }),
+          parent.id,
+        );
+      graph.addNode(
+        createNode('rect', {
+          transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+        }),
+        child.id,
+      );
+      materializeSceneGeometry(graph, [parent.id]);
+      const selected = new Set([child.id]);
+      const { ctx, presence } = makeCtx(graph, selected);
+      const grab = rotationGrab(graph, ctx, selected);
+      const interaction = new TransformInteraction(ctx);
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', grab.point.x, grab.point.y),
+          grab.point,
+          RECT,
+        ),
+      ).toBe(true);
+      const target = cursorAfter(grab.point, grab.centre, 90);
+      try {
+        for (const degrees of [90, 0, 90]) {
+          const sample = cursorAfter(grab.point, grab.centre, degrees);
+          interaction.onPointerMove(
+            ptr('pointermove', sample.x, sample.y),
+            sample,
+            RECT,
+          );
+          const live = effectiveWorldBox(
+            graph,
+            ctx.worldTransformCache,
+            ctx.presence,
+            parent.id,
+          )!;
+          expect(live.width).toBeCloseTo(
+            kind === 'hug' ? (degrees ? 40 : 100) : degrees ? 210 : 240,
+            7,
+          );
+          expect(live.height).toBeCloseTo(
+            kind === 'hug' ? (degrees ? 100 : 40) : degrees ? 140 : 80,
+            7,
+          );
+          expect(graph.getNode(parent.id)!.components.transform.height).toBe(
+            kind === 'hug' ? 40 : 80,
+          );
+        }
+      } finally {
+        await interaction.onPointerUp(ptr('pointercancel', target.x, target.y));
+        expect(presence.getLocalPresence()).toBeNull();
+        graph.destroy();
+      }
+    },
+  );
+});
+
+it.each(['roots', 'subtree'] as const)(
+  'does not walk layout during a free rotation of 5000 %s',
+  async (kind) => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 100, y: 200, width: 300, height: 300, rotation: 0 },
+    });
+    const selected = new Set<string>();
+    graph.batchUpdate(() => {
+      if (kind === 'subtree') {
+        graph.addNode(frame);
+        selected.add(frame.id);
+      }
+      for (let index = 0; index < 5000; index++) {
+        const child = createNode('rect', {
+          transform: {
+            x: index % 100,
+            y: Math.floor(index / 100),
+            width: 2,
+            height: 3,
+            rotation: 0,
+          },
+        });
+        graph.addNode(child, kind === 'subtree' ? frame.id : null);
+        if (kind === 'roots') selected.add(child.id);
+      }
+    });
+    const { ctx, presence } = makeCtx(graph, selected);
+    const grab = rotationGrab(graph, ctx, selected);
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.point.x, grab.point.y),
+        grab.point,
+        RECT,
+      ),
+    ).toBe(true);
+    const childReads = vi.spyOn(graph, 'getChildIds');
+    const target = cursorAfter(grab.point, grab.centre, 15);
+    try {
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+      expect(childReads).not.toHaveBeenCalled();
+      const live = presence.getLocalPresence() as {
+        overrides: ReadonlyMap<string, unknown>;
+      };
+      expect(live.overrides.size).toBe(kind === 'roots' ? 5000 : 1);
+    } finally {
+      childReads.mockRestore();
+      await interaction.onPointerUp(ptr('pointercancel', target.x, target.y));
+      graph.destroy();
+    }
+  },
+);

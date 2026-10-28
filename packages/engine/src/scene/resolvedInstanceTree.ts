@@ -1,9 +1,9 @@
+import { instanceContentAffine } from './instanceContentAffine';
 import {
   concatAffine,
   invertAffine,
   nodeLocalAffine,
   nodeWorldAffine,
-  translateAffine,
   type Affine2D,
 } from '../geometry';
 import { hasComponent } from '../nodes/guards';
@@ -581,19 +581,6 @@ function variantNode(
   });
 }
 
-function variantWorld(instanceWorld: Affine2D, variant: BaseNode): Affine2D {
-  return concatAffine(
-    concatAffine(
-      instanceWorld,
-      translateAffine(
-        -variant.components.transform.x,
-        -variant.components.transform.y,
-      ),
-    ),
-    nodeLocalAffine(variant),
-  );
-}
-
 function findLongestLayerPrefix(
   context: ResolveContext,
   scope: ComponentScope,
@@ -661,13 +648,7 @@ export function resolveInstanceLayer(
       ...remaining.slice(0, found.consumed),
     ];
     const traversedPath = [...scope.pathPrefix];
-    let world = concatAffine(
-      scope.instanceWorld,
-      translateAffine(
-        -variant.components.transform.x,
-        -variant.components.transform.y,
-      ),
-    );
+    let world = scope.instanceWorld;
     let visible = scope.visible;
     let clips = scope.clipChain;
     let targetNode: BaseNode | undefined;
@@ -695,7 +676,12 @@ export function resolveInstanceLayer(
         propertyVisible,
         componentText,
       );
-      world = concatAffine(world, nodeLocalAffine(effective));
+      world = concatAffine(
+        world,
+        source.id === variant.id
+          ? instanceContentAffine(effective)
+          : nodeLocalAffine(effective),
+      );
       visible = effective.components.appearance.visible;
       if (source.id === found.source.id) targetNode = effective;
       if (source.id !== found.source.id) {
@@ -908,7 +894,10 @@ function walkComponentScopes(
       const variantKey = variantSourceKey(scope);
       const variant = variantNode(context, scope);
       if (!variant) continue;
-      const world = variantWorld(scope.instanceWorld, variant);
+      const world = concatAffine(
+        scope.instanceWorld,
+        instanceContentAffine(variant),
+      );
       const effectiveVariant = effectiveNode(
         context,
         scope.source.address.pageId,

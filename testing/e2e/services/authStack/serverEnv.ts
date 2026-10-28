@@ -127,7 +127,6 @@ export function composeServerEnv(
     AGENT_E2E_SCRIPTED_MODEL: 'true',
     AGENT_WORKER_ENABLED: 'true',
     CRYSTAL_AGENT_LOOK: 'false',
-    CRYSTAL_CRITIC_ENABLED: 'false',
     ...secrets,
   };
 

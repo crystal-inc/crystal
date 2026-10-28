@@ -1,50 +1,60 @@
 import type { AgentChatItemView, AgentChatTurnView } from './agentChatView';
 import { isTerminalPhase } from './agentTimeline';
+import {
+  buildAgentChatBlocks,
+  findAgentChatItem,
+  type AgentChatBlock,
+} from './agentChatBlocks';
 
-export type AgentActivityHistoryItem =
-  | Readonly<{ kind: 'status'; key: string; label: string }>
-  | AgentChatItemView;
 export interface AgentActivityView {
   readonly current: Readonly<{ key: string; label: string }> | null;
-  readonly history: readonly AgentActivityHistoryItem[];
-  readonly messages: readonly AgentChatItemView[];
+  readonly work: readonly AgentChatBlock[];
+  readonly liveWorkKey: string | null;
+  readonly finalMessage: Extract<AgentChatItemView, { kind: 'text' }> | null;
 }
 
-const STATUS_LABELS = { thinking: 'Thinking', writing: 'Writing' } as const;
-
-function indexItems(
-  items: readonly AgentChatItemView[],
-  result = new Map<string, AgentChatItemView>(),
-): Map<string, AgentChatItemView> {
-  for (const item of items) {
-    result.set(item.key, item);
-    if (item.kind === 'tool') indexItems(item.subagents, result);
-    if (item.kind === 'child') indexItems(item.items, result);
-  }
-  return result;
-}
+/** Tools whose phase label replaces Thinking, including immediate result interpretation. */
+export const THINKING_PRIORITY_TOOLS: readonly string[] = [
+  'edit',
+  'read',
+  'native:claude:Bash',
+  'native:claude:Read',
+  'native:codex:exec_command',
+  'native:codex:write_stdin',
+  'native:claude:Edit',
+  'native:claude:Write',
+  'native:codex:apply_patch',
+];
 
 function activeItem(
   items: readonly AgentChatItemView[],
+  toolNames?: readonly string[],
 ): Exclude<
   AgentChatItemView,
   { kind: 'text' | 'user-message' | 'notice' }
 > | null {
-  for (const item of [...items].reverse()) {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
     if (item.kind === 'tool') {
-      const child = activeItem(item.subagents);
+      const child = activeItem(item.subagents, toolNames);
       if (child) return child;
-      if (item.status === 'running') return item;
+      if (
+        item.status === 'running' &&
+        (!toolNames || toolNames.includes(item.name))
+      )
+        return item;
     }
-    if (item.kind === 'child' && !item.done)
-      return activeItem(item.items) ?? item;
+    if (item.kind === 'child' && !item.done) {
+      const child = activeItem(item.items, toolNames);
+      if (child) return child;
+      if (!toolNames) return item;
+    }
   }
   return null;
 }
 
 function currentActivity(
   turn: AgentChatTurnView,
-  items: ReadonlyMap<string, AgentChatItemView>,
 ): AgentActivityView['current'] {
   if (isTerminalPhase(turn.phase)) return null;
   if (turn.phase === 'queued')
@@ -53,68 +63,54 @@ function currentActivity(
       label: turn.pending ? 'Starting…' : 'Queued',
     };
   const current = turn.activity?.current;
+  // Writing is still ongoing work, represented by the same Thinking indicator.
+  if (current?.kind === 'status' && current.status === 'writing')
+    return { key: current.key, label: 'Thinking…' };
+  const priority = activeItem(turn.items, THINKING_PRIORITY_TOOLS);
+  if (priority) return { key: priority.key, label: priority.label };
   if (current?.kind === 'status')
-    return { key: current.key, label: `${STATUS_LABELS[current.status]}…` };
-  const recorded = current?.kind === 'item' ? items.get(current.key) : null;
+    return { key: current.key, label: 'Thinking…' };
+  const recorded =
+    current?.kind === 'item'
+      ? findAgentChatItem(turn.items, current.key)
+      : null;
+  if (
+    recorded?.kind === 'tool' &&
+    recorded.status === 'completed' &&
+    THINKING_PRIORITY_TOOLS.includes(recorded.name)
+  )
+    return { key: recorded.key, label: recorded.label };
   const active =
     recorded && (recorded.kind === 'tool' || recorded.kind === 'child')
       ? recorded
       : activeItem(turn.items);
-  if (active) return { key: active.key, label: `${active.label}…` };
-  return {
-    key: `activity:${turn.turnId}:status`,
-    label: turn.items.some((item) => item.kind === 'text' && item.streaming)
-      ? 'Writing…'
-      : 'Thinking…',
-  };
+  if (active) return { key: active.key, label: 'Thinking…' };
+  return { key: `activity:${turn.turnId}:status`, label: 'Thinking…' };
 }
 
-/** One live row, with prior generic activities and all expandable cards in event order. */
+/** One ordered work stream and one final answer, independent of disclosure state. */
 export function buildAgentActivityView(
   turn: AgentChatTurnView,
 ): AgentActivityView {
-  const items = indexItems(turn.items);
-  const current = currentActivity(turn, items);
-  const archiveMessages =
-    isTerminalPhase(turn.phase) &&
-    turn.items.some((item) => item.kind === 'user-message');
-  const lastMessage =
-    archiveMessages && turn.phase === 'completed'
-      ? turn.items.findLast((item) => item.kind === 'text')
-      : undefined;
-  const messages = turn.items.filter((item) =>
-    archiveMessages
-      ? item === lastMessage
-      : item.kind === 'text' || item.kind === 'user-message',
+  const finalMessage =
+    turn.phase === 'completed'
+      ? (turn.items.findLast((item) => item.kind === 'text') ?? null)
+      : null;
+  const work = buildAgentChatBlocks(
+    turn.items.filter((item) => item !== finalMessage),
   );
-  const topLevel = new Map(
-    turn.items
-      .filter((item) =>
-        archiveMessages
-          ? item !== lastMessage
-          : item.kind !== 'text' && item.kind !== 'user-message',
-      )
-      .map((item) => [item.key, item]),
+  // A tool finishing, or a user steering, does not close the gap between assistant messages.
+  const lastText = work.findLastIndex(
+    (block) => block.kind === 'text' && block.text.trim().length > 0,
   );
-  const history: AgentActivityHistoryItem[] = [];
-  const added = new Set<string>();
-  for (const entry of turn.activity?.entries ?? []) {
-    if (entry.kind === 'status') {
-      if (entry.key !== current?.key)
-        history.push({
-          kind: 'status',
-          key: entry.key,
-          label: STATUS_LABELS[entry.status],
-        });
-    } else {
-      const item = topLevel.get(entry.key);
-      if (item && !added.has(item.key)) {
-        history.push(item);
-        added.add(item.key);
-      }
-    }
-  }
-  for (const item of topLevel.values())
-    if (!added.has(item.key)) history.push(item);
-  return { current, history, messages };
+  const lastWork = work.findLastIndex(
+    (block) =>
+      block.kind === 'activity-group' &&
+      block.items.some((item) => item.kind === 'tool' || item.kind === 'child'),
+  );
+  const liveWorkKey =
+    !isTerminalPhase(turn.phase) && lastWork > lastText
+      ? work[lastWork]!.key
+      : null;
+  return { current: currentActivity(turn), work, liveWorkKey, finalMessage };
 }

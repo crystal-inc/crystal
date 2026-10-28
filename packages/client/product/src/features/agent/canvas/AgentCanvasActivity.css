@@ -21,28 +21,11 @@
   stroke-opacity: 0.32;
 }
 
-.agent-canvas-trace {
-  fill: none;
-  stroke: var(--agent-canvas-ink);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 16 84;
-  filter: drop-shadow(
-    0 0 3px color-mix(in srgb, var(--primary) 30%, transparent)
-  );
-  animation: agent-canvas-trace 2.8s linear infinite;
-}
-
 .agent-canvas-sweep {
   transform-box: fill-box;
   animation: agent-canvas-sweep 2.8s ease-in-out infinite;
 }
 
-.agent-canvas-region[data-operation='read'] .agent-canvas-trace {
-  stroke-dasharray: 4 96;
-  stroke-opacity: 0.6;
-}
 .agent-canvas-region[data-operation='read'] .agent-canvas-wash {
   fill-opacity: 0.012;
 }
@@ -62,9 +45,7 @@
   stroke-dasharray: none;
   stroke-opacity: 0.65;
 }
-.agent-canvas-region[data-phase='settled'] .agent-canvas-trace,
 .agent-canvas-region[data-phase='settled'] .agent-canvas-sweep,
-.agent-canvas-region[data-phase='error'] .agent-canvas-trace,
 .agent-canvas-region[data-phase='error'] .agent-canvas-sweep {
   display: none;
 }
@@ -80,11 +61,6 @@
   }
   to {
     opacity: 1;
-  }
-}
-@keyframes agent-canvas-trace {
-  to {
-    stroke-dashoffset: -100;
   }
 }
 @keyframes agent-canvas-sweep {
@@ -109,11 +85,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .agent-canvas-region,
-  .agent-canvas-trace,
   .agent-canvas-sweep {
     animation: none !important;
   }
-  .agent-canvas-trace,
   .agent-canvas-sweep {
     display: none;
   }

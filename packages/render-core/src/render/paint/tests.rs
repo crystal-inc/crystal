@@ -3101,6 +3101,227 @@ fn fast_mode_bake_keeps_layer_blur() {
 // snapshot) the instance paints the variant subtree INLINE through the lens —
 // the exact production path for the bug.
 #[test]
+fn variant_root_drag_does_not_move_instance_content() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 100.0, 0));
+    pool.upsert(rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF));
+    pool.upsert(Shape {
+        id: 20,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: 200.0,
+        y: 200.0,
+        w: 100.0,
+        h: 100.0,
+        instance_variant: Some(10),
+        ..Shape::default()
+    });
+    for grouped in [false, true] {
+        let mut modifiers = Modifiers::new();
+        if grouped {
+            modifiers.set_translation_group(&[10], 100.0, 0.0);
+        } else {
+            modifiers.set_modifier(10, 100.0, 0.0);
+        }
+        let mut surface = paint_to_surface(&pool, &modifiers, &test_viewport());
+        assert_eq!(
+            read_px(&mut surface, 140, 40),
+            [255, 0, 0, 255],
+            "the source variant must follow its drag"
+        );
+        assert_eq!(
+            read_px(&mut surface, 240, 240),
+            [255, 0, 0, 255],
+            "the instance must keep its content at its own origin (grouped={grouped})"
+        );
+        assert_eq!(
+            read_px(&mut surface, 340, 240),
+            [0, 0, 0, 0],
+            "source placement must not translate instance content"
+        );
+    }
+}
+
+#[test]
+fn variant_root_rotation_is_placement_but_instance_and_child_rotations_are_content() {
+    for live in [false, true] {
+        for grouped in [false, true] {
+            let mut pool = ShapesPool::new();
+            let mut variant = frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 80.0, 0);
+            variant.rotation = 37.0;
+            variant.clip_content = true;
+            pool.upsert(variant);
+            let mut child = rect(11, 10, 20.0, 10.0, 30.0, 10.0, 0xFF0000FF);
+            child.rotation = if live { 0.0 } else { 90.0 };
+            pool.upsert(child);
+            pool.upsert(rect(12, 10, -30.0, 30.0, 20.0, 20.0, 0x0000FFFF));
+            pool.upsert(Shape {
+                id: 20,
+                parent: ROOT_PARENT,
+                kind: Kind::Instance,
+                x: 200.0,
+                y: 200.0,
+                w: 100.0,
+                h: 80.0,
+                rotation: if live { 0.0 } else { 90.0 },
+                instance_variant: Some(10),
+                ..Shape::default()
+            });
+            let mut modifiers = Modifiers::new();
+            if live {
+                modifiers.set_box(10, 10.0, 10.0, 100.0, 80.0, 90.0, 0.0, false);
+                modifiers.set_box(11, 20.0, 10.0, 30.0, 10.0, 90.0, 0.0, false);
+                modifiers.set_box(20, 200.0, 200.0, 100.0, 80.0, 90.0, 0.0, false);
+            }
+            if grouped {
+                modifiers.set_translation_group(&[10], 100.0, 70.0);
+            } else {
+                modifiers.set_modifier(10, 100.0, 70.0);
+            }
+            let mut surface = paint_to_surface(&pool, &modifiers, &test_viewport());
+            assert_eq!(read_px(&mut surface, 265, 225), [255, 0, 0, 255],
+                "instance and child rotations remain, root pose cancels (live={live}, grouped={grouped})");
+            assert_eq!(
+                read_px(&mut surface, 275, 235),
+                [0, 0, 0, 0],
+                "the child rotation must still affect its silhouette"
+            );
+            assert_eq!(read_px(&mut surface, 250, 170), [0, 0, 0, 0],
+                "the source clip still clips overflow inside the rotated instance");
+        }
+    }
+}
+
+#[test]
+fn variant_snapshot_ignores_root_drag_but_keeps_child_edits_and_padding() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 100.0, 0));
+    pool.upsert(rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF));
+    for move_child in [false, true] {
+        let mut modifiers = Modifiers::new();
+        modifiers.set_modifier(10, 100.0, 70.0);
+        if move_child {
+            modifiers.set_modifier(11, 30.0, 0.0);
+        }
+        let mut surface = surfaces::raster_n32_premul((140, 140)).expect("snapshot surface");
+        // Ten units of surrounding padding; the body begins at (10,10).
+        snapshot_variant(
+            surface.canvas(),
+            &pool,
+            &modifiers,
+            &crate::render::images::EmptyImageProvider,
+            10,
+            0.0,
+            0.0,
+            1.0,
+            None,
+            &crate::render::text::EmptyTextLayoutProvider,
+        );
+        let x = if move_child { 80 } else { 40 };
+        assert_eq!(
+            read_px(&mut surface, x, 40),
+            [255, 0, 0, 255],
+            "snapshots keep content changes while excluding source-root placement"
+        );
+        assert_eq!(
+            read_px(&mut surface, 5, 5),
+            [0, 0, 0, 0],
+            "padding stays transparent"
+        );
+    }
+}
+
+#[test]
+fn variant_snapshot_cancels_root_rotation_at_scaled_padded_bake_origin() {
+    let mut pool = ShapesPool::new();
+    let mut variant = frame(10, ROOT_PARENT, 31.0, 27.0, 100.0, 80.0, 0);
+    variant.rotation = 37.0;
+    variant.fills = solid_fills(0x0000FFFF);
+    variant.effects = vec![Effect {
+        kind: EffectKind::DropShadow,
+        blend_mode: BlendMode::Normal,
+        visible: true,
+        rgba: 0x000000FF,
+        offset: (-20.0, 0.0),
+        radius: 0.0,
+        spread: 0.0,
+    }];
+    pool.upsert(variant);
+    let mut child = rect(11, 10, 20.0, 10.0, 30.0, 10.0, 0xFF0000FF);
+    child.rotation = 90.0;
+    pool.upsert(child);
+    for live in [false, true] {
+        for move_child in [false, true] {
+            let mut modifiers = Modifiers::new();
+            if live {
+                modifiers.set_box(10, 131.0, 97.0, 100.0, 80.0, 90.0, 0.0, false);
+            }
+            if move_child {
+                modifiers.set_modifier(11, 30.0, 0.0);
+            }
+            let mut surface = surfaces::raster_n32_premul((280, 240)).expect("snapshot surface");
+            // Bake left/top (11,17) leave (20,10) padding around the source body.
+            snapshot_variant(
+                surface.canvas(),
+                &pool,
+                &modifiers,
+                &crate::render::images::EmptyImageProvider,
+                10,
+                11.0,
+                17.0,
+                2.0,
+                None,
+                &crate::render::text::EmptyTextLayoutProvider,
+            );
+            let x = if move_child { 170 } else { 110 };
+            assert_eq!(
+                read_px(&mut surface, x, 50),
+                [255, 0, 0, 255],
+                "scaled padded snapshots retain child rotation/edits (live={live})"
+            );
+            assert_eq!(read_px(&mut surface, 5, 5), [0, 0, 0, 0]);
+            assert_eq!(
+                read_px(&mut surface, 10, 100),
+                [0, 0, 0, 255],
+                "the root shadow remains in the padded margin"
+            );
+        }
+    }
+}
+
+#[test]
+fn variant_child_drag_still_updates_instance_content() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 100.0, 0));
+    pool.upsert(rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF));
+    pool.upsert(Shape {
+        id: 20,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: 200.0,
+        y: 200.0,
+        w: 100.0,
+        h: 100.0,
+        instance_variant: Some(10),
+        ..Shape::default()
+    });
+    let mut modifiers = Modifiers::new();
+    modifiers.set_modifier(10, 100.0, 0.0);
+    modifiers.set_modifier(11, 30.0, 0.0);
+    let mut surface = paint_to_surface(&pool, &modifiers, &test_viewport());
+    assert_eq!(
+        read_px(&mut surface, 270, 240),
+        [255, 0, 0, 255],
+        "child edits propagate"
+    );
+    assert_eq!(
+        read_px(&mut surface, 240, 240),
+        [0, 0, 0, 0],
+        "old child position is empty"
+    );
+}
+
+#[test]
 fn instance_visibility_override_is_bidirectional() {
     const VISIBLE_DEF: u32 = 7;
 

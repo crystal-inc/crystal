@@ -21,6 +21,7 @@ import {
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
 import {
   hoveredNodeId,
   projectSelectedTargets,
@@ -324,7 +325,12 @@ export class SelectionChromePreparation {
       ? null
       : projectSelectedTargets(selection, {
           pageId: key.page,
-          graph: resolvedGraph,
+          graph: presenceSceneGraph(
+            resolvedGraph,
+            ctx.worldTransformCache,
+            presence,
+            graph,
+          ),
           components,
         });
     const resolvedTargets = projection?.resolvedInstances ?? [];

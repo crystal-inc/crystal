@@ -21,6 +21,11 @@ import {
 } from '../core/AuthoredEditProjection';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 import { projectPlannedEditIntents } from './projectPlannedEditIntents';
+import {
+  projectEditGeometry,
+  type SceneGeometryProjection,
+} from '../systems/SceneGeometryProjection';
+import { mergeGeometryPlans } from '../systems/sceneGeometry/readPlan';
 
 interface SceneEditRead {
   readonly pageId: string;
@@ -67,12 +72,15 @@ class SceneLiveEditProjection implements LiveEditProjection<
   private readonly gestureId: string | undefined;
   private readonly authoredEditPublisher: AuthoredEditProjectionPublisher | null;
   private projectedNodeIds = new Set<string>();
+  private readonly geometry?: SceneGeometryProjection;
 
   constructor(options: {
     readonly readLatest: () => SceneEditRead;
     readonly preview: SceneLiveEditPreview;
+    readonly geometry?: SceneGeometryProjection;
   }) {
     this.readLatest = options.readLatest;
+    this.geometry = options.geometry;
     this.previewTarget = options.preview;
     this.gestureId =
       options.preview.kind === 'presence' ||
@@ -124,9 +132,18 @@ class SceneLiveEditProjection implements LiveEditProjection<
   }
 
   preview(_owner: symbol | string, intents: readonly EditIntent[]): void {
-    const plans = this.requirePlans(this.readLatest(), intents);
-    const projections = projectPlannedEditIntents(plans);
+    const read = this.readLatest();
+    const plans = this.requirePlans(read, intents);
     if (this.previewTarget.kind === 'none') return;
+    const source = projectPlannedEditIntents(plans);
+    const derived = this.geometry
+      ? projectEditGeometry(this.geometry, read, source, [...source.keys()])
+      : null;
+    if (derived?.diagnostics.length)
+      throw new Error('Scene edit preview geometry did not converge');
+    const projections = derived
+      ? mergeGeometryPlans(source, derived.patches)
+      : source;
     if (this.previewTarget.kind === 'presence') {
       const nodeIds = new Set(this.previewTarget.seedNodeIds);
       for (const nodeId of projections.keys()) nodeIds.add(nodeId);
@@ -229,6 +246,7 @@ export class SceneLiveEditSession {
       | 'commitEditIntents'
     >;
     readonly preview: SceneLiveEditPreview;
+    readonly geometry?: SceneGeometryProjection;
   }) {
     this.isEditable = () => options.state.isEditable();
     const readLatest = (): SceneEditRead => ({
@@ -239,6 +257,7 @@ export class SceneLiveEditSession {
     const projection = new SceneLiveEditProjection({
       readLatest,
       preview: options.preview,
+      geometry: options.geometry,
     });
     const owner =
       options.preview.kind === 'local-scene'
