@@ -98,5 +98,12 @@ pub(crate) fn local_matrix(eff: &EffectiveLocal) -> Matrix {
         * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
 }
 
+/// Skia adapter for the scene-owned instance source-pose cancellation policy.
+pub(crate) fn instance_source_pose_base_matrix(eff: &EffectiveLocal) -> Matrix {
+    let [a, b, c, d, tx, ty] =
+        crate::scene::shapes_pool::instance_source_pose_base(eff).coefficients();
+    Matrix::new_all(a, c, tx, b, d, ty, 0.0, 0.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests;

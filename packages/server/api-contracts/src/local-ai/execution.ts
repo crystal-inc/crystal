@@ -119,7 +119,18 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type LocalAiCommand = z.infer<typeof LocalAiCommandSchema>;
+/** Provider-owned execution is progress only: no arguments, results, or host tool request. */
+export const LocalAiNativeToolActivitySchema = z.object({
+  kind: z.literal('native-tool.activity'),
+  provider: z.enum(['claude', 'codex']),
+  callId: LocalAiIdSchema.max(256),
+  name: z.string().regex(/^[A-Za-z0-9_.:/-]{1,48}$/),
+  status: z.enum(['running', 'completed', 'failed']),
+}).strict();
+export type LocalAiNativeToolActivity = z.infer<typeof LocalAiNativeToolActivitySchema>;
+
 export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
+  LocalAiNativeToolActivitySchema,
   z.object({ kind: z.literal('input.ready'), mode: z.enum(['context', 'continuation']) }).strict(),
   z.object({ kind: z.literal('input.deferred'), messageIds: z.array(LocalAiIdSchema).min(1).max(64).readonly() }).strict(),
   z.object({ kind: z.literal('session.opened') }).strict(),

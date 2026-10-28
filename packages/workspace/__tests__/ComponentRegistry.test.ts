@@ -185,6 +185,37 @@ describe('ComponentRegistry', () => {
   });
 
   describe('hook lifecycle', () => {
+    it('publishes source XY changes without invalidating existing consumers, but keeps content changes significant', () => {
+      const { graph, ydoc } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.setHooks(registry.createHooksForPage('source', () => graph));
+      graph.addNode(frameWithComponentSet('set', 'variant'));
+      graph.addNode(componentVariant('variant'), 'set');
+      graph.addNode(componentLayer('content', 'content'), 'variant');
+      const listener = vi.fn();
+      registry.subscribeComponentIndex(listener);
+      graph.updateComponent('variant', 'transform', { x: 30, y: 40 });
+      expect(listener.mock.calls.at(-1)?.[0]).toMatchObject({
+        nodeIds: new Set(['variant']),
+        componentSetIds: new Set(),
+      });
+      graph.updateComponent('set', 'transform', { x: 100, y: 200 });
+      expect(listener.mock.calls.at(-1)?.[0].componentSetIds).toEqual(
+        new Set(),
+      );
+      graph.updateComponent('variant', 'transform', { width: 180 });
+      expect(listener.mock.calls.at(-1)?.[0].componentSetIds).toContain('set');
+      graph.updateComponent('content', 'transform', { x: 20 });
+      expect(listener.mock.calls.at(-1)?.[0].componentSetIds).toContain('set');
+      graph.batchUpdate(() => {
+        graph.updateComponent('variant', 'transform', { x: 31 });
+        graph.updateComponent('variant', 'appearance', { opacity: 0.5 });
+      });
+      expect(listener.mock.calls.at(-1)?.[0].componentSetIds).toContain('set');
+      graph.destroy();
+      ydoc.destroy();
+    });
+
     it('publishes page-qualified source changes and stops after unsubscribe', () => {
       const { graph } = freshGraph();
       const registry = new ComponentRegistry();

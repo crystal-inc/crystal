@@ -159,7 +159,6 @@ describe('agent chat view', () => {
         frameId: 'f1',
         status: 'completed',
         code: null,
-        overall: 8.5,
       }),
       at({
         kind: 'agent.completed',
@@ -168,7 +167,6 @@ describe('agent chat view', () => {
         frameId: 'f2',
         status: 'failed',
         code: 'step-limit',
-        overall: null,
       }),
     ]);
     const [tool] = buildAgentChatView({ timeline, pending: [] })[0]!.items;
@@ -180,7 +178,7 @@ describe('agent chat view', () => {
           childSessionId: 'c1',
           label: 'Subagent 1',
           statusLabel: 'Done',
-          scoreLabel: 'Design score: 8.5/10',
+
           frameId: 'f1',
           brief: 'Zrób pierwszy wariant',
           items: [{ kind: 'text', text: 'Gotowe' }],
@@ -189,7 +187,7 @@ describe('agent chat view', () => {
           childSessionId: 'c2',
           label: 'Wariant B',
           statusLabel: 'Failed',
-          scoreLabel: null,
+
           frameId: 'f2',
         },
       ],
@@ -251,7 +249,7 @@ describe('agent chat view', () => {
       }),
       at({ kind: 'look.image', toolCallId: 'l', assetRef: asset }),
       at({ kind: 'message.completed', step: 3, text: 'Gotowe.' }),
-      at({ kind: 'notice', code: 'critic-unavailable', severity: 'warning' }),
+      at({ kind: 'notice', code: 'lint-unavailable', severity: 'warning' }),
       at({
         kind: 'agent.spawned',
         childSessionId: 'c1',
@@ -264,13 +262,7 @@ describe('agent chat view', () => {
         modelId: 'crystal:test',
       }),
       at({ kind: 'review.lint', round: 1, errorCount: 0, warningCount: 1 }),
-      at({
-        kind: 'review.critique',
-        round: 1,
-        overall: 7.5,
-        scores: { spacing: 7, hierarchy: 8, unknown: 3 },
-        fixes: [{ target: 'Hero', fix: 'More air.' }],
-      }),
+
       at({ kind: 'turn.completed' }),
     ]);
     const [turn] = buildAgentChatView({ timeline, pending: [] });
@@ -288,7 +280,7 @@ describe('agent chat view', () => {
         name: 'read',
         photoAttribution: null,
         label: 'Reading page',
-        statusLabel: 'Done',
+        statusLabel: null,
         status: 'completed',
         detail: null,
         changedIds: [],
@@ -300,11 +292,10 @@ describe('agent chat view', () => {
         key: 'tool:e',
         name: 'edit',
         photoAttribution: null,
-        label: 'Editing: Hero · 2 layers',
-        statusLabel: 'Done',
+        label: 'Editing',
+        statusLabel: null,
         status: 'completed',
-        detail: 'Check: 1 warning',
-        detailSeverity: 'warning',
+        detail: null,
         changedIds: ['a', 'b'],
         lookAssetRefs: [],
         subagents: [],
@@ -315,7 +306,7 @@ describe('agent chat view', () => {
         name: 'look',
         photoAttribution: null,
         label: 'Preview',
-        statusLabel: 'Done',
+        statusLabel: null,
         status: 'completed',
         detail: null,
         changedIds: [],
@@ -323,14 +314,6 @@ describe('agent chat view', () => {
         subagents: [],
       },
       { kind: 'text', key: 'text:3', text: 'Gotowe.', streaming: false },
-      {
-        kind: 'notice',
-        key: 'notice:7',
-        notice: expect.objectContaining({
-          id: 'agent-notice:t1:7',
-          severity: 'warning',
-        }),
-      },
       {
         kind: 'child',
         key: 'child:c1',
@@ -341,18 +324,11 @@ describe('agent chat view', () => {
         childSessionId: 'c1',
         frameId: 'f1',
         brief: 'Build the card',
-        scoreLabel: null,
+
         items: [],
       },
     ]);
-    expect(turn!.review).toEqual({
-      lines: ['Lint: 1 warning', 'Design score: 7.5/10'],
-      scores: [
-        { label: 'Hierarchy', score: 8 },
-        { label: 'Spacing', score: 7 },
-      ],
-      fixes: [{ target: 'Hero', fix: 'More air.' }],
-    });
+    expect(turn).not.toHaveProperty('review');
   });
 
   it('shows a failure or a stop as the turn outcome', () => {
@@ -378,7 +354,7 @@ describe('agent chat view', () => {
       id: 'agent-turn:cancelled',
       severity: 'info',
     });
-    expect(failed!.review).toBeNull();
+    expect(failed).not.toHaveProperty('review');
   });
 
   it('shows a sent message before its turn reaches the log', () => {
@@ -395,7 +371,7 @@ describe('agent chat view', () => {
         phase: 'queued',
         timing: null,
         items: [],
-        review: null,
+
         outcome: null,
       },
     ]);

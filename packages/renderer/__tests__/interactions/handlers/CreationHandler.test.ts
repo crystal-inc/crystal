@@ -37,6 +37,9 @@ import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/c
 import { readAutoLayoutInsertion } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { SnapGuideStore } from '../../../src/render-core/chrome/SnapGuideStore';
 import { resolveCreationStart } from '../../../src/interactions/helpers/resolveCreationStart';
+import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
+import { presenceSceneGraph } from '../../../src/rendering/helpers/presenceSceneGraph';
+import { SceneGeometrySystem } from '../../../src/systems/SceneGeometryProjection';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
@@ -132,6 +135,7 @@ function makeHarness(options: HarnessOptions = {}) {
     getTheme: () => ({ theme: 'light', selectionColor: 0x0d99ffff }),
     getViewport: () => viewport,
     getGraph: () => activeGraph,
+    getEditingState: () => ({ nodeId: null }),
     getSelection: () => nodeSelection(selectedIds),
     getCreationProperties,
     commit,
@@ -3034,3 +3038,51 @@ it.each(['line', 'arrow'] as const)(
     expect(points[1]!.y).toBeCloseTo(270.71067811865476, 8);
   },
 );
+
+it('keeps the Hug parent current throughout drawing a new rect', async () => {
+  const h = makeHarness();
+  const parent = createNode('frame', {
+    transform: { x: 0, y: 0, width: 400, height: 300 },
+    children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+  });
+  h.graph.addNode(parent);
+  const canvas = canvasWithRect();
+  const system = new SceneGeometrySystem();
+  system.init(h.context);
+  const dirty = {
+    isEmpty: true,
+    nodes: new Set<string>(),
+    nodeTouches: new Map(),
+    viewport: false,
+    selection: false,
+    background: false,
+    cursor: false,
+    editing: false,
+    tokens: false,
+    presence: false,
+  };
+  try {
+    h.handler.onPointerDown(down(100, 100), canvas);
+    await h.handler.onPointerMove(move(140, 130), canvas);
+    expect(h.graph.getChildren(parent.id)).toHaveLength(1);
+    await h.handler.onPointerMove(move(240, 180), canvas);
+    system.update({ ...dirty, isEmpty: false, presence: true });
+    const drawn = presenceSceneGraph(
+      effectiveSceneGraph(h.graph, h.localScene),
+      h.context.worldTransformCache,
+      h.presence.getLocalPresence(),
+      h.graph,
+    );
+    const previewSize = drawn.getNode(parent.id)!.components.transform;
+    await h.handler.onPointerUp(up(240, 180), canvas);
+    expect(h.graph.getNode(parent.id)!.components.transform).toMatchObject({
+      width: 160,
+      height: 100,
+    });
+    expect(previewSize).toMatchObject({ width: 160, height: 100 });
+  } finally {
+    system.destroy();
+    h.graph.destroy();
+    h.otherGraph.destroy();
+  }
+});

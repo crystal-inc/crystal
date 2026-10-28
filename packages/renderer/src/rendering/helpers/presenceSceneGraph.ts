@@ -43,7 +43,8 @@ import { projectedSceneGraph } from './projectedSceneGraph';
  * Topology is untouched — presence overrides components of nodes that already
  * exist, and never adds, removes or reparents one. Preview HIERARCHY is
  * `LocalScene`'s business, so a consumer that wants both composes
- * `effectiveSceneGraph` underneath this. Pointing uses the narrower component
+ * `effectiveSceneGraph` underneath this and supplies the authored graph when
+ * that view already mirrors the gesture. Pointing uses the narrower component
  * view in `drawnScene`, retaining committed identities and topology so ghosts
  * cannot become selectable.
  *
@@ -59,9 +60,21 @@ export function presenceSceneGraph(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   presence: GesturePresence | null,
+  authoredGraph: SceneGraphLike = graph,
 ): SceneGraphLike {
   if (presence === null || presence.overrides.size === 0) return graph;
 
+  // LocalScene may already mirror this gesture. Decode each named node from
+  // its authored components once while keeping the visible preview hierarchy.
+  const base =
+    authoredGraph === graph
+      ? graph
+      : projectedSceneGraph(graph, (id) => {
+          const node = graph.getNode(id);
+          if (!node || !presence.overrides.has(id)) return node;
+          const authored = authoredGraph.getNode(id);
+          return authored ? { ...authored, parentId: node.parentId } : node;
+        });
   const frame = createEffectiveTransformFrame(presence);
   // A node the gesture does not name is returned untouched, and the check for
   // that is one lookup in the gesture's own small map. It matters because every
@@ -74,13 +87,13 @@ export function presenceSceneGraph(
   // idempotent per id as `projectedSceneGraph` requires: two reads of the same
   // node cannot come back as two different boxes.
   const projected = new Map<string, BaseNode>();
-  return projectedSceneGraph(graph, (id) => {
-    const node = graph.getNode(id);
+  return projectedSceneGraph(base, (id) => {
+    const node = base.getNode(id);
     if (node === undefined || !presence.overrides.has(id)) return node;
     const cached = projected.get(id);
     if (cached) return cached;
     const live = projectAuthoredEditNode(
-      graph,
+      base,
       worldTransformCache,
       node,
       presence,
@@ -147,19 +160,12 @@ export function drawnScene(
   // gesture twice. Semantic layout edits have no Presence and use local data.
   const local = localScene && !localScene.isEmpty() ? localScene : undefined;
   const visible = local ? localPointingGraph(graph, local) : graph;
-  // A local gesture's transforms are decoded against its authored base once;
-  // unrelated remote previews and effective hierarchy remain visible underneath.
-  const base =
-    local && presence?.overrides.size
-      ? projectedSceneGraph(visible, (id) => {
-          const node = visible.getNode(id);
-          const committed = graph.getNode(id);
-          return node && committed && presence.overrides.has(id)
-            ? { ...committed, parentId: node.parentId }
-            : node;
-        })
-      : visible;
-  const drawn = presenceSceneGraph(base, worldTransformCache, presence);
+  const drawn = presenceSceneGraph(
+    visible,
+    worldTransformCache,
+    presence,
+    graph,
+  );
   return {
     graph: drawn,
     unindexed: liveGestureCandidates(

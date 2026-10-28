@@ -1,6 +1,5 @@
 import {
   createContext,
-  Fragment,
   use,
   useMemo,
   useRef,
@@ -13,7 +12,6 @@ import { ChevronDown, Replace, Undo } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   AGENT_LOOK_IMAGE_ALT,
-  AGENT_REVIEW_TITLE,
   AGENT_SUBAGENTS_LIST_LABEL,
   AGENT_TURN_ACTION_LABELS,
   AGENT_ZOOM_FRAME_LABEL,
@@ -25,13 +23,20 @@ import type {
   AgentChatMeta,
   AgentChatTurnView,
   AgentChatValue,
-  AgentReviewView,
 } from '@/features/agent/domain/agentChatView';
 import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
 import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
 import { ActivityDot } from '@/shared/components/ActivityDot';
-import { AgentChatWork, AgentChatCurrentActivity } from './AgentChatWork';
+import {
+  AgentChatWork,
+  AgentChatCurrentActivity,
+  AgentChatActivityGroup,
+} from './AgentChatWork';
 import { buildAgentActivityView } from '@/features/agent/domain/agentActivityView';
+import {
+  findAgentChatItem,
+  type AgentChatActivityBlock,
+} from '@/features/agent/domain/agentChatBlocks';
 import './AgentChat.css';
 
 /** Layout for an agent session; data and behavior come through the provider. */
@@ -150,7 +155,7 @@ function Timeline() {
 function Turn({ turn }: { turn: AgentChatTurnView }) {
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
-  const tools = turn.items.filter((item) => item.kind === 'tool');
+  const currentInBlock = !!activity.current && activity.liveWorkKey !== null;
   return (
     <article data-agent-turn={turn.turnId} className='flex flex-col gap-[18px]'>
       {turn.userText !== null ? (
@@ -160,49 +165,29 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
         />
       ) : null}
       <div className='flex min-w-0 flex-col gap-1.5'>
-        <div className='flex flex-col gap-2'>
-          <AgentChatWork
-            key={
-              activity.history.some((item) => item.kind === 'user-message')
-                ? 'finished'
-                : 'active'
-            }
-            phase={turn.phase}
-            timing={turn.timing}
-          >
-            {activity.history.length === 0 && !turn.review ? (
-              <p className='text-title leading-6 text-app-label-muted'>
-                {running
-                  ? 'Activity will appear here as the agent works.'
-                  : 'No activity details are available.'}
-              </p>
-            ) : null}
-            {activity.history.map((item) =>
-              item.kind === 'status' ? (
-                <div
-                  key={item.key}
-                  className='relative pl-7 text-title leading-6 text-app-label-muted'
-                >
-                  <Marker />
-                  {item.label}
-                </div>
-              ) : (
-                <Item
-                  key={item.key}
-                  item={item}
-                  showRunning={running}
-                  showResults={false}
-                />
-              ),
-            )}
-            {turn.review ? <ReviewCard review={turn.review} /> : null}
-          </AgentChatWork>
-          {activity.current ? (
+        <AgentChatWork phase={turn.phase} timing={turn.timing}>
+          {activity.work.map((block) =>
+            block.kind === 'activity-group' ? (
+              <WorkBlock
+                key={block.key}
+                block={block}
+                running={running}
+                currentKey={activity.current?.key}
+                current={
+                  currentInBlock && block.key === activity.liveWorkKey
+                    ? activity.current
+                    : null
+                }
+              />
+            ) : (
+              <Item key={block.key} item={block} showRunning={running} />
+            ),
+          )}
+          {activity.current && !currentInBlock ? (
             <AgentChatCurrentActivity label={activity.current.label} />
           ) : null}
-        </div>
+        </AgentChatWork>
         {turn.outcome ? (
-          // How the turn ended reads as the agent's own closing line.
           <p
             role={turn.outcome.severity === 'error' ? 'alert' : undefined}
             className='min-w-0 text-title leading-6 text-foreground'
@@ -210,15 +195,66 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
             {turn.outcome.message}
           </p>
         ) : null}
-        {tools.map((item) => (
-          <ToolResults key={item.key} item={item} />
-        ))}
-        {activity.messages.map((item) => (
-          <Item key={item.key} item={item} showRunning={running} />
-        ))}
+        {!running
+          ? turn.items.map((item) =>
+              item.kind === 'tool' ? (
+                <ToolResults key={item.key} item={item} />
+              ) : null,
+            )
+          : null}
+        {activity.finalMessage ? (
+          <Item item={activity.finalMessage} showRunning={false} />
+        ) : null}
         <TurnActions turn={turn} />
       </div>
     </article>
+  );
+}
+
+function WorkBlock({
+  block,
+  running,
+  current,
+  currentKey,
+}: {
+  block: AgentChatActivityBlock;
+  running: boolean;
+  currentKey?: string;
+  current: Readonly<{ key: string; label: string }> | null;
+}) {
+  const last = block.items.at(-1)!;
+  const label =
+    last.kind === 'notice'
+      ? last.notice.message
+      : activityLabel(last.label, last.statusLabel);
+  const liveLabel =
+    current && findAgentChatItem(block.items, current.key)
+      ? current.label
+      : 'Thinking…';
+  return (
+    <div className='min-w-0'>
+      <AgentChatActivityGroup
+        label={current ? liveLabel : label}
+        active={current !== null}
+      >
+        {block.items.map((item) => (
+          <Item
+            key={item.key}
+            item={item}
+            showRunning={running}
+            showResults={false}
+            currentKey={currentKey}
+          />
+        ))}
+      </AgentChatActivityGroup>
+      {running
+        ? block.items.map((item) =>
+            item.kind === 'tool' ? (
+              <ToolResults key={item.key} item={item} />
+            ) : null,
+          )
+        : null}
+    </div>
   );
 }
 
@@ -266,8 +302,10 @@ function Item({
   item,
   showRunning = true,
   showResults = true,
+  currentKey,
 }: {
   item: AgentChatItemView;
+  currentKey?: string;
   showRunning?: boolean;
   showResults?: boolean;
 }) {
@@ -279,7 +317,10 @@ function Item({
     case 'text':
       return (
         <div className='min-w-0 text-title leading-6 text-foreground'>
-          <AiChatMessageContent content={item.text} />
+          <AiChatMessageContent
+            content={item.text}
+            streaming={item.streaming}
+          />
         </div>
       );
     case 'tool':
@@ -289,6 +330,7 @@ function Item({
           item={item}
           showRunning={showRunning}
           showResults={showResults}
+          currentKey={currentKey}
         />
       );
     case 'notice':
@@ -302,15 +344,23 @@ function Item({
         </div>
       );
     case 'child':
-      return <ChildCard item={item} showRunning={showRunning} />;
+      return (
+        <ChildCard
+          item={item}
+          showRunning={showRunning}
+          currentKey={currentKey}
+        />
+      );
   }
 }
 
 function ChildCard({
   item,
   showRunning = true,
+  currentKey,
 }: {
   item: Extract<AgentChatItemView, { kind: 'child' }>;
+  currentKey?: string;
   showRunning?: boolean;
 }) {
   const { actions } = useAgentChatContext();
@@ -322,10 +372,11 @@ function ChildCard({
     >
       <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-1 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
         <Marker active={showRunning && !item.done} inset />
-        <span className='min-w-0 truncate'>{label}</span>
-        {item.scoreLabel ? (
-          <span className='ml-auto shrink-0 text-label'>{item.scoreLabel}</span>
-        ) : null}
+        <span
+          className={`min-w-0 truncate ${showRunning && !item.done && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
+        >
+          {label}
+        </span>
         <ChevronDown
           aria-hidden='true'
           size={12}
@@ -348,7 +399,12 @@ function ChildCard({
         ) : null}
         <div className='mt-2 flex flex-col gap-2'>
           {item.items.map((child) => (
-            <Item key={child.key} item={child} showRunning={showRunning} />
+            <Item
+              key={child.key}
+              item={child}
+              showRunning={showRunning}
+              currentKey={currentKey}
+            />
           ))}
         </div>
       </div>
@@ -373,52 +429,75 @@ function ToolCard({
   item,
   showRunning = true,
   showResults = true,
+  currentKey,
 }: {
   item: Extract<AgentChatItemView, { kind: 'tool' }>;
+  currentKey?: string;
   showRunning?: boolean;
   showResults?: boolean;
 }) {
   const { actions } = useAgentChatContext();
   const [open, setOpen] = useState(item.detailSeverity !== undefined);
   const label = activityLabel(item.label, item.statusLabel);
+  const hasDetail = Boolean(item.detail?.trim());
+  const expandable = hasDetail || item.changedIds.length > 0;
+  const header = (
+    <>
+      <Marker active={showRunning && item.status === 'running'} inset />
+      <span
+        className={`min-w-0 truncate ${showRunning && item.status === 'running' && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
+      >
+        {label}
+      </span>
+    </>
+  );
   return (
     <div className='relative min-w-0 pl-7'>
-      <details
-        aria-label={label}
-        open={open}
-        onToggle={(event) => setOpen(event.currentTarget.open)}
-        className='text-title leading-6 text-app-label-muted'
-      >
-        <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-1 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
-          <Marker active={showRunning && item.status === 'running'} inset />
-          <span className='min-w-0 truncate'>{label}</span>
-          <ChevronDown
-            aria-hidden='true'
-            size={12}
-            className='ml-auto shrink-0'
-          />
-        </summary>
-        <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
-          {item.detail ? (
-            <InlineNotice
-              severity={item.detailSeverity ?? 'info'}
-              appearance={item.detailSeverity ? 'surface' : 'plain'}
-            >
-              {item.detail}
-            </InlineNotice>
-          ) : null}
-          {item.changedIds.length > 0 ? (
-            <button
-              type='button'
-              aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`}
-              className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
-              onClick={() => actions.selectLayers(item.changedIds)}
-            >
-              {AGENT_TURN_ACTION_LABELS.selectLayers}
-            </button>
-          ) : null}
+      {expandable ? (
+        <details
+          aria-label={label}
+          open={open}
+          onToggle={(event) => setOpen(event.currentTarget.open)}
+          className='text-title leading-6 text-app-label-muted'
+        >
+          <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-1 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
+            {header}
+            <ChevronDown
+              aria-hidden='true'
+              size={12}
+              className='ml-auto shrink-0'
+            />
+          </summary>
+          <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
+            {hasDetail ? (
+              <InlineNotice
+                severity={item.detailSeverity ?? 'info'}
+                appearance={item.detailSeverity ? 'surface' : 'plain'}
+              >
+                {item.detail}
+              </InlineNotice>
+            ) : null}
+            {item.changedIds.length > 0 ? (
+              <button
+                type='button'
+                aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`}
+                className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
+                onClick={() => actions.selectLayers(item.changedIds)}
+              >
+                {AGENT_TURN_ACTION_LABELS.selectLayers}
+              </button>
+            ) : null}
+          </div>
+        </details>
+      ) : (
+        <div
+          role='group'
+          aria-label={label}
+          className='relative flex min-w-0 items-center gap-2 py-1 pr-2 text-title leading-6 text-app-label-muted'
+        >
+          {header}
         </div>
-      </details>
+      )}
       {item.subagents.length > 0 ? (
         <ul
           aria-label={AGENT_SUBAGENTS_LIST_LABEL}
@@ -426,7 +505,11 @@ function ToolCard({
         >
           {item.subagents.map((child) => (
             <li key={child.key}>
-              <Item item={child} showRunning={showRunning} />
+              <Item
+                item={child}
+                showRunning={showRunning}
+                currentKey={currentKey}
+              />
             </li>
           ))}
         </ul>
@@ -498,52 +581,9 @@ function LookThumbnail({ src }: { src: string | null }) {
   );
 }
 
-function ReviewCard({ review }: { review: AgentReviewView }) {
-  return (
-    <section
-      aria-label={AGENT_REVIEW_TITLE}
-      className='relative flex flex-col gap-1 pl-7 text-title leading-6 text-app-label-muted'
-    >
-      <Marker />
-      <h3>{AGENT_REVIEW_TITLE}</h3>
-      <div className='flex flex-col gap-1 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
-        <ul>
-          {review.lines.map((line, index) => (
-            <li key={index}>{line}</li>
-          ))}
-        </ul>
-        {review.scores.length > 0 ? (
-          <dl className='grid grid-cols-[1fr_auto] gap-x-3'>
-            {review.scores.map((score) => (
-              <Fragment key={score.label}>
-                <dt>{score.label}</dt>
-                <dd>{score.score}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        ) : null}
-        {review.fixes.length > 0 ? (
-          <ul>
-            {review.fixes.map((fix, index) => (
-              <li key={index}>
-                <strong className='font-medium text-foreground'>
-                  {fix.target}
-                </strong>
-                : {fix.fix}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
 const TURN_ACTION_CLASS =
   'flex w-fit cursor-pointer items-center gap-1.5 rounded-[8px] text-title leading-6 text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground';
 
-/** What can still be done with a finished turn, written like its "Worked"
- *  summary and kept on one line. */
 function TurnActions({ turn }: { turn: AgentChatTurnView }) {
   const { actions, meta } = useAgentChatContext();
   const retry =
@@ -635,7 +675,6 @@ export const AgentChat = {
   Turn,
   ToolCard,
   LookThumbnail,
-  ReviewCard,
   TurnActions,
   Composer,
 };

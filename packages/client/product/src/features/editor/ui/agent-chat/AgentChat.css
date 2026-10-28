@@ -24,7 +24,7 @@
       105deg,
       var(--app-label-muted) 0%,
       var(--app-label-muted) 38%,
-      color-mix(in srgb, var(--app-label-muted) 55%, var(--foreground)) 50%,
+      color-mix(in srgb, var(--app-label-muted) 20%, var(--foreground)) 50%,
       var(--app-label-muted) 62%,
       var(--app-label-muted) 100%
     );

@@ -187,7 +187,7 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     ).toEqual(createSceneSelection(expected));
   });
 
-  it('allows Shift to select deep siblings without promoting their unselected parent', () => {
+  it('retains prior deep selection without opening that scope for Shift marquee', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'root', 0, 0, undefined, 'frame');
     add(graph, 'group', 0, 0, 'root', 'frame');
@@ -199,7 +199,7 @@ describe('Marquee selection identity and ancestor acceptance', () => {
         nodeSceneTarget('a'),
       ]),
     ).toEqual(
-      createSceneSelection([nodeSceneTarget('a'), nodeSceneTarget('b')]),
+      createSceneSelection([nodeSceneTarget('a')]),
     );
   });
 

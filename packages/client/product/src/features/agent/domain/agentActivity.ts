@@ -75,15 +75,19 @@ export function projectAgentActivity(
     current?.kind === 'status' && current.status === value
       ? current
       : { kind: 'status', key: `activity:${seq}`, status: value };
-  const working = (): AgentActivityEntry => {
-    const key = activeTool(turn.items)?.key ?? activeChild(turn.items);
+  const working = (
+    retainedPhase?: AgentActivityEntry | null,
+  ): AgentActivityEntry => {
+    const key =
+      activeTool(turn.items)?.key ??
+      (retainedPhase?.kind === 'item' ? retainedPhase.key : null) ??
+      activeChild(turn.items);
     return key ? { kind: 'item', key } : status('thinking');
   };
   if (turn.phase === 'running' && previous !== turn) {
     switch (payload.kind) {
       case 'turn.started':
       case 'tool.started':
-      case 'tool.completed':
       case 'tool.failed':
       case 'agent.spawned':
       case 'agent.completed':
@@ -93,17 +97,29 @@ export function projectAgentActivity(
       case 'message.retracted':
         current = working();
         break;
+      case 'tool.completed': {
+        // Result interpretation belongs to the same phase until another action
+        // or assistant text advances it. The tool card remains completed.
+        const key = `${sessionPath.length ? `${sessionPath.join('/')}/` : ''}tool:${payload.toolCallId}`;
+        current = working(
+          current?.kind === 'item' && current.key === key ? current : null,
+        );
+        break;
+      }
       case 'message.delta':
         if (
+          payload.delta.trim().length > 0 &&
           scopeItems(previous.items, sessionPath) !==
-          scopeItems(turn.items, sessionPath)
+            scopeItems(turn.items, sessionPath)
         )
           current = status('writing');
         break;
       case 'message.completed':
         if (
+          (payload.text.trim().length > 0 ||
+            (current?.kind === 'status' && current.status === 'writing')) &&
           scopeItems(previous.items, sessionPath) !==
-          scopeItems(turn.items, sessionPath)
+            scopeItems(turn.items, sessionPath)
         )
           current = working();
         break;

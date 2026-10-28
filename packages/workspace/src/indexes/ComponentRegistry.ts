@@ -2,6 +2,7 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   componentNodeAddressKey,
+  isComponentSourcePlacementChange,
   componentIndexChangeInstances,
 } from '@repo/engine/scene';
 import type {
@@ -333,6 +334,7 @@ export class ComponentRegistry
     getGraph: () => SceneGraph,
   ): NodeLifecycleHooks {
     this.ensurePage(pageId, getGraph());
+    const parentOf = (id: string) => getGraph().getParent(id);
     return {
       withBatch: (publish) => this.withBatch(publish),
       onNodeAdded: (node) => {
@@ -354,7 +356,7 @@ export class ComponentRegistry
         if (previous?.componentSet) sourceSets.add(nodeId);
         this.notify(pageId, nodeId, sourceSets);
       },
-      onComponentChanged: (nodeId, componentKey) => {
+      onComponentChanged: (nodeId, componentKey, facts) => {
         const graph = getGraph();
         const previous = this.pages.get(pageId)?.indexedByNodeId.get(nodeId);
         if (componentKey === 'instance') {
@@ -370,8 +372,15 @@ export class ComponentRegistry
             );
           }
         }
-        const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
-        if (previous?.componentSet) sourceSets.add(nodeId);
+        const node = graph.getNode(nodeId);
+        const placementOnly =
+          componentKey === 'transform' &&
+          facts?.positionOnly === true &&
+          isComponentSourcePlacementChange(node, node, parentOf);
+        const sourceSets = placementOnly
+          ? new Set<string>()
+          : componentSetAncestors(graph, node);
+        if (!placementOnly && previous?.componentSet) sourceSets.add(nodeId);
         this.notify(pageId, nodeId, sourceSets);
         if (
           componentKey !== 'componentSet' &&

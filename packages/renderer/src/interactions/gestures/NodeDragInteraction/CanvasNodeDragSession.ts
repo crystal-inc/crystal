@@ -50,9 +50,9 @@ import {
 } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { buildDragPreview } from './DragPreview';
+import { DragAutoFitPreview } from './DragAutoFitPreview';
 import { PreparedDragTranslation } from './PreparedDragTranslation';
 import { DUPLICATE_CURSOR } from '../../cursors';
-import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { DragTracker } from '../../helpers/DragTracker';
 import { type ParentPlacement } from '../../helpers/parentPlacement';
@@ -229,6 +229,7 @@ interface DragActive {
 
 class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly context: SharedEngineContext;
+  private readonly autoFitPreview: DragAutoFitPreview;
   private readonly dropHighlight: DropHighlight;
   private readonly dwell: DwellTimer;
   private readonly multiSelect = new MultiSelectDrag();
@@ -284,6 +285,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       context.presence,
       this.authoredScenePreviewId,
     );
+    this.autoFitPreview = new DragAutoFitPreview(
+      context,
+      this.authoredScene.wrap(
+        context.localScene.forOwner(Symbol('drag-auto-fit')),
+      ),
+    );
+    this.terminalScope.own(() => this.autoFitPreview.clear());
     this.dropHighlight = new DropHighlight(context);
     this.snap = new DragSnapHelper(context);
     this.beginGraph = context.state.getGraph();
@@ -902,6 +910,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     active.pendingParents.clear();
     const leaving: string[] = [];
     for (const id of this.carriedRootIds()) {
+      const child = effectiveGraph.getNode(id);
+      if (!child || !canReparentNode(child)) continue;
       const current = this.context.localScene.getEffectiveParent(id);
       if (current === undefined || (current === null && !targetParent))
         continue;
@@ -914,8 +924,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         frame,
       );
       if (targetParent?.id === current) continue;
-      const child = effectiveGraph.getNode(id);
-      if (!child || !canReparentNode(child)) continue;
       if (current && locks.isEnterLocked(sourceId, current)) continue;
       if (targetParent) {
         if (
@@ -1158,7 +1166,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.context.insertionIndexVersion === this.beginGraphVersion;
     if (
       this.subject().mode === 'Move' &&
-      this.context.localScene.isEmpty() &&
+      !this.autoFitPreview.hasOtherPreviews() &&
       active.reparentedIds.size === 0 &&
       active.reorderIntent === null &&
       active.siblingReflow.size === 0 &&
@@ -1212,6 +1220,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
                 transformSpace: frame.presence.transformSpace,
               },
         );
+        const presence = this.context.presence.getLocalPresence();
+        if (presence) this.autoFitPreview.update(presence, graph);
         const store = this.context.getPlugin<SnapGuideStore>('snap');
         if (store?.getGuides) {
           measureDevWork(
@@ -1267,7 +1277,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       () => buildDragPreview(graph, plan, rigidSource),
       () => ({ targets: plan.worldTargets.size }),
     );
-    if (preview) active.gesture.previewPresenceFrame(preview);
+    if (preview) {
+      active.gesture.previewPresenceFrame(preview);
+      const presence = this.context.presence.getLocalPresence();
+      if (presence) this.autoFitPreview.update(presence, graph);
+    }
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     if (!store?.getGuides) return;
     measureDevWork(
@@ -1343,6 +1357,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     excludeIds: Set<string>,
     pointer: Point,
   ): string | null {
+    const canPlace = this.carriedRootIds().some((id) => {
+      const child = graph.getNode(id);
+      if (!child) return false;
+      return (
+        canReparentNode(child) ||
+        Boolean(
+          child.parentId &&
+          graph.getNode(child.parentId)?.components.children?.flexLayout,
+        )
+      );
+    });
+    if (!canPlace) return null;
     const copies = this.duplicateVisible ? (this.duplicate?.rootIds ?? []) : [];
     const excluded =
       copies.length === 0 ? excludeIds : new Set([...excludeIds, ...copies]);
@@ -1657,11 +1683,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private effectiveGraph(
     rootTransforms: ReadonlyMap<string, { x: number; y: number }> = new Map(),
   ): SceneGraphLike {
-    return effectiveSceneGraph(
-      this.context.state.getGraph(),
-      this.context.localScene,
-      rootTransforms,
-    );
+    return this.autoFitPreview.readSource(rootTransforms);
   }
 }
 

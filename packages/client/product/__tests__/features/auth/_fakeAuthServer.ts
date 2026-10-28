@@ -44,9 +44,19 @@ export function createFakeAuthServer(
   const providers = options.providers ?? [];
   const native = options.origin === 'native';
   const accessTokens = new Map<string, string>();
-  const refreshTokens = new Map<string, { sessionId: string; spent: boolean }>();
+  const refreshTokens = new Map<
+    string,
+    { sessionId: string; spent: boolean }
+  >();
+  const refreshResults = new Map<
+    string,
+    { attemptId: string; replacement: string; response: Response }
+  >();
   // One-time provider sign-in codes, each bound to the PKCE challenge the start URL carried.
-  const nativeCodes = new Map<string, { account: Account; challenge: string }>();
+  const nativeCodes = new Map<
+    string,
+    { account: Account; challenge: string }
+  >();
   const accounts = new Map<string, Account>();
   const sessions = new Map<string, Account>();
   const confirmTokens = new Map<string, Account>();
@@ -86,7 +96,8 @@ export function createFakeAuthServer(
   ): Promise<Response> {
     if (offline) throw new TypeError('Failed to fetch');
     const url = new URL(String(input));
-    if (url.origin !== BASE_URL) throw new TypeError(`unexpected origin ${url.origin}`);
+    if (url.origin !== BASE_URL)
+      throw new TypeError(`unexpected origin ${url.origin}`);
     const include = init.credentials === 'include';
     if (native && include) {
       throw new TypeError('CORS: credentials are not allowed for this origin');
@@ -139,7 +150,9 @@ export function createFakeAuthServer(
       const header = new Headers(init.headers).get('authorization');
       const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
       const sessionId = token === null ? undefined : accessTokens.get(token);
-      return sessionId !== undefined && sessions.has(sessionId) ? sessionId : null;
+      return sessionId !== undefined && sessions.has(sessionId)
+        ? sessionId
+        : null;
     };
     const signIn = (account: Account) => {
       const sessionId = `session-${++sequence}`;
@@ -156,7 +169,9 @@ export function createFakeAuthServer(
       const live = native
         ? bearerSession() !== null
         : cookie !== null && sessions.has(cookie);
-      return live ? reply(200, { json: { ok: true } }) : fail(401, 'UNAUTHORIZED');
+      return live
+        ? reply(200, { json: { ok: true } })
+        : fail(401, 'UNAUTHORIZED');
     }
 
     switch (`${method} ${url.pathname}`) {
@@ -190,12 +205,32 @@ export function createFakeAuthServer(
         const entry = refreshTokens.get(token);
         if (!entry) return fail(401, 'UNAUTHORIZED');
         if (entry.spent) {
+          const recovered = refreshResults.get(token);
+          if (
+            recovered &&
+            body.attemptId === recovered.attemptId &&
+            refreshTokens.get(recovered.replacement)?.spent === false &&
+            sessions.has(entry.sessionId)
+          )
+            return recovered.response.clone();
           // Reuse of a spent token: the whole family is presumed stolen and revoked.
           revokeSession(entry.sessionId);
           return fail(401, 'UNAUTHORIZED');
         }
         entry.spent = true;
-        return issueBearer(sessions.get(entry.sessionId)!, entry.sessionId);
+        const response = issueBearer(
+          sessions.get(entry.sessionId)!,
+          entry.sessionId,
+        );
+        if (typeof body.attemptId === 'string') {
+          const pair = await response.clone().json();
+          refreshResults.set(token, {
+            attemptId: body.attemptId,
+            replacement: pair.refreshToken,
+            response: response.clone(),
+          });
+        }
+        return response;
       }
       case 'POST /auth/native/exchange': {
         if (!native) return fail(403, 'AUTH_REQUEST_FORBIDDEN');
@@ -205,7 +240,8 @@ export function createFakeAuthServer(
         nativeCodes.delete(code);
         if (
           !entry ||
-          (await pkceChallenge(String(body.codeVerifier ?? ''))) !== entry.challenge
+          (await pkceChallenge(String(body.codeVerifier ?? ''))) !==
+            entry.challenge
         ) {
           return fail(401, 'UNAUTHORIZED');
         }

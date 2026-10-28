@@ -26,6 +26,30 @@ function sameFitValue(
   );
 }
 
+/** Fits may undo a translation through two floating-point coordinate changes.
+ * Keep the source box when only that arithmetic's rounding remains. */
+export function sameAutoFitTransform(
+  left: TransformComponent,
+  right: TransformComponent,
+): boolean {
+  const scale = Math.max(
+    1,
+    Math.abs(left.width),
+    Math.abs(left.height),
+    Math.abs(right.width),
+    Math.abs(right.height),
+  );
+  return (
+    left.rotation === right.rotation &&
+    left.skew === right.skew &&
+    left.flipHorizontal === right.flipHorizontal &&
+    sameFitValue(left.x, right.x, scale) &&
+    sameFitValue(left.y, right.y, scale) &&
+    sameFitValue(left.width, right.width, scale) &&
+    sameFitValue(left.height, right.height, scale)
+  );
+}
+
 export interface AutoFitProjection {
   readonly transform: TransformComponent;
   readonly childOffset: { readonly x: number; readonly y: number };
@@ -112,10 +136,7 @@ export function projectAutoFitContainer(
   if (
     sameFitValue(offsetX, 0, extentScale) &&
     sameFitValue(offsetY, 0, extentScale) &&
-    sameFitValue(fitted.x, transform.x, extentScale) &&
-    sameFitValue(fitted.y, transform.y, extentScale) &&
-    sameFitValue(width, transform.width, extentScale) &&
-    sameFitValue(height, transform.height, extentScale)
+    sameAutoFitTransform(fitted, transform)
   ) {
     return { transform, childOffset: { x: 0, y: 0 } };
   }
@@ -123,4 +144,21 @@ export function projectAutoFitContainer(
     transform: fitted,
     childOffset: { x: offsetX, y: offsetY },
   };
+}
+
+/** Apply one fit consistently to its wrapper and compensated child-local poses. */
+export function applyAutoFitProjection(
+  node: BaseNode,
+  children: readonly BaseNode[],
+  projection: AutoFitProjection,
+  write: (node: BaseNode, transform: TransformComponent) => void,
+): void {
+  if (projection.transform !== node.components.transform)
+    write(node, projection.transform);
+  const { x, y } = projection.childOffset;
+  if (x === 0 && y === 0) return;
+  for (const child of children) {
+    const transform = child.components.transform;
+    write(child, { ...transform, x: transform.x - x, y: transform.y - y });
+  }
 }

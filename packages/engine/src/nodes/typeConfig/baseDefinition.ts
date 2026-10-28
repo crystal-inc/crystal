@@ -76,7 +76,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
   componentSystem: {
     componentable: true,
   },
-  selection: {},
+  selection: { prefersWholeMarqueeSelection: false },
   cleanup: {},
   display: {
     containerLabelFontSizePx: 11,

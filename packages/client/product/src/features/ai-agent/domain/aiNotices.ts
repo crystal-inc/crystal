@@ -320,15 +320,11 @@ export function countWithNoun(
   return `${count} ${count === 1 ? forms[0] : forms[1]}`;
 }
 
-const LAYER_FORMS = ['layer', 'layers'] as const;
-const ERROR_FORMS = ['error', 'errors'] as const;
-const WARNING_FORMS = ['warning', 'warnings'] as const;
-
 export const AGENT_TOOL_STATUS_LABELS: Readonly<
   Record<AgentToolCardStatus, string | null>
 > = {
   running: null,
-  completed: 'Done',
+  completed: null,
   failed: 'Failed',
 };
 
@@ -349,27 +345,42 @@ export const AGENT_FRAME_GONE_NOTICE: AiNotice = {
   message: 'This frame is no longer in the document.',
 };
 
+/** Native tools share the normal cards, with fixed copy that never includes CLI input. */
+const NATIVE_TOOL_LABELS: Readonly<Record<string, string>> = {
+  'native:claude:Bash': 'Running command',
+  'native:claude:TaskStop': 'Stopping command',
+  'native:claude:Read': 'Reading file',
+  'native:claude:Edit': 'Editing file',
+  'native:claude:Write': 'Writing file',
+  'native:claude:WebSearch': 'Searching web',
+  'native:claude:WebFetch': 'Reading web page',
+  'native:claude:Glob': 'Searching files',
+  'native:claude:Grep': 'Searching files',
+  'native:codex:exec_command': 'Running command',
+  'native:codex:write_stdin': 'Running command',
+  'native:codex:apply_patch': 'Editing files',
+  'native:codex:web_search': 'Searching web',
+  'native:codex:web.run': 'Searching web',
+  'native:codex:view_image': 'Viewing image',
+};
+
 /** A tool card's one-line title, from the event's structured facts. */
 export function agentToolCardLabel({
   name,
   subject,
-  count,
-  status,
 }: Readonly<{
   name: string;
   subject: string | null;
   count: number;
   status: AgentToolCardStatus;
 }>): string {
+  if (name.startsWith('native:'))
+    return NATIVE_TOOL_LABELS[name] ?? 'Using tool';
   switch (name) {
     case 'read':
       return subject ? `Reading: ${subject}` : 'Reading page';
-    case 'edit': {
-      const head = subject ? `Editing: ${subject}` : 'Editing';
-      return status === 'completed' && count > 0
-        ? `${head} · ${countWithNoun(count, LAYER_FORMS)}`
-        : head;
-    }
+    case 'edit':
+      return 'Editing';
     case 'look':
       return subject ? `Preview: ${subject}` : 'Preview';
     case 'guide':
@@ -393,40 +404,16 @@ export function agentToolCardLabel({
   }
 }
 
-/** What a card says under its title: the lint of what it changed, or that it failed. */
 export function agentToolCardDetail({
   status,
-  lint,
-}: Readonly<{
-  status: AgentToolCardStatus;
-  lint: Readonly<{ errorCount: number; warningCount: number }> | null;
-}>): string | null {
-  if (status === 'failed') return 'Failed.';
-  if (!lint) return null;
-  const parts = [
-    ...(lint.errorCount > 0
-      ? [countWithNoun(lint.errorCount, ERROR_FORMS)]
-      : []),
-    ...(lint.warningCount > 0
-      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
-      : []),
-  ];
-  return parts.length === 0
-    ? 'Check: no issues'
-    : `Check: ${parts.join(' · ')}`;
+}: Readonly<{ status: AgentToolCardStatus }>): string | null {
+  return status === 'failed' ? 'Failed.' : null;
 }
 
-/** Tool checks use the same severity policy as the rest of the AI surface. */
 export function agentToolCardDetailSeverity({
   status,
-  lint,
-}: Readonly<{
-  status: AgentToolCardStatus;
-  lint: Readonly<{ errorCount: number; warningCount: number }> | null;
-}>): AiNoticeSeverity {
-  if (status === 'failed' || (lint?.errorCount ?? 0) > 0) return 'error';
-  if ((lint?.warningCount ?? 0) > 0) return 'warning';
-  return 'info';
+}: Readonly<{ status: AgentToolCardStatus }>): AiNoticeSeverity {
+  return status === 'failed' ? 'error' : 'info';
 }
 
 /** Why an agent turn ended `failed`, by the contract's closed code. */
@@ -475,15 +462,15 @@ export const AGENT_TURN_CANCELLED_NOTICE: AiNotice = {
   action: 'retry-turn',
 };
 
+type VisibleAgentSessionNoticeCode = Exclude<
+  AgentSessionNoticeCode,
+  'lint-unavailable'
+>;
+
 const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
-  Record<AgentSessionNoticeCode, string>
+  Record<VisibleAgentSessionNoticeCode, string>
 > = {
-  'lint-unavailable': 'Could not check the design; lint was skipped.',
   'look-unavailable': 'Could not render the design preview.',
-  'critic-unavailable':
-    'Visual design review could not run. Quality and brief coverage are unverified.',
-  'review-bounded':
-    'Review stopped with unresolved findings. The design needs another pass.',
   'output-truncated':
     'The model response was truncated; the agent is continuing.',
   'history-compacted': 'Older turns were summarized to fit the conversation.',
@@ -493,7 +480,7 @@ const AGENT_SESSION_NOTICE_MESSAGES: Readonly<
 };
 
 export function agentSessionNotice(
-  code: AgentSessionNoticeCode,
+  code: VisibleAgentSessionNoticeCode,
   severity: AiNoticeSeverity,
   key: string,
 ): AiNotice {
@@ -502,40 +489,6 @@ export function agentSessionNotice(
     severity,
     message: AGENT_SESSION_NOTICE_MESSAGES[code],
   };
-}
-
-export const AGENT_REVIEW_TITLE = 'Design review';
-
-/** The critic's rubric, in its order. An unknown criterion is not shown. */
-export const AGENT_CRITIC_CRITERION_LABELS: Readonly<Record<string, string>> = {
-  hierarchy: 'Hierarchy',
-  spacing: 'Spacing',
-  alignment: 'Alignment',
-  typography: 'Typography',
-  color: 'Color',
-  fidelity: 'Request fidelity',
-  originality: 'Originality',
-  polish: 'Polish',
-};
-
-export function agentReviewLintLine(
-  lint: Readonly<{ errorCount: number; warningCount: number }>,
-): string {
-  if (lint.errorCount === 0 && lint.warningCount === 0)
-    return 'Lint: no errors';
-  const parts = [
-    ...(lint.errorCount > 0
-      ? [countWithNoun(lint.errorCount, ERROR_FORMS)]
-      : []),
-    ...(lint.warningCount > 0
-      ? [countWithNoun(lint.warningCount, WARNING_FORMS)]
-      : []),
-  ];
-  return `Lint: ${parts.join(' · ')}`;
-}
-
-export function agentReviewScoreLine(overall: number): string {
-  return `Design score: ${overall.toLocaleString('en-US', { maximumFractionDigits: 1 })}/10`;
 }
 
 export function agentChildCardLabel(index: number): string {

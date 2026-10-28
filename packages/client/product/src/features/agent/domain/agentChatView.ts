@@ -5,13 +5,10 @@ import type {
 import type { PickedFile } from '@/platform';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import {
-  AGENT_CRITIC_CRITERION_LABELS,
   AGENT_TOOL_STATUS_LABELS,
   AGENT_SUBAGENT_STATUS_LABELS,
   AGENT_TURN_CANCELLED_NOTICE,
   agentChildCardLabel,
-  agentReviewLintLine,
-  agentReviewScoreLine,
   agentSessionNotice,
   agentToolCardDetail,
   agentToolCardDetailSeverity,
@@ -23,7 +20,6 @@ import {
   type AiNoticeSeverity,
 } from '@/features/ai-agent/domain/aiNotices';
 import type {
-  AgentReview,
   AgentTimeline,
   AgentTimelineItem,
   AgentTimelineTurn,
@@ -70,15 +66,8 @@ export type AgentChatItemView =
       childSessionId: string;
       frameId: string | null;
       brief: string | null;
-      scoreLabel: string | null;
       items: readonly AgentChatItemView[];
     }>;
-
-export interface AgentReviewView {
-  readonly lines: readonly string[];
-  readonly scores: readonly Readonly<{ label: string; score: number }>[];
-  readonly fixes: readonly Readonly<{ target: string; fix: string }>[];
-}
 
 export interface AgentChatTurnView {
   readonly turnId: string;
@@ -92,7 +81,6 @@ export interface AgentChatTurnView {
   }> | null;
   readonly items: readonly AgentChatItemView[];
   readonly activity?: AgentActivityTrace;
-  readonly review: AgentReviewView | null;
   readonly outcome: AiNotice | null;
 }
 
@@ -182,8 +170,6 @@ function itemViews(
     childSessionId: item.childSessionId,
     frameId: item.frameId,
     brief: item.brief,
-    scoreLabel:
-      item.overall === null ? null : agentReviewScoreLine(item.overall),
     items: itemViews(item.items, turnId, `${prefix}${item.childSessionId}/`),
   });
   return items.flatMap((item): AgentChatItemView[] => {
@@ -231,6 +217,7 @@ function itemViews(
         ];
       }
       case 'notice':
+        if (item.code === 'lint-unavailable') return [];
         return [
           {
             kind: 'notice',
@@ -250,32 +237,6 @@ function itemViews(
       }
     }
   });
-}
-
-function reviewView(review: AgentReview): AgentReviewView | null {
-  if (review.lint.length === 0 && review.critiques.length === 0) return null;
-  const last = review.critiques.at(-1);
-  return {
-    lines: [
-      ...review.lint.map(agentReviewLintLine),
-      ...review.critiques.map((critique) =>
-        agentReviewScoreLine(critique.overall),
-      ),
-    ],
-    scores: last
-      ? Object.keys(AGENT_CRITIC_CRITERION_LABELS).flatMap((criterion) =>
-          last.scores[criterion] === undefined
-            ? []
-            : [
-                {
-                  label: AGENT_CRITIC_CRITERION_LABELS[criterion]!,
-                  score: last.scores[criterion]!,
-                },
-              ],
-        )
-      : [],
-    fixes: last?.fixes ?? [],
-  };
 }
 
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
@@ -333,7 +294,6 @@ export function buildAgentChatView(
           : null,
       items: itemViews(turn.items, turn.turnId, ''),
       ...(turn.activity ? { activity: turn.activity } : {}),
-      review: reviewView(turn.review),
       outcome: outcome(turn),
     };
     turnViews.set(turn, view);
@@ -351,7 +311,6 @@ export function buildAgentChatView(
         phase: 'queued',
         timing: null,
         items: [],
-        review: null,
         outcome: null,
       }),
     );

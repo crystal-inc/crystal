@@ -1,3 +1,4 @@
+import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { projectTabStrip } from '@/features/editor/core/editor-tabs/tabStripProjection';
 import { useState } from 'react';
 import './page-tabs/pageTabs.css';
@@ -30,8 +31,11 @@ import {
   PAGE_STRIP_FOCUS_RING_CLASS_NAME,
 } from './page-tabs/styles';
 
-const TAB_STRIP_MASK =
-  'linear-gradient(to right, transparent, #000 var(--tab-strip-fade-left, 0px), #000 calc(100% - var(--tab-strip-fade-right, 0px)), transparent)';
+const TAB_STRIP_MASK = edgeFadeMask(
+  'to right',
+  'var(--tab-strip-fade-left, 0px)',
+  'var(--tab-strip-fade-right, 0px)',
+);
 
 export function TopBarPages() {
   const { tabs, activeTabId } = useEditorTabs();

@@ -158,6 +158,8 @@ export type AllListener = (
   batch: SceneGraphBatchInfo,
 ) => void;
 
+const POSITION_ONLY_HOOK_FACTS = { positionOnly: true } as const;
+
 const REMOTE_SOURCE: SceneChangeSource = { kind: 'remote' };
 const OWN_AUTHORED_SOURCE: SceneChangeSource = { kind: 'local-authored' };
 const LOCAL_DERIVED_SOURCE: SceneChangeSource = { kind: 'local-derived' };
@@ -1963,7 +1965,11 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       for (const p of prefixes) {
         // Successful publication needs no diagnostic string or per-node closure.
         try {
-          hooks.onComponentChanged?.(id, p);
+          if (p === 'transform' && change.positionOnly === true) {
+            hooks.onComponentChanged?.(id, p, POSITION_ONLY_HOOK_FACTS);
+          } else {
+            hooks.onComponentChanged?.(id, p);
+          }
         } catch (err) {
           console.error(
             `[SceneGraph] onComponentChanged hook failed for ${id}.${p}`,

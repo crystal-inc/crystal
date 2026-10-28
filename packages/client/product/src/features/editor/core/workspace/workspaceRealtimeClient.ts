@@ -351,6 +351,7 @@ export interface WorkspaceRealtimeClientOptions {
    * protocols to reconnect with, or `null` when the session is over — it has then already
    * published what it became, and the socket only reports itself revoked. The session decides,
    * not the socket: an expired bearer token refreshes first, a cookie session ends.
+   * A rejected lookup is inconclusive and follows the normal reconnect backoff.
    */
   readonly reauthorizeWebSocketProtocols?: (
     rejected: readonly [string, ...string[]],
@@ -1957,19 +1958,26 @@ export function createWorkspaceRealtimeClient(
       return;
     }
     options.head.setConnectivity('reconnecting');
-    void reauthorize(rejected).then((next) => {
-      if (disposed || epoch !== socketEpoch) return;
-      // The same credential again would only be refused again.
-      if (
-        next === null ||
-        (next.length === rejected.length &&
-          next.every((value, index) => value === rejected[index]))
-      ) {
-        revoked();
-        return;
-      }
-      void connect().catch(() => undefined);
-    }, revoked);
+    void reauthorize(rejected).then(
+      (next) => {
+        if (disposed || epoch !== socketEpoch) return;
+        // The same credential again would only be refused again.
+        if (
+          next === null ||
+          (next.length === rejected.length &&
+            next.every((value, index) => value === rejected[index]))
+        ) {
+          revoked();
+          return;
+        }
+        void connect().catch(() => undefined);
+      },
+      () => {
+        if (disposed || epoch !== socketEpoch) return;
+        // A failed session lookup does not establish that the session ended.
+        scheduleReconnectAfterLoss();
+      },
+    );
   };
 
   const retryFromServer = (): Promise<void> => {

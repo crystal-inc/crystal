@@ -2,6 +2,9 @@ import { createCacheScope } from '@repo/shared';
 import {
   getNodeRotatedVisualBounds,
   getNodeVisualBounds,
+  getNodeWorldCorners,
+  getNodeStrokeOutsetPerSide,
+  mapWorldBoxCorners,
   SpatialIndex,
   type Bounds,
 } from '@repo/engine/geometry';
@@ -15,8 +18,12 @@ import {
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
 import { drawnSceneRead } from './drawnSceneRead';
+import { getMarqueeSelectionMode } from './marqueeSelectionPolicy';
 import { projectedSceneGraph } from '../../rendering/helpers/projectedSceneGraph';
-import { instanceAwareNodeBounds } from '../../selection/projectSceneSelection';
+import {
+  instanceAwareNodeBounds,
+  instanceEffectiveHitBox,
+} from '../../selection/projectSceneSelection';
 
 interface MarqueeScene {
   readonly source: SceneGraphLike;
@@ -25,6 +32,10 @@ interface MarqueeScene {
   readonly graph: SceneGraphLike;
   readonly index: SpatialIndex;
   readonly nodeBounds: (id: string) => Bounds;
+  readonly nodeCorners: (id: string) => ReturnType<typeof getNodeWorldCorners>;
+  readonly selectionMode: (
+    node: BaseNode,
+  ) => ReturnType<typeof getMarqueeSelectionMode>;
 }
 
 /**
@@ -38,6 +49,11 @@ export class MarqueeSceneQuery {
   // One capture per gesture, bounded by the scene's queried nodes. Graph,
   // component, overlay or presence changes invalidate it; every exit releases it.
   private readonly scene = this.scope.slot<MarqueeScene | null>(null);
+  private readonly bounds = this.scope.map<string, Bounds>();
+  private readonly modes = this.scope.map<
+    string,
+    ReturnType<typeof getMarqueeSelectionMode>
+  >();
   private unsubscribers: (() => void)[] = [];
 
   private readonly context: SharedEngineContext;
@@ -63,6 +79,8 @@ export class MarqueeSceneQuery {
     graph: SceneGraphLike;
     candidateIds: string[];
     nodeBounds: (id: string) => Bounds;
+    nodeCorners: (id: string) => ReturnType<typeof getNodeWorldCorners>;
+    selectionMode: MarqueeScene['selectionMode'];
   } {
     const source = this.context.state.getGraph();
     const version = source.getVersion();
@@ -73,6 +91,7 @@ export class MarqueeSceneQuery {
       this.scene.current.version !== version ||
       this.scene.current.presence !== presence
     ) {
+      this.scope.clear();
       this.scene.current = this.capture(source, version, presence);
     }
     const indexed = this.context.spatialIndex.search(bounds);
@@ -84,6 +103,8 @@ export class MarqueeSceneQuery {
       graph: this.scene.current.graph,
       candidateIds: extra?.length ? [...indexed, ...extra] : indexed,
       nodeBounds: this.scene.current.nodeBounds,
+      nodeCorners: this.scene.current.nodeCorners,
+      selectionMode: this.scene.current.selectionMode,
     };
   }
 
@@ -112,6 +133,8 @@ export class MarqueeSceneQuery {
         graph: source,
         index: this.context.spatialIndex,
         nodeBounds: this.cachedBounds(source),
+        nodeCorners: this.worldCorners(source),
+        selectionMode: (node) => this.selectionMode(source, node),
       };
     }
     // Only the geometry read is needed: building drawnScene's fallback search
@@ -180,6 +203,38 @@ export class MarqueeSceneQuery {
       graph,
       index,
       nodeBounds: this.cachedBounds(graph),
+      nodeCorners: this.worldCorners(graph),
+      selectionMode: (node) => this.selectionMode(graph, node),
+    };
+  }
+
+  private selectionMode(
+    graph: SceneGraphLike,
+    node: BaseNode,
+  ): ReturnType<typeof getMarqueeSelectionMode> {
+    let mode = this.modes.get(node.id);
+    if (mode === undefined) {
+      mode = getMarqueeSelectionMode(graph, node);
+      this.modes.set(node.id, mode);
+    }
+    return mode;
+  }
+
+  /** Instances share the effective placed box used by body hit testing. */
+  private worldCorners(graph: SceneGraphLike): MarqueeScene['nodeCorners'] {
+    const effectiveBox = instanceEffectiveHitBox({
+      pageId: this.context.state.getActivePageId(),
+      graph,
+      components: this.context.state.getComponentIndex(),
+    });
+    return (id) => {
+      const box = effectiveBox(id);
+      const node = box?.node ?? graph.getNode(id);
+      if (!node) return null;
+      const outset = getNodeStrokeOutsetPerSide(node);
+      if (!box) return getNodeWorldCorners(graph, id, outset);
+      const { width, height } = node.components.transform;
+      return mapWorldBoxCorners(box.worldAffine, width, height, outset);
     };
   }
 
@@ -194,12 +249,11 @@ export class MarqueeSceneQuery {
       },
       (id) => getNodeVisualBounds(graph, id),
     );
-    const bounds = new Map<string, Bounds>();
     return (id) => {
-      let value = bounds.get(id);
+      let value = this.bounds.get(id);
       if (!value) {
         value = preciseBounds(id);
-        bounds.set(id, value);
+        this.bounds.set(id, value);
       }
       return value;
     };

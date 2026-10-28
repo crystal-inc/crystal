@@ -30,7 +30,10 @@ import {
   orderedAffectedIds,
   patchedGeometryRead,
 } from './readPlan';
-import { projectAutoFitContainer } from '../../rendering/helpers/autoFit';
+import {
+  applyAutoFitProjection,
+  projectAutoFitContainer,
+} from '../../rendering/helpers/autoFit';
 import type {
   GeometryStageContext,
   GeometryReadView,
@@ -826,29 +829,9 @@ const autoFitStage: GeometryStage = {
             reportFields(context.reportOutput, child.id, [position], inputs);
         }
       }
-      const { x: offsetX, y: offsetY } = projection.childOffset;
-      const transform = node.components.transform;
-      const { width, height } = projection.transform;
-      if (
-        offsetX !== 0 ||
-        offsetY !== 0 ||
-        transform.width !== width ||
-        transform.height !== height
-      ) {
-        setDesiredTransform(plan, id, projection.transform);
-      }
-      if (offsetX !== 0 || offsetY !== 0) {
-        for (const childId of childIds) {
-          const child = read.getNode(childId);
-          if (!child) continue;
-          const childTransform = child.components.transform;
-          setDesiredTransform(plan, childId, {
-            ...childTransform,
-            x: childTransform.x - offsetX,
-            y: childTransform.y - offsetY,
-          });
-        }
-      }
+      applyAutoFitProjection(node, children, projection, (target, transform) =>
+        setDesiredTransform(plan, target.id, transform),
+      );
     }
     return plan;
   },

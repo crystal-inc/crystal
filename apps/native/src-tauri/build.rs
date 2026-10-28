@@ -33,12 +33,15 @@ fn main() {
         // need explicit app-command permissions as well as plugin permissions.
         // Keep the additional test grants out of normal builds; both manifests
         // share the trusted product and account-bound local-library permissions.
+        println!("cargo:rerun-if-changed=permissions");
         println!("cargo:rerun-if-changed=e2e-permissions");
         tauri_build::try_build(
             tauri_build::Attributes::new().app_manifest(
                 tauri_build::AppManifest::new()
                     .commands(library_commands)
-                    .permissions_path_pattern("e2e-permissions/*.toml"),
+                    // Read both source directories directly so shared product grants
+                    // need no duplicate manifest or filesystem symlink.
+                    .permissions_path_pattern("*permissions/*.toml"),
             ),
         )
         .expect("build native E2E permissions");

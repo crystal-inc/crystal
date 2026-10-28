@@ -10,7 +10,7 @@ import { logArbitrary } from './_agentEventArbitraries';
 
 describe('agent activity invariants', () => {
   it.prop([logArbitrary, fc.nat()])(
-    'reconnect chunks preserve history and current activity',
+    'reconnect chunks preserve work groups and current activity',
     (log, cut) => {
       const split = cut % (log.length + 1);
       const live = foldAgentEvents(
@@ -27,7 +27,7 @@ describe('agent activity invariants', () => {
   );
 
   it.prop([logArbitrary])(
-    'history and live messages partition message items without duplicate keys or a current generic row',
+    'work and final answer partition every item in original order without duplication',
     (log) => {
       const turns = buildAgentChatView({
         timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, log),
@@ -35,26 +35,20 @@ describe('agent activity invariants', () => {
       });
       for (const turn of turns) {
         const activity = buildAgentActivityView(turn);
-        expect(new Set(activity.history.map((item) => item.key)).size).toBe(
-          activity.history.length,
+        const work = activity.work.flatMap<(typeof turn.items)[number]>(
+          (block) => (block.kind === 'activity-group' ? block.items : [block]),
         );
-        const visible = new Set(activity.messages.map((item) => item.key));
-        expect(activity.history.every((item) => !visible.has(item.key))).toBe(
-          true,
+        expect(work).toEqual(
+          turn.items.filter((item) => item !== activity.finalMessage),
         );
-        for (const item of turn.items) {
-          if (item.kind !== 'text' && item.kind !== 'user-message') continue;
-          const archived = activity.history.filter(
-            (entry) => entry.key === item.key,
-          ).length;
-          expect(archived + Number(visible.has(item.key))).toBe(1);
+        expect(new Set(work.map((item) => item.key)).size).toBe(work.length);
+        if (activity.finalMessage) {
+          expect(turn.phase).toBe('completed');
+          expect(activity.finalMessage).toBe(
+            turn.items.findLast((item) => item.kind === 'text'),
+          );
+          expect(work).not.toContain(activity.finalMessage);
         }
-        expect(
-          activity.history.some(
-            (item) =>
-              item.kind === 'status' && item.key === activity.current?.key,
-          ),
-        ).toBe(false);
       }
     },
   );

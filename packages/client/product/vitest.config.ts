@@ -86,6 +86,7 @@ export default defineConfig({
             'fake-indexeddb/auto',
             './__tests__/_setup/testingLibrary.ts',
             './__tests__/_setup/localStorage.ts',
+            './__tests__/_setup/webLocks.ts',
             './__tests__/_setup/clientHost.ts',
             './__tests__/_setup/resizeObserver.ts',
             './__tests__/_setup/elementBox.ts',

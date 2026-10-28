@@ -91,3 +91,39 @@
 .ai-chat-message-content hr {
   border-color: var(--border);
 }
+
+.ai-chat-message-content [data-ai-chat-tail] {
+  animation: var(--sd-animation) var(--sd-duration) var(--sd-easing) both;
+}
+
+@supports (mask-image: linear-gradient(to right, #000, transparent)) {
+  .ai-chat-message-content [data-ai-chat-tail] {
+    /* Mask colors encode alpha, independently of themed text opacity. */
+    mask-image: linear-gradient(
+      100deg,
+      #000 0%,
+      #000 40%,
+      transparent 65%,
+      transparent 100%
+    );
+    mask-size: 300% 100%;
+  }
+}
+
+@keyframes sd-ai-chat-reveal {
+  from {
+    opacity: 0.55;
+    mask-position: 100% 0;
+  }
+  to {
+    opacity: 1;
+    mask-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-chat-message-content [data-ai-chat-tail] {
+    animation: none;
+    mask-image: none;
+  }
+}

@@ -316,10 +316,24 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // `mut` is used only by the `e2e-runtime` window rewrite just below; a product
-    // build takes the context unchanged.
+    // Desktop background policy and isolated E2E storage are applied before
+    // building windows, consistently across development and release configs.
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    #[cfg(target_os = "macos")]
+    if let Some(window) = context
+        .config_mut()
+        .app
+        .windows
+        .iter_mut()
+        .find(|window| window.label == "main")
+    {
+        // Keep the sole JS session-refresh owner schedulable in a hidden window.
+        // macOS may still delay timers; the session catches up before I/O.
+        // iOS retains suspension so background JS cannot dispatch GPU work.
+        window.background_throttling =
+            Some(tauri::utils::config::BackgroundThrottlingPolicy::Throttle);
+    }
     #[cfg(all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime")))]
     validate_runtime_identifier(&context.config().identifier, cfg!(feature = "e2e-runtime"))
         .unwrap_or_else(|message| panic!("{message}"));

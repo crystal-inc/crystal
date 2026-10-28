@@ -11,6 +11,7 @@ import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
 import { appUsageContract } from './app-usage/contract';
 
+export * from './auth/refresh';
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
