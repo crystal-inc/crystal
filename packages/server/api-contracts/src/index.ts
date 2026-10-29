@@ -16,6 +16,7 @@ export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
 export * from './agent/contract';
+export * from './agent/context-compaction';
 export * from './agent/attachments';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';

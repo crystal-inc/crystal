@@ -86,6 +86,7 @@ export function projectAgentActivity(
   };
   if (turn.phase === 'running' && previous !== turn) {
     switch (payload.kind) {
+      case 'context.compaction':
       case 'turn.started':
       case 'tool.started':
       case 'tool.failed':

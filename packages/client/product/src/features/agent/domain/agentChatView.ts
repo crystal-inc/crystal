@@ -29,8 +29,16 @@ import type {
 } from './agentTimeline';
 import type { AgentActivityTrace } from './agentActivity';
 import { agentTimelineItemKey } from './agentTimelineItemKey';
+import {
+  AGENT_STANDALONE_ACTIVITIES,
+  type AgentStandaloneActivity,
+} from './agentStandaloneActivity';
+import { activityLabelForStatus } from '@/features/ai-agent/domain/activityLabels';
 
 export type AgentChatItemView =
+  | Readonly<
+      Omit<AgentStandaloneActivity, 'seq'> & { key: string; label: string }
+    >
   | Readonly<{
       kind: 'text';
       key: string;
@@ -196,6 +204,19 @@ function itemViews(
   });
   return items.flatMap((item): AgentChatItemView[] => {
     switch (item.kind) {
+      case 'activity':
+        return [
+          {
+            kind: 'activity',
+            name: item.name,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
+            status: item.status,
+            label: activityLabelForStatus(
+              AGENT_STANDALONE_ACTIVITIES[item.name],
+              item.status,
+            ),
+          },
+        ];
       case 'user-message':
         return [
           {

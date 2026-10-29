@@ -1,4 +1,5 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
@@ -354,36 +355,51 @@ export const AGENT_IMAGE_TOOLS: readonly string[] = [
 const AGENT_IMAGE_TOOL_LABEL = 'Viewed an image';
 
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
-const NATIVE_TOOL_LABELS: Readonly<Record<string, string>> = {
-  'native:claude:Bash': 'Running command',
-  'native:claude:TaskStop': 'Stopping command',
-  'native:claude:Read': 'Reading file',
-  'native:claude:Edit': 'Editing file',
-  'native:claude:Write': 'Writing file',
-  'native:claude:WebSearch': 'Searching web',
-  'native:claude:WebFetch': 'Reading web page',
-  'native:claude:Glob': 'Searching files',
-  'native:claude:Grep': 'Searching files',
-  'native:codex:exec_command': 'Running command',
-  'native:codex:write_stdin': 'Running command',
-  'native:codex:apply_patch': 'Editing files',
-  'native:codex:web_search': 'Searching web',
-  'native:codex:web.run': 'Searching web',
+const COMMAND_LABELS: ActivityLabels = {
+  running: 'Running command',
+  completed: 'Ran command',
+};
+const NATIVE_TOOL_LABELS: Readonly<Record<string, ActivityLabels>> = {
+  'native:claude:Bash': COMMAND_LABELS,
+  'native:claude:TaskStop': { running: 'Stopping command' },
+  'native:claude:Read': { running: 'Reading file' },
+  'native:claude:Edit': { running: 'Editing file' },
+  'native:claude:Write': { running: 'Writing file' },
+  'native:claude:WebSearch': { running: 'Searching web' },
+  'native:claude:WebFetch': { running: 'Reading web page' },
+  'native:claude:Glob': { running: 'Searching files' },
+  'native:claude:Grep': { running: 'Searching files' },
+  'native:codex:exec_command': COMMAND_LABELS,
+  'native:codex:write_stdin': COMMAND_LABELS,
+  'native:codex:apply_patch': { running: 'Editing files' },
+  'native:codex:web_search': { running: 'Searching web' },
+  'native:codex:web.run': { running: 'Searching web' },
 };
 
 /** A tool card's one-line title, from the event's structured facts. */
-export function agentToolCardLabel({
+export function agentToolCardLabel(
+  input: Readonly<{
+    name: string;
+    subject: string | null;
+    count: number;
+    status: AgentToolCardStatus;
+  }>,
+): string {
+  return activityLabelForStatus(
+    NATIVE_TOOL_LABELS[input.name] ?? { running: agentToolRunningLabel(input) },
+    input.status,
+  );
+}
+
+function agentToolRunningLabel({
   name,
   subject,
 }: Readonly<{
   name: string;
   subject: string | null;
-  count: number;
-  status: AgentToolCardStatus;
 }>): string {
   if (AGENT_IMAGE_TOOLS.includes(name)) return AGENT_IMAGE_TOOL_LABEL;
-  if (name.startsWith('native:'))
-    return NATIVE_TOOL_LABELS[name] ?? 'Using tool';
+  if (name.startsWith('native:')) return 'Using tool';
   switch (name) {
     case 'read':
       return subject ? `Reading: ${subject}` : 'Reading page';
