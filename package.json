@@ -86,7 +86,9 @@
       "@types/react": "catalog:react-19",
       "@types/react-dom": "catalog:react-19",
       "@wdio/tauri-service>@wdio/native-utils": "2.5.0",
-      "esbuild": "0.27.4"
+      "esbuild": "0.27.4",
+      "streamdown@2.7.1>clsx": "npm:cn@0.5.0",
+      "streamdown@2.7.1>tailwind-merge": "npm:cn@0.5.0"
     },
     "patchedDependencies": {
       "yjs@13.6.30": "patches/yjs@13.6.30.patch",

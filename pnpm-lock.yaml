@@ -165,6 +165,8 @@ overrides:
   '@types/react-dom': ^19.2.3
   '@wdio/tauri-service>@wdio/native-utils': 2.5.0
   esbuild: 0.27.4
+  streamdown@2.7.1>clsx: npm:cn@0.5.0
+  streamdown@2.7.1>tailwind-merge: npm:cn@0.5.0
 
 patchedDependencies:
   wawoff2@2.0.1:
@@ -9271,9 +9273,6 @@ packages:
   tagged-tag@1.0.0:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
     engines: {node: '>=20'}
-
-  tailwind-merge@3.7.0:
-    resolution: {integrity: sha512-XPPUyAc+cvspz3lHTcR/QgPfW2A0lv/xQNIjX3HGhLR+Nq2lHaLq5MtTesHn8GUr3W3DguT2KT5x3NVgRtYwmA==}
 
   tailwindcss@4.2.1:
     resolution: {integrity: sha512-/tBrSQ36vCleJkAOsy9kbNTgaxvGbyOamC30PRePTQe/o1MFwEKHQk4Cn7BNGaPtjp+PuUrByJehM1hgxfq4sw==}
@@ -18666,7 +18665,7 @@ snapshots:
 
   streamdown@2.7.1(react-dom@19.2.4(react@19.2.4))(react@19.2.4):
     dependencies:
-      clsx: 2.1.1
+      clsx: cn@0.5.0
       hast-util-to-jsx-runtime: 2.3.6
       html-url-attributes: 3.0.1
       marked: 18.1.2
@@ -18679,7 +18678,7 @@ snapshots:
       remark-parse: 11.0.0
       remark-rehype: 11.1.2
       remend: 1.4.0
-      tailwind-merge: 3.7.0
+      tailwind-merge: cn@0.5.0
       unified: 11.0.5
       unist-util-visit: 5.1.0
       unist-util-visit-parents: 6.0.2
@@ -18861,8 +18860,6 @@ snapshots:
   tabbable@6.5.0: {}
 
   tagged-tag@1.0.0: {}
-
-  tailwind-merge@3.7.0: {}
 
   tailwindcss@4.2.1: {}
 
