@@ -80,13 +80,18 @@ export async function documentFixture(
   return new Blob([await zip.generateAsync({ type: 'arraybuffer' })]);
 }
 
-export function pdfFixture(): Blob {
-  const stream = 'BT /F1 24 Tf 20 100 Td (Preview PDF) Tj ET';
+export function pdfFixture(pages: readonly string[] = ['Preview PDF']): Blob {
+  const fontId = 3 + pages.length * 2;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 180] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    `<< /Type /Pages /Kids [${pages.map((_, index) => `${3 + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`,
+    ...pages.flatMap((text, index) => {
+      const stream = `BT /F1 24 Tf 20 100 Td (${text}) Tj ET`;
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 180] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${4 + index * 2} 0 R >>`,
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+      ];
+    }),
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
   let source = '%PDF-1.4\n';
@@ -96,9 +101,11 @@ export function pdfFixture(): Blob {
     source += `${index + 1} 0 obj\n${object}\nendobj\n`;
   });
   const xref = source.length;
-  source += `xref\n0 6\n0000000000 65535 f \n${offsets
+  source += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets
     .slice(1)
     .map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`)
-    .join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    .join(
+      '',
+    )}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return new Blob([source], { type: 'application/pdf' });
 }

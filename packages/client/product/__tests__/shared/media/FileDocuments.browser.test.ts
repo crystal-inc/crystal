@@ -151,7 +151,7 @@ for (const kind of [
                 ? 'OK'
                 : '';
             if (kind === 'pdf')
-              return document.querySelector('.react-pdf__Page canvas')
+              return document.querySelector('[aria-label="PDF page 1"] img')
                 ? 'OK'
                 : '';
             return document.body.textContent?.includes(

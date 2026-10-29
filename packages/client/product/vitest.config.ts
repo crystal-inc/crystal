@@ -6,6 +6,7 @@ import {
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
+import { previewNetworkCommands } from './__tests__/_setup/previewNetwork';
 
 const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
@@ -115,6 +116,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             provider: 'playwright',
+            commands: previewNetworkCommands,
             headless: true,
             instances: [{ browser: 'chromium' }],
           },
