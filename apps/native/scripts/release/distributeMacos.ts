@@ -1,3 +1,4 @@
+import { runReleaseStep, type ReleasePhase } from './releaseProgress.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -95,8 +96,11 @@ export async function distributeMacos(
   const staging = await mkdtemp(join(tmpdir(), 'crystal-distribution-'));
   const app = join(staging, 'Crystal.app');
   const { installer, updater } = releaseFileNames(version, arch);
-  const execute = (command: string, args: readonly string[]) =>
-    run({ command, args, cwd: tauriRoot });
+  const execute = (
+    phase: ReleasePhase,
+    command: string,
+    args: readonly string[],
+  ) => runReleaseStep(phase, () => run({ command, args, cwd: tauriRoot }));
   try {
     await runNativeLifecycle('release', {
       repoRoot,
@@ -112,17 +116,25 @@ export async function distributeMacos(
       throw new Error('Unexpected release bundle version');
     if (signing.kind === 'developer-id') {
       // Signing can change Node's bytes. Exercise the final, signed private runtime.
-      await execute(join(app, 'Contents/Resources/local-ai/bin/node'), [
-        '--version',
-      ]);
+      await execute(
+        'runtime-check',
+        join(app, 'Contents/Resources/local-ai/bin/node'),
+        ['--version'],
+      );
       const zip = join(staging, 'Crystal.notarization.zip');
-      await execute('/usr/bin/ditto', ['-c', '-k', '--keepParent', app, zip]);
+      await execute('notarization-archive', '/usr/bin/ditto', [
+        '-c',
+        '-k',
+        '--keepParent',
+        app,
+        zip,
+      ]);
       await notarizeAndStapleMacosArtifact({
         uploadPath: zip,
         staplePath: app,
         artifact: 'app',
       });
-      await execute('spctl', [
+      await execute('gatekeeper', 'spctl', [
         '--assess',
         '--type',
         'execute',
@@ -137,7 +149,7 @@ export async function distributeMacos(
       run,
     });
     if (signing.kind === 'developer-id') {
-      await execute('codesign', [
+      await execute('sign-dmg', 'codesign', [
         '--sign',
         signing.identity,
         '--timestamp',
@@ -149,36 +161,53 @@ export async function distributeMacos(
         artifact: 'dmg',
       });
     }
-    await execute('codesign', ['--verify', '--deep', '--strict', app]);
-    await execute(join(app, 'Contents/Resources/local-ai/bin/node'), [
-      '-e',
-      'const f = new Function("return 42"); if (f() !== 42) process.exit(1)',
+    await execute('verify-app', 'codesign', [
+      '--verify',
+      '--deep',
+      '--strict',
+      app,
     ]);
+    await execute(
+      'node-jit',
+      join(app, 'Contents/Resources/local-ai/bin/node'),
+      [
+        '-e',
+        'const f = new Function("return 42"); if (f() !== 42) process.exit(1)',
+      ],
+    );
     if (updaterConfig) {
       // Archive only after the app's final signature and stapled ticket are ready.
-      await createMacosUpdaterArchive({
-        app,
-        archive: join(output, updater),
-        run,
-      });
-      await signUpdaterArchive({
-        archive: join(output, updater),
-        publicKey: updaterConfig.pubkey,
-        run,
-      });
+      await runReleaseStep('updater-archive', () =>
+        createMacosUpdaterArchive({
+          app,
+          archive: join(output, updater),
+          run,
+        }),
+      );
+      await runReleaseStep('updater-sign', () =>
+        signUpdaterArchive({
+          archive: join(output, updater),
+          publicKey: updaterConfig.pubkey,
+          run,
+        }),
+      );
     }
-    const metadata = buildMetadataSchema.parse({
-      version,
-      architecture: arch,
-      commit,
-      appSigning: options.appSigning,
-      updaterSigning: options.updaterSigning,
+    await runReleaseStep('release-metadata', async () => {
+      const metadata = buildMetadataSchema.parse({
+        version,
+        architecture: arch,
+        commit,
+        appSigning: options.appSigning,
+        updaterSigning: options.updaterSigning,
+      });
+      await writeFile(
+        join(output, `build-${arch}.json`),
+        `${JSON.stringify(metadata, null, 2)}\n`,
+      );
     });
-    await writeFile(
-      join(output, `build-${arch}.json`),
-      `${JSON.stringify(metadata, null, 2)}\n`,
-    );
   } finally {
-    await rm(staging, { recursive: true, force: true });
+    await runReleaseStep('cleanup', () =>
+      rm(staging, { recursive: true, force: true }),
+    );
   }
 }

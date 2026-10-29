@@ -1,3 +1,7 @@
+import {
+  runReleaseStep,
+  type ReleaseProgressReporter,
+} from './releaseProgress.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,10 +12,12 @@ export async function buildMacosDmg({
   app,
   output,
   run,
+  reportProgress,
 }: {
   readonly repoRoot: string;
   readonly app: string;
   readonly output: string;
+  readonly reportProgress?: ReleaseProgressReporter;
   readonly run: (step: NativeProcessStep) => Promise<void>;
 }): Promise<void> {
   const nativeRoot = join(repoRoot, 'apps/native');
@@ -24,7 +30,11 @@ export async function buildMacosDmg({
     args: readonly string[],
   ) => {
     try {
-      await run({ command, args, cwd: nativeRoot });
+      await runReleaseStep(
+        `dmg-${phase}`,
+        () => run({ command, args, cwd: nativeRoot }),
+        reportProgress,
+      );
     } catch (error) {
       console.error(`DMG operation failed: phase=${phase}`);
       throw error;
