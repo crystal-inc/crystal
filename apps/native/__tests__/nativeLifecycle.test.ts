@@ -802,3 +802,75 @@ it('binds the code-owned provider catalog to the actual release bundle before si
   );
   expect(events.indexOf('signed')).toBeGreaterThan(0);
 });
+
+it.each([undefined, 5])(
+  'reports fixed release build boundaries and stops at a failed build (%s)',
+  async (failedIndex) => {
+    const messages: string[] = [];
+    const phases = [
+      'wasm',
+      'mcp',
+      'local-ai-server',
+      'local-ai-resources',
+      'frontend',
+      'native-app',
+    ];
+    const failure = new Error('private source path and compiler output');
+    let count = 0;
+    let copied = false;
+    const pending = runNativeLifecycle('release', {
+      repoRoot: '/workspace/crystal',
+      credentialSigning,
+      reportProgress: (message) => messages.push(message),
+      readFile: (path) =>
+        path.endsWith('/Info.plist')
+          ? '<plist><dict><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>'
+          : readNativeFile(path),
+      writeFile: () => {},
+      readExecutableHeader: () =>
+        new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1]),
+      realpath: () => '/canonical/worktree',
+      env: {},
+      remove: () => {},
+      makeDirectory: () => {},
+      copy: () => {
+        expect(messages.at(-1)).toBe('Release step: copy-app started');
+        copied = true;
+      },
+      refreshLocalAiManifest: async () => {},
+      run: async () => {
+        if (count < phases.length) {
+          expect(messages.at(-1)).toBe(
+            `Release step: ${phases[count]} started`,
+          );
+          if (count++ === failedIndex) throw failure;
+        }
+      },
+    });
+    if (failedIndex === undefined) {
+      await pending;
+      expect(copied).toBe(true);
+      expect(messages.slice(0, 14)).toEqual([
+        'Release step: wasm started',
+        'Release step: wasm finished',
+        'Release step: mcp started',
+        'Release step: mcp finished',
+        'Release step: local-ai-server started',
+        'Release step: local-ai-server finished',
+        'Release step: local-ai-resources started',
+        'Release step: local-ai-resources finished',
+        'Release step: frontend started',
+        'Release step: frontend finished',
+        'Release step: native-app started',
+        'Release step: native-app finished',
+        'Release step: copy-app started',
+        'Release step: copy-app finished',
+      ]);
+    } else {
+      await expect(pending).rejects.toBe(failure);
+      expect(copied).toBe(false);
+      expect(messages.at(-1)).toBe('Release step: native-app failed');
+      expect(messages).toHaveLength(12);
+    }
+  },
+);

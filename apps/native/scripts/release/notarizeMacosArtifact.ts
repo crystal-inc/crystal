@@ -1,3 +1,4 @@
+import { reportReleaseStep } from './releaseProgress.ts';
 import { execFile } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
@@ -83,13 +84,15 @@ export async function notarizeAndStapleMacosArtifact(
     '--team-id',
     env.APPLE_TEAM_ID!,
   ];
-  let id: string | undefined;
+  let id: string | undefined = undefined;
   const invoke = async (
     operation: Operation,
     args: readonly string[],
     timeoutMs: number,
     attempt: number,
   ) => {
+    const phase = `${input.artifact}-${operation}` as const;
+    reportReleaseStep(phase, 'started', report);
     const captured = await execute({ args, timeoutMs }).catch(() => ({
       code: 1,
       stdout: '',
@@ -101,6 +104,7 @@ export async function notarizeAndStapleMacosArtifact(
       captured.code <= 255
         ? captured.code
         : 1;
+    reportReleaseStep(phase, code === 0 ? 'finished' : 'failed', report);
     report(
       `Apple notarization: artifact=${input.artifact} operation=${operation} attempt=${attempt} exit=${code}${id ? ` id=${id}` : ''}`,
     );
