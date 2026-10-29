@@ -66,24 +66,172 @@ function workItems(activity: ReturnType<typeof buildAgentActivityView>) {
 }
 
 describe('agent activity view', () => {
-  it('shows real compaction above a retained tool phase and returns to work when it ends', () => {
-    const events = [started, editing,
+  it('keeps compaction in its own chronological row and starts fresh work after it', () => {
+    const events = [
+      started,
+      editing,
       event(3, { kind: 'context.compaction', status: 'running' }),
     ];
-    expect(view(events).current?.label).toBe('Compacting conversation…');
-    expect(view([...events, event(4, { kind: 'context.compaction', status: 'completed' })]).current?.label).toBe('Editing');
-    expect(view([...events, event(4, { kind: 'turn.cancelled' })]).current).toBeNull();
+    expect(view(events).work).toMatchObject([
+      { kind: 'activity-group', items: [{ key: 'tool:edit' }] },
+      {
+        kind: 'activity',
+        label: 'Compacting conversation…',
+        status: 'running',
+      },
+    ]);
+    expect(view(events).current).toBeNull();
+    const compacted = [
+      ...events,
+      event(4, { kind: 'context.compaction', status: 'completed' }),
+    ];
+    expect(view(compacted).work[1]).toMatchObject({
+      kind: 'activity',
+      label: 'Compacted conversation',
+      status: 'completed',
+    });
+    expect(view(compacted).current?.label).toBe('Thinking…');
+    expect(view(compacted).liveWorkKey).toBeNull();
+    const next = view([
+      ...compacted,
+      event(5, {
+        kind: 'tool.started',
+        step: 1,
+        toolCallId: 'next',
+        name: 'edit',
+        subject: null,
+        count: 0,
+      }),
+    ]);
+    expect(next.work.map((block) => block.kind)).toEqual([
+      'activity-group',
+      'activity',
+      'activity-group',
+    ]);
+    expect(next.liveWorkKey).toBe('work:tool:next');
+    expect(
+      view([...events, event(4, { kind: 'turn.cancelled' })]).current,
+    ).toBeNull();
   });
 
   it('keeps concurrent parent and child compactions separate and clears the child on termination', () => {
-    const events = [started,
+    const events = [
+      started,
       event(2, { kind: 'context.compaction', status: 'running' }),
-      event(3, { kind: 'agent.spawned', childSessionId: 'child', childTurnId: 'child-turn', toolCallId: 'spawn', index: 0, frameId: 'frame', name: null, brief: 'Inspect', modelId: 'test' }),
+      event(3, {
+        kind: 'agent.spawned',
+        childSessionId: 'child',
+        childTurnId: 'child-turn',
+        toolCallId: 'spawn',
+        index: 0,
+        frameId: 'frame',
+        name: null,
+        brief: 'Inspect',
+        modelId: 'test',
+      }),
       event(4, { kind: 'context.compaction', status: 'running' }, ['child']),
       event(5, { kind: 'turn.cancelled' }, ['child']),
     ];
-    expect(view(events).current?.label).toBe('Compacting conversation…');
-    expect(view([...events, event(6, { kind: 'context.compaction', status: 'completed' })]).current?.label).toBe('Thinking…');
+    expect(view(events).current).toBeNull();
+    expect(workItems(view(events))).toContainEqual(
+      expect.objectContaining({ kind: 'activity', status: 'running' }),
+    );
+    expect(
+      view([
+        ...events,
+        event(6, { kind: 'context.compaction', status: 'completed' }),
+      ]).current?.label,
+    ).toBe('Thinking…');
+  });
+
+  it('acknowledges steering below the user while compaction keeps its original position', () => {
+    const events = [
+      started,
+      editing,
+      event(3, { kind: 'context.compaction', status: 'running' }),
+      event(4, {
+        kind: 'message.received',
+        messageId: 'steer',
+        text: 'Use green',
+        attachmentIds: [],
+      }),
+    ];
+    expect(view(events)).toMatchObject({
+      current: { label: 'Thinking…' },
+      liveWorkKey: null,
+    });
+    expect(view(events).work.map((block) => block.kind)).toEqual([
+      'activity-group',
+      'activity',
+      'user-message',
+    ]);
+    const done = view([
+      ...events,
+      event(5, { kind: 'context.compaction', status: 'completed' }),
+    ]);
+    expect(done.work[1]).toMatchObject({
+      key: 'activity:3',
+      label: 'Compacted conversation',
+    });
+    expect(done.work[2]).toMatchObject({
+      kind: 'user-message',
+      text: 'Use green',
+    });
+  });
+
+  it('keeps later assistant text below compaction even when the model continues the same message', () => {
+    const activity = view([
+      started,
+      event(2, {
+        kind: 'message.delta',
+        step: 0,
+        attempt: 1,
+        delta: 'Before.',
+      }),
+      event(3, { kind: 'context.compaction', status: 'running' }),
+      event(4, { kind: 'context.compaction', status: 'completed' }),
+      event(5, {
+        kind: 'message.delta',
+        step: 0,
+        attempt: 1,
+        delta: ' After.',
+      }),
+      event(6, { kind: 'message.completed', step: 0, text: 'Before. After.' }),
+    ]);
+    expect(workItems(activity)).toMatchObject([
+      { kind: 'text', text: 'Before.' },
+      { kind: 'activity', label: 'Compacted conversation' },
+      { kind: 'text', text: ' After.' },
+    ]);
+  });
+
+  it('records repeated compactions independently but ignores duplicate starts and late completion after Stop', () => {
+    const events = [
+      started,
+      event(2, { kind: 'context.compaction', status: 'completed' }),
+      event(3, { kind: 'context.compaction', status: 'running' }),
+      event(4, { kind: 'context.compaction', status: 'running' }),
+      event(5, { kind: 'context.compaction', status: 'completed' }),
+      event(6, { kind: 'context.compaction', status: 'running' }),
+      event(7, { kind: 'turn.cancelled' }),
+      event(8, { kind: 'context.compaction', status: 'completed' }),
+      event(9, { kind: 'context.compaction', status: 'running' }),
+    ];
+    expect(workItems(view(events))).toMatchObject([
+      {
+        kind: 'activity',
+        key: 'activity:3',
+        status: 'completed',
+        label: 'Compacted conversation',
+      },
+      {
+        kind: 'activity',
+        key: 'activity:6',
+        status: 'interrupted',
+        label: 'Compaction stopped',
+      },
+    ]);
+    expect(view(events).current).toBeNull();
   });
 
   it('keeps native commentary, steering and tools in order, then separates only the distinct final answer', () => {
@@ -509,18 +657,18 @@ describe('agent activity view', () => {
 it.each([
   ['edit', 'Editing'],
   ['read', 'Reading page'],
-  ['native:claude:Bash', 'Running command'],
+  ['native:claude:Bash', 'Running command', 'Ran command'],
   ['native:claude:Read', 'Reading file'],
   ['native:claude:Edit', 'Editing file'],
   ['native:claude:Write', 'Writing file'],
-  ['native:codex:exec_command', 'Running command'],
-  ['native:codex:write_stdin', 'Running command'],
+  ['native:codex:exec_command', 'Running command', 'Ran command'],
+  ['native:codex:write_stdin', 'Running command', 'Ran command'],
   ['native:codex:apply_patch', 'Editing files'],
   ['guide', 'Thinking…'],
   ['future_tool', 'Thinking…'],
 ])(
   'retains the configured phase for %s after successful completion',
-  (name, label) => {
+  (name, label, completedLabel?: string) => {
     const events = [
       started,
       event(2, {
@@ -546,7 +694,7 @@ it.each([
           lint: null,
         }),
       ]).current?.label,
-    ).toBe(label);
+    ).toBe(completedLabel ?? label);
   },
 );
 

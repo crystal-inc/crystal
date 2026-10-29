@@ -85,24 +85,103 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
-  it('uses the current activity row and shimmer for compaction inside a tool group', () => {
+  it('keeps compaction outside tool groups, preserves its row, and acknowledges steering below the user', () => {
     const payloads: AgentSessionEventPayload[] = [
       { kind: 'turn.started', ordinal: 1 },
-      { kind: 'tool.started', step: 0, toolCallId: 'read', name: 'read', subject: null, count: 0 },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'read',
+        name: 'read',
+        subject: null,
+        count: 0,
+      },
       { kind: 'context.compaction', status: 'running' },
     ];
     const base = value();
-    const turns = buildAgentChatView({
-      timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, payloads.map((payload, index): AgentSessionEvent => ({
-        seq: index + 1, turnId: 'turn', sessionPath: [], payload, createdAt: '2026-10-29T10:00:00Z',
-      }))), pending: [],
+    const content = () => (
+      <AgentChat.Provider
+        value={{
+          ...base,
+          state: {
+            ...base.state,
+            turns: buildAgentChatView({
+              timeline: foldAgentEvents(
+                EMPTY_AGENT_TIMELINE,
+                payloads.map(
+                  (payload, index): AgentSessionEvent => ({
+                    seq: index + 1,
+                    turnId: 'turn',
+                    sessionPath: [],
+                    payload,
+                    createdAt: '2026-10-29T10:00:00Z',
+                  }),
+                ),
+              ),
+              pending: [],
+            }),
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>
+    );
+    const mounted = render(content());
+    const statuses = screen.getAllByRole('status', {
+      name: 'Current activity',
     });
-    const chat = { ...base, state: { ...base.state, turns } };
-    render(<AgentChat.Provider value={chat}><AgentChat.Timeline /></AgentChat.Provider>);
-    const statuses = screen.getAllByRole('status', { name: 'Current activity' });
     expect(statuses).toHaveLength(1);
     expect(statuses[0]!.textContent).toBe('Compacting conversation…');
-    expect(statuses[0]!.classList.contains('agent-chat-current-label')).toBe(true);
+    expect(statuses[0]!.classList.contains('agent-chat-current-label')).toBe(
+      true,
+    );
+    expect(screen.queryByText('Thinking…')).toBeNull();
+    const row = screen.getByRole('group', { name: 'Compacting conversation…' });
+    expect(row.closest('details')).toBeNull();
+    expect(row.querySelector('summary')).toBeNull();
+    const before = screen.getByRole('group', { name: 'Work between messages' });
+    expect(
+      before.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    payloads.push({
+      kind: 'message.received',
+      messageId: 'steer',
+      text: 'Use green',
+      attachmentIds: [],
+    });
+    mounted.rerender(content());
+    const user = screen.getByText('Use green');
+    expect(
+      row.compareDocumentPosition(user) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      user.compareDocumentPosition(screen.getByText('Thinking…')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    payloads.push({ kind: 'context.compaction', status: 'completed' });
+    mounted.rerender(content());
+    expect(screen.getByRole('group', { name: 'Compacted conversation' })).toBe(
+      row,
+    );
+    expect(row.querySelector('[role="status"]')).toBeNull();
+    payloads.push({
+      kind: 'tool.started',
+      step: 1,
+      toolCallId: 'next',
+      name: 'edit',
+      subject: null,
+      count: 0,
+    });
+    mounted.rerender(content());
+    const groups = screen.getAllByRole('group', {
+      name: 'Work between messages',
+    });
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toBe(before);
+    expect(
+      user.compareDocumentPosition(groups[1]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.queryByText('Thinking…')).toBeNull();
   });
 
@@ -1077,7 +1156,7 @@ describe('AgentChat compounds', () => {
         lint: null,
       });
       view.rerender(content());
-      expect(group.querySelector('summary')?.textContent).toBe(`${firstLabel}`);
+      expect(group.querySelector('summary')?.textContent).toBe(firstLabel === 'Running command' ? 'Ran command' : firstLabel);
       append({
         kind: 'tool.started',
         step: 0,
@@ -1121,10 +1200,10 @@ describe('AgentChat compounds', () => {
       });
       await user.click(finished.querySelector('summary')!);
       expect(
-        within(finished).getByRole('group', { name: firstLabel }),
+        within(finished).getByRole('group', { name: firstLabel === 'Running command' ? 'Ran command' : firstLabel }),
       ).toBeTruthy();
       expect(
-        within(finished).getByRole('group', { name: secondLabel }),
+        within(finished).getByRole('group', { name: secondLabel === 'Running command' ? 'Ran command' : secondLabel }),
       ).toBeTruthy();
       expect(finished.textContent).not.toContain('Done');
       expect(

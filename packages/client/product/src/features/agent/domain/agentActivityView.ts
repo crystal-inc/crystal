@@ -7,7 +7,7 @@ import {
 } from './agentChatBlocks';
 
 export interface AgentActivityView {
-  readonly current: Readonly<{ key: string; label: string; status?: 'compacting' }> | null;
+  readonly current: Readonly<{ key: string; label: string }> | null;
   readonly work: readonly AgentChatBlock[];
   readonly liveWorkKey: string | null;
   readonly finalMessage: Extract<AgentChatItemView, { kind: 'text' }> | null;
@@ -31,7 +31,7 @@ function activeItem(
   toolNames?: readonly string[],
 ): Exclude<
   AgentChatItemView,
-  { kind: 'text' | 'user-message' | 'notice' }
+  { kind: 'text' | 'user-message' | 'notice' | 'activity' }
 > | null {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]!;
@@ -63,19 +63,22 @@ function currentActivity(
       label: turn.pending ? 'Starting…' : 'Queued',
     };
   const current = turn.activity?.current;
-  if (current?.kind === 'status' && current.status === 'compacting')
-    return { key: current.key, label: 'Compacting conversation…', status: 'compacting' };
+  if (hasRunningActivity(turn.items))
+    return turn.items.at(-1)?.kind === 'user-message'
+      ? { key: `activity:${turn.turnId}:response`, label: 'Thinking…' }
+      : null;
+  // Standalone entries seal previous work, including tools still running in parallel.
+  const boundary = turn.items.findLastIndex((item) => item.kind === 'activity');
+  const items = turn.items.slice(boundary < 0 ? 0 : boundary + 1);
   // Writing is still ongoing work, represented by the same Thinking indicator.
   if (current?.kind === 'status' && current.status === 'writing')
     return { key: current.key, label: 'Thinking…' };
-  const priority = activeItem(turn.items, THINKING_PRIORITY_TOOLS);
+  const priority = activeItem(items, THINKING_PRIORITY_TOOLS);
   if (priority) return { key: priority.key, label: priority.label };
   if (current?.kind === 'status')
     return { key: current.key, label: 'Thinking…' };
   const recorded =
-    current?.kind === 'item'
-      ? findAgentChatItem(turn.items, current.key)
-      : null;
+    current?.kind === 'item' ? findAgentChatItem(items, current.key) : null;
   if (
     recorded?.kind === 'tool' &&
     recorded.status === 'completed' &&
@@ -85,9 +88,18 @@ function currentActivity(
   const active =
     recorded && (recorded.kind === 'tool' || recorded.kind === 'child')
       ? recorded
-      : activeItem(turn.items);
+      : activeItem(items);
   if (active) return { key: active.key, label: 'Thinking…' };
   return { key: `activity:${turn.turnId}:status`, label: 'Thinking…' };
+}
+
+function hasRunningActivity(items: readonly AgentChatItemView[]): boolean {
+  return items.some((item) => {
+    if (item.kind === 'activity') return item.status === 'running';
+    if (item.kind === 'child')
+      return !item.done && hasRunningActivity(item.items);
+    return item.kind === 'tool' && hasRunningActivity(item.subagents);
+  });
 }
 
 /** One ordered work stream and one final answer, independent of disclosure state. */
@@ -101,10 +113,11 @@ export function buildAgentActivityView(
   const work = buildAgentChatBlocks(
     turn.items.filter((item) => item !== finalMessage),
   );
-  // Standalone tools seal prior groups; tool completion and steering do not.
+  // User steering preserves an existing group, except across a standalone activity.
   const lastBoundary = work.findLastIndex(
     (block) =>
       block.kind === 'tool' ||
+      block.kind === 'activity' ||
       (block.kind === 'text' && block.text.trim().length > 0),
   );
   const lastWork = work.findLastIndex(

@@ -40,7 +40,10 @@ import { AgentChatMessage } from './AgentChatArtifacts';
 import { ActivityDot } from '@/shared/components/ActivityDot';
 import { AgentChatWork } from './AgentChatWork';
 import { AgentChatActivity } from './AgentChatActivity';
-import { buildAgentActivityView, type AgentActivityView } from '@/features/agent/domain/agentActivityView';
+import {
+  buildAgentActivityView,
+  type AgentActivityView,
+} from '@/features/agent/domain/agentActivityView';
 import {
   findAgentChatItem,
   type AgentChatActivityBlock,
@@ -264,7 +267,7 @@ function WorkBlock({
       ? last.notice.message
       : activityLabel(last.label, last.statusLabel);
   const liveLabel =
-    current && (current.status === 'compacting' || findAgentChatItem(block.items, current.key))
+    current && findAgentChatItem(block.items, current.key)
       ? current.label
       : 'Thinking…';
   return (
@@ -362,6 +365,13 @@ function Item({
 }) {
   const { meta, resolveArtifact } = useAgentChatContext();
   switch (item.kind) {
+    case 'activity':
+      return (
+        <AgentChatActivity
+          label={item.label}
+          active={showRunning && item.status === 'running'}
+        />
+      );
     case 'user-message':
       return (
         <UserMessage
