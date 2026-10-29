@@ -1,19 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NativeProcessStep } from '../build/native.ts';
-
-type DmgPhase =
-  | 'convert-template'
-  | 'resize'
-  | 'attach'
-  | 'copy-app'
-  | 'verify-app'
-  | 'detach'
-  | 'convert-final'
-  | 'verify-image'
-  | 'cleanup-detach';
 
 export async function buildMacosDmg({
   repoRoot,
@@ -27,20 +15,11 @@ export async function buildMacosDmg({
   readonly run: (step: NativeProcessStep) => Promise<void>;
 }): Promise<void> {
   const nativeRoot = join(repoRoot, 'apps/native');
-  const template = join(nativeRoot, 'src-tauri/dmg/template.dmg');
-  // Apparent size accounts for compressed source files; allow filesystem overhead.
-  const sizeInKiB = Number.parseInt(
-    execFileSync('/usr/bin/du', ['-A', '-k', '-s', app], { encoding: 'utf8' }),
-    10,
-  );
-  if (!Number.isFinite(sizeInKiB) || sizeInKiB <= 0)
-    throw new Error('Cannot determine the app size for DMG packaging');
-  const sizeInMiB = Math.ceil((sizeInKiB / 1024) * 1.2) + 128;
-  const staging = await mkdtemp(join(tmpdir(), 'crystal-dmg-'));
-  const writable = join(staging, 'working.dmg');
-  const mount = join(staging, 'volume');
+  // Only dependency tools live here; the library owns its image and mount lifecycle.
+  const tools = await mkdtemp(join(tmpdir(), 'crystal-dmg-tools-'));
+  const python = join(tools, 'bin/python');
   const execute = async (
-    phase: DmgPhase,
+    phase: 'prepare-tools' | 'install-tools' | 'build-image' | 'verify-image',
     command: string,
     args: readonly string[],
   ) => {
@@ -51,58 +30,27 @@ export async function buildMacosDmg({
       throw error;
     }
   };
-  let mounted = false;
   try {
-    await mkdir(mount);
-    // Converting the template preserves its Finder metadata and background alias.
-    await execute('convert-template', '/usr/bin/hdiutil', [
-      'convert',
-      template,
-      '-format',
-      'UDRW',
-      '-o',
-      writable,
+    await execute('prepare-tools', 'python3', ['-m', 'venv', tools]);
+    await execute('install-tools', python, [
+      '-m',
+      'pip',
+      'install',
+      '--disable-pip-version-check',
+      '--no-cache-dir',
+      '--require-hashes',
+      '--only-binary=:all:',
+      '-r',
+      join(nativeRoot, 'scripts/release/dmg-requirements.txt'),
     ]);
-    await execute('resize', '/usr/bin/hdiutil', [
-      'resize',
-      '-size',
-      `${sizeInMiB}m`,
-      writable,
-    ]);
-    await execute('attach', '/usr/bin/hdiutil', [
-      'attach',
-      '-nobrowse',
-      '-mountpoint',
-      mount,
-      writable,
-    ]);
-    mounted = true;
-    // Copy the final signed/stapled app without changing its Finder attributes.
-    await execute('copy-app', '/usr/bin/ditto', [
+    await execute('build-image', python, [
+      join(nativeRoot, 'scripts/release/buildMacosDmg.py'),
       app,
-      join(mount, 'Crystal.app'),
-    ]);
-    await execute('verify-app', '/usr/bin/codesign', [
-      '--verify',
-      '--deep',
-      '--strict',
-      join(mount, 'Crystal.app'),
-    ]);
-    await execute('detach', '/usr/bin/hdiutil', ['detach', mount]);
-    mounted = false;
-    await execute('convert-final', '/usr/bin/hdiutil', [
-      'convert',
-      writable,
-      '-format',
-      'UDZO',
-      '-o',
+      join(nativeRoot, 'src-tauri/dmg/background.tiff'),
       output,
     ]);
     await execute('verify-image', '/usr/bin/hdiutil', ['verify', output]);
   } finally {
-    // Never delete staging under a still-mounted image, including after a failed build.
-    if (mounted)
-      await execute('cleanup-detach', '/usr/bin/hdiutil', ['detach', mount]);
-    await rm(staging, { recursive: true, force: true });
+    await rm(tools, { recursive: true, force: true });
   }
 }
