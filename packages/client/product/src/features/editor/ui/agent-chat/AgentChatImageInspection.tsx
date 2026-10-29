@@ -1,3 +1,4 @@
+import { ChatClipboardAttachment } from '../ai/clipboard/ChatClipboardAttachment';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
 import type { ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
@@ -61,14 +62,23 @@ export function AgentChatImageInspection({
   return children(
     available.length ? (
       <div className='flex flex-wrap gap-2'>
-        {available.map((query) => (
-          <FilePreview
+        {available.map((query, index) => (
+          <ChatClipboardAttachment
             key={query.data}
-            src={query.data!}
-            alt='Design preview'
-            className='inline-block h-24 max-w-full rounded-[8px] border border-[var(--panel-separator)] object-contain'
-            onError={() => void query.refetch()}
-          />
+            attachment={{
+              id: `inspection-${scope}-${index}`,
+              kind: 'image',
+              name: 'design-preview.png',
+              previewUrl: query.data!,
+            }}
+          >
+            <FilePreview
+              src={query.data!}
+              alt='Design preview'
+              className='inline-block h-24 max-w-full rounded-[8px] border border-[var(--panel-separator)] object-contain'
+              onError={() => void query.refetch()}
+            />
+          </ChatClipboardAttachment>
         ))}
       </div>
     ) : null,

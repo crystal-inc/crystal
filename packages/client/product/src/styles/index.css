@@ -221,6 +221,19 @@
     user-select: none;
   }
 
+  :not([data-canvas-text-editor], [data-canvas-text-editor] *)::selection {
+    background-color: var(--text-selection-background);
+    color: var(--text-selection-foreground);
+  }
+
+  /* Highlight styles can inherit across ::selection even when a selector
+     excludes the editor. Canvas glyphs keep their original run colours. */
+  [data-canvas-text-editor]::selection,
+  [data-canvas-text-editor] *::selection {
+    background-color: transparent;
+    color: currentColor;
+  }
+
   input,
   textarea,
   select,
@@ -338,6 +351,27 @@
 .window-drag-region-content
   :is(a, button, input, select, textarea, [role='button']) {
   pointer-events: auto;
+}
+
+:root,
+.dark {
+  /* Text and inline chat content share the app's neutral selected surface. */
+  /* A tiny alpha keeps WebKit from replacing dark author colours with its
+     native white blend; text and ordinary element backgrounds then match. */
+  --text-selection-background: color-mix(
+    in srgb,
+    var(--app-inverted-bg) 99.9%,
+    transparent
+  );
+  --text-selection-foreground: var(--app-inverted-foreground);
+}
+
+.dark {
+  --text-selection-background: color-mix(
+    in srgb,
+    var(--app-label-faint) 99.9%,
+    transparent
+  );
 }
 
 :root {

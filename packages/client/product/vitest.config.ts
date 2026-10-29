@@ -7,6 +7,7 @@ import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { previewNetworkCommands } from './__tests__/_setup/previewNetwork';
+import { chatSelectionCommands } from './__tests__/_setup/chatSelection';
 
 const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
@@ -116,7 +117,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             provider: 'playwright',
-            commands: previewNetworkCommands,
+            commands: { ...previewNetworkCommands, ...chatSelectionCommands },
             headless: true,
             instances: [{ browser: 'chromium' }],
           },
