@@ -32,10 +32,9 @@ export class KeyboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.unsubscribe = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      // Form elements outside the canvas (property panel, modals, etc.) must
-      // not lose keystrokes to canvas shortcuts.
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Native inputs and rich text editors own their keys. Controls may also
+      // have consumed the event before it reaches the global canvas handler.
+      if (yieldsToFocusedControl(e)) return;
 
       // Canvas-side text editing: defer the keystroke to PM (Enter splits
       // paragraphs, Backspace deletes chars, Mod+C/V handle text clipboard,
@@ -49,9 +48,6 @@ export class KeyboardHandler extends BaseInputHandler {
           : [shortcut.key];
         const matchedKey = matchShortcutKey(e, keys);
         if (matchedKey !== null && matchesModifiers(e, shortcut.modifiers)) {
-          if (shortcut.yieldsToFocusedControl && yieldsToFocusedControl(e)) {
-            return;
-          }
           if (shortcut.preventDefault !== false) {
             e.preventDefault();
           }
@@ -108,5 +104,10 @@ export class KeyboardHandler extends BaseInputHandler {
 function yieldsToFocusedControl(e: KeyboardEvent): boolean {
   if (e.defaultPrevented) return true;
   const target = e.target as HTMLElement | null;
-  return target?.isContentEditable === true;
+  return (
+    target?.isContentEditable === true ||
+    target?.tagName === 'INPUT' ||
+    target?.tagName === 'TEXTAREA' ||
+    target?.tagName === 'SELECT'
+  );
 }
