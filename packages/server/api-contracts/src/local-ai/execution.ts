@@ -1,4 +1,5 @@
 import { AgentFileMentionSchema } from '../agent/fileMentions';
+import { ContextCompactionActivitySchema } from '../agent/context-compaction';
 import { z } from 'zod';
 import { AgentLocalFileSchema, LocalFilePathSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
@@ -111,6 +112,12 @@ export const LocalAiTurnSchema = z
   })
   .strict();
 export type LocalAiTurn = z.infer<typeof LocalAiTurnSchema>;
+export const LocalAiSessionContinuitySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('ephemeral') }).strict(),
+  z.object({ kind: z.literal('conversation'), id: LocalAiIdSchema }).strict(),
+]);
+export type LocalAiSessionContinuity = z.infer<typeof LocalAiSessionContinuitySchema>;
+
 export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
   BrowserCallSchema.extend({ kind: z.literal('browser.execute') }),
   CodeProjectCallSchema.extend({ kind: z.literal('project.execute') }),
@@ -125,7 +132,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('session.open'),
       workspaceId: LocalAiIdSchema,
-      continuity: z.object({ kind: z.literal('ephemeral') }).strict(),
+      continuity: LocalAiSessionContinuitySchema,
       interaction: z.literal('bounded-turn'),
       displayName: LocalAiIdSchema.optional(),
       tools: LocalAiTurnSchema.shape.tools,
@@ -183,6 +190,7 @@ export type LocalAiNativeToolActivity = z.infer<
 >;
 
 export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
+  ContextCompactionActivitySchema,
   LocalAiNativeToolActivitySchema,
   z
     .object({

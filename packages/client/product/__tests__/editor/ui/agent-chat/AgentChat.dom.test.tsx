@@ -85,6 +85,27 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('uses the current activity row and shimmer for compaction inside a tool group', () => {
+    const payloads: AgentSessionEventPayload[] = [
+      { kind: 'turn.started', ordinal: 1 },
+      { kind: 'tool.started', step: 0, toolCallId: 'read', name: 'read', subject: null, count: 0 },
+      { kind: 'context.compaction', status: 'running' },
+    ];
+    const base = value();
+    const turns = buildAgentChatView({
+      timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, payloads.map((payload, index): AgentSessionEvent => ({
+        seq: index + 1, turnId: 'turn', sessionPath: [], payload, createdAt: '2026-10-29T10:00:00Z',
+      }))), pending: [],
+    });
+    const chat = { ...base, state: { ...base.state, turns } };
+    render(<AgentChat.Provider value={chat}><AgentChat.Timeline /></AgentChat.Provider>);
+    const statuses = screen.getAllByRole('status', { name: 'Current activity' });
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]!.textContent).toBe('Compacting conversation…');
+    expect(statuses[0]!.classList.contains('agent-chat-current-label')).toBe(true);
+    expect(screen.queryByText('Thinking…')).toBeNull();
+  });
+
   it.each(['running', 'completed'] as const)(
     'does not offer disclosure for an empty %s tool',
     async (status) => {

@@ -66,6 +66,26 @@ function workItems(activity: ReturnType<typeof buildAgentActivityView>) {
 }
 
 describe('agent activity view', () => {
+  it('shows real compaction above a retained tool phase and returns to work when it ends', () => {
+    const events = [started, editing,
+      event(3, { kind: 'context.compaction', status: 'running' }),
+    ];
+    expect(view(events).current?.label).toBe('Compacting conversation…');
+    expect(view([...events, event(4, { kind: 'context.compaction', status: 'completed' })]).current?.label).toBe('Editing');
+    expect(view([...events, event(4, { kind: 'turn.cancelled' })]).current).toBeNull();
+  });
+
+  it('keeps concurrent parent and child compactions separate and clears the child on termination', () => {
+    const events = [started,
+      event(2, { kind: 'context.compaction', status: 'running' }),
+      event(3, { kind: 'agent.spawned', childSessionId: 'child', childTurnId: 'child-turn', toolCallId: 'spawn', index: 0, frameId: 'frame', name: null, brief: 'Inspect', modelId: 'test' }),
+      event(4, { kind: 'context.compaction', status: 'running' }, ['child']),
+      event(5, { kind: 'turn.cancelled' }, ['child']),
+    ];
+    expect(view(events).current?.label).toBe('Compacting conversation…');
+    expect(view([...events, event(6, { kind: 'context.compaction', status: 'completed' })]).current?.label).toBe('Thinking…');
+  });
+
   it('keeps native commentary, steering and tools in order, then separates only the distinct final answer', () => {
     const events = [
       started,
