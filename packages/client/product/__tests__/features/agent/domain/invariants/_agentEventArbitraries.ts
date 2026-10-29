@@ -11,6 +11,10 @@ export const payloadArbitrary: fc.Arbitrary<AgentSessionEventPayload> =
   fc.oneof(
     fc.constant({ kind: 'stream.ready' as const }),
     fc.record({
+      kind: fc.constant('context.compaction' as const),
+      status: fc.constantFrom('running' as const, 'completed' as const),
+    }),
+    fc.record({
       kind: fc.constant('message.received' as const),
       messageId: fc.constantFrom('m0', 'm1', 'm2'),
       text: fc.constantFrom('Make it green', 'And bold'),

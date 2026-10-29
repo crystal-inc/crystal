@@ -101,7 +101,7 @@ describe('agent copy', () => {
   );
 
   it.each([
-    ['native:claude:Bash', 'Running command'],
+    ['native:claude:Bash', 'Running command', 'Ran command'],
     ['native:claude:TaskStop', 'Stopping command'],
     ['native:claude:Read', 'Reading file'],
     ['native:claude:Edit', 'Editing file'],
@@ -110,26 +110,29 @@ describe('agent copy', () => {
     ['native:claude:WebFetch', 'Reading web page'],
     ['native:claude:Glob', 'Searching files'],
     ['native:claude:Grep', 'Searching files'],
-    ['native:codex:exec_command', 'Running command'],
-    ['native:codex:write_stdin', 'Running command'],
+    ['native:codex:exec_command', 'Running command', 'Ran command'],
+    ['native:codex:write_stdin', 'Running command', 'Ran command'],
     ['native:codex:apply_patch', 'Editing files'],
     ['native:codex:web_search', 'Searching web'],
     ['native:codex:web.run', 'Searching web'],
     ['look', 'Viewed an image'],
     ['native:codex:view_image', 'Viewed an image'],
     ['native:other:unrecognized_private_tool', 'Using tool'],
-  ])('labels %s without exposing native tool details', (name, label) => {
-    for (const status of ['running', 'completed', 'failed'] as const) {
-      expect(
-        agentToolCardLabel({
-          name,
-          subject: '/private/workspace/secret.txt --raw-command',
-          count: 3,
-          status,
-        }),
-      ).toBe(label);
-    }
-  });
+  ])(
+    'labels %s without exposing native tool details',
+    (name, label, completedLabel?: string) => {
+      for (const status of ['running', 'completed', 'failed'] as const) {
+        expect(
+          agentToolCardLabel({
+            name,
+            subject: '/private/workspace/secret.txt --raw-command',
+            count: 3,
+            status,
+          }),
+        ).toBe(status === 'completed' ? (completedLabel ?? label) : label);
+      }
+    },
+  );
 
   it('shows actual tool failures, without automatic lint details', () => {
     expect(agentToolCardDetail({ status: 'completed' })).toBeNull();

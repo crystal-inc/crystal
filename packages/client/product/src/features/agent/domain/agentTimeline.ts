@@ -7,6 +7,7 @@ import type {
 } from '@repo/api-contracts';
 import type { AgentToolCardStatus } from '@/features/ai-agent/domain/aiNotices';
 import { projectAgentActivity, type AgentActivityTrace } from './agentActivity';
+import type { AgentStandaloneActivity } from './agentStandaloneActivity';
 
 /** A pure projection of the ordered session log. `lastSeq` makes replay after reconnect idempotent. */
 export type AgentTurnPhase =
@@ -80,6 +81,7 @@ export interface AgentChildItem {
   readonly items: readonly AgentTimelineItem[];
 }
 export type AgentTimelineItem =
+  | AgentStandaloneActivity
   | AgentTextItem
   | AgentUserMessageItem
   | AgentToolItem
@@ -139,16 +141,22 @@ function replaceAt<T>(
   return [...items.slice(0, index), item, ...items.slice(index + 1)];
 }
 
-function freezeText(
+function settleItems(
   items: readonly AgentTimelineItem[],
 ): readonly AgentTimelineItem[] {
   return items.map((item) => {
+    if (item.kind === 'activity' && item.status === 'running')
+      return { ...item, status: 'interrupted' };
     if (item.kind === 'text')
       return item.final ? item : { ...item, final: true };
     if (item.kind === 'child')
-      return { ...item, items: freezeText(item.items) };
+      return { ...item, items: settleItems(item.items) };
     return item;
   });
+}
+
+function startsMessageSegment(item: AgentTimelineItem): boolean {
+  return item.kind === 'user-message' || item.kind === 'activity';
 }
 
 function newTool(toolCallId: string, name: string): AgentToolItem {
@@ -188,6 +196,25 @@ function applyItem(
   artifactSeq?: number,
 ): readonly AgentTimelineItem[] {
   switch (payload.kind) {
+    case 'context.compaction': {
+      const index = items.findLastIndex(
+        (item) =>
+          item.kind === 'activity' &&
+          item.name === 'compaction' &&
+          item.status === 'running',
+      );
+      if (payload.status === 'running')
+        return index < 0
+          ? [
+              ...items,
+              { kind: 'activity', name: 'compaction', seq, status: 'running' },
+            ]
+          : items;
+      const item = items[index];
+      return item?.kind === 'activity'
+        ? replaceAt(items, index, { ...item, status: 'completed' })
+        : items;
+    }
     case 'message.received':
       return items.some(
         (item) =>
@@ -243,7 +270,7 @@ function applyItem(
           final: false,
         };
         if (
-          items.slice(index + 1).some((item) => item.kind === 'user-message') ||
+          items.slice(index + 1).some(startsMessageSegment) ||
           (payload.messageId !== undefined &&
             payload.messageId !== text.messageId)
         )
@@ -262,7 +289,7 @@ function applyItem(
         );
       }
       if (
-        items.slice(index + 1).some((item) => item.kind === 'user-message') ||
+        items.slice(index + 1).some(startsMessageSegment) ||
         (payload.messageId !== undefined &&
           payload.messageId !== text.messageId)
       )
@@ -304,21 +331,21 @@ function applyItem(
         ];
       const text = items[index] as AgentTextItem;
       if (text.final) return items;
-      const userAfterLast = items
+      const boundaryAfterLast = items
         .slice(index + 1)
-        .some((item) => item.kind === 'user-message');
+        .some(startsMessageSegment);
       let offset = 0;
       // Completion contains the full step, including text before steering. Reconcile
       // it over the existing segment boundaries instead of repeating that prefix.
       const completed = items.map((item, position) => {
         if (item.kind !== 'text' || item.step !== payload.step) return item;
         const end =
-          position === index && !userAfterLast
+          position === index && !boundaryAfterLast
             ? payload.text.length
             : offset + item.text.length;
         const updated = {
           ...item,
-          ...(position === index && !userAfterLast ? imageContext : {}),
+          ...(position === index && !boundaryAfterLast ? imageContext : {}),
           text: payload.text.slice(offset, end),
           final: true,
         };
@@ -438,7 +465,7 @@ function applyItem(
               status: payload.status,
               code: payload.code,
               frameId: payload.frameId,
-              items: freezeText(item.items),
+              items: settleItems(item.items),
             }
           : item,
       );
@@ -463,8 +490,10 @@ function applyToChild(
     index < 0 ? newChild(childSessionId) : (items[index] as AgentChildItem);
   if (
     child.done &&
-    path.length === 1 &&
-    (payload.kind === 'message.delta' || payload.kind === 'message.completed')
+    (payload.kind === 'context.compaction' ||
+      (path.length === 1 &&
+        (payload.kind === 'message.delta' ||
+          payload.kind === 'message.completed')))
   )
     return items;
   const terminal =
@@ -496,7 +525,7 @@ function applyToChild(
                     : 'cancelled'
                 : child.status,
             code: payload.kind === 'turn.failed' ? payload.code : child.code,
-            items: freezeText(child.items),
+            items: settleItems(child.items),
           }
         : {
             ...child,
@@ -549,7 +578,7 @@ function applyToTurn(
         ...turn,
         phase: 'completed',
         endedAtMs: eventTimeMs(createdAt),
-        items: freezeText(turn.items),
+        items: settleItems(turn.items),
       };
     case 'turn.failed':
       return {
@@ -557,14 +586,14 @@ function applyToTurn(
         phase: 'failed',
         endedAtMs: eventTimeMs(createdAt),
         failureCode: payload.code,
-        items: freezeText(turn.items),
+        items: settleItems(turn.items),
       };
     case 'turn.cancelled':
       return {
         ...turn,
         phase: 'cancelled',
         endedAtMs: eventTimeMs(createdAt),
-        items: freezeText(turn.items),
+        items: settleItems(turn.items),
       };
     case 'turn.undone':
       return {
@@ -627,6 +656,11 @@ export function foldAgentEvent(
           containsChild(turn.items, childSessionId),
         );
   const current = index < 0 ? newTurn(event.turnId) : timeline.turns[index];
+  if (
+    isTerminalPhase(current.phase) &&
+    event.payload.kind === 'context.compaction'
+  )
+    return { ...timeline, lastSeq: event.seq };
   const projected =
     event.sessionPath.length === 0
       ? applyToTurn(
