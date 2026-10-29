@@ -77,3 +77,38 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     await rm(root, { recursive: true, force: true });
   }
 }, 15000);
+
+it('announces disk-image boundaries before execution and stops at failure without exposing it', async () => {
+  const messages: string[] = [];
+  const phases = ['dmg-prepare-tools', 'dmg-install-tools', 'dmg-build-image'];
+  const failure = new Error('private disk image path and tool output');
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  let index = 0;
+  try {
+    await expect(
+      buildMacosDmg({
+        repoRoot: '/private/source',
+        app: '/private/Crystal.app',
+        output: '/private/out.dmg',
+        reportProgress: (message) => messages.push(message),
+        run: async () => {
+          expect(messages.at(-1)).toBe(
+            `Release step: ${phases[index]} started`,
+          );
+          if (index++ === 2) throw failure;
+        },
+      }),
+    ).rejects.toBe(failure);
+    expect(messages).toEqual([
+      'Release step: dmg-prepare-tools started',
+      'Release step: dmg-prepare-tools finished',
+      'Release step: dmg-install-tools started',
+      'Release step: dmg-install-tools finished',
+      'Release step: dmg-build-image started',
+      'Release step: dmg-build-image failed',
+    ]);
+    expect(index).toBe(3);
+  } finally {
+    error.mockRestore();
+  }
+});
