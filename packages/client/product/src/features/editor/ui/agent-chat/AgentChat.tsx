@@ -40,7 +40,7 @@ import { AgentChatMessage } from './AgentChatArtifacts';
 import { ActivityDot } from '@/shared/components/ActivityDot';
 import { AgentChatWork } from './AgentChatWork';
 import { AgentChatActivity } from './AgentChatActivity';
-import { buildAgentActivityView } from '@/features/agent/domain/agentActivityView';
+import { buildAgentActivityView, type AgentActivityView } from '@/features/agent/domain/agentActivityView';
 import {
   findAgentChatItem,
   type AgentChatActivityBlock,
@@ -256,7 +256,7 @@ function WorkBlock({
   block: AgentChatActivityBlock;
   running: boolean;
   currentKey?: string;
-  current: Readonly<{ key: string; label: string }> | null;
+  current: AgentActivityView['current'];
 }) {
   const last = block.items.at(-1)!;
   const label =
@@ -264,7 +264,7 @@ function WorkBlock({
       ? last.notice.message
       : activityLabel(last.label, last.statusLabel);
   const liveLabel =
-    current && findAgentChatItem(block.items, current.key)
+    current && (current.status === 'compacting' || findAgentChatItem(block.items, current.key))
       ? current.label
       : 'Thinking…';
   return (

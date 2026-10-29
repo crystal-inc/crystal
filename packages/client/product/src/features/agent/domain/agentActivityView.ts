@@ -7,7 +7,7 @@ import {
 } from './agentChatBlocks';
 
 export interface AgentActivityView {
-  readonly current: Readonly<{ key: string; label: string }> | null;
+  readonly current: Readonly<{ key: string; label: string; status?: 'compacting' }> | null;
   readonly work: readonly AgentChatBlock[];
   readonly liveWorkKey: string | null;
   readonly finalMessage: Extract<AgentChatItemView, { kind: 'text' }> | null;
@@ -63,6 +63,8 @@ function currentActivity(
       label: turn.pending ? 'Starting…' : 'Queued',
     };
   const current = turn.activity?.current;
+  if (current?.kind === 'status' && current.status === 'compacting')
+    return { key: current.key, label: 'Compacting conversation…', status: 'compacting' };
   // Writing is still ongoing work, represented by the same Thinking indicator.
   if (current?.kind === 'status' && current.status === 'writing')
     return { key: current.key, label: 'Thinking…' };

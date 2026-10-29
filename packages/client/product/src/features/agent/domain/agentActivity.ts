@@ -3,13 +3,14 @@ import type { AgentTimelineItem, AgentTimelineTurn } from './agentTimeline';
 import { agentTimelineItemKey } from './agentTimelineItemKey';
 
 export type AgentActivityEntry =
-  | Readonly<{ kind: 'status'; key: string; status: 'thinking' | 'writing' }>
+  | Readonly<{ kind: 'status'; key: string; status: 'thinking' | 'writing' | 'compacting' }>
   | Readonly<{ kind: 'item'; key: string }>;
 
 /** Client-only facts reconstructed from the same durable event log as the cards. */
 export interface AgentActivityTrace {
   readonly entries: readonly AgentActivityEntry[];
   readonly current: AgentActivityEntry | null;
+  readonly compacting?: readonly string[];
 }
 
 function activeTool(
@@ -70,8 +71,21 @@ export function projectAgentActivity(
   sessionPath: readonly string[],
 ): AgentActivityTrace | undefined {
   const trace = previous.activity;
+  const priorCompacting = trace?.compacting ?? [];
+  let compacting = priorCompacting;
+  const scope = sessionPath.join('/');
+  if (payload.kind === 'context.compaction') {
+    if (payload.status === 'running' && !compacting.includes(scope)) compacting = [...compacting, scope];
+    if (payload.status === 'completed') compacting = compacting.filter(value => value !== scope);
+  }
+  if (payload.kind === 'turn.started' || payload.kind === 'turn.completed' ||
+    payload.kind === 'turn.failed' || payload.kind === 'turn.cancelled' || payload.kind === 'agent.completed') {
+    const endedScope = payload.kind === 'agent.completed'
+      ? [...sessionPath, payload.childSessionId].join('/') : scope;
+    compacting = compacting.filter(value => endedScope !== '' && value !== endedScope && !value.startsWith(`${endedScope}/`));
+  }
   let current = trace?.current ?? null;
-  const status = (value: 'thinking' | 'writing'): AgentActivityEntry =>
+  const status = (value: 'thinking' | 'writing' | 'compacting'): AgentActivityEntry =>
     current?.kind === 'status' && current.status === value
       ? current
       : { kind: 'status', key: `activity:${seq}`, status: value };
@@ -86,6 +100,7 @@ export function projectAgentActivity(
   };
   if (turn.phase === 'running' && previous !== turn) {
     switch (payload.kind) {
+      case 'context.compaction':
       case 'turn.started':
       case 'tool.started':
       case 'tool.failed':
@@ -127,6 +142,10 @@ export function projectAgentActivity(
   } else if (turn.phase !== 'running') {
     current = null;
   }
+  if (turn.phase === 'running' && compacting.length) {
+    current = trace?.current?.kind === 'status' && trace.current.status === 'compacting'
+      ? trace.current : status('compacting');
+  } else if (turn.phase !== 'running') compacting = [];
   let entries = trace?.entries ?? [];
   if (payload.kind === 'message.retracted' && sessionPath.length === 0) {
     const retained = new Set(turn.items.map(agentTimelineItemKey));
@@ -145,7 +164,7 @@ export function projectAgentActivity(
   if (current?.kind === 'status' && current !== trace?.current)
     additions.push(current);
   if (additions.length) entries = [...entries, ...additions];
-  if (trace && entries === trace.entries && current === trace.current)
+  if (trace && entries === trace.entries && current === trace.current && compacting === priorCompacting)
     return trace;
-  return trace || current || entries.length ? { entries, current } : undefined;
+  return trace || current || entries.length ? { entries, current, ...(compacting.length ? { compacting } : {}) } : undefined;
 }
