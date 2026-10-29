@@ -116,6 +116,7 @@ export function AiChatInput({
     [],
   );
   const lastEscapeAtRef = useRef<number | null>(null);
+  const inputPlaceholder = attachments.length ? '' : placeholder;
   const hasContent = Boolean(value.trim()) || attachments.length > 0;
   const primaryAction = hasContent ? 'send' : action;
   const actionLabel = primaryAction === 'stop' ? 'Stop generation' : 'Send';
@@ -195,7 +196,7 @@ export function AiChatInput({
           inputRef={localEditorRef}
           autoFocus={autoFocus}
           disabled={inputDisabled}
-          placeholder={placeholder}
+          placeholder={inputPlaceholder}
           descriptionId={descriptionId}
           onKeyDown={onKeyDown}
           onBlur={() => {
@@ -209,7 +210,7 @@ export function AiChatInput({
           disabled={inputDisabled}
           aria-label='Ask AI'
           aria-describedby={descriptionId}
-          placeholder={placeholder}
+          placeholder={inputPlaceholder}
           value={value}
           onChange={(event) => onValueChange(event.currentTarget.value)}
           onBlur={() => {

@@ -80,6 +80,24 @@ export async function documentFixture(
   return new Blob([await zip.generateAsync({ type: 'arraybuffer' })]);
 }
 
+/** A long read-only document exercises DOM-based pagination during outer zoom. */
+export async function paginatedDocxFixture(): Promise<Blob> {
+  const zip = await JSZip.loadAsync(
+    await (await documentFixture('docx')).arrayBuffer(),
+  );
+  const xml = await zip.file('word/document.xml')!.async('string');
+  const paragraphs = Array.from(
+    { length: 60 },
+    (_, index) =>
+      `<w:p><w:r><w:t>Section ${index + 1}. ${'A document preview must keep the same line wrapping and page breaks while the viewing area is zoomed. '.repeat(4)}</w:t></w:r></w:p>`,
+  ).join('');
+  zip.file(
+    'word/document.xml',
+    xml.replace('<w:sectPr>', `${paragraphs}<w:sectPr>`),
+  );
+  return new Blob([await zip.generateAsync({ type: 'arraybuffer' })]);
+}
+
 export function pdfFixture(pages: readonly string[] = ['Preview PDF']): Blob {
   const fontId = 3 + pages.length * 2;
   const objects = [

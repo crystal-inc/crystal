@@ -1,4 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type ComponentProps } from 'react';
+import { useDocumentState } from '@embedpdf/core/react';
+import {
+  restorePosition,
+  transformSize,
+  type Rotation,
+} from '@embedpdf/models';
 import { useMountEffect } from '@repo/shared/react';
 import {
   GlobalPointerProvider,
@@ -12,7 +18,7 @@ import {
 } from '@embedpdf/plugin-selection/react';
 import { TilingLayer } from '@embedpdf/plugin-tiling/react';
 import { Viewport } from '@embedpdf/plugin-viewport/react';
-import { useZoom, ZoomMode } from '@embedpdf/plugin-zoom/react';
+import { useZoom } from '@embedpdf/plugin-zoom/react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { ChevronLeft, ChevronRight } from '@repo/ui-kit/icons';
 import {
@@ -21,6 +27,33 @@ import {
   type DocumentRendererProps,
 } from '../../DocumentSurface';
 import { PdfPageImage } from './PdfPageImage';
+
+/** Pointer coordinates must include the preview stage's outer geometric scale. */
+function PreviewPage(props: ComponentProps<typeof PagePointerProvider>) {
+  const state = useDocumentState(props.documentId);
+  const page = state?.document?.pages[props.pageIndex];
+  const rotation = (((page?.rotation ?? 0) + (state?.rotation ?? 0)) %
+    4) as Rotation;
+  const scale = state?.scale ?? 1;
+  return (
+    <PagePointerProvider
+      {...props}
+      convertEventToPoint={(event, element) => {
+        const rect = element.getBoundingClientRect();
+        const position = {
+          x: ((event.clientX - rect.left) * element.offsetWidth) / rect.width,
+          y: ((event.clientY - rect.top) * element.offsetHeight) / rect.height,
+        };
+        return restorePosition(
+          transformSize(page?.size ?? { width: 0, height: 0 }, rotation, scale),
+          position,
+          rotation,
+          scale,
+        );
+      }}
+    />
+  );
+}
 
 /** Native copy events keep clipboard access synchronous, including WebKit/local files. */
 function PdfTextCopy({
@@ -39,7 +72,9 @@ function PdfTextCopy({
       text.current = '';
       selection.getSelectedText().wait(
         (lines) => {
-          if (current === generation) text.current = lines.join('\n');
+          if (current === generation) {
+            text.current = lines.join('\n');
+          }
         },
         () => {},
       );
@@ -79,28 +114,13 @@ export function PdfViewport(
 ) {
   const { documentId, onClose } = props;
   const { state: scrollState, provides: scroll } = useScroll(documentId);
-  const { state: zoomState, provides: zoom } = useZoom(documentId);
+  const { state: zoomState } = useZoom(documentId);
   const { provides: selections } = useSelectionCapability();
-  const [relativeZoom, setRelativeZoom] = useState(1);
   const [error, setError] = useState<unknown>(null);
-  const changeZoom = (factor: number) => {
-    const next = Math.max(0.25, Math.min(4, relativeZoom * factor));
-    zoom?.requestZoom((zoomState.currentZoomLevel * next) / relativeZoom);
-    setRelativeZoom(next);
-  };
   if (error) return <FailedPreview {...props} error={error} />;
   const preview = (
     <DocumentSurface
       onClose={onClose}
-      zoom={{
-        fitted: relativeZoom === 1,
-        zoomIn: () => changeZoom(1.25),
-        zoomOut: () => changeZoom(1 / 1.25),
-        fit: () => {
-          setRelativeZoom(1);
-          zoom?.requestZoom(ZoomMode.FitWidth);
-        },
-      }}
       navigation={
         <>
           <IconButton
@@ -129,7 +149,7 @@ export function PdfViewport(
           <Scroller
             documentId={documentId}
             renderPage={({ pageIndex, width, height }) => (
-              <PagePointerProvider
+              <PreviewPage
                 key={pageIndex}
                 documentId={documentId}
                 pageIndex={pageIndex}
@@ -150,7 +170,7 @@ export function PdfViewport(
                 />
                 <TilingLayer documentId={documentId} pageIndex={pageIndex} />
                 <TextSelection documentId={documentId} pageIndex={pageIndex} />
-              </PagePointerProvider>
+              </PreviewPage>
             )}
           />
         </GlobalPointerProvider>

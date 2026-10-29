@@ -55,6 +55,7 @@
     "@repo/ui-kit": "workspace:*",
     "@repo/web-capture": "workspace:*",
     "@repo/workspace": "workspace:*",
+    "@streamdown/cjk": "1.0.4",
     "@t3-oss/env-core": "catalog:",
     "@tanstack/react-query": "catalog:react-19",
     "@tanstack/react-query-devtools": "catalog:react-19",

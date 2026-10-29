@@ -126,7 +126,12 @@ export default defineConfig({
           exclude: ['harfbuzzjs', ...documentPreviewDependencies],
           // Pre-bundle the direct mount entry before test modules load,
           // avoiding late dependency discovery and mid-test page reloads.
-          include: ['react-dom/client', 'jszip', ...documentPreviewPrebundle],
+          include: [
+            'react-dom/client',
+            'jszip',
+            '@streamdown/cjk',
+            ...documentPreviewPrebundle,
+          ],
         },
       },
     ],

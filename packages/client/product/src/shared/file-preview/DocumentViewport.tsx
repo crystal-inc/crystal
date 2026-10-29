@@ -44,7 +44,7 @@ export default function DocumentViewport({
       <Suspense
         fallback={
           <DocumentSurface onClose={props.onClose}>
-            <p role='status' className='p-4 text-label text-app-label-muted'>
+            <p role='status' className='p-4 text-label text-white/70'>
               Loading preview…
             </p>
           </DocumentSurface>

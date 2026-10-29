@@ -27,15 +27,7 @@ function ReadyWorkbook({
   if (controller.error)
     return <FailedPreview {...props} error={controller.error} />;
   return (
-    <DocumentSurface
-      onClose={props.onClose}
-      zoom={{
-        fitted: controller.zoomScale === controller.defaultZoomScale,
-        zoomIn: controller.zoomIn,
-        zoomOut: controller.zoomOut,
-        fit: controller.resetZoom,
-      }}
-    >
+    <DocumentSurface onClose={props.onClose}>
       <div className='size-full p-4'>
         <XlsxViewer
           controller={controller}

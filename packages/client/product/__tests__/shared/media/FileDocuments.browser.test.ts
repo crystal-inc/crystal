@@ -2,17 +2,28 @@ import { createElement, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { page } from '@vitest/browser/context';
+import { commands, page } from '@vitest/browser/context';
 import { expect, it, vi } from 'vitest';
 import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
-import { documentFixture, pdfFixture } from './documentFixtures';
+import {
+  documentFixture,
+  pdfFixture,
+  paginatedDocxFixture,
+} from './documentFixtures';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
 import tailwindCss from 'tailwindcss/index.css?raw';
 import themeCss from 'tailwindcss/theme.css?raw';
 import preflightCss from 'tailwindcss/preflight.css?raw';
 import utilitiesCss from 'tailwindcss/utilities.css?raw';
+
+declare module '@vitest/browser/context' {
+  interface BrowserCommands {
+    scrollPreview(): Promise<void>;
+    selectPreviewSpreadsheetCell(): Promise<void>;
+  }
+}
 
 for (const kind of [
   'pdf',
@@ -24,6 +35,10 @@ for (const kind of [
 ] as const) {
   it(`renders a real local ${kind} without edit controls or an Office service`, async () => {
     await page.viewport(1000, 850);
+    const webdriver =
+      kind === 'docx'
+        ? vi.spyOn(navigator, 'webdriver', 'get').mockReturnValue(false)
+        : undefined;
     const host = document.createElement('div');
     document.body.append(host);
     const style = document.createElement('style');
@@ -58,12 +73,22 @@ for (const kind of [
       kind === 'pdf'
         ? pdfFixture()
         : kind === 'text'
-          ? new Blob(['Name,Value\nŁódź,123'], { type: 'text/csv' })
+          ? new Blob(['Name,Value\nŁódź,123' + '\nMore content'.repeat(100)], {
+              type: 'text/csv',
+            })
           : kind === 'markdown'
-            ? new Blob(['# Preview Markdown\n\n**Read only**'], {
-                type: 'text/markdown',
-              })
-            : await documentFixture(kind),
+            ? new Blob(
+                [
+                  '# Preview Markdown\n\n**Read only**' +
+                    '\n\nMore content'.repeat(100),
+                ],
+                {
+                  type: 'text/markdown',
+                },
+              )
+            : kind === 'docx'
+              ? await paginatedDocxFixture()
+              : await documentFixture(kind),
     );
     const closed = vi.fn();
     const failed = vi.fn();
@@ -141,8 +166,9 @@ for (const kind of [
                 ? 'OK'
                 : '';
             if (kind === 'text')
-              return document.querySelector('pre')?.textContent ===
-                'Name,Value\nŁódź,123'
+              return document
+                .querySelector('pre')
+                ?.textContent?.startsWith('Name,Value\nŁódź,123')
                 ? 'OK'
                 : '';
             if (kind === 'markdown')
@@ -163,12 +189,32 @@ for (const kind of [
           { timeout: 25000 },
         )
         .toBe('OK');
+      if (kind === 'docx') {
+        await expect
+          .poll(
+            () => document.querySelector('[data-docx-initial-layout-overlay]'),
+            { timeout: 25000 },
+          )
+          .toBeNull();
+      }
       expect(failed.mock.calls).toEqual([]);
       expect(closed).not.toHaveBeenCalled();
       updateStyles();
       await new Promise<void>((done) =>
         requestAnimationFrame(() => requestAnimationFrame(() => done())),
       );
+      const documentViewport = page
+        .getByRole('group', { name: 'Document viewport' })
+        .element();
+      expect(getComputedStyle(documentViewport).backgroundColor).toBe(
+        'rgba(0, 0, 0, 0)',
+      );
+      const controls = page
+        .getByRole('toolbar', { name: 'Document preview controls' })
+        .element()
+        .getBoundingClientRect();
+      expect(controls.top).toBeCloseTo(24, 0);
+      expect(controls.right).toBeCloseTo(window.innerWidth - 24, 0);
       if (kind === 'xlsx') {
         expect(fetchAttempts).toBe(2);
         const canvas = document.querySelector('canvas')!;
@@ -187,20 +233,137 @@ for (const kind of [
         await fit.click();
         await expect.element(fit).toBeDisabled();
       }
+      if (kind !== 'pdf') {
+        const fitGestures = page.getByRole('button', {
+          name: 'Fit document',
+          exact: true,
+        });
+        const renderer = documentViewport.querySelector<HTMLElement>(
+          kind === 'docx'
+            ? '[data-docx-editor-root]'
+            : kind === 'pptx'
+              ? '[data-rpv-slide-index]'
+              : kind === 'xlsx'
+                ? 'canvas'
+                : kind === 'markdown'
+                  ? 'h1'
+                  : 'pre',
+        )!;
+        const layout = () => ({
+          width: renderer.offsetWidth,
+          height: renderer.offsetHeight,
+          font: getComputedStyle(renderer).fontSize,
+        });
+        const originalLayout = layout();
+        const contentScale = () => renderer.getBoundingClientRect().width;
+        const initialScale = contentScale();
+        documentViewport.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -346.5735903,
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await expect.element(fitGestures).toBeEnabled();
+        await expect.poll(contentScale).toBeGreaterThan(initialScale);
+        expect(layout()).toEqual(originalLayout);
+        if (kind === 'docx') {
+          documentViewport.scrollTop = documentViewport.scrollHeight * 0.6;
+          await expect
+            .poll(() => {
+              const viewportBounds = documentViewport.getBoundingClientRect();
+              return [
+                ...documentViewport.querySelectorAll(
+                  '[data-docx-page-wrapper]',
+                ),
+              ].some((element) => {
+                const bounds = element.getBoundingClientRect();
+                return (
+                  bounds.bottom > viewportBounds.top &&
+                  bounds.top < viewportBounds.bottom
+                );
+              });
+            })
+            .toBe(true);
+          documentViewport.scrollTop = 0;
+        }
+        if (kind === 'xlsx') {
+          await commands.selectPreviewSpreadsheetCell();
+          await expect
+            .poll(() => {
+              const overlay = [
+                ...documentViewport.querySelectorAll<HTMLElement>(
+                  '[data-xlsx-selection-overlay]',
+                ),
+              ].find((element) => element.style.opacity === '1');
+              return overlay
+                ? {
+                    left: overlay.style.left,
+                    top: overlay.style.top,
+                    width: overlay.style.width,
+                    height: overlay.style.height,
+                  }
+                : null;
+            })
+            .toEqual({
+              left: '100px',
+              top: '45px',
+              width: '60px',
+              height: '21px',
+            });
+        }
+        const scrollOffset = () =>
+          [documentViewport, ...documentViewport.querySelectorAll('*')].reduce(
+            (sum, element) => sum + element.scrollTop,
+            0,
+          );
+        const beforeScroll = scrollOffset();
+        await commands.scrollPreview();
+        await expect.poll(scrollOffset).toBeGreaterThan(beforeScroll);
+        await fitGestures.click();
+        await expect.element(fitGestures).toBeDisabled();
+        for (const [type, scale] of [
+          ['gesturestart', 1],
+          ['gesturechange', 1.4],
+        ] as const) {
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(event, 'scale', { value: scale });
+          documentViewport.dispatchEvent(event);
+        }
+        await expect.element(fitGestures).toBeEnabled();
+        await expect.poll(contentScale).toBeGreaterThan(initialScale);
+        expect(layout()).toEqual(originalLayout);
+        const firstPinchScale = contentScale();
+        // Continue the same gesture after React commits the first zoom change.
+        const change = new Event('gesturechange', {
+          bubbles: true,
+          cancelable: true,
+        });
+        Object.defineProperty(change, 'scale', { value: 2 });
+        documentViewport.dispatchEvent(change);
+        await expect.poll(contentScale).toBeGreaterThan(firstPinchScale);
+        expect(layout()).toEqual(originalLayout);
+        documentViewport.dispatchEvent(
+          new Event('gestureend', { bubbles: true, cancelable: true }),
+        );
+        await fitGestures.click();
+        await expect.element(fitGestures).toBeDisabled();
+      }
       if (kind === 'text') {
         for (const { width, height, expectedWidth, expectedHeight } of [
           { width: 1000, height: 850, expectedWidth: 936, expectedHeight: 746 },
           {
             width: 1440,
             height: 900,
-            expectedWidth: 1152,
-            expectedHeight: 648,
+            expectedWidth: 1376,
+            expectedHeight: 796,
           },
           {
             width: 3840,
             height: 2160,
-            expectedWidth: 3072,
-            expectedHeight: 1728,
+            expectedWidth: 3776,
+            expectedHeight: 2056,
           },
           {
             width: 1440,
@@ -237,20 +400,11 @@ for (const kind of [
       expect(
         document.querySelector('[role="toolbar"]')?.textContent,
       ).not.toContain('Download');
-    } catch (error) {
-      console.log(
-        'DOCUMENT PREVIEW DIAGNOSTIC',
-        kind,
-        document.body.textContent?.slice(-1800),
-      );
-      await page.screenshot({
-        path: `/private/tmp/crystal-preview-${kind}-failure.png`,
-      });
-      throw error;
     } finally {
       flushSync(() => root.unmount());
       client.clear();
       painted.mockRestore();
+      webdriver?.mockRestore();
       fetchSpy?.mockRestore();
       document.documentElement.classList.remove('dark');
       URL.revokeObjectURL(src);

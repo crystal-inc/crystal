@@ -125,7 +125,9 @@
     },
     "patchedDependencies": {
       "yjs@13.6.30": "patches/yjs@13.6.30.patch",
-      "wawoff2@2.0.1": "patches/wawoff2@2.0.1.patch"
+      "wawoff2@2.0.1": "patches/wawoff2@2.0.1.patch",
+      "@extend-ai/react-docx@0.12.0": "patches/@extend-ai__react-docx@0.12.0.patch",
+      "@extend-ai/react-xlsx@0.19.0": "patches/@extend-ai__react-xlsx@0.19.0.patch"
     }
   }
 }

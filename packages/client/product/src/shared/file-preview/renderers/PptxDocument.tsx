@@ -1,9 +1,5 @@
 import { useState } from 'react';
-import {
-  ReactPptxViewer,
-  setWasmSource,
-  type ViewerZoomLevel,
-} from '@extend-ai/react-pptx';
+import { ReactPptxViewer, setWasmSource } from '@extend-ai/react-pptx';
 import '@extend-ai/react-pptx/styles.css';
 import wasmUrl from '@extend-ai/react-pptx/pptx_wasm_bg.wasm?url';
 import {
@@ -19,25 +15,16 @@ function ReadySlides({
   bytes,
   ...props
 }: DocumentRendererProps & { bytes: ArrayBuffer }) {
-  const [zoom, setZoom] = useState<ViewerZoomLevel>('fit-width');
-  const [resolvedZoom, setResolvedZoom] = useState(100);
   const [failed, setFailed] = useState(false);
   if (failed) return <FailedPreview {...props} />;
   return (
-    <DocumentSurface
-      onClose={props.onClose}
-      zoom={{
-        fitted: zoom === 'fit-width',
-        fit: () => setZoom('fit-width'),
-        zoomIn: () => setZoom(Math.min(400, resolvedZoom * 1.25)),
-        zoomOut: () => setZoom(Math.max(25, resolvedZoom / 1.25)),
-      }}
-    >
+    <DocumentSurface onClose={props.onClose}>
       <ReactPptxViewer
+        className='file-preview-slides'
+        style={{ height: '100%' }}
         source={bytes}
         mode='continuous'
-        zoom={zoom}
-        onZoomChange={(value) => setResolvedZoom(value.resolvedZoom)}
+        zoom='fit-width'
         showToolbar={false}
         showThumbnails={false}
         showNotes={false}

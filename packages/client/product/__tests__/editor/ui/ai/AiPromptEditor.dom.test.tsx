@@ -102,3 +102,23 @@ it('does not send an Enter used to confirm IME composition', () => {
   });
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+it('hides the empty prompt placeholder while a file is attached and restores it after removal', () => {
+  const props = {
+    id: 'placeholder',
+    value: '',
+    onValueChange: vi.fn(),
+    onAttachFiles: () => [],
+    placeholder: 'Write a prompt',
+  };
+  const view = render(<AiChatInput {...props} attachments={[]} />);
+  expect(screen.getByRole('textbox').getAttribute('data-placeholder')).toBe(
+    'Write a prompt',
+  );
+  view.rerender(<AiChatInput {...props} attachments={[image]} />);
+  expect(screen.getByRole('textbox').getAttribute('data-placeholder')).toBe('');
+  view.rerender(<AiChatInput {...props} attachments={[]} />);
+  expect(screen.getByRole('textbox').getAttribute('data-placeholder')).toBe(
+    'Write a prompt',
+  );
+});

@@ -16,8 +16,10 @@ import utilitiesCss from 'tailwindcss/utilities.css?raw';
 declare module '@vitest/browser/context' {
   interface BrowserCommands {
     blockPreviewExternalRequests(): Promise<void>;
+    selectPreviewPdfText(): Promise<void>;
     restorePreviewNetwork(): Promise<string[]>;
     previewWorkerCount(): Promise<number>;
+    scrollPreview(): Promise<void>;
   }
 }
 
@@ -101,29 +103,25 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
         { timeout: 8000 },
       )
       .toBeTruthy();
-    const image = pdfPage.element().querySelector('canvas, img')!;
-    const bounds = image.getBoundingClientRect();
-    const viewport = pdfPage.element().getBoundingClientRect();
-    await pdfPage.dblClick({
-      position: {
-        x: bounds.left - viewport.left + (bounds.width * 55) / 300,
-        y: bounds.top - viewport.top + (bounds.height * 75) / 180,
-      },
-    });
-    page
-      .getByRole('region', { name: 'PDF preview', exact: true })
-      .element()
-      .append(pasteTarget);
-    const mod = /Mac/.test(navigator.platform) ? 'Meta' : 'Control';
-    await userEvent.keyboard(`{${mod}>}c{/${mod}}`);
-    pasteTarget.focus();
-    await userEvent.keyboard(`{${mod}>}v{/${mod}}`);
-    await expect.poll(() => pasteTarget.value).toContain('Preview');
-    expect(canvasCopy).not.toHaveBeenCalled();
     const firstPage = page.getByRole('region', {
       name: 'PDF page 1',
       exact: true,
     });
+    // Fit-width is recomputed after the engine observes the scrollbar. Wait
+    // for the page to actually fit before taking the baseline for zoom tests.
+    const scroller = pdfPage
+      .element()
+      .querySelector<HTMLElement>('.overscroll-contain')!;
+    await expect
+      .poll(() => {
+        const right =
+          scroller.getBoundingClientRect().left +
+          scroller.clientLeft +
+          scroller.clientWidth -
+          Number.parseFloat(getComputedStyle(scroller).paddingRight);
+        return firstPage.element().getBoundingClientRect().right - right;
+      })
+      .toBeLessThanOrEqual(0.5);
     const fittedWidth = firstPage.element().getBoundingClientRect().width;
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await expect
@@ -136,6 +134,85 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
       .poll(() => firstPage.element().getBoundingClientRect().width)
       .toBeCloseTo(fittedWidth, 0);
     await expect.element(fit).toBeDisabled();
+    // Trackpad pinch is Ctrl-wheel in Chromium; WebKit uses GestureEvent.
+    const center = () => {
+      const rect = firstPage.element().getBoundingClientRect();
+      return { clientX: rect.left + rect.width / 2, clientY: rect.top + 80 };
+    };
+    firstPage.element().dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+        deltaY: -120,
+        ...center(),
+      }),
+    );
+    await expect
+      .poll(() => firstPage.element().getBoundingClientRect().width)
+      .toBeGreaterThan(fittedWidth);
+    await expect.element(fit).toBeEnabled();
+    firstPage.element().dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+        deltaY: 120,
+        ...center(),
+      }),
+    );
+    await expect
+      .poll(() => firstPage.element().getBoundingClientRect().width)
+      .toBeCloseTo(fittedWidth, 0);
+    await expect.element(fit).toBeDisabled();
+    for (const [type, scale] of [
+      ['gesturestart', 1],
+      ['gesturechange', 1.4],
+      ['gestureend', 1.4],
+    ] as const) {
+      firstPage.element().dispatchEvent(
+        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          scale,
+          ...center(),
+        }),
+      );
+    }
+    await expect
+      .poll(() => firstPage.element().getBoundingClientRect().width)
+      .toBeGreaterThan(fittedWidth);
+    await expect.element(fit).toBeEnabled();
+    await fit.click();
+    await expect
+      .poll(() => firstPage.element().getBoundingClientRect().width)
+      .toBeCloseTo(fittedWidth, 0);
+    const topBeforeScroll = firstPage.element().getBoundingClientRect().top;
+    await commands.scrollPreview();
+    await expect
+      .poll(() => firstPage.element().getBoundingClientRect().top)
+      .toBeLessThan(topBeforeScroll);
+    expect(firstPage.element().getBoundingClientRect().width).toBeCloseTo(
+      fittedWidth,
+      0,
+    );
+    expect(getComputedStyle(pdfPage.element()).backgroundColor).toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await expect
+      .poll(() => firstPage.element().getBoundingClientRect().width)
+      .toBeGreaterThan(fittedWidth);
+    // Playwright's page bounds account for the test iframe's scale in WebKit.
+    await commands.selectPreviewPdfText();
+    page
+      .getByRole('region', { name: 'PDF preview', exact: true })
+      .element()
+      .append(pasteTarget);
+    const mod = /Mac/.test(navigator.platform) ? 'Meta' : 'Control';
+    await userEvent.keyboard(`{${mod}>}c{/${mod}}`);
+    pasteTarget.focus();
+    await userEvent.keyboard(`{${mod}>}v{/${mod}}`);
+    await expect.poll(() => pasteTarget.value).toContain('Preview');
+    expect(canvasCopy).not.toHaveBeenCalled();
     await page.getByRole('button', { name: 'Next page', exact: true }).click();
     await expect
       .element(page.getByRole('button', { name: 'Next page', exact: true }))
@@ -148,7 +225,9 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
       .poll(() => commands.previewWorkerCount())
       .toBeGreaterThan(workersBefore);
     show(invalid);
-    await expect.poll(() => failed.mock.calls.length).toBe(1);
+    await expect
+      .poll(() => failed.mock.calls.length, { timeout: 8000 })
+      .toBe(1);
     expect(closed).toHaveBeenCalledTimes(1);
     show(src);
     await expect

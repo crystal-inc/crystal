@@ -1,6 +1,6 @@
 import { createVideoPlayback } from './videoPlayback';
 import { VideoControls } from './VideoControls';
-import { bindMediaViewportInput } from './mediaViewportInput';
+import { bindPreviewViewportInput } from './previewViewportInput';
 import {
   useCallback,
   useMemo,
@@ -121,7 +121,10 @@ export function MediaViewport({
       viewport.current = element;
       if (initialFocusRef) initialFocusRef.current = element;
       if (!element) return;
-      const unbindInput = bindMediaViewportInput(element, { scrollBy, zoomBy });
+      const unbindInput = bindPreviewViewportInput(element, {
+        scrollBy,
+        zoomBy,
+      });
       const observer = new ResizeObserver(() => {
         setView((current) => {
           const offset = boundOffset(current.offset, current.scale);

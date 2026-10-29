@@ -29,6 +29,33 @@ export const previewNetworkCommands = {
     guards.set(page, { handler, externalOrigins });
     await page.route('**/*', handler);
   },
+  selectPreviewPdfText: async ({ page, iframe }) => {
+    const bounds = await iframe
+      .getByRole('region', { name: 'PDF page 1', exact: true })
+      .boundingBox();
+    if (!bounds) throw new Error('PDF page is not visible');
+    await page.mouse.dblclick(
+      bounds.x + (bounds.width * 55) / 300,
+      bounds.y + (bounds.height * 75) / 180,
+    );
+  },
+  selectPreviewSpreadsheetCell: async ({ page, iframe }) => {
+    const grid = iframe.getByRole('grid', { name: 'Budget worksheet grid' });
+    const bounds = await grid.boundingBox();
+    if (!bounds) throw new Error('Spreadsheet grid is not visible');
+    const width = await grid.evaluate((element) => {
+      if (!(element instanceof HTMLElement))
+        throw new Error('Expected an HTML worksheet grid');
+      return element.offsetWidth;
+    });
+    const scale = bounds.width / width;
+    // B2: 40px row header, 60px columns; 24px column header, 21px rows.
+    await page.mouse.click(bounds.x + 130 * scale, bounds.y + 56 * scale);
+  },
+  scrollPreview: async ({ page, iframe }) => {
+    await iframe.getByRole('group', { name: 'Document viewport' }).hover();
+    await page.mouse.wheel(0, 80);
+  },
   previewWorkerCount: async ({ page }) => page.workers().length,
   restorePreviewNetwork: async ({ page }) => {
     const guard = guards.get(page);
