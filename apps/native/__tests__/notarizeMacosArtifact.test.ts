@@ -339,3 +339,65 @@ it('retries a temporary validation lookup without uploading or stapling again', 
   ]);
   expect(f.sleeps).toEqual([5000]);
 });
+
+it.each(['app', 'dmg'] as const)(
+  'reports %s operations before invoking Apple and marks nonzero results as failed',
+  async (artifact) => {
+    const f = fixture([
+      result(1, { id }),
+      result(1),
+      accepted(),
+      result(),
+      result(),
+    ]);
+    const execute = f.deps.execute;
+    f.deps.execute = async (request) => {
+      expect(f.messages.at(-1)).toBe(
+        `Release step: ${artifact}-${request.args[1]} started`,
+      );
+      return execute(request);
+    };
+    await notarizeAndStapleMacosArtifact({ ...input, artifact }, f.deps);
+    expect(
+      f.messages.filter((message) => message.startsWith('Release step:')),
+    ).toEqual([
+      `Release step: ${artifact}-submit started`,
+      `Release step: ${artifact}-submit failed`,
+      `Release step: ${artifact}-wait started`,
+      `Release step: ${artifact}-wait failed`,
+      `Release step: ${artifact}-info started`,
+      `Release step: ${artifact}-info finished`,
+      `Release step: ${artifact}-staple started`,
+      `Release step: ${artifact}-staple finished`,
+      `Release step: ${artifact}-validate started`,
+      `Release step: ${artifact}-validate finished`,
+    ]);
+  },
+);
+
+it('reports a pending Apple wait before the tool returns', async () => {
+  const f = fixture([result(0, { id }), result(), result()]);
+  const execute = f.deps.execute;
+  let enterWait!: () => void;
+  let finishWait!: (value: AppleToolResult) => void;
+  const entered = new Promise<void>((resolve) => {
+    enterWait = resolve;
+  });
+  const waiting = new Promise<AppleToolResult>((resolve) => {
+    finishWait = resolve;
+  });
+  f.deps.execute = async (request) => {
+    if (request.args[1] === 'wait') {
+      enterWait();
+      return waiting;
+    }
+    return execute(request);
+  };
+  const release = notarizeAndStapleMacosArtifact(input, f.deps);
+  await entered;
+  expect(f.messages.at(-1)).toBe('Release step: app-wait started');
+  expect(f.messages).not.toContain('Release step: app-wait finished');
+  finishWait(accepted());
+  await release;
+  expect(f.messages).toContain('Release step: app-wait finished');
+});

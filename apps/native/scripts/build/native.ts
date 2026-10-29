@@ -24,6 +24,11 @@ import {
   waitForNativeDevServer,
 } from '../dev/devFrontend.ts';
 
+import {
+  runReleaseStep,
+  type ReleasePhase,
+  type ReleaseProgressReporter,
+} from '../release/releaseProgress.ts';
 import { plistStringValue } from './macos/plist.ts';
 import { signMacosApp, type MacosAppSigning } from './macosSigning.ts';
 import {
@@ -86,6 +91,7 @@ export interface NativeProcessStep {
 interface NativeLifecycleDeps
   extends NativeWorktreeProfileDeps, ProviderCatalogDeps {
   readonly repoRoot: string;
+  readonly reportProgress?: ReleaseProgressReporter;
   readonly tmpDirectory?: string;
   readonly remove?: (path: string) => void;
   readonly makeDirectory?: (path: string) => void;
@@ -277,6 +283,11 @@ export async function runNativeLifecycle(
   mode: NativeLifecycleMode,
   deps: Readonly<NativeLifecycleDeps>,
 ): Promise<void> {
+  const reportProgress = deps.reportProgress ?? console.log;
+  const runBuildStep = (phase: ReleasePhase, step: NativeProcessStep) =>
+    mode === 'release'
+      ? runReleaseStep(phase, () => deps.run(step), reportProgress)
+      : deps.run(step);
   const repoRoot = resolve(deps.repoRoot);
   const nativeRoot = join(repoRoot, 'apps', 'native');
   const tauriRoot = join(nativeRoot, 'src-tauri');
@@ -312,11 +323,18 @@ export async function runNativeLifecycle(
     appBundlePath: string,
     signing: ProvisionedMacosAppSigning,
   ): Promise<void> => {
-    remove(appBundlePath);
-    makeDirectory(dirname(appBundlePath));
-    copy(sourceBundlePath, appBundlePath);
+    const copyApp = () => {
+      remove(appBundlePath);
+      makeDirectory(dirname(appBundlePath));
+      copy(sourceBundlePath, appBundlePath);
+      if (mode === 'release') {
+        writeProviderCatalog(appBundlePath, deps.release?.version, deps);
+      }
+    };
     if (mode === 'release') {
-      writeProviderCatalog(appBundlePath, deps.release?.version, deps);
+      await runReleaseStep('copy-app', copyApp, reportProgress);
+    } else {
+      copyApp();
     }
     await signMacosApp({
       app: appBundlePath,
@@ -324,21 +342,22 @@ export async function runNativeLifecycle(
       run: deps.run,
       signing,
       refreshManifest: deps.refreshLocalAiManifest,
+      reportProgress: mode === 'release' ? reportProgress : undefined,
     });
   };
   const prepareFrontend = (): Promise<void> =>
-    deps.run({
+    runBuildStep('wasm', {
       command: 'pnpm',
       args: ['prepare:wasm'],
       cwd: nativeRoot,
     });
   const prepareLocalAi = async (): Promise<void> => {
-    await deps.run({
+    await runBuildStep('mcp', {
       command: 'pnpm',
       args: ['--filter', '@crystal/mcp', 'build'],
       cwd: repoRoot,
     });
-    await deps.run({
+    await runBuildStep('local-ai-server', {
       command: 'pnpm',
       args: [
         '--dir',
@@ -348,7 +367,7 @@ export async function runNativeLifecycle(
       ],
       cwd: repoRoot,
     });
-    await deps.run({
+    await runBuildStep('local-ai-resources', {
       command: 'pnpm',
       args: ['prepare:local-ai'],
       cwd: nativeRoot,
@@ -378,7 +397,7 @@ export async function runNativeLifecycle(
     const env = deps.env ?? process.env;
     await prepareFrontend();
     await prepareLocalAi();
-    await deps.run({
+    await runBuildStep('frontend', {
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: nativeRoot,
@@ -393,7 +412,7 @@ export async function runNativeLifecycle(
         : {}),
     });
     remove(releaseBundlePath);
-    await deps.run({
+    await runBuildStep('native-app', {
       command: 'cargo',
       env: {
         CRYSTAL_LOCAL_LIBRARY_API_URL:
