@@ -20,7 +20,7 @@ export function AiTool({ active = false, onClick }: AiToolProps) {
       aria-expanded={active}
       aria-controls='editor-ai-prompt'
       icon={<CrystalMark solid={active} width={18} height={18} />}
-      className='h-10 w-10 rounded-lg text-foreground'
+      className='h-10 w-10 rounded-lg'
     />
   );
 }
