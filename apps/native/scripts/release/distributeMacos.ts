@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { buildMacosDmg } from './buildMacosDmg.ts';
 import { signUpdaterArchive } from './updaterSigning.ts';
 import { createMacosUpdaterArchive } from './createMacosUpdaterArchive.ts';
+import { notarizeAndStapleMacosArtifact } from './notarizeMacosArtifact.ts';
 import {
   runNativeLifecycle,
   runNativeProcess as run,
@@ -116,9 +117,11 @@ export async function distributeMacos(
       ]);
       const zip = join(staging, 'Crystal.notarization.zip');
       await execute('/usr/bin/ditto', ['-c', '-k', '--keepParent', app, zip]);
-      await notarize(zip, execute);
-      await execute('xcrun', ['stapler', 'staple', app]);
-      await execute('xcrun', ['stapler', 'validate', app]);
+      await notarizeAndStapleMacosArtifact({
+        uploadPath: zip,
+        staplePath: app,
+        artifact: 'app',
+      });
       await execute('spctl', [
         '--assess',
         '--type',
@@ -140,9 +143,11 @@ export async function distributeMacos(
         '--timestamp',
         join(output, installer),
       ]);
-      await notarize(join(output, installer), execute);
-      await execute('xcrun', ['stapler', 'staple', join(output, installer)]);
-      await execute('xcrun', ['stapler', 'validate', join(output, installer)]);
+      await notarizeAndStapleMacosArtifact({
+        uploadPath: join(output, installer),
+        staplePath: join(output, installer),
+        artifact: 'dmg',
+      });
     }
     await execute('codesign', ['--verify', '--deep', '--strict', app]);
     await execute(join(app, 'Contents/Resources/local-ai/bin/node'), [
@@ -176,24 +181,4 @@ export async function distributeMacos(
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
-}
-
-async function notarize(
-  path: string,
-  execute: (command: string, args: readonly string[]) => Promise<void>,
-): Promise<void> {
-  await execute('xcrun', [
-    'notarytool',
-    'submit',
-    path,
-    '--apple-id',
-    requiredEnv('APPLE_ID'),
-    '--password',
-    requiredEnv('APPLE_PASSWORD'),
-    '--team-id',
-    requiredEnv('APPLE_TEAM_ID'),
-    '--wait',
-    '--timeout',
-    '30m',
-  ]);
 }
