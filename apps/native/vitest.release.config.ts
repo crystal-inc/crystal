@@ -13,6 +13,7 @@ export default defineConfig({
       '__tests__/releaseCli.test.ts',
       '__tests__/updaterSigning.test.ts',
       '__tests__/createMacosUpdaterArchive.test.ts',
+      '__tests__/buildMacosDmg.test.ts',
       '__tests__/notarizeMacosArtifact.test.ts',
     ],
   },

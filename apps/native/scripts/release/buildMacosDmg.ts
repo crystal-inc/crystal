@@ -4,6 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NativeProcessStep } from '../build/native.ts';
 
+type DmgPhase =
+  | 'convert-template'
+  | 'resize'
+  | 'attach'
+  | 'copy-app'
+  | 'verify-app'
+  | 'detach'
+  | 'convert-final'
+  | 'verify-image'
+  | 'cleanup-detach';
+
 export async function buildMacosDmg({
   repoRoot,
   app,
@@ -28,13 +39,23 @@ export async function buildMacosDmg({
   const staging = await mkdtemp(join(tmpdir(), 'crystal-dmg-'));
   const writable = join(staging, 'working.dmg');
   const mount = join(staging, 'volume');
-  const execute = (command: string, args: readonly string[]) =>
-    run({ command, args, cwd: nativeRoot });
+  const execute = async (
+    phase: DmgPhase,
+    command: string,
+    args: readonly string[],
+  ) => {
+    try {
+      await run({ command, args, cwd: nativeRoot });
+    } catch (error) {
+      console.error(`DMG operation failed: phase=${phase}`);
+      throw error;
+    }
+  };
   let mounted = false;
   try {
     await mkdir(mount);
     // Converting the template preserves its Finder metadata and background alias.
-    await execute('/usr/bin/hdiutil', [
+    await execute('convert-template', '/usr/bin/hdiutil', [
       'convert',
       template,
       '-format',
@@ -42,13 +63,13 @@ export async function buildMacosDmg({
       '-o',
       writable,
     ]);
-    await execute('/usr/bin/hdiutil', [
+    await execute('resize', '/usr/bin/hdiutil', [
       'resize',
       '-size',
       `${sizeInMiB}m`,
       writable,
     ]);
-    await execute('/usr/bin/hdiutil', [
+    await execute('attach', '/usr/bin/hdiutil', [
       'attach',
       '-nobrowse',
       '-mountpoint',
@@ -57,16 +78,19 @@ export async function buildMacosDmg({
     ]);
     mounted = true;
     // Copy the final signed/stapled app without changing its Finder attributes.
-    await execute('/usr/bin/ditto', [app, join(mount, 'Crystal.app')]);
-    await execute('/usr/bin/codesign', [
+    await execute('copy-app', '/usr/bin/ditto', [
+      app,
+      join(mount, 'Crystal.app'),
+    ]);
+    await execute('verify-app', '/usr/bin/codesign', [
       '--verify',
       '--deep',
       '--strict',
       join(mount, 'Crystal.app'),
     ]);
-    await execute('/usr/bin/hdiutil', ['detach', mount]);
+    await execute('detach', '/usr/bin/hdiutil', ['detach', mount]);
     mounted = false;
-    await execute('/usr/bin/hdiutil', [
+    await execute('convert-final', '/usr/bin/hdiutil', [
       'convert',
       writable,
       '-format',
@@ -74,10 +98,11 @@ export async function buildMacosDmg({
       '-o',
       output,
     ]);
-    await execute('/usr/bin/hdiutil', ['verify', output]);
+    await execute('verify-image', '/usr/bin/hdiutil', ['verify', output]);
   } finally {
     // Never delete staging under a still-mounted image, including after a failed build.
-    if (mounted) await execute('/usr/bin/hdiutil', ['detach', mount]);
+    if (mounted)
+      await execute('cleanup-detach', '/usr/bin/hdiutil', ['detach', mount]);
     await rm(staging, { recursive: true, force: true });
   }
 }
