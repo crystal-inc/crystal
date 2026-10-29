@@ -1,4 +1,5 @@
 import { AgentFileMentionSchema } from './fileMentions';
+import { ContextCompactionActivitySchema } from './context-compaction';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
 import { AgentLocalFileSchema } from '../local-ai/files';
@@ -293,6 +294,7 @@ export const AgentSessionEventPayloadSchema = z
     /** Transient stream replay boundary; never appended to the durable journal. */
     z.object({ kind: z.literal('stream.ready') }).strict(),
     AgentCanvasActivitySchema,
+    ContextCompactionActivitySchema,
     z
       .object({
         kind: z.literal('turn.queued'),
