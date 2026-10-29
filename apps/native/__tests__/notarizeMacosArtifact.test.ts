@@ -276,6 +276,8 @@ it.runIf(process.platform === 'darwin')(
       error.mockRestore();
     }
   },
+  // Cover the child command's 10-second budget and runner overhead.
+  15000,
 );
 
 it.each(['wait', 'info'])(
