@@ -19,7 +19,7 @@ import {
   type MacosReleaseArchitecture,
   buildMetadataSchema,
   commitSchema,
-} from './releaseManifest.ts';
+} from './releaseArtifacts.ts';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
