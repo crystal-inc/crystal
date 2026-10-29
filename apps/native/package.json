@@ -33,8 +33,7 @@
     "check-types": "pnpm check-types:macos",
     "check-types:macos": "tsc -b --noEmit",
     "check-types:ios": "tsc -b --noEmit",
-    "release:package": "node --env-file=hosted.env --import tsx scripts/release/cli.ts package",
-    "release:draft": "node --import tsx scripts/release/cli.ts draft"
+    "release:package": "node --env-file=hosted.env --import tsx scripts/release/cli.ts package"
   },
   "dependencies": {
     "@repo/api-contracts": "workspace:^",
