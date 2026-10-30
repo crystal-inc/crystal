@@ -93,6 +93,31 @@ const textRuns = (tree: WebImportLayerTree) =>
   walk(tree).flatMap(({ node }) => (node.kind === 'text' ? [node.text] : []));
 
 describe('capturePage', () => {
+
+  it('retains local virtualized content without waiting for offscreen lazy images', async () => {
+    const { page, host } = await open('offscreen-lazy.html');
+    expect(
+      await page
+        .locator('img')
+        .evaluate((image: HTMLImageElement) => image.complete),
+    ).toBe(false);
+    const result = await capturePage(host, {
+      viewport: V,
+      limits: { maxEvaluateMs: 1_200, maxCaptureMs: 8_000 },
+    });
+    const texts = walk(result.layerTree)
+      .filter(({ node }) => node.kind === 'text')
+      .map(({ node }) => (node.kind === 'text' ? node.text.characters : ''));
+    expect(texts).toContain('Card 2');
+    expect(
+      result.warnings.filter((warning) =>
+        /readiness|prepare visual capture/i.test(warning.message),
+      ),
+    ).toEqual([]);
+    expect(
+      await page.evaluate(() => document.getElementById('cards')!.scrollLeft),
+    ).toBe(0);
+  });
   it('embeds the page webfont and rewrites fontFamily', async () => {
     const { host } = await open('webfont.html');
     const r = await capturePage(host, { viewport: V });
@@ -122,11 +147,15 @@ describe('capturePage', () => {
     expect(header!.y).toBeLessThan(50);
   });
 
-  it('captures scroll-region states', async () => {
+  it('retains a native scroll region without extending the document', async () => {
     const { host } = await open('scroll-region.html');
+    const height = await host.evaluate(() => document.documentElement.scrollHeight, undefined);
     const r = await capturePage(host, { viewport: V });
-    const states = walk(r.layerTree).filter(({ node }) => node.name.includes(' · scroll '));
-    expect(states.length).toBeGreaterThan(1);
+    const scrolls = walk(r.layerTree).filter(({ node }) => node.interaction?.scrollContainer);
+    expect(scrolls).toHaveLength(1);
+    expect(scrolls[0]!.node.interaction!.scrollContainer!.stops.length).toBeGreaterThan(1);
+    expect(r.layerTree.root.rect.height).toBe(height);
+    expect(walk(r.layerTree).some(({ node }) => node.name.includes(' · scroll '))).toBe(false);
   });
 
   it('captures only the element at root.path', async () => {
@@ -306,6 +335,43 @@ describe('capturePage', () => {
     expect(textRuns(r.layerTree).every((t) => t.fontFamily.includes('Satoshi'))).toBe(true);
     expect(
       r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.message.includes('Source font capture')),
+    ).toBe(true);
+  });
+
+  it('keeps editable text when pre-raster font metadata times out without reading the page again', async () => {
+    const { host } = await open('webfont.html');
+    let metadataReads = 0;
+    const timed: CaptureHost = {
+      ...host,
+      evaluate: (fn, arg) => {
+        if (
+          arg &&
+          typeof arg === 'object' &&
+          'maxFaces' in arg &&
+          'families' in arg
+        ) {
+          metadataReads++;
+          return Promise.reject(
+            new CaptureTimeoutError('font metadata timed out'),
+          );
+        }
+        return host.evaluate(fn, arg);
+      },
+    };
+    const result = await capturePage(timed, { viewport: V });
+    expect(metadataReads).toBe(1);
+    expect(result.layerTree.fonts).toBeUndefined();
+    expect(
+      textRuns(result.layerTree).every((text) =>
+        text.fontFamily.includes('Satoshi'),
+      ),
+    ).toBe(true);
+    expect(
+      result.warnings.some(
+        (warning) =>
+          warning.code === 'EXTRACTOR_PARTIAL' &&
+          warning.message.includes('Source font metadata'),
+      ),
     ).toBe(true);
   });
 

@@ -13,6 +13,8 @@ import { svgExportSceneContext } from './svgExportSceneContext';
 import { nodeImageKeys } from '@repo/engine/nodes';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
 import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
+import { createBrowserPreviewDocument } from '@/features/html-export/browserPreviewDocument';
+import { readBrowserPreviewTheme } from '@/features/html-export/browserPreviewTheme';
 
 export interface OpenNodesInBrowserInput {
   readonly nodeIds: readonly string[];
@@ -81,7 +83,17 @@ export async function openNodesInBrowser(
         },
       };
     }
-    if (!input.openPreview({ html: result.html, title: name }))
+    const preview = createBrowserPreviewDocument({
+      html: result.html,
+      title: name,
+      viewport: {
+        width: result.viewport.width,
+        height: Math.min(900, result.viewport.height),
+      },
+      theme: readBrowserPreviewTheme(),
+      maxBytes: input.maxBytes,
+    });
+    if (!input.openPreview({ html: preview, title: name }))
       throw new Error(
         'Could not open the built-in browser beside this canvas.',
       );

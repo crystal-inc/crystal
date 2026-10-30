@@ -86,6 +86,52 @@ const synthesisWarnings = (warnings: { message: string }[]) =>
   warnings.filter((warning) => warning.message.includes('synthesize'));
 
 describe('captureSourceFonts: the face the browser matches', () => {
+
+  it('embeds previously measured faces without reading a restored page again', async () => {
+    const faces = [face('600', 'first'), face('600', 'second')];
+    const { host, normalized } = fakeHost([], {
+      host: {
+        evaluate: async () => {
+          throw new Error('late source DOM read');
+        },
+        readStyleSheets: async () => {
+          throw new Error('late stylesheet read');
+        },
+      },
+    });
+    const captured = tree({ weight: 600 });
+    const result = await captureSourceFonts(
+      host,
+      captured,
+      DEFAULT_CAPTURE_LIMITS,
+      { faces },
+    );
+    expect(normalized).toEqual(['second']);
+    expect(result.fonts).toHaveLength(1);
+    result.apply();
+    expect(captured.fonts).toHaveLength(1);
+  });
+
+  it('keeps an explicitly empty measured face list without falling back to a late DOM read', async () => {
+    const { host, normalized } = fakeHost([], {
+      host: {
+        evaluate: async () => {
+          throw new Error('late source DOM read');
+        },
+        readStyleSheets: async () => {
+          throw new Error('late stylesheet read');
+        },
+      },
+    });
+    const result = await captureSourceFonts(
+      host,
+      tree({ weight: 400 }),
+      DEFAULT_CAPTURE_LIMITS,
+      { faces: [] },
+    );
+    expect(normalized).toEqual([]);
+    expect(result.fonts).toEqual([]);
+  });
   it('takes the LAST declared of two faces with the same range', async () => {
     const { host, normalized } = fakeHost([face('600', 'first'), face('600', 'second')]);
     await captureSourceFonts(host, tree({ weight: 600 }), DEFAULT_CAPTURE_LIMITS);

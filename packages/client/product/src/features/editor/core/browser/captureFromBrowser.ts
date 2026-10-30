@@ -118,17 +118,18 @@ function captureName(state: CaptureState, target: CaptureTarget): string {
   }
 }
 
-/** A web capture has exactly one page root; it takes the capture's name. */
+/** Declared website roots take the capture name; editable component libraries keep theirs. */
 function renameRoot(ir: SourceImportIR, name: string): SourceImportIR {
   const page = ir.pages[0];
   if (!page) return ir;
+  const roots = new Set(page.rootIds);
   return {
     ...ir,
     pages: [
       {
         ...page,
         nodes: page.nodes.map((node) =>
-          node.parentId === null ? { ...node, name } : node,
+          roots.has(node.id) ? { ...node, name } : node,
         ),
       },
       ...ir.pages.slice(1),

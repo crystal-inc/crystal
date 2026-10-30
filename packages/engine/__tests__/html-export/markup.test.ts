@@ -118,7 +118,7 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
       `[data-crystal-key="${rect.id}"]{mix-blend-mode:multiply;}`,
     );
     expect(look).toContain(
-      `[data-crystal-key="${root.id}"]>.crystal-body>.crystal-children{overflow:hidden;border-radius:var(--crystal-radius,0)}`,
+      `[data-crystal-key="${root.id}"]>.crystal-body>.crystal-children{overflow:clip;border-radius:var(--crystal-radius,0)}`,
     );
     expect(html.indexOf('<style data-crystal-look>')).toBeGreaterThan(
       html.indexOf('<style>'),

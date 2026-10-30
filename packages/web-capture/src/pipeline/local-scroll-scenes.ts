@@ -1,0 +1,428 @@
+import type { WebImportLayerNode } from '@repo/api-contracts';
+import { CaptureLimitError, type CaptureHost } from '../capture-host';
+import { withinMs } from '../capture-deadline';
+import {
+  extractPageLayers,
+  type ExtractPageLayersDeps,
+  type PageLayerExtractionV1,
+} from '../extract-page-layers';
+import { countNodes } from './clip-editable-layers';
+import type { EditableScrollPlan } from './editable-scroll-states';
+import { settleCaptureViewport } from './settle-viewport';
+import { rekeyLocalComponent } from './local-component-keys';
+import { mergeLocalCaptureResources } from './local-capture-resources';
+import { attachLocalScrollFacts } from './attach-local-scroll-facts';
+import {
+  observeLocalScrollComponentScope,
+  type LocalScrollComponent,
+} from './local-scroll-components';
+import { captureLocalScrollContent } from './local-scroll-content';
+
+type SceneControl = NonNullable<
+  NonNullable<WebImportLayerNode['interaction']>['scrollScene']
+>['controls'][number];
+
+/** Local content observation: no page scroll coordinates are mistaken for new document instances. */
+function observeScene({
+  rootKey,
+  identityKey,
+  excludedControlKeys,
+}: {
+  rootKey: string;
+  identityKey: string;
+  excludedControlKeys: number[];
+}) {
+  const state = globalThis as unknown as Record<string, unknown>;
+  const root = state[rootKey];
+  if (!(root instanceof Element) || !root.isConnected)
+    throw new Error('CRYSTAL_CAPTURE_ROOT_DETACHED');
+  const identity = state[identityKey] as {
+    ids: WeakMap<Element, number>;
+    next: number;
+  };
+  const keyOf = (el: Element) => {
+    let key = identity.ids.get(el);
+    if (key === undefined) {
+      key = identity.next++;
+      identity.ids.set(el, key);
+    }
+    return key;
+  };
+  const excluded = new Set(excludedControlKeys);
+  const buttons = Array.from(root.querySelectorAll('button')).filter(
+    (button) => !button.form && !excluded.has(keyOf(button)),
+  );
+  const selected = buttons.find(
+    (button) =>
+      ['true', 'step', 'page'].includes(
+        button.getAttribute('aria-current') ?? '',
+      ) || button.getAttribute('aria-selected') === 'true',
+  );
+  const group = selected?.closest('nav,[role="tablist"],[role="group"]');
+  const selectors =
+    group && root.contains(group)
+      ? Array.from(group.querySelectorAll('button'))
+          .filter((button) => !button.form && !excluded.has(keyOf(button)))
+          .slice(0, 24)
+      : [];
+  const controls: SceneControl[] = selectors.map((button, index) => ({
+    sourceKey: keyOf(button),
+    action: 'select',
+    index,
+  }));
+  for (const button of buttons.slice(0, 64)) {
+    if (selectors.includes(button)) continue;
+    const label = button.getAttribute('aria-label') ?? '';
+    const action = /\b(next)\b/i.test(label)
+      ? 'next'
+      : /\b(previous|prev)\b/i.test(label)
+        ? 'previous'
+        : /\b(close|exit)\b/i.test(label)
+          ? 'exit'
+          : null;
+    if (action) controls.push({ sourceKey: keyOf(button), action });
+  }
+  const rect = root.getBoundingClientRect();
+  // Relative geometry excludes movement of the sticky owner while retaining local visual changes.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  const poses = [];
+  const pose = (element: Element) => {
+    const box = element.getBoundingClientRect(),
+      css = getComputedStyle(element);
+    const round = (value: number) => Math.round(value * 100) / 100;
+    return [
+      round(box.left - rect.left),
+      round(box.top - rect.top),
+      round(box.width),
+      round(box.height),
+      css.display,
+      css.visibility,
+      css.opacity,
+      css.backgroundColor,
+      css.color,
+      css.filter,
+    ];
+  };
+  poses.push(pose(root));
+  while (poses.length < 256 && walker.nextNode())
+    poses.push(pose(walker.currentNode as Element));
+  const signature = JSON.stringify([
+    (root.textContent ?? '').trim().slice(0, 32768),
+    Array.from(root.querySelectorAll('img'))
+      .slice(0, 128)
+      .map((image) => image.currentSrc || image.src),
+    poses,
+  ]);
+  return {
+    signature,
+    selectedIndex: selected ? selectors.indexOf(selected) : -1,
+    controls,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+function walk(
+  node: WebImportLayerNode,
+  visit: (node: WebImportLayerNode) => void,
+): void {
+  visit(node);
+  if (node.kind === 'frame')
+    node.children.forEach((child) => walk(child, visit));
+}
+
+/** Keep one sticky owner; alternatives become native-editable local variants during conversion. */
+export async function captureLocalScrollScenes(
+  host: CaptureHost,
+  base: PageLayerExtractionV1,
+  deps: ExtractPageLayersDeps,
+  plan: EditableScrollPlan,
+): Promise<PageLayerExtractionV1> {
+  const step = <T>(label: string, work: Promise<T>) =>
+    withinMs(work, deps.limits.maxEvaluateMs, label);
+  const ranges = plan.regions
+    .filter((region) => region.document)
+    .flatMap((region) => region.pinnedRanges ?? []);
+  let totalStates = 0;
+  const pending: {
+    owner: Extract<WebImportLayerNode, { kind: 'frame' }>;
+    range: (typeof ranges)[number];
+    variants: {
+      tree: WebImportLayerNode;
+      from: number;
+      observation: Awaited<ReturnType<typeof observeScene>>;
+    }[];
+  }[] = [];
+  try {
+    for (const range of ranges) {
+      if (!range.rootKey || range.ownerSourceKey === undefined) continue;
+      const availableStates = 24 - totalStates;
+      if (availableStates < 2) {
+        base.warnings.push({
+          code: 'EXTRACTOR_PARTIAL',
+          severity: 'warning',
+          message:
+            'Local scene coverage reached its aggregate state bound; later owners retain their initial editable view',
+        });
+        continue;
+      }
+      let owner: WebImportLayerNode | undefined;
+      walk(base.layerTree.root, (node) => {
+        if (node.interaction?.sourceKey === range.ownerSourceKey) owner = node;
+      });
+      if (!owner || owner.kind !== 'frame') continue;
+      const rootKey = range.rootKey,
+        identityKey = `${plan.key}_identity`;
+      const nativeControlKeys = (components: readonly LocalScrollComponent[]) =>
+        components.flatMap((component) =>
+          component.facts.controls.map((control) => control.sourceKey),
+        );
+      const observe = (components: readonly LocalScrollComponent[]) =>
+        step(
+          'observe local story state',
+          host.evaluate(observeScene, {
+            rootKey,
+            identityKey,
+            excludedControlKeys: nativeControlKeys(components),
+          }),
+        );
+      const observeAt = async (top: number) => {
+        await step(
+          'settle local story state',
+          settleCaptureViewport(host, { left: plan.initial.x, top }),
+        );
+        return observe(plan.nativeComponents ?? []);
+      };
+      const initial = await observeAt(Math.min(plan.initial.y, range.start));
+      const variants: (typeof pending)[number]['variants'] = [
+        {
+          tree: structuredClone(owner),
+          from: range.start,
+          observation: initial,
+        },
+      ];
+      pending.push({ owner, range, variants });
+      let previous = initial,
+        previousTop = range.start;
+      let continuous = false,
+        limited = false;
+      const samples = [range.start + 1];
+      for (
+        let top = range.start + plan.initial.height / 2;
+        top < range.activeEnd;
+        top += plan.initial.height
+      ) {
+        if (samples.length >= 23) {
+          limited = true;
+          break;
+        }
+        samples.push(top);
+      }
+      samples.push(Math.min(range.end - 1, range.activeEnd + 1));
+      for (const [sampleIndex, sample] of samples.entries()) {
+        const outgoing = sampleIndex === samples.length - 1;
+        // Preserve the leave pose even when bounded active sampling is incomplete.
+        if (!outgoing && variants.length >= availableStates - 1) {
+          limited = true;
+          continue;
+        }
+        const observation = await observeAt(sample);
+        if (!outgoing && observation.signature === previous.signature) {
+          previousTop = sample;
+          continue;
+        }
+        let from = outgoing ? range.activeEnd : sample;
+        if (!outgoing && sample > previousTop + 1) {
+          let low = previousTop,
+            high = sample;
+          for (
+            let iteration = 0;
+            iteration < 12 && high - low > 1;
+            iteration++
+          ) {
+            const middle = Math.floor((low + high) / 2),
+              probe = await observeAt(middle);
+            if (
+              probe.signature !== previous.signature &&
+              probe.signature !== observation.signature
+            ) {
+              continuous = true;
+              break;
+            }
+            if (probe.signature === previous.signature) low = middle;
+            else high = middle;
+          }
+          from = continuous ? sample : high;
+        }
+        await observeAt(sample);
+        const used =
+          countNodes(base.layerTree.root) +
+          pending.reduce(
+            (sum, item) =>
+              sum +
+              item.variants
+                .slice(1)
+                .reduce((n, variant) => n + countNodes(variant.tree), 0) +
+              1,
+            0,
+          );
+        const scoped = await step(
+          'observe nested local scroll controls',
+          observeLocalScrollComponentScope(host, plan.key, rootKey),
+        );
+        const retainedObservation = await observe(scoped.components);
+        const localDeps = {
+          ...deps,
+          limits: {
+            ...deps.limits,
+            maxLayerNodes: Math.max(0, deps.limits.maxLayerNodes - used),
+          },
+        };
+        let capture = await extractPageLayers(host, {
+          ...localDeps,
+          rootKey,
+          identityKey,
+          retainSourceSubtrees: scoped.components.map(
+            (component) => component.sourceKey,
+          ),
+          viewport: {
+            x: 0,
+            y: 0,
+            width: observation.width,
+            height: observation.height,
+          },
+        });
+        if (capture.layerTree.root.kind !== 'frame') continue;
+        attachLocalScrollFacts(
+          capture,
+          scoped.components,
+          scoped.discoveredCount,
+        );
+        capture = await captureLocalScrollContent(host, capture, localDeps, {
+          ...plan,
+          nativeComponents: scoped.components,
+        });
+        mergeLocalCaptureResources(base, capture, deps);
+        capture.layerTree.root.rect.x = 0;
+        capture.layerTree.root.rect.y = 0;
+        variants.push({
+          tree: capture.layerTree.root,
+          from,
+          observation: retainedObservation,
+        });
+        previous = observation;
+        previousTop = sample;
+      }
+      if (continuous)
+        base.warnings.push({
+          code: 'EXTRACTOR_PARTIAL',
+          severity: 'warning',
+          message:
+            'Continuous scroll effects were retained as local editable samples; intermediate motion was not reconstructed',
+        });
+      if (limited)
+        base.warnings.push({
+          code: 'EXTRACTOR_PARTIAL',
+          severity: 'warning',
+          message:
+            'Local scene coverage was truncated at the bounded sample/state limit; the initial and leave poses were retained',
+        });
+      totalStates += variants.length;
+    }
+  } catch (error) {
+    if (!(error instanceof CaptureLimitError)) throw error;
+    base.warnings.push({
+      code: 'CAPTURE_LIMIT_EXCEEDED',
+      severity: 'warning',
+      message:
+        'Local component states were truncated at the aggregate capture budget',
+    });
+  } finally {
+    // Dispose restores all registries; settle once so a remounted source scene is also restored.
+    await step(
+      'restore source before finishing local scenes',
+      settleCaptureViewport(host, {
+        left: plan.initial.x,
+        top: plan.initial.y,
+      }),
+    );
+  }
+  for (const { owner, range, variants } of pending) {
+    if (variants.length < 2) continue;
+    const controls: SceneControl[] = [];
+    const states = [];
+    for (const [index, variant] of variants.entries()) {
+      const remap = await rekeyLocalComponent(
+        host,
+        variant.tree,
+        `${plan.key}_identity`,
+      );
+      if (variant.tree.interaction) delete variant.tree.interaction.position;
+      variant.tree.rect.x = 0;
+      variant.tree.rect.y = 0;
+      variant.tree.name =
+        index === 0
+          ? 'Initial view'
+          : variant.from >= range.activeEnd
+            ? 'Outgoing view'
+            : `Scene ${index}`;
+      const sourceKey = variant.tree.interaction?.sourceKey;
+      if (sourceKey === undefined) continue;
+      states.push({ sourceKey, from: variant.from });
+      for (const control of variant.observation.controls) {
+        const key = remap.get(control.sourceKey);
+        if (key === undefined) continue;
+        const target =
+          control.action === 'select'
+            ? variants.findIndex(
+                (candidate) =>
+                  candidate.from < range.activeEnd &&
+                  candidate.observation.selectedIndex === control.index,
+              )
+            : -1;
+        if (control.action === 'select' && target < 0) continue;
+        if (controls.length >= 128) {
+          if (
+            !base.warnings.some(
+              (warning) =>
+                warning.message ===
+                'Local scene controls were truncated at the transport limit',
+            )
+          )
+            base.warnings.push({
+              code: 'EXTRACTOR_PARTIAL',
+              severity: 'warning',
+              message:
+                'Local scene controls were truncated at the transport limit',
+            });
+          continue;
+        }
+        controls.push({
+          ...control,
+          sourceKey: key,
+          ...(target >= 0 ? { index: target } : {}),
+        });
+      }
+    }
+    owner.children = variants.map((variant) => variant.tree);
+    owner.fills = [];
+    owner.opacity = 1;
+    owner.cornerRadius = 0;
+    owner.clipsContent = false;
+    delete owner.layout;
+    owner.interaction = {
+      ...owner.interaction,
+      scrollScene: {
+        start: range.start,
+        end: range.end,
+        activeEnd: range.activeEnd,
+        top: range.top ?? 0,
+        initialIndex: 0,
+        states,
+        controls,
+      },
+    };
+    delete owner.interaction.position;
+  }
+  return { ...base, nodeCount: countNodes(base.layerTree.root) };
+}

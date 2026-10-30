@@ -83,16 +83,69 @@ export type SeedInput = Pick<
 >;
 export type UpdateInput = SeedInput & { generation: number; updateId: string };
 
-// IndexedDB clones Blob handles without synchronously serializing the binary
-// payload on every ticket/state update. Typed arrays remain readable for outboxes
-// written by earlier builds; callers still receive independent byte arrays.
+// V3 payloads are immutable raw bytes, separate from ticket/digest metadata.
+// Old inline Blob/typed-array records remain readable and normalize only after
+// their exact bytes have been successfully materialized.
 type StoredRecord<T extends OutboxRecord = OutboxRecord> =
   T extends OutboxRecord
     ? Omit<T, 'bytes' | 'sha256'> & {
-        bytes: Blob | Uint8Array;
         sha256: string | null;
-      }
+      } & (
+          | { payloadVersion: 3; bytes?: never }
+          | { payloadVersion?: never; bytes: Blob | Uint8Array }
+        )
     : never;
+const DATABASE_VERSION = 3;
+type StoredSource = { record: StoredRecord; bytes?: Uint8Array };
+
+function readStoredSource(
+  store: IDBObjectStore,
+  operationId: string,
+  done: (value: StoredSource | null) => void,
+  fail: (error: unknown) => void,
+): void {
+  const request = store.get(operationId);
+  request.onsuccess = () => {
+    const record: StoredRecord | undefined = request.result;
+    if (!record) return done(null);
+    if (record.payloadVersion !== 3) return done({ record });
+    // Both reads belong to one transaction. A concurrent remove cannot leave
+    // metadata from before deletion paired with a missing payload from after it.
+    const payload = store.transaction.objectStore('payloads').get(operationId);
+    payload.onsuccess = () => {
+      const value: { bytes?: unknown } | undefined = payload.result;
+      if (!isRawBytes(value?.bytes))
+        return fail(
+          new Error(
+            'The saved document payload is unavailable. Its pending operation is retained.',
+          ),
+        );
+      done({
+        record,
+        bytes: new Uint8Array(
+          value.bytes.buffer,
+          value.bytes.byteOffset,
+          value.bytes.byteLength,
+        ),
+      });
+    };
+  };
+}
+
+function isRawBytes(value: unknown): value is Uint8Array {
+  return (
+    ArrayBuffer.isView(value) &&
+    Object.prototype.toString.call(value) === '[object Uint8Array]'
+  );
+}
+
+function hashSource(bytes: Uint8Array): Blob {
+  const source =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : bytes.slice();
+  return new Blob([source]);
+}
 
 export type OutboxEntry = Pick<
   OutboxRecord,
@@ -102,19 +155,35 @@ export type OutboxEntry = Pick<
   legacy: boolean;
 };
 
-async function materialize(record: StoredRecord): Promise<OutboxRecord> {
-  const sha256 =
-    record.sha256 ??
-    (await hashFrozenBlob(
-      record.bytes instanceof Blob
-        ? record.bytes
-        : new Blob([record.bytes.slice()]),
-    ));
+async function materialize(
+  record: StoredRecord,
+  source: Blob | Uint8Array,
+): Promise<OutboxRecord> {
   const bytes =
-    record.bytes instanceof Blob
-      ? new Uint8Array(await record.bytes.arrayBuffer())
-      : record.bytes;
-  return { ...record, bytes, sha256 };
+    source instanceof Blob
+      ? new Uint8Array(await source.arrayBuffer())
+      : source;
+  if (bytes.byteLength !== record.byteLength)
+    throw new Error('The saved document bytes do not match their length.');
+  // A legacy file-backed handle is replaced only after the actual bytes read
+  // from it prove the saved digest. A failed read/proof leaves its source intact.
+  const digest =
+    record.sha256 === null || record.payloadVersion !== 3
+      ? await hashFrozenBlob(hashSource(bytes))
+      : record.sha256;
+  if (record.sha256 !== null && record.sha256 !== digest)
+    throw new Error('The saved document bytes do not match their digest.');
+  const sha256 = record.sha256 ?? digest;
+  return publicRecord(record, bytes, sha256);
+}
+
+function publicRecord(
+  stored: StoredRecord,
+  bytes: Uint8Array,
+  sha256: string,
+): OutboxRecord {
+  const { payloadVersion: _version, bytes: _bytes, ...metadata } = stored;
+  return { ...metadata, bytes, sha256 };
 }
 
 // A transient reservation lane belongs to the actual database factory/name.
@@ -169,7 +238,7 @@ export class DocumentSyncOutbox {
         () => reject(unavailable('OUTBOX_OPEN_TIMEOUT')),
         5_000,
       );
-      const request = this.indexedDB.open(this.name, 2);
+      const request = this.indexedDB.open(this.name, DATABASE_VERSION);
       request.onblocked = () => {
         clearTimeout(timeout);
         reject(unavailable('OUTBOX_UPGRADE_BLOCKED'));
@@ -183,6 +252,9 @@ export class DocumentSyncOutbox {
           store.createIndex('account', 'accountId');
           store.createIndex('identity', 'identity', { unique: true });
         }
+        if (!database.objectStoreNames.contains('payloads'))
+          database.createObjectStore('payloads', { keyPath: 'operationId' });
+        if (database.objectStoreNames.contains('schedule')) return;
         const schedule = database.createObjectStore('schedule', {
           keyPath: 'sequence',
           autoIncrement: true,
@@ -275,7 +347,9 @@ export class DocumentSyncOutbox {
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) done(false);
-        else if ((cursor.value as { workspaceId?: string }).workspaceId === workspaceId)
+        else if (
+          (cursor.value as { workspaceId?: string }).workspaceId === workspaceId
+        )
           done(true);
         else cursor.continue();
       };
@@ -313,18 +387,10 @@ export class DocumentSyncOutbox {
     // document limit with upload capabilities and enforces it at ticket issue.
     if (!input.bytes.length)
       throw new Error('Cannot sync an empty document update.');
-    // Blob captures immutable bytes before callers continue editing. Read them
-    // asynchronously so the snapshot copy and WebCrypto's own input copy do not
-    // occupy one UI task, and reuse the same handle for IndexedDB persistence.
-    const source =
-      input.bytes.buffer instanceof ArrayBuffer
-        ? new Uint8Array(
-            input.bytes.buffer,
-            input.bytes.byteOffset,
-            input.bytes.byteLength,
-          )
-        : input.bytes.slice();
-    const frozenBlob = new Blob([source]);
+    // Snapshot exactly this view before the reservation lane can await another
+    // writer. The caller may edit or reuse its backing buffer immediately.
+    const { bytes: inputBytes, origin, ...metadata } = input;
+    const bytes = inputBytes.slice();
     const identity = JSON.stringify([
       input.accountId,
       input.workspaceId,
@@ -333,10 +399,11 @@ export class DocumentSyncOutbox {
       input.updateId,
     ]);
     const record: StoredRecord = {
-      ...input,
-      bytes: frozenBlob,
+      ...metadata,
+      ...(origin === undefined ? {} : { origin: { ...origin } }),
+      payloadVersion: 3,
       sha256: null,
-      byteLength: frozenBlob.size,
+      byteLength: bytes.byteLength,
       operationId: crypto.randomUUID(),
       uploadUrl: null,
       uploadId: null,
@@ -354,6 +421,10 @@ export class DocumentSyncOutbox {
               done(existing);
             } else {
               store.add({ ...candidate, identity });
+              store.transaction.objectStore('payloads').add({
+                operationId: candidate.operationId,
+                bytes,
+              });
               store.transaction.objectStore('schedule').add({
                 operationId: candidate.operationId,
                 accountId: candidate.accountId,
@@ -368,80 +439,114 @@ export class DocumentSyncOutbox {
           }
         };
       });
-    const stored = await reserveInOrder(this.indexedDB, this.name, async () => {
-      try {
-        return await reserve(record);
-      } catch (error) {
-        if (!isBlobStorageUnsupported(error)) throw error;
-        // Some WebKit origins cannot persist Blob/File data. Retry the aborted
-        // reservation once using the already supported byte-array representation,
-        // read from the immutable Blob rather than the caller's mutable input.
-        return reserve({
-          ...record,
-          bytes: new Uint8Array(await frozenBlob.arrayBuffer()),
-        });
-      }
-    });
-    const complete = await this.complete(stored);
+    const stored = await reserveInOrder(this.indexedDB, this.name, () =>
+      reserve(record),
+    );
+    const complete =
+      stored.operationId === record.operationId
+        ? await this.complete(stored, bytes)
+        : await this.get(stored.operationId);
+    if (!complete) throw new Error('The pending upload no longer exists.');
     if (
       input.kind !== 'seed' &&
       stored.operationId !== record.operationId &&
-      complete.sha256 !== (await hashFrozenBlob(frozenBlob))
+      complete.sha256 !== (await hashFrozenBlob(new Blob([bytes])))
     )
       throw new Error('An update ID cannot be reused for different bytes.');
     return complete;
   }
 
-  private async complete(stored: StoredRecord): Promise<OutboxRecord> {
-    const record = await materialize(stored);
-    if (stored.sha256 === null) {
-      await this.transaction<void>('readwrite', (store, done) => {
-        const request = store.get(record.operationId);
-        request.onsuccess = () => {
-          // Do not resurrect a committed operation or overwrite a concurrent ticket.
-          if (request.result)
-            store.put({ ...request.result, sha256: record.sha256 });
-          done(undefined);
-        };
-      });
+  private async complete(
+    stored: StoredRecord,
+    knownBytes?: Uint8Array,
+  ): Promise<OutboxRecord> {
+    const source = stored.payloadVersion === 3 ? knownBytes : stored.bytes;
+    if (!source) throw new Error('The saved document payload was not loaded.');
+    const record = await materialize(stored, source);
+    if (stored.payloadVersion !== 3 || stored.sha256 === null) {
+      const normalized = await this.transaction<StoredRecord | null>(
+        'readwrite',
+        (store, done, fail) => {
+          const request = store.get(record.operationId);
+          request.onsuccess = () => {
+            const current: StoredRecord | undefined = request.result;
+            // Hashing/legacy reads happen outside the transaction. A completed
+            // upload must stay removed, and a newer ticket/state must survive.
+            if (!current) return done(null);
+            if (!sameImmutableRecord(current, record))
+              return fail(new Error('The saved document identity changed.'));
+            if (current.sha256 !== null && current.sha256 !== record.sha256)
+              return fail(
+                new Error(
+                  'The saved document bytes do not match their digest.',
+                ),
+              );
+            const { bytes: _legacyBytes, ...currentMetadata } = current;
+            const next: StoredRecord = {
+              ...currentMetadata,
+              payloadVersion: 3,
+              sha256: record.sha256,
+            };
+            if (current.payloadVersion !== 3)
+              store.transaction.objectStore('payloads').add({
+                operationId: record.operationId,
+                bytes: record.bytes,
+              });
+            if (current.payloadVersion !== 3 || current.sha256 === null)
+              store.put(next);
+            done(next);
+          };
+        },
+      );
+      if (normalized)
+        return publicRecord(normalized, record.bytes, record.sha256);
     }
     return record;
   }
 
   private async completeWithFreshBlob(
     stored: StoredRecord,
+    bytes?: Uint8Array,
   ): Promise<OutboxRecord> {
     try {
-      return await this.complete(stored);
+      return await this.complete(stored, bytes);
     } catch (error) {
       if (!(stored.bytes instanceof Blob) || !isLocalBlobReadFailure(error))
         throw error;
       // A WebKit IndexedDB connection can retain a stale Blob handle. Open a
       // second read-only connection and re-clone the same durable operation.
       // Never replace its bytes or identity, and retry only once.
-      const request = this.indexedDB.open(this.name, 2);
+      const request = this.indexedDB.open(this.name, DATABASE_VERSION);
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
       try {
-        const fresh = await new Promise<StoredRecord | null>(
+        const fresh = await new Promise<StoredSource | null>(
           (resolve, reject) => {
-            const transaction = database.transaction('operations', 'readonly');
-            const read = transaction
-              .objectStore('operations')
-              .get(stored.operationId);
-            let record: StoredRecord | null = null;
-            read.onsuccess = () => {
-              record = read.result ?? null;
-            };
-            transaction.oncomplete = () => resolve(record);
+            const transaction = database.transaction(
+              ['operations', 'payloads'],
+              'readonly',
+            );
+            let source: StoredSource | null = null;
+            readStoredSource(
+              transaction.objectStore('operations'),
+              stored.operationId,
+              (value) => {
+                source = value;
+              },
+              (failure) => {
+                transaction.abort();
+                reject(failure);
+              },
+            );
+            transaction.oncomplete = () => resolve(source);
             transaction.onerror = () => reject(transaction.error);
             transaction.onabort = () => reject(transaction.error);
           },
         );
         if (fresh === null) throw error;
-        return await this.complete(fresh);
+        return await this.complete(fresh.record, fresh.bytes);
       } finally {
         database.close();
       }
@@ -449,11 +554,15 @@ export class DocumentSyncOutbox {
   }
 
   get(operationId: string): Promise<OutboxRecord | null> {
-    return this.transaction<StoredRecord | null>('readonly', (store, done) => {
-      const request = store.get(operationId);
-      request.onsuccess = () => done(request.result ?? null);
-    }).then((record) =>
-      record === null ? null : this.completeWithFreshBlob(record),
+    return this.transaction<StoredSource | null>(
+      'readonly',
+      (store, done, fail) => {
+        readStoredSource(store, operationId, done, fail);
+      },
+    ).then((source) =>
+      source === null
+        ? null
+        : this.completeWithFreshBlob(source.record, source.bytes),
     );
   }
 
@@ -504,9 +613,16 @@ export class DocumentSyncOutbox {
     return records.filter((record) => record !== null);
   }
 
+  /**
+   * The optional record belongs to a trusted transfer owner that keeps its
+   * bytes unchanged until upload completes. Reuse only its bytes after checking
+   * immutable identity; ticket/state metadata always comes from this transaction.
+   * Ordinary callers omit it and receive an independent durable payload read.
+   */
   setTransfer(
     operationId: string,
     transfer: Pick<BaseRecord, 'uploadUrl' | 'uploadId' | 'state'>,
+    materialized?: OutboxRecord,
   ): Promise<OutboxRecord> {
     return this.transaction<StoredRecord>('readwrite', (store, done, fail) => {
       const request = store.get(operationId);
@@ -516,15 +632,47 @@ export class DocumentSyncOutbox {
           return;
         }
         const record: StoredRecord = { ...request.result, ...transfer };
+        if (
+          materialized &&
+          (!sameImmutableRecord(record, materialized) ||
+            materialized.operationId !== operationId ||
+            materialized.sha256 !== record.sha256)
+        ) {
+          fail(
+            new Error(
+              'The materialized document does not match the saved operation.',
+            ),
+          );
+          return;
+        }
+        // Legacy records normalize before their first mutable transition. This
+        // branch only writes lightweight metadata for an already raw payload.
+        if (record.payloadVersion !== 3) {
+          done(record);
+          return;
+        }
         store.put(record);
         done(record);
       };
-    }).then((record) => this.completeWithFreshBlob(record));
+    }).then(async (record) => {
+      if (record.payloadVersion !== 3) {
+        const normalized = await this.completeWithFreshBlob(record);
+        return this.setTransfer(operationId, transfer, normalized);
+      }
+      return materialized
+        ? publicRecord(record, materialized.bytes, materialized.sha256)
+        : this.get(operationId).then((current) => {
+            if (!current)
+              throw new Error('The pending upload no longer exists.');
+            return current;
+          });
+    });
   }
 
   remove(operationId: string): Promise<void> {
     return this.transaction('readwrite', (store, done) => {
       store.delete(operationId);
+      store.transaction.objectStore('payloads').delete(operationId);
       const schedule = store.transaction.objectStore('schedule');
       const request = schedule.index('operation').getKey(operationId);
       request.onsuccess = () => {
@@ -545,7 +693,7 @@ export class DocumentSyncOutbox {
     const database = await this.database;
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(
-        ['operations', 'schedule'],
+        ['operations', 'schedule', 'payloads'],
         mode,
       );
       let result: T;
@@ -589,17 +737,18 @@ function isLocalBlobReadFailure(error: unknown): boolean {
   );
 }
 
-function isBlobStorageUnsupported(error: unknown): boolean {
+function sameImmutableRecord(a: StoredRecord, b: OutboxRecord): boolean {
   return (
-    error !== null &&
-    typeof error === 'object' &&
-    'name' in error &&
-    (error.name === 'DataCloneError' ||
-      (error.name === 'UnknownError' &&
-        'message' in error &&
-        typeof error.message === 'string' &&
-        error.message.includes(
-          'Error preparing Blob/File data to be stored in object store',
-        )))
+    a.operationId === b.operationId &&
+    a.accountId === b.accountId &&
+    a.workspaceId === b.workspaceId &&
+    a.kind === b.kind &&
+    a.generation === b.generation &&
+    a.updateId === b.updateId &&
+    a.byteLength === b.byteLength &&
+    a.byteLength === b.bytes.byteLength &&
+    a.origin?.endpoint === b.origin?.endpoint &&
+    a.origin?.sessionId === b.origin?.sessionId &&
+    a.origin?.linkId === b.origin?.linkId
   );
 }

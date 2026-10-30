@@ -19,7 +19,7 @@ import {
   zoomOut,
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
-import { FocusTwin, type FocusTwinFrame } from '@/features/focus-mode/FocusTwin';
+import { FocusTwin, twinOccurrenceKeys, type FocusTwinFrame } from '@/features/focus-mode/FocusTwin';
 import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 
 vi.mock('@repo/engine/html-export', async (importOriginal) => {
@@ -411,6 +411,34 @@ describe('FocusTwin', () => {
       [{ kind: 'instance-layer', instanceId: 'inst', layerPath: [componentLayerId('inner-layer')] }],
       [{ kind: 'node', nodeId: 'inst' }],
     ]);
+  });
+
+  it('maps interactive variant occurrences to native instance layers without changing the authored variant', async () => {
+    await doc.atomic('seed interactive variants', () => {
+      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
+      for (const id of ['sv', 'alternate']) {
+        graph.addNode(node('frame', id, { componentVariant: { coordinates: {} } }), 'S');
+        graph.addNode(node('rect', `${id}-inner`, { componentLayer: { id: componentLayerId('inner-layer') } }), id);
+      }
+      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv', interactiveVariants: true } }), 'f');
+    });
+    twin.start();
+    const html: string = frame.load.mock.calls[0]![0];
+    const occurrences = [...html.matchAll(/data-crystal-id="([^"]*)"[^>]*data-crystal-key="([^"]*)"/g)]
+      .map(([, id, key]) => ({ id: id!, key: key!.replaceAll('&quot;', '"') }));
+    const alternate = occurrences.find(o => o.id === 'alternate-inner')!;
+    expect(alternate).toBeDefined();
+    send({ type: 'crystal:select', key: alternate.key, nodeId: alternate.id });
+    send({ type: 'crystal:select', key: '["inst","alternate",0]', nodeId: 'alternate' });
+    send({ type: 'crystal:select', key: '["inst","missing",0]', nodeId: 'missing' });
+    expect(onSelect.mock.calls).toEqual([
+      [{ kind: 'instance-layer', instanceId: 'inst', layerPath: [componentLayerId('inner-layer')] }],
+      [{ kind: 'node', nodeId: 'inst' }],
+    ]);
+    expect(twinOccurrenceKeys({ kind: 'instance-layer', instanceId: 'inst', layerPath: [componentLayerId('inner-layer')] }, {
+      pageId: page.id, graph, components: doc.componentIndex,
+    })).toContain(alternate.key);
+    expect(graph.getNode('inst')?.components.instance?.variantId).toBe('sv');
   });
 
   it('ignores a select whose key names nothing on the page', () => {

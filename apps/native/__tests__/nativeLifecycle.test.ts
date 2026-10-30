@@ -207,6 +207,7 @@ describe('native lifecycle', () => {
             },
             plugins: {
               'deep-link': { desktop: { schemes: ['crystal-auth-dev-s1'] } },
+              'crystal-credentials': { apiOrigin: 'http://localhost:3111' },
             },
           }),
         ],
@@ -466,7 +467,17 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
-        args: ['tauri', 'build', '--no-sign'],
+        args: [
+          'tauri',
+          'build',
+          '--no-sign',
+          '--config',
+          JSON.stringify({
+            plugins: {
+              'crystal-credentials': { apiOrigin: 'https://api.example.test' },
+            },
+          }),
+        ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
       {
@@ -659,6 +670,7 @@ describe('native lifecycle', () => {
         command: 'pnpm',
         args: ['build:e2e'],
         cwd: '/workspace/crystal/apps/native',
+        env: { VITE_API_URL: 'http://localhost:3011' },
       },
       {
         command: 'cargo',
@@ -669,7 +681,7 @@ describe('native lifecycle', () => {
           '--features',
           'e2e-runtime',
           '--config',
-          '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794"}',
+          '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794","plugins":{"crystal-credentials":{"apiOrigin":"http://localhost:3011"}}}',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },

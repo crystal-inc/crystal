@@ -95,6 +95,15 @@ describe('installTwinInspect', () => {
     ]);
   });
 
+  it('omits retained inactive variant geometry from the selection', () => {
+    const { posted, card, host, flush } = setup();
+    card.setAttribute('data-crystal-variant-id', 'inactive');
+    card.hidden = true;
+    host({ type: 'crystal:inspect', on: true, keys: ['["inst",3]'] });
+    flush();
+    expect(geometry(posted).at(-1)).toMatchObject({ selection: [] });
+  });
+
   it('measures nothing while inspect is off', () => {
     const { posted, frames, move, leaf } = setup();
     move(leaf);

@@ -54,6 +54,8 @@ export type HtmlSerializationResult =
   | {
       readonly ok: true;
       readonly html: string;
+      /** Initial page size after selection normalization, before responsive reflow. */
+      readonly viewport: { readonly width: number; readonly height: number };
       readonly warnings: readonly HtmlExportWarning[];
     }
   | {

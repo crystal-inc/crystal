@@ -344,7 +344,9 @@ export function createBrowserAuthSession(
   const clearAuthority = (next: BrowserAuthSnapshot): void => {
     authorityGeneration += 1;
     cancelRefreshTimer();
-    refreshInFlight = null;
+    // Retiring authority does not cancel an exchange: the server may already have
+    // spent its token. Keep its owner until persistence finishes, even if it can
+    // no longer publish authority, so a reopening cannot replay that token.
     authorization = null;
     publish(next);
   };
@@ -444,6 +446,12 @@ export function createBrowserAuthSession(
   const exchangeKeptToken = async (
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
   ): Promise<string | null> => {
+    if (bearer.refreshAccessToken) {
+      const accessToken = await bearer.refreshAccessToken();
+      if (accessToken !== null && !nonEmptyString(accessToken))
+        throw new Error('AUTH_SESSION_TOKENS_INVALID');
+      return accessToken;
+    }
     const refreshToken = await bearer.loadRefreshToken();
     if (refreshToken === null) return null;
     const response = await fetchRequest(
@@ -653,7 +661,11 @@ export function createBrowserAuthSession(
     bootstrap() {
       if (snapshot.status === 'authenticated') return Promise.resolve();
       if (bootstrapInFlight) return bootstrapInFlight;
-      return startOpening(openSession);
+      return startOpening(async () => {
+        const generation = authorityGeneration;
+        if (refreshInFlight) await refreshInFlight.catch(() => undefined);
+        if (generation === authorityGeneration) await openSession();
+      });
     },
     establish(issued: unknown) {
       return startOpening(() => adoptIssued(issued));

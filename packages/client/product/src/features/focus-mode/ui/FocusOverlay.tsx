@@ -14,6 +14,7 @@ import {
   useFocusOverlayContext,
 } from './FocusOverlayContext';
 import { FocusBar } from './FocusBar';
+import { FocusResizeHandle } from './FocusResizeHandle';
 
 /** A press that travels further than this pans the canvas instead of exiting. */
 const DRAG_THRESHOLD_PX = 4;
@@ -346,10 +347,12 @@ export function FocusOverlay() {
       <FocusOverlay.Catcher />
       <FocusOverlay.Twin />
       <FocusOverlay.Inspect />
+      <FocusResizeHandle />
       <FocusOverlay.Bar>
         <FocusBar.Root>
           <FocusBar.Title />
           <FocusBar.DevicePicker />
+          <FocusBar.Width />
           <FocusBar.Approximations />
           <FocusBar.Close />
         </FocusBar.Root>

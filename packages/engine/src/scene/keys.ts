@@ -113,6 +113,7 @@ export const COMPONENT_VARIANT_COORDINATES = 'componentVariant:coordinates';
 export const COMPONENT_LAYER_ID = 'componentLayer:id';
 export const INSTANCE_COMPONENT_SET_ID = 'instance:componentSetId';
 export const INSTANCE_VARIANT_ID = 'instance:variantId';
+export const INSTANCE_INTERACTIVE_VARIANTS = 'instance:interactiveVariants';
 /** Legacy: every override in one JSON array. Read (merged under the entries)
  *  until the next write migrates it; never written. */
 export const INSTANCE_OVERRIDES_PROPERTIES = 'instanceOverrides:properties';

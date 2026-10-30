@@ -417,6 +417,11 @@ export type SessionCarrier =
       saveRefreshToken(token: string): Promise<void>;
       clearRefreshToken(): Promise<void>;
       /**
+       * When the native host owns refresh, its exchange and persistence survive
+       * a replaced document. Only the access token returns to the document.
+       */
+      refreshAccessToken?(): Promise<string | null>;
+      /**
        * Runs a provider sign-in outside the app: opens `startUrl` in the system browser — where
        * the user's own password manager and passkeys work and the app never sees the provider
        * credential — and resolves with the one-time code the server hands back through the

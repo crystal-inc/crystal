@@ -66,6 +66,27 @@ describe('parse (strict)', () => {
     expect(diagnostics[2]).toMatchObject({ nodeId: 'r', attr: 'opacity' });
   });
 
+  it('keeps interactive variant presentation metadata through printed source', () => {
+    const source = FULL.replace(
+      'ofSet="Button" />',
+      'ofSet="Button" interactiveVariants={true} />',
+    );
+    const parsed = parse(source, { mode: 'strict' });
+    expect(parsed.diagnostics).toEqual([]);
+    const printed = print(parsed.doc);
+    expect(printed).toContain('interactiveVariants={true}');
+    const reparsed = parse(printed, { mode: 'strict' });
+    expect(reparsed.diagnostics).toEqual([]);
+    const instance = reparsed.doc.nodes.get('hero.cta')!;
+    expect(
+      componentsFromAttrs('frame', instance.attrs, null).components.instance,
+    ).toEqual({
+      componentSetId: 'Button',
+      variantId: 'Button/Primary',
+      interactiveVariants: true,
+    });
+  });
+
   it('reports token line errors with the line number', () => {
     const text = `<Crystal version="1"><Tokens id="c" name="C">\n  color.x = "#fff"\n</Tokens></Crystal>`;
     const { diagnostics } = parse(text, { mode: 'strict' });
@@ -254,6 +275,19 @@ describe('lenient repair re-validates after dropping', () => {
     expect(documentEquals(again.doc, doc)).toBe(true);
     expect(print(again.doc)).toBe(print(doc));
   });
+  it('preserves declared node refs through strict source parse and print', () => {
+    const entry = {
+      ...described,
+      nodeRefs: { owner: 'scene', control0: 'next', variant0: 'initial' },
+    };
+    const { doc, diagnostics } = parse(line([entry]), { mode: 'strict' });
+    expect(diagnostics).toEqual([]);
+    expect(doc.nodes.get('r')!.attrs.behavior).toEqual([entry]);
+    const again = parse(print(doc), { mode: 'strict' });
+    expect(again.diagnostics).toEqual([]);
+    expect(documentEquals(again.doc, doc)).toBe(true);
+  });
+
   it('drops each invalid param and an invalid description on its own in lenient mode, keeping the entry', () => {
     const entry = {
       ...described,

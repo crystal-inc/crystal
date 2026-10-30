@@ -6,11 +6,14 @@ import {
 } from '@/features/editor/core/engine/currentDoc';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { isFocusDeviceId, type FocusDeviceId } from '../focusDevices';
+import { normalizeFocusWidth } from '../focusWidth';
 
 export interface FocusModeState {
   /** The top-level frame shown in focus, or `null` when Focus mode is off. */
   readonly frameId: string | null;
   readonly device: FocusDeviceId;
+  /** Session-local viewport width; never an authored frame edit. */
+  readonly customWidth: number | null;
   /** Frames navigated away from inside this focus session, oldest first. */
   readonly history: readonly string[];
 }
@@ -21,12 +24,15 @@ export interface FocusModeActions {
   navigate(frameId: string): void;
   back(): void;
   setDevice(device: FocusDeviceId): void;
+  setCustomWidth(width: number | null): void;
 }
 
 /** The current workspace's remembered device; an unknown stored value is `'full'`. */
 function preferredDevice(): FocusDeviceId {
   const stored =
-    useCanvasPreferencesStore.getState().focusDevices[getCurrentDoc()?.id ?? ''];
+    useCanvasPreferencesStore.getState().focusDevices[
+      getCurrentDoc()?.id ?? ''
+    ];
   return isFocusDeviceId(stored) ? stored : 'full';
 }
 
@@ -34,10 +40,17 @@ export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
   (set, get) => ({
     frameId: null,
     device: 'full',
+    customWidth: null,
     history: [],
-    enter: (frameId) => set({ frameId, history: [], device: preferredDevice() }),
+    enter: (frameId) =>
+      set({
+        frameId,
+        history: [],
+        device: preferredDevice(),
+        customWidth: null,
+      }),
     // The device stays: it is the reader's choice, not part of the session.
-    exit: () => set({ frameId: null, history: [] }),
+    exit: () => set({ frameId: null, history: [], customWidth: null }),
     navigate: (frameId) => {
       const current = get().frameId;
       if (current === null) return;
@@ -46,16 +59,28 @@ export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
     back: () => {
       const { frameId, history } = get();
       if (frameId === null || history.length === 0) return;
-      set({ frameId: history[history.length - 1]!, history: history.slice(0, -1) });
+      set({
+        frameId: history[history.length - 1]!,
+        history: history.slice(0, -1),
+      });
     },
     setDevice: (device) => {
-      set({ device });
+      set({ device, customWidth: null });
       const doc = getCurrentDoc();
-      if (doc) useCanvasPreferencesStore.getState().setFocusDevice(doc.id, device);
+      if (doc)
+        useCanvasPreferencesStore.getState().setFocusDevice(doc.id, device);
+    },
+    setCustomWidth: (width) => {
+      if (get().frameId === null) return;
+      if (width === null) {
+        set({ customWidth: null });
+        return;
+      }
+      const customWidth = normalizeFocusWidth(width);
+      if (customWidth !== null) set({ customWidth });
     },
   }),
 );
-
 
 /**
  * Ties Focus mode to the document an editor mounted. While installed, a

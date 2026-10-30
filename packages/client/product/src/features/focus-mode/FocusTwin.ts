@@ -171,7 +171,8 @@ function failureDetail(
  * layer — or null when the key no longer names anything on the page.
  *
  * A node's occurrence key is its own id. A layer rendered by an instance is
- * keyed `[instanceId, occurrenceKey]`: occurrence 0 is the instance itself,
+ * keyed `[instanceId, occurrenceKey]`, or `[instanceId, variantId, occurrenceKey]`
+ * for a retained interactive variant: occurrence 0 is the instance itself,
  * any other is the logical layer the resolved instance tree numbers so, which
  * is the instance-layer target the canvas's instance hit test selects.
  */
@@ -192,8 +193,11 @@ export function twinOccurrenceTarget(
   } catch {
     return null;
   }
-  if (!Array.isArray(parsed) || parsed.length !== 2) return null;
-  const [instanceId, occurrence] = parsed as unknown[];
+  if (!Array.isArray(parsed) || (parsed.length !== 2 && parsed.length !== 3))
+    return null;
+  const [instanceId] = parsed as unknown[];
+  const variantId: unknown = parsed.length === 3 ? parsed[1] : undefined;
+  const occurrence: unknown = parsed.at(-1);
   if (
     typeof instanceId !== 'string' ||
     typeof occurrence !== 'number' ||
@@ -202,12 +206,33 @@ export function twinOccurrenceTarget(
     !graph.getNode(instanceId)
   )
     return null;
+  if (variantId !== undefined) {
+    const instance = graph.getNode(instanceId)?.components.instance;
+    if (typeof variantId !== 'string' || instance?.interactiveVariants !== true)
+      return null;
+    const source = scene.components.resolveComponentSet({
+      pageId: scene.pageId,
+      nodeId: instance.componentSetId,
+    });
+    if (
+      !source ||
+      !scene.components.getVariant({
+        pageId: source.address.pageId,
+        componentSetId: source.address.nodeId,
+        variantId,
+      })
+    )
+      return null;
+  }
   if (occurrence === 0) return nodeSceneTarget(instanceId);
   const result = resolveInstanceTreeResult({
     pageId: scene.pageId,
     graph,
     components: scene.components,
     instanceId,
+    ...(typeof variantId === 'string'
+      ? { projection: { rootVariantId: variantId } }
+      : {}),
   });
   if (result.status !== 'resolved') return null;
   return (
@@ -221,7 +246,8 @@ export function twinOccurrenceTarget(
  * of `twinOccurrenceTarget`. A node is keyed by its own id, or as occurrence
  * 0 of itself when it is an instance the export resolved, so both are
  * returned and only the one present in the twin answers. An instance-layer
- * target is the resolved layer it names, keyed `[instanceId, occurrenceKey]`.
+ * target is the resolved layer it names, keyed `[instanceId, occurrenceKey]`,
+ * or one variant-qualified key per retained interactive alternative.
  */
 export function twinOccurrenceKeys(
   target: SceneTarget,
@@ -233,20 +259,50 @@ export function twinOccurrenceKeys(
 ): string[] {
   if (target.kind === 'node')
     return [target.nodeId, JSON.stringify([target.nodeId, 0])];
-  const result = resolveInstanceTreeResult({
-    pageId: scene.pageId,
-    graph: scene.graph,
-    components: scene.components,
-    instanceId: target.instanceId,
-  });
-  if (result.status !== 'resolved') return [];
+  const instance = scene.graph.getNode(target.instanceId)?.components.instance;
+  const source =
+    instance?.interactiveVariants === true
+      ? scene.components.resolveComponentSet({
+          pageId: scene.pageId,
+          nodeId: instance.componentSetId,
+        })
+      : undefined;
+  const variants: (string | undefined)[] = source
+    ? source.scene.getChildIds(source.node.id).filter(
+        (variantId) =>
+          scene.components.getVariant({
+            pageId: source.address.pageId,
+            componentSetId: source.address.nodeId,
+            variantId,
+          }) !== undefined,
+      )
+    : [undefined];
   const wanted = sceneTargetKey(target);
-  const layer = result.tree.layers.find(
-    (candidate) => sceneTargetKey(candidate.target) === wanted,
-  );
-  return layer
-    ? [JSON.stringify([target.instanceId, layer.occurrenceKey])]
-    : [];
+  const keys: string[] = [];
+  for (const variantId of variants) {
+    const result = resolveInstanceTreeResult({
+      pageId: scene.pageId,
+      graph: scene.graph,
+      components: scene.components,
+      instanceId: target.instanceId,
+      ...(variantId === undefined
+        ? {}
+        : { projection: { rootVariantId: variantId } }),
+    });
+    if (result.status !== 'resolved') continue;
+    const layer = result.tree.layers.find(
+      (candidate) => sceneTargetKey(candidate.target) === wanted,
+    );
+    if (layer)
+      keys.push(
+        JSON.stringify(
+          variantId === undefined
+            ? [target.instanceId, layer.occurrenceKey]
+            : [target.instanceId, variantId, layer.occurrenceKey],
+        ),
+      );
+  }
+  return keys;
 }
 
 /**

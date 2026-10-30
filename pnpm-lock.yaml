@@ -1504,6 +1504,12 @@ importers:
       '@repo/paint':
         specifier: workspace:*
         version: link:../paint
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../shared
+      css-tree:
+        specifier: '=3.2.1'
+        version: 3.2.1
       harfbuzzjs:
         specifier: ^1.2.0
         version: 1.2.0
@@ -1520,6 +1526,9 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../tooling/typescript-config
+      '@types/css-tree':
+        specifier: 2.3.11
+        version: 2.3.11
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.7.0)

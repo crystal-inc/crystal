@@ -62,6 +62,32 @@ Denies the load_refresh_token command without any pre-configured scope.
 <tr>
 <td>
 
+`crystal-credentials:allow-refresh-access-token`
+
+</td>
+<td>
+
+Enables the refresh_access_token command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`crystal-credentials:deny-refresh-access-token`
+
+</td>
+<td>
+
+Denies the refresh_access_token command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `crystal-credentials:allow-save-refresh-token`
 
 </td>

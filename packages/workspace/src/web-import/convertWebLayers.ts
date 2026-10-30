@@ -24,6 +24,7 @@ import {
   resolveImageSrc,
   isImportAssetWithinCap,
   MAX_IMPORT_ASSET_BYTES,
+  wrapPaintedImage,
 } from './convertImage';
 import {
   appendSvgVectorNodes,
@@ -32,6 +33,8 @@ import {
 } from './convertSvg';
 import type { FontFamilyResolver } from './fontFamily';
 import { convertWebFonts } from './convertWebFonts';
+import { applyCapturedBehaviors } from './convertCapturedBehaviors';
+import { lowerCapturedScrollScenes } from './convertScrollScenes';
 
 export type ConvertWebLayersOptions = Readonly<{
   resolveFontFamily?: FontFamilyResolver;
@@ -194,6 +197,46 @@ async function processNode(
   context: ConversionContext,
 ): Promise<string> {
   const { assets, nodes, warnings, options } = context;
+  if (layer.kind === 'image' && layer.fills.length) {
+    const start = nodes.length;
+    const ownerId = await processNode(
+      wrapPaintedImage(layer),
+      parentId,
+      context,
+    );
+    for (const pixels of nodes.slice(start + 1)) {
+      // SVG groups are boxless; a frame retains their visual ownership while
+      // allowing each nested viewport to resize its editable descendants.
+      if (pixels.type === 'group') {
+        pixels.type = 'frame';
+        pixels.components = createNode('frame', {
+          ...pixels.components,
+          fills: { fills: [] },
+        }).components;
+      }
+      // The image viewport follows its painted owner; decoded SVG geometry
+      // scales proportionally inside that viewport when the owner resizes.
+      const constraint = pixels.parentId === ownerId ? 'stretch' : 'scale';
+      pixels.components.constraints = {
+        horizontal: constraint,
+        vertical: constraint,
+      };
+    }
+    const src = resolveImageSrc(layer.assetId, assets);
+    if (
+      nodes.length > start + 1 &&
+      src &&
+      isSvgDataUrl(src) &&
+      (layer.flow?.sizing.horizontal === 'fill' ||
+        layer.flow?.sizing.vertical === 'fill')
+    )
+      warnings.push({
+        nodeId: ownerId,
+        feature: 'Web import',
+        reason: `SVG image aspect-fit when resized is limited by native constraints; preserved the captured editable view for "${layer.name}"`,
+      });
+    return ownerId;
+  }
   // Inline `<svg>` element → editable vectors via the engine's SVG importer (the
   // same decoder behind drag-drop + clipboard). Replaces the whole node with the
   // parsed vector subtree placed at the captured rect.
@@ -207,7 +250,10 @@ async function processNode(
           parentId,
           nodes,
           warnings,
-          (root) => applyCapturedStyle(root, layer, context),
+          (root) => {
+            applyCapturedStyle(root, layer, context);
+            context.sourceById.set(root.id, layer);
+          },
         );
       } catch (err) {
         // A truncated / malformed `<svg>` (the capture-truncation case) makes the
@@ -280,13 +326,15 @@ async function processNode(
           parentId,
           nodes,
           warnings,
-          (root) =>
+          (root) => {
             applyCapturedStyle(
               root,
               layer,
               context,
               layer.kind !== 'svg' && layer.kind !== 'image',
-            ),
+            );
+            context.sourceById.set(root.id, layer);
+          },
         );
       }
     }
@@ -469,8 +517,16 @@ export async function convertWebLayers(
       reason: `Skipped "${tree.root.name || tree.root.kind}" — conversion failed: ${reason}`,
     });
   }
+  const scrollScenes = lowerCapturedScrollScenes(
+    nodes,
+    sourceById,
+    rootIds,
+    frameIds,
+    warnings,
+  );
   if (options.inferAutoLayout !== false)
     applyCapturedAutoLayout(nodes, frameIds, warnings, sourceById);
+  applyCapturedBehaviors(nodes, sourceById, warnings, scrollScenes);
   return {
     nodes,
     rootIds,

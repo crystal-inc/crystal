@@ -16,6 +16,49 @@ describe('attrsFromComponents', () => {
     expect(attrs).not.toHaveProperty('clip');
   });
 
+  it('round-trips the optional interactive instance variants flag without adding it to ordinary instances', () => {
+    for (const interactiveVariants of [true, false]) {
+      const source = createNode('frame', {
+        instance: {
+          componentSetId: 'family',
+          variantId: 'first',
+          interactiveVariants,
+        },
+      });
+      const attrs = attrsFromComponents('frame', 'Story', source.components);
+      expect(attrs.interactiveVariants).toBe(interactiveVariants);
+      const { components, diagnostics } = componentsFromAttrs(
+        'frame',
+        attrs,
+        null,
+      );
+      expect(diagnostics).toEqual([]);
+      expect(components.instance).toEqual({
+        componentSetId: 'family',
+        variantId: 'first',
+        interactiveVariants,
+      });
+      expect(attrsFromComponents('frame', 'Story', components)).toEqual(attrs);
+    }
+    const ordinary = createNode('frame', {
+      instance: { componentSetId: 'family', variantId: 'first' },
+    });
+    expect(
+      attrsFromComponents('frame', 'Ordinary', ordinary.components),
+    ).not.toHaveProperty('interactiveVariants');
+    const malformed = componentsFromAttrs(
+      'frame',
+      { of: 'first', ofSet: 'family', interactiveVariants: 'yes' },
+      null,
+    );
+    expect(malformed.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'invalid-attr',
+        attr: 'interactiveVariants',
+      }),
+    ]);
+  });
+
   it('prints a single opaque solid fill as a hex string and anything else as JSON', () => {
     const solid = createNode('rect', {
       fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] },
@@ -249,6 +292,30 @@ describe('tags', () => {
 
 describe('behavior attribute', () => {
   const entry = { id: 'e1', kind: 'hover', title: 'Lift', enabled: true, css: '&:hover{scale:1.08}' } as const;
+
+  it('round-trips declared node refs and rejects malformed targets strictly', () => {
+    const declared = {
+      ...entry,
+      nodeRefs: { owner: 'scene', control0: 'next' },
+    };
+    const node = createNode('rect', { behavior: { entries: [declared] } });
+    const attrs = attrsFromComponents('rect', 'R', node.components);
+    expect(attrs.behavior).toEqual([declared]);
+    const parsed = componentsFromAttrs('rect', attrs, null);
+    expect(parsed.diagnostics).toEqual([]);
+    expect(parsed.components.behavior?.entries).toEqual([declared]);
+    const malformed = componentsFromAttrs(
+      'rect',
+      {
+        ...attrs,
+        behavior: [{ ...declared, nodeRefs: { owner: 1 } }],
+      } as never,
+      null,
+    );
+    expect(malformed.diagnostics).toEqual([
+      expect.objectContaining({ code: 'invalid-attr', attr: 'behavior' }),
+    ]);
+  });
 
   it('round-trips behavior through attrs, printed only when present and non-empty', () => {
     const node = createNode('rect', { behavior: { entries: [entry] } });

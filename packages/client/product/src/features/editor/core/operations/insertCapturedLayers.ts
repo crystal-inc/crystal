@@ -34,7 +34,8 @@ export async function insertCapturedLayers(
   const doc = session.document;
   const graph = session.binding.getGraph();
   const target = placeRightOfContent(graph);
-  const roots = page.nodes.filter((node) => node.parentId === null);
+  const placementRootIds = new Set(page.rootIds);
+  const roots = page.nodes.filter((node) => placementRootIds.has(node.id));
   const minX = Math.min(...roots.map((n) => n.components.transform.x));
   const minY = Math.min(...roots.map((n) => n.components.transform.y));
   const nodes = bindImageNodeAssets(page).map(

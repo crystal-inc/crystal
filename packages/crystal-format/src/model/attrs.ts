@@ -735,6 +735,7 @@ export const ATTR_SPECS = [
   } satisfies AttrSpec<'componentLayer'>,
   field('of', 'instance', 'variantId', isStr, seeds.instance),
   field('ofSet', 'instance', 'componentSetId', isStr, seeds.instance),
+  field('interactiveVariants', 'instance', 'interactiveVariants', isBool, seeds.instance),
   field('overrides', 'instanceOverrides', 'properties', (v) => isArr(v) && v.every(isObj), seeds.instanceOverrides),
   field('propDefs', 'componentPropertyDefs', 'definitions', (v) => isArr(v) && v.every(isObj), seeds.componentPropertyDefs),
   {

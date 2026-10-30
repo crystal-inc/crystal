@@ -75,6 +75,8 @@ export interface BehaviorEntry {
   readonly description?: string;
   /** At most `MAX_BEHAVIOR_PARAMS`, keys unique within the entry. */
   readonly params?: readonly BehaviorParam[];
+  /** Named structural targets, remapped with a copied forest and exposed as `crystal.refs`. */
+  readonly nodeRefs?: Readonly<Record<string, string>>;
   readonly css?: string;
   readonly js?: string;
   readonly html?: string;
@@ -104,6 +106,9 @@ export const MAX_BEHAVIOR_DESCRIPTION_LENGTH = 500;
 export const MAX_BEHAVIOR_PARAMS = 8;
 export const MAX_BEHAVIOR_PARAM_LABEL_LENGTH = 40;
 export const MAX_BEHAVIOR_SELECT_OPTIONS = 12;
+/** Fits a captured scene's 128 controls, 24 variants and owner without unbounded metadata. */
+export const MAX_BEHAVIOR_NODE_REFS = 160;
+export const MAX_BEHAVIOR_NODE_REF_ID_LENGTH = 256;
 
 export const BEHAVIOR_PARAM_TYPES: readonly BehaviorParamType[] = [
   'number',
@@ -137,6 +142,7 @@ const ENTRY_KEYS: ReadonlySet<string> = new Set([
   'enabled',
   'description',
   'params',
+  'nodeRefs',
   'css',
   'js',
   'html',
@@ -187,6 +193,35 @@ function validateNavigate(value: unknown): { frameId: string } | null {
   const { frameId } = value;
   if (typeof frameId !== 'string' || frameId.length === 0) return null;
   return { frameId };
+}
+
+/** A bounded plain record of slug aliases and structural node IDs, copied without shared state. Never throws. */
+export function readBehaviorNodeRefs(
+  value: unknown,
+): Record<string, string> | null {
+  try {
+    if (!isPlainObject(value)) return null;
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > MAX_BEHAVIOR_NODE_REFS) return null;
+    const refs: Record<string, string> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string' || !BEHAVIOR_PARAM_KEY_PATTERN.test(key))
+        return null;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor?.enumerable || !('value' in descriptor)) return null;
+      const target: unknown = descriptor.value;
+      if (
+        typeof target !== 'string' ||
+        target.length === 0 ||
+        target.length > MAX_BEHAVIOR_NODE_REF_ID_LENGTH
+      )
+        return null;
+      refs[key] = target;
+    }
+    return refs;
+  } catch {
+    return null;
+  }
 }
 
 /** Something `repairBehaviorEntry` dropped or changed while keeping the entry. */
@@ -311,6 +346,15 @@ function readBehaviorEntry(value: unknown): BehaviorEntryValidation {
   if (value.params !== undefined) {
     const params = readParams(value.params, repairs);
     if (params !== null) entry.params = params;
+  }
+
+  if (value.nodeRefs !== undefined) {
+    const nodeRefs = readBehaviorNodeRefs(value.nodeRefs);
+    if (nodeRefs === null)
+      return fail(
+        'nodeRefs must be a bounded record of slug aliases and non-empty node IDs',
+      );
+    entry.nodeRefs = nodeRefs;
   }
 
   return { ok: true, entry, repairs };
@@ -575,5 +619,6 @@ export function createBehaviorEntry(
     entry.navigate = { frameId: init.navigate.frameId };
   }
   if (init.params !== undefined) entry.params = init.params.map(cloneBehaviorParam);
+  if (init.nodeRefs !== undefined) entry.nodeRefs = { ...init.nodeRefs };
   return entry;
 }

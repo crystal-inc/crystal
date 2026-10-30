@@ -54,6 +54,41 @@ describe('useViewportStore — animation', () => {
     expect(rafCallbacks.length).toBe(0);
   });
 
+  it.each([
+    ['a frame queued before a long main-thread task', 346],
+    ['an animation started during the same frame', 984],
+  ])('keeps camera interpolation bounded for %s', (_scenario, timestamp) => {
+    const from = { x: 60, y: -40, scale: 1.25 };
+    const target = { x: -200, y: 400, scale: 0.06 };
+    useViewportStore.getState().setViewport(from);
+    now = 1000;
+    useViewportStore.getState().animateTo(target, 200);
+
+    // RAF callbacks share their frame timestamp. It can precede an animation
+    // started later in that frame, especially after expensive synchronous work.
+    const pending = rafCallbacks;
+    rafCallbacks = [];
+    for (const { fn } of pending) fn(timestamp);
+    expect(useViewportStore.getState()).toMatchObject(from);
+
+    for (const timestamp of [1000, 1016, 1100, 1199, 1200]) {
+      tick(timestamp - now);
+      const camera = useViewportStore.getState();
+      for (const key of ['x', 'y', 'scale'] as const) {
+        expect(camera[key]).toBeGreaterThanOrEqual(
+          Math.min(from[key], target[key]),
+        );
+        expect(camera[key]).toBeLessThanOrEqual(
+          Math.max(from[key], target[key]),
+        );
+      }
+    }
+    expect(useViewportStore.getState().x).toBe(target.x);
+    expect(useViewportStore.getState().y).toBe(target.y);
+    expect(useViewportStore.getState().scale).toBeCloseTo(target.scale);
+    expect(rafCallbacks).toEqual([]);
+  });
+
   it('setViewport cancels in-flight animation', () => {
     useViewportStore.getState().animateTo({ x: 1000, y: 1000, scale: 5 }, 200);
     tick(0); // schedule first real tick

@@ -8,8 +8,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   start from the top → prepare (fonts, images, stability, a full-height pass for
   lazy content, animations settled) → resolve an element root (`root.path`, the
   picker's structural path, plus `root.tag` when known; unresolved, or resolved to
-  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → `extractPageLayers` → unfold scroll states (full-height page
-  captures only) → embed source fonts. One `maxCaptureMs` deadline covers it all.
+  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → `extractPageLayers` → capture local pinned scenes (full-height page
+  captures only) → embed source fonts. The document keeps its canonical dimensions and normal flow. One `maxCaptureMs` deadline covers it all.
   Launching, navigating, screenshots and network policy stay with the host.
   `assertCapturePixelBudget` is exported so a host can refuse an over-budget
   viewport before it launches a browser.
@@ -26,19 +26,111 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   of the same load would. What a long-lived handle cannot promise is that the
   page has not moved on: script that changes the DOM after preparation is
   captured as it stands.
-- Unfolding a scroll state keeps only that state's viewport (`pruneViewport`),
-  so its extraction is told that viewport (`ExtractPageLayersDeps.viewport`)
-  and photographs no region, and reads no image, whose leaf would be dropped:
-  the same `paintsInViewport` test the pruning applies, before the pixels are
-  fetched. A frame is never skipped (it can outlive the viewport through its
-  children). Measured on crystal.design (1440 × 900 @2): 31 region grabs per
-  page capture become 16, and every node a state keeps is identical
-  (`__tests__/scroll-state-viewport.test.ts` pins the node equality and the
-  grabs on a fixture). The output is not identical in two deliberate ways: a
-  pruned image is no longer read, so it no longer reports an unavailable-image
-  warning nor spends the asset budget; and a state carries only the assets its
-  kept nodes reference, so a frame background photographed outside the
-  state's viewport is no longer copied into the tree as an orphan asset.
+- Native scrollers retain their measured content extent, nonzero/RTL initial
+  offset, bounded observed controls, loop endpoints and local selected styles.
+  Source scroll handlers are observed reversibly; they are never copied into
+  the import. Sticky stories keep one owner and local alternatives captured
+  from that owner alone. Conversion uses native editable component variants,
+  with the definitions beside the page and one placed instance in its original
+  slot. Focus switches the instance presentation through an opt-in transient
+  variant API; document scrolling and controls preserve the normal continuation.
+  Global navigation, cookie notices and neighboring sections are never repeated
+  as scene content. Each copied local tree reserves unique transport keys in
+  the capture session, preserves original identity and remaps every local reference.
+  Every retained pinned alternative re-observes its mounted native scrollers;
+  their controls belong to those scrollers rather than the containing story.
+  Observation reports bounded coverage and rejects controls that mutate global
+  navigation, outside-owner DOM or document geometry during the probe.
+  Virtualized content and continuous motion use bounded local editable samples
+  with explicit incomplete-transition diagnostics.
+- A scoped extraction is told its viewport (`ExtractPageLayersDeps.viewport`)
+  and uses `pruneViewport` for virtualized local content.
+  The same `paintsInViewport` test runs before reading images or photographing
+  unsupported paint. An offscreen frame still retains its visible descendants;
+  its own background needs no raster unless its paint or effects reach the
+  viewport. `__tests__/scroll-state-viewport.test.ts` pins viewport equality,
+  retained descendants and overlapping shadows, and omitted background grabs.
+  The base full-page extraction keeps its original behavior. Pruned images do
+  not spend the asset budget or report unavailable-image warnings, and each
+  additional local sample carries only the assets its kept nodes reference.
+  Scoped native scroll owners are an explicit retention boundary: their complete
+  descendants and referenced assets survive the outer viewport while the same
+  aggregate budgets still apply. Scoped discovery enters open shadow trees and
+  retains the global capture registry.
+  A wholly offscreen text range skips per-glyph measurement only when no
+  transform neutralization or ancestor filter can move its paint into view and
+  it has no text shadow. Transformed/shadowed text and overflowing descendants
+  retain the full path; real-engine tests compare the kept tree exactly.
+  Planning happens before base raster isolation. A document with ordinary
+  vertical flow needs no additional scene and finishes its scroll bookkeeping
+  before photographing. Terminal cleanup restores nested scroll offsets and
+  temporary state first, then settles the original document viewport so source
+  scenes mounted by scroll handlers are restored as well.
+- Explicit CSS background pixel dimensions/offsets map to native crop transforms,
+  including nonuniform stretch. Unparsed, repeating or gapped layouts use a
+  background-only raster with a diagnostic. CSS transparent gradient endpoints
+  inherit their adjacent visible RGB for equivalent premultiplied fades in
+  native straight-color gradients; interior/colored stops retain their data.
+- Readiness waits consider both horizontal and vertical image visibility.
+  A lazy carousel slide outside either axis must not block preparation or
+  settling a scroll state: the browser may not load it until that slide is
+  shown. The capture and server/WebView parity regressions cover this with
+  real Chromium and WebKit.
+- Fixed descendants paint under their nearest CSS stacking context. Ordinary
+  DOM wrappers must not trap a fixed header behind later page content merely
+  because every imported frame paints atomically. Real contexts (including
+  opacity, transforms, isolation, containment and positioned z-index) still
+  bound that ordering; an element capture is its own boundary. Chromium/WebKit
+  regressions compare source hit testing with captured paint order. Ambiguous
+  inline/static will-change hints and filled zero-end CSS opacity animations
+  use bounded, isolated native paint probes, including under source CSP.
+  Document sticky headers accept `overflow: clip` ancestors because clip does
+  not create a scroll container. Viewport-fixed overlays may be narrow or
+  bottom-anchored, and an ordinary overflow ancestor does not change their fixed
+  containing block. Own identity transforms preserve that anchor; ancestor
+  identity transforms still establish a containing block and remain guarded.
+  Fixed bottom inset is retained for Focus viewport resize.
+- Generated `::before`/`::after` styles are read before materializing any spans
+  or suppressing the source pseudos. Changing the DOM between those reads can
+  change selectors such as `:has(span)` and forces repeated style flushes.
+  Computed declarations, including custom properties, are copied in one
+  `cssText` write per generated element and the original DOM is restored.
+- The layer contract retains source identity, same-document link targets and
+  conservatively replayable fixed/sticky header geometry. The original-page
+  extraction also samples bounded own-layer CSS hover/active/focus-visible
+  combinations through the browser cascade, restoring temporary selectors and
+  attributes in `finally`. Static ancestor/combinator selectors and escaped
+  utility identifiers use native selector matching. Nested `&:hover`, `&:active`
+  and `&:focus-visible` rules under one static selector-list parent keep that
+  parent in the CSSOM, preserving native nesting specificity and conditional
+  grouping. Deeper relative paths, dynamic ancestor states and functional
+  selector groups remain diagnostics. Endpoints reflect the capture viewport; they do not
+  reconstruct source media queries for a later viewport resize. Additional local scroll scenes do not repeat that
+  sampling. Protected CSSOM uses bounded, loaded response bodies to reconstruct
+  the complete author cascade in source order, including repeated adopted-sheet
+  occurrences and cascade layers. URLs are rebased, source font geometry is
+  checked, and original stylesheets are restored exactly. Missing bodies,
+  unresolved imports, titled/alternate activation, complex selectors,
+  unsupported state properties and exhausted budgets produce diagnostics
+  instead of guessed behavior.
+  Discovery scans at most 32,000 rules and prepares at most 2,000 state rules
+  before sampling any endpoint. Static declaration bodies are serialized only
+  when protected stylesheet reconstruction requires them. Within the existing
+  500 ms limit, at most 128 endpoint combinations are measured; each element
+  measures only its authored pseudo flags and derives all seven contract states
+  from those results. Up to 128 diagnostic-only matches use separate slots and
+  merge into a supported candidate when it is admitted. Budget diagnostics
+  identify the phase, limit and counts.
+  `@repo/workspace/web-import` resolves these records to ordinary behavior
+  entries consumed by the existing Focus Mode runtime. Capture does not execute
+  or copy arbitrary source event handlers, form submissions or hidden UI states.
+- A full extraction reads at most four image resources concurrently: the current
+  resource plus three upcoming reads. Completed lookahead occupies a slot until
+  consumed, bounding retained bodies by four host-capped resources. Asset ids,
+  resource admission and warnings retain source order. A viewport extraction
+  reads on demand after checking visibility. No resource answer is shared
+  between scroll states; disposal prevents abandoned lookahead from starting
+  fallback page fetches after extraction ends.
 - Source fonts are normalized as instances, not requests. The normalizer
   reports the source face's axes (`NormalizedFont.sourceAxes`), and an instance
   is a function of the source, the family and the pinned axes
@@ -51,6 +143,11 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   nothing wants them: when the font step outlives its budget, the capture's
   deadline or signal ends it, or the capture finishes with a job nobody
   consumed, no queued job starts and running ones see an aborted signal.
+  Source font metadata is collected before raster isolation for each scene;
+  embedding reads those measured records rather than accessing the restored
+  page again. Readable live CSSOM is authoritative: its old loaded response
+  must not append stale faces after script edits. Protected sheets still use
+  loaded response bodies. Metadata is bounded to 256 faces across all scenes.
 - Everything that needs a browser driver goes through the `CaptureHost` port
   (`src/capture-host.ts`), whose contracts every host keeps:
   - `evaluate(fn, arg)` runs a self-contained closure in the page and awaits its
@@ -61,7 +158,11 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     costs one missing asset, not the capture.
   - `readStyleSheets()` answers `{ url, text }` bodies — including sheets whose
     CSSOM is cross-origin protected — with `url` the base their relative
-    references resolve against.
+    references resolve against. Both hosts select protected CSSOM occurrences
+    before transporting response bodies; readable live CSSOM needs no fallback.
+    Nested import URLs use the shared CSS tokenizer, including escaped names,
+    comments and no-space string syntax. The server follows already-observed
+    responses only; selection never starts requests or waits on unrelated CSS.
   - `normalizeFont(bytes, request, { signal })` turns font bytes into
     renderer-ready TrueType/OpenType (both hosts wrap `createFontNormalizer`).
     `signal` aborts once the capture no longer wants the answer; a host may stop
@@ -71,7 +172,20 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     the `visualRegionClip` frame, and always runs `restoreVisualRegion` after —
     so the page looks the same before and after a region. A grab leaves the
     page's scroll where it found it: a host may scroll while grabbing, but puts
-    the scroll back before it answers.
+    the scroll back before it answers. Unclipping may discard a native ancestor's
+    scroll offset: isolation reports the resulting movement, both hosts rebase
+    only their pixel source, and restoration also restores ancestor offsets.
+  - `createVisualRegionSession()` optionally opens one scoped raster transaction.
+    Extraction opens it lazily, captures sequentially and disposes in `finally`
+    before measuring another page state. Between grabs only one region stays
+    isolated; the next switch restores it and isolates the next region in one
+    in-page turn, reusing the transaction's original fixed viewport. This avoids a complete page
+    paint and WebGL GPU readback between every small raster. Disposal restores
+    styles and scroll, is idempotent, and prevents further captures. An explicit
+    `dispose({ nextViewport })` hands off to a planned scene in the same task;
+    failed extraction uses normal restoration. Snapshot animations retain
+    their already settled pose during session screenshots. Hosts without
+    this capability keep the standalone method's immediate restoration contract.
   - `newStateKey()` and `imageSize(dataUrl, maxPixels)` complete it.
 - Two hosts implement the port, and `capturePage` is the only pipeline either
   runs:
@@ -97,12 +211,14 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     asset with the page's own fetch first and asks native only when that fails,
     and refuses an image whose header declares more pixels than the budget
     before decoding it.
-    A region grab costs two page round trips besides its snapshots: one reads
-    the viewport and isolates the region, one restores it and the scroll.
-  `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
-  fixture through a server-style Chromium host and through
-  `createWebViewCaptureHost` driving WebKit must give the same text runs,
-  embedded families, asset count, root size and text boxes within 2 px.
+    A standalone region grab costs two page round trips besides its snapshots:
+    one reads the viewport and isolates the region, one restores it and the
+    scroll. A scoped session restores styles at the next switch or disposal;
+    each grab still puts scrolling back before answering.
+    `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
+    fixture through a server-style Chromium host and through
+    `createWebViewCaptureHost` driving WebKit must give the same text runs,
+    embedded families, asset count, root size and text boxes within 2 px.
 - In-page code (`captureDomSnapshot`, `src/in-page/*`, the closures in
   `src/pipeline/*`) is SELF-CONTAINED: hosts serialize it with `fn.toString()`;
   never add runtime imports inside it. `rootKey` names a `globalThis` slot holding

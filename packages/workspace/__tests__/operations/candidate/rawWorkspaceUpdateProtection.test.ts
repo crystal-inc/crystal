@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   DESIGN_AGENT_COMMITS,
@@ -7,7 +7,62 @@ import {
 import { inspectRawWorkspaceUpdateProtection } from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../../src/testing';
 
+const decodedClockBudget = vi.hoisted(() => ({ active: false, reads: 0 }));
+vi.mock('yjs', async (importOriginal) => {
+  const original = await importOriginal<typeof import('yjs')>();
+  return {
+    ...original,
+    decodeUpdate: (...args: Parameters<typeof original.decodeUpdate>) => {
+      const result = original.decodeUpdate(...args);
+      if (decodedClockBudget.active) {
+        for (const struct of result.structs) {
+          const clock = struct.id.clock;
+          Object.defineProperty(struct.id, 'clock', {
+            get() {
+              decodedClockBudget.reads += 1;
+              if (decodedClockBudget.reads > 250_000)
+                throw new Error('Root lookup exhausted its clock-read budget.');
+              return clock;
+            },
+          });
+        }
+      }
+      return result;
+    },
+  };
+});
+
 describe('raw workspace update protection', () => {
+  it('inspects a large nested import within a bounded lookup budget', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'large-nested-import-root-lookup',
+    });
+    const source = new Y.Doc();
+    try {
+      const root = source.getMap('pluginData');
+      source.transact(() => {
+        for (let index = 0; index < 1_000; index += 1) {
+          const container = new Y.Map();
+          const text = new Y.Text();
+          container.set('text', text);
+          root.set(String(index), container);
+          text.insert(0, 'An imported text node');
+        }
+      });
+      const update = Y.encodeStateAsUpdate(source);
+      decodedClockBudget.reads = 0;
+      decodedClockBudget.active = true;
+      expect(inspectRawWorkspaceUpdateProtection(workspace, update)).toEqual({
+        ok: true,
+      });
+      expect(decodedClockBudget.reads).toBeLessThan(250_000);
+    } finally {
+      decodedClockBudget.active = false;
+      source.destroy();
+      await workspace.destroy();
+    }
+  });
+
   it.each(['pluginData', DESIGN_AGENT_COMMITS])(
     'resolves %s roots through item intervals, deleted gaps and incremental updates',
     async (rootName) => {

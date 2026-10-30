@@ -1,7 +1,10 @@
 import { useCallback } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import { FOCUS_SHORTCUT } from '@/features/editor/core/constants';
-import { matchesShortcut, type KeyLike as FullKeyLike } from '@/shared/utils/keyboard';
+import {
+  matchesShortcut,
+  type KeyLike as FullKeyLike,
+} from '@/shared/utils/keyboard';
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey'>;
 
@@ -31,7 +34,7 @@ function ownsEscape(target: Element): boolean {
   if (target instanceof HTMLElement && target.isContentEditable) return true;
   return (
     target.closest(
-      'input, textarea, select, [role="menu"], [role="listbox"]',
+      'input, textarea, select, [role="menu"], [role="listbox"], [role="separator"][aria-valuenow]',
     ) !== null
   );
 }

@@ -208,6 +208,8 @@ function createSessionCarrier(
       invoke<void>(`${CREDENTIALS_PLUGIN}|save_refresh_token`, { token }),
     clearRefreshToken: () =>
       invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
+    refreshAccessToken: () =>
+      invoke<string | null>(`${CREDENTIALS_PLUGIN}|refresh_access_token`),
     // The provider's pages run in the system browser, not in this webview, and come back through
     // the `crystal-auth://` scheme registered with the bundle.
     openProviderSignIn: createProviderSignIn(

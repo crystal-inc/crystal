@@ -7,6 +7,7 @@ import {
   type DomLayer,
   type VisualRegionRequest,
 } from '../src';
+import { captureCssStates } from '../src/capture-css-states';
 
 const CROP = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -32,9 +33,10 @@ const imageLayer: DomLayer = {
   imageFit: 'fill',
 };
 
-/** A page whose one image no fetch can load; every other in-page closure answers nothing. */
+/** An image-only page with no CSS interaction states; resource fallback closures answer nothing. */
 function fakeHost(options: {
   crop: string | null;
+  layers?: DomLayer[];
   readLoadedAsset?: CaptureHost['readLoadedAsset'];
 }): { host: CaptureHost; regions: VisualRegionRequest[] } {
   const regions: VisualRegionRequest[] = [];
@@ -43,7 +45,7 @@ function fakeHost(options: {
     evaluate: async (fn) =>
       (fn === (captureDomSnapshot as unknown)
         ? {
-            layers: [imageLayer],
+            layers: options.layers ?? [imageLayer],
             // An element capture: layer rects are relative to a root at this document position.
             origin: { x: 5, y: 7 },
             width: 200,
@@ -51,7 +53,9 @@ function fakeHost(options: {
             background: 'rgb(255, 255, 255)',
             truncated: false,
           }
-        : null) as never,
+        : fn === (captureCssStates as unknown)
+          ? { layers: [], warnings: [] }
+          : null) as never,
     readLoadedAsset: options.readLoadedAsset ?? (async () => null),
     readStyleSheets: async () => [],
     normalizeFont: async () => null,
@@ -71,6 +75,76 @@ const imageNode = (out: Awaited<ReturnType<typeof extractPageLayers>>) => {
 };
 
 describe('extractPageLayers image fallback', () => {
+  it('overlaps a bounded window of image reads while committing assets in source order', async () => {
+    let active = 0, peak = 0;
+    const reads: string[] = [];
+    const assetData = (index: number) => `data:image/svg+xml;base64,${Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#00000${index}"/></svg>`,
+    ).toString('base64')}`;
+    const layers = Array.from({ length: 8 }, (_, index) => ({
+      ...imageLayer,
+      src: `https://cdn.example/image-${index}.png`,
+      rect: { ...imageLayer.rect, x: index * 30 },
+    }));
+    const { host } = fakeHost({
+      crop: null, layers,
+      readLoadedAsset: async (url) => {
+        reads.push(url);
+        active++;
+        peak = Math.max(peak, active);
+        const index = Number(/image-(\d+)/.exec(url)![1]);
+        await new Promise((resolve) => setTimeout(resolve, 45 - index % 4 * 10));
+        active--;
+        return assetData(index);
+      },
+    });
+    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS });
+    expect(peak).toBe(4);
+    expect(out.layerTree.assets.map((asset) => asset.id)).toEqual(layers.map((_, index) => `asset:${index}`));
+    expect(out.layerTree.root.kind === 'frame' && out.layerTree.root.children.map((node) => node.kind === 'image' ? node.assetId : null)).toEqual(layers.map((_, index) => `asset:${index}`));
+    expect(out.layerTree.assets.map((asset) => asset.dataUrl)).toEqual(layers.map((_, index) => assetData(index)));
+    expect(out.missingImages).toBe(0);
+    reads.length = 0;
+    peak = 0;
+    await extractPageLayers(host, {
+      limits: DEFAULT_CAPTURE_LIMITS,
+      viewport: { x: 0, y: 0, width: 30, height: 100 },
+    });
+    expect(reads).toEqual([layers[0]!.src]);
+    expect(peak).toBe(1);
+  });
+
+  it('abandons lookahead at the asset budget without starting page fetches after extraction ends', async () => {
+    const releases: (() => void)[] = [];
+    const layers = Array.from({ length: 8 }, (_, index) => ({
+      ...imageLayer, src: `https://cdn.example/image-${index}.png`,
+    }));
+    let reads = 0;
+    const { host } = fakeHost({
+      crop: null, layers,
+      readLoadedAsset: async () => {
+        if (++reads === 1) return CROP;
+        await new Promise<void>((resolve) => releases.push(resolve));
+        return null;
+      },
+    });
+    let evaluations = 0;
+    const evaluate = host.evaluate;
+    host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+      evaluations++;
+      return evaluate(fn, arg);
+    };
+    const out = await extractPageLayers(host, {
+      limits: { ...DEFAULT_CAPTURE_LIMITS, maxTotalAssetBytes: CROP.length },
+    });
+    expect(out.layerTree.assets).toHaveLength(1);
+    expect(reads).toBe(4);
+    const finishedEvaluations = evaluations;
+    releases.forEach((release) => release());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(evaluations).toBe(finishedEvaluations);
+  });
+
   it('leaves an image no fetch could load without pixels, and never crops it', async () => {
     const { host, regions } = fakeHost({ crop: CROP });
     const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS });

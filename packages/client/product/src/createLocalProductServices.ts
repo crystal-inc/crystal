@@ -9,7 +9,6 @@ import {
 
 import {
   configureWorkspaceBackend,
-  createLocalWorkspaceCatalog,
   type WorkspaceCatalog,
 } from '@repo/workspace';
 import { type ProductServices } from './composition';
@@ -33,8 +32,9 @@ export function createLocalProductServices(
   configureWorkspaceBackend(documentStore);
   const hosted = new WeakMap<WorkspaceCatalog, HostedCatalogRuntime>();
   const createConfiguredWorkspaceCatalog = async (signal?: AbortSignal) => {
-    if (env.VITE_HOSTED_WORKSPACE_CATALOG !== 'true')
-      return createLocalWorkspaceCatalog();
+    // Creation and editor access must use the same account/server authority.
+    // The authenticated bootstrap selects the supported catalog version; a
+    // missing client flag must never create files only in the device catalog.
     const opened = await openHostedWorkspaceCatalog({
       baseUrl: env.VITE_API_URL,
       session: browserAuthSession,

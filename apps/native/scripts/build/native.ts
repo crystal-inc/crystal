@@ -273,6 +273,11 @@ export async function runNativeLifecycle(
   const repoRoot = resolve(deps.repoRoot);
   const nativeRoot = join(repoRoot, 'apps', 'native');
   const tauriRoot = join(nativeRoot, 'src-tauri');
+  const lifecycleEnv = deps.env ?? process.env;
+  // This is native configuration, never an endpoint supplied by a webview command.
+  const apiOrigin =
+    lifecycleEnv.VITE_API_URL ?? currentDevStack(lifecycleEnv).apiOrigin;
+  const credentialsPlugins = { 'crystal-credentials': { apiOrigin } };
   const releaseBundlePath = join(
     tauriRoot,
     'target',
@@ -379,15 +384,12 @@ export async function runNativeLifecycle(
         'tauri',
         'build',
         '--no-sign',
-        ...(deps.release
-          ? [
-              '--ci',
-              '--config',
-              JSON.stringify({ version: deps.release.version }),
-              '--',
-              '--locked',
-            ]
-          : []),
+        '--config',
+        JSON.stringify({
+          ...(deps.release ? { version: deps.release.version } : {}),
+          plugins: credentialsPlugins,
+        }),
+        ...(deps.release ? ['--ci', '--', '--locked'] : []),
       ],
       cwd: tauriRoot,
     });
@@ -406,6 +408,10 @@ export async function runNativeLifecycle(
     const e2eConfig = {
       ...e2eOverlay,
       ...artifact.profile.configOverlay,
+      plugins: {
+        ...(e2eOverlay.plugins as Record<string, unknown> | undefined),
+        ...credentialsPlugins,
+      },
     };
 
     await prepareFrontend();
@@ -419,6 +425,7 @@ export async function runNativeLifecycle(
       command: 'pnpm',
       args: ['build:e2e'],
       cwd: nativeRoot,
+      env: { VITE_API_URL: apiOrigin },
     });
     remove(artifact.sourceBundlePath);
     await deps.run({
@@ -522,6 +529,7 @@ export async function runNativeLifecycle(
         },
         plugins: {
           'deep-link': { desktop: { schemes: [authScheme] } },
+          ...credentialsPlugins,
         },
       }),
     ],

@@ -319,6 +319,18 @@
           "markdownDescription": "Denies the load_refresh_token command without any pre-configured scope."
         },
         {
+          "description": "Enables the refresh_access_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-access-token",
+          "markdownDescription": "Enables the refresh_access_token command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_access_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-access-token",
+          "markdownDescription": "Denies the refresh_access_token command without any pre-configured scope."
+        },
+        {
           "description": "Enables the save_refresh_token command without any pre-configured scope.",
           "type": "string",
           "const": "allow-save-refresh-token",

@@ -10,6 +10,7 @@ export interface DomLayer {
   layout?: WebImportLayerNode['layout'];
   flow?: WebImportLayerNode['flow'];
   textFlow?: WebImportLayerNode['textFlow'];
+  interaction?: WebImportLayerNode['interaction'];
   /** Parent-relative box after baking uniform CSS scale into dimensions and paint. */
   transform?: WebImportLayerNode['rect'] & { rotation: number };
   paintScale?: number;
@@ -28,6 +29,8 @@ export interface DomLayer {
   blendMode: string;
   zIndex: number;
   positioned: boolean;
+  /** CSS paint boundary; ordinary DOM wrappers do not trap fixed descendants. */
+  stackingContext?: boolean;
   text?: {
     sourceId?: number;
     characters: string;
@@ -75,6 +78,10 @@ export interface DomSnapshotOptions {
   stateKey: string;
   /** globalThis key holding the Element to capture; absent = document.body. */
   rootKey?: string;
+  /** Session-scoped DOM identities shared by the document and its local component observations. */
+  identityKey?: string;
+  /** Additional scroll scenes retain only this document-space viewport. */
+  viewport?: { x: number; y: number; width: number; height: number };
 }
 
 /** Subtrees carrying this attribute are never captured (e.g. a picker overlay). */
@@ -97,7 +104,11 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     throw new Error('CRYSTAL_CAPTURE_ROOT_DETACHED');
   const captureRoot: Element =
     (requested as Element | undefined) ?? document.body;
-  const pseudoNodes: Element[] = [];
+  const pseudoNodes: {
+    owner: Element;
+    node: Element;
+    which: 'before' | 'after';
+  }[] = [];
   const pseudoMembership = new Set<Element>();
   const marked: { el: Element; previous: string | null }[] = [];
   const attr = 'data-crystal-capture-pseudo';
@@ -105,6 +116,176 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
   style.textContent = `[${attr}]::before,[${attr}]::after{content:none!important}`;
   const px = (s: string) => Number.parseFloat(s) || 0;
   const textSources = new Map<Node, number>();
+  const animatedStackingContexts = new Set<Element>();
+  const animatedZIndex = new Set<Element>();
+  const interactionSources = new Map<Element, number>();
+  const sharedIdentity = options.identityKey
+    ? (state[options.identityKey] as
+        | {
+            ids: WeakMap<Element, number>;
+            next: number;
+            retained?: WeakSet<Element>;
+          }
+        | undefined)
+    : undefined;
+  const interactionKey = (el: Element): number => {
+    const identities = sharedIdentity?.ids ?? interactionSources;
+    let key = identities.get(el);
+    if (key === undefined) {
+      key = sharedIdentity ? sharedIdentity.next++ : interactionSources.size;
+      identities.set(el, key);
+    }
+    return key;
+  };
+  const capturedInteraction = (
+    el: Element,
+    cs: CSSStyleDeclaration,
+  ): DomLayer['interaction'] => {
+    const domId = el.getAttribute('id');
+    const rawHref =
+      el.tagName.toLowerCase() === 'a' ? el.getAttribute('href') : null;
+    const unsupported: string[] = [];
+    const tag = el.tagName.toLowerCase();
+    const opaqueControl =
+      tag === 'button' ||
+      el.getAttribute('role') === 'button' ||
+      el.hasAttribute('aria-expanded') ||
+      el.hasAttribute('onclick');
+    if (tag === 'details')
+      unsupported.push(
+        'Disclosure states and hidden content were not captured',
+      );
+    else if (tag === 'form')
+      unsupported.push('Form submission is unavailable in Focus Mode');
+    else if (['input', 'select', 'textarea'].includes(tag))
+      unsupported.push('Form control behavior was not captured');
+    else if (tag === 'canvas')
+      unsupported.push('Canvas animation or WebGL behavior was not captured');
+    else if (opaqueControl)
+      unsupported.push(
+        'Control handlers and alternate UI states were not captured',
+      );
+    let href: string | undefined;
+    if (rawHref !== null) {
+      try {
+        const resolved = new URL(rawHref, el.baseURI).href;
+        if (resolved.length <= 8192) href = resolved;
+        else unsupported.push('Link URL exceeds the capture metadata budget');
+      } catch {
+        unsupported.push('Link URL could not be resolved');
+      }
+    }
+    let position: NonNullable<DomLayer['interaction']>['position'];
+    if (cs.position === 'sticky' || cs.position === 'fixed') {
+      const rect = el.getBoundingClientRect();
+      const parent = el.parentElement;
+      // Fixed-position resolved styles erase `auto`. Typed OM retains intent;
+      // engines without it require an explicit inline top before replaying it.
+      const inline =
+        el instanceof HTMLElement || el instanceof SVGElement
+          ? el.style
+          : undefined;
+      const topIntent = authoredValue(el, 'top', inline?.top || 'auto');
+      const bottomIntent = authoredValue(
+        el,
+        'bottom',
+        inline?.bottom || 'auto',
+      );
+      const bottomAnchored =
+        cs.position === 'fixed' &&
+        topIntent === 'auto' &&
+        bottomIntent !== 'auto' &&
+        /^[\d.]+px$/.test(cs.bottom);
+      const bottom = Number.parseFloat(cs.bottom);
+      const top = bottomAnchored ? rect.top : Number.parseFloat(cs.top);
+      let unsafe =
+        !!options.rootKey ||
+        Math.abs(scrollY) > 1 ||
+        !parent ||
+        (!bottomAnchored && !/^-?[\d.]+px$/.test(cs.top)) ||
+        !Number.isFinite(top) ||
+        top < 0 ||
+        (cs.position === 'fixed' && topIntent === 'auto' && !bottomAnchored) ||
+        (bottomIntent !== 'auto' && !bottomAnchored) ||
+        (cs.position === 'sticky' &&
+          (rect.height >= innerHeight / 2 || rect.width < innerWidth / 2));
+      for (
+        let ancestor: Element | null = el;
+        ancestor && !unsafe;
+        ancestor = ancestor.parentElement
+      ) {
+        const style = ancestor === el ? cs : getComputedStyle(ancestor);
+        // An identity transform on the overlay itself does not change its anchor.
+        // An ancestor identity transform still establishes a fixed containing block.
+        const ownIdentity =
+          ancestor === el &&
+          transforms.get(ancestor)?.matrix.isIdentity === true;
+        unsafe =
+          (!ownIdentity &&
+            (transforms.has(ancestor) ||
+              style.transform !== 'none' ||
+              [style.translate, style.rotate, style.scale].some(
+                (value) => value && value !== 'none',
+              ))) ||
+          style.perspective !== 'none' ||
+          style.filter !== 'none' ||
+          style.backdropFilter !== 'none' ||
+          style.animationName !== 'none' ||
+          style.contain
+            .split(' ')
+            .some(
+              (value) =>
+                ['paint', 'strict', 'content'].includes(value) ||
+                (ancestor !== el && value === 'layout'),
+            ) ||
+          (ancestor !== el &&
+            style.willChange
+              .split(',')
+              .some((value) =>
+                [
+                  'transform',
+                  'perspective',
+                  'filter',
+                  'backdrop-filter',
+                ].includes(value.trim()),
+              )) ||
+          (cs.position === 'sticky' &&
+            ancestor !== el &&
+            (['sticky', 'fixed'].includes(style.position) ||
+              [style.overflowX, style.overflowY].some(
+                (value) => !['visible', 'clip'].includes(value),
+              )));
+      }
+      if (unsafe)
+        unsupported.push(
+          'Complex or sampled fixed/sticky positioning kept at its captured position',
+        );
+      else
+        position = {
+          kind: cs.position,
+          top,
+          ...(bottomAnchored ? { bottom } : {}),
+          ...(cs.position === 'sticky' && parent
+            ? {
+                containerSourceKey: interactionKey(parent),
+                containerBottom:
+                  parent.getBoundingClientRect().bottom + scrollY,
+              }
+            : {}),
+        };
+    }
+    return {
+      sourceKey: interactionKey(el),
+      ...(domId && domId.length <= 1024 ? { domId } : {}),
+      ...(href === undefined ? {} : { href }),
+      ...(rawHref !== null && location.href.length <= 8192
+        ? { documentUrl: location.href }
+        : {}),
+      ...(position ? { position } : {}),
+      ...(opaqueControl ? { opaqueControl: true } : {}),
+      ...(unsupported.length ? { unsupported } : {}),
+    };
+  };
   const textSourceId = (node: Node): number => {
     let id = textSources.get(node);
     if (id === undefined) {
@@ -141,7 +322,27 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     }
   >();
   const contentScales = new Map<number, number>();
+  const transformableElement = (
+    el: Element,
+    cs: CSSStyleDeclaration,
+  ): boolean =>
+    !['inline', 'table-column', 'table-column-group'].includes(cs.display) ||
+    el instanceof SVGElement ||
+    [
+      'img',
+      'video',
+      'audio',
+      'canvas',
+      'iframe',
+      'object',
+      'embed',
+      'input',
+      'select',
+      'textarea',
+      'button',
+    ].includes(el.localName);
   const supportedTransform = (el: Element, cs: CSSStyleDeclaration) => {
+    if (!transformableElement(el, cs)) return;
     if (
       cs.transform === 'none' &&
       [cs.rotate, cs.scale, cs.translate].every((v) => !v || v === 'none')
@@ -558,6 +759,172 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       ...(textFlow ? { textFlow } : {}),
     };
   };
+  const sampledPaintContexts = new Map<string, boolean | undefined>();
+  const probePaintContext = (
+    key: string,
+    configure: (child: Document, shell: HTMLElement) => void,
+  ): boolean | undefined => {
+    if (sampledPaintContexts.has(key)) return sampledPaintContexts.get(key);
+    if (sampledPaintContexts.size >= 16) return undefined;
+    sampledPaintContexts.set(key, undefined);
+    const frame = document.createElement('iframe');
+    // The source may style every iframe or use :has(iframe). This isolated,
+    // offscreen document is removed before any more source styles are read.
+    for (const [property, value] of Object.entries({
+      all: 'initial',
+      display: 'block',
+      position: 'fixed',
+      left: '-10000px',
+      top: '0',
+      width: '64px',
+      height: '64px',
+      border: '0',
+      visibility: 'hidden',
+      'pointer-events': 'none',
+    }))
+      frame.style.setProperty(property, value, 'important');
+    try {
+      document.documentElement.append(frame);
+      const child = frame.contentDocument;
+      if (!child?.body) return undefined;
+      // CSSOM writes also work when the inherited source CSP disallows <style>.
+      child.documentElement.style.cssText = 'margin:0;display:block';
+      child.body.style.cssText = 'margin:0;display:block';
+      const shell = child.createElement('div');
+      shell.append('Probe');
+      const header = child.createElement('div');
+      header.style.cssText =
+        'position:fixed;left:0;top:0;width:32px;height:32px;background:yellow;z-index:999';
+      shell.append(header);
+      const cover = child.createElement('div');
+      cover.style.cssText =
+        'position:absolute;left:0;top:0;width:32px;height:32px;background:red;z-index:1';
+      child.body.replaceChildren(shell, cover);
+      configure(child, shell);
+      // WebKit needs the embedding box laid out before child-document hit tests.
+      frame.getBoundingClientRect();
+      const hit = child.elementFromPoint(10, 10);
+      if (hit !== cover && hit !== header) return undefined;
+      const createsContext = hit === cover;
+      sampledPaintContexts.set(key, createsContext);
+      return createsContext;
+    } catch {
+      return undefined;
+    } finally {
+      frame.remove();
+    }
+  };
+  const probeWillChangeContext = (
+    display: string,
+    position: string,
+    willChange: string,
+  ) =>
+    probePaintContext(
+      `will-change:${display}:${position}:${willChange}`,
+      (_child, shell) => {
+        shell.style.display = display;
+        shell.style.position = position;
+        shell.style.willChange = willChange;
+      },
+    );
+  const probeZeroEndOpacityContext = (playState: AnimationPlayState) =>
+    probePaintContext(`zero-end-opacity:${playState}`, (child, shell) => {
+      const realm = child.defaultView as Window & typeof globalThis;
+      const sheet = new realm.CSSStyleSheet();
+      sheet.replaceSync(
+        '@keyframes crystalOpacityProbe { from { opacity:1 } to { opacity:1 } }',
+      );
+      child.adoptedStyleSheets = [sheet];
+      shell.style.animation = 'crystalOpacityProbe 1s -2s both paused';
+      const animation = shell.getAnimations()[0];
+      if (!animation) throw new Error('Opacity animation probe unavailable');
+      if (playState === 'finished') animation.finish();
+    });
+  const createsStackingContext = (
+    el: Element,
+    cs: CSSStyleDeclaration,
+  ): boolean => {
+    if (el === captureRoot || ['fixed', 'sticky'].includes(cs.position))
+      return true;
+    const willChange = cs.willChange.split(',').map((value) => value.trim());
+    let zIndexApplies = cs.position !== 'static';
+    if (
+      !zIndexApplies &&
+      (cs.zIndex !== 'auto' || willChange.includes('z-index'))
+    ) {
+      // display:contents contributes no box: its children can be flex/grid items.
+      let parent = el.parentElement;
+      while (parent) {
+        const display = getComputedStyle(parent).display;
+        if (display !== 'contents') {
+          zIndexApplies = display.includes('flex') || display.includes('grid');
+          break;
+        }
+        parent = parent.parentElement;
+      }
+    }
+    if (
+      zIndexApplies &&
+      ((cs.zIndex !== 'auto' && cs.zIndex !== '') ||
+        willChange.includes('z-index') ||
+        animatedZIndex.has(el))
+    )
+      return true;
+    // An opacity/transform animation retains its paint boundary even at an
+    // identity endpoint. Paint-only animations do not create that boundary.
+    if (animatedStackingContexts.has(el)) return true;
+    const transformable = transformableElement(el, cs);
+    let hintedContext =
+      /\b(opacity|transform|translate|rotate|scale|perspective|filter|backdrop-filter|clip-path|mask|isolation|mix-blend-mode|contain)\b/.test(
+        cs.willChange,
+      );
+    if (
+      (!transformable &&
+        willChange.some((property) =>
+          ['transform', 'translate', 'rotate', 'scale', 'perspective'].includes(
+            property,
+          ),
+        )) ||
+      (!zIndexApplies && willChange.includes('z-index'))
+    ) {
+      // Actual used paint behavior differs between Chromium and WebKit for
+      // these hints. Ask this engine instead of inferring it from its name.
+      hintedContext =
+        probeWillChangeContext(cs.display, cs.position, cs.willChange) ??
+        hintedContext;
+    }
+    return (
+      Number(cs.opacity) < 1 ||
+      cs.isolation === 'isolate' ||
+      cs.contentVisibility === 'auto' ||
+      (transformable && cs.transformStyle === 'preserve-3d') ||
+      (!!cs.getPropertyValue('view-transition-name') &&
+        cs.getPropertyValue('view-transition-name') !== 'none') ||
+      (!!cs.mixBlendMode && cs.mixBlendMode !== 'normal') ||
+      (transformable &&
+        (transforms.has(el) ||
+          [
+            cs.transform,
+            cs.translate,
+            cs.rotate,
+            cs.scale,
+            cs.perspective,
+          ].some((value) => !!value && value !== 'none'))) ||
+      [cs.filter, cs.backdropFilter, cs.clipPath, cs.maskImage].some(
+        (value) => !!value && value !== 'none',
+      ) ||
+      /\b(layout|paint|strict|content)\b/.test(cs.contain) ||
+      hintedContext
+    );
+  };
+  const fixedPaintParent = (parent: number): number => {
+    while (parent >= 0) {
+      const ancestor = layers[parent]!;
+      if (ancestor.stackingContext) return parent;
+      parent = ancestor.parent;
+    }
+    return -1;
+  };
   const baseline = (
     el: Element,
     cs: CSSStyleDeclaration,
@@ -621,6 +988,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       contentInset,
       ...responsiveStyle(el, cs, paintScale, contentInset),
       name: nameOf(el),
+      interaction: capturedInteraction(el, cs),
       rect,
       ...(transforms.size
         ? { transform: localTransform(rect, parent, own), paintScale }
@@ -653,6 +1021,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       blendMode: cs.mixBlendMode,
       zIndex: parseInt(cs.zIndex, 10) || 0,
       positioned: cs.position !== 'static',
+      stackingContext: createsStackingContext(el, cs),
     };
   };
   const add = (layer: DomLayer, element: Element | null = null): number => {
@@ -690,12 +1059,14 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     const quoted = cs.content.match(/^(["'])([\s\S]*)\1$/);
     if (!quoted) return false;
     const node = document.createElement('span');
-    for (const property of Array.from(cs))
-      node.style.setProperty(
-        property,
-        cs.getPropertyValue(property),
-        'important',
-      );
+    // Keep every computed declaration, including registered custom properties,
+    // while crossing the browser's style-mutation boundary only once. Design
+    // systems can inherit hundreds of variables onto every generated glyph.
+    node.style.cssText = Array.from(
+      cs,
+      (property) =>
+        `${CSS.escape(property)}:${cs.getPropertyValue(property)}!important;`,
+    ).join('');
     node.style.removeProperty('content');
     node.setAttribute('name', `${nameOf(el)} ::${which}`);
     node.textContent = quoted[2]!.replace(
@@ -705,9 +1076,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           ? String.fromCodePoint(Math.min(0x10ffff, parseInt(hex, 16)))
           : character,
     );
-    if (which === 'before') el.prepend(node);
-    else el.append(node);
-    pseudoNodes.push(node);
+    pseudoNodes.push({ owner: el, node, which });
     pseudoMembership.add(node);
     return true;
   };
@@ -866,6 +1235,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       layout: undefined,
       flow: undefined,
       textFlow: undefined,
+      interaction: undefined,
       name: characters.trim().slice(0, 80) || 'Paragraph whitespace style',
       rect: box,
       ...(transforms.size
@@ -943,6 +1313,40 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       return;
     }
     const range = document.createRange();
+    if (options.viewport && !options.rootKey && cs.textShadow === 'none') {
+      range.selectNodeContents(node);
+      const bounds = range.getBoundingClientRect();
+      const viewport = options.viewport;
+      const outside =
+        bounds.right + scrollX <= viewport.x ||
+        bounds.left + scrollX >= viewport.x + viewport.width ||
+        bounds.bottom + scrollY <= viewport.y ||
+        bounds.top + scrollY >= viewport.y + viewport.height;
+      if (outside) {
+        // Only avoid glyph work when neutralization has not moved the source
+        // text and no ancestor effect can extend its paint into this viewport.
+        // Keep every ancestor and still visit overflowing/fixed descendants.
+        let safe = true;
+        for (let ancestor: Element | null = el; ancestor && safe; ) {
+          const matrix = transforms.get(ancestor)?.matrix;
+          const style = ancestor === el ? cs : getComputedStyle(ancestor);
+          safe =
+            (!matrix ||
+              (Math.abs(matrix.a - 1) < 1e-6 &&
+                Math.abs(matrix.d - 1) < 1e-6 &&
+                [matrix.b, matrix.c, matrix.e, matrix.f].every(
+                  (value) => Math.abs(value) < 1e-6,
+                ))) &&
+            style.filter === 'none' &&
+            style.backdropFilter === 'none';
+          const root = ancestor.getRootNode();
+          ancestor =
+            ancestor.parentElement ??
+            (root instanceof ShadowRoot ? root.host : null);
+        }
+        if (safe) return;
+      }
+    }
     let offset = 0,
       characters = '',
       box: DomLayer['rect'] | null = null;
@@ -1018,8 +1422,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       if (
         !(effect instanceof KeyframeEffect) ||
         !effect.target ||
-        effect.pseudoElement ||
-        (animation.timeline && 'axis' in animation.timeline)
+        effect.pseudoElement
       )
         continue;
       const target = effect.target;
@@ -1027,6 +1430,51 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       for (const keyframe of effect.getKeyframes())
         for (const key of Object.keys(keyframe))
           if (!timingKeys.includes(key)) animated.add(cssName(key));
+      const contextProperties = [
+        'opacity',
+        'filter',
+        'backdrop-filter',
+        'clip-path',
+        'mask',
+        'mask-image',
+        'isolation',
+        'mix-blend-mode',
+        'contain',
+        'content-visibility',
+      ].filter((property) => animated.has(property));
+      // Chromium and WebKit disagree about the retained boundary of CSS
+      // opacity animations whose negative delay consumes their entire duration.
+      // Their computed opacity and exposed keyframes are identical. Measure the
+      // native used paint behavior, as for ambiguous will-change hints above.
+      const retainedOpacityContext =
+        contextProperties.length === 1 &&
+        contextProperties[0] === 'opacity' &&
+        typeof CSSAnimation !== 'undefined' &&
+        animation instanceof CSSAnimation &&
+        Number(effect.getTiming().delay) < 0 &&
+        Number(effect.getTiming().duration) > 0 &&
+        ['both', 'forwards'].includes(effect.getTiming().fill ?? 'auto') &&
+        effect.getComputedTiming().endTime === 0 &&
+        typeof animation.currentTime === 'number' &&
+        animation.currentTime >= 0 &&
+        (animation.playState === 'paused' || animation.playState === 'finished')
+          ? (probeZeroEndOpacityContext(animation.playState) ?? true)
+          : true;
+      if (
+        (contextProperties.length > 0 && retainedOpacityContext) ||
+        ([
+          'transform',
+          'translate',
+          'rotate',
+          'scale',
+          'perspective',
+          'transform-style',
+        ].some((property) => animated.has(property)) &&
+          transformableElement(target, getComputedStyle(target)))
+      )
+        animatedStackingContexts.add(target);
+      if (animated.has('z-index')) animatedZIndex.add(target);
+      if (animation.timeline && 'axis' in animation.timeline) continue;
       if (
         !['transform', 'translate', 'rotate', 'scale'].some((property) =>
           animated.has(property),
@@ -1075,7 +1523,6 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           after = pseudo(el, 'after');
         if (before || after) {
           marked.push({ el, previous: el.getAttribute(attr) });
-          el.setAttribute(attr, '');
         }
       }
       supportedTransform(el, pendingStyle);
@@ -1085,6 +1532,13 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       if (pending.length + marked.length > options.maxNodes * 2)
         throw new Error('CRYSTAL_CAPTURE_NODE_LIMIT');
     }
+    // Read source styles as one unchanged DOM. Inserting each span immediately
+    // changes :has()/child selectors for the next source element and forces a
+    // style flush between generated glyphs. Materialize only after the read pass.
+    for (const { owner, node, which } of pseudoNodes)
+      if (which === 'before') owner.prepend(node);
+      else owner.append(node);
+    for (const { el } of marked) el.setAttribute(attr, '');
     document.head.append(style);
     // Measure layout with the supported affine orientation neutralized. Identity matrix
     // preserves CSS containing blocks; scale is baked into every descendant's geometry.
@@ -1136,11 +1590,17 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
       const cs = getComputedStyle(node);
       if (
         cs.display === 'none' ||
-        Number(cs.opacity) === 0 ||
+        (Number(cs.opacity) === 0 && !sharedIdentity?.retained?.has(node)) ||
         skippedContent(node, cs)
       )
         continue;
-      const layer = baseline(node, cs, parent);
+      // A fixed box participates in its nearest CSS stacking context, even
+      // through ordinary DOM wrappers. Every Crystal frame is atomic when
+      // painted, so retaining those wrappers as paint parents hides a header
+      // behind later content regardless of the header's own z-index.
+      const paintParent =
+        cs.position === 'fixed' ? fixedPaintParent(parent) : parent;
+      const layer = baseline(node, cs, paintParent);
       if (layer.rect.y >= options.maxHeight) continue;
       const rendered =
         layer.rect.width > 0 &&
@@ -1160,7 +1620,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
           cs.clipPath !== 'none' ||
           cs.maskImage !== 'none' ||
           cs.backgroundClip.includes('text') ||
-          unsupportedTransform(cs)
+          (transformableElement(node, cs) && unsupportedTransform(cs))
         ) {
           layer.kind = 'image';
           layer.rasterReason =
@@ -1256,11 +1716,15 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     };
   } finally {
     for (const [el, saved] of transforms) {
-      if (saved.style === null) el.removeAttribute('style');
-      else el.setAttribute('style', saved.style);
+      if (saved.style === null) {
+        // Flush lazy CSSOM attribute serialization before removing the temporary
+        // transform override, or a later read can resurrect style="".
+        el.getAttribute('style');
+        el.removeAttribute('style');
+      } else el.setAttribute('style', saved.style);
     }
     style.remove();
-    pseudoNodes.forEach((n) => n.remove());
+    pseudoNodes.forEach(({ node }) => node.remove());
     marked.forEach(({ el, previous }) => {
       if (previous === null) el.removeAttribute(attr);
       else el.setAttribute(attr, previous);

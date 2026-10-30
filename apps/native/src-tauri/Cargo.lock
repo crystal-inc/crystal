@@ -4746,6 +4746,8 @@ name = "tauri-plugin-crystal-credentials"
 version = "0.1.0"
 dependencies = [
  "keyring",
+ "reqwest 0.13.4",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",

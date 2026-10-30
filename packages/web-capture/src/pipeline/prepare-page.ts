@@ -122,6 +122,8 @@ function prepare(
                 return (
                   r.bottom >= 0 &&
                   r.top <= innerHeight &&
+                  r.right > 0 &&
+                  r.left < innerWidth &&
                   r.width > 0 &&
                   r.height > 0
                 )

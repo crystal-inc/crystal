@@ -129,9 +129,21 @@ HTML entry using [Vite's external HTML integration](https://vite.dev/guide/backe
 and waits for that slot's Vite server before opening the app. Restart
 `native:dev` after changes to Rust, native configuration or the HTML entry. Vite
 runs in development mode, so editor devtools (`Cmd+Shift+P`) and native profiling
-remain available. Release and E2E builds retain their production frontend. The launcher
-signs and verifies a staged app before replacing the installed one; it first
-asks the running app of this slot to quit. If Crystal cannot quit, close it and
+remain available. Release and E2E builds retain their production frontend.
+
+The credentials plugin owns bearer refresh across these document reloads: its
+native task exchanges and replaces the Keychain token before replying with only
+an access token. Concurrent refreshes share that task; sign-in saves and logout
+clears use the same lock. Failed credential writes retain only the newest pending
+save or clear intent in
+native memory and retry it before another exchange. HTTP refresh has a total
+30-second deadline, including response body reads, and 10 seconds to connect.
+The launcher embeds the API origin beside the frontend configuration in the
+`crystal-credentials` plugin config. The fixed refresh
+command accepts no URL and follows no redirects.
+
+The launcher signs and verifies a staged app before replacing the installed one;
+it first asks the running app of this slot to quit. If Crystal cannot quit, close it and
 rerun the command. Ctrl+C in the terminal stops the API, frontend and this
 slot's Crystal app, including an app opened through macOS LaunchServices. Other
 dev slots and shared Docker services remain running. Always start it from the

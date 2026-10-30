@@ -4,7 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
+import type {
+  WebImportLayerNode,
+  WebImportLayerTree,
+} from '@repo/api-contracts';
 import { IDENTITY_AFFINE } from '@repo/engine/geometry';
 import {
   capturePage,
@@ -16,7 +19,10 @@ import {
 import { pruneViewport } from '../src/pipeline/clip-editable-layers';
 import { preparePageForCapture } from '../src/pipeline/prepare-page';
 import { settleCaptureViewport } from '../src/pipeline/settle-viewport';
-import { observeCaptureResources, type CaptureResources } from './_captureResources';
+import {
+  observeCaptureResources,
+  type CaptureResources,
+} from './_captureResources';
 import { closeBrowser, newPage } from './_chromium';
 import { playwrightTestHost } from './_playwrightHost';
 
@@ -26,6 +32,10 @@ const TYPES: Record<string, string> = {
   '.ttf': 'font/ttf',
 };
 const VIEWPORT = { width: 800, height: 600 };
+const nodes = (node: WebImportLayerNode): WebImportLayerNode[] => [
+  node,
+  ...(node.kind === 'frame' ? node.children.flatMap(nodes) : []),
+];
 
 let server: Server;
 let origin = '';
@@ -154,22 +164,22 @@ describe('a scroll state keeps only its viewport', () => {
     expect(inView[0]!.documentY).toBeLessThan(900 + VIEWPORT.height);
   });
 
-  it('unfolds a pinned story photographing only what each state shows', async () => {
+  it('captures only the sticky owner for each local state', async () => {
     const { host, grabs } = await openStory();
     const result = await capturePage(host, {
       viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
     });
-    const states = result.layerTree.root.kind === 'frame'
-      ? result.layerTree.root.children.filter((frame) =>
-          frame.name.includes(' · scroll '),
-        )
-      : [];
-    expect(states.length).toBeGreaterThan(0);
+    const owner = nodes(result.layerTree.root).find(node => node.interaction?.scrollScene);
+    const states = owner?.kind === 'frame' ? owner.children : [];
+    expect(states.length).toBeGreaterThan(1);
+    expect(result.layerTree.root.rect.height).toBe(result.metrics.pageHeight);
     // The page's three canvases once, then one canvas — the scene's — per state.
     const base = grabs.filter((grab) => grab.scrollY === 0);
     const unfolded = grabs.filter((grab) => grab.scrollY > 0);
     expect(base.map((grab) => grab.name)).toEqual(['top', 'scene', 'bottom']);
-    expect(unfolded.map((grab) => grab.name)).toEqual(states.map(() => 'scene'));
+    expect(unfolded.map((grab) => grab.name)).toEqual(
+      states.slice(1).map(() => 'scene'),
+    );
     for (const grab of unfolded) {
       expect(grab.documentY).toBeGreaterThanOrEqual(grab.scrollY);
       expect(grab.documentY).toBeLessThan(grab.scrollY + VIEWPORT.height);
@@ -184,25 +194,98 @@ describe('a scroll state keeps only its viewport', () => {
     for (const state of states) expect(images(state)).toHaveLength(1);
   });
 
+  it('restores the original viewport and releases local scene registries', async () => {
+    const { host } = await openStory();
+    const evaluate = host.evaluate;
+    const restorations: unknown[] = [];
+    host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+      const scroll = (
+        arg as { scroll?: { left: number; top: number } } | undefined
+      )?.scroll;
+      if (
+        fn.toString().includes('await frame()') &&
+        scroll?.top === 0 &&
+        scroll.left === 0
+      )
+        restorations.push(scroll);
+      return evaluate(fn, arg);
+    };
+    await capturePage(host, {
+      viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
+    });
+    expect(restorations.length).toBeGreaterThan(0);
+    expect(
+      await host.evaluate(() => ({ x: scrollX, y: scrollY }), undefined),
+    ).toEqual({ x: 0, y: 0 });
+    expect(await host.evaluate(() => Object.keys(globalThis).filter(key => /^__t\d+_(identity|componentRoots|native_\d+|component_\d+)$/.test(key)), undefined)).toEqual([]);
+  });
+
+  it('keeps an offscreen ancestor and its visible descendant without photographing its invisible background', async () => {
+    const { host, grabs } = await openStory('scroll-paint-overflow.html');
+    const deps = {
+      limits: DEFAULT_CAPTURE_LIMITS,
+      pageHeight: VIEWPORT.height,
+    };
+    await extractPageLayers(host, deps);
+    expect(grabs.map((grab) => grab.name)).toEqual([
+      'offscreen ancestor',
+      'shadow reaches viewport',
+    ]);
+    grabs.length = 0;
+    const scoped = await extractPageLayers(host, {
+      ...deps,
+      viewport: { x: 0, y: 0, ...VIEWPORT },
+    });
+    const visible = pruneViewport(
+      scoped.layerTree.root,
+      IDENTITY_AFFINE,
+      VIEWPORT.width,
+      VIEWPORT.height,
+    );
+    expect(grabs.map((grab) => grab.name)).toEqual(['shadow reaches viewport']);
+    const visit = (node: WebImportLayerNode): WebImportLayerNode[] => [
+      node,
+      ...(node.kind === 'frame' ? node.children.flatMap(visit) : []),
+    ];
+    const nodes = visible ? visit(visible) : [];
+    expect(
+      nodes.find((node) => node.name === 'offscreen ancestor'),
+    ).toMatchObject({ kind: 'frame', fills: [] });
+    expect(
+      nodes.some(
+        (node) =>
+          node.kind === 'text' && node.text.characters === 'Visible descendant',
+      ),
+    ).toBe(true);
+    expect(
+      nodes.find((node) => node.name === 'shadow reaches viewport')?.fills,
+    ).toContainEqual(expect.objectContaining({ type: 'image' }));
+  });
+
   it('keeps only the assets a state still shows', async () => {
-    const { host, grabs } = await openStory('scroll-orphans.html', { pixelsFollowScroll: true });
+    const { host, grabs } = await openStory('scroll-orphans.html', {
+      pixelsFollowScroll: true,
+    });
     const result = await capturePage(host, {
       viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
     });
     const root = result.layerTree.root;
-    expect(
-      root.kind === 'frame' && root.children.some((frame) => frame.name.includes(' · scroll ')),
-    ).toBe(true);
-    // The states photographed the out-of-view backgrounds (a frame is never skipped)…
-    expect(grabs.filter((grab) => grab.scrollY > 0).length).toBeGreaterThan(0);
-    // …but carried none of them: every asset in the tree is one a node draws.
+    expect(nodes(root).some(node => node.interaction?.scrollScene)).toBe(true);
+    // Ancestors survive through visible children; offscreen paint needs no raster.
+    expect(grabs.filter((grab) => grab.scrollY > 0)).toEqual([]);
+    // Every asset in the tree is one a node draws.
     const referenced = new Set<string>();
     const visit = (node: WebImportLayerNode): void => {
       if (node.kind === 'image') referenced.add(node.assetId);
-      for (const fill of node.fills) if (fill.type === 'image') referenced.add(fill.assetId);
+      for (const fill of node.fills)
+        if (fill.type === 'image') referenced.add(fill.assetId);
       if (node.kind === 'frame') node.children.forEach(visit);
     };
     visit(root);
-    expect(result.layerTree.assets.map((asset) => asset.id).filter((id) => !referenced.has(id))).toEqual([]);
+    expect(
+      result.layerTree.assets
+        .map((asset) => asset.id)
+        .filter((id) => !referenced.has(id)),
+    ).toEqual([]);
   });
 });

@@ -18,19 +18,23 @@ export interface IsolateVisualRegionArgs {
  *
  * Only for a page nobody is looking at (a headless or hidden capture page): it restyles the DOM
  * until `restoreVisualRegion` runs, which the host must call even when its pixel grab fails.
+ * Returns the document-space movement caused by unclipping, after affine neutralization.
+ * Hosts rebase their pixel source by this offset without changing the editable image's box.
  */
 export function isolateVisualRegion({
   stateKey,
   savedKey,
   index,
   backgroundOnly,
-}: IsolateVisualRegionArgs): void {
+}: IsolateVisualRegionArgs): { x: number; y: number } {
   const state = globalThis as unknown as Record<string, unknown>;
   const elements = state[stateKey] as (HTMLElement | null)[] | undefined;
   const target = elements?.[index];
   if (!target) throw new Error('Source element is unavailable');
   const saved = new Map<HTMLElement, string | null>();
   state[savedKey] = saved;
+  const scrolls = new Map<HTMLElement, { x: number; y: number }>();
+  state[`${savedKey}_scrolls`] = scrolls;
   const set = (el: HTMLElement, properties: Record<string, string>) => {
     if (!saved.has(el)) saved.set(el, el.getAttribute('style'));
     for (const [name, value] of Object.entries(properties))
@@ -81,9 +85,6 @@ export function isolateVisualRegion({
       'background-image': 'none',
       'border-color': 'transparent',
       'box-shadow': 'none',
-      // Ancestor clipping is represented by the editable hierarchy.
-      // Isolate the whole local raster, including pixels outside it.
-      overflow: 'visible',
       'clip-path': 'none',
       opacity: '1',
       'mix-blend-mode': 'normal',
@@ -103,6 +104,21 @@ export function isolateVisualRegion({
         scale: 'none',
         translate: 'none',
       });
+  // Match the snapshot's neutralized affine coordinate space before unclipping.
+  // Overflow changes can discard an ancestor's scroll offset; those pixels then
+  // move even though the region's editable geometry must stay where it was.
+  const before = target.getBoundingClientRect();
+  const origin = { x: before.x + scrollX, y: before.y + scrollY };
+  for (const ancestor of ancestors) {
+    if (ancestor === target) continue;
+    const el = ancestor as HTMLElement;
+    if (el.scrollLeft || el.scrollTop)
+      scrolls.set(el, { x: el.scrollLeft, y: el.scrollTop });
+    // The editable hierarchy already clips; photograph the whole local image.
+    set(el, { overflow: 'visible' });
+  }
+  const after = target.getBoundingClientRect();
+  return { x: after.x + scrollX - origin.x, y: after.y + scrollY - origin.y };
 }
 
 export interface ShiftVisualRegionArgs {
@@ -391,8 +407,12 @@ export function shiftVisualRegion({
 export function restoreVisualRegion({ savedKey }: { savedKey: string }): void {
   const state = globalThis as unknown as Record<string, unknown>;
   const saved = state[savedKey] as Map<Element, string | null> | undefined;
+  const scrolls = state[`${savedKey}_scrolls`] as
+    | Map<HTMLElement, { x: number; y: number }>
+    | undefined;
   delete state[savedKey];
   delete state[`${savedKey}_shift`];
+  delete state[`${savedKey}_scrolls`];
   if (!saved) return;
   const put = (el: Element, style: string | null) => {
     if (style !== null) return el.setAttribute('style', style);
@@ -404,6 +424,11 @@ export function restoreVisualRegion({ savedKey }: { savedKey: string }): void {
   saved.forEach((style, el) => {
     put(el, style);
     (el as HTMLElement).style?.setProperty('transition', 'none', 'important');
+  });
+  scrolls?.forEach(({ x, y }, el) => {
+    el.style.setProperty('scroll-behavior', 'auto', 'important');
+    el.scrollLeft = x;
+    el.scrollTop = y;
   });
   saved.forEach((_style, el) => getComputedStyle(el).translate);
   saved.forEach((style, el) => put(el, style));

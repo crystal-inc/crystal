@@ -1,6 +1,11 @@
-import { webkit, type Browser, type BrowserContext, type Page } from 'playwright';
+import {
+  webkit,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_CAPTURE_LIMITS, type DomLayer } from '../../src';
+import { DEFAULT_CAPTURE_LIMITS, extractPageLayers, type DomLayer } from '../../src';
 import {
   createWebViewCaptureHost,
   type NativeInvoke,
@@ -129,7 +134,9 @@ function pageState(page: Page) {
       el.getAttribute('style'),
     ),
     animations: document.getAnimations().length,
-    leftovers: Object.keys(globalThis).filter((key) => key.startsWith('__s_')),
+    leftovers: Object.keys(globalThis).filter(
+      (key) => key.startsWith('__s_') || key.startsWith('__crystalCapture_'),
+    ),
   }));
 }
 
@@ -149,6 +156,108 @@ function grab(page: Page, invoke: NativeInvoke = captureSessionInvoke(page)) {
     timeoutMs: DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
   });
 }
+
+describe('webview visual region sessions', () => {
+  it('leaves the next extraction viewport in place after restoring native region styles', async () => {
+    const page = await context.newPage();
+    try {
+      await page.setContent(
+        '<body style="margin:0"><canvas width="80" height="80"></canvas><div style="height:2000px"></div></body>',
+      );
+      const before = await pageState(page);
+      const host = createWebViewCaptureHost(
+        captureSessionInvoke(page),
+        'handoff',
+        async () => null,
+        { raster: scratchPageRaster(scratch) },
+      );
+      const result = await extractPageLayers(host, {
+        limits: DEFAULT_CAPTURE_LIMITS,
+        nextViewport: { x: 0, y: 600 },
+      });
+      expect(result.layerTree.assets).toHaveLength(1);
+      expect(await pageState(page)).toEqual({ ...before, scrollY: 600 });
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps repeated tiled grabs isolated, preserves pixels, and restores styles on dispose', async () => {
+    const page = await openCard(POSITIONED);
+    const before = await pageState(page);
+    const invoke = captureSessionInvoke(page);
+    const host = createWebViewCaptureHost(invoke, 'regions', async () => null, {
+      raster: scratchPageRaster(scratch),
+    });
+    const request = {
+      stateKey: '__s',
+      index: 0,
+      layer: { rect: { x: 0, y: 2000, width: 200, height: 900 } } as DomLayer,
+      documentRect: { x: 0, y: 2000, width: 200, height: 900 },
+      backgroundOnly: false,
+      extent: VIEWPORT,
+      timeoutMs: DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
+    };
+    const standalone = await host.captureVisualRegion(request);
+    const session = host.createVisualRegionSession!();
+    try {
+      for (let index = 0; index < 8; index++) {
+        expect(await session.capture(request)).toBe(standalone);
+        expect((await pageState(page)).scrollY).toBe(before.scrollY);
+        expect(
+          await page
+            .locator('body > div')
+            .first()
+            .evaluate((el) => getComputedStyle(el).visibility),
+        ).toBe('hidden');
+      }
+    } finally {
+      await session.dispose();
+    }
+    await session.dispose();
+    expect(await pageState(page)).toEqual(before);
+    await expect(session.capture(request)).rejects.toThrow('disposed');
+    await page.close();
+  });
+
+  it.each(['snapshot failed', 'capture cancelled'])(
+    'restores a failed session: %s',
+    async (message) => {
+      const page = await openCard(POSITIONED);
+      const before = await pageState(page);
+      const invokePage = captureSessionInvoke(page);
+      const host = createWebViewCaptureHost(
+        async (command, args) => {
+          if (command === 'capture_session_snapshot') throw new Error(message);
+          return invokePage(command, args);
+        },
+        'regions',
+        async () => null,
+        { raster: scratchPageRaster(scratch) },
+      );
+      const session = host.createVisualRegionSession!();
+      try {
+        await expect(
+          session.capture({
+            stateKey: '__s',
+            index: 0,
+            layer: {
+              rect: { x: 0, y: 2000, width: 200, height: 900 },
+            } as DomLayer,
+            documentRect: { x: 0, y: 2000, width: 200, height: 900 },
+            backgroundOnly: false,
+            extent: VIEWPORT,
+            timeoutMs: DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
+          }),
+        ).rejects.toThrow(message);
+      } finally {
+        await session.dispose();
+      }
+      expect(await pageState(page)).toEqual(before);
+      await page.close();
+    },
+  );
+});
 
 describe('webview region grabs below the fold', () => {
   it('photographs a positioned region as it is laid out, without scrolling the page', async () => {
@@ -211,8 +320,10 @@ describe('webview region grabs below the fold', () => {
         }
         return native(command, args);
       };
-      if (failure === 'empty') await expect(grab(page, invoke)).resolves.toBeNull();
-      else await expect(grab(page, invoke)).rejects.toBe('capture-session-closed');
+      if (failure === 'empty')
+        await expect(grab(page, invoke)).resolves.toBeNull();
+      else
+        await expect(grab(page, invoke)).rejects.toBe('capture-session-closed');
       expect(snapshots, failure).toBe(2);
       expect(await pageState(page), failure).toEqual(before);
       await page.close();
