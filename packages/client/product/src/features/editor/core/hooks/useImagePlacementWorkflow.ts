@@ -1,4 +1,5 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { MIN_DRAG_SCREEN_PX } from '@repo/renderer/config';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
@@ -10,6 +11,7 @@ import {
   readFileAsDataURL,
   getImageDimensions,
   isInputOwnedEvent,
+  createInputDismissalClickGuard,
 } from '@repo/shared';
 import { toWorldPoint, buildImageNode } from '../operations/imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
@@ -36,6 +38,9 @@ export function useImagePlacementWorkflow() {
   const preparingRef = useRef(false);
   const pendingDropRef = useRef(pendingDrop);
   const insertingRef = useRef(false);
+  const [placementClick] = useState(() =>
+    createInputDismissalClickGuard('create-element', MIN_DRAG_SCREEN_PX),
+  );
   pendingDropRef.current = pendingDrop;
 
   const prepareFile = useCallback(
@@ -197,7 +202,15 @@ export function useImagePlacementWorkflow() {
 
   return {
     state: { pendingDrop, isMain: session?.main !== false },
-    actions: { placeNode },
+    actions: {
+      placementPointerDown: placementClick.pointerDown,
+      placementPointerMove: placementClick.pointerMove,
+      placementPointerCancel: placementClick.pointerCancel,
+      placeNodeOnClick: (event: MouseEvent) => {
+        if (placementClick.allowsClick(event))
+          return placeNode(event.clientX, event.clientY);
+      },
+    },
   };
 }
 

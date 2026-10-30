@@ -1,4 +1,11 @@
-import { measureDevWork, isInputOwnedEvent } from '@repo/shared';
+import {
+  measureDevWork,
+  isInputOwnedEvent,
+  wasInputDismissal,
+  isInputDismissalClickBlocked,
+  type CanvasClickAction,
+} from '@repo/shared';
+import { exceedsDragThreshold } from './helpers/DragTracker';
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
@@ -36,6 +43,11 @@ export type EscapeResolution =
 
 export interface InputHandler extends EnginePlugin {
   readonly priority: number;
+  /** The click action this press would perform; input-dismissal policy is centralized in @repo/shared. */
+  clickAction?(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): CanvasClickAction | null;
   isActiveInMode(mode: InteractionMode): boolean;
   canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
   onPointerDown(
@@ -79,6 +91,12 @@ export type InteractionCancelReason =
   | 'context-changed'
   | 'reset'
   | 'destroy';
+
+interface DeferredInputPress {
+  readonly event: PointerEvent;
+  readonly tool: ReturnType<SharedEngineContext['state']['getActiveTool']>;
+  readonly viewport: ReturnType<SharedEngineContext['state']['getViewport']>;
+}
 
 interface InteractionDispatchResult {
   readonly handled: boolean;
@@ -144,6 +162,7 @@ export abstract class BaseInputHandler implements InputHandler {
 export class InteractionLayer extends EngineLayer {
   private mode: InteractionMode = 'select';
   private activeHandler: InputHandler | null = null;
+  private deferredInputPress: DeferredInputPress | null = null;
   private activePointerId: number | null = null;
   private activeEvent: PointerEvent | null = null;
   private activeCanvas: HTMLCanvasElement | null = null;
@@ -242,7 +261,10 @@ export class InteractionLayer extends EngineLayer {
     // handler afterwards asks about a gesture that no longer exists — the
     // release of a drag would report itself as a selection.
     const activeBefore = this.activeHandler;
-    const gestureBefore = activeBefore?.latencyGesture?.(event) ?? null;
+    const gestureBefore =
+      this.deferredInputPress === null
+        ? (activeBefore?.latencyGesture?.(event) ?? null)
+        : null;
     let latencyReservation =
       gestureBefore === null
         ? null
@@ -356,9 +378,11 @@ export class InteractionLayer extends EngineLayer {
           pointerId: event.pointerId,
           handler: activeHandler.name,
         }));
-        beforeHandle(activeHandler);
-        return this.handled(
-          this.track(activeHandler.onPointerDown(event, canvas)),
+        return this.beginPointerDown(
+          activeHandler,
+          event,
+          canvas,
+          beforeHandle,
         );
       }
       for (const plugin of this.plugins) {
@@ -384,8 +408,7 @@ export class InteractionLayer extends EngineLayer {
             pageId: this.activePageId,
             graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
           }));
-          beforeHandle(handler);
-          return this.handled(this.track(handler.onPointerDown(event, canvas)));
+          return this.beginPointerDown(handler, event, canvas, beforeHandle);
         }
       }
       devTrace('interaction.no-handler', () => ({
@@ -400,10 +423,31 @@ export class InteractionLayer extends EngineLayer {
       )
         return { handled: false };
       if (this.activeHandler) {
+        const handler = this.activeHandler;
+        let downTask: Promise<void> | undefined;
+        const pending = this.deferredInputPress;
+        if (pending) {
+          const down = pending.event;
+          const scale = pending.viewport.scale;
+          if (
+            !exceedsDragThreshold(
+              (event.clientX - down.clientX) / scale,
+              (event.clientY - down.clientY) / scale,
+              scale,
+            )
+          )
+            return { handled: true };
+          this.deferredInputPress = null;
+          beforeHandle(handler);
+          downTask = this.track(handler.onPointerDown(down, canvas));
+        }
         this.activeEvent = event;
-        beforeHandle(this.activeHandler);
+        beforeHandle(handler);
+        const moveTask = this.track(handler.onPointerMove(event, canvas));
         return this.handled(
-          this.track(this.activeHandler.onPointerMove(event, canvas)),
+          downTask && moveTask
+            ? Promise.all([downTask, moveTask]).then(() => undefined)
+            : (moveTask ?? downTask),
         );
       } else {
         let handled = false;
@@ -438,6 +482,12 @@ export class InteractionLayer extends EngineLayer {
         graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
       }));
       this.activeEvent = event;
+      if (this.deferredInputPress) {
+        this.deferredInputPress = null;
+        this.activePointerId = null;
+        if (!handler.isInteractionActive()) this.clearActive();
+        return { handled: true };
+      }
       beforeHandle(handler);
       const task = this.track(handler.onPointerUp(event, canvas));
       this.activePointerId = null;
@@ -464,6 +514,31 @@ export class InteractionLayer extends EngineLayer {
       return { handled: true };
     }
     return { handled: false };
+  }
+
+  private beginPointerDown(
+    handler: InputHandler,
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+    beforeHandle: (handler: InputHandler) => void,
+  ): InteractionDispatchResult {
+    if (
+      wasInputDismissal(event) &&
+      isInputDismissalClickBlocked(
+        event,
+        handler.clickAction?.(event, canvas) ?? null,
+      )
+    ) {
+      const state = this.context!.state;
+      this.deferredInputPress = {
+        event,
+        tool: { ...state.getActiveTool() },
+        viewport: { ...state.getViewport() },
+      };
+      return { handled: true };
+    }
+    beforeHandle(handler);
+    return this.handled(this.track(handler.onPointerDown(event, canvas)));
   }
 
   cancelActive(
@@ -662,6 +737,24 @@ export class InteractionLayer extends EngineLayer {
       this.cancelPendingLatencyReservations(context.canvas);
     }
     if (!handler) return;
+    const pending = this.deferredInputPress;
+    if (pending) {
+      const tool = state.getActiveTool();
+      const viewport = state.getViewport();
+      // A deferred press must never create at a different camera position or
+      // through a tool selected after that press. Ordinary live gestures keep
+      // their existing behavior.
+      if (
+        tool.activeTool !== pending.tool.activeTool ||
+        tool.activeSubTool !== pending.tool.activeSubTool ||
+        viewport.x !== pending.viewport.x ||
+        viewport.y !== pending.viewport.y ||
+        viewport.scale !== pending.viewport.scale
+      ) {
+        this.cancelActive('context-changed');
+        return;
+      }
+    }
     if (this.activeEditable && !state.isEditable()) {
       this.cancelActive('context-changed');
       return;
@@ -682,6 +775,7 @@ export class InteractionLayer extends EngineLayer {
   }
 
   private clearActive(): void {
+    this.deferredInputPress = null;
     this.activeHandler = null;
     this.activePointerId = null;
     this.activeEvent = null;

@@ -133,3 +133,11 @@ export {
 } from './utils/devWorkTiming';
 
 export { isInputTarget, isInputOwnedEvent } from './dom/inputOwnership';
+export {
+  markInputDismissal,
+  createInputDismissalClickGuard,
+  wasInputDismissal,
+  isInputDismissalClickBlocked,
+  INPUT_DISMISSAL_BLOCKED_CLICK_ACTIONS,
+  type CanvasClickAction,
+} from './dom/inputDismissal';

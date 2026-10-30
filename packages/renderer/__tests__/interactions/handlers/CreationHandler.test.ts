@@ -27,7 +27,10 @@ import {
   type NodeType,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
-import { uniformValue } from '@repo/shared';
+import { uniformValue, markInputDismissal } from '@repo/shared';
+import { InteractionLayer } from '../../../src/interactions/InteractionLayer';
+import { PenCreationHandler } from '../../../src/interactions/handlers/PenCreationHandler';
+import { PencilCreationHandler } from '../../../src/interactions/handlers/PencilCreationHandler';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
@@ -131,6 +134,8 @@ function makeHarness(options: HarnessOptions = {}) {
 
   const state = {
     isEditable: () => true,
+    getActivePageId: () => 'page-a',
+    subscribe: () => () => {},
     getActiveTool: () => active,
     getTheme: () => ({ theme: 'light', selectionColor: 0x0d99ffff }),
     getViewport: () => viewport,
@@ -3084,5 +3089,126 @@ it('keeps the Hug parent current throughout drawing a new rect', async () => {
     system.destroy();
     h.graph.destroy();
     h.otherGraph.destroy();
+  }
+});
+
+describe('input-dismissal creation policy with real tools', () => {
+  it.each([
+    ['shapes', 'rect'],
+    ['shapes', 'line'],
+    ['frame', ''],
+    ['frame', 'section'],
+    ['text', ''],
+    ['pen', 'pen'],
+    ['pen', 'pencil'],
+  ])(
+    'does not begin %s/%s creation on the click that dismisses the composer',
+    async (tool, subTool) => {
+      const h = makeHarness();
+      h.setTool(tool, subTool);
+      const layer = new InteractionLayer();
+      const pen = new PenCreationHandler();
+      const pencil = new PencilCreationHandler();
+      layer.register(h.handler);
+      layer.register(pen);
+      layer.register(pencil);
+      layer.initAll(h.context);
+      const canvas = canvasWithRect();
+      try {
+        const press = down(10, 10);
+        markInputDismissal(press);
+        layer.route(press, canvas);
+        layer.route(up(10, 10), canvas);
+        await h.context.interactionTasks.awaitCurrentTasks();
+        expect(h.graph.getAllNodes().size).toBe(0);
+        expect(h.localScene.isEmpty()).toBe(true);
+        expect(pen.isInteractionActive()).toBe(false);
+        expect(pencil.isInteractionActive()).toBe(false);
+        expect(h.setActiveTool).not.toHaveBeenCalled();
+      } finally {
+        layer.destroy();
+      }
+    },
+  );
+
+  it.each([
+    ['shapes', 'rect'],
+    ['frame', ''],
+    ['text', ''],
+    ['pen', 'pencil'],
+  ])(
+    'creates %s/%s on the first drag starting in a focused composer',
+    async (tool, subTool) => {
+      const h = makeHarness();
+      h.setTool(tool, subTool);
+      const layer = new InteractionLayer();
+      layer.register(h.handler);
+      layer.register(new PencilCreationHandler());
+      layer.initAll(h.context);
+      const canvas = canvasWithRect();
+      try {
+        const press = down(10, 10);
+        markInputDismissal(press);
+        layer.route(press, canvas);
+        layer.route(move(70, 90, { buttons: 1 }), canvas);
+        layer.route(up(70, 90), canvas);
+        await h.context.interactionTasks.awaitCurrentTasks();
+        expect(h.graph.getAllNodes().size).toBe(1);
+        expect(h.localScene.isEmpty()).toBe(true);
+      } finally {
+        layer.destroy();
+      }
+    },
+  );
+
+  it('keeps clicking existing text available while the text tool dismisses the composer', async () => {
+    const h = makeHarness();
+    h.seedText();
+    h.setTool('text');
+    const layer = new InteractionLayer();
+    layer.register(h.handler);
+    layer.initAll(h.context);
+    const canvas = canvasWithRect();
+    try {
+      const press = down(40, 40);
+      markInputDismissal(press);
+      layer.route(press, canvas);
+      layer.route(up(40, 40), canvas);
+      await h.context.interactionTasks.awaitCurrentTasks();
+      expect(h.graph.getAllNodes().size).toBe(1);
+      expect(h.enterEditing).toHaveBeenCalledWith(
+        'existing-text',
+        undefined,
+        expect.anything(),
+      );
+      expect(h.commit).not.toHaveBeenCalled();
+    } finally {
+      layer.destroy();
+    }
+  });
+});
+
+it('keeps an existing pen path intact when a click only dismisses the composer', () => {
+  const h = makeHarness();
+  h.setTool('pen', 'pen');
+  const layer = new InteractionLayer();
+  const pen = new PenCreationHandler();
+  layer.register(pen);
+  layer.initAll(h.context);
+  const canvas = canvasWithRect();
+  try {
+    layer.route(down(10, 10), canvas);
+    layer.route(up(10, 10), canvas);
+    expect(pen.getPenPreviewState()?.vertices).toHaveLength(1);
+    const press = down(50, 50);
+    markInputDismissal(press);
+    layer.route(press, canvas);
+    layer.route(up(50, 50), canvas);
+    expect(pen.getPenPreviewState()?.vertices).toHaveLength(1);
+    layer.route(down(90, 90), canvas);
+    layer.route(up(90, 90), canvas);
+    expect(pen.getPenPreviewState()?.vertices).toHaveLength(2);
+  } finally {
+    layer.destroy();
   }
 });

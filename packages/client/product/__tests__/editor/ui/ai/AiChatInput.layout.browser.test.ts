@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { expect, it, vi } from 'vitest';
 import { page, userEvent } from '@vitest/browser/context';
+import { isInputDismissalClickBlocked } from '@repo/shared';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
 import tailwindCss from 'tailwindcss/index.css?raw';
@@ -79,6 +80,7 @@ it.each([true, false])(
     const outside = document.createElement('div');
     document.body.append(outside);
     const sawFocus = vi.fn();
+    const sawDismissal = vi.fn();
     try {
       for (const label of ['Canvas', 'Layers', 'Properties']) {
         const target = document.createElement(
@@ -89,6 +91,7 @@ it.each([true, false])(
         target.style.cssText = 'display:block;width:100px;height:30px';
         target.addEventListener('pointerdown', (event) => {
           sawFocus(document.activeElement === f.input);
+          sawDismissal(isInputDismissalClickBlocked(event, 'create-element'));
           event.preventDefault();
           event.stopPropagation();
         });
@@ -98,6 +101,7 @@ it.each([true, false])(
         await page.getByRole('button', { name: label, exact: true }).click();
         expect(document.activeElement).not.toBe(f.input);
         expect(sawFocus).toHaveBeenLastCalledWith(false);
+        expect(sawDismissal).toHaveBeenLastCalledWith(true);
         await userEvent.keyboard('j');
         expect(document.activeElement).not.toBe(f.input);
         expect(
