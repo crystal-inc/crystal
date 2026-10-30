@@ -17,6 +17,9 @@ const MAX_HEADERS = 64;
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 /** Bytes per `String.fromCharCode` call when encoding; well under the argument limit. */
 const ENCODE_SLICE = 0x8000;
+/** Backoff for re-opening a subscription that ended without delivering anything. */
+const RESUBSCRIBE_MIN_MS = 1000;
+const RESUBSCRIBE_MAX_MS = 30_000;
 
 function agentError(code: string): Error {
   return new Error(`LOCAL_AGENT_${code}`);
@@ -60,6 +63,15 @@ function readFrame(value: unknown): Frame | null {
   return frame as unknown as Frame;
 }
 
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((entry) => typeof entry === 'string')
+  );
+}
+
 function stringField(payload: Payload, key: string): string {
   const value = payload[key];
   if (typeof value !== 'string') throw agentError('INVALID_FRAME');
@@ -80,20 +92,45 @@ function rpcPath(url: URL): string {
  * - `fetch` sends one `agent-rpc` and answers once its head arrives, with a body fed by its
  *   chunks; the helper always sends a head first. A frame out of sequence, or a malformed one,
  *   fails the request and cancels it in the helper.
- * - One native document subscription is shared by every listener. Binding a principal ends the
- *   helper's subscription, so `bindPrincipal` opens a new one while anyone listens. The helper
- *   cannot be told to stop a subscription: with no listener left, writes are dropped here.
+ * - One native document subscription is shared by every listener. Binding the bound principal
+ *   again keeps the helper's session; binding another ends it, so `bindPrincipal` then opens a
+ *   new subscription and resyncs every document while anyone listens.
+ * - No agent write is lost silently. A write that arrives with no listener marks its document
+ *   owed, and the next listener is told to resync it. When the subscription ends while anyone
+ *   listens (the helper ended or failed it, or sent a bad frame) it is opened again and every
+ *   document seen is resynced, since what was missed in the gap is unknown. Re-opening after a
+ *   subscription that delivered nothing backs off, so an unbound helper is not polled hot.
  */
 export function createNativeLocalAgentHost(
   invoke: NativeInvoke,
   channel: ChannelFactory,
+  schedule: (run: () => void, delayMs: number) => void = (run, delayMs) => {
+    setTimeout(run, delayMs);
+  },
 ): LocalAgentHost {
   const listeners = new Set<(update: LocalAgentUpdate) => void>();
   /** The live subscription's token; a frame of any other is from one that was replaced. */
   let subscription: object | null = null;
+  /** Documents open here or written by the agent; resynced when a gap's losses are unknown. */
+  const seen = new Set<string>();
+  /** Documents whose agent writes were dropped for want of a listener. */
+  const owed = new Set<string>();
+  /** Consecutive subscriptions that ended without delivering anything. */
+  let barren = 0;
+  /** The principal this host last bound; binding it again keeps the helper's session. */
+  let boundPrincipal: string | null = null;
 
-  const cancel = (requestId: string) => {
-    void invoke('local_agent_rpc_cancel', { requestId }).catch(() => undefined);
+  const deliver = (update: LocalAgentUpdate) => {
+    if (listeners.size === 0) {
+      owed.add(update.documentId);
+      return;
+    }
+    for (const listener of listeners) listener(update);
+  };
+
+  const resync = (documentIds: Iterable<string>) => {
+    for (const documentId of [...documentIds])
+      deliver({ kind: 'resync', documentId });
   };
 
   function subscribe() {
@@ -101,7 +138,24 @@ export function createNativeLocalAgentHost(
     subscription = token;
     let expected = 0;
     const end = () => {
-      if (subscription === token) subscription = null;
+      if (subscription !== token) return;
+      subscription = null;
+      if (listeners.size === 0) {
+        for (const documentId of seen) owed.add(documentId);
+        return;
+      }
+      barren = expected === 0 ? barren + 1 : 0;
+      const reopen = () => {
+        if (subscription !== null || listeners.size === 0) return;
+        subscribe();
+        resync(seen);
+      };
+      if (barren === 0) reopen();
+      else
+        schedule(
+          reopen,
+          Math.min(RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS * 2 ** (barren - 1)),
+        );
     };
     const events = channel((value) => {
       if (subscription !== token) return;
@@ -112,22 +166,19 @@ export function createNativeLocalAgentHost(
         (frame.sequence !== expected && frame.payload.kind !== 'error')
       )
         return end();
-      expected++;
       const { payload } = frame;
       try {
         if (payload.kind === 'document-agent-update') {
-          const update: LocalAgentUpdate = {
-            kind: 'update',
-            documentId: stringField(payload, 'documentId'),
-            update: base64ToBytes(stringField(payload, 'update')),
-          };
-          for (const listener of listeners) listener(update);
+          const documentId = stringField(payload, 'documentId');
+          const update = base64ToBytes(stringField(payload, 'update'));
+          expected++;
+          seen.add(documentId);
+          deliver({ kind: 'update', documentId, update });
         } else if (payload.kind === 'document-resync-required') {
-          const resync: LocalAgentUpdate = {
-            kind: 'resync',
-            documentId: stringField(payload, 'documentId'),
-          };
-          for (const listener of listeners) listener(resync);
+          const documentId = stringField(payload, 'documentId');
+          expected++;
+          seen.add(documentId);
+          deliver({ kind: 'resync', documentId });
         } else end();
       } catch {
         end();
@@ -151,7 +202,17 @@ export function createNativeLocalAgentHost(
   return {
     async bindPrincipal(principalId) {
       await invoke('local_ai_bind_principal', { principalId });
-      if (listeners.size > 0) subscribe();
+      if (principalId === boundPrincipal) {
+        // The helper kept the session; only a subscription that ended needs opening.
+        if (listeners.size > 0 && subscription === null) subscribe();
+        return;
+      }
+      boundPrincipal = principalId;
+      // A new principal's session holds no replicas and ended the old subscription.
+      if (listeners.size > 0) {
+        subscribe();
+        resync(seen);
+      } else for (const documentId of seen) owed.add(documentId);
     },
 
     async fetch(request) {
@@ -173,6 +234,13 @@ export function createNativeLocalAgentHost(
       const requestId = `agent-rpc-${crypto.randomUUID()}`;
 
       return new Promise<Response>((resolve, reject) => {
+        /** Settles once the request is written to the helper; a cancel must never overtake it. */
+        let written: Promise<unknown> = Promise.resolve();
+        const cancel = () => {
+          void written
+            .then(() => invoke('local_agent_rpc_cancel', { requestId }))
+            .catch(() => undefined);
+        };
         let expected = 0;
         let finished = false;
         let sink: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -190,7 +258,7 @@ export function createNativeLocalAgentHost(
         };
         const onAbort = () => {
           if (finished) return;
-          cancel(requestId);
+          cancel();
           fail(abortError(signal));
         };
 
@@ -202,7 +270,7 @@ export function createNativeLocalAgentHost(
             frame.requestId === requestId &&
             (frame.sequence === expected || frame.payload.kind === 'error');
           if (!valid) {
-            cancel(requestId);
+            cancel();
             return fail(agentError('INVALID_FRAME'));
           }
           expected++;
@@ -218,15 +286,15 @@ export function createNativeLocalAgentHost(
               );
             }
             if (!headed) {
-              const status = payload.status;
+              const { status, headers } = payload;
               if (
                 payload.kind !== 'agent-rpc-head' ||
                 typeof status !== 'number' ||
                 status < 200 ||
-                status > 599
+                status > 599 ||
+                !isStringRecord(headers)
               )
                 throw agentError('INVALID_FRAME');
-              headed = true;
               const stream = NULL_BODY_STATUSES.has(status)
                 ? null
                 : new ReadableStream<Uint8Array>({
@@ -236,15 +304,14 @@ export function createNativeLocalAgentHost(
                     cancel() {
                       if (finished) return;
                       settle();
-                      cancel(requestId);
+                      cancel();
                     },
                   });
-              resolve(
-                new Response(stream, {
-                  status,
-                  headers: payload.headers as Record<string, string>,
-                }),
-              );
+              // Built before the request counts as answered: a head the Response refuses
+              // rejects the request rather than erroring a body nobody holds.
+              const response = new Response(stream, { status, headers });
+              headed = true;
+              resolve(response);
               return;
             }
             if (payload.kind === 'agent-rpc-chunk') {
@@ -254,13 +321,13 @@ export function createNativeLocalAgentHost(
               sink?.close();
             } else throw agentError('INVALID_FRAME');
           } catch (error) {
-            cancel(requestId);
+            cancel();
             fail(error);
           }
         });
 
         signal.addEventListener('abort', onAbort, { once: true });
-        invoke('local_agent_rpc', {
+        written = invoke('local_agent_rpc', {
           request: {
             kind: 'agent-rpc',
             method,
@@ -270,11 +337,14 @@ export function createNativeLocalAgentHost(
           },
           requestId,
           channel: events,
-        }).catch(fail);
+        });
+        written.catch(fail);
       });
     },
 
     openDocument(documentId, snapshot) {
+      seen.add(documentId);
+      owed.delete(documentId);
       return documentFrame({
         kind: 'document-open',
         documentId,
@@ -291,12 +361,25 @@ export function createNativeLocalAgentHost(
     },
 
     closeDocument(documentId) {
+      seen.delete(documentId);
+      owed.delete(documentId);
       return documentFrame({ kind: 'document-close', documentId });
     },
 
     subscribeAgentUpdates(listener) {
       listeners.add(listener);
       if (subscription === null) subscribe();
+      if (owed.size > 0) {
+        const missed = [...owed];
+        owed.clear();
+        // After the caller holds its unsubscribe, as a write would arrive.
+        queueMicrotask(() => {
+          for (const documentId of missed)
+            if (listeners.has(listener))
+              listener({ kind: 'resync', documentId });
+            else owed.add(documentId);
+        });
+      }
       return () => {
         listeners.delete(listener);
       };

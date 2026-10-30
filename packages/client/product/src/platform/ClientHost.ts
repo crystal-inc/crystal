@@ -489,8 +489,13 @@ export type LocalAgentUpdate =
 
 /**
  * The on-device design agent behind the local helper: its RPC contract and the editor's
- * document replicas it writes into. Bind a principal before first use; binding again ends the
- * previous principal's session.
+ * document replicas it writes into. Bind a principal before first use. Binding the principal
+ * already bound is a no-op that keeps its session (agent, replicas, running turns); binding
+ * another principal ends the previous one's session.
+ *
+ * Agent writes are never lost silently: a listener is sent `resync` for every document whose
+ * writes it may have missed (none listening, or a subscription gap), and answers with a fresh
+ * `openDocument`.
  */
 export interface LocalAgentHost {
   bindPrincipal(principalId: string): Promise<void>;
