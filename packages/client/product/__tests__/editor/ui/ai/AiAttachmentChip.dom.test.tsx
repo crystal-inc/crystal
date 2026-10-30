@@ -11,26 +11,44 @@ import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger
 import { AiAttachmentChip } from '@/features/editor/ui/ai/AiAttachmentChip';
 
 afterEach(cleanup);
-it('keeps only the file icon in the tray and floats a larger preview on hover', async () => {
+it('opens tray previews only on click or keyboard activation, like inline references', async () => {
+  const user = userEvent.setup();
   render(
-    <ul>
-      <AiAttachmentChip
-        attachment={{
-          id: 'image',
-          kind: 'image',
-          name: 'photo.png',
-          previewUrl: 'asset://photo',
-        }}
-      />
-    </ul>,
+    <>
+      <ul>
+        <AiAttachmentChip
+          attachment={{
+            id: 'image',
+            kind: 'image',
+            name: 'photo.png',
+            previewUrl: 'asset://photo',
+          }}
+        />
+      </ul>
+      <button type='button'>Outside preview</button>
+    </>,
   );
-  expect(screen.queryByRole('img')).toBeNull();
   const trigger = screen.getByRole('button', { name: 'Preview photo.png' });
-  fireEvent.mouseEnter(trigger);
+  await user.hover(trigger);
+  expect(screen.queryByRole('img')).toBeNull();
+  await user.tab();
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole('img')).toBeNull();
+  await user.keyboard('{Enter}');
   const preview = await screen.findByRole('img', { name: 'photo.png' });
   expect(preview.getAttribute('src')).toBe('asset://photo');
   expect(trigger.closest('ul')?.contains(preview)).toBe(false);
-  fireEvent.mouseLeave(trigger);
+  await user.unhover(trigger);
+  expect(screen.getByRole('img', { name: 'photo.png' })).toBe(preview);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('img')).toBeNull());
+  await user.click(trigger);
+  await screen.findByRole('img', { name: 'photo.png' });
+  await user.click(screen.getByRole('button', { name: 'Outside preview' }));
+  await waitFor(() => expect(screen.queryByRole('img')).toBeNull());
+  await user.click(trigger);
+  await screen.findByRole('img', { name: 'photo.png' });
+  await user.click(trigger);
   await waitFor(() => expect(screen.queryByRole('img')).toBeNull());
 });
 
@@ -39,7 +57,6 @@ it('opens a desktop-only fallback from an inline file reference without creating
   render(
     <AiAttachmentTrigger
       attachment={{ id: 'legacy', kind: 'file', name: 'slides.ppt' }}
-      mode='inline'
       resolvePreview={async () => ({ kind: 'external', open })}
     >
       1
@@ -60,7 +77,6 @@ it('retries a supported preview even when a desktop fallback is available', asyn
   render(
     <AiAttachmentTrigger
       attachment={{ id: 'bad', kind: 'image', name: 'bad.png' }}
-      mode='inline'
       resolvePreview={async () => ({
         kind: 'image',
         src: 'asset://bad',
@@ -93,7 +109,6 @@ it('allows another attempt from an inline reference after a transient viewer err
   render(
     <AiAttachmentTrigger
       attachment={{ id: 'retry', kind: 'image', name: 'retry.png' }}
-      mode='inline'
       resolvePreview={resolvePreview}
     >
       1
@@ -146,10 +161,16 @@ it.each(['direct', 'during hover'] as const)(
       </AiAttachmentTrigger>,
     );
     const trigger = screen.getByRole('button', { name: 'Preview clip.mp4' });
-    if (click === 'during hover') await user.hover(trigger);
+    if (click === 'during hover') {
+      await user.hover(trigger);
+      expect(resolvePreview).not.toHaveBeenCalled();
+    }
     await user.click(trigger);
     expect(resolvePreview).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'clip.mp4' })).toBeNull();
+    await user.click(
+      await screen.findByRole('button', { name: 'Open document: clip.mp4' }),
+    );
     resolve({
       kind: 'video',
       src: 'crystal-file://clip',
@@ -185,8 +206,10 @@ it('retries direct source resolution after a failure without opening the fallbac
     name: 'Preview retry-direct.png',
   });
   await user.click(trigger);
-  expect(screen.queryByRole('dialog')).toBeNull();
-  await user.click(trigger);
+  expect(screen.queryByRole('dialog', { name: 'retry-direct.png' })).toBeNull();
+  await user.click(
+    await screen.findByRole('button', { name: 'Open image: retry-direct.png' }),
+  );
   const dialog = await screen.findByRole('dialog', {
     name: 'retry-direct.png',
   });
@@ -219,19 +242,29 @@ it('retries a direct preview after a renderer failure when an external fallback 
     name: 'Preview retry-renderer.png',
   });
   await user.click(trigger);
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Open image: retry-renderer.png',
+    }),
+  );
   const dialog = await screen.findByRole('dialog', {
     name: 'retry-renderer.png',
   });
   fireEvent.error(dialog.querySelector('img')!);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await user.click(trigger);
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Open image: retry-renderer.png',
+    }),
+  );
   expect(openExternal).not.toHaveBeenCalled();
   expect(
     await screen.findByRole('dialog', { name: 'retry-renderer.png' }),
   ).toBeTruthy();
 });
 
-it('honors the external action displayed by a tray hover card', async () => {
+it('honors the external action displayed by a clicked tray preview', async () => {
   const user = userEvent.setup({ skipHover: true });
   const open = vi.fn(async () => undefined);
   render(
@@ -242,7 +275,7 @@ it('honors the external action displayed by a tray hover card', async () => {
       legacy.ppt
     </AiAttachmentTrigger>,
   );
-  await user.hover(screen.getByRole('button', { name: 'Preview legacy.ppt' }));
+  await user.click(screen.getByRole('button', { name: 'Preview legacy.ppt' }));
   await user.click(
     await screen.findByRole('button', {
       name: 'Open in default app: legacy.ppt',
@@ -252,39 +285,39 @@ it('honors the external action displayed by a tray hover card', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('honors the displayed external fallback after a renderer fails with a preview requested', async () => {
-  const user = userEvent.setup({ skipHover: true });
+it('does not reopen a preview on focus after a viewer failure', async () => {
+  const user = userEvent.setup();
   const openExternal = vi.fn(async () => undefined);
   render(
     <AiAttachmentTrigger
-      attachment={{
-        id: 'fallback-action',
-        kind: 'image',
-        name: 'fallback-action.png',
-      }}
+      attachment={{ id: 'focus-retry', kind: 'image', name: 'focus-retry.png' }}
       resolvePreview={async () => ({
         kind: 'image',
-        src: 'crystal-file://fallback-action',
+        src: 'crystal-file://focus-retry',
         openExternal,
       })}
     >
-      fallback-action.png
+      focus-retry.png
     </AiAttachmentTrigger>,
   );
   const trigger = screen.getByRole('button', {
-    name: 'Preview fallback-action.png',
+    name: 'Preview focus-retry.png',
   });
   await user.click(trigger);
-  const dialog = await screen.findByRole('dialog', {
-    name: 'fallback-action.png',
-  });
-  // A focus notification can request the floating card before the media error closes the viewer.
-  fireEvent.focus(trigger);
+  await user.click(
+    await screen.findByRole('button', { name: 'Open image: focus-retry.png' }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'focus-retry.png' });
   fireEvent.error(dialog.querySelector('img')!);
-  const externalAction = await screen.findByRole('button', {
-    name: 'Open in default app: fallback-action.png',
-  });
-  await user.click(externalAction);
-  expect(openExternal).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  trigger.focus();
+  expect(document.querySelector('[data-attachment-preview]')).toBeNull();
+  await user.click(trigger);
+  await user.click(
+    await screen.findByRole('button', { name: 'Open image: focus-retry.png' }),
+  );
+  expect(
+    await screen.findByRole('dialog', { name: 'focus-retry.png' }),
+  ).toBeTruthy();
+  expect(openExternal).not.toHaveBeenCalled();
 });

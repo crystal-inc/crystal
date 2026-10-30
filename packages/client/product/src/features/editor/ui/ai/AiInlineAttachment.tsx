@@ -25,7 +25,6 @@ export function AiInlineAttachment({
       >
         <AiAttachmentTrigger
           attachment={attachment}
-          mode='inline'
           resolvePreview={resolvePreview}
           className='chat-inline-attachment-reference mx-0.5 inline-flex cursor-pointer items-baseline gap-0.5 whitespace-nowrap text-app-label-faint'
         >

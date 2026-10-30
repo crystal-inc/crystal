@@ -1,11 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import {
-  FloatingPortal,
-  safePolygon,
-  useHover,
-  useInteractions,
-  useOverlay,
-} from '@repo/ui-kit/overlays';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { File, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -49,13 +43,11 @@ export function AiAttachmentTrigger({
   children,
   className,
   resolvePreview,
-  mode = 'tray',
 }: {
   attachment: AiAttachmentRef;
   children: ReactNode;
   className?: string;
   resolvePreview?: ResolveAttachmentPreview;
-  mode?: 'inline' | 'tray';
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -106,37 +98,24 @@ export function AiAttachmentTrigger({
     setFailedSource(null);
     void resolveSource().catch(() => undefined);
   };
-  const {
-    context,
-    setFloating,
-    getReferenceProps,
-    getFloatingProps,
-    floatingStyles,
-  } = useOverlay({
-    open: previewOpen && !open,
-    onOpenChange: (visible) => {
-      setPreviewOpen(visible);
-      if (visible) preview();
-    },
-    anchor,
-    placement: 'top-start',
-    gap: 8,
-    dismiss: { outsidePress: true },
-  });
-  const hover = useHover(context, {
-    enabled: mode === 'tray' && !open,
-    handleClose: safePolygon(),
-  });
-  const {
-    getReferenceProps: getHoverReferenceProps,
-    getFloatingProps: getHoverFloatingProps,
-  } = useInteractions([hover]);
+  const { setFloating, getReferenceProps, getFloatingProps, floatingStyles } =
+    useOverlay({
+      open: previewOpen && !open,
+      onOpenChange: (visible) => {
+        setPreviewOpen(visible);
+        if (visible) preview();
+      },
+      anchor,
+      placement: 'top-start',
+      gap: 8,
+      dismiss: { outsidePress: true },
+    });
   const openViewer = async (requestedSource = source) => {
     setPreviewOpen(false);
     setFailedOriginal(null);
     setFailedSource(null);
-    // A direct tray click may precede hover/focus resolution. Never open the
-    // picked-file fallback before its host supplies the original and poster.
+    // The preview can be clicked while its source is still resolving. Wait
+    // for the host's original and poster instead of opening the picked fallback.
     let ready = requestedSource;
     try {
       if (
@@ -156,34 +135,16 @@ export function AiAttachmentTrigger({
     <>
       <button
         ref={setAnchor}
-        {...getReferenceProps(getHoverReferenceProps())}
+        {...getReferenceProps()}
         type='button'
         aria-label={`Preview ${attachment.name}`}
         className={className}
-        onFocus={() => {
-          if (mode === 'tray') {
-            setPreviewOpen(true);
-            preview();
-          }
-        }}
-        onBlur={(event) => {
-          if (
-            mode === 'tray' &&
-            !(
-              event.relatedTarget instanceof Element &&
-              event.relatedTarget.closest('[data-attachment-preview]')
-            )
-          )
-            setPreviewOpen(false);
-        }}
         onMouseDown={(event) => event.preventDefault()}
         aria-expanded={previewOpen || open}
         aria-haspopup='dialog'
         onClick={() => {
-          if (mode === 'inline') {
-            setPreviewOpen(!previewOpen);
-            preview();
-          } else void openViewer(candidate);
+          setPreviewOpen(!previewOpen);
+          if (!previewOpen) preview();
         }}
       >
         {children}
@@ -192,7 +153,7 @@ export function AiAttachmentTrigger({
         <FloatingPortal>
           <div
             ref={setFloating}
-            {...getFloatingProps(getHoverFloatingProps())}
+            {...getFloatingProps()}
             data-attachment-preview
             aria-label={`Attachment preview: ${attachment.name}`}
             className='max-w-[calc(100vw-24px)] rounded-xl border border-border/60 bg-app-surface p-2 shadow-lg'

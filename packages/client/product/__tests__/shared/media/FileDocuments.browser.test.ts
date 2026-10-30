@@ -106,7 +106,6 @@ for (const kind of [
         : undefined;
     const inlinePreviewProps: ComponentProps<typeof AiAttachmentTrigger> = {
       attachment: { id: 'sheet', name: 'test.xlsx', kind: 'file' },
-      mode: 'inline',
       resolvePreview: async () => ({ kind: 'xlsx', src }),
       children: '1',
     };
