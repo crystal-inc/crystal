@@ -37,7 +37,10 @@ export const LOCAL_AGENT_LIMITS = Object.freeze({
   updateBytes: 16 * 1024 * 1024,
   /** One `agent-rpc-chunk` of a response body. */
   chunkBytes: 1024 * 1024,
-  /** A whole line carrying a `document-open` or `agent-rpc` (base64 of 128 MiB + JSON). */
+  /**
+   * A whole line carrying a document snapshot or update, or an agent RPC body (base64 of
+   * 128 MiB + JSON). The helper reads lines up to this size and answers a larger one TOO_LARGE.
+   */
   frameBytes: 192 * 1024 * 1024,
   headers: 64,
 });
@@ -92,8 +95,17 @@ export function exceedsLocalAgentLimit(
 /** Kinds whose frame may exceed the execution envelope, up to `LOCAL_AGENT_LIMITS.frameBytes`. */
 const LARGE_FRAME_KINDS: ReadonlySet<string> = new Set([
   'document-open',
+  'document-update',
+  'document-agent-update',
   'agent-rpc',
 ]);
+
+/** The largest line a helper envelope of this kind may take. */
+export function localAiHelperFrameBytes(kind: string): number {
+  return LARGE_FRAME_KINDS.has(kind)
+    ? LOCAL_AGENT_LIMITS.frameBytes
+    : LOCAL_AI_LIMITS.envelopeBytes;
+}
 
 /** Local webview/Rust/helper IPC only. Never mount this schema on a server route. */
 const ProviderControlEnvelopeSchema = z
@@ -240,7 +252,8 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-update'),
           documentId: LocalAiIdSchema,
-          update: base64(LOCAL_AI_LIMITS.envelopeBytes).refine(
+          // Encoded bound is the frame cap; the decoded limit answers TOO_LARGE.
+          update: base64(LOCAL_AGENT_LIMITS.frameBytes).refine(
             (value) => value.length > 0,
             'Update is empty',
           ),
@@ -258,10 +271,17 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-agent-update'),
           documentId: LocalAiIdSchema,
-          update: base64(LOCAL_AI_LIMITS.envelopeBytes),
+          update: base64(LOCAL_AGENT_LIMITS.frameBytes),
         })
         .strict(),
       z.object({ kind: z.literal('document-subscription-end') }).strict(),
+      // An agent write for this document was lost (never sent); the editor re-sends document-open.
+      z
+        .object({
+          kind: z.literal('document-resync-required'),
+          documentId: LocalAiIdSchema,
+        })
+        .strict(),
     ]),
   })
   .strict()
@@ -275,9 +295,7 @@ const ProviderControlEnvelopeSchema = z
   .refine(
     (value) =>
       new TextEncoder().encode(JSON.stringify(value)).byteLength <=
-      (LARGE_FRAME_KINDS.has(value.payload.kind)
-        ? LOCAL_AGENT_LIMITS.frameBytes
-        : LOCAL_AI_LIMITS.envelopeBytes),
+      localAiHelperFrameBytes(value.payload.kind),
     'Local AI envelope exceeds byte limit',
   );
 

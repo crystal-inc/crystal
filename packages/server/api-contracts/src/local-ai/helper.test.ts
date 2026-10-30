@@ -1,10 +1,15 @@
 import { expect, it } from 'vitest';
-import { LocalAiDeviceFrameSchema, LocalAiEnvelopeSchema } from './execution';
+import {
+  LOCAL_AI_LIMITS,
+  LocalAiDeviceFrameSchema,
+  LocalAiEnvelopeSchema,
+} from './execution';
 import {
   LOCAL_AGENT_LIMITS,
   LocalAiHelperEnvelopeSchema,
   base64DecodedBytes,
   exceedsLocalAgentLimit,
+  localAiHelperFrameBytes,
 } from './helper';
 
 it.each([
@@ -80,6 +85,7 @@ it.each([
   { kind: 'document-subscribe' },
   { kind: 'document-agent-update', documentId: 'doc-1', update: b64(8) },
   { kind: 'document-subscription-end' },
+  { kind: 'document-resync-required', documentId: 'doc-1' },
   { kind: 'error', code: 'TOO_LARGE' },
 ])('round-trips the local agent payload $kind', (payload) => {
   const frame = { version: 1, requestId: 'agent', sequence: 3, payload };
@@ -116,12 +122,15 @@ it('measures decoded base64 sizes against the local agent limits', () => {
   expect(exceedsLocalAgentLimit({ kind: 'agent-rpc', method: 'POST', path: '/a', headers: {}, body: b64(16) })).toBe(false);
 });
 
-it('admits a document snapshot beyond the execution envelope but caps the frame', () => {
+it('admits document frames beyond the execution envelope so the helper can answer TOO_LARGE', () => {
   const header = { version: 1, requestId: 'open', sequence: 0 };
-  // 64 MiB decoded is past the 48 MiB execution envelope but within the local document limit.
-  const big = { ...header, payload: { kind: 'document-open', documentId: 'd', snapshot: b64(64 * 1024 * 1024) } };
-  expect(LocalAiHelperEnvelopeSchema.safeParse(big).success).toBe(true);
-  // A non-document control is still held to the execution envelope.
-  const control = { ...header, payload: { kind: 'document-update', documentId: 'd', update: b64(64 * 1024 * 1024) } };
-  expect(LocalAiHelperEnvelopeSchema.safeParse(control).success).toBe(false);
+  // 40 MiB decoded encodes past the 48 MiB execution envelope.
+  const snapshot = { ...header, payload: { kind: 'document-open', documentId: 'd', snapshot: b64(40 * 1024 * 1024) } };
+  expect(LocalAiHelperEnvelopeSchema.safeParse(snapshot).success).toBe(true);
+  const update = { ...header, payload: { kind: 'document-update', documentId: 'd', update: b64(40 * 1024 * 1024) } };
+  expect(LocalAiHelperEnvelopeSchema.safeParse(update).success).toBe(true);
+  expect(exceedsLocalAgentLimit(update.payload as never)).toBe(true);
+  // Every other kind keeps the execution envelope.
+  expect(localAiHelperFrameBytes('document-update')).toBe(LOCAL_AGENT_LIMITS.frameBytes);
+  expect(localAiHelperFrameBytes('code-project')).toBe(LOCAL_AI_LIMITS.envelopeBytes);
 });
