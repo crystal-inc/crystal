@@ -3,6 +3,7 @@ import {
   type ProductCapability,
 } from '@repo/api-contracts';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { getClientHost } from '@/platform';
 import {
   useOptionalProductRuntimeContext,
   useProductRuntimeContext,
@@ -26,6 +27,24 @@ export function useProductCapability(capability: ProductCapability): boolean {
     hasProductCapability(context.access, capability)
   );
 }
+/** The open document is local and this device runs the design agent (macOS helper). */
+export function useLocalAgentAvailable(): boolean {
+  const document = useOptionalWorkspaceDocumentBinding();
+  return (
+    document?.ref.origin.kind === 'local' && !!getClientHost().localAgent
+  );
+}
+
+/**
+ * The AI agent panel is offered here: Crystal AI for hosted work, or the device's own
+ * agent for a local document. Canvas autocomplete stays `crystal-ai` only.
+ */
+export function useAgentPanelAvailable(): boolean {
+  const crystalAi = useProductCapability('crystal-ai');
+  const localAgent = useLocalAgentAvailable();
+  return crystalAi || localAgent;
+}
+
 export class ProductCapabilityUnavailableError extends Error {
   readonly code = 'PRODUCT_ACCESS_REQUIRED';
   constructor() {

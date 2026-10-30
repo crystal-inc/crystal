@@ -1,4 +1,4 @@
-import { useProductCapability } from '@/features/product-access/useProductAccess';
+import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useCallback, useState, type ReactNode } from 'react';
 import {
@@ -442,7 +442,7 @@ function SidebarHomeViewContent() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
-  const aiAvailable = useProductCapability('crystal-ai');
+  const aiAvailable = useAgentPanelAvailable();
   const hasTasks = aiAvailable && workSpace.sessions.length > 0;
   // Tasks and Layers share one card: the work on this document, then the
   // document itself. It stands while either has something to list.

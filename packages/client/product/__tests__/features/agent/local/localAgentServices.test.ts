@@ -1,0 +1,121 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import * as platform from '@/platform';
+import { createProductServices } from '@/createProductServices';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
+import type { ProductServices } from '@/composition';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { DEVICE_MODEL, fakeLocalAgentHost } from './_fakeLocalAgentHost';
+
+const owned: ProductServices[] = [];
+afterEach(async () => {
+  await Promise.allSettled(owned.splice(0).map((s) => s.dispose?.()));
+  setCurrentDoc(null);
+  vi.restoreAllMocks();
+});
+
+function withHost(localAgent: platform.LocalAgentHost | undefined) {
+  vi.spyOn(platform, 'getClientHost').mockReturnValue({
+    localAgent,
+  } as unknown as platform.ClientHost);
+}
+
+async function openDoc(origin: 'local' | 'hosted'): Promise<WorkspaceDoc> {
+  const doc = await WorkspaceTesting.open({ workspaceId: `doc-${crypto.randomUUID()}` });
+  bindWorkspaceDocumentRef(doc, {
+    workspaceId: doc.id,
+    origin:
+      origin === 'local'
+        ? { kind: 'local', accountId: 'test-user', libraryId: 'library' }
+        : {
+            kind: 'hosted',
+            endpoint: 'https://api.crystal.design',
+            accountId: 'test-user',
+            sessionId: 'test-session',
+          },
+  });
+  setCurrentDoc(doc);
+  return doc;
+}
+
+const freeContext = {
+  kind: 'local-library' as const,
+  accountId: 'test-user',
+  libraryId: 'library',
+};
+const proContext = {
+  kind: 'online' as const,
+  access: {
+    schemaVersion: 1 as const,
+    userId: 'test-user',
+    edition: 'pro' as const,
+    revision: '1',
+  },
+};
+
+it('Free runs the agent of a local document on the device: binds the account, never the network', async () => {
+  const doc = await openDoc('local');
+  const fake = fakeLocalAgentHost(doc.id);
+  withHost(fake.host);
+  const network = vi.spyOn(globalThis, 'fetch');
+  const services = createProductServices({ context: freeContext });
+  owned.push(services);
+  expect(services.agent).toBeDefined();
+  const catalog = await services.agent!.listModels(doc.id);
+  expect(catalog.models).toEqual([DEVICE_MODEL]);
+  const launch = services.agent!.captureLaunch(doc.id);
+  const session = await launch.createSession({ documentId: doc.id, model: DEVICE_MODEL });
+  await launch.sendMessage({
+    documentId: doc.id,
+    sessionId: session.sessionId,
+    text: 'Make a pricing card',
+    editorContext: { pageId: doc.getPages()[0]!.id, selectedIds: [] },
+  });
+  expect(fake.order[0]).toBe('bind:test-user');
+  expect(fake.order).toContain('rpc:sendMessage');
+  expect(fake.host.bindPrincipal).toHaveBeenCalledTimes(1);
+  expect(network).not.toHaveBeenCalled();
+});
+
+it('Free creates no agent without the on-device helper', async () => {
+  withHost(undefined);
+  const services = createProductServices({ context: freeContext });
+  owned.push(services);
+  expect(services.agent).toBeUndefined();
+});
+
+it('Pro routes a local document to the device agent and keeps hosted documents hosted', async () => {
+  const local = await openDoc('local');
+  const fake = fakeLocalAgentHost(local.id);
+  withHost(fake.host);
+  const services = createProductServices({
+    context: proContext,
+    session: signedInProductAuth().session,
+  });
+  owned.push(services);
+  expect((await services.agent!.listModels(local.id)).models).toEqual([DEVICE_MODEL]);
+  expect(fake.order).toEqual(['bind:test-user', 'rpc:listModels']);
+  const hosted = await openDoc('hosted');
+  const network = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ json: { sessions: [] } }));
+  await services.agent!.listSessions(hosted.id);
+  expect(fake.order).toEqual(['bind:test-user', 'rpc:listModels']);
+  expect(network).toHaveBeenCalled();
+});
+
+it('Pro keeps refusing a local document when the device has no agent', async () => {
+  const doc = await openDoc('local');
+  withHost(undefined);
+  const services = createProductServices({
+    context: proContext,
+    session: signedInProductAuth().session,
+  });
+  owned.push(services);
+  await expect(services.agent!.listSessions(doc.id)).rejects.toBeInstanceOf(
+    ProductCapabilityUnavailableError,
+  );
+});

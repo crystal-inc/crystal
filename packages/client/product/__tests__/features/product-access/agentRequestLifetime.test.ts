@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import type { AgentSessionServiceDependencies } from '@/features/agent/application/agentSessionService';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
+import { installEmptyClientHost } from './_unitClientHost';
+
+installEmptyClientHost();
 
 const capturedFactory = vi.hoisted(() =>
   vi.fn<(input: AgentSessionServiceDependencies) => void>(),
