@@ -81,6 +81,23 @@ async function hashFiles(root: string): Promise<Record<string, string>> {
   return hashes;
 }
 
+/**
+ * Node 22.13 is the first 22.x whose `node:sqlite` (the on-device agent's journal) needs no
+ * `--experimental-sqlite` flag; every later major has it too.
+ */
+const MINIMUM_NODE = { major: 22, minor: 13 } as const;
+
+function supportsLocalAgentJournal(version: string): boolean {
+  const match = /^v(\d+)\.(\d+)\./u.exec(version);
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return (
+    major > MINIMUM_NODE.major ||
+    (major === MINIMUM_NODE.major && minor >= MINIMUM_NODE.minor)
+  );
+}
+
 export async function prepareLocalAi(
   input: Readonly<{
     artifactDirectory: string;
@@ -97,10 +114,8 @@ export async function prepareLocalAi(
   const runtime = await (dependencies.inspectNode ?? inspectNode)(
     input.nodeBinary,
   );
-  const major = Number(/^v(\d+)\./u.exec(runtime.version)?.[1]);
   if (
-    !Number.isInteger(major) ||
-    major < 22 ||
+    !supportsLocalAgentJournal(runtime.version) ||
     runtime.arch !== input.targetArch ||
     !runtime.portable
   )
