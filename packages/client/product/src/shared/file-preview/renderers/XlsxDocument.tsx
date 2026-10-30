@@ -27,9 +27,13 @@ function ReadyWorkbook({
   if (controller.error)
     return <FailedPreview {...props} error={controller.error} />;
   return (
-    <DocumentSurface onClose={props.onClose}>
+    <DocumentSurface
+      onClose={props.onClose}
+      contentSelector='.file-preview-workbook'
+    >
       <div className='size-full p-4'>
         <XlsxViewer
+          className='file-preview-workbook'
           controller={controller}
           readOnly
           allowResizeInReadOnly={false}

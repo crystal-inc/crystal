@@ -12,7 +12,8 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
-import { isKey, isTypingInInput } from '@/shared/utils/keyboard';
+import { isKey } from '@/shared/utils/keyboard';
+import { isInputOwnedEvent } from '@repo/shared';
 import { createDismissals } from '../accept/dismissals';
 import { AUTOCOMPLETE_ACTION_LABEL, createEditHistoryBuffer } from '../editHistory/editHistoryBuffer';
 import { createPatchPreview } from '../preview/patchPreview';
@@ -159,14 +160,12 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
   const keyDown = (event: KeyboardEvent) => {
     const active = document.activeElement;
     if (
-      event.defaultPrevented ||
+      isInputOwnedEvent(event) ||
       event.repeat ||
       event.isComposing ||
       event.metaKey ||
       event.ctrlKey ||
       event.altKey ||
-      isTypingInInput(active) ||
-      isTypingInInput(event.target) ||
       active?.closest('button, a, [role="button"], [role="dialog"], [role="menu"]') ||
       // Nonmodal panels (devtools, plugins) may stay open while the canvas owns focus.
       document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"], [role="listbox"]')

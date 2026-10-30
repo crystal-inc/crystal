@@ -23,7 +23,11 @@ function ReadyDocx({
 }: DocumentRendererProps & { document: ParsedDocxDocument }) {
   const editor = useDocxEditor({ document });
   return (
-    <DocumentSurface onClose={props.onClose} flow='pages'>
+    <DocumentSurface
+      onClose={props.onClose}
+      flow='pages'
+      contentSelector='[data-docx-page-surface]'
+    >
       <DocxEditorViewer
         editor={editor}
         mode='read-only'

@@ -6,6 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { AiAttachmentChip } from '@/features/editor/ui/ai/AiAttachmentChip';
 
@@ -111,4 +112,179 @@ it('allows another attempt from an inline reference after a transient viewer err
   );
   expect(screen.getByRole('dialog')).toBeTruthy();
   expect(resolvePreview).toHaveBeenCalledTimes(2);
+});
+
+it.each(['direct', 'during hover'] as const)(
+  'resolves a video clicked %s before opening its original and first-frame poster',
+  async (click) => {
+    const user = userEvent.setup({ skipHover: true });
+    let resolve!: (source: {
+      kind: 'video';
+      src: string;
+      posterUrl: string;
+    }) => void;
+    const resolvePreview = vi.fn(
+      () =>
+        new Promise<{ kind: 'video'; src: string; posterUrl: string }>(
+          (done) => {
+            resolve = done;
+          },
+        ),
+    );
+    render(
+      <AiAttachmentTrigger
+        attachment={{
+          id: 'clip',
+          kind: 'file',
+          name: 'clip.mp4',
+          path: '/clip.mp4',
+          previewUrl: 'asset://unresolved-clip',
+        }}
+        resolvePreview={resolvePreview}
+      >
+        clip.mp4
+      </AiAttachmentTrigger>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Preview clip.mp4' });
+    if (click === 'during hover') await user.hover(trigger);
+    await user.click(trigger);
+    expect(resolvePreview).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    resolve({
+      kind: 'video',
+      src: 'crystal-file://clip',
+      posterUrl: 'crystal-file://clip/poster',
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'clip.mp4' });
+    const video = dialog.querySelector('video')!;
+    expect(video.getAttribute('src')).toBe('crystal-file://clip');
+    expect(video.getAttribute('poster')).toBe('crystal-file://clip/poster');
+  },
+);
+
+it('retries direct source resolution after a failure without opening the fallback URL', async () => {
+  const user = userEvent.setup({ skipHover: true });
+  const resolvePreview = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Temporarily unavailable'))
+    .mockResolvedValueOnce({ kind: 'image', src: 'crystal-file://ready' });
+  render(
+    <AiAttachmentTrigger
+      attachment={{
+        id: 'retry-direct',
+        kind: 'image',
+        name: 'retry-direct.png',
+        previewUrl: 'asset://fallback',
+      }}
+      resolvePreview={resolvePreview}
+    >
+      retry-direct.png
+    </AiAttachmentTrigger>,
+  );
+  const trigger = screen.getByRole('button', {
+    name: 'Preview retry-direct.png',
+  });
+  await user.click(trigger);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await user.click(trigger);
+  const dialog = await screen.findByRole('dialog', {
+    name: 'retry-direct.png',
+  });
+  expect(dialog.querySelector('img')?.getAttribute('src')).toBe(
+    'crystal-file://ready',
+  );
+  expect(resolvePreview).toHaveBeenCalledTimes(2);
+});
+
+it('retries a direct preview after a renderer failure when an external fallback exists', async () => {
+  const user = userEvent.setup({ skipHover: true });
+  const openExternal = vi.fn(async () => undefined);
+  render(
+    <AiAttachmentTrigger
+      attachment={{
+        id: 'retry-renderer',
+        kind: 'image',
+        name: 'retry-renderer.png',
+      }}
+      resolvePreview={async () => ({
+        kind: 'image',
+        src: 'crystal-file://retry-renderer',
+        openExternal,
+      })}
+    >
+      retry-renderer.png
+    </AiAttachmentTrigger>,
+  );
+  const trigger = screen.getByRole('button', {
+    name: 'Preview retry-renderer.png',
+  });
+  await user.click(trigger);
+  const dialog = await screen.findByRole('dialog', {
+    name: 'retry-renderer.png',
+  });
+  fireEvent.error(dialog.querySelector('img')!);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await user.click(trigger);
+  expect(openExternal).not.toHaveBeenCalled();
+  expect(
+    await screen.findByRole('dialog', { name: 'retry-renderer.png' }),
+  ).toBeTruthy();
+});
+
+it('honors the external action displayed by a tray hover card', async () => {
+  const user = userEvent.setup({ skipHover: true });
+  const open = vi.fn(async () => undefined);
+  render(
+    <AiAttachmentTrigger
+      attachment={{ id: 'external-hover', kind: 'file', name: 'legacy.ppt' }}
+      resolvePreview={async () => ({ kind: 'external', open })}
+    >
+      legacy.ppt
+    </AiAttachmentTrigger>,
+  );
+  await user.hover(screen.getByRole('button', { name: 'Preview legacy.ppt' }));
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Open in default app: legacy.ppt',
+    }),
+  );
+  expect(open).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('honors the displayed external fallback after a renderer fails with a preview requested', async () => {
+  const user = userEvent.setup({ skipHover: true });
+  const openExternal = vi.fn(async () => undefined);
+  render(
+    <AiAttachmentTrigger
+      attachment={{
+        id: 'fallback-action',
+        kind: 'image',
+        name: 'fallback-action.png',
+      }}
+      resolvePreview={async () => ({
+        kind: 'image',
+        src: 'crystal-file://fallback-action',
+        openExternal,
+      })}
+    >
+      fallback-action.png
+    </AiAttachmentTrigger>,
+  );
+  const trigger = screen.getByRole('button', {
+    name: 'Preview fallback-action.png',
+  });
+  await user.click(trigger);
+  const dialog = await screen.findByRole('dialog', {
+    name: 'fallback-action.png',
+  });
+  // A focus notification can request the floating card before the media error closes the viewer.
+  fireEvent.focus(trigger);
+  fireEvent.error(dialog.querySelector('img')!);
+  const externalAction = await screen.findByRole('button', {
+    name: 'Open in default app: fallback-action.png',
+  });
+  await user.click(externalAction);
+  expect(openExternal).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

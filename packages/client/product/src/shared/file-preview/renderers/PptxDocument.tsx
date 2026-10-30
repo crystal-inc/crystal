@@ -18,7 +18,10 @@ function ReadySlides({
   const [failed, setFailed] = useState(false);
   if (failed) return <FailedPreview {...props} />;
   return (
-    <DocumentSurface onClose={props.onClose}>
+    <DocumentSurface
+      onClose={props.onClose}
+      contentSelector='[data-rpv-slide-index]'
+    >
       <ReactPptxViewer
         className='file-preview-slides'
         style={{ height: '100%' }}

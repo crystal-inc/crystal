@@ -1,4 +1,10 @@
-import { useRef, useState, type ReactNode, type ComponentProps } from 'react';
+import {
+  useRef,
+  useState,
+  type ReactNode,
+  type ComponentProps,
+  type RefObject,
+} from 'react';
 import { useDocumentState } from '@embedpdf/core/react';
 import {
   restorePosition,
@@ -17,7 +23,7 @@ import {
   type SelectionScope,
 } from '@embedpdf/plugin-selection/react';
 import { TilingLayer } from '@embedpdf/plugin-tiling/react';
-import { Viewport } from '@embedpdf/plugin-viewport/react';
+import { Viewport, useViewportElement } from '@embedpdf/plugin-viewport/react';
 import { useZoom } from '@embedpdf/plugin-zoom/react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { ChevronLeft, ChevronRight } from '@repo/ui-kit/icons';
@@ -53,6 +59,22 @@ function PreviewPage(props: ComponentProps<typeof PagePointerProvider>) {
       }}
     />
   );
+}
+
+/** Share the renderer-owned scrollport with the geometric preview stage. */
+function PdfScrollportBinding({
+  scrollportRef,
+}: {
+  scrollportRef: RefObject<HTMLDivElement | null>;
+}) {
+  const viewport = useViewportElement();
+  useMountEffect(() => {
+    scrollportRef.current = viewport?.current ?? null;
+    return () => {
+      scrollportRef.current = null;
+    };
+  });
+  return null;
 }
 
 /** Native copy events keep clipboard access synchronous, including WebKit/local files. */
@@ -114,12 +136,15 @@ export function PdfViewport(
 ) {
   const { documentId, onClose } = props;
   const { state: scrollState, provides: scroll } = useScroll(documentId);
+  const scrollportRef = useRef<HTMLDivElement | null>(null);
   const { state: zoomState } = useZoom(documentId);
   const { provides: selections } = useSelectionCapability();
   const [error, setError] = useState<unknown>(null);
   if (error) return <FailedPreview {...props} error={error} />;
   const preview = (
     <DocumentSurface
+      flow='scroll-viewport'
+      scrollport={scrollportRef}
       onClose={onClose}
       navigation={
         <>
@@ -142,17 +167,21 @@ export function PdfViewport(
       }
     >
       <Viewport
+        data-preview-background
         documentId={documentId}
         className='select-none overscroll-contain'
       >
+        <PdfScrollportBinding scrollportRef={scrollportRef} />
         <GlobalPointerProvider documentId={documentId}>
           <Scroller
+            data-preview-background
             documentId={documentId}
             renderPage={({ pageIndex, width, height }) => (
               <PreviewPage
                 key={pageIndex}
                 documentId={documentId}
                 pageIndex={pageIndex}
+                data-preview-content
                 role='region'
                 aria-label={`PDF page ${pageIndex + 1}`}
                 style={{

@@ -2,13 +2,16 @@ import { bindPreviewViewportInput } from './previewViewportInput';
 
 type Point = Readonly<{ x: number; y: number }>;
 
+export type PreviewFlow = 'pages' | 'viewport' | 'scroll-viewport';
+
 /** Scale a fixed layout, never the renderer's font size, pagination or native zoom. */
 export function createPreviewStage(
   viewport: HTMLElement,
   extent: HTMLElement,
   content: HTMLElement,
-  flow: 'pages' | 'viewport',
+  flow: PreviewFlow,
   onFitChange: (fitted: boolean) => void,
+  scrollport?: () => HTMLElement | null,
 ) {
   let scale = 1;
   let width = 0;
@@ -18,20 +21,38 @@ export function createPreviewStage(
   let boxHeight = -1;
   let frame = 0;
   let pendingScroll: Point | null = null;
-  const contentHeight = () =>
-    flow === 'pages' ? Math.max(height, content.offsetHeight) : height;
+  let pendingInnerScroll: number | null = null;
+  const contentHeight = (value: number) =>
+    flow === 'pages'
+      ? Math.max(height, content.offsetHeight)
+      : flow === 'scroll-viewport'
+        ? viewport.clientHeight / value
+        : height;
   const center = (value: number) =>
     Math.max(0, (viewport.clientWidth - width * value) / 2);
+  const centerY = (value: number) =>
+    Math.max(0, (viewport.clientHeight - contentHeight(value) * value) / 2);
   const paint = () => {
     frame = 0;
     const visualScale = fitScale * scale;
+    // A traditional horizontal scrollbar reduces the height available below.
     extent.style.width = `${Math.max(viewport.clientWidth, width * visualScale)}px`;
-    extent.style.height = `${Math.max(viewport.clientHeight, contentHeight() * visualScale)}px`;
-    content.style.transform = `translate(${center(visualScale)}px, 0) scale(${visualScale})`;
+    if (flow === 'scroll-viewport') {
+      // Expand the scrollport, not its pages: zoom reveals more of the document.
+      content.style.height = `${contentHeight(visualScale)}px`;
+      content.style.minHeight = '0';
+    }
+    extent.style.height = `${Math.max(viewport.clientHeight, contentHeight(visualScale) * visualScale)}px`;
+    content.style.transform = `translate(${center(visualScale)}px, ${centerY(visualScale)}px) scale(${visualScale})`;
     if (pendingScroll) {
       viewport.scrollLeft = pendingScroll.x;
       viewport.scrollTop = pendingScroll.y;
       pendingScroll = null;
+    }
+    if (pendingInnerScroll !== null) {
+      const inner = scrollport?.();
+      if (inner) inner.scrollTop = pendingInnerScroll;
+      pendingInnerScroll = null;
     }
   };
   const schedule = () => {
@@ -48,7 +69,7 @@ export function createPreviewStage(
       height = viewport.clientHeight;
       content.style.width = `${width}px`;
       content.style.minHeight = `${height}px`;
-      content.style.height = flow === 'viewport' ? `${height}px` : 'auto';
+      content.style.height = flow === 'pages' ? 'auto' : `${height}px`;
     }
     if (flow === 'pages' && content.scrollWidth > width) {
       width = content.scrollWidth;
@@ -68,6 +89,15 @@ export function createPreviewStage(
       x: viewport.scrollLeft,
       y: viewport.scrollTop,
     };
+    if (flow === 'scroll-viewport') {
+      const inner = scrollport?.();
+      if (inner) {
+        pendingInnerScroll =
+          (pendingInnerScroll ?? inner.scrollTop) +
+          y / oldVisualScale -
+          y / nextVisualScale;
+      }
+    }
     pendingScroll = {
       x: Math.max(
         0,
@@ -84,9 +114,13 @@ export function createPreviewStage(
         Math.min(
           Math.max(
             0,
-            contentHeight() * nextVisualScale - viewport.clientHeight,
+            contentHeight(nextVisualScale) * nextVisualScale -
+              viewport.clientHeight,
           ),
-          ((scroll.y + y) * nextVisualScale) / oldVisualScale - y,
+          ((scroll.y + y - centerY(oldVisualScale)) * nextVisualScale) /
+            oldVisualScale +
+            centerY(nextVisualScale) -
+            y,
         ),
       ),
     };

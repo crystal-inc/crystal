@@ -1,12 +1,16 @@
 import { useCallback, useRef } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
-import { isSvgFile } from '@repo/shared';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { usePendingDrop } from '@/features/editor/core/hooks';
 import { useCanvasImagePlacement } from '@/features/editor/core/workspace/useCanvasImagePlacement';
 import { registerImagePickerAction } from '@/features/editor/core/utils/imagePicker';
-import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
+import {
+  isSvgFile,
+  readFileAsDataURL,
+  getImageDimensions,
+  isInputOwnedEvent,
+} from '@repo/shared';
 import { toWorldPoint, buildImageNode } from '../operations/imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { nodeSceneTarget } from '@repo/engine/scene';
@@ -173,6 +177,7 @@ export function useImagePlacementWorkflow() {
       (e: KeyboardEvent) => {
         if (
           e.key !== 'Escape' ||
+          isInputOwnedEvent(e) ||
           isLocalEscapeOwner(e.target) ||
           (!pendingDropRef.current && !preparingRef.current)
         )

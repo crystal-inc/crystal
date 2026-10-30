@@ -49,6 +49,43 @@ describe('composer draft file lifecycle', () => {
     expect(draft.store.getState()).toEqual({ text: '', attachments: [] });
   });
 
+  it('reconciles send acceptance atomically and keeps previews referenced by newer text', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:retained');
+    const revoke = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+    const drafts = createAgentComposerDrafts();
+    const draft = drafts.get('doc', 'chat');
+    const attachment: AiAttachmentRef = {
+      id: 'file',
+      name: 'photo.png',
+      kind: 'image',
+      file: {
+        name: 'photo.png',
+        toFile: async () => new File([], 'photo.png'),
+      },
+    };
+    draft.setAttachments([attachment]);
+    await draft.resolvePreview(attachment);
+    const submitted = draft.store.getState().attachments;
+    draft.setText('Use [[attachment:file]] with a blue background');
+    const changes = vi.fn();
+    const release = draft.store.subscribe(changes);
+    draft.acceptSubmission('Use [[attachment:file]]', submitted);
+    expect(draft.store.getState().attachments).toEqual(submitted);
+    expect(draft.store.getState().attachments[0]?.previewUrl).toBe(
+      'blob:retained',
+    );
+    expect(revoke).not.toHaveBeenCalled();
+    changes.mockClear();
+    draft.acceptSubmission(draft.store.getState().text, submitted);
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(draft.store.getState()).toEqual({ text: '', attachments: [] });
+    expect(revoke).toHaveBeenCalledWith('blob:retained');
+    release();
+    drafts.clear();
+  });
+
   it('ignores late file reads and edits after the account owner is retired', async () => {
     const create = vi.spyOn(URL, 'createObjectURL');
     let resolve!: (file: File) => void;

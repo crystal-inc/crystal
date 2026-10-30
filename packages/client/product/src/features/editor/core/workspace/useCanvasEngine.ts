@@ -69,7 +69,7 @@ import { mainCanvasViewState } from '../engine/canvasStateBinding';
 import { createCanvasGeometryPublisher } from './canvasGeometry';
 import { isMainCanvasSession, type CanvasSession } from './canvasSession';
 import { createCanvasEyedropperPort } from '@/features/editor/core/eyedropper/createCanvasEyedropperPort';
-import { isTypingInInput } from '@/shared/utils/keyboard';
+import { isInputOwnedEvent } from '@repo/shared';
 import { recordSceneMirror } from '@repo/renderer/render-core/mirror';
 import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -600,7 +600,7 @@ export function useCanvasEngine(
 
       if (renderer.restoreCursorAfterShortcut) {
         const restoreAfterKey = (event: KeyboardEvent): void => {
-          if (!canvas.matches(':hover') || isTypingInInput(event.target)) {
+          if (!canvas.matches(':hover') || isInputOwnedEvent(event)) {
             return;
           }
           renderer.restoreCursorAfterShortcut?.();

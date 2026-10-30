@@ -1,4 +1,4 @@
-import { measureDevWork } from '@repo/shared';
+import { measureDevWork, isInputOwnedEvent } from '@repo/shared';
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
@@ -176,10 +176,9 @@ export class InteractionLayer extends EngineLayer {
     const context = this.context;
     if (
       !context ||
-      event.defaultPrevented ||
+      isInputOwnedEvent(event) ||
       event.repeat ||
-      !isEscapeKey(event) ||
-      isEditableTarget(event.target)
+      !isEscapeKey(event)
     ) {
       return;
     }
@@ -718,9 +717,4 @@ export class InteractionLayer extends EngineLayer {
 
 function isEscapeKey(event: KeyboardEvent): boolean {
   return event.key === 'Escape';
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  return target.closest('input, textarea, select, [contenteditable]') !== null;
 }

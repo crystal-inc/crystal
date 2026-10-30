@@ -286,7 +286,8 @@ export function MediaViewport({
             style={mediaStyle}
             onError={failMedia}
             poster={posterUrl}
-            preload='metadata'
+            // WebKit stops before decoding the paused current frame with metadata only.
+            preload='auto'
             playsInline
             disablePictureInPicture
             disableRemotePlayback

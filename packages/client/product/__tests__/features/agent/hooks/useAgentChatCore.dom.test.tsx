@@ -426,6 +426,59 @@ describe('useAgentChatCore', () => {
     h.fake.service.dispose();
   });
 
+  it('keeps the referenced file when text changes during a pending send', async () => {
+    let resolveSend!: (value: { turnId: string }) => void;
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    act(() =>
+      h.result.current.actions.addPickedFiles([
+        {
+          name: 'reference.png',
+          localReference: {
+            name: 'reference.png',
+            path: '/Users/test/reference.png',
+          },
+          toFile: async () => new File([], 'reference.png'),
+        },
+      ]),
+    );
+    const attachment = h.result.current.state.attachments[0]!;
+    const first = `Use [[attachment:${attachment.id}]]`;
+    act(() => h.result.current.actions.setDraft(first));
+    vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = h.result.current.actions.send(first);
+    });
+    const next = `${first} with a blue background`;
+    act(() => h.result.current.actions.setDraft(next));
+    await act(async () => {
+      resolveSend({ turnId: 't1' });
+      expect(await sent).toBe(true);
+    });
+    expect(h.result.current.state.draft).toBe(next);
+    expect(h.result.current.state.attachments).toEqual([attachment]);
+    await act(async () => {
+      await h.result.current.actions.send(next);
+    });
+    expect(
+      vi.mocked(h.fake.service.sendMessage).mock.calls.at(-1)?.[0],
+    ).toMatchObject({
+      text: expect.stringContaining('with a blue background'),
+      attachments: expect.arrayContaining([
+        expect.objectContaining({
+          id: attachment.id,
+          path: '/Users/test/reference.png',
+        }),
+      ]),
+    });
+    h.fake.service.dispose();
+  });
+
   it('keeps attachments added while an earlier message is pending', async () => {
     let resolveSend!: (value: { turnId: string }) => void;
     const h = setup({ sessionId: 's-existing', initialDraft: 'first' }, [

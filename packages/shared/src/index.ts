@@ -131,3 +131,5 @@ export {
   type DevWorkTimingBatch,
   type DevWorkTimingRecorder,
 } from './utils/devWorkTiming';
+
+export { isInputTarget, isInputOwnedEvent } from './dom/inputOwnership';

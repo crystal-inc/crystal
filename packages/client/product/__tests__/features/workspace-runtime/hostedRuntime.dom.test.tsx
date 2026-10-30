@@ -17,6 +17,7 @@ import {
   __forgetDocumentFormats,
   rememberDocumentFormat,
 } from '@/features/editor/core/workspace/documentFormat';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { localLibraryFixture } from './_library';
@@ -31,6 +32,52 @@ const hostedRef = {
   },
 };
 afterEach(() => __forgetDocumentFormats());
+
+it('releases only the cancelled offscreen borrower while a compact opening is pending', async () => {
+  const { server } = await serverWithWorkspace();
+  server.hello = vi.fn();
+  const ref = { ...hostedRef, workspaceId: DOC };
+  rememberDocumentFormat(workspaceViewIdentity(DOC, ref).key, 'compact');
+  const cacheKey = crypto.randomUUID();
+  const releasedOrigin = vi.fn();
+  const service = createWorkspaceDocumentService({
+    session: signedInProductAuth().session,
+    apiUrl: hostedRef.origin.endpoint,
+    captureHosted: () => ({
+      endpoint: ENDPOINT,
+      cacheKey,
+      releaseOrigin: releasedOrigin,
+      webSocketProtocols: ['crystal-workspace-v3', 'proof'],
+      fetchDocument: server.fetch,
+      compactClientOptions: { webSocketFactory: () => new FakeSocket(server) },
+    }),
+  });
+  const firstController = new AbortController();
+  const secondController = new AbortController();
+  const first = service.open(ref, firstController.signal);
+  const firstResult = first.catch((error: unknown) => error);
+  const second = service.open(ref, secondController.signal);
+  const secondResult = second.catch((error: unknown) => error);
+  try {
+    await vi.waitFor(() => expect(server.hello).toHaveBeenCalledOnce());
+    firstController.abort();
+    let firstReleased = false;
+    void firstResult.then(() => {
+      firstReleased = true;
+    });
+    await vi.waitFor(() => expect(firstReleased).toBe(true));
+    expect(await firstResult).toMatchObject({ name: 'AbortError' });
+    expect(server.sockets.size).toBe(1);
+    expect(releasedOrigin).not.toHaveBeenCalled();
+    secondController.abort();
+    expect(await secondResult).toMatchObject({ name: 'AbortError' });
+    expect(server.sockets.size).toBe(0);
+    expect(releasedOrigin).toHaveBeenCalledTimes(2);
+  } finally {
+    firstController.abort();
+    secondController.abort();
+  }
+});
 
 it('finishes an accepted asynchronous local action before retiring its last borrower', async () => {
   const lib = localLibraryFixture();

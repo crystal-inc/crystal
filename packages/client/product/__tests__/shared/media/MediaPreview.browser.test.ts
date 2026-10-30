@@ -260,3 +260,42 @@ it('fits and zooms original media, controls real video playback, and keeps the o
     styles.remove();
   }
 });
+
+it('decodes the current first frame without a poster while staying paused at zero', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    flushSync(() =>
+      root.render(
+        createElement(FilePreview, {
+          kind: 'video',
+          src: videoUrl,
+          alt: 'No poster clip',
+        }),
+      ),
+    );
+    await page
+      .getByRole('button', { name: 'Open video: No poster clip' })
+      .click();
+    const video = document.querySelector<HTMLVideoElement>(
+      '[role="dialog"] video',
+    )!;
+    await expect.poll(() => video.readyState).toBeGreaterThanOrEqual(2);
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(video, 0, 0);
+    const [red, green, blue, alpha] = context.getImageData(80, 45, 1, 1).data;
+    expect(red).toBeGreaterThan(150);
+    expect(green).toBeGreaterThan(50);
+    expect(blue).toBeLessThan(10);
+    expect(alpha).toBe(255);
+    expect(video.paused).toBe(true);
+    expect(video.currentTime).toBe(0);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});

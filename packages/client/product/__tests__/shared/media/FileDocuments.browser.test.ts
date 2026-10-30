@@ -400,6 +400,63 @@ for (const kind of [
       expect(
         document.querySelector('[role="toolbar"]')?.textContent,
       ).not.toContain('Download');
+      if (kind === 'docx' || kind === 'pptx' || kind === 'xlsx') {
+        documentViewport.scrollTop = 0;
+        await new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        );
+        const surface = documentViewport.querySelector<HTMLElement>(
+          kind === 'docx'
+            ? '[data-docx-page-surface]'
+            : kind === 'pptx'
+              ? '[data-rpv-slide-index]'
+              : '.p-4 > div',
+        )!;
+        const box = surface.getBoundingClientRect();
+        const viewportBox = documentViewport.getBoundingClientRect();
+        const padded =
+          kind === 'xlsx'
+            ? documentViewport.querySelector<HTMLElement>('.size-full.p-4')!
+            : null;
+        const padBox = padded?.getBoundingClientRect();
+        const point =
+          padded && padBox
+            ? {
+                x:
+                  padBox.left +
+                  Number.parseFloat(getComputedStyle(padded).paddingLeft) -
+                  1,
+                y: padBox.top + 36,
+              }
+            : { x: box.left - 1, y: Math.max(box.top, viewportBox.top) + 20 };
+        // White page margins and workbook controls still belong to the preview.
+        await page.getByRole('group', { name: 'Document viewport' }).click({
+          position: {
+            x: point.x + 2 - viewportBox.left,
+            y: point.y - viewportBox.top,
+          },
+        });
+        expect(closed).not.toHaveBeenCalled();
+        expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+        const target = document.elementFromPoint(point.x, point.y)!;
+        expect(documentViewport.contains(target)).toBe(true);
+        expect(surface.contains(target)).toBe(false);
+        await page.getByRole('group', { name: 'Document viewport' }).click({
+          position: {
+            x: point.x - viewportBox.left,
+            y: point.y - viewportBox.top,
+          },
+        });
+        if (kind === 'xlsx') {
+          await expect
+            .poll(() =>
+              document.querySelector('[role="dialog"][aria-label="test.xlsx"]'),
+            )
+            .toBeNull();
+        } else {
+          expect(closed).toHaveBeenCalledTimes(1);
+        }
+      }
     } finally {
       flushSync(() => root.unmount());
       client.clear();

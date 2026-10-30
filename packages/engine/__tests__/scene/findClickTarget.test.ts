@@ -69,13 +69,16 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, frame.id, new Set())).toBe(frame.id);
   });
 
-  it('returns null at any depth when clicking a section body', () => {
+  it('selects an empty section body and passes through after adding children', () => {
     const graph = createStandaloneSceneGraph();
     const sec = createNode('section', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     graph.addNode(sec);
+    expect(findClickTarget(graph, sec.id, new Set())).toBe(sec.id);
+    graph.addNode(createNode('rect'), sec.id);
     expect(findClickTarget(graph, sec.id, new Set())).toBeNull();
+    expect(findClickTarget(graph, sec.id, new Set([sec.id]))).toBeNull();
   });
 
   it('returns the nested frame body when nothing is selected (top-level open)', () => {
@@ -170,7 +173,7 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, b.id, new Set([c.id]))).toBe(b.id);
   });
 
-  it('section nested in section: body always null even when outer is selected', () => {
+  it('selects an empty nested section even when its outer section is selected', () => {
     const graph = createStandaloneSceneGraph();
     const outer = createNode('section', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -180,6 +183,8 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     });
     graph.addNode(outer);
     graph.addNode(inner, outer.id);
+    expect(findClickTarget(graph, inner.id, new Set([outer.id]))).toBe(inner.id);
+    graph.addNode(createNode('rect'), inner.id);
     expect(findClickTarget(graph, inner.id, new Set([outer.id]))).toBeNull();
   });
 

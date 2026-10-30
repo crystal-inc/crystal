@@ -245,9 +245,9 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     );
   });
 
-  it('section uses label-only hover behavior', () => {
+  it('section uses body-when-empty hover behavior', () => {
     expect(NODE_TYPE_DEFINITIONS.section.parenting.hoverBehavior).toBe(
-      'label-only',
+      'body-when-empty',
     );
   });
 

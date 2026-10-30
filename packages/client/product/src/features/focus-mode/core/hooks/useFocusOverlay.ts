@@ -10,7 +10,8 @@ import {
 import { nodeSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
 import { wheelToViewport } from '@repo/renderer';
 import { useWindowEvent } from '@repo/shared/react';
-import { isKey, isTypingInInput } from '@/shared/utils/keyboard';
+import { isKey } from '@/shared/utils/keyboard';
+import { isInputOwnedEvent } from '@repo/shared';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { useSceneNode } from '@/features/editor/core/hooks/useCanvasSceneNodes';
 import {
@@ -265,7 +266,7 @@ function useHostPanHold(): boolean {
       isKey(event, 'space') &&
       !event.metaKey &&
       !event.ctrlKey &&
-      !isTypingInInput(event.target)
+      !isInputOwnedEvent(event)
     )
       setHeld(true);
   }, []);
@@ -310,9 +311,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
   const canvasWidth = useStore(ports.viewportSize, (state) => state.width);
   const canvasHeight = useStore(ports.viewportSize, (state) => state.height);
   useFocusKeyboardGuard(true, exit);
-  const [inspectView, setInspectView] = useState<FocusInspectView | null>(
-    null,
-  );
+  const [inspectView, setInspectView] = useState<FocusInspectView | null>(null);
   const hostPanHold = useHostPanHold();
   const [twinPanHold, setTwinPanHold] = useState(false);
 

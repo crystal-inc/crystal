@@ -249,8 +249,8 @@ export function getSelectionScopeParentId(
  *   out the component-set root so it falls through to the type-config rule.
  * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
- *     - `'label-only'`  → always label (sections at any depth).
- *     - `'body-when-empty'` (frames):
+ *     - `'label-only'`  → always label.
+ *     - `'body-when-empty'` (frames and sections):
  *         - no children          → body (empty container, leaf-like).
  *         - root + children + Auto Layout → body (the frame's spacing
  *           remains a surface for hover and selection).

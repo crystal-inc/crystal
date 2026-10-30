@@ -123,6 +123,26 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
       })
       .toBeLessThanOrEqual(0.5);
     const fittedWidth = firstPage.element().getBoundingClientRect().width;
+    scroller.scrollTop = 180;
+    const scrollBeforeZoom = scroller.scrollTop;
+    const viewportHeight = pdfPage.element().clientHeight;
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await expect
+      .poll(() => firstPage.element().getBoundingClientRect().width)
+      .toBeLessThan(fittedWidth);
+    await expect
+      .poll(() => scroller.getBoundingClientRect().height)
+      .toBeCloseTo(viewportHeight, 0);
+    // Centre anchoring adjusts the renderer's scroll position, not its layout.
+    await expect.poll(() => scroller.scrollTop).toBeLessThan(scrollBeforeZoom);
+    await page
+      .getByRole('button', { name: 'Fit document', exact: true })
+      .click();
+    await expect
+      .poll(() => Math.abs(scroller.scrollTop - scrollBeforeZoom))
+      .toBeLessThanOrEqual(1);
+    scroller.scrollTop = 0;
+
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await expect
       .poll(() => firstPage.element().getBoundingClientRect().width)
@@ -243,6 +263,23 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
         { timeout: 8000 },
       )
       .toBeTruthy();
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await expect
+      .poll(
+        () =>
+          page
+            .getByRole('region', { name: 'PDF page 1', exact: true })
+            .element()
+            .getBoundingClientRect().width,
+      )
+      .toBeLessThan(fittedWidth);
+    const closesBeforeBackground = closed.mock.calls.length;
+    await page.getByRole('region', { name: 'PDF page 1', exact: true }).click();
+    expect(closed).toHaveBeenCalledTimes(closesBeforeBackground);
+    await page
+      .getByRole('group', { name: 'Document viewport' })
+      .click({ position: { x: 2, y: 150 } });
+    expect(closed).toHaveBeenCalledTimes(closesBeforeBackground + 1);
     flushSync(() => root.unmount());
     await expect
       .poll(() => commands.previewWorkerCount(), { timeout: 8000 })

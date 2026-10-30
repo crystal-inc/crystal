@@ -62,47 +62,6 @@ export function formatShortcutKeys(keys: readonly string[]): string {
     .join(isApplePlatform ? '' : '+');
 }
 
-/**
- * Tag names that can own text-entry or keyboard-editing semantics. INPUT is
- * refined by type below: a checkbox keeps focus after a click, but it is not a
- * text editor and must not swallow global Undo/Duplicate/tool shortcuts.
- */
-export const TYPING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'] as const;
-export type TypingTag = (typeof TYPING_TAGS)[number];
-
-const NON_TYPING_INPUT_TYPES = new Set([
-  'button',
-  'checkbox',
-  'color',
-  'file',
-  'hidden',
-  'image',
-  'radio',
-  'range',
-  'reset',
-  'submit',
-]);
-
-/**
- * Returns `true` when the active element is a text-entry field — used by
- * keyboard shortcut handlers to bail out so the user can type freely.
- * Detects text-editing INPUT types, TEXTAREA / SELECT, and any
- * `contentEditable` element. Non-text INPUT controls deliberately remain in
- * the global-shortcut scope after they are clicked.
- */
-export function isTypingInInput(
-  target: EventTarget | null = document.activeElement,
-): boolean {
-  const el = target as Element | null;
-  if (!el || !('tagName' in el)) return false;
-  if (el.tagName === 'INPUT') {
-    const type = (el as HTMLInputElement).type.toLowerCase();
-    return !NON_TYPING_INPUT_TYPES.has(type);
-  }
-  if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
-  return (el as HTMLElement).isContentEditable === true;
-}
-
 /** The fields key matching reads — a `KeyboardEvent`, or a key reported from elsewhere (the Focus twin). */
 export type KeyLike = Pick<
   KeyboardEvent,

@@ -1,4 +1,3 @@
-import { useWorkspaceSurface } from '../workspace/useWorkspaceSurface';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -10,6 +9,7 @@ import {
 } from '../workspace/WorkspaceDocContext';
 import { useCanvasPorts } from './useCanvasState';
 import { usePageActions } from './usePage';
+import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import {
   editorTabAnchor,
   editorTabWorkspaceKey,
@@ -50,10 +50,10 @@ export function useEditorTabActions() {
   const { controller } = owner;
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
-  const surface = useWorkspaceSurface();
   const ports = useCanvasPorts();
   const navigation = useNavigation();
   const pages = usePageActions();
+  const captureNavigation = useEditorNavigationIntent();
   const documents = useOptionalWorkspaceDocumentService();
   const catalog = useOptionalWorkspaceCatalog();
   const identity = useWorkspaceViewIdentity();
@@ -262,8 +262,7 @@ export function useEditorTabActions() {
     target: 'main' | 'side' | SplitHalfTarget = 'main',
     name?: string,
   ) => {
-    const stillCurrent = controller.captureIntent();
-    const intent = navigation.captureNavigation();
+    const stillCurrent = captureNavigation();
     const activePageId = ports.page.getState().activePageId;
     const pageId = await runWorkspaceAction(doc, 'Add page', () => {
       const id = doc.addPage(name ?? nextPageName(doc.getPages()));
@@ -272,8 +271,7 @@ export function useEditorTabActions() {
         doc.movePagesToGroup([id], active.groupId, { after: active.id });
       return id;
     });
-    if (!stillCurrent() || !intent.isCurrent() || surface.signal.aborted)
-      return;
+    if (!stillCurrent()) return;
     const page = doc.getPage(pageId);
     if (!page) return;
     if (target === 'side') {

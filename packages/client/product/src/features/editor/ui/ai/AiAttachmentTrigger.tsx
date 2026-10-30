@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   FloatingPortal,
   safePolygon,
@@ -63,6 +63,9 @@ export function AiAttachmentTrigger({
   const [resolved, setResolved] = useState<AttachmentPreviewSource | null>(
     null,
   );
+  const resolving = useRef<Promise<AttachmentPreviewSource | null> | null>(
+    null,
+  );
   const [failedOriginal, setFailedOriginal] = useState<string | null>(null);
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const candidate: AttachmentPreviewSource | null =
@@ -81,14 +84,27 @@ export function AiAttachmentTrigger({
   const media = source?.kind === 'external' ? null : source;
   const thumbnail = media?.kind === 'image' ? media.src : media?.posterUrl;
   const showThumbnail = thumbnail && thumbnail !== failedSource;
+  const resolveSource = () => {
+    if (resolving.current) return resolving.current;
+    if (!resolvePreview) return Promise.resolve(source);
+    const request = resolvePreview(attachment);
+    resolving.current = request;
+    void request.then(
+      (source) => {
+        resolving.current = null;
+        setResolved(source);
+      },
+      () => {
+        resolving.current = null;
+      },
+    );
+    return request;
+  };
   const preview = () => {
     // A failed attempt must not retire a file that can load on the next open.
     setFailedOriginal(null);
     setFailedSource(null);
-    if (resolvePreview)
-      void resolvePreview(attachment)
-        .then(setResolved)
-        .catch(() => undefined);
+    void resolveSource().catch(() => undefined);
   };
   const {
     context,
@@ -115,11 +131,24 @@ export function AiAttachmentTrigger({
     getReferenceProps: getHoverReferenceProps,
     getFloatingProps: getHoverFloatingProps,
   } = useInteractions([hover]);
-  const openViewer = () => {
+  const openViewer = async (requestedSource = source) => {
     setPreviewOpen(false);
-    if (source?.kind === 'external')
-      void source.open().catch(() => setResolved(null));
-    else if (source) setOpen(true);
+    setFailedOriginal(null);
+    setFailedSource(null);
+    // A direct tray click may precede hover/focus resolution. Never open the
+    // picked-file fallback before its host supplies the original and poster.
+    let ready = requestedSource;
+    try {
+      if (
+        ready?.kind !== 'external' &&
+        (resolving.current || (resolvePreview && !resolved))
+      )
+        ready = await resolveSource();
+      if (ready?.kind === 'external') await ready.open();
+      else if (ready) setOpen(true);
+    } catch {
+      setResolved(null);
+    }
   };
   const width = 173;
   const height = 130;
@@ -154,7 +183,7 @@ export function AiAttachmentTrigger({
           if (mode === 'inline') {
             setPreviewOpen(!previewOpen);
             preview();
-          } else if (source) openViewer();
+          } else void openViewer(candidate);
         }}
       >
         {children}
@@ -174,7 +203,7 @@ export function AiAttachmentTrigger({
                 type='button'
                 aria-label={`Open ${source?.kind ?? 'image'}: ${attachment.name}`}
                 className='block cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-foreground'
-                onClick={openViewer}
+                onClick={() => void openViewer()}
               >
                 <img
                   src={thumbnail}
@@ -194,7 +223,7 @@ export function AiAttachmentTrigger({
               <button
                 type='button'
                 disabled={!source}
-                onClick={openViewer}
+                onClick={() => void openViewer()}
                 aria-label={
                   source?.kind === 'external'
                     ? `Open in default app: ${attachment.name}`

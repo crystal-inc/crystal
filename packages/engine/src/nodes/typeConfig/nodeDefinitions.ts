@@ -245,7 +245,7 @@ export const NODE_TYPE_DEFINITIONS = {
         scalesDescendants: false,
         absorbsSiblingsOnPlace: true,
         unwrappable: true,
-        hoverBehavior: 'label-only',
+        hoverBehavior: 'body-when-empty',
         createsSelectionScope: false,
       },
       geometry: {

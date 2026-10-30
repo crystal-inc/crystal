@@ -54,11 +54,11 @@ describe('getHoverBehavior', () => {
     expect(getHoverBehavior(graph, graph.getNode(inner.id)!)).toBe('body');
   });
 
-  it('returns "label-only" for a section regardless of children', () => {
+  it('returns body for an empty section and label-only after adding children', () => {
     const graph = createStandaloneSceneGraph();
     const empty = createTestNode('section');
     graph.addNode(empty);
-    expect(getHoverBehavior(graph, empty)).toBe('label-only');
+    expect(getHoverBehavior(graph, empty)).toBe('body');
 
     const populated = createTestNode('section');
     graph.addNode(populated);

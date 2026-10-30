@@ -263,18 +263,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           sentAttachments,
         );
         if (accepted) {
-          setDraft((current) =>
-            current.trim() === text.trim() ? '' : current,
-          );
-          const current = readAttachments();
-          if (
-            current.length === sentAttachments.length &&
-            current.every(
-              (file, index) => file.id === sentAttachments[index]?.id,
-            )
-          ) {
-            replaceAttachments([]);
-          }
+          composer.acceptSubmission(text, sentAttachments);
         }
         return accepted;
       },

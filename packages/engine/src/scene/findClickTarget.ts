@@ -48,7 +48,8 @@ export function resolveClickTarget(
 
     if (
       selectedIds.has(current.id) &&
-      getParentingConfig(current).hoverBehavior !== 'label-only'
+      (createsSelectionScope(current) ||
+        getHoverBehavior(graph, current) === 'body')
     )
       return { target: current.id, childEntry };
 

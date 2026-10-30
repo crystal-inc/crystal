@@ -3,7 +3,16 @@ const owners = new Map<string, Promise<unknown>>();
 Object.defineProperty(navigator, 'locks', {
   configurable: true,
   value: {
-    request<T>(name: string, operation: () => Promise<T>): Promise<T> {
+    request<T>(
+      name: string,
+      optionsOrOperation: LockOptions | (() => Promise<T>),
+      callback?: () => Promise<T>,
+    ): Promise<T> {
+      const operation =
+        typeof optionsOrOperation === 'function'
+          ? optionsOrOperation
+          : callback;
+      if (!operation) throw new TypeError('Web Locks callback is required.');
       const next = (owners.get(name) ?? Promise.resolve()).then(operation);
       const settled = next.catch(() => undefined);
       owners.set(name, settled);

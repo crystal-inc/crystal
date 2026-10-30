@@ -73,6 +73,8 @@ export type CompactDocumentOpener = (input: {
 }) => Promise<WorkspaceDoc>;
 
 export interface CompactDocumentSessionInput {
+  /** Owned by acquisition until the document is handed to its caller. */
+  readonly signal?: AbortSignal;
   readonly documentId: string;
   readonly cacheKey?: string;
   readonly roomId?: string;
@@ -105,7 +107,7 @@ export interface CompactDocumentSession {
   connect(): Promise<void>;
   /** The batches the document still holds unanswered (carried into a reopen). */
   pendingBatches(): readonly ClientBatch[];
-  /** Stop the client and every listener; the document is the caller's to destroy. */
+  /** Stop the client and unfinished opening; a handed-over document is the caller's to destroy. */
   dispose(): Promise<void>;
 }
 
@@ -158,14 +160,17 @@ function isAuthoredOrigin(origin: unknown, document: WorkspaceDoc): boolean {
 export async function openCompactDocumentSession(
   input: CompactDocumentSessionInput,
 ): Promise<CompactDocumentSession> {
-  const { documentId, cacheKey } = input;
+  const { documentId, cacheKey, signal } = input;
+  signal?.throwIfAborted();
   const reopen = input.reopenFrom ?? null;
   const storedCursor: CompactResumeCursor | null = reopen
     ? null
     : await WorkspaceDoc.readStoredCompactCursor(documentId, cacheKey);
+  signal?.throwIfAborted();
 
   let workspace: WorkspaceDoc | null = null;
-  let disposed = false;
+  let disposal: Promise<void> | undefined;
+  let documentOpening: Promise<WorkspaceDoc> | undefined;
   let started: Promise<void> | null = null;
   const cleanups: Array<() => void> = [];
   /** Origins of local batches by op id, for gesture association at send time. */
@@ -208,9 +213,14 @@ export async function openCompactDocumentSession(
     workspace.persistCompactCursor(cursor);
   };
 
+  const cancellationReason = () =>
+    signal?.reason ??
+    new DOMException('Compact document session disposed.', 'AbortError');
   const adopt = (doc: WorkspaceDoc): WorkspaceDoc => {
     if (doc.backend !== 'compact' || !doc.compactDocument)
-      throw new Error(`Document ${documentId} did not open on the compact store.`);
+      throw new Error(
+        `Document ${documentId} did not open on the compact store.`,
+      );
     workspace = doc;
     const compact = doc.compactDocument;
     cleanups.push(
@@ -222,26 +232,51 @@ export async function openCompactDocumentSession(
     collaboration.bind(getWorkspaceCollaboration(doc));
     return doc;
   };
-
-  const openFrom = async (load: CompactSnapshotLoad): Promise<WorkspaceDoc> => {
-    const doc = adopt(
-      await input.openDocument({
+  const openDocument = (
+    compact: CompactWorkspaceOptions,
+    cursor?: CompactResumeCursor,
+  ): Promise<WorkspaceDoc> => {
+    documentOpening = input
+      .openDocument({
         workspaceId: documentId,
         ...(cacheKey === undefined ? {} : { cacheKey }),
         backend: 'compact',
-        compact: {
-          transport,
-          snapshot: load.compact,
-          resources: load.resources,
-          replaceStored: true,
-          pending: load.sameGeneration ? load.pending : [],
-        },
-      }),
-    );
-    doc.persistCompactCursor({ generation: load.generation, serverSeq: load.serverSeq, stateHash: load.stateHash });
-    lastCursor = `${load.generation}:${load.serverSeq}:${load.stateHash}`;
-    return doc;
+        compact,
+      })
+      .then(async (doc) => {
+        if (disposal) {
+          await doc.destroy();
+          throw cancellationReason();
+        }
+        adopt(doc);
+        if (cursor) {
+          doc.persistCompactCursor(cursor);
+          lastCursor = `${cursor.generation}:${cursor.serverSeq}:${cursor.stateHash}`;
+        }
+        // Adoption and handover share one turn: cancellation can never strand
+        // an adopted document between these ownership boundaries.
+        detachAbort();
+        resolveDocument(doc);
+        return doc;
+      });
+    return documentOpening;
   };
+
+  const openFrom = (load: CompactSnapshotLoad): Promise<WorkspaceDoc> =>
+    openDocument(
+      {
+        transport,
+        snapshot: load.compact,
+        resources: load.resources,
+        replaceStored: true,
+        pending: load.sameGeneration ? load.pending : [],
+      },
+      {
+        generation: load.generation,
+        serverSeq: load.serverSeq,
+        stateHash: load.stateHash,
+      },
+    );
 
   const protocols = input.webSocketProtocols;
   const reauthorize = input.reauthorizeWebSocketProtocols;
@@ -262,17 +297,21 @@ export async function openCompactDocumentSession(
     head: input.head,
     document: null,
     cursor: reopen
-      ? { generation: reopen.generation, serverSeq: reopen.serverSeq, stateHash: reopen.stateHash }
+      ? {
+          generation: reopen.generation,
+          serverSeq: reopen.serverSeq,
+          stateHash: reopen.stateHash,
+        }
       : storedCursor,
     fetch: input.fetch ?? ((url, init) => globalThis.fetch(url, init)),
     loadSnapshot: async (load) => {
+      if (disposal) throw cancellationReason();
       if (workspace) {
         // Open already: the host reopens it from this snapshot.
         input.onReplace(load);
         throw new CompactDocumentHandoff();
       }
       const doc = await openFrom(load);
-      resolveDocument(doc);
       return doc.compactDocument!;
     },
     onBatchRejected: input.onBatchRejected ?? notifyCompactBatchRejected,
@@ -296,20 +335,32 @@ export async function openCompactDocumentSession(
   cleanups.push(input.head.store.subscribe(persistCursor));
 
   const connect = (): Promise<void> => (started ??= client.start());
+  const dispose = (): Promise<void> =>
+    (disposal ??= (async () => {
+      for (const cleanup of cleanups.splice(0)) cleanup();
+      origins.clear();
+      rejectDocument(cancellationReason());
+      await client.dispose();
+      // A storage open already in progress must finish releasing its document
+      // before this cache identity can be acquired by a successor.
+      await documentOpening?.then(
+        () => undefined,
+        () => undefined,
+      );
+    })());
+  const abort = () => {
+    void dispose();
+  };
+  signal?.addEventListener('abort', abort, { once: true });
+  // After handover, the resource owner drains accepted actions before disposal.
+  const detachAbort = () => signal?.removeEventListener('abort', abort);
+  void document.then(detachAbort, detachAbort);
+  if (signal?.aborted) abort();
 
   try {
-    if (reopen) resolveDocument(await openFrom(reopen));
-    else if (storedCursor)
-      resolveDocument(
-        adopt(
-          await input.openDocument({
-            workspaceId: documentId,
-            ...(cacheKey === undefined ? {} : { cacheKey }),
-            backend: 'compact',
-            compact: { transport },
-          }),
-        ),
-      );
+    signal?.throwIfAborted();
+    if (reopen) await openFrom(reopen);
+    else if (storedCursor) await openDocument({ transport });
     else {
       // Nothing to resume: the first hello asks for the snapshot the document opens from.
       void connect().catch((error: unknown) => {
@@ -318,7 +369,7 @@ export async function openCompactDocumentSession(
     }
   } catch (error) {
     rejectDocument(error);
-    await client.dispose();
+    await dispose();
     throw error;
   }
 
@@ -327,13 +378,6 @@ export async function openCompactDocumentSession(
     document,
     connect,
     pendingBatches: () => workspace?.compactDocument?.pendingBatches ?? [],
-    async dispose() {
-      if (disposed) return;
-      disposed = true;
-      for (const cleanup of cleanups.splice(0)) cleanup();
-      origins.clear();
-      rejectDocument(new Error('Compact document session disposed.'));
-      await client.dispose();
-    },
+    dispose,
   };
 }

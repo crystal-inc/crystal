@@ -207,8 +207,8 @@
      Selection is therefore off by default and restored only where the user is
      meant to type.
 
-     The exception list is the one `isTypingInInput` recognises in
-     `shared/utils/keyboard.ts` (INPUT / TEXTAREA / SELECT plus a live
+     The exception list is the one `isInputTarget` recognises in
+     `@repo/shared` (INPUT / TEXTAREA / SELECT plus a live
      contenteditable, which is what the canvas ProseMirror editor mounts), so
      the two statements of "this is a text-entry surface" cannot drift apart.
      `contenteditable="false"` is deliberately NOT restored — it is markup that
