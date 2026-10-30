@@ -25,6 +25,76 @@ export * from './provider-connection';
 export * from './projects';
 export * from './code-project';
 
+/**
+ * Bounds of the on-device design agent's helper IPC. Sizes are DECODED bytes; byte fields
+ * travel as base64. A document snapshot or an agent RPC body may be far larger than the
+ * execution envelope, so those two kinds get their own frame cap.
+ */
+export const LOCAL_AGENT_LIMITS = Object.freeze({
+  /** A `document-open` snapshot or an `agent-rpc` request body. */
+  documentBytes: 128 * 1024 * 1024,
+  /** A `document-update` / `document-agent-update` Yjs update. */
+  updateBytes: 16 * 1024 * 1024,
+  /** One `agent-rpc-chunk` of a response body. */
+  chunkBytes: 1024 * 1024,
+  /** A whole line carrying a `document-open` or `agent-rpc` (base64 of 128 MiB + JSON). */
+  frameBytes: 192 * 1024 * 1024,
+  headers: 64,
+});
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** Exact decoded length of a padded base64 string. */
+export function base64DecodedBytes(value: string): number {
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
+}
+
+/** Base64 whose encoded length cannot exceed what `maxBytes` decoded bytes encode to. */
+const base64 = (maxBytes: number) =>
+  z
+    .string()
+    .max(Math.ceil(maxBytes / 3) * 4)
+    .refine(
+      (value) => value.length % 4 === 0 && BASE64.test(value),
+      'Expected padded base64',
+    );
+
+const AgentRpcHeadersSchema = z
+  .record(z.string().min(1).max(256), z.string().max(8192))
+  .refine(
+    (headers) => Object.keys(headers).length <= LOCAL_AGENT_LIMITS.headers,
+    'Too many headers',
+  );
+
+/**
+ * True when a local agent payload is well formed but carries more decoded bytes than the
+ * helper accepts; the helper answers it `{ kind: 'error', code: 'TOO_LARGE' }`.
+ */
+export function exceedsLocalAgentLimit(
+  payload: LocalAiHelperEnvelope['payload'],
+): boolean {
+  switch (payload.kind) {
+    case 'agent-rpc':
+      return base64DecodedBytes(payload.body) > LOCAL_AGENT_LIMITS.documentBytes;
+    case 'document-open':
+      return (
+        base64DecodedBytes(payload.snapshot) > LOCAL_AGENT_LIMITS.documentBytes
+      );
+    case 'document-update':
+    case 'document-agent-update':
+      return base64DecodedBytes(payload.update) > LOCAL_AGENT_LIMITS.updateBytes;
+    default:
+      return false;
+  }
+}
+
+/** Kinds whose frame may exceed the execution envelope, up to `LOCAL_AGENT_LIMITS.frameBytes`. */
+const LARGE_FRAME_KINDS: ReadonlySet<string> = new Set([
+  'document-open',
+  'agent-rpc',
+]);
+
 /** Local webview/Rust/helper IPC only. Never mount this schema on a server route. */
 const ProviderControlEnvelopeSchema = z
   .object({
@@ -116,6 +186,82 @@ const ProviderControlEnvelopeSchema = z
           claude: z.string().startsWith('/').max(4096).optional(),
         })
         .strict(),
+      // The on-device design agent: its oRPC contract, served by the helper and streamed back.
+      z
+        .object({
+          kind: z.literal('agent-rpc'),
+          method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+          // Appended to the helper's `/rpc` prefix; may carry a query (oRPC GET input).
+          path: z
+            .string()
+            .max(8192)
+            .regex(/^\/[^\s#]*$/),
+          headers: AgentRpcHeadersSchema,
+          // Encoded bound is the frame cap; the decoded limit answers TOO_LARGE.
+          body: base64(LOCAL_AGENT_LIMITS.frameBytes),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('agent-rpc-head'),
+          status: z.number().int().min(100).max(599),
+          headers: AgentRpcHeadersSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('agent-rpc-chunk'),
+          data: base64(LOCAL_AGENT_LIMITS.chunkBytes).refine(
+            (value) =>
+              base64DecodedBytes(value) <= LOCAL_AGENT_LIMITS.chunkBytes,
+            'Agent RPC chunk exceeds byte limit',
+          ),
+        })
+        .strict(),
+      z.object({ kind: z.literal('agent-rpc-end') }).strict(),
+      z
+        .object({
+          kind: z.literal('agent-rpc-cancel'),
+          requestId: LocalAiIdSchema,
+        })
+        .strict(),
+      // The editor's Yjs replica of an open document, mirrored in the helper.
+      z
+        .object({
+          kind: z.literal('document-open'),
+          documentId: LocalAiIdSchema,
+          snapshot: base64(LOCAL_AGENT_LIMITS.frameBytes).refine(
+            (value) => value.length > 0,
+            'Snapshot is empty',
+          ),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('document-update'),
+          documentId: LocalAiIdSchema,
+          update: base64(LOCAL_AI_LIMITS.envelopeBytes).refine(
+            (value) => value.length > 0,
+            'Update is empty',
+          ),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('document-close'),
+          documentId: LocalAiIdSchema,
+        })
+        .strict(),
+      // Long-lived: agent writes stream back until the helper retires or a new subscriber replaces it.
+      z.object({ kind: z.literal('document-subscribe') }).strict(),
+      z
+        .object({
+          kind: z.literal('document-agent-update'),
+          documentId: LocalAiIdSchema,
+          update: base64(LOCAL_AI_LIMITS.envelopeBytes),
+        })
+        .strict(),
+      z.object({ kind: z.literal('document-subscription-end') }).strict(),
     ]),
   })
   .strict()
@@ -129,7 +275,9 @@ const ProviderControlEnvelopeSchema = z
   .refine(
     (value) =>
       new TextEncoder().encode(JSON.stringify(value)).byteLength <=
-      LOCAL_AI_LIMITS.envelopeBytes,
+      (LARGE_FRAME_KINDS.has(value.payload.kind)
+        ? LOCAL_AGENT_LIMITS.frameBytes
+        : LOCAL_AI_LIMITS.envelopeBytes),
     'Local AI envelope exceeds byte limit',
   );
 

@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import { LocalAiDeviceFrameSchema, LocalAiEnvelopeSchema } from './execution';
-import { LocalAiHelperEnvelopeSchema } from './helper';
+import {
+  LOCAL_AGENT_LIMITS,
+  LocalAiHelperEnvelopeSchema,
+  base64DecodedBytes,
+  exceedsLocalAgentLimit,
+} from './helper';
 
 it.each([
   {
@@ -58,4 +63,65 @@ it.each([
   expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(true);
   expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
   expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
+});
+
+const b64 = (bytes: number) => Buffer.alloc(bytes, 7).toString('base64');
+
+it.each([
+  { kind: 'agent-rpc', method: 'POST', path: '/agent/listSessions', headers: { 'content-type': 'application/json' }, body: b64(16) },
+  { kind: 'agent-rpc', method: 'GET', path: '/agent/events?data=%7B%7D', headers: {}, body: '' },
+  { kind: 'agent-rpc-head', status: 200, headers: { 'content-type': 'text/event-stream' } },
+  { kind: 'agent-rpc-chunk', data: b64(1024) },
+  { kind: 'agent-rpc-end' },
+  { kind: 'agent-rpc-cancel', requestId: 'rpc-1' },
+  { kind: 'document-open', documentId: 'doc-1', snapshot: b64(32) },
+  { kind: 'document-update', documentId: 'doc-1', update: b64(8) },
+  { kind: 'document-close', documentId: 'doc-1' },
+  { kind: 'document-subscribe' },
+  { kind: 'document-agent-update', documentId: 'doc-1', update: b64(8) },
+  { kind: 'document-subscription-end' },
+  { kind: 'error', code: 'TOO_LARGE' },
+])('round-trips the local agent payload $kind', (payload) => {
+  const frame = { version: 1, requestId: 'agent', sequence: 3, payload };
+  const parsed = LocalAiHelperEnvelopeSchema.safeParse(frame);
+  expect(parsed.success).toBe(true);
+  expect(parsed.data).toEqual(frame);
+  expect(JSON.parse(JSON.stringify(parsed.data))).toEqual(frame);
+});
+
+it.each([
+  { kind: 'agent-rpc', method: 'POST', path: 'agent/listSessions', headers: {}, body: '' },
+  { kind: 'agent-rpc', method: 'TRACE', path: '/agent/listSessions', headers: {}, body: '' },
+  { kind: 'agent-rpc', method: 'POST', path: '/agent', headers: {}, body: 'not base64!' },
+  { kind: 'document-open', documentId: 'doc-1', snapshot: '' },
+  { kind: 'document-update', documentId: 'doc-1', update: 'abc' },
+  { kind: 'document-close', documentId: '' },
+  { kind: 'agent-rpc-chunk', data: b64(LOCAL_AGENT_LIMITS.chunkBytes + 1) },
+  { kind: 'document-subscribe', extra: true },
+])('rejects a malformed local agent payload %#', (payload) => {
+  const frame = { version: 1, requestId: 'agent', sequence: 0, payload };
+  expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(false);
+});
+
+it('measures decoded base64 sizes against the local agent limits', () => {
+  expect(LOCAL_AGENT_LIMITS).toMatchObject({
+    documentBytes: 128 * 1024 * 1024,
+    updateBytes: 16 * 1024 * 1024,
+  });
+  for (const size of [0, 1, 2, 3, 4, 5, 1000])
+    expect(base64DecodedBytes(b64(size))).toBe(size);
+  expect(exceedsLocalAgentLimit({ kind: 'document-update', documentId: 'd', update: b64(LOCAL_AGENT_LIMITS.updateBytes) })).toBe(false);
+  expect(exceedsLocalAgentLimit({ kind: 'document-update', documentId: 'd', update: b64(LOCAL_AGENT_LIMITS.updateBytes + 1) })).toBe(true);
+  expect(exceedsLocalAgentLimit({ kind: 'document-open', documentId: 'd', snapshot: b64(LOCAL_AGENT_LIMITS.updateBytes + 1) })).toBe(false);
+  expect(exceedsLocalAgentLimit({ kind: 'agent-rpc', method: 'POST', path: '/a', headers: {}, body: b64(16) })).toBe(false);
+});
+
+it('admits a document snapshot beyond the execution envelope but caps the frame', () => {
+  const header = { version: 1, requestId: 'open', sequence: 0 };
+  // 64 MiB decoded is past the 48 MiB execution envelope but within the local document limit.
+  const big = { ...header, payload: { kind: 'document-open', documentId: 'd', snapshot: b64(64 * 1024 * 1024) } };
+  expect(LocalAiHelperEnvelopeSchema.safeParse(big).success).toBe(true);
+  // A non-document control is still held to the execution envelope.
+  const control = { ...header, payload: { kind: 'document-update', documentId: 'd', update: b64(64 * 1024 * 1024) } };
+  expect(LocalAiHelperEnvelopeSchema.safeParse(control).success).toBe(false);
 });

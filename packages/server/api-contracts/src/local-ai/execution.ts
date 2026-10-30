@@ -524,6 +524,7 @@ export const LocalAiEnvelopeSchema = z
             'UNAVAILABLE',
             'UNCERTAIN',
             'UNAUTHORIZED',
+            'TOO_LARGE',
           ]),
         })
         .strict(),
