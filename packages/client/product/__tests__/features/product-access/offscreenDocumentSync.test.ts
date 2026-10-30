@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
+import { installEmptyClientHost } from './_unitClientHost';
+
+installEmptyClientHost();
 const fixtures = vi.hoisted(() => {
   const runtime = {
     start: vi.fn(() => () => {}),

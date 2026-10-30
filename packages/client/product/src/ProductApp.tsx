@@ -8,7 +8,7 @@ import {
   useProductRuntimeContext,
   type ProductRuntimeContext,
 } from '@/features/product-access/ProductAccessProvider';
-import { useProductCapability } from '@/features/product-access/useProductAccess';
+import { useProductCapability, useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
 import { FullAccessRequired } from '@/features/product-access/ProductCapabilityBoundary';
 import { createAcquisitionContext } from '@/shared/acquisition/createAcquisitionContext';
 import { useRetireProductQueries } from '@/features/auth/queries/useRetireProductQueries';
@@ -201,7 +201,7 @@ function AppRoutes({
   const authenticated = auth.session.getSnapshot();
   const identity = useProductRuntimeContext();
   const collaboration = useProductCapability('collaboration');
-  const ai = useProductCapability('crystal-ai');
+  const ai = useAgentPanelAvailable();
   const cloud = useProductCapability('cloud-projects');
   if (identity.kind === 'online' && authenticated.status !== 'authenticated')
     return null;
@@ -851,7 +851,8 @@ function MountedProduct({
       createDocumentSync={full ? services.createDocumentSync : undefined}
     >
       <WorkspaceDocumentsProvider service={documents}>
-        <AgentSessionProvider service={full ? services.agent : undefined}>
+        {/* Pro's agent serves hosted and local documents; Free's only local ones. */}
+        <AgentSessionProvider service={services.agent}>
           <ProductEditorLifetime auth={auth} documents={documents}>
             {full && services.agent ? <AgentDiscoveryStartup /> : null}
             <WorkspaceCatalogProvider service={services.workspaceCatalog}>

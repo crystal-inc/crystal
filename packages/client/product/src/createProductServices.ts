@@ -28,8 +28,16 @@ import { getWorkspaceDocumentRef } from './features/workspace-runtime/workspaceD
 import { getCurrentDoc } from './features/editor/core/engine/currentDoc';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { createWorkspacePreviewSource } from './features/workspace-preview/generation/workspacePreviewSource';
-import { createAiExecutionService } from './features/ai-agent/aiExecutionService';
-import { createAgentSessionService } from './features/agent/application/agentSessionService';
+import {
+  createAiExecutionService,
+  LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
+} from './features/ai-agent/aiExecutionService';
+import {
+  createAgentSessionService,
+  type AgentRequestCapture,
+} from './features/agent/application/agentSessionService';
+import { createLocalAgentClient } from './features/agent/local/localAgentClient';
+import { createHelperPrincipalLease } from './features/agent/local/helperPrincipalLease';
 import { createAccountApiClient } from './shared/api/client';
 import {
   type LocalLibraryIdentityStore,
@@ -92,6 +100,66 @@ export function createProductServices(options: {
     context.kind === 'local-library'
       ? { kind: 'local', accountId, libraryId: context.libraryId }
       : undefined;
+  // The on-device design agent (macOS): every local document's AI runs there, for Free
+  // and Pro alike. The helper refuses agent work until this account is its principal,
+  // and the Pro device connection must not unbind it while the agent is in use.
+  const localAgentHost = getClientHost().localAgent;
+  const principals = createHelperPrincipalLease(async () => {
+    await (options.localHost?.() ?? getClientHost().localAi)?.bindPrincipal(
+      null,
+    );
+  });
+  let localPrincipal: Promise<void> | undefined;
+  let releaseLocalPrincipal: (() => Promise<void>) | undefined;
+  const bindLocalAgentPrincipal = () =>
+    (localPrincipal ??= (async () => {
+      assertActive();
+      releaseLocalPrincipal ??= principals.hold(accountId);
+      await localAgentHost!.bindPrincipal(accountId);
+    })().catch((error: unknown) => {
+      localPrincipal = undefined;
+      throw error;
+    }));
+  const releaseLocalAgent = async () => {
+    const release = releaseLocalPrincipal;
+    releaseLocalPrincipal = undefined;
+    localPrincipal = undefined;
+    await release?.().catch(() => undefined);
+  };
+  const localAgent = localAgentHost && {
+    ...localAgentHost,
+    fetch: async (request: Request) => {
+      await bindLocalAgentPrincipal();
+      return localAgentHost.fetch(request);
+    },
+    openDocument: async (documentId: string, snapshot: Uint8Array) => {
+      await bindLocalAgentPrincipal();
+      return localAgentHost.openDocument(documentId, snapshot);
+    },
+    pushEditorUpdate: async (documentId: string, update: Uint8Array) => {
+      await bindLocalAgentPrincipal();
+      return localAgentHost.pushEditorUpdate(documentId, update);
+    },
+  };
+  const localAgentRequest: AgentRequestCapture | undefined = localAgent && {
+    api: { agent: createLocalAgentClient(localAgent).agent },
+    getAuthorization: async () => ({
+      credential: '',
+      credentials: 'omit',
+      headers: {},
+    }),
+    signal: lifetime.signal,
+    onDevice: true,
+  };
+  /** The current document is local, so its agent can only be the device's. */
+  const isLocalDocument = (documentId?: string) => {
+    const doc = getCurrentDoc();
+    return (
+      !!documentId &&
+      doc?.id === documentId &&
+      getWorkspaceDocumentRef(doc)?.origin.kind === 'local'
+    );
+  };
   let currentDocumentSync: DocumentSyncRuntime | null = null;
   let stopDocumentSync: (() => void) | undefined;
   const documents = createWorkspaceDocumentService({
@@ -99,7 +167,9 @@ export function createProductServices(options: {
     session: context.kind === 'online' ? session : undefined,
     apiUrl: env.VITE_API_URL,
     localLibrary: localLibraryHost,
-    localAgent: getClientHost().localAgent,
+    // TODO(local-agent): surface the bridge's 'too-large' status in the AI panel
+    // ("This file is too large for AI on this device").
+    localAgent,
     assertHosted: assertFull,
     ...(!full
       ? {
@@ -312,7 +382,40 @@ export function createProductServices(options: {
       releaseMirror?.();
     },
   };
-  if (!full) return common;
+  if (!full) {
+    if (!localAgentRequest) return common;
+    // Free: the agent exists only on this device, for local documents. Nothing here
+    // reaches the hosted API: no device connection, no uploads.
+    const agent = createAgentSessionService({
+      captureRequest: (documentId) => {
+        assertActive();
+        const doc = getCurrentDoc();
+        if (
+          documentId &&
+          doc?.id === documentId &&
+          getWorkspaceDocumentRef(doc)?.origin.kind !== 'local'
+        )
+          throw new ProductCapabilityUnavailableError();
+        return localAgentRequest;
+      },
+      api: localAgentRequest.api,
+      connectDevice: async () => ({
+        kind: 'unavailable',
+        diagnostic: LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
+      }),
+      uploadBaseUrl: '',
+      getAuthorization: localAgentRequest.getAuthorization,
+    });
+    return {
+      ...common,
+      agent,
+      async dispose() {
+        agent.dispose();
+        await releaseLocalAgent();
+        await common.dispose?.();
+      },
+    };
+  }
   const api = createAccountApiClient({
     session,
     userId: accountId,
@@ -323,13 +426,10 @@ export function createProductServices(options: {
     | undefined;
   const captureAgentRequest = (documentId?: string) => {
     assertFull();
-    const doc = getCurrentDoc();
-    if (
-      documentId &&
-      doc?.id === documentId &&
-      getWorkspaceDocumentRef(doc)?.origin.kind === 'local'
-    )
+    if (isLocalDocument(documentId)) {
+      if (localAgentRequest) return localAgentRequest;
       throw new ProductCapabilityUnavailableError();
+    }
     try {
       agentOrigin?.scope.assertActive();
     } catch {
@@ -368,6 +468,7 @@ export function createProductServices(options: {
     localHost: options.localHost,
     session,
     api,
+    principals,
   });
   const agent = createAgentSessionService({
     captureRequest: captureAgentRequest,
@@ -424,6 +525,7 @@ export function createProductServices(options: {
       stopDocumentSync?.();
       agentOrigin?.scope.destroy();
       agent.dispose();
+      await releaseLocalAgent();
       await aiExecution.dispose();
       await drainLocal();
     },
