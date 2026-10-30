@@ -400,7 +400,7 @@ export function AiPromptEditor(props: Props) {
         ref={mount}
         onKeyDownCapture={props.onKeyDown}
         onBlur={props.onBlur}
-        className='ai-prompt-editor min-h-0 flex-1 overflow-y-auto text-title leading-6 text-foreground'
+        className='ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground'
       />
       {attachmentViews.map(({ key, dom, id, file: original }) => {
         const index = attachments.findIndex((file) => file.id === id);

@@ -128,7 +128,7 @@ describe('AiChatInput', () => {
     expect(
       screen
         .getByRole('region', { name: 'AI prompt' })
-        .classList.contains('h-[192px]'),
+        .classList.contains('min-h-[192px]'),
     ).toBe(true);
 
     await user.click(
