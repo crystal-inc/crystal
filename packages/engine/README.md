@@ -762,7 +762,7 @@ section: defineNodeTypeWithoutCreationProperties(
       scalesDescendants: false,
       absorbsSiblingsOnPlace: true,
       unwrappable: true,
-      hoverBehavior: 'label-only',
+      hoverBehavior: 'body',
     },
     geometry: { alwaysPixelSnaps: true },
     componentSystem: { componentable: false },

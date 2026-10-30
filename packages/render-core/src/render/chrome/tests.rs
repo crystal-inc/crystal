@@ -1285,6 +1285,7 @@ fn label_at(anchor: (f32, f32), gap_px: f32, font_size: f32, color: u32, text: &
         color,
         align: ChromeLabelAlign::Start,
         text: text.to_string(),
+        pill: None,
     }
 }
 
@@ -1484,6 +1485,45 @@ fn a_plain_label_lands_on_the_baseline_the_pass_has_always_used() {
             );
         }
     }
+}
+
+/// A pill label fills the tag the producer sized: its padding around the
+/// glyphs is painted in the pill's background, the tag starts the gap above the
+/// edge, and a plain label leaves the same pixels untouched.
+#[test]
+fn a_pill_label_fills_its_tag_and_a_plain_one_does_not() {
+    use crate::scene::chrome_state::ChromeLabelPill;
+
+    let (anchor, gap, font_size, dpr) = ((24.0f32, 120.0f32), 6.0f32, 12.0f32, 2.0f32);
+    let viewport = vp(1.0, dpr);
+    let pill = ChromeLabelPill {
+        background: 0xFF0000FF,
+        border: 0x0000FFFF,
+        pad_x: 8.0,
+        pad_y: 4.0,
+        radius: 4.0,
+    };
+    let plain = label_at(anchor, gap, font_size, 0x000000FF, "Section 5");
+    let tagged = ChromeLabel { pill: Some(pill), ..plain.clone() };
+
+    let (ax, ay) = world_to_device(anchor.0, anchor.1, &viewport);
+    // Inside the left padding (no glyph there), a little above the tag's
+    // near side, which sits the gap above the edge.
+    let probe = (
+        (ax + 3.0 * dpr) as i32,
+        (ay - (gap + 2.0) * dpr) as i32,
+    );
+    let painted = pixel_at(&paint_label(tagged, (512, 512), &viewport), probe.0, probe.1);
+    assert_eq!(painted, [255, 0, 0, 255], "the pad is the pill's background");
+    let untouched = pixel_at(&paint_label(plain, (512, 512), &viewport), probe.0, probe.1);
+    assert_eq!(untouched, [255, 255, 255, 255], "a plain label paints no tag");
+    // Just below the near side (between tag and edge) stays clear for both.
+    let below = pixel_at(
+        &paint_label(ChromeLabel { pill: Some(pill), ..label_at(anchor, gap, font_size, 0x000000FF, "Section 5") }, (512, 512), &viewport),
+        probe.0,
+        (ay - (gap - 2.0) * dpr) as i32,
+    );
+    assert_eq!(below, [255, 255, 255, 255], "the gap stays clear under the tag");
 }
 
 // ── LABELS: the painted rectangle IS the one the placement implies ──────

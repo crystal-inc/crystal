@@ -35,6 +35,7 @@ import {
 import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeBrowserHost } from './browserHost';
 import { createNativeColorSampler } from './colorSampler';
+import { createNativeHaptics } from './haptics';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -173,6 +174,8 @@ interface CreateNativeHostOptions {
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
+  /** Force Touch trackpad feedback, played through AppKit. */
+  readonly enableHaptics?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -348,6 +351,13 @@ export function createNativeHost(
       options.documentLocation ?? window.location,
       options.providerSignInPorts,
     ),
+    ...(options.enableHaptics
+      ? {
+          haptics: createNativeHaptics((command, args) =>
+            invoke(command, args),
+          ),
+        }
+      : {}),
     ...(options.enableColorSampling
       ? {
           colorSampler: createNativeColorSampler(() =>

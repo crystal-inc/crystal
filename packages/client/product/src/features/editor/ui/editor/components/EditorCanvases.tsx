@@ -13,6 +13,8 @@ import {
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { SpacePicker } from './SpacePicker';
+import { SplitDropPlaceholder } from './SplitDropPlaceholder';
+import { editorWorkSurfacePanes } from '@/features/editor/core/workspace/useWorkSurfacePanes';
 import { SplitPaneTile } from './SplitPaneTile';
 import { createPortal } from 'react-dom';
 import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
@@ -65,19 +67,23 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
     visible.width > 0
       ? visible
       : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  const presentation = !editor?.sidePaneShown
-    ? 'none'
-    : editor.layout.maximizedPaneId === 'side'
-      ? 'maximized'
-      : 'split';
-  const panes = workSurfacePanes(
-    rect.width,
-    rect.height,
-    editor?.layout,
-    presentation,
-    WORK_SURFACE_PANE_INSET,
-    editor?.mainSide,
-  );
+  const { side: presentation, panes } = editor
+    ? editorWorkSurfacePanes(
+        editor,
+        rect.width,
+        rect.height,
+        WORK_SURFACE_PANE_INSET,
+      )
+    : {
+        side: 'none' as const,
+        panes: workSurfacePanes(
+          rect.width,
+          rect.height,
+          undefined,
+          'none',
+          WORK_SURFACE_PANE_INSET,
+        ),
+      };
   const resize = useCanvasSplitResize(panes.contentWidth);
   const hidden = !panes.mainVisible;
   const mainLeft = rect.x + panes.main.left;
@@ -145,6 +151,8 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         <div
           id='side-canvas-pane'
           role='region'
+          // Its canvas follows this opening wherever the pane is placed.
+          data-canvas-opening
           aria-label='Side canvas pane'
           // The picker cuts no hole in the tray, so it stands above it.
           className={pickerShown ? 'absolute z-[1]' : 'absolute z-0'}
@@ -159,7 +167,11 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
             }
             ref={outlet}
           >
-            {pickerShown ? <SpacePicker /> : null}
+            {editor.splitDropPreview ? (
+              <SplitDropPlaceholder side={editor.splitDropPreview} />
+            ) : pickerShown ? (
+              <SpacePicker />
+            ) : null}
           </div>
         </div>
       ) : null}

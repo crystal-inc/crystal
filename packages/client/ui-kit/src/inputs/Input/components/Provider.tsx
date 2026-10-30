@@ -6,6 +6,7 @@ import {
 } from 'react';
 import { InputContext, type InputContextValue } from '../context';
 import { useScrub } from '../hooks/useScrub';
+import type { ScrubHaptics } from '../hooks/scrubHaptics';
 
 interface ProviderProps {
   value: number;
@@ -37,6 +38,8 @@ interface ProviderProps {
   /** Fires once when a scrub is abandoned (Escape) — the parent reverts the
    *  live previews, leaving no committed change. */
   onScrubCancel?: () => void;
+  /** What scrubbing feels like beyond its steps and range limits, e.g. detents. */
+  haptics?: ScrubHaptics;
   children: ReactNode;
 }
 
@@ -55,6 +58,7 @@ export function Provider({
   onScrubStart,
   onScrubEnd,
   onScrubCancel,
+  haptics,
   children,
 }: ProviderProps) {
   const [editing, setEditing] = useState(false);
@@ -90,6 +94,7 @@ export function Provider({
     onScrubStart: handleScrubStart,
     onScrubEnd,
     onScrubCancel,
+    haptics,
   });
   const editValue =
     precision > 0

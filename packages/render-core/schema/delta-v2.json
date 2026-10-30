@@ -1,6 +1,6 @@
 {
   "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
-  "magic": "GLZD", "version": 14,
+  "magic": "GLZD", "version": 15,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -103,10 +103,11 @@
   "chromeTheme": { "light": 0, "dark": 1 },
   "snapAxes": { "x": 0, "y": 1 },
   "chromeLabelAlign": { "start": 0, "center": 1, "end": 2 },
+  "chromeLabelStyle": { "plain": 0, "pill": 1 },
   "chromeAutoLayoutMarkKind": { "content-dash": 0, "gap-band": 1, "gap-handle": 2, "padding-handle": 3, "insertion-slot": 4 },
   "chromeAutoLayoutMarkState": { "quiet": 0, "emphasized": 1 },
   "chromeLayout": {
-    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes. All coords are WORLD-space and render-core projects them to screen. Buffer order: chromeHeader, selection records (each immediately followed by contourVertexCount shared hover vertex records), snap-line records, optional marquee, optional focus-dim record (flags.hasFocusDim), hoverVertexCount hover-contour vertex records, label records, cursor records, corner-handle records, path-vertex records, measure-line records, remote-selection records, pen-guide records, layout-grid records, Component Set outline records, auto-layout mark records (four world points, RGBA, kind and emphasis), scene-reveal records (node id, local vertical clip and children opacity; screen presentation only), then one trailing UTF-8 blob holding label texts and cursor names in record order. Record groups after cursors carry no blob content. A label record is a RESOLVED PLACEMENT, not a box: a world anchor on the edge the label hangs off, the readable unit tangent and the outward unit normal in world space, the outside gap in CSS px, and an alignment along that tangent. The renderer projects the anchor, applies the gap, and paints; it never chooses an edge of its own. Every label is plain text: the presentation-kind byte is now _pad1, the size badge having become an ordinary accent-coloured label. Measure lines are live-drag dimension segments; their labels reuse labelRecord. Remote selections carry each collaborator's color. Pen guides are pen-creation affordances. Layout grids are axis-aligned world-space bands with their own RGBA color. Component Set outlines are axis-aligned world-space rectangles whose visual stroke style is owned by render-core. The hover outline is a CONTOUR, not a box: its vertices are world-space anchors plus absolute bezier handle endpoints, grouped into rings by the startsSubPath flag, and every ring is drawn closed. This ordering is the encoder/decoder contract.",
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes. All coords are WORLD-space and render-core projects them to screen. Buffer order: chromeHeader, selection records (each immediately followed by contourVertexCount shared hover vertex records), snap-line records, optional marquee, optional focus-dim record (flags.hasFocusDim), hoverVertexCount hover-contour vertex records, label records, cursor records, corner-handle records, path-vertex records, measure-line records, remote-selection records, pen-guide records, layout-grid records, Component Set outline records, auto-layout mark records (four world points, RGBA, kind and emphasis), scene-reveal records (node id, local vertical clip and children opacity; screen presentation only), then one trailing UTF-8 blob holding label texts and cursor names in record order. Record groups after cursors carry no blob content. A label record is a RESOLVED PLACEMENT, not a box: a world anchor on the edge the label hangs off, the readable unit tangent and the outward unit normal in world space, the outside gap in CSS px, and an alignment along that tangent. The renderer projects the anchor, applies the gap, and paints; it never chooses an edge of its own. A label is plain glyphs (style 0) or glyphs in a pill (style 1): a rounded tag of pillBackground with a hairline pillBorder, inset by pillPadXPx / pillPadYPx and rounded by pillRadiusPx, all chosen by the producer so the click quad and the painted tag are one size. The gap is the clearance to the tag's near side. The pill fields are zero and ignored for style 0. Section names are pills; every other label is plain. Measure lines are live-drag dimension segments; their labels reuse labelRecord. Remote selections carry each collaborator's color. Pen guides are pen-creation affordances. Layout grids are axis-aligned world-space bands with their own RGBA color. Component Set outlines are axis-aligned world-space rectangles whose visual stroke style is owned by render-core. The hover outline is a CONTOUR, not a box: its vertices are world-space anchors plus absolute bezier handle endpoints, grouped into rings by the startsSubPath flag, and every ring is drawn closed. This ordering is the encoder/decoder contract.",
     "chromeHeader": [
       { "name": "selectionCount", "type": "u16" },
       { "name": "snapLineCount", "type": "u16" },
@@ -176,9 +177,12 @@
       { "name": "gapPx", "type": "f32" }, { "name": "fontSizePx", "type": "f32" },
       { "name": "color", "type": "u32" },
       { "name": "_pad0", "type": "u8" },
-      { "name": "align", "type": "u8" }, { "name": "_pad1", "type": "u8" },
+      { "name": "align", "type": "u8" }, { "name": "style", "type": "u8" },
       { "name": "_pad", "type": "u8" },
-      { "name": "textByteLen", "type": "u16" }, { "name": "_pad2", "type": "u16" }
+      { "name": "textByteLen", "type": "u16" }, { "name": "_pad2", "type": "u16" },
+      { "name": "pillBackground", "type": "u32" }, { "name": "pillBorder", "type": "u32" },
+      { "name": "pillPadXPx", "type": "f32" }, { "name": "pillPadYPx", "type": "f32" },
+      { "name": "pillRadiusPx", "type": "f32" }
     ],
     "cursorRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },

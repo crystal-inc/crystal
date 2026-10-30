@@ -399,6 +399,34 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     expect(gc?.transform?.width).not.toBe(50);
   });
 
+  it('a section resizes its own box and leaves every child where it is', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('section', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 's',
+    });
+    // Constraints a frame would honour must not move anything in a section.
+    addChild(
+      graph,
+      'sc',
+      's',
+      { x: 60, y: 10, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'min' },
+    );
+
+    const { ctx, getPresence } = makeCtx(graph, new Set(['s']));
+    const t = new TransformInteraction(ctx);
+    resizeFrameWide(t);
+
+    const p = getPresence()!;
+    // A plain resize, not a scale: the axes stay free and nothing is carried.
+    expect(p.kind).toBe('resize');
+    expect(p.overrides.get('s')!.transform!.width).toBe(200);
+    expect(p.overrides.has('sc')).toBe(false);
+  });
+
   it('control: an auto-layout frame writes NO constraint child overrides', () => {
     const graph = createStandaloneSceneGraph();
     const frame = {

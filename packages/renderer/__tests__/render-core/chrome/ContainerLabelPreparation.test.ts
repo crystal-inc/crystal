@@ -123,6 +123,7 @@ function fixture() {
         ordinary: { idle: 1, active: 2 },
         component: { idle: 3, active: 4 },
       },
+      pill: { background: 5, border: 6, ink: 7 },
       measure: (text: string, size: number) => ({
         width: text.length * size * 0.6,
         height: size,

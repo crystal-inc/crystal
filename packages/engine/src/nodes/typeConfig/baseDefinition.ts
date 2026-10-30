@@ -42,6 +42,8 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     allowedParentTypes: null,
     scalesDescendants: true,
     constrainsChildren: true,
+    resizeScalesContents: false,
+    clipsContent: true,
     boxless: false,
     autoFitsToChildren: false,
     autoFitPadding: 0,
@@ -80,6 +82,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
   cleanup: {},
   display: {
     containerLabelFontSizePx: 11,
+    containerLabelStyle: 'text',
     hidesChildContainerLabels: false,
     showsContainerLabel: true,
   },

@@ -214,7 +214,7 @@ export function readAutoLayoutMarks(bytes: Uint8Array) {
       ? CHROME_FOCUS_DIM_RECORD_SIZE
       : 0;
   off += u16(34) * 28;
-  off += u16(4) * 44 + u16(6) * 16 + u16(20) * 40;
+  off += u16(4) * CHROME_LABEL_RECORD_SIZE + u16(6) * 16 + u16(20) * 40;
   off += u16(22) * 28 + u16(24) * 20 + u16(26) * 24;
   off += u16(28) * 20 + u16(30) * 20 + u16(32) * 16;
   const kinds = [

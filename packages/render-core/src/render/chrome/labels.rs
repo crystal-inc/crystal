@@ -11,7 +11,9 @@ use crate::render::Viewport;
 use crate::render::paints::rgba_color;
 use crate::scene::chrome_state::{ChromeLabelAlign, ChromeState};
 use crate::text::fonts::FontStore;
-use skia_safe::{Canvas, Color, Font, Matrix, Paint, PaintStyle, PathBuilder, TextBlob};
+use skia_safe::{
+    Canvas, Color, Font, Matrix, Paint, PaintStyle, PathBuilder, RRect, Rect, TextBlob,
+};
 
 /// Draw the labels hanging off their edges. Caller applies the LOD gate
 /// (`show_labels` + non-empty) before calling — this draws whatever labels it's
@@ -20,9 +22,9 @@ use skia_safe::{Canvas, Color, Font, Matrix, Paint, PaintStyle, PathBuilder, Tex
 /// Each label arrives as a RESOLVED PLACEMENT (see `ChromeLabel`), so this pass
 /// chooses no edge, corner or side: it projects the anchor, builds the label's
 /// own frame from the tangent and the outward normal, pushes the label off the
-/// edge by the record's gap, and paints. Both kinds go through the one
-/// placement; the kind decides only what is painted in it — plain glyphs, or a
-/// filled pill with white glyphs on top.
+/// edge by the record's gap, and paints. A plain label is its glyphs; a pill
+/// label (a section's name) is the same glyphs inside a filled, hairline-bordered
+/// tag the producer sized, with the gap measured to the tag's near side.
 pub(super) fn draw_labels(
     canvas: &Canvas,
     chrome: &ChromeState,
@@ -63,12 +65,11 @@ pub(super) fn draw_labels(
         let text_h = metrics.descent - metrics.ascent;
         let (advance, _) = font.measure_str(&label.text, None);
 
-        // Every label is plain glyphs in its own colour, hugging the placement
-        // with no inset. The size badge used to be a second presentation here —
-        // a filled pill with white text — and is now an ordinary accent label
-        // like the container name it faces, which left this with nothing to
-        // decide.
-        let (pad_x, pad_y) = (0.0f32, 0.0f32);
+        // A plain label hugs its glyphs; a pill insets them by the producer's
+        // padding, which is what its click quad was measured with.
+        let (pad_x, pad_y) = label
+            .pill
+            .map_or((0.0f32, 0.0f32), |pill| (pill.pad_x * dpr, pill.pad_y * dpr));
         let glyph_color = rgba_color(label.color);
         let w = advance + 2.0 * pad_x;
         let h = text_h + 2.0 * pad_y;
@@ -84,8 +85,9 @@ pub(super) fn draw_labels(
         let gap_dev = label.gap_px * dpr;
         let near = outward * gap_dev;
         let far = outward * (gap_dev + h);
-        // Only the FAR side is needed: the baseline is lifted off it by the
-        // descent. The near side mattered while a pill was filled between them.
+        // The baseline is lifted off the far side by the descent; a pill is
+        // filled between the two sides.
+        let y0 = near.min(far);
         let y1 = near.max(far);
 
         // Paint INSIDE the label's frame: everything below is stated in the
@@ -97,6 +99,31 @@ pub(super) fn draw_labels(
             ux.1, uy.1, ay, //
             0.0, 0.0, 1.0,
         ));
+
+        if let Some(pill) = label.pill {
+            let radius = pill.radius * dpr;
+            let tag = RRect::new_rect_xy(Rect::new(x0, y0, x0 + w, y1), radius, radius);
+            let mut fill = Paint::default();
+            fill.set_anti_alias(true);
+            fill.set_style(PaintStyle::Fill);
+            fill.set_color(rgba_color(pill.background));
+            canvas.draw_rrect(tag, &fill);
+            // A hairline drawn inside the tag, so the painted size is the size
+            // the producer hit-tests.
+            let hairline = HAIRLINE_PX * dpr;
+            let mut border = Paint::default();
+            border.set_anti_alias(true);
+            border.set_style(PaintStyle::Stroke);
+            border.set_stroke_width(hairline);
+            border.set_color(rgba_color(pill.border));
+            let inset = hairline * 0.5;
+            let edge = RRect::new_rect_xy(
+                Rect::new(x0 + inset, y0 + inset, x0 + w - inset, y1 - inset),
+                (radius - inset).max(0.0),
+                (radius - inset).max(0.0),
+            );
+            canvas.draw_rrect(edge, &border);
+        }
 
         let mut paint = Paint::default();
         paint.set_anti_alias(true);

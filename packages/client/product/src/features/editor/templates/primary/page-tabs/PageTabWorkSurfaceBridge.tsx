@@ -217,6 +217,14 @@ export function connectPageTabWorkSurfaceGeometry(
       childList: true,
       subtree: true,
     });
+    // Root-level layout inputs move the whole row without resizing the tab:
+    // the host hiding the window controls (full screen) zeroes the titlebar's
+    // leading reserve through a root class, and it lands after the window's
+    // resize event has already been measured.
+    mutationObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+    });
   }
   strip?.addEventListener('scroll', scheduleSettledFull);
   // A late web-font swap can move the whole tab strip without changing the

@@ -1,4 +1,3 @@
-import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 
@@ -11,30 +10,24 @@ describe('createNode("section")', () => {
     expect(node.components.transform).toBeDefined();
     expect(node.components.appearance).toBeDefined();
   });
-  it('has a fills component with one subtle light-grey solid fill at full opacity', () => {
+  it('has a fills component with one white solid fill at full opacity', () => {
     const node = createNode('section', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     expect(node.components.fills).toBeDefined();
     expect(node.components.fills!.fills).toHaveLength(1);
     const fill = node.components.fills!.fills[0]!;
-    expect(fill.paint.type).toBe('solid');
+    expect(fill.paint).toEqual({
+      type: 'solid',
+      color: { r: 1, g: 1, b: 1, a: 1 },
+    });
     expect(fill.opacity).toBe(1);
   });
-  it('has a white 10% opacity 1px stroke by default', () => {
+  it('has no stroke by default — its edge is the fill against the canvas', () => {
     const node = createNode('section', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(node.components.strokes).toBeDefined();
-    expect(node.components.strokes!.strokes).toHaveLength(1);
-    const stroke = node.components.strokes!.strokes[0]!;
-    expect(stroke.paint.type).toBe('solid');
-    expect(
-      (stroke.paint as { color: { r: number; g: number; b: number } }).color,
-    ).toEqual({ r: 1, g: 1, b: 1, a: 1 });
-    expect(stroke.weight).toEqual(uniformValue(1));
-    expect(stroke.opacity).toBeCloseTo(0.1);
-    expect(stroke.position).toBe('inside');
+    expect(node.components.strokes?.strokes ?? []).toEqual([]);
   });
   it('has children component with clipContent false', () => {
     const node = createNode('section', {

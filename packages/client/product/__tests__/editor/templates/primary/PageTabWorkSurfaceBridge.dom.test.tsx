@@ -397,6 +397,60 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
       }
     }
   });
+
+  it('recomputes geometry when a root class shifts the tab without resizing it', async () => {
+    const frames = installAnimationFrameQueue();
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+    const strip = document.createElement('div');
+    strip.setAttribute('role', 'tablist');
+    const candidate = document.createElement('span');
+    const frame = document.createElement('div');
+    strip.append(candidate);
+    document.body.append(strip, frame);
+
+    let candidateLeft = 320;
+    candidate.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: candidateLeft, y: 0, width: 120, height: 42 });
+    frame.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: 100, y: 42, width: 900, height: 600 });
+    const onChange = vi.fn();
+
+    const disconnect = connectPageTabWorkSurfaceGeometry(
+      candidate,
+      frame,
+      onChange,
+    );
+    frames.flush();
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ left: 220 }),
+    );
+
+    // Let the initial settling window run out — including the strip's own
+    // style writes, whose mutation records arrive a microtask later — so only
+    // a new signal measures.
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 20; i++) frames.flush();
+      await Promise.resolve();
+    }
+    expect(frames.pending()).toBe(0);
+
+    // The host hides the window controls (leaving full screen reverses it):
+    // a root class moves the whole titlebar row, outside the row's own subtree,
+    // after the window's resize event has already been measured.
+    candidateLeft = 243;
+    document.documentElement.classList.add('window-controls-hidden');
+    await Promise.resolve();
+    frames.flush();
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ left: 143 }),
+    );
+
+    disconnect();
+    document.documentElement.classList.remove('window-controls-hidden');
+    await Promise.resolve();
+    expect(frames.pending()).toBe(0);
+  });
 });
 
 function Candidate() {

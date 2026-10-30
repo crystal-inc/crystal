@@ -1,11 +1,14 @@
 import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { useAppThemeStore } from '@/shared/stores/theme';
 
+beforeEach(() => {
+  useAppThemeStore.getState().setTheme('dark');
+});
+
 afterEach(() => {
   cleanup();
-  useAppThemeStore.getState().setTheme('dark');
 });
 
 describe('EmptyCanvasIntro', () => {

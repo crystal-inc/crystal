@@ -28,6 +28,7 @@ describe('devTrace', () => {
       'atomic-context',
       'autocomplete',
       'bootstrap',
+      'canvas-output',
       'cleanup',
       'creation',
       'current-doc',

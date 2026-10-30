@@ -45,14 +45,12 @@ describe('dragging a tab onto one half of the canvas', () => {
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
     await dragTab(user, 'Page 2', { clientX: 900, clientY: 400 });
-    await waitFor(() =>
-      expect(
-        document
-          .querySelector('[data-split-drop-preview]')
-          ?.getAttribute('data-split-drop-preview'),
-      ).toBe('right'),
-    );
+    // The page on screen moves aside to show the split the drop opens; no
+    // overlay is drawn over it.
+    await waitFor(() => expect(space().splitDropPreview).toBe('right'));
+    expect(document.querySelector('[data-split-drop-preview]')).toBeNull();
     await user.pointer({ keys: '[/MouseLeft]' });
+    expect(space().splitDropPreview).toBeNull();
 
     const [page1, page2] = doc.getPages();
     expect(createCanvas).toHaveBeenCalledExactlyOnceWith(
@@ -95,16 +93,18 @@ describe('dragging a tab onto one half of the canvas', () => {
     ).toBeTruthy();
   });
 
-  it('moves the page on screen to that half and leaves the other half to choose', async () => {
+  it('moves the page on screen to the half it is dropped on, leaving the other half to choose', async () => {
     const { user, space, tabs, createCanvas } = await renderTwoPages();
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
-    await dragTab(user, 'Page 1', { clientX: 900, clientY: 400 });
+    await dragTab(user, 'Page 1', { clientX: 100, clientY: 400 });
+    // The page moves to the left; the empty half opens on the right.
+    await waitFor(() => expect(space().splitDropPreview).toBe('right'));
     await user.pointer({ keys: '[/MouseLeft]' });
     expect(activeTab(tabs())?.resource).toMatchObject({
       kind: 'split',
-      mainSide: 'right',
+      mainSide: 'left',
     });
     expect(createCanvas).not.toHaveBeenCalled();
     // Nothing chosen yet, but the empty half is on screen.
@@ -118,16 +118,12 @@ describe('dragging a tab onto one half of the canvas', () => {
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
     await dragTab(user, 'Page 2', { clientX: 900, clientY: 400 });
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-split-drop-preview]'),
-      ).not.toBeNull(),
-    );
+    await waitFor(() => expect(space().splitDropPreview).toBe('right'));
     await user.keyboard('{Escape}');
     await user.pointer({ keys: '[/MouseLeft]' });
     expect(createCanvas).not.toHaveBeenCalled();
     expect(spaces()).toBeNull();
-    expect(document.querySelector('[data-split-drop-preview]')).toBeNull();
+    expect(space().splitDropPreview).toBeNull();
   });
 });
 

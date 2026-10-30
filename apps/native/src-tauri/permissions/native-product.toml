@@ -56,6 +56,8 @@ commands.allow = [
   "set_toolbar_glass_rects",
   "host_platform",
   "sample_screen_color",
+  "perform_haptic",
+  "perform_haptic",
   "restore_canvas_cursor",
   "set_canvas_cursor",
   "local_ai_bind_principal",
