@@ -149,6 +149,8 @@ async function main(): Promise<void> {
       : `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
   );
 
+  prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
+
   if (hosted) {
     start('pnpm', ['--filter', 'native', 'dev:macos'], stackEnv);
     await waitFor(stack.nativeOrigin);
@@ -159,7 +161,6 @@ async function main(): Promise<void> {
 
   const privateLauncher = 'apps/server/local/native-dev.sh';
   if (existsSync(resolve(root, privateLauncher))) {
-    prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
     start('bash', [privateLauncher, '--slot', String(stack.slot)], stackEnv);
     return;
   }

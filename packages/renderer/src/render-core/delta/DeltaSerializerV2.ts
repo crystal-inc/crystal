@@ -1,5 +1,6 @@
 import {
   componentIndexChangeInstances,
+  isComponentSourcePlacementChange,
   isComponentIndexChangeSource,
   type ComponentIndexChange,
   type LocalScene,
@@ -233,6 +234,8 @@ export class DeltaSerializerV2 {
    * rebind swaps the scene every effective node merges with.
    */
   private overlayPrevCarriable = false;
+  /** Canonical source revision represented by the last overlay wire snapshot. */
+  private overlaySourceVersion: number | null = null;
 
   /**
    * Whether the previous `serialize*` saw an ACTIVE overlay. Drives the
@@ -280,6 +283,7 @@ export class DeltaSerializerV2 {
       this.registry.dispose();
       this.overlayPrev.clear();
       this.overlayPrevCarriable = false;
+      this.overlaySourceVersion = null;
       this.needsBulkReseed = false;
       this.overlayWasActive = false;
       this.deferredRoots.clear();
@@ -474,6 +478,10 @@ export class DeltaSerializerV2 {
    * role for fonts: external code (the engine's asset-push) drives this to stay
    * in lockstep with what the serializer writes on the wire.
    */
+  referencesAsset(src: string): boolean {
+    return this.registry.referencesAsset(src);
+  }
+
   async awaitReferencedAssets(): Promise<boolean> {
     return this.registry.awaitReferencedAssets();
   }
@@ -557,6 +565,7 @@ export class DeltaSerializerV2 {
     // state (not a stale prior frame) — and record whether the bulk emitted an
     // active overlay so the clear transition fires exactly once.
     this.overlayPrev = snapshotOverlayEmit(this.localScene);
+    this.overlaySourceVersion = this.graph.getVersion();
     this.overlayPrevCarriable = true;
     this.overlayWasActive = overlayActive(this.localScene);
 
@@ -652,7 +661,8 @@ export class DeltaSerializerV2 {
     readonly changed: ReadonlySet<string>;
     readonly roots: readonly string[];
   } {
-    if (this.deferredRoots.size === 0) return { changed: changedIds, roots: [] };
+    if (this.deferredRoots.size === 0)
+      return { changed: changedIds, roots: [] };
     const rootOf = createRootResolver(this.graph);
     const changed = new Set<string>();
     const required = new Set<string>();
@@ -892,6 +902,12 @@ export class DeltaSerializerV2 {
   }
 
   private invalidateComponentSources(change: ComponentIndexChange): boolean {
+    if (
+      change.nodeIds !== undefined &&
+      change.componentSetIds.size === 0 &&
+      !change.dependentInstances?.length
+    )
+      return false;
     let invalidated = false;
     for (const [key, dependency] of this.installedDependencies) {
       if (dependency.source.address.pageId !== change.pageId) continue;
@@ -1133,12 +1149,25 @@ export class DeltaSerializerV2 {
       const effectiveChanged = this.withEffectiveAutoLayoutDependents(
         this.withOverlayComponentConsumers(
           new Set([...committedChanged, ...overlayAffected]),
+          committedChanged,
         ),
       );
+      const sourceVersion = this.graph.getVersion();
+      const structure = this.localScene.size();
+      const allowRootPositions =
+        this.positionWitness !== undefined &&
+        !this.positionWitness.tokens &&
+        this.overlayPrevCarriable &&
+        this.overlaySourceVersion === sourceVersion &&
+        structure.ghosts === 0 &&
+        structure.reparents === 0 &&
+        structure.hidden === 0 &&
+        structure.reorders === 0;
       const result = serializeOverlayIncremental({
         encodeContext: this.encodeCtx(),
         localScene: this.localScene,
         overlayPrev: this.overlayPrev,
+        allowRootPositions,
         committedChanged: effectiveChanged,
         ...(this.overlayPrevCarriable && this.overlayPrev.size > 0
           ? { overlayChanged: effectiveChanged }
@@ -1147,6 +1176,7 @@ export class DeltaSerializerV2 {
           this.installedDependencies.size > 0 && this.hasLiveForeignRoots(),
       });
       this.overlayPrev = result.overlayPrev;
+      this.overlaySourceVersion = sourceVersion;
       this.overlayPrevCarriable = true;
       this.overlayWasActive = result.overlayWasActive;
       this.invalidatedOverlayIds.clear();
@@ -1244,6 +1274,14 @@ export class DeltaSerializerV2 {
   ): ReadonlySet<string> {
     const expandedForReinterning =
       this.withInstancesOfReinternedVariants(changedIds);
+    // A live index already publishes the exact affected consumers. The scan is
+    // only for standalone readers without those canonical notifications.
+    if (
+      this.instanceResolution &&
+      isComponentIndexChangeSource(this.instanceResolution.components)
+    ) {
+      return expandedForReinterning;
+    }
     const sourceSets = new Set<string>();
     for (const id of changedIds) {
       const wasOwner = this.componentDefOwnerIds.has(id);
@@ -1333,10 +1371,15 @@ export class DeltaSerializerV2 {
    * committed walk catches a source child preview-reparented out of its set. */
   private withOverlayComponentConsumers(
     changedIds: ReadonlySet<string>,
+    committedChanged: ReadonlySet<string>,
   ): ReadonlySet<string> {
     const resolution = this.instanceResolution;
     if (resolution === undefined) return changedIds;
     const componentSetIds = new Set<string>();
+    const effectiveParent = (id: string) => {
+      const parentId = this.localScene.getEffectiveParent(id);
+      return parentId ? this.localScene.getEffectiveNode(parentId) : undefined;
+    };
     const collectSetAncestor = (
       initial: BaseNode | undefined,
       nodeAt: (id: string) => BaseNode | undefined,
@@ -1355,13 +1398,21 @@ export class DeltaSerializerV2 {
       }
     };
     for (const changedId of changedIds) {
+      const effective = this.localScene.getEffectiveNode(changedId);
+      const committed = this.graph.getNode(changedId);
+      if (
+        (isComponentIndexChangeSource(resolution.components) ||
+          !committedChanged.has(changedId)) &&
+        isComponentSourcePlacementChange(committed, effective, effectiveParent)
+      )
+        continue;
       collectSetAncestor(
-        this.localScene.getEffectiveNode(changedId),
+        effective,
         (id) => this.localScene.getEffectiveNode(id),
         (node) => this.localScene.getEffectiveParentId(node.id),
       );
       collectSetAncestor(
-        this.graph.getNode(changedId),
+        committed,
         (id) => this.graph.getNode(id),
         (node) => node.parentId,
       );
@@ -1524,6 +1575,7 @@ export class DeltaSerializerV2 {
     // Pass-through frame: the overlay contributes nothing, so any prior overlay
     // snapshot is stale — clear it so a later activate diffs from empty.
     this.overlayWasActive = false;
+    this.overlaySourceVersion = null;
     if (this.overlayPrev.size > 0) this.overlayPrev.clear();
     this.overlayPrevCarriable = false;
 

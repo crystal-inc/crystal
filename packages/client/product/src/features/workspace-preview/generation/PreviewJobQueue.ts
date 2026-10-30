@@ -2,25 +2,29 @@ import type { WorkspacePreviewAsset } from '@repo/workspace';
 import { debugWorkspacePreview } from '../debug';
 import type { WorkspacePreviewRenderInput } from './types';
 
-export interface PreviewJobQueue {
-  enqueue(input: WorkspacePreviewRenderInput): Promise<WorkspacePreviewAsset>;
+export interface PreviewJobQueue<
+  Result extends WorkspacePreviewAsset = WorkspacePreviewAsset,
+> {
+  enqueue(input: WorkspacePreviewRenderInput): Promise<Result>;
   destroy(reason: Error): Promise<void>;
 }
 
-interface QueuedJob {
+interface QueuedJob<Result> {
   input: WorkspacePreviewRenderInput;
-  resolve(asset: WorkspacePreviewAsset): void;
+  resolve(asset: Result): void;
   reject(error: unknown): void;
 }
 
-export function createPreviewJobQueue(
+export function createPreviewJobQueue<
+  Result extends WorkspacePreviewAsset = WorkspacePreviewAsset,
+>(
   run: (
     input: WorkspacePreviewRenderInput,
     signal: AbortSignal,
-  ) => Promise<WorkspacePreviewAsset>,
-): PreviewJobQueue {
+  ) => Promise<Result>,
+): PreviewJobQueue<Result> {
   const controller = new AbortController();
-  const queued: QueuedJob[] = [];
+  const queued: QueuedJob<Result>[] = [];
   let draining: Promise<void> | null = null;
   let destroyed: Error | null = null;
 

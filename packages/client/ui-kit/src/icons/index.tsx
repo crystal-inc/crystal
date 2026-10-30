@@ -31,6 +31,9 @@ import {
   ControlSlider as IconoirControlSlider,
   Copy as IconoirCopy,
   CursorPointer as IconoirCursorPointer,
+  Cloud as IconoirCloud,
+  Undo as IconoirUndo,
+  Computer as IconoirComputer,
   DesignNib as IconoirDesignNib,
   DotsGrid3x3 as IconoirDotsGrid3x3,
   Download as IconoirDownload,
@@ -57,6 +60,7 @@ import {
   Lock as IconoirLock,
   LogOut as IconoirLogOut,
   MediaImage as IconoirMediaImage,
+  MediaVideo as IconoirMediaVideo,
   Message as IconoirMessage,
   Minus as IconoirMinus,
   MoreHoriz as IconoirMoreHoriz,
@@ -70,6 +74,9 @@ import {
   Pentagon as IconoirPentagon,
   Pin as IconoirPin,
   Play as IconoirPlay,
+  Pause as IconoirPause,
+  SoundHigh as IconoirSoundHigh,
+  SoundOff as IconoirSoundOff,
   Plus as IconoirPlus,
   PlusSquare as IconoirPlusSquare,
   PlusCircle as IconoirPlusCircle,
@@ -254,6 +261,9 @@ export function Layers({
 }
 
 export const Cursor = createIcon(IconoirCursorPointer, 'Cursor');
+export const Cloud = createIcon(IconoirCloud, 'Cloud');
+export const Undo = createIcon(IconoirUndo, 'Undo');
+export const Computer = createIcon(IconoirComputer, 'Computer');
 export const Diamond = createIcon(IconoirRhombus, 'Diamond');
 export const Download = createIcon(IconoirDownload, 'Download');
 export const Eye = createIcon(IconoirEye, 'Eye');
@@ -277,6 +287,7 @@ export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
 export const Info = createIcon(IconoirInfoCircle, 'Info');
 export const InsertPage = createIcon(IconoirImport, 'InsertPage');
 export const ImageIcon = createIcon(IconoirMediaImage, 'ImageIcon');
+export const VideoIcon = createIcon(IconoirMediaVideo, 'VideoIcon');
 export const LayoutGrid = createIcon(IconoirViewGrid, 'LayoutGrid');
 export const Link = createIcon(IconoirLink, 'Link');
 export const List = createIcon(IconoirList, 'List');
@@ -299,6 +310,9 @@ export const MoveVertical = createIcon(
   'MoveVertical',
 );
 export const PanelLeft = createIcon(IconoirLayoutLeft, 'PanelLeft');
+export const PanelRight = createIcon(IconoirLayoutLeft, 'PanelRight', {
+  transform: 'scaleX(-1)',
+});
 export const PanelLeftClose = createIcon(
   IconoirSidebarCollapse,
   'PanelLeftClose',
@@ -322,6 +336,9 @@ export const PickElement = createIcon(IconoirSelectWindow, 'PickElement');
 export const Pin = createIcon(IconoirPin, 'Pin');
 export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
 export const Play = createIcon(IconoirPlay, 'Play');
+export const Pause = createIcon(IconoirPause, 'Pause');
+export const Volume = createIcon(IconoirSoundHigh, 'Volume');
+export const VolumeOff = createIcon(IconoirSoundOff, 'VolumeOff');
 export const Plus = createIcon(IconoirPlus, 'Plus');
 export const PlusSquare = createIcon(IconoirPlusSquare, 'PlusSquare');
 export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');
@@ -591,6 +608,28 @@ export function StrokeWidthIcon(): JSX.Element {
       <line x1='4' y1='7' x2='20' y2='7' opacity='0.45' />
       <line x1='4' y1='12' x2='20' y2='12' />
       <line x1='4' y1='17' x2='20' y2='17' opacity='0.45' />
+    </svg>
+  );
+}
+
+/** Marks the controlled end of a stroke; the opposite direction shares the same glyph. */
+export function StrokeEndpointIcon({ end }: { end: 'start' | 'end' }): JSX.Element {
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={2}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      aria-hidden='true'
+    >
+      <g transform={end === 'end' ? 'translate(24 0) scale(-1 1)' : undefined}>
+        <rect x='3' y='9' width='6' height='6' rx='0.75' />
+        <path d='M9 12H21' strokeDasharray='3 3' opacity='0.6' />
+      </g>
     </svg>
   );
 }

@@ -212,6 +212,60 @@ describe('bootstrapBundledFonts registers bundled faces on the harfbuzz byte bus
   });
 });
 
+function embeddedSubsets() {
+  return [
+    {
+      id: 'saved-latin',
+      family: 'Saved Font',
+      weight: 400,
+      italic: false,
+      bytes: new Uint8Array([1]),
+      subsetTag: 'latin',
+      unicodeRanges: [[0, 127]] as const,
+      axes: { wght: 450, wdth: 95 },
+      bundled: true,
+      isFallback: false,
+    },
+    {
+      id: 'saved-arabic',
+      family: 'Saved Font',
+      weight: 400,
+      italic: false,
+      bytes: new Uint8Array([2]),
+      subsetTag: 'arabic',
+      unicodeRanges: [[0x600, 0x6ff]] as const,
+      axes: { wght: 450, wdth: 95 },
+      bundled: false,
+      isFallback: true,
+    },
+  ];
+}
+function expectEmbeddedSubsets(weight: number) {
+  expect(registerFontMock).toHaveBeenCalledTimes(2);
+  embeddedSubsets().forEach((font, index) => {
+    expect(registerFontMock).toHaveBeenNthCalledWith(
+      index + 1,
+      font.family,
+      expect.any(ArrayBuffer),
+      {
+        weight,
+        italic: false,
+        axes:
+          weight === font.weight ? font.axes : { ...font.axes, wght: weight },
+        subsetTag: font.subsetTag,
+        unicodeRange: font.unicodeRanges
+          .map(([from, to]) => `U+${from.toString(16)}-${to.toString(16)}`)
+          .join(', '),
+        bundled: font.bundled,
+        isFallback: font.isFallback,
+      },
+    );
+    expect(new Uint8Array(registerFontMock.mock.calls[index]![1])).toEqual(
+      font.bytes,
+    );
+  });
+}
+
 describe('loadDocumentFonts hybrid lazy load', () => {
   function makePageWithScannedFonts(
     fonts: { family: string; weight: number; italic: boolean }[],
@@ -226,6 +280,66 @@ describe('loadDocumentFonts hybrid lazy load', () => {
       >[0]['sceneGraph'],
     };
   }
+
+  it('restores every embedded subset and its metadata before the initial page renders', async () => {
+    vi.resetModules();
+    const { loadDocumentFonts } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const page = makePageWithScannedFonts([
+      { family: 'Saved Font', weight: 400, italic: false },
+    ]);
+    expect(
+      (await loadDocumentFonts(page, undefined, undefined, embeddedSubsets()))
+        .failed,
+    ).toEqual([]);
+    expectEmbeddedSubsets(400);
+    expect(
+      createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('restores a saved fallback face before rendering even when no node names that family', async () => {
+    vi.resetModules();
+    const { loadDocumentFonts } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const fallback = {
+      id: 'saved-fallback',
+      family: 'Saved fallback',
+      weight: 400,
+      italic: false,
+      bytes: new Uint8Array([3]),
+      subsetTag: 'symbols',
+      unicodeRanges: [[0x2600, 0x26ff]] as const,
+      isFallback: true,
+    };
+    const page = makePageWithScannedFonts([
+      { family: 'Saved Font', weight: 400, italic: false },
+    ]);
+    expect(
+      (
+        await loadDocumentFonts(page, undefined, undefined, [
+          ...embeddedSubsets(),
+          fallback,
+        ])
+      ).failed,
+    ).toEqual([]);
+    expect(registerFontMock).toHaveBeenCalledWith(
+      fallback.family,
+      expect.any(ArrayBuffer),
+      {
+        weight: 400,
+        italic: false,
+        axes: { wght: 400 },
+        subsetTag: 'symbols',
+        unicodeRange: 'U+2600-26ff',
+        isFallback: true,
+      },
+    );
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(2);
+    expect(
+      createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
+    ).not.toHaveBeenCalled();
+  });
 
   it('doc-used font present in cache → registers eagerly with cached TTF, no loader fetch', async () => {
     vi.resetModules();
@@ -637,6 +751,30 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
     expect(
       createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
     ).not.toHaveBeenCalled();
+  });
+
+  it('restores every embedded subset and metadata for a new weight through the existing live observer', async () => {
+    vi.resetModules();
+    const { createDocObserverHandle } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const handle = createDocObserverHandle(
+      fakeScene('subsets'),
+      undefined,
+      embeddedSubsets,
+    );
+    try {
+      await attachFontLoadObserverMock.mock.calls[0]![0].loader!.ensureFontLoaded(
+        'Saved Font',
+        700,
+        false,
+      );
+      expectEmbeddedSubsets(700);
+      expect(
+        createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
+      ).not.toHaveBeenCalled();
+    } finally {
+      handle.dispose();
+    }
   });
 
   it('rewireForScene detaches the prior font-load observer and attaches a fresh one (page switch)', async () => {

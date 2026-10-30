@@ -126,12 +126,26 @@ pub struct ChromeLabel {
     pub gap_px: f32,
     /// Glyph size in CSS px.
     pub font_size: f32,
-    /// The GLYPH colour, straight-alpha `0xRRGGBBAA`. Every label is plain
-    /// text — a container's name, a selection's dimensions, a measurement — so
-    /// there is one colour and no presentation to choose between.
+    /// The GLYPH colour, straight-alpha `0xRRGGBBAA`.
     pub color: u32,
     pub align: ChromeLabelAlign,
     pub text: String,
+    /// Draw the glyphs inside a bordered tag (a section's name). `None`: plain
+    /// glyphs. The producer sizes the tag, so the click quad it hit-tests and
+    /// the tag painted here are one size.
+    pub pill: Option<ChromeLabelPill>,
+}
+
+/// A label's tag: fill and hairline border colours (straight-alpha
+/// `0xRRGGBBAA`), the inset from the glyphs to its edge and its corner radius,
+/// all in CSS px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChromeLabelPill {
+    pub background: u32,
+    pub border: u32,
+    pub pad_x: f32,
+    pub pad_y: f32,
+    pub radius: f32,
 }
 
 /// A remote collaborator's cursor (world position + their color + name).
@@ -283,6 +297,7 @@ pub struct ChromeFocusDim {
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeState {
+    pub animations: Vec<crate::render::animations::player::AnimationInstance>,
     /// Ephemeral screen presentation, never applied to shape geometry or exports.
     pub scene_reveals: Vec<ChromeSceneReveal>,
     pub selection: Vec<ChromeSelection>,

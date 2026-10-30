@@ -5,7 +5,11 @@ import {
   type Page,
 } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_CAPTURE_LIMITS, extractPageLayers, type DomLayer } from '../../src';
+import {
+  DEFAULT_CAPTURE_LIMITS,
+  extractPageLayers,
+  type DomLayer,
+} from '../../src';
 import {
   createWebViewCaptureHost,
   type NativeInvoke,

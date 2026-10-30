@@ -72,6 +72,8 @@ export {
   type ResolveSceneTargetInput,
   type ResolveSceneTargetsInput,
 } from './resolveSceneTarget';
+export { instanceContentAffine } from './instanceContentAffine';
+export { isComponentSourcePlacementChange } from './componentSourcePlacement';
 export {
   resolveEffectiveInstanceRoot,
   createInstanceTreeWorkBudget,
@@ -135,6 +137,8 @@ export {
   type NodeHitContour,
 } from './shapeHit';
 export { getVisibleContentBounds } from './contentBounds';
+export { getPrimaryContent, type PrimaryContent } from './primaryContent';
+export { isRootSelectionContainer } from './selectionScope';
 export {
   findClickTarget,
   resolveClickTarget,

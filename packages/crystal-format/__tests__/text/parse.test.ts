@@ -33,19 +33,65 @@ describe('parse (strict)', () => {
     expect(ok).toBe(true);
     expect(doc.baseFontSize).toBe(16);
     expect(doc.pages).toEqual([{ id: 'p1', name: 'Home' }]);
-    expect(doc.tokenSets).toEqual([{ id: 'core', name: 'Core', status: 'enabled', tokens: [{ path: 'color.brand', type: 'color', value: { type: 'color', source: '#5b6cff' } }] }]);
-    expect(doc.themeGroups).toEqual([{ id: 'mode', name: 'Mode', activeThemeId: 'light', themes: [{ id: 'light', name: 'Light', sets: { core: 'enabled' } }] }]);
+    expect(doc.tokenSets).toEqual([
+      {
+        id: 'core',
+        name: 'Core',
+        status: 'enabled',
+        tokens: [
+          {
+            path: 'color.brand',
+            type: 'color',
+            value: { type: 'color', source: '#5b6cff' },
+          },
+        ],
+      },
+    ]);
+    expect(doc.themeGroups).toEqual([
+      {
+        id: 'mode',
+        name: 'Mode',
+        activeThemeId: 'light',
+        themes: [{ id: 'light', name: 'Light', sets: { core: 'enabled' } }],
+      },
+    ]);
     expect(childrenOf(doc, 'page:p1')).toEqual(['hero', 'r']);
     expect(childrenOf(doc, 'node:hero')).toEqual(['hero.title', 'hero.cta']);
     const hero = doc.nodes.get('hero')!;
-    expect(hero).toMatchObject({ type: 'frame', pageId: 'p1', parentId: null, attrs: { name: 'Hero', fill: '#0b1020', layout: 'column', gap: 24, padding: 48 } });
-    expect(doc.nodes.get('hero.cta')).toMatchObject({ type: 'frame', attrs: { of: 'Button/Primary', ofSet: 'Button' } });
+    expect(hero).toMatchObject({
+      type: 'frame',
+      pageId: 'p1',
+      parentId: null,
+      attrs: {
+        name: 'Hero',
+        fill: '#0b1020',
+        layout: 'column',
+        gap: 24,
+        padding: 48,
+      },
+    });
+    expect(doc.nodes.get('hero.cta')).toMatchObject({
+      type: 'frame',
+      attrs: { of: 'Button/Primary', ofSet: 'Button' },
+    });
     expect(doc.nodes.get('hero.title')?.text).toEqual({
       type: 'doc',
-      content: [{ type: 'paragraph', attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 }, content: [
-        { type: 'text', text: 'Write ' },
-        { type: 'text', text: 'together', marks: [{ type: 'fontWeight', attrs: { value: 700, tokenRef: null } }] },
-      ] }],
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+          content: [
+            { type: 'text', text: 'Write ' },
+            {
+              type: 'text',
+              text: 'together',
+              marks: [
+                { type: 'fontWeight', attrs: { value: 700, tokenRef: null } },
+              ],
+            },
+          ],
+        },
+      ],
     });
   });
 
@@ -90,45 +136,69 @@ describe('parse (strict)', () => {
   it('reports token line errors with the line number', () => {
     const text = `<Crystal version="1"><Tokens id="c" name="C">\n  color.x = "#fff"\n</Tokens></Crystal>`;
     const { diagnostics } = parse(text, { mode: 'strict' });
-    expect(diagnostics).toEqual([expect.objectContaining({ code: 'token', line: 2 })]);
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ code: 'token', line: 2 }),
+    ]);
   });
 });
 
 describe('parse (lenient)', () => {
   it('parses a fragment against an anchor', () => {
-    const { doc, ok } = parse('<Rect id="a" x={1} y={2} w={3} h={4} />\n<Rect id="b" x={1} y={2} w={3} h={4} />', {
-      mode: 'lenient',
-      fragment: { pageId: 'p1', parentId: 'hero' },
-    });
+    const { doc, ok } = parse(
+      '<Rect id="a" x={1} y={2} w={3} h={4} />\n<Rect id="b" x={1} y={2} w={3} h={4} />',
+      {
+        mode: 'lenient',
+        fragment: { pageId: 'p1', parentId: 'hero' },
+      },
+    );
     expect(ok).toBe(true);
     expect(childrenOf(doc, 'node:hero')).toEqual(['a', 'b']);
-    expect(doc.nodes.get('a')).toMatchObject({ pageId: 'p1', parentId: 'hero', attrs: { name: 'Rectangle' } });
+    expect(doc.nodes.get('a')).toMatchObject({
+      pageId: 'p1',
+      parentId: 'hero',
+      attrs: { name: 'Rectangle' },
+    });
   });
 
   it('keeps everything before a truncated tail and reports it', () => {
-    const { doc, diagnostics, ok } = parse('<Rect id="a" x={1} y={2} w={3} h={4} />\n<Text id="t" x={4', {
-      mode: 'lenient',
-      fragment: { pageId: 'p', parentId: null },
-    });
+    const { doc, diagnostics, ok } = parse(
+      '<Rect id="a" x={1} y={2} w={3} h={4} />\n<Text id="t" x={4',
+      {
+        mode: 'lenient',
+        fragment: { pageId: 'p', parentId: null },
+      },
+    );
     expect(ok).toBe(true);
     expect([...doc.nodes.keys()]).toEqual(['a']);
     expect(diagnostics.map((d) => d.code)).toContain('truncated');
   });
 
   it('generates missing ids, renames duplicates and drops invalid attributes', () => {
-    const { doc, diagnostics } = parse('<Rect x=1 y=2 w=3 h=4 opacity="high" /><Rect id="x" x={0} y={0} w={1} h={1} /><Rect id="x" x={0} y={0} w={1} h={1} />', {
-      mode: 'lenient',
-      fragment: { pageId: 'p', parentId: null },
-    });
+    const { doc, diagnostics } = parse(
+      '<Rect x=1 y=2 w=3 h=4 opacity="high" /><Rect id="x" x={0} y={0} w={1} h={1} /><Rect id="x" x={0} y={0} w={1} h={1} />',
+      {
+        mode: 'lenient',
+        fragment: { pageId: 'p', parentId: null },
+      },
+    );
     expect(doc.nodes.size).toBe(3);
     expect(new Set(doc.nodes.keys()).size).toBe(3);
     const first = [...doc.nodes.values()][0]!;
     expect(first.attrs).toEqual({ name: 'Rectangle', x: 1, y: 2, w: 3, h: 4 });
-    expect(diagnostics.map((d) => d.code).sort()).toEqual(['duplicate-id', 'invalid-attr', 'missing-id']);
+    expect(diagnostics.map((d) => d.code).sort()).toEqual([
+      'duplicate-id',
+      'invalid-attr',
+      'missing-id',
+    ]);
   });
 
   it('never throws on garbage', () => {
-    expect(() => parse('<<<>>> {/* unterminated <Rect', { mode: 'lenient', fragment: { pageId: 'p', parentId: null } })).not.toThrow();
+    expect(() =>
+      parse('<<<>>> {/* unterminated <Rect', {
+        mode: 'lenient',
+        fragment: { pageId: 'p', parentId: null },
+      }),
+    ).not.toThrow();
   });
 });
 
@@ -140,17 +210,31 @@ describe('parse (structure diagnostics)', () => {
     // </Frame> must close the <Frame>, not the innermost open <Rect> it happens to sit
     // nearest to — so "s" lands as a page root, not a child of "f".
     expect(childrenOf(doc, 'page:p')).toEqual(['f', 's']);
-    expect(diagnostics).toEqual([expect.objectContaining({ code: 'structure', message: 'unclosed <Rect>', nodeId: 'r' })]);
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'structure',
+        message: 'unclosed <Rect>',
+        nodeId: 'r',
+      }),
+    ]);
   });
 
   it('never pops a fragment anchor: a stray closing tag inside a fragment is reported and ignored', () => {
-    const { doc, diagnostics, ok } = parse('</Frame><Rect id="a" x={1} y={2} w={3} h={4} />', {
-      mode: 'lenient',
-      fragment: { pageId: 'p1', parentId: 'hero' },
-    });
+    const { doc, diagnostics, ok } = parse(
+      '</Frame><Rect id="a" x={1} y={2} w={3} h={4} />',
+      {
+        mode: 'lenient',
+        fragment: { pageId: 'p1', parentId: 'hero' },
+      },
+    );
     expect(ok).toBe(true);
     expect(childrenOf(doc, 'node:hero')).toEqual(['a']);
-    expect(diagnostics).toEqual([expect.objectContaining({ code: 'structure', message: 'unexpected </Frame>' })]);
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'structure',
+        message: 'unexpected </Frame>',
+      }),
+    ]);
   });
 
   it("does not leak a rejected node's subtree into the document under a placeholder id", () => {
@@ -158,10 +242,17 @@ describe('parse (structure diagnostics)', () => {
     const { doc, diagnostics, ok } = parse(text, { mode: 'strict' });
     expect(ok).toBe(false);
     expect(doc.nodes.has('c')).toBe(false);
-    expect([...doc.childOrder.keys()].some((key) => key.startsWith('node:__rejected'))).toBe(false);
+    expect(
+      [...doc.childOrder.keys()].some((key) =>
+        key.startsWith('node:__rejected'),
+      ),
+    ).toBe(false);
     expect(diagnostics).toEqual([
       expect.objectContaining({ code: 'duplicate-id', nodeId: 'a' }),
-      expect.objectContaining({ code: 'structure', message: expect.stringContaining('<Rect>') }),
+      expect.objectContaining({
+        code: 'structure',
+        message: expect.stringContaining('<Rect>'),
+      }),
     ]);
   });
 
@@ -169,11 +260,16 @@ describe('parse (structure diagnostics)', () => {
     const text = `<Frame id="f"><Page id="q"><Rect id="r"/></Page></Frame>`;
     const { diagnostics, ok } = parse(text, { mode: 'strict' });
     expect(ok).toBe(false);
-    expect(diagnostics.some((d) => d.code === 'structure' && d.message.includes('<Page>'))).toBe(true);
+    expect(
+      diagnostics.some(
+        (d) => d.code === 'structure' && d.message.includes('<Page>'),
+      ),
+    ).toBe(true);
   });
 
   it('an open node tag with no <Page> and no fragment never throws, and is reported rather than silently dropped', () => {
-    const result = () => parse('<Rect id="x" x={0} y={0} w={1} h={1}>', { mode: 'lenient' });
+    const result = () =>
+      parse('<Rect id="x" x={0} y={0} w={1} h={1}>', { mode: 'lenient' });
     expect(result).not.toThrow();
     const { doc, diagnostics, ok } = result();
     expect(doc.nodes.size).toBe(0);
@@ -183,19 +279,36 @@ describe('parse (structure diagnostics)', () => {
 });
 
 describe('lenient repair re-validates after dropping', () => {
-  const wrap = (body: string) => `<Crystal version="1" baseFontSize={16}>\n  <Page id="p1" name="Home">\n${body}\n  </Page>\n</Crystal>\n`;
+  const wrap = (body: string) =>
+    `<Crystal version="1" baseFontSize={16}>\n  <Page id="p1" name="Home">\n${body}\n  </Page>\n</Crystal>\n`;
 
   it('drops only a bad companion and keeps the node and its children', () => {
-    const { doc, diagnostics } = parse(wrap('    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">\n      <Rect id="c" x={0} y={0} w={10} h={10} />\n    </Frame>'), { mode: 'lenient' });
-    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr])).toEqual([['invalid-attr', 'f', 'gap']]);
+    const { doc, diagnostics } = parse(
+      wrap(
+        '    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">\n      <Rect id="c" x={0} y={0} w={10} h={10} />\n    </Frame>',
+      ),
+      { mode: 'lenient' },
+    );
+    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr])).toEqual([
+      ['invalid-attr', 'f', 'gap'],
+    ]);
     expect(doc.nodes.get('f')?.attrs).toMatchObject({ layout: 'column' });
     expect(doc.nodes.get('f')?.attrs).not.toHaveProperty('gap');
     expect(childrenOf(doc, 'node:f')).toEqual(['c']);
   });
 
   it('drops companions orphaned by a dropped primary, each reported once', () => {
-    const { doc, diagnostics } = parse(wrap('    <Frame id="f" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />'), { mode: 'lenient' });
-    expect(diagnostics.map((d) => d.attr).sort()).toEqual(['gap', 'layout', 'padding']);
+    const { doc, diagnostics } = parse(
+      wrap(
+        '    <Frame id="f" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />',
+      ),
+      { mode: 'lenient' },
+    );
+    expect(diagnostics.map((d) => d.attr).sort()).toEqual([
+      'gap',
+      'layout',
+      'padding',
+    ]);
     const attrs = doc.nodes.get('f')!.attrs;
     expect(attrs).not.toHaveProperty('layout');
     expect(attrs).not.toHaveProperty('gap');
@@ -203,20 +316,35 @@ describe('lenient repair re-validates after dropping', () => {
   });
 
   const big = 'x'.repeat(200_000);
-  const line = (behavior: unknown) => wrap(`    <Rect id="r" x={0} y={0} w={10} h={10} behavior={${JSON.stringify(behavior)}} />`);
+  const line = (behavior: unknown) =>
+    wrap(
+      `    <Rect id="r" x={0} y={0} w={10} h={10} behavior={${JSON.stringify(behavior)}} />`,
+    );
 
   it('drops only the bad behavior entries, keeps the node and reports each', () => {
     const good = { id: 'ok', kind: 'hover', title: 'Lift', enabled: true };
-    const { doc, diagnostics } = parse(line([good, { id: 'boom', kind: 'explode', title: '', enabled: true }, { id: 'huge', kind: 'load', title: '', enabled: true, js: big }]), { mode: 'lenient' });
+    const { doc, diagnostics } = parse(
+      line([
+        good,
+        { id: 'boom', kind: 'explode', title: '', enabled: true },
+        { id: 'huge', kind: 'load', title: '', enabled: true, js: big },
+      ]),
+      { mode: 'lenient' },
+    );
     expect(doc.nodes.get('r')?.attrs.behavior).toEqual([good]);
-    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr, d.detail])).toEqual([
+    expect(
+      diagnostics.map((d) => [d.code, d.nodeId, d.attr, d.detail]),
+    ).toEqual([
       ['invalid-attr', 'r', 'behavior', 'entry 1 "boom"'],
       ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
     ]);
   });
   it('says why an entry was dropped and marks it as a lost part with its id', () => {
     const { diagnostics } = parse(
-      line([{ id: 'a', kind: 'hover', title: 'x', enabled: true, trigger: 'hover' }, { id: 'b', kind: 'hover', title: 'y' }]),
+      line([
+        { id: 'a', kind: 'hover', title: 'x', enabled: true, trigger: 'hover' },
+        { id: 'b', kind: 'hover', title: 'y' },
+      ]),
       { mode: 'lenient' },
     );
     expect(diagnostics.map((d) => [d.message, d.loss, d.partId])).toEqual([
@@ -225,20 +353,32 @@ describe('lenient repair re-validates after dropping', () => {
     ]);
   });
   it('marks a non-array behavior as a lost value', () => {
-    expect(parse(line({ id: 'x' }), { mode: 'lenient' }).diagnostics.map((d) => d.loss)).toEqual(['value']);
+    expect(
+      parse(line({ id: 'x' }), { mode: 'lenient' }).diagnostics.map(
+        (d) => d.loss,
+      ),
+    ).toEqual(['value']);
   });
-  it.each(['strict', 'lenient'] as const)('normalizes behavior={[]} to no attribute (%s), matching fromWorkspace', (mode) => {
-    const { doc, diagnostics } = parse(line([]), { mode });
-    expect(diagnostics).toEqual([]);
-    const r = doc.nodes.get('r')!;
-    expect(r.attrs).not.toHaveProperty('behavior');
-    expect(componentsFromAttrs(r.type, r.attrs, null).components.behavior).toBeUndefined();
-    const again = parse(print(doc), { mode: 'strict' });
-    expect(again.diagnostics).toEqual([]);
-    expect(documentEquals(again.doc, doc)).toBe(true);
-  });
+  it.each(['strict', 'lenient'] as const)(
+    'normalizes behavior={[]} to no attribute (%s), matching fromWorkspace',
+    (mode) => {
+      const { doc, diagnostics } = parse(line([]), { mode });
+      expect(diagnostics).toEqual([]);
+      const r = doc.nodes.get('r')!;
+      expect(r.attrs).not.toHaveProperty('behavior');
+      expect(
+        componentsFromAttrs(r.type, r.attrs, null).components.behavior,
+      ).toBeUndefined();
+      const again = parse(print(doc), { mode: 'strict' });
+      expect(again.diagnostics).toEqual([]);
+      expect(documentEquals(again.doc, doc)).toBe(true);
+    },
+  );
   it('generates a missing entry id', () => {
-    const { doc, diagnostics } = parse(line([{ kind: 'press', title: 'Tap', enabled: true }]), { mode: 'lenient' });
+    const { doc, diagnostics } = parse(
+      line([{ kind: 'press', title: 'Tap', enabled: true }]),
+      { mode: 'lenient' },
+    );
     const [entry] = doc.nodes.get('r')!.attrs.behavior as { id: string }[];
     expect(entry!.id).not.toBe('');
     expect(diagnostics.map((d) => d.detail)).toEqual(['entry 0']);
@@ -246,26 +386,64 @@ describe('lenient repair re-validates after dropping', () => {
   it('drops a non-array behavior and keeps the node', () => {
     const { doc, diagnostics } = parse(line({ id: 'x' }), { mode: 'lenient' });
     expect(doc.nodes.get('r')?.attrs).not.toHaveProperty('behavior');
-    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([['behavior', undefined]]);
+    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([
+      ['behavior', undefined],
+    ]);
   });
   it('regenerates a duplicate entry id', () => {
     const e = { id: 'd', kind: 'hover', title: '', enabled: true };
-    const ids = (parse(line([e, e]), { mode: 'lenient' }).doc.nodes.get('r')!.attrs.behavior as { id: string }[]).map((x) => x.id);
+    const ids = (
+      parse(line([e, e]), { mode: 'lenient' }).doc.nodes.get('r')!.attrs
+        .behavior as { id: string }[]
+    ).map((x) => x.id);
     expect(ids[0]).toBe('d');
     expect(ids[1]).not.toBe('d');
   });
   it('still rejects a bad entry in strict mode', () => {
-    expect(parse(line([{ id: 'boom', kind: 'explode', title: '', enabled: true }]), { mode: 'strict' }).ok).toBe(false);
+    expect(
+      parse(line([{ id: 'boom', kind: 'explode', title: '', enabled: true }]), {
+        mode: 'strict',
+      }).ok,
+    ).toBe(false);
   });
   it('keeps at most 32 behavior entries, reporting each dropped one', () => {
-    const entries = Array.from({ length: 34 }, (_, i) => ({ id: `e${i}`, kind: 'hover', title: '', enabled: true }));
+    const entries = Array.from({ length: 34 }, (_, i) => ({
+      id: `e${i}`,
+      kind: 'hover',
+      title: '',
+      enabled: true,
+    }));
     const { doc, diagnostics } = parse(line(entries), { mode: 'lenient' });
     expect((doc.nodes.get('r')!.attrs.behavior as unknown[]).length).toBe(32);
-    expect(diagnostics.map((d) => d.detail)).toEqual(['entry 32 "e32"', 'entry 33 "e33"']);
+    expect(diagnostics.map((d) => d.detail)).toEqual([
+      'entry 32 "e32"',
+      'entry 33 "e33"',
+    ]);
   });
-  const lift = { key: 'lift', label: 'Lift', type: 'number', value: 2, unit: 'px', min: 0, max: 16 };
-  const easing = { key: 'easing', label: 'Easing', type: 'select', value: 'ease-out', options: ['ease-out', 'linear'] };
-  const described = { id: 'p', kind: 'hover', title: 'Lift', enabled: true, description: 'Card lifts on hover', params: [lift, easing] };
+  const lift = {
+    key: 'lift',
+    label: 'Lift',
+    type: 'number',
+    value: 2,
+    unit: 'px',
+    min: 0,
+    max: 16,
+  };
+  const easing = {
+    key: 'easing',
+    label: 'Easing',
+    type: 'select',
+    value: 'ease-out',
+    options: ['ease-out', 'linear'],
+  };
+  const described = {
+    id: 'p',
+    kind: 'hover',
+    title: 'Lift',
+    enabled: true,
+    description: 'Card lifts on hover',
+    params: [lift, easing],
+  };
   it('round-trips a description and params strictly', () => {
     const { doc, diagnostics } = parse(line([described]), { mode: 'strict' });
     expect(diagnostics).toEqual([]);
@@ -292,10 +470,18 @@ describe('lenient repair re-validates after dropping', () => {
     const entry = {
       ...described,
       description: '   ',
-      params: [lift, { ...lift, key: 'Bad' }, { ...easing, value: 'nope' }, { ...lift, key: 'big', value: 99 }],
+      params: [
+        lift,
+        { ...lift, key: 'Bad' },
+        { ...easing, value: 'nope' },
+        { ...lift, key: 'big', value: 99 },
+      ],
     };
     const { doc, diagnostics } = parse(line([entry]), { mode: 'lenient' });
-    const [kept] = doc.nodes.get('r')!.attrs.behavior as unknown as { description?: string; params: unknown[] }[];
+    const [kept] = doc.nodes.get('r')!.attrs.behavior as unknown as {
+      description?: string;
+      params: unknown[];
+    }[];
     expect(kept!.description).toBeUndefined();
     expect(kept!.params).toEqual([lift, { ...lift, key: 'big', value: 16 }]);
     expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([
@@ -304,27 +490,43 @@ describe('lenient repair re-validates after dropping', () => {
       ['behavior', 'entry 0 "p"'],
       ['behavior', 'entry 0 "p"'],
     ]);
-    expect(diagnostics.map((d) => d.message).join('\n')).toMatch(/param 1 "Bad" dropped[^]*param 2 "easing" dropped[^]*clamped/);
+    expect(diagnostics.map((d) => d.message).join('\n')).toMatch(
+      /param 1 "Bad" dropped[^]*param 2 "easing" dropped[^]*clamped/,
+    );
   });
   it('rejects a param the validator would repair in strict mode', () => {
-    expect(parse(line([{ ...described, params: [{ ...lift, value: 99 }] }]), { mode: 'strict' }).ok).toBe(false);
-    expect(parse(line([{ ...described, params: [{ ...lift, key: 'Bad' }] }]), { mode: 'strict' }).ok).toBe(false);
+    expect(
+      parse(line([{ ...described, params: [{ ...lift, value: 99 }] }]), {
+        mode: 'strict',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parse(line([{ ...described, params: [{ ...lift, key: 'Bad' }] }]), {
+        mode: 'strict',
+      }).ok,
+    ).toBe(false);
   });
   it('prints the description inside the entry JSON', () => {
     const { doc } = parse(line([described]), { mode: 'strict' });
     expect(print(doc)).toContain('"description":"Card lifts on hover"');
   });
   it('removes an all-invalid behavior list with one diagnostic per entry', () => {
-    const { doc, diagnostics } = parse(line([{ id: 'a', kind: 'explode', title: '', enabled: true }]), { mode: 'lenient' });
+    const { doc, diagnostics } = parse(
+      line([{ id: 'a', kind: 'explode', title: '', enabled: true }]),
+      { mode: 'lenient' },
+    );
     expect(doc.nodes.get('r')?.attrs).not.toHaveProperty('behavior');
-    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([['behavior', 'entry 0 "a"']]);
+    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([
+      ['behavior', 'entry 0 "a"'],
+    ]);
   });
 });
 
 describe('parse scales linearly', () => {
   it('parses a flat 10 000-node page well under the quadratic cost (measured ~50 ms here; ~2.6 s before)', () => {
     let body = '';
-    for (let i = 0; i < 10_000; i += 1) body += `    <Rect id="r${i}" x={${i}} y={0} w={10} h={10} />\n`;
+    for (let i = 0; i < 10_000; i += 1)
+      body += `    <Rect id="r${i}" x={${i}} y={0} w={10} h={10} />\n`;
     const text = `<Crystal version="1" baseFontSize={16}>\n  <Page id="p" name="P">\n${body}  </Page>\n</Crystal>\n`;
     let best = Number.POSITIVE_INFINITY;
     for (let run = 0; run < 3; run += 1) {
@@ -337,4 +539,3 @@ describe('parse scales linearly', () => {
     expect(best).toBeLessThan(500);
   });
 });
-

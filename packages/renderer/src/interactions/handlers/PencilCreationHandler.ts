@@ -1,12 +1,12 @@
-import { getParentWorldOffset, screenToWorld } from '@repo/engine/geometry';
+import { screenToWorld } from '@repo/engine/geometry';
 import {
+  canAcceptChildInGraph,
   cloneNode,
   createNode,
   type BaseNode,
   type PathVertex,
 } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
-import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
 import {
   BaseInputHandler,
@@ -16,6 +16,15 @@ import {
 } from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
 import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  autoLayoutWorldAffine,
+  findCanvasInsertionTarget,
+} from '../../render-core/chrome/AutoLayoutInsertionPreview';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  parentPlacement,
+  type ParentPlacement,
+} from '../helpers/parentPlacement';
 
 export class PencilCreationHandler extends BaseInputHandler {
   readonly name = 'pencil-creation';
@@ -24,7 +33,7 @@ export class PencilCreationHandler extends BaseInputHandler {
   private rawPoints: [number, number][] = [];
   private drawing = false;
   private parentFrameId: string | null = null;
-  private parentOffset = { x: 0, y: 0 };
+  private placement: ParentPlacement | null = null;
   private draftNode: BaseNode | null = null;
   private creation: StagedPathCreation | null = null;
 
@@ -47,32 +56,38 @@ export class PencilCreationHandler extends BaseInputHandler {
     const graph = this.context.state.getGraph();
     this.drawing = true;
     this.rawPoints = [];
-    this.parentFrameId = findFrameAtPoint(graph, worldPoint.x, worldPoint.y);
-    this.parentOffset = this.parentFrameId
-      ? getParentWorldOffset(graph, this.parentFrameId)
-      : { x: 0, y: 0 };
-    this.draftNode = createNode('path', {
+    const draftNode = createNode('path', {
       transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
     });
+    this.draftNode = draftNode;
+    const insertionGraph = effectiveSceneGraph(graph, this.context.localScene);
+    this.parentFrameId = findCanvasInsertionTarget(
+      this.context,
+      insertionGraph,
+      worldPoint,
+      {
+        accepts: (parent, scene) =>
+          canAcceptChildInGraph(scene, parent, draftNode),
+      },
+    );
+    this.placement = parentPlacement(insertionGraph, this.parentFrameId, (id) =>
+      autoLayoutWorldAffine(this.context, insertionGraph, id),
+    );
     this.creation = new StagedPathCreation({
       localScene: this.context.localScene,
       presence: this.context.presence,
       state: this.context.state,
       owner: Symbol('pencil-creation'),
     });
-    this.rawPoints.push([
-      worldPoint.x - this.parentOffset.x,
-      worldPoint.y - this.parentOffset.y,
-    ]);
+    const local = this.placement!.toLocal(worldPoint);
+    this.rawPoints.push([local.x, local.y]);
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (!this.drawing) return;
     const worldPoint = this.toWorld(event, canvas);
-    this.rawPoints.push([
-      worldPoint.x - this.parentOffset.x,
-      worldPoint.y - this.parentOffset.y,
-    ]);
+    const local = this.placement!.toLocal(worldPoint);
+    this.rawPoints.push([local.x, local.y]);
     this.projectPath();
   }
 
@@ -151,7 +166,7 @@ export class PencilCreationHandler extends BaseInputHandler {
     this.rawPoints = [];
     this.drawing = false;
     this.parentFrameId = null;
-    this.parentOffset = { x: 0, y: 0 };
+    this.placement = null;
     this.draftNode = null;
     this.creation = null;
   }

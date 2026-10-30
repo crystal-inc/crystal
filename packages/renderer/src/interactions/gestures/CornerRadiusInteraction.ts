@@ -1,3 +1,4 @@
+import type { CursorManager } from '../../systems/CursorManager';
 import { CORNER_RADIUS_HANDLE_RADIUS } from '../../config';
 import {
   CORNER_KEYS,
@@ -134,10 +135,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   }
 
   private getCursorManager() {
-    return this.context.getPlugin<{
-      setTemporary(cursor: string): void;
-      resetTemporary(): void;
-    }>('cursorManager');
+    return this.context.getPlugin<CursorManager>('cursorManager');
   }
 
   onPointerDown(
@@ -193,7 +191,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const gesture = new SceneLiveEditSession({
       state: this.context.state,
       preview:
-        target.kind === 'node'
+        target.kind === 'node' && resolved.rootInstance === undefined
           ? {
               kind: 'presence',
               presence: this.context.presence,
@@ -219,6 +217,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       perCorner,
     };
     this.isActive = true;
+    this.getCursorManager()?.setTemporary('default');
+    this.cursorSet = true;
     return true;
   }
 
@@ -313,10 +313,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const cursorManager = this.getCursorManager();
 
     if (hit) {
-      cursorManager?.setTemporary('default');
+      cursorManager?.setHoverCursor('default');
       this.cursorSet = true;
     } else if (this.cursorSet) {
-      cursorManager?.resetTemporary();
+      cursorManager?.setHoverCursor(null);
       this.cursorSet = false;
     }
   }

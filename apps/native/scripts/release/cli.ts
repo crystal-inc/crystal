@@ -6,11 +6,8 @@ import {
   packagingOptionsSchema,
   type PackagingOptions,
 } from './distributeMacos.ts';
-import { publishRelease } from '../ci/publishRelease.ts';
 
-export function createReleaseCommand(
-  actions = { package: distributeMacos, draft: publishRelease },
-) {
+export function createReleaseCommand(actions = { package: distributeMacos }) {
   const defaults = packagingOptionsSchema.parse({});
   const command = new Command('crystal-release').description(
     'Build Crystal distribution artifacts',
@@ -36,11 +33,6 @@ export function createReleaseCommand(
     .action((options: PackagingOptions) =>
       actions.package(packagingOptionsSchema.parse(options)),
     );
-
-  command
-    .command('draft')
-    .description('Create an unpublished release from existing signed artifacts')
-    .action(() => actions.draft());
 
   return command;
 }

@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
@@ -27,7 +28,7 @@ import type {
   WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
@@ -151,10 +152,10 @@ function goOffline() {
 
 function renderProject(catalog: WorkspaceCatalog, id = projectId) {
   window.history.replaceState(null, '', `/projects/${id}`);
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
   return render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
@@ -165,7 +166,7 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
           },
           workspacePreview: localServices.workspacePreview,
         },
-      }}
+      })}
     />,
   );
 }
@@ -600,11 +601,11 @@ it('V2 hosted Project exposes Create and all existing import formats under its a
   const auth = signedInProductAuth();
   const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
   const fake = createFakeWorkspaceCatalog();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   window.history.replaceState(null, '', `/projects/${projectId}`);
   const view = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           ...local,
@@ -615,7 +616,7 @@ it('V2 hosted Project exposes Create and all existing import formats under its a
             getHostedRuntime: () => fixture.runtime,
           },
         },
-      }}
+      })}
     />,
   );
   try {
@@ -647,13 +648,13 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
       projectLocation,
     );
     const fake = createFakeWorkspaceCatalog();
-    const local = createLocalProductServices();
+    const local = createTestProductServices();
     const picked = deferred<Awaited<ReturnType<typeof hostPickFiles>>>();
     hostPickFiles.mockImplementationOnce(() => picked.promise);
     window.history.replaceState(null, '', `/projects/${projectId}`);
     const view = render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: { editor: editorScreen },
           services: {
             ...local,
@@ -664,7 +665,7 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
               getHostedRuntime: () => fixture.runtime,
             },
           },
-        }}
+        })}
       />,
     );
     try {
@@ -722,7 +723,7 @@ it('a committed hosted import never repeats automatically and keeps original chi
   const auth = signedInProductAuth();
   const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
   const fake = createFakeWorkspaceCatalog();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   const id = 'committed-import-' + crypto.randomUUID();
   fixture.expectCreate(id);
   await fixture.runtime.api.catalog.workspaces.create({
@@ -743,7 +744,7 @@ it('a committed hosted import never repeats automatically and keeps original chi
   window.history.replaceState(null, '', `/projects/${projectId}`);
   const view = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           ...local,
@@ -755,7 +756,7 @@ it('a committed hosted import never repeats automatically and keeps original chi
             getHostedRuntime: () => fixture.runtime,
           },
         },
-      }}
+      })}
     />,
   );
   try {
@@ -801,12 +802,12 @@ it('all hosted project import triggers pause while actual parent authority refet
   const auth = signedInProductAuth();
   const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
   const fake = createFakeWorkspaceCatalog();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   const held = deferred<void>();
   window.history.replaceState(null, '', `/projects/${projectId}`);
   const view = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           ...local,
@@ -817,7 +818,7 @@ it('all hosted project import triggers pause while actual parent authority refet
             getHostedRuntime: () => fixture.runtime,
           },
         },
-      }}
+      })}
     />,
   );
   try {
@@ -861,7 +862,7 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
   const auth = signedInProductAuth();
   const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
   const fake = createFakeWorkspaceCatalog();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   const held = deferred<void>();
   const created = await fixture.create(
     'warning-child-' + crypto.randomUUID(),
@@ -876,7 +877,7 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
   window.history.replaceState(null, '', `/projects/${projectId}`);
   const view = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           ...local,
@@ -887,7 +888,7 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
             getHostedRuntime: () => fixture.runtime,
           },
         },
-      }}
+      })}
     />,
   );
   try {
@@ -938,7 +939,7 @@ function reviewHostedImport(format: 'fig' | 'penpot' | 'web') {
   const auth = signedInProductAuth();
   const server = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
   const fake = createFakeWorkspaceCatalog();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   const id = `review-${format}-${crypto.randomUUID()}`;
   server.expectCreate(id);
   const importMock =
@@ -950,7 +951,7 @@ function reviewHostedImport(format: 'fig' | 'penpot' | 'web') {
   window.history.replaceState(null, '', `/projects/${projectId}`);
   const view = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           ...local,
@@ -962,7 +963,7 @@ function reviewHostedImport(format: 'fig' | 'penpot' | 'web') {
             getHostedRuntime: () => server.runtime,
           },
         },
-      }}
+      })}
     />,
   );
   const trigger = format === 'web' ? 'Import from web' : `Import .${format}`;

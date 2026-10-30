@@ -1,0 +1,495 @@
+import { expect, it, vi } from 'vitest';
+import type {
+  CodeProject,
+  CodeProjectInput,
+  CodeProjectLocalInput,
+  CodeProjectResult,
+  LocalAiAssignment,
+} from '@repo/api-contracts';
+import { createNativeLocalAiHost } from '../../src/host/localAiHost';
+
+const project: CodeProject = {
+  id: 'project',
+  name: 'My app',
+  directory: '/projects/my-app',
+  status: 'ready',
+  workspaceId: 'workspace',
+};
+const assignment: LocalAiAssignment = {
+  fence: {
+    assignmentId: 'assignment',
+    connectionId: 'connection',
+    generation: 1,
+  },
+  principalId: 'user-1',
+  deviceId: 'device',
+  offeringId: 'offering',
+  command: {
+    kind: 'project.execute',
+    workspaceId: 'workspace',
+    operationId: 'operation',
+    input: { action: 'open_preview', projectId: 'project' },
+  },
+};
+function publish(
+  args: Record<string, unknown> | undefined,
+  result: CodeProjectResult = { project },
+  fence = assignment.fence,
+) {
+  const receiver = args?.channel as { onmessage(value: unknown): void };
+  for (const [sequence, event] of [
+    [1, { kind: 'project-result', result }],
+    [2, { kind: 'completed', outcome: 'completed' }],
+  ] as const)
+    receiver.onmessage({
+      version: 1,
+      requestId: args?.requestId,
+      sequence,
+      payload: { kind: 'publication', publication: { fence, sequence, event } },
+    });
+}
+async function drain(
+  host: ReturnType<typeof createNativeLocalAiHost>,
+  value = assignment,
+) {
+  const events = [];
+  for await (const event of host.execute(value, new AbortController().signal))
+    events.push(event);
+  return events;
+}
+
+it('opens a direct MCP preview only after a parsed project result and preserves the result', async () => {
+  let finish!: (result: unknown) => void;
+  const host = createNativeLocalAiHost(
+    async (command) =>
+      command === 'local_code_project'
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : null,
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    const work = host.codeProject!(
+      'workspace',
+      { action: 'open_preview', projectId: 'project' },
+      'operation',
+    );
+    expect(open).not.toHaveBeenCalled();
+    finish({ project });
+    expect(await work).toEqual({ project });
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      project,
+      expect.any(AbortSignal),
+    );
+    expect(open.mock.calls[0]![1].aborted).toBe(false);
+  } finally {
+    unregister();
+  }
+});
+
+it('opens an in-app preview after verified publication and before yielding the original receipt', async () => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute') publish(args);
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    const iterator = host
+      .execute(assignment, new AbortController().signal)
+      [Symbol.asyncIterator]();
+    expect((await iterator.next()).value).toEqual({
+      fence: assignment.fence,
+      sequence: 1,
+      event: { kind: 'project-result', result: { project } },
+    });
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      project,
+      expect.any(AbortSignal),
+    );
+    expect((await iterator.next()).value?.event.kind).toBe('completed');
+    expect((await iterator.next()).done).toBe(true);
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    unregister();
+  }
+});
+
+it.each<CodeProjectLocalInput>([
+  { action: 'get', projectId: 'project' },
+  {
+    action: 'set_preview_command',
+    projectId: 'project',
+    preview: { command: 'npm run dev' },
+  },
+  { action: 'start_preview', projectId: 'project' },
+  { action: 'preview_status', projectId: 'project' },
+  { action: 'stop_preview', projectId: 'project' },
+])('does not open a tab for direct $action results', async (input) => {
+  const host = createNativeLocalAiHost(
+    async (command) => (command === 'local_code_project' ? { project } : null),
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    await host.codeProject!('workspace', input, 'operation');
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
+});
+
+it.each<CodeProjectInput>([
+  { action: 'get', projectId: 'project' },
+  {
+    action: 'set_preview_command',
+    projectId: 'project',
+    preview: { command: 'npm run dev' },
+  },
+])('does not open a tab for an in-app $action publication', async (input) => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute') publish(args);
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    expect(
+      await drain(host, {
+        ...assignment,
+        command: {
+          kind: 'project.execute',
+          workspaceId: 'workspace',
+          operationId: 'operation',
+          input,
+        },
+      }),
+    ).toHaveLength(2);
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
+});
+
+it.each(['principal', 'fence', 'workspace', 'project', 'list'] as const)(
+  'does not open an in-app preview for a mismatched %s',
+  async (mismatch) => {
+    const result =
+      mismatch === 'list'
+        ? { projects: [] }
+        : {
+            project: {
+              ...project,
+              workspaceId:
+                mismatch === 'workspace' ? 'another' : project.workspaceId,
+              id: mismatch === 'project' ? 'another' : project.id,
+            },
+          };
+    const host = createNativeLocalAiHost(
+      async (command, args) => {
+        if (command === 'local_ai_execute')
+          publish(
+            args,
+            result,
+            mismatch === 'fence'
+              ? { ...assignment.fence, generation: 2 }
+              : assignment.fence,
+          );
+        return null;
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    await host.bindPrincipal(mismatch === 'principal' ? 'user-2' : 'user-1');
+    const open = vi.fn();
+    const unregister = host.registerCodeProjectWorkspace!(
+      'workspace',
+      'user-1',
+      open,
+    );
+    try {
+      if (mismatch === 'fence')
+        await expect(drain(host)).rejects.toThrow('INVALID_PUBLICATION');
+      else
+        expect((await drain(host))[0]?.event).toEqual({
+          kind: 'project-result',
+          result,
+        });
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  },
+);
+
+it.each(['account-switch', 'unregister', 'dispose', 'caller-abort'] as const)(
+  'retires a pending direct preview on %s',
+  async (retirement) => {
+    let finish!: (value: unknown) => void;
+    const host = createNativeLocalAiHost(
+      async (command) =>
+        command === 'local_code_project'
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : null,
+      (onmessage) => ({ onmessage }),
+    );
+    await host.bindPrincipal('user-1');
+    const open = vi.fn();
+    const unregister = host.registerCodeProjectWorkspace!(
+      'workspace',
+      'user-1',
+      open,
+    );
+    const caller = new AbortController();
+    const work = host.codeProject!(
+      'workspace',
+      { action: 'open_preview', projectId: 'project' },
+      'operation',
+      caller.signal,
+    );
+    const rejected = expect(work).rejects.toThrow();
+    if (retirement === 'account-switch') await host.bindPrincipal('user-2');
+    else if (retirement === 'unregister') unregister();
+    else if (retirement === 'dispose') await host.dispose();
+    else caller.abort();
+    finish({ project });
+    await rejected;
+    expect(open).not.toHaveBeenCalled();
+    unregister();
+  },
+);
+
+it('aborts delivered opener signals, forbids duplicate owners and detaches the old account', async () => {
+  const host = createNativeLocalAiHost(
+    async (command) => (command === 'local_code_project' ? { project } : null),
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  expect(() =>
+    host.registerCodeProjectWorkspace!('workspace', 'user-1', open),
+  ).toThrow('ALREADY_REGISTERED');
+  await host.codeProject!(
+    'workspace',
+    { action: 'open_preview', projectId: 'project' },
+    'operation',
+  );
+  const signal: AbortSignal = open.mock.calls[0]![1];
+  expect(signal.aborted).toBe(false);
+  await host.bindPrincipal('user-2');
+  expect(signal.aborted).toBe(true);
+  await expect(
+    host.codeProject!(
+      'workspace',
+      { action: 'open_preview', projectId: 'project' },
+      'other-operation',
+    ),
+  ).rejects.toThrow();
+  expect(open).toHaveBeenCalledOnce();
+  unregister();
+});
+
+it.each(['unregister', 'account-switch', 'reconnect'] as const)(
+  'never opens a queued in-app result after %s',
+  async (retirement) => {
+    let args: Record<string, unknown> | undefined;
+    const host = createNativeLocalAiHost(
+      async (command, value) => {
+        if (command === 'local_ai_execute') args = value;
+        return null;
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    await host.bindPrincipal('user-1');
+    const open = vi.fn();
+    const unregister = host.registerCodeProjectWorkspace!(
+      'workspace',
+      'user-1',
+      open,
+    );
+    const work = drain(host);
+    await vi.waitFor(() => expect(args).toBeDefined());
+    if (retirement === 'unregister') unregister();
+    else if (retirement === 'account-switch')
+      await host.bindPrincipal('user-2');
+    else {
+      await host.bindPrincipal(null);
+      await host.bindPrincipal('user-1');
+    }
+    publish(args);
+    expect((await work).map((publication) => publication.event.kind)).toEqual([
+      'project-result',
+      'completed',
+    ]);
+    expect(open).not.toHaveBeenCalled();
+    unregister();
+  },
+);
+
+it('keeps same-owner workspace registrations available to a fresh reconnect', async () => {
+  const host = createNativeLocalAiHost(
+    async (command) => (command === 'local_code_project' ? { project } : null),
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    await host.bindPrincipal(null);
+    await expect(
+      host.codeProject!(
+        'workspace',
+        { action: 'open_preview', projectId: 'project' },
+        'detached',
+      ),
+    ).rejects.toThrow();
+    await host.bindPrincipal('user-1');
+    await host.codeProject!(
+      'workspace',
+      { action: 'open_preview', projectId: 'project' },
+      'new-connection',
+    );
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    unregister();
+  }
+});
+
+it('preserves durable project publications when the local UI opener rejects', async () => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute') publish(args);
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn(async () => {
+    throw new Error('workspace navigation changed');
+  });
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    const events = await drain(host);
+    expect(events).toEqual([
+      {
+        fence: assignment.fence,
+        sequence: 1,
+        event: { kind: 'project-result', result: { project } },
+      },
+      {
+        fence: assignment.fence,
+        sequence: 2,
+        event: { kind: 'completed', outcome: 'completed' },
+      },
+    ]);
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    unregister();
+  }
+});
+
+it('does not reopen a preview when its durable project result was already acknowledged', async () => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute')
+        (args?.channel as { onmessage(value: unknown): void }).onmessage({
+          version: 1,
+          requestId: args?.requestId,
+          sequence: 2,
+          payload: {
+            kind: 'publication',
+            publication: {
+              fence: assignment.fence,
+              sequence: 2,
+              event: { kind: 'completed', outcome: 'completed' },
+            },
+          },
+        });
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    const events = await drain(host);
+    expect(events.map((event) => event.sequence)).toEqual([2]);
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
+});
+
+it('still honours caller cancellation during the local UI callback', async () => {
+  const caller = new AbortController();
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute') publish(args);
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    () => caller.abort(new Error('caller retired')),
+  );
+  try {
+    const iterator = host
+      .execute(assignment, caller.signal)
+      [Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toThrow('caller retired');
+  } finally {
+    unregister();
+  }
+});

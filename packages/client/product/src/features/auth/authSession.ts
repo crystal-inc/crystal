@@ -1,5 +1,19 @@
 import { env } from '@/env';
-import { WORKSPACE_SUBPROTOCOLS } from '@repo/api-contracts';
+import {
+  createAuthRequests,
+  RefreshTemporarilyUnavailableError,
+} from './authRequests';
+import {
+  AUTH_REFRESH_ATTEMPT_HEADER,
+  WORKSPACE_SUBPROTOCOLS,
+} from '@repo/api-contracts';
+import {
+  createCookieRefreshRecovery,
+  keepRefreshAttempt,
+  newRefreshAttempt,
+  runBearerRefresh,
+  readKeptRefresh,
+} from './refreshRecovery';
 import type { SessionCarrier } from '@/platform';
 import {
   COOKIE_SESSION_CARRIER,
@@ -258,9 +272,11 @@ function parseSessionPayload(
  * tokens are kept: the principal and expiries arrive again, as the server's own numbers, from
  * `GET /auth/session` — the one read that decides who is signed in and when to refresh.
  */
-function parseIssuedTokens(
-  value: unknown,
-): Readonly<{ accessToken: string; refreshToken: string }> {
+function parseIssuedTokens(value: unknown): Readonly<{
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: number;
+}> {
   if (!value || typeof value !== 'object') {
     throw new Error('AUTH_SESSION_TOKENS_INVALID');
   }
@@ -284,6 +300,7 @@ function parseIssuedTokens(
   return Object.freeze({
     accessToken: record.accessToken,
     refreshToken: record.refreshToken,
+    accessTokenExpiresAt: record.accessTokenExpiresAt,
   });
 }
 
@@ -320,7 +337,9 @@ export function createBrowserAuthSession(
 ): BrowserAuthSession {
   const fetchRequest = input.fetch ?? globalThis.fetch;
   const carrier = input.sessionCarrier ?? (() => COOKIE_SESSION_CARRIER);
+  const cookieRecovery = createCookieRefreshRecovery(input.baseUrl);
   const listeners = new Set<() => void>();
+  const authRequests = createAuthRequests(fetchRequest);
   let snapshot: BrowserAuthSnapshot = BOOTSTRAPPING;
   // The live credential. For a bearer carrier this is the ONLY place the access token exists.
   let authorization: RequestAuthorization | null = null;
@@ -329,6 +348,9 @@ export function createBrowserAuthSession(
   let refreshInFlight: Promise<void> | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let authorityGeneration = 0;
+  let refreshFailure: RefreshTemporarilyUnavailableError | null = null;
+  let refreshFailures = 0;
+  let retryAt = 0;
   let bearerWriteInFlight: Promise<void> = Promise.resolve();
 
   const cancelRefreshTimer = (): void => {
@@ -343,11 +365,13 @@ export function createBrowserAuthSession(
 
   const clearAuthority = (next: BrowserAuthSnapshot): void => {
     authorityGeneration += 1;
+    authRequests.cancel();
     cancelRefreshTimer();
-    // Retiring authority does not cancel an exchange: the server may already have
-    // spent its token. Keep its owner until persistence finishes, even if it can
-    // no longer publish authority, so a reopening cannot replay that token.
+    refreshInFlight = null;
     authorization = null;
+    refreshFailure = null;
+    refreshFailures = 0;
+    retryAt = 0;
     publish(next);
   };
 
@@ -356,59 +380,93 @@ export function createBrowserAuthSession(
    * the access token it was just issued, which becomes the live credential only once the server
    * has confirmed it here.
    */
-  const loadSession = async (accessToken?: string): Promise<void> => {
+  const readSession = async (
+    accessToken?: string,
+    recoveredExpired = false,
+  ): Promise<void> => {
     const generation = authorityGeneration;
     const kind = accessToken === undefined ? 'cookie' : 'bearer';
-    try {
-      const response = await fetchRequest(
-        `${input.baseUrl}/auth/session`,
-        accessToken === undefined
-          ? { credentials: 'include' }
-          : {
-              credentials: 'omit',
-              headers: bearerAuthorization(accessToken).headers,
-            },
-      );
-      if (generation !== authorityGeneration) return;
-      if (response.status === 401) {
-        clearAuthority(UNAUTHENTICATED);
-        return;
-      }
-      if (!response.ok) {
-        clearAuthority(
-          Object.freeze({
-            status: 'failed',
-            error: `AUTH_SESSION_HTTP_${response.status}`,
-          }),
-        );
-        return;
-      }
-      const authenticated = parseSessionPayload(await response.json(), kind);
-      if (generation !== authorityGeneration) return;
-      authorization =
-        accessToken === undefined
-          ? cookieAuthorization(authenticated.csrfToken!)
-          : bearerAuthorization(accessToken);
-      providers = authenticated.providers;
-      cancelRefreshTimer();
-      refreshTimer = setTimeout(
-        () => {
-          refreshTimer = null;
-          void refresh().catch(() => undefined);
-        },
-        Math.max(0, authenticated.refreshAfter - Date.now()),
-      );
-      publish(
+    const attemptId = kind === 'cookie' ? cookieRecovery.attempt() : null;
+    const response = await authRequests.fetch(
+      `${input.baseUrl}/auth/session`,
+      accessToken === undefined
+        ? {
+            credentials: 'include',
+            headers: { [AUTH_REFRESH_ATTEMPT_HEADER]: attemptId! },
+          }
+        : {
+            credentials: 'omit',
+            headers: bearerAuthorization(accessToken).headers,
+          },
+    );
+    if (generation !== authorityGeneration) return;
+    if (response.status === 401) {
+      if (attemptId) cookieRecovery.complete(attemptId);
+      clearAuthority(UNAUTHENTICATED);
+      return;
+    }
+    if (!response.ok) {
+      clearAuthority(
         Object.freeze({
-          status: 'authenticated',
-          principal: authenticated.principal,
-          expiresAt: authenticated.expiresAt,
-          refreshAfter: authenticated.refreshAfter,
-          providers: authenticated.providers,
+          status: 'failed',
+          error: `AUTH_SESSION_HTTP_${response.status}`,
         }),
       );
+      return;
+    }
+    const authenticated = parseSessionPayload(
+      await authRequests.json(response),
+      kind,
+    );
+    if (generation !== authorityGeneration) return;
+    if (attemptId) cookieRecovery.complete(attemptId);
+    if (kind === 'cookie' && authenticated.expiresAt <= Date.now()) {
+      // Recovery returns original expiries. Its cookies are now kept; a new
+      // bootstrap can rotate that replacement instead of replaying the old attempt.
+      if (recoveredExpired)
+        throw new Error('AUTH_REFRESH_ACCESS_EXPIRY_INVALID');
+      return readSession(undefined, true);
+    }
+    authorization =
+      accessToken === undefined
+        ? cookieAuthorization(authenticated.csrfToken!)
+        : bearerAuthorization(accessToken);
+    providers = authenticated.providers;
+    cancelRefreshTimer();
+    refreshTimer = setTimeout(
+      () => {
+        refreshTimer = null;
+        void refresh().catch(() => undefined);
+      },
+      Math.max(0, authenticated.refreshAfter - Date.now()),
+    );
+    publish(
+      Object.freeze({
+        status: 'authenticated',
+        principal: authenticated.principal,
+        expiresAt: authenticated.expiresAt,
+        refreshAfter: authenticated.refreshAfter,
+        providers: authenticated.providers,
+      }),
+    );
+  };
+  const loadSession = async (accessToken?: string): Promise<void> => {
+    const generation = authorityGeneration;
+    try {
+      await (accessToken === undefined
+        ? cookieRecovery.run(() =>
+            generation === authorityGeneration
+              ? readSession()
+              : Promise.resolve(),
+          )
+        : readSession(accessToken));
     } catch (error) {
       if (generation !== authorityGeneration) return;
+      if (
+        error instanceof RefreshTemporarilyUnavailableError &&
+        snapshot.status === 'authenticated'
+      )
+        throw error;
       clearAuthority(failed(error));
     }
   };
@@ -423,11 +481,27 @@ export function createBrowserAuthSession(
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
     issued: unknown,
     mayPersist: () => boolean | Promise<boolean>,
+    expected?: string,
   ): Promise<string | null> => {
     const tokens = parseIssuedTokens(issued);
     const write = bearerWriteInFlight.then(async () => {
       if (!(await mayPersist())) return null;
-      await bearer.saveRefreshToken(tokens.refreshToken);
+      if (expected === undefined)
+        await bearer.saveRefreshToken(tokens.refreshToken);
+      else if (
+        !(await bearer.compareExchangeRefreshToken(
+          expected,
+          tokens.refreshToken,
+        ))
+      ) {
+        // Another owner can have kept the same idempotent rotation response.
+        const current = await bearer.loadRefreshToken();
+        if (
+          current === null ||
+          readKeptRefresh(current).token !== tokens.refreshToken
+        )
+          return null;
+      }
       return tokens.accessToken;
     });
     // A failed previous host write cannot poison a later owned establishment.
@@ -446,41 +520,60 @@ export function createBrowserAuthSession(
   const exchangeKeptToken = async (
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
   ): Promise<string | null> => {
-    if (bearer.refreshAccessToken) {
-      const accessToken = await bearer.refreshAccessToken();
-      if (accessToken !== null && !nonEmptyString(accessToken))
-        throw new Error('AUTH_SESSION_TOKENS_INVALID');
-      return accessToken;
-    }
-    const refreshToken = await bearer.loadRefreshToken();
-    if (refreshToken === null) return null;
-    const response = await fetchRequest(
-      `${input.baseUrl}/auth/native/refresh`,
-      {
-        method: 'POST',
-        credentials: 'omit',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      },
-    );
-    if (response.status === 401) {
-      const clear = bearerWriteInFlight.then(async () => {
-        if ((await bearer.loadRefreshToken()) === refreshToken)
-          await bearer.clearRefreshToken();
-      });
-      bearerWriteInFlight = clear.then(
-        () => undefined,
-        () => undefined,
-      );
-      await clear;
-      return null;
-    }
-    if (!response.ok) throw new Error(`AUTH_SESSION_HTTP_${response.status}`);
-    return keepIssued(
-      bearer,
-      await response.json(),
-      async () => (await bearer.loadRefreshToken()) === refreshToken,
-    );
+    const generation = authorityGeneration;
+    return runBearerRefresh(input.baseUrl, bearer, async () => {
+      // A recovered result may contain an expired ACCESS credential. Keep its REFRESH
+      // first, then start a new operation rather than extend the original response's lifetime.
+      let expectedReplacement: string | null = null;
+      for (let round = 0; round < 2; round++) {
+        let pendingValue: string;
+        let previous: ReturnType<typeof readKeptRefresh>;
+        let attemptId: string;
+        // Claim the operation at the durable host owner. A losing owner rereads
+        // the winner's nonce instead of spending the token with a different one.
+        while (true) {
+          const kept = await bearer.loadRefreshToken();
+          if (generation !== authorityGeneration || kept === null) return null;
+          previous = readKeptRefresh(kept);
+          if (round > 0 && previous.token !== expectedReplacement) return null;
+          attemptId = previous.attemptId ?? newRefreshAttempt();
+          pendingValue = keepRefreshAttempt(previous.token, attemptId);
+          if (
+            kept === pendingValue ||
+            (await bearer.compareExchangeRefreshToken(kept, pendingValue))
+          )
+            break;
+        }
+        if (generation !== authorityGeneration) return null;
+        const response = await authRequests.fetch(
+          `${input.baseUrl}/auth/native/refresh`,
+          {
+            method: 'POST',
+            credentials: 'omit',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ refreshToken: previous.token, attemptId }),
+          },
+        );
+        if (response.status === 401) {
+          await bearer.compareExchangeRefreshToken(pendingValue, null);
+          return null;
+        }
+        if (!response.ok)
+          throw new Error(`AUTH_SESSION_HTTP_${response.status}`);
+        const issued = await authRequests.json(response);
+        const accessToken = await keepIssued(
+          bearer,
+          issued,
+          () => generation === authorityGeneration,
+          pendingValue,
+        );
+        const tokens = parseIssuedTokens(issued);
+        if (accessToken === null || tokens.accessTokenExpiresAt > Date.now())
+          return accessToken;
+        expectedReplacement = tokens.refreshToken;
+      }
+      throw new Error('AUTH_REFRESH_ACCESS_EXPIRY_INVALID');
+    });
   };
 
   /** A cold start: resume from the cookie jar, or from the token the host kept. */
@@ -520,6 +613,7 @@ export function createBrowserAuthSession(
   };
 
   const requireRequestAuthorization = (): RequestAuthorization => {
+    if (refreshFailure) throw refreshFailure;
     if (snapshot.status !== 'authenticated' || authorization === null) {
       throw new AuthSessionUnavailableError();
     }
@@ -532,46 +626,96 @@ export function createBrowserAuthSession(
   ): Promise<void> => {
     const current = carrier();
     if (current.kind === 'bearer') {
-      let accessToken: string | null;
-      try {
-        // Kept even when the session was dropped meanwhile: the old token is spent either way.
-        accessToken = await exchangeKeptToken(current);
-      } catch (error) {
-        // The server never judged the token (offline, 5xx): it stays kept, so the session can
-        // resume once the server is reachable, and the failure is reported as one.
-        if (generation === authorityGeneration) clearAuthority(failed(error));
-        throw error;
-      }
+      const accessToken = await exchangeKeptToken(current);
       if (generation !== authorityGeneration) return;
-      // Refused: `exchangeKeptToken` has already forgotten it.
       if (accessToken === null) throw new AuthSessionUnavailableError();
-      // Keep the editor mounted while rotating this same session's credential.
       return loadSession(accessToken);
     }
-    const response = await fetchRequest(
-      `${input.baseUrl}/auth/session/refresh`,
-      {
-        method: 'POST',
-        credentials: 'include',
-        headers: proof.headers,
-      },
-    );
-    if (generation !== authorityGeneration) return;
-    if (!response.ok) throw new AuthSessionUnavailableError();
-    // Keep the editor mounted while rotating this same session's proof.
-    return loadSession();
+    return cookieRecovery.run(async () => {
+      if (generation !== authorityGeneration) return;
+      // A previous response may have changed HttpOnly cookies even if fetch failed.
+      // Reconcile before presenting that attempt again or creating a new one.
+      if (
+        cookieRecovery.pending() ||
+        (snapshot.status === 'authenticated' &&
+          snapshot.expiresAt <= Date.now())
+      ) {
+        await readSession();
+        if (
+          generation !== authorityGeneration ||
+          authorization?.credential !== proof.credential
+        )
+          return;
+      }
+      const attemptId = cookieRecovery.attempt();
+      const response = await authRequests.fetch(
+        `${input.baseUrl}/auth/session/refresh`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            ...proof.headers,
+            [AUTH_REFRESH_ATTEMPT_HEADER]: attemptId,
+          },
+        },
+      );
+      if (generation !== authorityGeneration) return;
+      if (response.status === 401) {
+        cookieRecovery.complete(attemptId);
+        throw new AuthSessionUnavailableError();
+      }
+      if (response.status === 403) {
+        // Another tab may have rotated the shared cookie while this tab kept its
+        // old CSRF proof. A fresh proof is recovery; an unchanged proof is refusal.
+        await readSession();
+        if (
+          generation !== authorityGeneration ||
+          authorization?.credential !== proof.credential
+        )
+          return;
+      }
+      if (!response.ok) throw new Error(`AUTH_SESSION_HTTP_${response.status}`);
+      await readSession();
+    });
   };
 
   const refresh = async (): Promise<void> => {
     if (refreshInFlight) return refreshInFlight;
-    const proof = requireRequestAuthorization();
+    if (snapshot.status !== 'authenticated' || !authorization)
+      throw new AuthSessionUnavailableError();
+    const proof = authorization;
     const generation = authorityGeneration;
     cancelRefreshTimer();
     const pending = (async () => {
       try {
         await rotate(proof, generation);
+        if (generation === authorityGeneration) {
+          refreshFailure = null;
+          refreshFailures = 0;
+          retryAt = 0;
+        }
       } catch (error) {
-        if (generation === authorityGeneration) clearAuthority(UNAUTHENTICATED);
+        if (generation !== authorityGeneration) return;
+        if (generation === authorityGeneration) {
+          if (error instanceof RefreshTemporarilyUnavailableError) {
+            refreshFailure = error;
+            // One retry owner, bounded at 30s. Auth I/O cannot bypass this backoff.
+            const delay = Math.min(
+              30_000,
+              1_000 * 2 ** Math.min(refreshFailures++, 5),
+            );
+            retryAt = Date.now() + delay;
+            refreshTimer = setTimeout(() => {
+              refreshTimer = null;
+              void refresh().catch(() => undefined);
+            }, delay);
+          } else
+            clearAuthority(
+              error instanceof AuthSessionUnavailableError
+                ? UNAUTHENTICATED
+                : failed(error),
+            );
+        }
         throw error;
       }
     })().finally(() => {
@@ -583,6 +727,17 @@ export function createBrowserAuthSession(
 
   const getRequestAuthorization = async (): Promise<RequestAuthorization> => {
     while (refreshInFlight) await refreshInFlight;
+    if (refreshFailure) {
+      if (Date.now() < retryAt) throw refreshFailure;
+      await refresh();
+    }
+    // Timers may pause while the app sleeps. Refresh before handing a caller
+    // an overdue credential, through the same owner as the scheduled refresh.
+    if (
+      snapshot.status === 'authenticated' &&
+      Date.now() >= snapshot.refreshAfter
+    )
+      await refresh();
     return requireRequestAuthorization();
   };
 
@@ -596,15 +751,25 @@ export function createBrowserAuthSession(
   const reauthorizeCredential = async (
     rejectedCredential: string,
   ): Promise<RequestAuthorization | null> => {
-    const current = await getRequestAuthorization().catch(() => null);
-    if (current === null) return null;
+    let current: RequestAuthorization;
+    try {
+      current = await getRequestAuthorization();
+    } catch (error) {
+      if (snapshot.status === 'authenticated') throw error;
+      return null;
+    }
     if (current.credential !== rejectedCredential) return current;
     if (carrier().kind === 'cookie') {
       clearAuthority(UNAUTHENTICATED);
       return null;
     }
     // `refresh` coalesces: every caller rejected meanwhile waits on the same exchange.
-    await refresh().catch(() => undefined);
+    try {
+      await refresh();
+    } catch (error) {
+      if (snapshot.status === 'authenticated') throw error;
+      return null;
+    }
     return snapshot.status === 'authenticated' ? authorization : null;
   };
 
@@ -638,10 +803,13 @@ export function createBrowserAuthSession(
       if (signal.aborted || carrier().kind !== 'cookie') return false;
       const generation = authorityGeneration;
       try {
-        const response = await fetchRequest(`${input.baseUrl}/auth/session`, {
-          credentials: 'include',
-          signal,
-        });
+        const response = await fetchRequest(
+          `${input.baseUrl}/auth/session?refresh=false`,
+          {
+            credentials: 'include',
+            signal,
+          },
+        );
         if (
           !response.ok ||
           signal.aborted ||
@@ -661,19 +829,32 @@ export function createBrowserAuthSession(
     bootstrap() {
       if (snapshot.status === 'authenticated') return Promise.resolve();
       if (bootstrapInFlight) return bootstrapInFlight;
-      return startOpening(async () => {
-        const generation = authorityGeneration;
-        if (refreshInFlight) await refreshInFlight.catch(() => undefined);
-        if (generation === authorityGeneration) await openSession();
-      });
+      return startOpening(openSession);
     },
     establish(issued: unknown) {
       return startOpening(() => adoptIssued(issued));
     },
     refresh,
     async signOut() {
-      const proof = await getRequestAuthorization();
       const current = carrier();
+      const clearKeptToken = async (
+        bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
+      ) => {
+        const clearing = bearerWriteInFlight.then(() =>
+          bearer.clearRefreshToken(),
+        );
+        bearerWriteInFlight = clearing.catch(() => {});
+        await clearing;
+      };
+      let proof: RequestAuthorization;
+      try {
+        proof = await getRequestAuthorization();
+      } catch (error) {
+        if (current.kind !== 'bearer') throw error;
+        clearAuthority(UNAUTHENTICATED);
+        await clearKeptToken(current);
+        return;
+      }
       clearAuthority(UNAUTHENTICATED);
       if (current.kind === 'cookie') {
         await fetchRequest(`${input.baseUrl}/auth/sign-out`, {
@@ -693,7 +874,7 @@ export function createBrowserAuthSession(
       } finally {
         // Forgotten whether or not the server heard: this device no longer speaks for the
         // account either way, and a kept token would quietly sign it back in at next launch.
-        await current.clearRefreshToken();
+        await clearKeptToken(current);
       }
     },
     requireRequestAuthorization,

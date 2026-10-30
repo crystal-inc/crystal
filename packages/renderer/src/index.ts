@@ -53,6 +53,7 @@ export {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
   projectAuthoredEditNode,
+  resolveEffectiveWorldAffine,
 } from './core/effectiveTransform';
 // Read-only projection of committed graph + LocalScene overlay.
 export { effectiveSceneGraph } from './rendering/helpers/effectiveSceneGraph';
@@ -378,3 +379,18 @@ export {
   boxLabelBounds,
   type ScreenBoxLabelPlacement,
 } from './rendering/helpers/boxLabelPlacement';
+
+export type {
+  CanvasAnimationCatalog,
+  CanvasAnimationClip,
+  CanvasAnimationImage,
+  CanvasAnimationPrimitive,
+  CanvasAnimationSample,
+} from './render-core/animations/types';
+
+export type {
+  CanvasAnimationInstance,
+  CanvasAnimationPlacement,
+  CanvasAnimationLease,
+  CanvasAnimationPort,
+} from './render-core/animations/types';

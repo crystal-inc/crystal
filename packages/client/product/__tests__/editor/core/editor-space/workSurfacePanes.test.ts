@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  splitDropPreviewPanes,
   canvasChromeInsets,
   splitPaneGeometry,
   workSurfacePanes,
@@ -18,6 +19,19 @@ describe('splitPaneGeometry', () => {
       left: 612,
       top: 6,
       width: 400,
+      height: 688,
+    });
+  });
+
+  it('mirrors a split with Main on the right, each pane keeping its share', () => {
+    const geometry = splitPaneGeometry(1018, 700, LAYOUT, 6, 'right');
+
+    expect(geometry.side).toEqual({ left: 6, top: 6, width: 400, height: 688 });
+    expect(geometry.gap).toEqual({ left: 406, width: 6 });
+    expect(geometry.main).toEqual({
+      left: 412,
+      top: 6,
+      width: 600,
       height: 688,
     });
   });
@@ -100,6 +114,22 @@ describe('canvasChromeInsets', () => {
     });
   });
 
+  it("stops at Main's own pane on the right of a mirrored split", () => {
+    const mirrored = workSurfacePanes(1018, 700, LAYOUT, 'split', 6, 'right');
+    expect(canvasChromeInsets(1018, 700, mirrored, false)).toEqual({
+      top: 6,
+      left: 412,
+      right: 6,
+      bottom: 6,
+    });
+    expect(canvasChromeInsets(1018, 700, mirrored, true)).toEqual({
+      top: 6,
+      left: 6,
+      right: 6,
+      bottom: 6,
+    });
+  });
+
   it('keeps the same margins around a lone canvas', () => {
     expect(
       canvasChromeInsets(
@@ -109,5 +139,21 @@ describe('canvasChromeInsets', () => {
         true,
       ),
     ).toEqual({ top: 6, left: 6, right: 6, bottom: 6 });
+  });
+});
+
+describe('splitDropPreviewPanes', () => {
+  it('shows, while a view is dragged over a side, the split its drop opens', () => {
+    const preview = splitDropPreviewPanes(1200, 800, undefined, 8, 'left');
+    // The new view takes the left; Main moves aside, narrowed to its share.
+    expect(preview.side!.left).toBeLessThan(preview.main.left);
+    expect(preview.main.width).toBeLessThan(1200 - 16);
+    expect(preview).toEqual(workSurfacePanes(1200, 800, undefined, 'split', 8, 'right'));
+  });
+
+  it('mirrors for the right side', () => {
+    const preview = splitDropPreviewPanes(1200, 800, undefined, 8, 'right');
+    expect(preview.side!.left).toBeGreaterThan(preview.main.left);
+    expect(preview).toEqual(workSurfacePanes(1200, 800, undefined, 'split', 8, 'left'));
   });
 });

@@ -74,7 +74,7 @@ export function hitTestGrab(
   // Widen the candidate pre-filter by the WIDEST allowance any node can be
   // granted: a point that far OUTSIDE a node's AABB must still list it as a
   // candidate, or the distance below never gets the chance to forgive it. A
-  // slice's band is its own and is wider than the body allowance, so sizing
+  // slice's band has its own allowance, so sizing
   // this by the body allowance alone would quietly clip the outer edge of it.
   const window = Math.max(pad, sliceTolerance);
   const searchRect = {

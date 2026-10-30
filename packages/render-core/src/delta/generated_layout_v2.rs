@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 13;
+pub const DELTA_V2_VERSION: u16 = 15;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -124,7 +124,7 @@ pub const SECTION_BIT_COMPONENT_PROPS: u16 = 128;
 pub const SECTION_BIT_RADIAL: u16 = 256;
 pub const SECTION_BIT_INSTANCE_OVERRIDES: u16 = 512;
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
 pub const STROKE_POSITION_CENTER: u8 = 0;
 pub const STROKE_POSITION_INSIDE: u8 = 1;
@@ -134,9 +134,10 @@ pub const STROKE_CAP_BUTT: u8 = 0;
 pub const STROKE_CAP_ROUND: u8 = 1;
 pub const STROKE_CAP_SQUARE: u8 = 2;
 
-pub const ARROWHEAD_NONE: u8 = 0;
-pub const ARROWHEAD_ARROW: u8 = 1;
-pub const ARROWHEAD_CIRCLE: u8 = 2;
+pub const ENDPOINT_NONE: u8 = 0;
+pub const ENDPOINT_ARROW: u8 = 1;
+pub const ENDPOINT_CIRCLE: u8 = 2;
+pub const ENDPOINT_ROUND: u8 = 3;
 
 pub const VERTEX_STRAIGHT: u8 = 0;
 pub const VERTEX_MIRRORED: u8 = 1;
@@ -227,7 +228,7 @@ pub const TEXT_SPAN_OFFSET_PMSTART: usize = 4;
 pub const TEXT_SPAN_OFFSET_BYTELEN: usize = 8;
 pub const TEXT_SPAN_OFFSET_FONTSIZE: usize = 12;
 pub const TEXT_SPAN_OFFSET_FONTWEIGHT: usize = 16;
-pub const TEXT_SPAN_OFFSET_COLOR: usize = 20;
+pub const TEXT_SPAN_OFFSET_FILLSBYTELENGTH: usize = 20;
 pub const TEXT_SPAN_OFFSET_LETTERSPACING: usize = 24;
 pub const TEXT_SPAN_OFFSET_LINEHEIGHT: usize = 28;
 pub const TEXT_SPAN_OFFSET_LINEHEIGHTUNIT: usize = 32;
@@ -253,6 +254,10 @@ pub const SNAP_AXIS_Y: u8 = 1;
 pub const CHROME_LABEL_ALIGN_START: u8 = 0;
 pub const CHROME_LABEL_ALIGN_CENTER: u8 = 1;
 pub const CHROME_LABEL_ALIGN_END: u8 = 2;
+
+// How a chrome label is drawn: plain glyphs, or glyphs inside a bordered pill.
+pub const CHROME_LABEL_STYLE_PLAIN: u8 = 0;
+pub const CHROME_LABEL_STYLE_PILL: u8 = 1;
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
@@ -289,14 +294,14 @@ pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR: usize = 32;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_KIND: usize = 36;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_STATE: usize = 37;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET__PAD: usize = 38;
-pub const CHROME_HEADER_SIZE: usize = 40;
+pub const CHROME_HEADER_SIZE: usize = 44;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 28;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 16;
 pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
 pub const CHROME_FOCUS_DIM_RECORD_SIZE: usize = 28;
 pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = 28;
-pub const CHROME_LABEL_RECORD_SIZE: usize = 44;
+pub const CHROME_LABEL_RECORD_SIZE: usize = 64;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 40;
 pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = 28;
@@ -325,6 +330,8 @@ pub const CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT: usize = 32;
 pub const CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT: usize = 34;
 pub const CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT: usize = 36;
 pub const CHROME_HEADER_OFFSET_SCENEREVEALCOUNT: usize = 38;
+pub const CHROME_HEADER_OFFSET_ANIMATIONCOUNT: usize = 40;
+pub const CHROME_HEADER_OFFSET_ANIMATIONVERSION: usize = 42;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -378,10 +385,15 @@ pub const CHROME_LABEL_OFFSET_FONTSIZEPX: usize = 28;
 pub const CHROME_LABEL_OFFSET_COLOR: usize = 32;
 pub const CHROME_LABEL_OFFSET__PAD0: usize = 36;
 pub const CHROME_LABEL_OFFSET_ALIGN: usize = 37;
-pub const CHROME_LABEL_OFFSET__PAD1: usize = 38;
+pub const CHROME_LABEL_OFFSET_STYLE: usize = 38;
 pub const CHROME_LABEL_OFFSET__PAD: usize = 39;
 pub const CHROME_LABEL_OFFSET_TEXTBYTELEN: usize = 40;
 pub const CHROME_LABEL_OFFSET__PAD2: usize = 42;
+pub const CHROME_LABEL_OFFSET_PILLBACKGROUND: usize = 44;
+pub const CHROME_LABEL_OFFSET_PILLBORDER: usize = 48;
+pub const CHROME_LABEL_OFFSET_PILLPADXPX: usize = 52;
+pub const CHROME_LABEL_OFFSET_PILLPADYPX: usize = 56;
+pub const CHROME_LABEL_OFFSET_PILLRADIUSPX: usize = 60;
 
 pub const CHROME_CURSOR_OFFSET_X: usize = 0;
 pub const CHROME_CURSOR_OFFSET_Y: usize = 4;
@@ -507,7 +519,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 13);
+        assert_eq!(DELTA_V2_VERSION, 15);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -572,7 +584,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 40);
+        assert_eq!(CHROME_HEADER_SIZE, 44);
         assert_eq!(CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, 36);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR, 32);
@@ -581,7 +593,7 @@ mod tests {
         assert_eq!(CHROME_SNAP_CONTACT_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
-        assert_eq!(CHROME_LABEL_RECORD_SIZE, 44);
+        assert_eq!(CHROME_LABEL_RECORD_SIZE, 64);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 40);
         assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
@@ -645,6 +657,8 @@ mod tests {
         assert_eq!(CHROME_LABEL_ALIGN_START, 0);
         assert_eq!(CHROME_LABEL_ALIGN_CENTER, 1);
         assert_eq!(CHROME_LABEL_ALIGN_END, 2);
+        assert_eq!(CHROME_LABEL_STYLE_PLAIN, 0);
+        assert_eq!(CHROME_LABEL_STYLE_PILL, 1);
         assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
         assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
         assert_eq!(CHROME_THEME_LIGHT, 0);
@@ -666,9 +680,10 @@ mod tests {
         assert_eq!(STROKE_CAP_BUTT, 0);
         assert_eq!(STROKE_CAP_ROUND, 1);
         assert_eq!(STROKE_CAP_SQUARE, 2);
-        assert_eq!(ARROWHEAD_NONE, 0);
-        assert_eq!(ARROWHEAD_ARROW, 1);
-        assert_eq!(ARROWHEAD_CIRCLE, 2);
+        assert_eq!(ENDPOINT_NONE, 0);
+        assert_eq!(ENDPOINT_ARROW, 1);
+        assert_eq!(ENDPOINT_CIRCLE, 2);
+        assert_eq!(ENDPOINT_ROUND, 3);
         assert_eq!(VERTEX_STRAIGHT, 0);
         assert_eq!(VERTEX_MIRRORED, 1);
         assert_eq!(VERTEX_ASYMMETRIC, 2);
@@ -692,3 +707,68 @@ mod tests {
         assert_eq!(LOD_MIN_LABEL, 0.2);
     }
 }
+
+// Immutable animation resource protocol.
+pub const ANIMATION_VERSION: u32 = 2;
+pub const ANIMATION_MAGIC: u32 = 1296649793;
+pub const ANIMATION_MAX_BYTES: usize = 16777216;
+pub const ANIMATION_MAX_PRIMITIVES: usize = 256;
+pub const ANIMATION_MAX_VARIANTS: usize = 16;
+pub const ANIMATION_MAX_SAMPLES: usize = 100000;
+pub const ANIMATION_MAX_FRAMES: usize = 100000;
+pub const ANIMATION_MAX_POINTS: usize = 65536;
+pub const ANIMATION_MAX_CLIPS: usize = 1024;
+pub const ANIMATION_MAX_INSTANCES: usize = 4096;
+pub const ANIMATION_MAX_TINTS: usize = 256;
+pub const ANIMATION_INSTANCE_SIZE: usize = 56;
+pub const ANIMATION_INSTANCE_OFFSET_ID: usize = 0;
+pub const ANIMATION_INSTANCE_OFFSET_GENERATION: usize = 4;
+pub const ANIMATION_INSTANCE_OFFSET_CLIP_ID: usize = 8;
+pub const ANIMATION_INSTANCE_OFFSET_ELAPSED_MS: usize = 12;
+pub const ANIMATION_INSTANCE_OFFSET_FLAGS: usize = 16;
+pub const ANIMATION_INSTANCE_OFFSET_PLACEMENT0: usize = 20;
+pub const ANIMATION_INSTANCE_OFFSET_PLACEMENT1: usize = 36;
+pub const ANIMATION_INSTANCE_OFFSET_TINT_COUNT: usize = 52;
+pub const ANIMATION_HEADER_SIZE: usize = 64;
+pub const ANIMATION_HEADER_OFFSET_MAGIC: usize = 0;
+pub const ANIMATION_HEADER_OFFSET_VERSION: usize = 4;
+pub const ANIMATION_HEADER_OFFSET_BYTE_LENGTH: usize = 8;
+pub const ANIMATION_HEADER_OFFSET_DURATION_MS: usize = 12;
+pub const ANIMATION_HEADER_OFFSET_INTRO_DURATION_MS: usize = 16;
+pub const ANIMATION_HEADER_OFFSET_FLAGS: usize = 20;
+pub const ANIMATION_HEADER_OFFSET_BOUNDS: usize = 24;
+pub const ANIMATION_HEADER_OFFSET_CLIP: usize = 40;
+pub const ANIMATION_HEADER_OFFSET_PRIMITIVE_COUNT: usize = 56;
+pub const ANIMATION_HEADER_OFFSET_REDUCED_PRIMITIVE_COUNT: usize = 60;
+pub const ANIMATION_PRIMITIVE_SIZE: usize = 48;
+pub const ANIMATION_PRIMITIVE_OFFSET_KIND: usize = 0;
+pub const ANIMATION_PRIMITIVE_OFFSET_TINT_SLOT: usize = 4;
+pub const ANIMATION_PRIMITIVE_OFFSET_BOUNDS: usize = 8;
+pub const ANIMATION_PRIMITIVE_OFFSET_SAMPLE_COUNT: usize = 24;
+pub const ANIMATION_PRIMITIVE_OFFSET_VARIANT_COUNT: usize = 28;
+pub const ANIMATION_PRIMITIVE_OFFSET_POINT_COUNT: usize = 32;
+pub const ANIMATION_PRIMITIVE_OFFSET_CLOSED: usize = 36;
+pub const ANIMATION_PRIMITIVE_OFFSET_WIDTH_CSS_PX: usize = 40;
+pub const ANIMATION_PRIMITIVE_OFFSET_RADIUS: usize = 44;
+pub const ANIMATION_SAMPLE_SIZE: usize = 32;
+pub const ANIMATION_SAMPLE_OFFSET_TIME_MS: usize = 0;
+pub const ANIMATION_SAMPLE_OFFSET_A: usize = 4;
+pub const ANIMATION_SAMPLE_OFFSET_B: usize = 8;
+pub const ANIMATION_SAMPLE_OFFSET_C: usize = 12;
+pub const ANIMATION_SAMPLE_OFFSET_D: usize = 16;
+pub const ANIMATION_SAMPLE_OFFSET_E: usize = 20;
+pub const ANIMATION_SAMPLE_OFFSET_F: usize = 24;
+pub const ANIMATION_SAMPLE_OFFSET_OPACITY: usize = 28;
+pub const ANIMATION_VARIANT_SIZE: usize = 24;
+pub const ANIMATION_VARIANT_OFFSET_DENSITY: usize = 0;
+pub const ANIMATION_VARIANT_OFFSET_ASSET_ID: usize = 4;
+pub const ANIMATION_VARIANT_OFFSET_WIDTH: usize = 8;
+pub const ANIMATION_VARIANT_OFFSET_HEIGHT: usize = 12;
+pub const ANIMATION_VARIANT_OFFSET_PADDING: usize = 16;
+pub const ANIMATION_VARIANT_OFFSET_FRAME_COUNT: usize = 20;
+pub const ANIMATION_FRAME_SIZE: usize = 20;
+pub const ANIMATION_FRAME_OFFSET_TIME_MS: usize = 0;
+pub const ANIMATION_FRAME_OFFSET_RECT: usize = 4;
+pub const ANIMATION_POINT_SIZE: usize = 8;
+pub const ANIMATION_POINT_OFFSET_X: usize = 0;
+pub const ANIMATION_POINT_OFFSET_Y: usize = 4;

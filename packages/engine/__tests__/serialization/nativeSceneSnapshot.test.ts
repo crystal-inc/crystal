@@ -1,3 +1,11 @@
+const RED_FILLS = [
+  {
+    referenceId: 'text-fill',
+    paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
+    opacity: 1,
+    visible: true,
+  },
+];
 import { describe, expect, it, vi } from 'vitest';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
@@ -449,9 +457,9 @@ describe('NativeSceneSnapshotV4', () => {
             [10, 20],
           ],
         },
-        arrowheads: {
-          startArrowhead: 'circle',
-          endArrowhead: 'arrow',
+        endpoints: {
+          start: 'circle',
+          end: 'arrow',
         },
         path: {
           fillRule: 'evenodd',
@@ -879,7 +887,7 @@ describe('NativeSceneSnapshotV4', () => {
           runs: [
             {
               text: 'Item',
-              marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+              marks: [{ type: 'fills', attrs: { value: RED_FILLS } }],
             },
           ],
         },
@@ -938,7 +946,7 @@ describe('NativeSceneSnapshotV4', () => {
             {
               text: 'Canonical',
               marks: [
-                { type: 'color', attrs: { value: '#ff0000' } },
+                { type: 'fills', attrs: { value: RED_FILLS } },
                 { type: 'fontWeight', attrs: { value: 700 } },
               ],
             },
@@ -1760,4 +1768,73 @@ describe('NativeSceneSnapshotV4 — behavior', () => {
     encoded.nodes[0].components.behavior = { entries: [], extra: 1 };
     expect(() => decodeNativeSceneSnapshot(encoded)).toThrow(/extra/);
   });
+});
+
+it('ignores gradient stop handles in text fill marks and text fill instance override values when hashing', () => {
+  const gradientFill = {
+    referenceId: 'gradient',
+    paint: {
+      type: 'linear-gradient' as const,
+      angle: 0,
+      stops: [
+        { id: 'first', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+        { id: 'last', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    },
+    opacity: 1,
+    visible: true,
+  };
+  const graph = createStandaloneSceneGraph();
+  const text = node('text', 'gradient-text');
+  text.components.text!.doc = buildTextListDocFragment(
+    [
+      {
+        runs: [
+          {
+            text: 'Gradient',
+            marks: [{ type: 'fills', attrs: { value: [gradientFill] } }],
+          },
+        ],
+      },
+    ],
+    [{ type: 'plain', level: 0 }],
+  );
+  graph.addNode(
+    node('frame', 'gradient-set', {
+      componentSet: { defaultVariantId: 'gradient-variant', variantAxes: [] },
+    }),
+  );
+  graph.addNode(
+    node('frame', 'gradient-variant', {
+      componentVariant: { coordinates: {} },
+    }),
+    'gradient-set',
+  );
+  text.components.componentLayer = { id: componentLayerId('gradient-label') };
+  graph.addNode(text, 'gradient-variant');
+  const instance = node('frame', 'gradient-instance', {
+    instance: { componentSetId: 'gradient-set', variantId: 'gradient-variant' },
+    instanceOverrides: {
+      properties: [
+        {
+          layerPath: [componentLayerId('gradient-label')],
+          property: { kind: 'text-field', field: 'fills' },
+          value: { kind: 'value', value: [gradientFill] },
+        },
+      ],
+    },
+  });
+  graph.addNode(instance);
+  const snapshot = encodeNativeSceneSnapshot(graph, [instance.id]);
+  const changed = JSON.parse(
+    JSON.stringify(snapshot)
+      .replaceAll('"first"', '"new-first"')
+      .replaceAll('"last"', '"new-last"'),
+  );
+  expect(canonicalizeNativeSceneSnapshot(changed)).not.toEqual(
+    canonicalizeNativeSceneSnapshot(snapshot),
+  );
+  expect(hashNativeSceneSnapshot(changed)).toEqual(
+    hashNativeSceneSnapshot(snapshot),
+  );
 });

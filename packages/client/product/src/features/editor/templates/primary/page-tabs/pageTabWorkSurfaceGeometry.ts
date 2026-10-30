@@ -4,8 +4,9 @@ import {
   WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell/metrics';
 
-// 32px active control + 6px connector; the painted surface adds a 1px lap.
-const CONNECTED_PAGE_TAB_HEIGHT = 38;
+// 30px active control (the ordinary tab height) + 6px connector; the painted
+// surface adds a 1px lap.
+const CONNECTED_PAGE_TAB_HEIGHT = 36;
 const CONNECTED_PAGE_TAB_SHOULDER_RADIUS = 12;
 const CONNECTED_PAGE_TAB_TOP_RADIUS = 12;
 

@@ -4,7 +4,6 @@ import { createReleaseCommand } from '../scripts/release/cli';
 it('dispatches packaging defaults and explicit signing modes without invoking a real build', async () => {
   const actions = {
     package: vi.fn(async () => undefined),
-    draft: vi.fn(async () => undefined),
   };
   await createReleaseCommand(actions).parseAsync(['package'], { from: 'user' });
   expect(actions.package).toHaveBeenLastCalledWith({
@@ -19,27 +18,23 @@ it('dispatches packaging defaults and explicit signing modes without invoking a 
     appSigning: 'developer-id',
     updaterSigning: 'signed',
   });
-  await createReleaseCommand(actions).parseAsync(['draft'], { from: 'user' });
-  expect(actions.draft).toHaveBeenCalledOnce();
 });
 
 it.each(
   [
     [],
     ['unknown'],
+    ['draft'],
     ['package', 'extra'],
-    ['draft', 'extra'],
     ['package', '--updater-singning', 'signed'],
     ['package', '--updater-signing', 'invalid'],
     ['package', '--app-signing'],
-    ['draft', '--updater-signing', 'signed'],
   ].map((rawArgs) => ({ rawArgs })),
 )(
-  'rejects invalid commands before any build or publication: $rawArgs',
+  'rejects invalid commands before any build: $rawArgs',
   async ({ rawArgs }) => {
     const actions = {
       package: vi.fn(async () => undefined),
-      draft: vi.fn(async () => undefined),
     };
     const command = createReleaseCommand(actions);
     for (const child of [command, ...command.commands])
@@ -51,6 +46,5 @@ it.each(
       command.parseAsync(rawArgs, { from: 'user' }),
     ).rejects.toThrow();
     expect(actions.package).not.toHaveBeenCalled();
-    expect(actions.draft).not.toHaveBeenCalled();
   },
 );

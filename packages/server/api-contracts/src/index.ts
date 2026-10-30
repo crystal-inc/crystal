@@ -11,10 +11,12 @@ import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
 import { appUsageContract } from './app-usage/contract';
 
+export * from './auth/refresh';
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
 export * from './agent/contract';
+export * from './agent/context-compaction';
 export * from './agent/attachments';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';
@@ -22,6 +24,8 @@ export * from './local-ai/providers/identity';
 export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
+export * from './local-ai/code-project';
+export * from './browser';
 export * from './local-ai/contract';
 export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
@@ -32,6 +36,7 @@ export * from './workspace-realtime/protocol';
 export * from './workspace-realtime/author';
 export * from './workspace-realtime/collaboration';
 export * from './workspace-realtime/compact';
+export * from './product-access/types';
 export * from './document-ops/contract';
 
 /**
@@ -111,3 +116,8 @@ export * from './notifications/contract';
 
 /** Typed client of the shared root contract, usable by neutral adapters. */
 export type ApiContractClient = ContractRouterClient<typeof apiContract>;
+
+export * from './agent/artifacts';
+export * from './local-ai/files';
+
+export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';

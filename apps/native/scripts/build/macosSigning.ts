@@ -1,4 +1,12 @@
+import {
+  runReleaseStep,
+  type ReleasePhase,
+  type ReleaseProgressReporter,
+} from '../release/releaseProgress.ts';
 import { join } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import type { ProvisionedMacosAppSigning } from './credentialSigning.ts';
 import type { NativeProcessStep } from './native.ts';
 import { refreshLocalAiManifest } from './localAi.ts';
 
@@ -12,16 +20,25 @@ export async function signMacosApp(
   input: Readonly<{
     app: string;
     repoRoot: string;
-    signing: MacosAppSigning;
+    signing: ProvisionedMacosAppSigning;
     run: (step: NativeProcessStep) => Promise<void>;
+    reportProgress?: ReleaseProgressReporter;
     refreshManifest?: (app: string) => Promise<void>;
   }>,
 ): Promise<void> {
   const { app, repoRoot, signing } = input;
   const nativeRoot = join(repoRoot, 'apps/native');
-  const execute = (command: string, args: readonly string[]) =>
-    input.run({ command, args, cwd: join(nativeRoot, 'src-tauri') });
-  const identity = signing.kind === 'adhoc' ? '-' : signing.identity;
+  const step = <T>(phase: ReleasePhase, operation: () => T | Promise<T>) =>
+    runReleaseStep(phase, operation, input.reportProgress ?? (() => {}));
+  const execute = (
+    phase: ReleasePhase,
+    command: string,
+    args: readonly string[],
+  ) =>
+    step(phase, () =>
+      input.run({ command, args, cwd: join(nativeRoot, 'src-tauri') }),
+    );
+  const identity = signing.identity;
   const signingArgs = [
     '--force',
     '--sign',
@@ -31,32 +48,58 @@ export async function signMacosApp(
       : []),
   ];
   const pluginHost = join(app, 'Contents/XPCServices/CrystalPluginHost.xpc');
-  // File-provider metadata in copied bundles prevents signing.
-  await execute('/usr/bin/xattr', ['-c', '-r', app]);
-  await execute('codesign', [
-    ...signingArgs,
-    '--entitlements',
-    join(
-      repoRoot,
-      'packages/plugins/plugin-runtime-native/macos/plugin-host.entitlements',
-    ),
-    pluginHost,
-  ]);
-  await execute('codesign', [
-    ...signingArgs,
-    ...(signing.kind === 'developer-id'
-      ? ['--entitlements', join(nativeRoot, 'src-tauri/entitlements/node.plist')]
-      : []),
-    join(app, 'Contents/Resources/local-ai/bin/node'),
-  ]);
-  await (input.refreshManifest ?? refreshLocalAiManifest)(app);
-  await execute('codesign', [...signingArgs, app]);
-  await execute('codesign', [
-    '--verify',
-    '--strict',
-    '--test-requirement',
-    '=entitlement["com.apple.security.app-sandbox"] exists',
-    pluginHost,
-  ]);
-  await execute('codesign', ['--verify', '--deep', '--strict', app]);
+  const directory = mkdtempSync(join(tmpdir(), 'crystal-credential-signing-'));
+  const entitlements = join(directory, 'credentials.plist');
+  try {
+    writeFileSync(entitlements, signing.credentials.entitlements);
+    await execute('provision-profile', '/bin/cp', [
+      signing.credentials.profilePath,
+      join(app, 'Contents/embedded.provisionprofile'),
+    ]);
+    // File-provider metadata in copied bundles prevents signing.
+    await execute('clear-attributes', '/usr/bin/xattr', ['-c', '-r', app]);
+    await execute('sign-plugin-host', 'codesign', [
+      ...signingArgs,
+      '--entitlements',
+      join(
+        repoRoot,
+        'packages/plugins/plugin-runtime-native/macos/plugin-host.entitlements',
+      ),
+      pluginHost,
+    ]);
+    await execute('sign-node', 'codesign', [
+      ...signingArgs,
+      ...(signing.kind === 'developer-id'
+        ? [
+            '--entitlements',
+            join(nativeRoot, 'src-tauri/entitlements/node.plist'),
+          ]
+        : []),
+      join(app, 'Contents/Resources/local-ai/bin/node'),
+    ]);
+    await step('runtime-manifest', () =>
+      (input.refreshManifest ?? refreshLocalAiManifest)(app),
+    );
+    await execute('sign-app', 'codesign', [
+      ...signingArgs,
+      '--entitlements',
+      entitlements,
+      app,
+    ]);
+    await execute('verify-plugin-host', 'codesign', [
+      '--verify',
+      '--strict',
+      '--test-requirement',
+      '=entitlement["com.apple.security.app-sandbox"] exists',
+      pluginHost,
+    ]);
+    await execute('verify-app', 'codesign', [
+      '--verify',
+      '--deep',
+      '--strict',
+      app,
+    ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }

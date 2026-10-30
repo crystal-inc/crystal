@@ -1,3 +1,4 @@
+import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { TabPalette } from './tab-palette/TabPalette';
@@ -8,7 +9,6 @@ import { Panel } from '@/shared/panel';
 import {
   AppShell,
   CONTROL_HEIGHT,
-  CONTROL_ROW_INSET,
   RIGHT_PANEL_TOP,
   WORK_SURFACE_GUTTER,
   TRAFFIC_LIGHT_RESERVE,
@@ -28,8 +28,10 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import {
   WorkspaceDocProvider,
   useOptionalWorkspaceDoc,
+  useOptionalWorkspaceDocumentBinding,
   useWorkspaceDoc,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
@@ -44,7 +46,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import {
   RequireWorkspaceCatalog,
   WorkspaceVisitRecorder,
@@ -53,6 +55,7 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
+import { LocalPagePreviewBaking } from '@/features/editor/core/page-previews/LocalPagePreviewBaking';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
@@ -64,7 +67,6 @@ import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarShare } from './TopBarShare';
-import { TopBarTools } from './TopBarTools';
 import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
 
 import {
@@ -85,7 +87,6 @@ import {
   useEditorChromeEntrance,
 } from './shell/useEditorChromeEntrance';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
-import { SideViewNavigation } from './side-views/SideViewNavigation';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import {
   PageTabConnectedWorkSurfaceFrame,
@@ -96,6 +97,8 @@ import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerB
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { EditorLoadingSurface } from './EditorLoadingSurface';
 import { MainCanvasLoadingPlaceholder } from './MainCanvasLoadingPlaceholder';
+import { SplitPaneTile } from '@/features/editor/ui/editor/components/SplitPaneTile';
+import { useSplitPaneHalf } from '@/features/editor/core/hooks/useSplitPaneControl';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import {
@@ -133,18 +136,6 @@ const UNMEASURED_PANE_INSETS = {
 };
 const EMPTY_AGENT_DIAGNOSTICS = [] as const;
 
-interface EditorWorkSurfaceStyle extends CSSProperties {
-  '--app-shell-bg': string;
-}
-
-interface AppShellPanelEnterStyle extends CSSProperties {
-  '--app-shell-panel-entry-width': string;
-}
-
-const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
-  '--app-shell-bg': 'var(--app-surface-bg)',
-};
-
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
 export function PrimaryLayout({
@@ -156,11 +147,12 @@ export function PrimaryLayout({
   // On an authenticated host the editor route already opened the realtime
   // document; the local composition opens its own. Both go through one boot.
   const realtimeDocument = useOptionalWorkspaceDoc();
+  const documentBinding = useOptionalWorkspaceDocumentBinding();
   const boot = useBootstrapWorkspace(
     workspaceId,
     realtimeDocument ?? undefined,
   );
-  const { navigate, back, forward } = useNavigation();
+  const { navigate, back, forward } = useCatalogNavigation();
 
   if (boot.state === 'error') {
     return (
@@ -176,6 +168,7 @@ export function PrimaryLayout({
     return (
       <EditorLoadingSurface
         workspaceId={workspaceId}
+        reference={documentBinding?.ref}
         onBack={() => navigate({ screen: 'dashboard' })}
       />
     );
@@ -192,6 +185,7 @@ export function PrimaryLayout({
       */}
       <RequireWorkspaceCatalog>
         <WorkspaceVisitRecorder workspaceId={workspaceId} />
+        <LocalPagePreviewBaking doc={boot.doc} />
       </RequireWorkspaceCatalog>
       <RequireWorkspacePreviewRuntime>
         <WorkspacePreviewLifecycle workspace={boot.doc} />
@@ -282,6 +276,15 @@ function PrimaryEditorBody({
     !mainIsBrowser && editorSpace?.layout.maximizedPaneId !== 'side';
   const sideCanvasShown = !!editorSpace?.side?.adapter.canvasSession;
   const canvasChromeHidden = !mainCanvasShown && !sideCanvasShown;
+  // The canvas controls sit over the right-hand canvas, so in a split the
+  // tile switching or closing a half belongs to that canvas's half.
+  const controlsPaneId =
+    sideCanvasShown && (!mainCanvasShown || editorSpace?.mainSide === 'left')
+      ? 'side'
+      : 'main';
+  const splitTileShown = !!useSplitPaneHalf(controlsPaneId);
+  // Below the tile when there is one, so it never covers the zoom row.
+  const controlsShift = splitTileShown ? CONTROL_HEIGHT + 6 : 0;
   const nonCanvasPaneShown =
     mainIsBrowser || (!!surfaceLayout?.panes.side && !sideCanvasShown);
   // Keep chrome mounted, but confined to the visible canvas. Insets alone do
@@ -290,9 +293,6 @@ function PrimaryEditorBody({
     overflow: nonCanvasPaneShown ? 'clip' : undefined,
     visibility: canvasChromeHidden ? 'hidden' : undefined,
   };
-  const fullscreenViewNavigationShown =
-    editorSpace?.sidePaneVisible && editorSpace.layout.maximizedPaneId !== null;
-  const navigationClearance = CONTROL_HEIGHT + CONTROL_ROW_INSET;
 
   // The empty-page mark is Main's CANVAS, not shared chrome: it centres in
   // Main's own pane even where the chrome spans both canvases.
@@ -358,10 +358,6 @@ function PrimaryEditorBody({
     activePage?.emptyCanvasIntroPending === true &&
     rootIds.length === 0;
   const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
-  const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
-    width: workSpacePanel.state.size,
-    '--app-shell-panel-entry-width': '0px',
-  };
 
   return (
     <AppShell.Provider
@@ -378,6 +374,7 @@ function PrimaryEditorBody({
       meta={{}}
     >
       <WorkSpaceContext value={workSpace}>
+        <ProjectPreviewRecoveryBridge key={doc.id} />
         <TabPalette />
         <DocumentPagesDialog />
         <AppShell.Frame
@@ -391,7 +388,6 @@ function PrimaryEditorBody({
               frame's inner box reports the visible hole left by opaque chrome.
               */}
           <EditorCanvases
-            paneNavigation={<SideViewNavigation />}
             main={
               <>
                 <Editor.Canvas>
@@ -400,7 +396,10 @@ function PrimaryEditorBody({
                     onActivityChange={canvasActivity.onActivityChange}
                   />
                 </Editor.Canvas>
-                <MainCanvasLoadingPlaceholder workspaceId={doc.id} />
+                <MainCanvasLoadingPlaceholder
+                  workspaceId={doc.id}
+                  reference={getWorkspaceDocumentRef(doc)}
+                />
               </>
             }
           />
@@ -440,12 +439,12 @@ function PrimaryEditorBody({
                   >
                     {workSpace.open ? (
                       <div
-                        className='app-shell-panel-enter pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
+                        className='pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
                         data-editor-work-space-titlebar
-                        style={workSpaceTitlebarEnterStyle}
+                        style={{ width: workSpacePanel.state.size }}
                       >
                         <div
-                          className='flex h-full min-w-0 items-center gap-1.5'
+                          className='app-shell-panel-content-enter flex h-full min-w-0 items-center gap-1.5'
                           style={{
                             width: workSpacePanel.state.size,
                             paddingLeft: TRAFFIC_LIGHT_RESERVE,
@@ -500,8 +499,12 @@ function PrimaryEditorBody({
                           aria-orientation='vertical'
                           className={`pointer-events-none ml-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
                         />
+                        {/* ml-1.5 + the strip's 12px paint gutter puts the
+                          first tab 18px from the separator — the same as the
+                          workspace name's chevron before it (its 6px padding
+                          + the separator's ml-3). */}
                         <div
-                          className='pointer-events-none flex h-full min-w-0 grow items-center'
+                          className='pointer-events-none ml-1.5 flex h-full min-w-0 grow items-center'
                           data-editor-chrome-enter='top'
                         >
                           <div className='pointer-events-auto h-full min-w-0 flex-1'>
@@ -527,7 +530,6 @@ function PrimaryEditorBody({
                             <TopBarPlay />
                           </div>
                           <AccountMenu compact />
-                          <TopBarTools />
                         </div>
                       </div>
                     </div>
@@ -541,45 +543,52 @@ function PrimaryEditorBody({
                         aria-label={chatView ? 'AI chat' : 'Tokens'}
                         variant='flush'
                       >
-                        {chatView ? (
-                          <AgentChatPanel
-                            key={
-                              chatView.kind === 'chat'
-                                ? chatView.sessionId
-                                : `new-chat:${chatView.error ?? ''}`
-                            }
-                            documentId={workSpace.documentId}
-                            sessionId={
-                              chatView.kind === 'chat'
-                                ? chatView.sessionId
-                                : null
-                            }
-                            draftModelId={
-                              chatView.kind === 'new-chat'
-                                ? chatView.modelId
-                                : null
-                            }
-                            {...(chatView.kind === 'new-chat' &&
-                            chatView.draft !== undefined
-                              ? { initialDraft: chatView.draft }
-                              : {})}
-                            {...(chatView.kind === 'new-chat' &&
-                            chatView.error !== undefined
-                              ? { initialError: chatView.error }
-                              : {})}
-                            onOpenSession={workSpace.openSession}
-                            onNewChat={workSpace.newChat}
-                          />
-                        ) : (
-                          <WorkSpaceTokens />
-                        )}
+                        {/* Switching between the chat and the Tokens fades the
+                            new view in; changing session within the chat does
+                            not, so this is keyed by the view, not the session. */}
+                        <div
+                          key={chatView ? 'chat' : 'tokens'}
+                          className='flex min-h-0 min-w-0 flex-1 flex-col transition-opacity duration-[120ms] ease-[var(--motion-ease-out)] starting:opacity-0'
+                        >
+                          {chatView ? (
+                            <AgentChatPanel
+                              key={
+                                chatView.kind === 'chat'
+                                  ? chatView.sessionId
+                                  : `new-chat:${chatView.error ?? ''}`
+                              }
+                              documentId={workSpace.documentId}
+                              sessionId={
+                                chatView.kind === 'chat'
+                                  ? chatView.sessionId
+                                  : null
+                              }
+                              draftModelId={
+                                chatView.kind === 'new-chat'
+                                  ? chatView.modelId
+                                  : null
+                              }
+                              {...(chatView.kind === 'new-chat' &&
+                              chatView.draft !== undefined
+                                ? { initialDraft: chatView.draft }
+                                : {})}
+                              {...(chatView.kind === 'new-chat' &&
+                              chatView.error !== undefined
+                                ? { initialError: chatView.error }
+                                : {})}
+                              onOpenSession={workSpace.openSession}
+                              onNewChat={workSpace.newChat}
+                            />
+                          ) : (
+                            <WorkSpaceTokens />
+                          )}
+                        </div>
                       </AppShell.WorkSpace>
                     </Panel.Provider>
                     <PageTabConnectedWorkSurfaceFrame
                       contentInset={canvasChrome}
                       leftInset={WORK_SURFACE_GUTTER}
                       shadow='inset'
-                      style={EDITOR_WORK_SURFACE_STYLE}
                       surfaceRef={canvasViewportRef}
                     >
                       <div
@@ -596,15 +605,11 @@ function PrimaryEditorBody({
                             <EmptyCanvasIntro />
                           </div>
                         ) : null}
-                        {!mainIsBrowser ? (
-                          <div
-                            className='pointer-events-none absolute inset-0'
-                            style={{
-                              top: fullscreenViewNavigationShown
-                                ? navigationClearance
-                                : 0,
-                            }}
-                          >
+                        {/* The column belongs to whichever canvas is on
+                            screen: Main's, or the side canvas beside a browser
+                            in Main, whose pane the chrome box then holds. */}
+                        {!mainIsBrowser || sideCanvasShown ? (
+                          <div className='pointer-events-none absolute inset-0'>
                             <SidebarHomeView />
                           </div>
                         ) : null}
@@ -683,11 +688,7 @@ function PrimaryEditorBody({
               right: canvasChromeRightInset,
               // Split, the column also starts and ends with the panes, so the
               // inspector and its controls keep their margins from them.
-              top:
-                canvasChrome.top +
-                (sideCanvasShown || fullscreenViewNavigationShown
-                  ? navigationClearance
-                  : 0),
+              top: canvasChrome.top,
               bottom: canvasChrome?.bottom ?? 0,
             }}
           >
@@ -695,9 +696,10 @@ function PrimaryEditorBody({
               {...inspectorPanel}
               state={{
                 ...inspectorPanel.state,
-                topOffset: inspectorDisclosure.showCanvasTrigger
-                  ? CANVAS_INSPECTOR_PANEL_TOP
-                  : inspectorPanel.state.topOffset,
+                topOffset:
+                  (inspectorDisclosure.showCanvasTrigger
+                    ? CANVAS_INSPECTOR_PANEL_TOP
+                    : inspectorPanel.state.topOffset) + controlsShift,
               }}
             >
               <AppShell.RightPanel.Overlay
@@ -713,6 +715,7 @@ function PrimaryEditorBody({
             </Panel.Provider>
 
             <AppShell.RightPanel.Controls className='flex-col items-stretch gap-y-1.5'>
+              <SplitPaneTile paneId={controlsPaneId} className='w-full' />
               <div className='flex items-center gap-1.5'>
                 <EditorZoomControl />
                 <AppShell.PanelToggle

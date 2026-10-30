@@ -14,9 +14,9 @@ import {
   type TextBodyCarrier,
 } from '../../src/scene/textBodyStore';
 import {
-  captureTextColorRange,
-  resolvePinnedTextColorRange,
-} from '../../src/nodes/text/textColorRange';
+  captureTextRange,
+  resolvePinnedTextRange,
+} from '../../src/nodes/text/textRange';
 import {
   hydrateTextFragment,
   textFragmentToPmJson,
@@ -37,7 +37,11 @@ function peer(clientID?: number) {
 }
 
 function sync(from: Y.Doc, to: Y.Doc) {
-  Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)), 'peer');
+  Y.applyUpdate(
+    to,
+    Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)),
+    'peer',
+  );
 }
 
 function textOf(graph: SceneGraph, id: string) {
@@ -111,7 +115,7 @@ describe('text body documents', () => {
     expect(a.graph.readTextBody(node.id)).toEqual(textFragmentToPmJson(legacy));
 
     // A colour-range anchor into the legacy body.
-    const range = captureTextColorRange(legacy, { from: 1, to: 7 });
+    const range = captureTextRange(legacy, { from: 1, to: 7 });
     const anchorKey = `${VALUE_SOURCES_RANGE_ANCHOR_PREFIX}r1`;
     a.doc.transact(() => a.nodes.get(node.id)!.set(anchorKey, range.anchor));
 
@@ -125,7 +129,7 @@ describe('text body documents', () => {
     expect(readPlainText(fragment)).toBe('colour me');
     // The anchor now resolves inside the body document, to the same range.
     expect(
-      resolvePinnedTextColorRange(fragment, {
+      resolvePinnedTextRange(fragment, {
         from: 0,
         to: 0,
         anchor: yNode.get(anchorKey) as string,
@@ -144,13 +148,13 @@ describe('text body documents', () => {
     a.graph.editTextBody(node.id, (body) => body.setPlainText('from a'));
     b.graph.ensureTextBodyDocument(node.id);
     const bFragment = b.graph.textBodyFragment(node.id)!;
-    b.graph.editTextBody(node.id, (body) =>
-      body.applyMark('fontWeight', 700),
-    );
+    b.graph.editTextBody(node.id, (body) => body.applyMark('fontWeight', 700));
     sync(a.doc, b.doc);
     sync(b.doc, a.doc);
     sync(a.doc, b.doc);
-    expect(a.graph.readTextBody(node.id)).toEqual(b.graph.readTextBody(node.id));
+    expect(a.graph.readTextBody(node.id)).toEqual(
+      b.graph.readTextBody(node.id),
+    );
     expect(textOf(a.graph, node.id)).toBe('from a');
     // The losing peer keeps the body an editor bound to.
     expect(b.graph.textBodyFragment(node.id)).toBe(bFragment);
@@ -161,7 +165,7 @@ describe('text body documents', () => {
     const node = createTestNode('text');
     a.graph.addNode(node);
     a.graph.editTextBody(node.id, (body) => body.setPlainText('anchored'));
-    const range = captureTextColorRange(a.graph.textBodyFragment(node.id)!, {
+    const range = captureTextRange(a.graph.textBodyFragment(node.id)!, {
       from: 2,
       to: 5,
     });
@@ -171,7 +175,7 @@ describe('text body documents', () => {
     a.graph.addNode(other);
     a.doc.transact(() => a.nodes.get(other.id)!.set(TEXT_BODY, copy));
     expect(
-      resolvePinnedTextColorRange(textBodyStoreFor(a.doc).fragment(copy), range),
+      resolvePinnedTextRange(textBodyStoreFor(a.doc).fragment(copy), range),
     ).toEqual({ from: 2, to: 5 });
   });
 
@@ -194,7 +198,9 @@ describe('text body documents', () => {
         facts.push(listener.mock.calls.at(-1)?.[1].facts);
       };
       step(() => text.format(0, 2, { fontSize: 20 }));
-      step(() => (fragment.get(0) as Y.XmlElement).setAttribute('textAlign', 'right'));
+      step(() =>
+        (fragment.get(0) as Y.XmlElement).setAttribute('textAlign', 'right'),
+      );
       step(() => text.insert(1, 'Z'));
       step(() => text.delete(0, 1));
       return facts;
@@ -206,15 +212,27 @@ describe('text body documents', () => {
     const a = peer();
     const node = createTestNode('text');
     const facts: unknown[] = [];
-    a.graph.subscribeAll((_dirty, batch) => facts.push(batch.facts), { causal: true });
+    a.graph.subscribeAll((_dirty, batch) => facts.push(batch.facts), {
+      causal: true,
+    });
     a.graph.batchUpdate(() => {
       a.graph.addNode(node);
-      a.graph.editTextBody(node.id, (body) => body.setPlainText('typed while adding'));
+      a.graph.editTextBody(node.id, (body) =>
+        body.setPlainText('typed while adding'),
+      );
     });
     a.graph.editTextBody(node.id, (body) => body.applyMark('fontWeight', 700));
     expect(facts).toEqual([
       [{ kind: 'node', nodeId: node.id, change: 'added' }],
-      [{ kind: 'textBody', nodeId: node.id, replaced: false, content: false, formats: ['fontWeight'] }],
+      [
+        {
+          kind: 'textBody',
+          nodeId: node.id,
+          replaced: false,
+          content: false,
+          formats: ['fontWeight'],
+        },
+      ],
     ]);
   });
 
@@ -233,9 +251,7 @@ describe('text body documents', () => {
       a.graph.editTextBody(node.id, (body) => body.setPlainText('two')),
     );
     a.doc.off('afterTransaction', record);
-    const text = steps.filter(
-      (step): step is TextStep => step.kind === 'text',
-    );
+    const text = steps.filter((step): step is TextStep => step.kind === 'text');
     expect(text).toHaveLength(1);
     const [{ entity, change }] = text as [TextStep];
     expect(entity).toEqual(['nodes', node.id, TEXT_BODY]);

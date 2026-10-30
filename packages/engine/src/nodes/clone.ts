@@ -134,8 +134,8 @@ function cloneNodeWithIdentity(
       points: c.points.points.map((p) => [...p] as [number, number]),
     };
   }
-  if (c.arrowheads) {
-    components.arrowheads = { ...c.arrowheads };
+  if (c.endpoints) {
+    components.endpoints = { ...c.endpoints };
   }
   if (c.image) {
     components.image = {

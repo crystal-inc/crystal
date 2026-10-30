@@ -1,13 +1,17 @@
-import { strFromU8, strToU8, unzipSync, zipSync, type UnzipFileFilter } from 'fflate';
+import {
+  strFromU8,
+  strToU8,
+  unzipSync,
+  zipSync,
+  type UnzipFileFilter,
+} from 'fflate';
 import { sha256 } from '@repo/shared';
+import type {
+  WorkspaceFontMetadata,
+  WorkspaceFontResource,
+} from '@repo/workspace';
 
-export interface CrystalFontAsset {
-  readonly id: string;
-  readonly family: string;
-  readonly weight: number;
-  readonly italic: boolean;
-  readonly bytes: Uint8Array;
-}
+export type CrystalFontAsset = Readonly<WorkspaceFontResource>;
 
 export interface CrystalBundle {
   readonly text: string;
@@ -18,15 +22,33 @@ export interface CrystalBundle {
 export interface CrystalManifest {
   readonly formatVersion: 1;
   readonly design: { readonly sha256: string; readonly byteLength: number };
-  readonly images: readonly { readonly key: string; readonly sha256: string; readonly byteLength: number }[];
-  readonly fonts: readonly {
-    readonly id: string;
-    readonly family: string;
-    readonly weight: number;
-    readonly italic: boolean;
+  readonly images: readonly {
+    readonly key: string;
     readonly sha256: string;
     readonly byteLength: number;
   }[];
+  readonly fonts: readonly (Readonly<WorkspaceFontMetadata> & {
+    readonly sha256: string;
+    readonly byteLength: number;
+  })[];
+}
+
+function fontMetadata(
+  font: Readonly<WorkspaceFontMetadata>,
+): Readonly<WorkspaceFontMetadata> {
+  return {
+    id: font.id,
+    family: font.family,
+    weight: font.weight,
+    italic: font.italic,
+    ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
+    ...(font.unicodeRanges === undefined
+      ? {}
+      : { unicodeRanges: font.unicodeRanges }),
+    ...(font.axes === undefined ? {} : { axes: font.axes }),
+    ...(font.bundled === undefined ? {} : { bundled: font.bundled }),
+    ...(font.isFallback === undefined ? {} : { isFallback: font.isFallback }),
+  };
 }
 
 /** Checked against the raw container bytes before `unzipSync` ever inflates them. */
@@ -57,18 +79,17 @@ export function pack(bundle: CrystalBundle): Uint8Array {
     formatVersion: 1,
     design: { sha256: sha256(design), byteLength: design.byteLength },
     images: [...bundle.images].map(([key, bytes]) => {
-      if (!SAFE_KEY.test(key)) throw new Error(`pack: unsafe image key "${key}"`);
+      if (!SAFE_KEY.test(key))
+        throw new Error(`pack: unsafe image key "${key}"`);
       entries[`${IMAGES}${key}`] = bytes;
       return { key, sha256: sha256(bytes), byteLength: bytes.byteLength };
     }),
     fonts: bundle.fonts.map((font) => {
-      if (!SAFE_KEY.test(font.id)) throw new Error(`pack: unsafe font id "${font.id}"`);
+      if (!SAFE_KEY.test(font.id))
+        throw new Error(`pack: unsafe font id "${font.id}"`);
       entries[`${FONTS}${font.id}`] = font.bytes;
       return {
-        id: font.id,
-        family: font.family,
-        weight: font.weight,
-        italic: font.italic,
+        ...fontMetadata(font),
         sha256: sha256(font.bytes),
         byteLength: font.bytes.byteLength,
       };
@@ -86,7 +107,9 @@ function isFiniteNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
-function isManifestImage(value: unknown): value is CrystalManifest['images'][number] {
+function isManifestImage(
+  value: unknown,
+): value is CrystalManifest['images'][number] {
   return (
     isRecord(value) &&
     typeof value.key === 'string' &&
@@ -96,7 +119,9 @@ function isManifestImage(value: unknown): value is CrystalManifest['images'][num
   );
 }
 
-function isManifestFont(value: unknown): value is CrystalManifest['fonts'][number] {
+function isManifestFont(
+  value: unknown,
+): value is CrystalManifest['fonts'][number] {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
@@ -105,6 +130,28 @@ function isManifestFont(value: unknown): value is CrystalManifest['fonts'][numbe
     typeof value.weight === 'number' &&
     Number.isFinite(value.weight) &&
     typeof value.italic === 'boolean' &&
+    (value.subsetTag === undefined || typeof value.subsetTag === 'string') &&
+    (value.unicodeRanges === undefined ||
+      (Array.isArray(value.unicodeRanges) &&
+        value.unicodeRanges.every(
+          (range: unknown) =>
+            Array.isArray(range) &&
+            range.length === 2 &&
+            isFiniteNonNegativeInteger(range[0]) &&
+            isFiniteNonNegativeInteger(range[1]) &&
+            range[0] <= range[1] &&
+            range[1] <= 0x10ffff,
+        ))) &&
+    (value.axes === undefined ||
+      (isRecord(value.axes) &&
+        Object.entries(value.axes).every(
+          ([tag, coordinate]) =>
+            /^[\x20-\x7e]{4}$/.test(tag) &&
+            typeof coordinate === 'number' &&
+            Number.isFinite(coordinate),
+        ))) &&
+    (value.bundled === undefined || typeof value.bundled === 'boolean') &&
+    (value.isFallback === undefined || typeof value.isFallback === 'boolean') &&
     typeof value.sha256 === 'string' &&
     isFiniteNonNegativeInteger(value.byteLength)
   );
@@ -121,9 +168,16 @@ function isManifest(value: unknown): value is CrystalManifest {
   if (!isRecord(value)) return false;
   if (value.formatVersion !== 1) return false;
   const design = value.design;
-  if (!isRecord(design) || typeof design.sha256 !== 'string' || !isFiniteNonNegativeInteger(design.byteLength)) return false;
-  if (!Array.isArray(value.images) || !value.images.every(isManifestImage)) return false;
-  if (!Array.isArray(value.fonts) || !value.fonts.every(isManifestFont)) return false;
+  if (
+    !isRecord(design) ||
+    typeof design.sha256 !== 'string' ||
+    !isFiniteNonNegativeInteger(design.byteLength)
+  )
+    return false;
+  if (!Array.isArray(value.images) || !value.images.every(isManifestImage))
+    return false;
+  if (!Array.isArray(value.fonts) || !value.fonts.every(isManifestFont))
+    return false;
   return true;
 }
 
@@ -135,10 +189,18 @@ function isManifest(value: unknown): value is CrystalManifest {
  * lists then simply reads back as "missing", which the ordinary hash/length checks below
  * reject — there is no separate signal to plumb through for "too large".
  */
-function createEntrySizeFilter(maxEntryBytes: number, maxTotalBytes: number): UnzipFileFilter {
+function createEntrySizeFilter(
+  maxEntryBytes: number,
+  maxTotalBytes: number,
+): UnzipFileFilter {
   let total = 0;
   return (file) => {
-    if (!Number.isFinite(file.originalSize) || file.originalSize < 0 || file.originalSize > maxEntryBytes) return false;
+    if (
+      !Number.isFinite(file.originalSize) ||
+      file.originalSize < 0 ||
+      file.originalSize > maxEntryBytes
+    )
+      return false;
     total += file.originalSize;
     return total <= maxTotalBytes;
   };
@@ -152,17 +214,26 @@ export interface UnpackOptions {
 function unpackChecked(
   bytes: Uint8Array,
   maxEntryBytes: number,
-): { ok: true; bundle: CrystalBundle; manifest: CrystalManifest } | { ok: false; error: string } {
+):
+  | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
+  | { ok: false; error: string } {
   let entries: Record<string, Uint8Array>;
   try {
-    entries = unzipSync(bytes, { filter: createEntrySizeFilter(maxEntryBytes, MAX_CONTAINER_BYTES) });
+    entries = unzipSync(bytes, {
+      filter: createEntrySizeFilter(maxEntryBytes, MAX_CONTAINER_BYTES),
+    });
   } catch (error) {
     return { ok: false, error: `not a zip container: ${String(error)}` };
   }
   for (const name of Object.keys(entries)) {
     if (name === DESIGN || name === MANIFEST) continue;
-    const key = name.startsWith(IMAGES) ? name.slice(IMAGES.length) : name.startsWith(FONTS) ? name.slice(FONTS.length) : null;
-    if (key === null || !SAFE_KEY.test(key)) return { ok: false, error: `unexpected entry "${name}"` };
+    const key = name.startsWith(IMAGES)
+      ? name.slice(IMAGES.length)
+      : name.startsWith(FONTS)
+        ? name.slice(FONTS.length)
+        : null;
+    if (key === null || !SAFE_KEY.test(key))
+      return { ok: false, error: `unexpected entry "${name}"` };
   }
   const manifestBytes = entries[MANIFEST];
   if (!manifestBytes) return { ok: false, error: 'missing manifest.json' };
@@ -172,7 +243,8 @@ function unpackChecked(
   } catch {
     return { ok: false, error: 'manifest.json is not JSON' };
   }
-  if (!isManifest(parsedManifest)) return { ok: false, error: 'manifest.json has an unsupported shape' };
+  if (!isManifest(parsedManifest))
+    return { ok: false, error: 'manifest.json has an unsupported shape' };
   const manifest = parsedManifest;
 
   // The zip and the manifest must agree in both directions: every asset entry the zip
@@ -182,44 +254,79 @@ function unpackChecked(
   const expectedFontIds = new Set(manifest.fonts.map((font) => font.id));
   for (const name of Object.keys(entries)) {
     if (name === DESIGN || name === MANIFEST) continue;
-    if (name.startsWith(IMAGES) && !expectedImageKeys.has(name.slice(IMAGES.length))) {
+    if (
+      name.startsWith(IMAGES) &&
+      !expectedImageKeys.has(name.slice(IMAGES.length))
+    ) {
       return { ok: false, error: `unexpected entry "${name}"` };
     }
-    if (name.startsWith(FONTS) && !expectedFontIds.has(name.slice(FONTS.length))) {
+    if (
+      name.startsWith(FONTS) &&
+      !expectedFontIds.has(name.slice(FONTS.length))
+    ) {
       return { ok: false, error: `unexpected entry "${name}"` };
     }
   }
 
   const design = entries[DESIGN];
   if (!design) return { ok: false, error: 'missing design.crystal' };
-  if (sha256(design) !== manifest.design.sha256 || design.byteLength !== manifest.design.byteLength) {
-    return { ok: false, error: 'design.crystal does not match its manifest hash' };
+  if (
+    sha256(design) !== manifest.design.sha256 ||
+    design.byteLength !== manifest.design.byteLength
+  ) {
+    return {
+      ok: false,
+      error: 'design.crystal does not match its manifest hash',
+    };
   }
   const images = new Map<string, Uint8Array>();
   for (const image of manifest.images) {
     const data = entries[`${IMAGES}${image.key}`];
-    if (!data || sha256(data) !== image.sha256 || data.byteLength !== image.byteLength) {
-      return { ok: false, error: `image "${image.key}" is missing or does not match its manifest hash` };
+    if (
+      !data ||
+      sha256(data) !== image.sha256 ||
+      data.byteLength !== image.byteLength
+    ) {
+      return {
+        ok: false,
+        error: `image "${image.key}" is missing or does not match its manifest hash`,
+      };
     }
     images.set(image.key, data);
   }
   const fonts: CrystalFontAsset[] = [];
   for (const font of manifest.fonts) {
     const data = entries[`${FONTS}${font.id}`];
-    if (!data || sha256(data) !== font.sha256 || data.byteLength !== font.byteLength) {
-      return { ok: false, error: `font "${font.id}" is missing or does not match its manifest hash` };
+    if (
+      !data ||
+      sha256(data) !== font.sha256 ||
+      data.byteLength !== font.byteLength
+    ) {
+      return {
+        ok: false,
+        error: `font "${font.id}" is missing or does not match its manifest hash`,
+      };
     }
-    fonts.push({ id: font.id, family: font.family, weight: font.weight, italic: font.italic, bytes: data });
+    fonts.push({ ...fontMetadata(font), bytes: data });
   }
-  return { ok: true, bundle: { text: strFromU8(design), images, fonts }, manifest };
+  return {
+    ok: true,
+    bundle: { text: strFromU8(design), images, fonts },
+    manifest,
+  };
 }
 
 export function unpack(
   bytes: Uint8Array,
   options?: UnpackOptions,
-): { ok: true; bundle: CrystalBundle; manifest: CrystalManifest } | { ok: false; error: string } {
+):
+  | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
+  | { ok: false; error: string } {
   if (bytes.byteLength > MAX_CONTAINER_BYTES) {
-    return { ok: false, error: `container exceeds ${MAX_CONTAINER_BYTES} bytes` };
+    return {
+      ok: false,
+      error: `container exceeds ${MAX_CONTAINER_BYTES} bytes`,
+    };
   }
   // Structural guarantee of the `{ ok: false }` contract: every step below reads an
   // untrusted zip and an untrusted, attacker-controlled `manifest.json`. `isManifest` and

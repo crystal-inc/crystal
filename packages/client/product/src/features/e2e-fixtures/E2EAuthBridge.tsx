@@ -1,4 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { routeToPath } from '@/navigation/routes';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import {
   useAuthActions,
@@ -8,12 +10,24 @@ import {
 type E2EAuthAction = 'sign-in' | 'refresh' | 'sign-out';
 
 type E2EAuthRequest =
-  | Readonly<{ id: number; action: E2EAuthAction; state: 'running' | 'succeeded' }>
-  | Readonly<{ id: number; action: E2EAuthAction; state: 'failed'; error: string }>;
+  | Readonly<{
+      id: number;
+      action: E2EAuthAction;
+      state: 'running' | 'succeeded';
+    }>
+  | Readonly<{
+      id: number;
+      action: E2EAuthAction;
+      state: 'failed';
+      error: string;
+    }>;
 
 const OK: AuthActionResult = Object.freeze({ ok: true });
 
-function parseCredentials(serialized: string): { email: string; password: string } {
+function parseCredentials(serialized: string): {
+  email: string;
+  password: string;
+} {
   const value: unknown = JSON.parse(serialized);
   if (
     value === null ||
@@ -42,6 +56,7 @@ function parseCredentials(serialized: string): { email: string; password: string
  * waits for THIS request to settle instead of for a session that may already have been there.
  */
 export function E2EAuthBridge() {
+  const { route } = useNavigation();
   const { session } = useAuthServices();
   const actions = useAuthActions();
   const snapshot = useSyncExternalStore(
@@ -104,10 +119,24 @@ export function E2EAuthBridge() {
 
   return (
     <>
+      <input
+        aria-label='E2E committed route'
+        readOnly
+        value={routeToPath(route)}
+        className='sr-only'
+      />
       <div
         aria-label='E2E auth controls'
         className='fixed bottom-0 left-1/2 z-[2147483647] flex opacity-[0.01]'
       >
+        <button
+          aria-label='Reset E2E auth transport'
+          onClick={() =>
+            window.dispatchEvent(
+              new Event('crystal:e2e:reset-network-recording'),
+            )
+          }
+        />
         <input
           ref={credentialsRef}
           type='text'

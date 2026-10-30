@@ -19,6 +19,7 @@ import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 import { KeyboardEmitter } from '../../src/core/KeyboardEmitter';
 import { nodeSelection } from '../_sceneSelection';
 import { testCanvasStateProvider } from './_testCanvasStateProvider';
@@ -230,16 +231,16 @@ describe('TransformInteraction resize modifiers', () => {
     expect(free.width).toBe(200);
     expect(free.height).toBe(80);
 
-    // Same drag WITH shift → proportional: width scales 2×, height scales 2× too
-    // (aspect ratio 100/80 = 1.25 preserved → 200×160).
+    // Same drag WITH Shift projects (200, 80) onto the 100:80 diagonal.
+    // Factor 66/41 rounds to 161×129 under the transform write policy.
     t.onPointerMove(
       ptr('pointermove', 300, 130, { shiftKey: true }),
       { x: 300, y: 130 },
       RECT,
     );
     const prop = getPresence()!.overrides.get('a')!.transform!;
-    expect(prop.width).toBe(200);
-    expect(prop.height).toBe(160);
+    expect(prop.width).toBe(161);
+    expect(prop.height).toBe(129);
   });
 
   it('Alt resizes from the center (opposite edge moves too)', () => {
@@ -270,9 +271,16 @@ describe('TransformInteraction rotate modifiers', () => {
   it('Shift snaps rotation to 15° increments', () => {
     const { ctx, getPresence } = setup();
     const t = new TransformInteraction(ctx);
-    // Grab a rotate handle just outside the nw corner (world 100,50 → screen 94,44).
-    t.onPointerDown(ptr('pointerdown', 94, 44), { x: 94, y: 44 }, RECT);
-    // Node center is (150,90). Start angle ≈ atan2(44-90, 94-150). Rotate to a
+    // Grab the rotation band beyond the resize reach at the NW corner.
+    const start = rotationControlScreenPoint({
+      pos: { x: 100, y: 50 },
+      outX: -Math.SQRT1_2,
+      outY: -Math.SQRT1_2,
+    });
+    expect(
+      t.onPointerDown(ptr('pointerdown', start.x, start.y), start, RECT),
+    ).toBe(true);
+    // Node center is (150,90). Rotate to a
     // cursor that yields ~20° of delta WITHOUT shift → unsnapped (not a multiple
     // of 15). WITH shift it snaps to the nearest 15° multiple.
     // Place the cursor straight left of center for a clean angle.
@@ -323,9 +331,9 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
       dispatch('keydown', 'Alt', false, true);
       expect(read()).toMatchObject({ x: 0, y: 50, width: 300, height: 80 });
       dispatch('keydown', 'Shift', true, true);
-      expect(read()).toMatchObject({ x: 0, y: -30, width: 300, height: 240 });
+      expect(read()).toMatchObject({ x: 39, y: 1, width: 222, height: 178 });
       dispatch('keyup', 'Alt', true, false);
-      expect(read()).toMatchObject({ x: 100, y: 50, width: 200, height: 160 });
+      expect(read()).toMatchObject({ x: 100, y: 50, width: 161, height: 129 });
       dispatch('keyup', 'Shift', false, false);
       expect(read()).toMatchObject({ x: 100, y: 50, width: 200, height: 80 });
 
@@ -351,20 +359,20 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
       metaKey: false,
       ctrlKey: false,
     });
-    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(160);
+    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(129);
   });
 
   it('Shift keyup mid-resize recomputes back to free WITHOUT a pointer move', () => {
     const { ctx, getPresence, fireKeyup } = setup();
     const t = new TransformInteraction(ctx);
     t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
-    // Drag WITH shift held → proportional (height 160).
+    // Drag WITH shift held → proportional (height 129).
     t.onPointerMove(
       ptr('pointermove', 300, 130, { shiftKey: true }),
       { x: 300, y: 130 },
       RECT,
     );
-    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(160);
+    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(129);
 
     // Release Shift WITHOUT moving the pointer. The keyup event reports
     // shiftKey:false — the old code's `isKey(e, 'shift')` went false and the

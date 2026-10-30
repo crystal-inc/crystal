@@ -189,12 +189,12 @@ export function LayersRow({
           selectRow(e.shiftKey);
         }
       }}
-      className={`group flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`group flex items-center justify-between gap-1 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-foreground bg-primary/8 text-primary'
           : isSelected
             ? ''
-            : 'hover:bg-foreground/4'
+            : 'hover:bg-app-control-hover'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{
         paddingLeft: layerRowIndent(depth),
@@ -203,7 +203,7 @@ export function LayersRow({
           : null),
       }}
     >
-      <span className='flex min-w-0 items-center gap-1.5'>
+      <span className='flex min-w-0 flex-1 items-center gap-1.5'>
         {(() => {
           const { icon: Icon, props: iconProps } = getNodeIcon(node);
           return (
@@ -226,7 +226,9 @@ export function LayersRow({
             onComplete={() => setRenamingNodeId(null)}
           />
         ) : (
-          <span className='whitespace-nowrap'>{nodeName}</span>
+          <span className='min-w-0 truncate' title={nodeName}>
+            {nodeName}
+          </span>
         )}
       </span>
 

@@ -1,4 +1,6 @@
 import type { CSSProperties } from 'react';
+import type { WorkspaceRef } from '@repo/workspace';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
   AppShell,
   APP_SHELL_BAR_HEIGHT,
@@ -30,11 +32,8 @@ const PANE_INSETS = {
   left: WORK_SURFACE_PANE_INSET,
 };
 
-/** The editor's canvas-titlebar row and its work surface, as `Layout` sets them. */
+/** The editor's canvas-titlebar row, as `Layout` sets it. */
 const TITLEBAR_STYLE: CSSProperties = { backgroundColor: 'transparent' };
-const WORK_SURFACE_STYLE = {
-  '--app-shell-bg': 'var(--app-surface-bg)',
-} as CSSProperties;
 
 /** Nothing on the loading surface opens a panel; the shell only needs a state. */
 const SHELL_STATE: AppShellContextValue['state'] = {
@@ -71,11 +70,17 @@ const SHELL_META = {};
 export function EditorLoadingSurface({
   onBack,
   workspaceId,
+  reference,
 }: {
   readonly onBack: () => void;
   /** The file being opened, when known: its last picture stands in for the canvas. */
   readonly workspaceId?: string;
+  readonly reference?: WorkspaceRef;
 }) {
+  const openingKey =
+    workspaceId === undefined
+      ? undefined
+      : workspaceViewIdentity(workspaceId, reference).key;
   return (
     <AppShell.Provider
       state={SHELL_STATE}
@@ -88,7 +93,7 @@ export function EditorLoadingSurface({
         aria-busy='true'
         className='bg-app-shell'
       >
-        <LoadingCanvas workspaceId={workspaceId} />
+        <LoadingCanvas workspaceId={openingKey} />
         <AppShell.Main
           className='pointer-events-none'
           style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
@@ -109,7 +114,6 @@ export function EditorLoadingSurface({
                   contentInset={PANE_INSETS}
                   leftInset={WORK_SURFACE_GUTTER}
                   shadow='inset'
-                  style={WORK_SURFACE_STYLE}
                 />
               </div>
             </div>

@@ -1,3 +1,10 @@
+import { LocalCatalogFailure } from '@/features/local-library/LocalCatalogFailure';
+import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
+import { useOptionalNavigation } from '@/navigation/RouterProvider';
+import {
+  catalogSelectionForRoute,
+  type CatalogSelection,
+} from '@/navigation/workspaceRoutes';
 import type { ReactNode } from 'react';
 import type { WorkspaceCatalog } from '@repo/workspace';
 import type { WorkspaceCatalogService } from '@/composition';
@@ -40,14 +47,25 @@ export function WorkspaceCatalogProvider({
   children,
 }: WorkspaceCatalogProviderProps) {
   const invalidateCatalogQueries = useWorkspaceCatalogInvalidation();
+  const navigation = useOptionalNavigation();
+  const selection = navigation
+    ? catalogSelectionForRoute(navigation.route)
+    : undefined;
 
   return (
     <workspaceCatalogAcquisition.Provider
+      key={selection ? JSON.stringify(selection) : 'default'}
       acquire={(signal) =>
-        acquireWorkspaceCatalog(service, invalidateCatalogQueries, signal)
+        acquireWorkspaceCatalog(
+          service,
+          invalidateCatalogQueries,
+          signal,
+          selection,
+        )
       }
     >
       {children}
+      <LocalCatalogFailure />
     </workspaceCatalogAcquisition.Provider>
   );
 }
@@ -65,14 +83,46 @@ async function acquireWorkspaceCatalog(
   service: WorkspaceCatalogService,
   invalidateCatalogQueries: () => Promise<void>,
   signal: AbortSignal,
+  selection?: CatalogSelection,
 ): Promise<Acquired<WorkspaceCatalogContextValue>> {
-  const catalog = await service.createWorkspaceCatalog(signal);
+  if (selection?.kind === 'unavailable')
+    throw new Error('Local library address is unavailable');
+  const catalog = await service.createWorkspaceCatalog(signal, selection);
   const destroy = destroyOnce(catalog);
 
   try {
     signal.throwIfAborted();
     const identity = await catalog.getLocalIdentity();
     signal.throwIfAborted();
+    const hosted = service.getHostedRuntime?.(catalog);
+    const local = getLocalWorkspaceCatalogBinding(catalog);
+    if (
+      selection?.kind === 'local' &&
+      local?.origin?.libraryId !== selection.libraryId
+    )
+      throw new Error('Local catalog selection does not match its origin');
+    if (local && !local.origin)
+      throw new Error('Local catalog origin is unavailable');
+    const origin =
+      local?.origin ??
+      (hosted
+        ? {
+            kind: 'hosted' as const,
+            endpoint: hosted.scope.endpoint,
+            accountId: hosted.scope.userId,
+            sessionId: hosted.scope.sessionId,
+          }
+        : undefined);
+    const scopeKey =
+      hosted?.scope.key ??
+      (origin?.kind === 'local'
+        ? JSON.stringify([
+            'catalog',
+            'local',
+            origin.accountId,
+            origin.libraryId,
+          ])
+        : undefined);
     const unsubscribe = catalog.subscribe(() => {
       void invalidateCatalogQueries();
     });
@@ -80,7 +130,9 @@ async function acquireWorkspaceCatalog(
     return {
       value: {
         catalog,
-        hosted: service.getHostedRuntime?.(catalog),
+        hosted,
+        origin,
+        scopeKey,
         identity,
         queryOptions: service.queryOptions,
         mutationOptions: service.mutationOptions,

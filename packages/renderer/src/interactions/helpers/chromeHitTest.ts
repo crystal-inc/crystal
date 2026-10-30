@@ -21,6 +21,9 @@ import {
   GRAB_HIT_PADDING,
   CORNER_RADIUS_HANDLE_HIT,
   SELECTION_HANDLE_SIZE,
+  SELECTION_RESIZE_HIT_RADIUS,
+  SELECTION_RESIZE_INSET,
+  SELECTION_MOVE_MIN_SIZE,
   SELECTION_ROTATE_ZONE,
 } from '../../config';
 import { labelQuadContains } from '../../rendering/helpers/boxLabelPlacement';
@@ -43,7 +46,12 @@ export interface RotateHit extends ScopeIndexed {
   position: CornerPosition;
 }
 
-export type SelectionHit = HandleHit | RotateHit | null;
+export interface EndpointHit extends ScopeIndexed {
+  type: 'endpoint';
+  index: 0 | 1;
+}
+
+export type SelectionHit = HandleHit | RotateHit | EndpointHit | null;
 
 /** A resize control's screen geometry and its position on the selection box. */
 export interface HandleHitInfo extends ScopeIndexed {
@@ -76,13 +84,12 @@ export interface CornerHitInfo extends OutwardCorner, ScopeIndexed {
  * only probably the same one.
  */
 export interface SelectionHitGeometry {
+  /** Projected selection boundary, shared by the resize bands and move surface. */
+  outline: readonly [Point, Point, Point, Point] | null;
+  segment?: { points: readonly [Point, Point]; endpointsEnabled: boolean };
   handles: HandleHitInfo[];
   corners: CornerHitInfo[];
   scopes: readonly SelectionScopeBox[];
-}
-
-function resizeHitRadius(handleSize: number): number {
-  return handleSize / 2 + 2;
 }
 
 function rotateHitRadius(handleSize: number): number {
@@ -95,7 +102,7 @@ export function rotationControlScreenPoint(
   handleSize: number = SELECTION_HANDLE_SIZE,
 ): Point {
   const radius =
-    (resizeHitRadius(handleSize) + rotateHitRadius(handleSize)) / 2;
+    (SELECTION_RESIZE_HIT_RADIUS + rotateHitRadius(handleSize)) / 2;
   return {
     x: corner.pos.x + corner.outX * radius,
     y: corner.pos.y + corner.outY * radius,
@@ -127,31 +134,116 @@ export function resizeControlDistance(
   );
 }
 
+/** Inward resize radius, zero for the move surface, or null outside the quad. */
+function interiorResizeRadius(
+  point: Point,
+  outline: readonly [Point, Point, Point, Point],
+): number | null {
+  // Scene-derived and summary-derived quads can differ by a few ulps after
+  // affine decomposition. Bound roundoff using the whole quad, including the
+  // long axis that contributed to a short edge's projected coordinates.
+  let coordinateScale = Math.max(1, Math.abs(point.x), Math.abs(point.y));
+  for (const corner of outline) {
+    coordinateScale = Math.max(
+      coordinateScale,
+      Math.abs(corner.x),
+      Math.abs(corner.y),
+    );
+  }
+  let side = 0;
+  let nearestEdge = Infinity;
+  let thickness = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const start = outline[i]!;
+    const end = outline[(i + 1) % 4]!;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const cross = dx * (point.y - start.y) - dy * (point.x - start.x);
+    // Equivalent affine projections can round to opposite sides of the edge.
+    // Forgive floating-point error only at the exact boundary.
+    const roundoff =
+      16 * Number.EPSILON * coordinateScale * (Math.abs(dx) + Math.abs(dy));
+    if (Math.abs(cross) <= roundoff) return null;
+    const nextSide = Math.sign(cross);
+    if (side !== 0 && side !== nextSide) return null;
+    side = nextSide;
+    const length = Math.hypot(dx, dy);
+    nearestEdge = Math.min(nearestEdge, Math.abs(cross) / length);
+    const opposite = outline[(i + 2) % 4]!;
+    // Perpendicular spacing between opposite edges stays correct under rotation
+    // and shear; an axis-aligned bounding box would overestimate thin objects.
+    thickness = Math.min(
+      thickness,
+      Math.abs(dx * (opposite.y - start.y) - dy * (opposite.x - start.x)) /
+        length,
+    );
+  }
+  const inset = Math.min(
+    SELECTION_RESIZE_INSET,
+    Math.max(0, (thickness - SELECTION_MOVE_MIN_SIZE) / 2),
+  );
+  return nearestEdge <= inset ? inset : 0;
+}
+
 /**
  * Pick the resize handle or rotation arc under the screen point, or null. A
- * handle hit always wins over the rotate arc (handles sit inside the arc). The
+ * selection keeps a central move surface and may resize within a narrow inward
+ * band. Outside it, a handle hit wins over the rotate arc. The
  * rotate arc is the band just OUTSIDE each corner, gated on the point lying in
  * the corner's outward cone (dot-product > 0.3) so the inner box stays free.
  */
 export function hitTestHandles<
-  T extends Pick<SelectionHitGeometry, 'handles' | 'corners'>,
+  T extends Pick<
+    SelectionHitGeometry,
+    'handles' | 'corners' | 'outline' | 'segment'
+  >,
 >(screenX: number, screenY: number, geometry: T): SelectionHit {
-  const hitRadius = resizeHitRadius(SELECTION_HANDLE_SIZE);
+  if (geometry.segment?.endpointsEnabled) {
+    const [start, end] = geometry.segment.points;
+    const startDistance = Math.hypot(screenX - start.x, screenY - start.y);
+    const endDistance = Math.hypot(screenX - end.x, screenY - end.y);
+    if (Math.min(startDistance, endDistance) <= SELECTION_RESIZE_HIT_RADIUS)
+      return {
+        type: 'endpoint',
+        index: startDistance <= endDistance ? 0 : 1,
+        scopeIndex: 0,
+      };
+  }
+  const inwardRadius = geometry.outline
+    ? interiorResizeRadius({ x: screenX, y: screenY }, geometry.outline)
+    : null;
+  if (inwardRadius === 0) return null;
+  const hitRadius = inwardRadius ?? SELECTION_RESIZE_HIT_RADIUS;
 
-  // Corner controls have priority over their adjoining edge bands.
+  // A corner owns its neighborhood only when it is the closest anchor.
+  // Side midpoints keep short edges reachable between nearby corner controls.
+  let closestHandle: HandleHitInfo | null = null;
+  let closestHandleDistanceSquared = hitRadius * hitRadius;
   for (const handle of geometry.handles) {
-    if (handle.edge) continue;
     const dx = screenX - handle.screenX;
     const dy = screenY - handle.screenY;
-    if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      return {
-        type: 'handle',
-        position: handle.position,
-        scopeIndex: handle.scopeIndex,
-      };
-    }
+    const distanceSquared = dx * dx + dy * dy;
+    if (distanceSquared > closestHandleDistanceSquared) continue;
+    // Corners retain priority only on an exact tie with a side control.
+    if (
+      closestHandle &&
+      distanceSquared === closestHandleDistanceSquared &&
+      handle.edge
+    )
+      continue;
+    closestHandle = handle;
+    closestHandleDistanceSquared = distanceSquared;
+  }
+  if (closestHandle && !closestHandle.edge) {
+    return {
+      type: 'handle',
+      position: closestHandle.position,
+      scopeIndex: closestHandle.scopeIndex,
+    };
   }
 
+  // Sides compete by distance to their full edge, never by their midpoint.
+  // A nearby perpendicular midpoint must not steal a closer side.
   let closestEdge: HandleHitInfo | null = null;
   let closestDistance = hitRadius;
   for (const handle of geometry.handles) {
@@ -170,6 +262,8 @@ export function hitTestHandles<
     };
   }
 
+  // Rotation is always outside the selected boundary.
+  if (inwardRadius !== null) return null;
   const rotateRadius = rotateHitRadius(SELECTION_HANDLE_SIZE);
   for (const corner of geometry.corners) {
     const dx = screenX - corner.pos.x;
@@ -329,8 +423,8 @@ export function hitTestCornerHandles(
 // ── Container labels ─────────────────────────────────────────────────────────
 //
 // Clicking a container's name label always selects that container, regardless of
-// drill scope (the only way to select a top-level frame or any section, whose
-// bodies are label-only). The hit test runs against each label's ORIENTED SCREEN
+// drill scope (the only way to select a top-level frame with children, whose
+// body is label-only). The hit test runs against each label's ORIENTED SCREEN
 // QUAD — the very quad `boxLabelBounds` derived from the placement render-core
 // paints into, so what is clickable is what is drawn even when the frame is
 // turned. The gesture layer can pick a label independently from painting. Pure:

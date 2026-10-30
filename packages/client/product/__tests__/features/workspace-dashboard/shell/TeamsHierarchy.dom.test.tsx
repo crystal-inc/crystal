@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import '../../onboarding/_existingAccountRpc';
 import {
   act,
@@ -12,7 +13,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Project, ProjectId, TeamId, TeamSummary } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/_fakeCatalog';
 
@@ -105,10 +106,10 @@ function fixture(path: string) {
     return create(input);
   });
   window.history.replaceState(null, '', path);
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: {
           editor: ({ workspaceId }: { workspaceId: string }) => (
             <h1>Editor {workspaceId}</h1>
@@ -123,7 +124,7 @@ function fixture(path: string) {
             createWorkspaceCatalog: async () => fake.catalog,
           },
         },
-      }}
+      })}
     />,
   );
   return {

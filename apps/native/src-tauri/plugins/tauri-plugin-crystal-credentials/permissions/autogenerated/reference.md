@@ -36,6 +36,32 @@ Denies the clear_refresh_token command without any pre-configured scope.
 <tr>
 <td>
 
+`crystal-credentials:allow-compare-exchange-refresh-token`
+
+</td>
+<td>
+
+Enables the compare_exchange_refresh_token command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`crystal-credentials:deny-compare-exchange-refresh-token`
+
+</td>
+<td>
+
+Denies the compare_exchange_refresh_token command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `crystal-credentials:allow-load-refresh-token`
 
 </td>
@@ -55,32 +81,6 @@ Enables the load_refresh_token command without any pre-configured scope.
 <td>
 
 Denies the load_refresh_token command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`crystal-credentials:allow-refresh-access-token`
-
-</td>
-<td>
-
-Enables the refresh_access_token command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`crystal-credentials:deny-refresh-access-token`
-
-</td>
-<td>
-
-Denies the refresh_access_token command without any pre-configured scope.
 
 </td>
 </tr>

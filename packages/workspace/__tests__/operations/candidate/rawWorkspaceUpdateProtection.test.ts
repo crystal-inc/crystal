@@ -154,7 +154,7 @@ describe('raw workspace update protection', () => {
     }
   });
 
-  it('accepts dense documents within the byte budget regardless of struct count and still protects server-only roots', async () => {
+  it('accepts dense seeds at an explicit inspection budget and still protects server-only roots', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'dense-seed',
     });
@@ -166,8 +166,11 @@ describe('raw workspace update protection', () => {
       });
       const update = Y.encodeStateAsUpdate(source);
       expect(update.byteLength).toBeLessThan(8 * 1024 * 1024);
-      expect(inspectRawWorkspaceUpdateProtection(workspace, update)).toEqual({
-        ok: true,
+      expect(
+        inspectRawWorkspaceUpdateProtection(workspace, update),
+      ).toMatchObject({
+        ok: false,
+        code: 'INVALID_WORKSPACE_UPDATE',
       });
       expect(
         inspectRawWorkspaceUpdateProtection(
@@ -181,6 +184,7 @@ describe('raw workspace update protection', () => {
         inspectRawWorkspaceUpdateProtection(
           workspace,
           Y.encodeStateAsUpdate(source),
+          128 * 1024 * 1024,
         ),
       ).toEqual({
         ok: false,

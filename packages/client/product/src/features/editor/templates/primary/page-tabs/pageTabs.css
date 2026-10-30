@@ -1,9 +1,9 @@
-/* The full-width host leaves the plus after short lists and pins its column
+/* The full-width host leaves "New page" after short lists and pins its column
    beside the scroll viewport when the tabs exhaust the available space. */
 .editor-tab-strip {
   --tab-strip-paint-gutter: 12px;
   display: grid;
-  grid-template-columns: minmax(0, max-content) 30px;
+  grid-template-columns: minmax(0, max-content) max-content;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   align-items: center;
@@ -87,7 +87,34 @@
 .page-tab-close:is(:hover, :focus-visible) {
   background-color: color-mix(
     in srgb,
-    var(--foreground) 12%,
+    var(--foreground) var(--page-tab-control-hover-ink),
     var(--page-tab-close-surface)
   );
+}
+
+/* A tab being dragged along the strip lifts above its sliding neighbours:
+   the capsule look of the active tab, raised by a floating shadow. */
+.editor-tab-slot[data-strip-dragging] [data-page-tab-id] {
+  background: var(--page-tab-active-bg);
+  color: var(--foreground);
+  box-shadow:
+    inset 0 0 0 1px var(--page-tab-active-edge),
+    var(--floating-shadow);
+  cursor: grabbing;
+  /* The lift eases in rather than snapping on the moment it is grabbed. */
+  transition-duration: 120ms;
+  transition-timing-function: var(--motion-ease-out);
+}
+
+/* Torn off the strip, the tab travels as a chip under the pointer; its slot
+   empties so the neighbours can close the gap. */
+.editor-tab-slot[data-strip-detached] {
+  opacity: 0;
+}
+
+.editor-tab-detached-chip {
+  box-shadow:
+    inset 0 0 0 1px var(--page-tab-active-edge),
+    var(--floating-shadow);
+  cursor: grabbing;
 }

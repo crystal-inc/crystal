@@ -1,11 +1,9 @@
 import { COMMAND_MODIFIER_EVENT } from './tabShortcuts';
 
-const HINT_DELAY = 500;
-
 /** Owned by the account's tab provider, so a workspace navigation does not
  * restart an in-progress Command hold or lose an already-visible hint. */
 export function createCommandKeyHints() {
-  const state = { pressed: false, timer: 0 };
+  const state = { pressed: false };
   let visible = false;
   const listeners = new Set<() => void>();
   const publish = (next: boolean) => {
@@ -25,14 +23,9 @@ export function createCommandKeyHints() {
       const update = (pressed: boolean) => {
         if (state.pressed === pressed) return;
         state.pressed = pressed;
-        window.clearTimeout(state.timer);
-        state.timer = 0;
-        if (pressed)
-          state.timer = window.setTimeout(() => {
-            state.timer = 0;
-            if (state.pressed) publish(true);
-          }, HINT_DELAY);
-        else publish(false);
+        // Shown the moment Command goes down: the hint is how a held
+        // Command reads as "choose a tab", so it cannot lag the key.
+        publish(pressed);
       };
       const keys = (event: KeyboardEvent | PointerEvent) =>
         update(
@@ -54,9 +47,7 @@ export function createCommandKeyHints() {
       ];
       document.addEventListener('visibilitychange', visibility);
       return () => {
-        window.clearTimeout(state.timer);
         state.pressed = false;
-        state.timer = 0;
         publish(false);
         for (const removeListener of removeListeners) removeListener();
       };

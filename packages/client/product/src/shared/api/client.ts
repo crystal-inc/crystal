@@ -23,11 +23,13 @@ export function createAccountApiClient({
   userId,
   url = `${env.VITE_API_URL}/rpc`,
   fetch,
+  beforeSend,
 }: {
   session: BrowserAuthSession;
   userId: string;
   url?: string;
   fetch?: SendRequest;
+  beforeSend?: () => void;
 }): ApiClient {
   return createORPCClient(
     createAuthenticatedRpcLink({
@@ -35,6 +37,7 @@ export function createAccountApiClient({
       session,
       fetch,
       beforeSend: () => {
+        beforeSend?.();
         const current = session.getSnapshot();
         if (
           current.status !== 'authenticated' ||

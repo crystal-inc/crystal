@@ -48,7 +48,10 @@ export function restoreCaptureScrollState({
   delete state[`${stateKey}_roots`];
   delete state[policyKey];
   delete state[`${stateKey}_identity`];
-  for (const root of (state[`${stateKey}_componentRoots`] as string[] | undefined) ?? []) delete state[root];
+  for (const root of (state[`${stateKey}_componentRoots`] as
+    | string[]
+    | undefined) ?? [])
+    delete state[root];
   delete state[`${stateKey}_componentRoots`];
   try {
     if (scrollX !== initial.x || scrollY !== initial.y)

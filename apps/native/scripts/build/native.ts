@@ -24,15 +24,23 @@ import {
   waitForNativeDevServer,
 } from '../dev/devFrontend.ts';
 
+import {
+  runReleaseStep,
+  type ReleasePhase,
+  type ReleaseProgressReporter,
+} from '../release/releaseProgress.ts';
 import { plistStringValue } from './macos/plist.ts';
 import { signMacosApp, type MacosAppSigning } from './macosSigning.ts';
+import {
+  resolveCredentialSigning,
+  type ProvisionedMacosAppSigning,
+} from './credentialSigning.ts';
 import {
   writeProviderCatalog,
   type ProviderCatalogDeps,
 } from './providers/catalog.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
-const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
 
 export interface NativeWorktreeProfile {
   readonly workspaceDigest: string;
@@ -83,6 +91,7 @@ export interface NativeProcessStep {
 interface NativeLifecycleDeps
   extends NativeWorktreeProfileDeps, ProviderCatalogDeps {
   readonly repoRoot: string;
+  readonly reportProgress?: ReleaseProgressReporter;
   readonly tmpDirectory?: string;
   readonly remove?: (path: string) => void;
   readonly makeDirectory?: (path: string) => void;
@@ -91,6 +100,10 @@ interface NativeLifecycleDeps
   readonly rename?: (source: string, destination: string) => void;
   readonly uniqueId?: () => string;
   readonly signingIdentities?: () => string;
+  readonly credentialSigning?: (
+    identifier: string,
+    signing?: MacosAppSigning,
+  ) => ProvisionedMacosAppSigning;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly release?: Readonly<{
     version: string;
@@ -270,14 +283,14 @@ export async function runNativeLifecycle(
   mode: NativeLifecycleMode,
   deps: Readonly<NativeLifecycleDeps>,
 ): Promise<void> {
+  const reportProgress = deps.reportProgress ?? console.log;
+  const runBuildStep = (phase: ReleasePhase, step: NativeProcessStep) =>
+    mode === 'release'
+      ? runReleaseStep(phase, () => deps.run(step), reportProgress)
+      : deps.run(step);
   const repoRoot = resolve(deps.repoRoot);
   const nativeRoot = join(repoRoot, 'apps', 'native');
   const tauriRoot = join(nativeRoot, 'src-tauri');
-  const lifecycleEnv = deps.env ?? process.env;
-  // This is native configuration, never an endpoint supplied by a webview command.
-  const apiOrigin =
-    lifecycleEnv.VITE_API_URL ?? currentDevStack(lifecycleEnv).apiOrigin;
-  const credentialsPlugins = { 'crystal-credentials': { apiOrigin } };
   const releaseBundlePath = join(
     tauriRoot,
     'target',
@@ -297,37 +310,54 @@ export async function runNativeLifecycle(
   const exists = deps.exists ?? existsSync;
   const rename = deps.rename ?? renameSync;
   const writeFile = deps.writeFile ?? writeFileSync;
+  const credentialSigning = (identifier: string, signing?: MacosAppSigning) =>
+    deps.credentialSigning?.(identifier, signing) ??
+    resolveCredentialSigning({
+      identifier,
+      signing,
+      env: deps.env ?? process.env,
+      identities: deps.signingIdentities,
+    });
   const publishSignedArtifact = async (
     sourceBundlePath: string,
     appBundlePath: string,
+    signing: ProvisionedMacosAppSigning,
   ): Promise<void> => {
-    remove(appBundlePath);
-    makeDirectory(dirname(appBundlePath));
-    copy(sourceBundlePath, appBundlePath);
+    const copyApp = () => {
+      remove(appBundlePath);
+      makeDirectory(dirname(appBundlePath));
+      copy(sourceBundlePath, appBundlePath);
+      if (mode === 'release') {
+        writeProviderCatalog(appBundlePath, deps.release?.version, deps);
+      }
+    };
     if (mode === 'release') {
-      writeProviderCatalog(appBundlePath, deps.release?.version, deps);
+      await runReleaseStep('copy-app', copyApp, reportProgress);
+    } else {
+      copyApp();
     }
     await signMacosApp({
       app: appBundlePath,
       repoRoot,
       run: deps.run,
-      signing: deps.release?.signing ?? { kind: 'adhoc' },
+      signing,
       refreshManifest: deps.refreshLocalAiManifest,
+      reportProgress: mode === 'release' ? reportProgress : undefined,
     });
   };
   const prepareFrontend = (): Promise<void> =>
-    deps.run({
+    runBuildStep('wasm', {
       command: 'pnpm',
       args: ['prepare:wasm'],
       cwd: nativeRoot,
     });
   const prepareLocalAi = async (): Promise<void> => {
-    await deps.run({
+    await runBuildStep('mcp', {
       command: 'pnpm',
       args: ['--filter', '@crystal/mcp', 'build'],
       cwd: repoRoot,
     });
-    await deps.run({
+    await runBuildStep('local-ai-server', {
       command: 'pnpm',
       args: [
         '--dir',
@@ -337,7 +367,7 @@ export async function runNativeLifecycle(
       ],
       cwd: repoRoot,
     });
-    await deps.run({
+    await runBuildStep('local-ai-resources', {
       command: 'pnpm',
       args: ['prepare:local-ai'],
       cwd: nativeRoot,
@@ -358,12 +388,16 @@ export async function runNativeLifecycle(
           'Crystal.app',
         );
 
+    const signing = credentialSigning(
+      canonicalNativeIdentifier(repoRoot, readFile),
+      deps.release?.signing,
+    );
     // An explicit VITE_API_URL (a real release) passes through untouched;
     // a local release build talks to the local dev stack.
     const env = deps.env ?? process.env;
     await prepareFrontend();
     await prepareLocalAi();
-    await deps.run({
+    await runBuildStep('frontend', {
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: nativeRoot,
@@ -378,22 +412,30 @@ export async function runNativeLifecycle(
         : {}),
     });
     remove(releaseBundlePath);
-    await deps.run({
+    await runBuildStep('native-app', {
       command: 'cargo',
+      env: {
+        CRYSTAL_LOCAL_LIBRARY_API_URL:
+          (deps.env ?? process.env).VITE_API_URL ??
+          currentDevStack(deps.env ?? process.env).apiOrigin,
+      },
       args: [
         'tauri',
         'build',
         '--no-sign',
-        '--config',
-        JSON.stringify({
-          ...(deps.release ? { version: deps.release.version } : {}),
-          plugins: credentialsPlugins,
-        }),
-        ...(deps.release ? ['--ci', '--', '--locked'] : []),
+        ...(deps.release
+          ? [
+              '--ci',
+              '--config',
+              JSON.stringify({ version: deps.release.version }),
+              '--',
+              '--locked',
+            ]
+          : []),
       ],
       cwd: tauriRoot,
     });
-    await publishSignedArtifact(releaseBundlePath, appBundlePath);
+    await publishSignedArtifact(releaseBundlePath, appBundlePath, signing);
     return;
   }
   if (mode === 'e2e') {
@@ -408,12 +450,9 @@ export async function runNativeLifecycle(
     const e2eConfig = {
       ...e2eOverlay,
       ...artifact.profile.configOverlay,
-      plugins: {
-        ...(e2eOverlay.plugins as Record<string, unknown> | undefined),
-        ...credentialsPlugins,
-      },
     };
 
+    const signing = credentialSigning(artifact.profile.identifier);
     await prepareFrontend();
     await prepareLocalAi();
     await deps.run({
@@ -425,11 +464,15 @@ export async function runNativeLifecycle(
       command: 'pnpm',
       args: ['build:e2e'],
       cwd: nativeRoot,
-      env: { VITE_API_URL: apiOrigin },
     });
     remove(artifact.sourceBundlePath);
     await deps.run({
       command: 'cargo',
+      env: {
+        CRYSTAL_LOCAL_LIBRARY_API_URL:
+          (deps.env ?? process.env).VITE_API_URL ??
+          currentDevStack(deps.env ?? process.env).apiOrigin,
+      },
       args: [
         'tauri',
         'build',
@@ -444,6 +487,7 @@ export async function runNativeLifecycle(
     await publishSignedArtifact(
       artifact.sourceBundlePath,
       artifact.appBundlePath,
+      signing,
     );
     assertNativeE2EArtifact(artifact, { readFile });
     return;
@@ -477,19 +521,7 @@ export async function runNativeLifecycle(
     'Crystal.app',
   );
   const appBundlePath = join('/Applications', `${profile.appName}.app`);
-  const signingIdentities =
-    deps.signingIdentities ??
-    (() =>
-      execFileSync(
-        '/usr/bin/security',
-        ['find-identity', '-v', '-p', 'codesigning'],
-        { encoding: 'utf8' },
-      ));
-  if (!signingIdentities().includes(`"${DEV_SIGNING_IDENTITY}"`)) {
-    throw new Error(
-      `Create the ${DEV_SIGNING_IDENTITY} code-signing certificate in Keychain Access before running native:dev (see apps/native/README.md).`,
-    );
-  }
+  const signing = credentialSigning(profile.identifier);
   makeDirectory(stagingDirectory);
   writeFile(
     infoPlistPath,
@@ -512,6 +544,11 @@ export async function runNativeLifecycle(
   remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',
+    env: {
+      CRYSTAL_LOCAL_LIBRARY_API_URL:
+        (deps.env ?? process.env).VITE_API_URL ??
+        currentDevStack(deps.env ?? process.env).apiOrigin,
+    },
     args: [
       'tauri',
       'build',
@@ -529,7 +566,6 @@ export async function runNativeLifecycle(
         },
         plugins: {
           'deep-link': { desktop: { schemes: [authScheme] } },
-          ...credentialsPlugins,
         },
       }),
     ],
@@ -553,7 +589,7 @@ export async function runNativeLifecycle(
       app: stagedAppPath,
       repoRoot,
       run: deps.run,
-      signing: { kind: 'development', identity: DEV_SIGNING_IDENTITY },
+      signing,
       refreshManifest: deps.refreshLocalAiManifest,
     });
     await deps.run({
@@ -587,9 +623,12 @@ export async function runNativeLifecycle(
   } finally {
     remove(stagedAppPath);
   }
+  // LaunchServices otherwise connects the app's stderr to /dev/null.
+  const stderrPath = join(stagingDirectory, 'native.stderr.log');
+  writeFile(stderrPath, '');
   await deps.run({
     command: 'open',
-    args: ['-W', appBundlePath],
+    args: ['-W', '--stderr', stderrPath, appBundlePath],
     cwd: tauriRoot,
   });
 }

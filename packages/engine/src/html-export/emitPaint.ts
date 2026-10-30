@@ -4,6 +4,7 @@ import {
   imageAdjustmentsAreNeutral,
   type BlendMode,
   type Fill,
+  type ImagePaint,
 } from '@repo/paint';
 import type { BaseNode, ImageCropTransform } from '../nodes/types';
 import { serializeNodeToSvg } from '../svg-export/serialize';
@@ -107,6 +108,15 @@ export function effectsCss(node: BaseNode, warn: Warn): string {
     }
   }
   return `${shadows.length ? `box-shadow:${shadows.join(',')};` : ''}${filters.length ? `filter:${filters.join(' ')};` : ''}${backdrops.length ? `backdrop-filter:${backdrops.join(' ')};` : ''}`;
+}
+
+/** Shared CSS image Fill sizing and fidelity used by boxes and inline glyphs. */
+export function imageFillCss(paint: ImagePaint, warn: Warn): { size: string; repeat: string } {
+  if (!imageAdjustmentsAreNeutral(paint.adjustments))
+    warn('image-adjustments-unsupported', 'Image tone adjustments are omitted');
+  if (paint.tileScale !== undefined && paint.tileScale !== 1)
+    warn('image-tile-approximated', 'Image tile scale is omitted');
+  return { size: paint.scaleMode === 'fit' ? 'contain' : paint.scaleMode === 'tile' ? 'auto' : 'cover', repeat: paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat' };
 }
 
 /** Match render-core's normalized source rectangle, including its bounds clamp. */
@@ -227,21 +237,8 @@ export function emitHtmlPaint(
       }
     }
   }
-  // A text node draws no box: its fills are glyph paint, applied by
-  // `emitHtmlText` through `textGlyphColor`, so none of them paints here.
-  const boxFills = node.components.text
-    ? []
-    : (node.components.fills?.fills ?? []);
-  if (
-    node.components.text &&
-    node.components.fills?.fills.some(
-      (fill) => fill.visible && fill.paint.type !== 'solid',
-    )
-  )
-    warn(
-      'text-fill-unsupported',
-      'Gradient and image fills on text are omitted, as on the canvas',
-    );
+  // Text Fill stacks paint glyphs through emitHtmlText, never a background box.
+  const boxFills = node.components.text ? [] : (node.components.fills?.fills ?? []);
   // The topmost solid box fill reads `--crystal-fill` first, so behavior CSS
   // can recolour the node (`&:hover{--crystal-fill:#222}`); the authored
   // colour is the fallback, and every `.crystal-node` resets the variable so
@@ -257,21 +254,7 @@ export function emitHtmlPaint(
       const src = image(fill.paint.imageHash);
       if (!src) continue;
       const paint = fill.paint;
-      const fit =
-        paint.scaleMode === 'fit'
-          ? 'contain'
-          : paint.scaleMode === 'fill'
-            ? 'cover'
-            : paint.scaleMode === 'tile'
-              ? 'auto'
-              : 'cover';
-      if (!imageAdjustmentsAreNeutral(paint.adjustments))
-        warn(
-          'image-adjustments-unsupported',
-          'Image tone adjustments are omitted',
-        );
-      if (paint.tileScale !== undefined && paint.tileScale !== 1)
-        warn('image-tile-approximated', 'Image tile scale is omitted');
+      const { size: fit, repeat } = imageFillCss(paint, warn);
       if (!rectangular)
         warn(
           'image-shape-approximated',
@@ -284,7 +267,7 @@ export function emitHtmlPaint(
           : undefined;
       parts.push(
         cropped ??
-          `<div class="crystal-paint" style="${style}background-image:url(${escapeHtml(cssString(src))});background-position:center;background-size:${fit};background-repeat:${paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat'};"></div>`,
+          `<div class="crystal-paint" style="${style}background-image:url(${escapeHtml(cssString(src))});background-position:center;background-size:${fit};background-repeat:${repeat};"></div>`,
       );
     } else if (fill.paint.type === 'solid' && rectangular) {
       const color = colorCss(fill.paint.color, fill.opacity);

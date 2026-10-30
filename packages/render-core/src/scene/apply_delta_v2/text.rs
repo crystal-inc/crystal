@@ -12,7 +12,7 @@ use crate::delta::generated_layout_v2::{
     TEXT_PARAGRAPH_OFFSET_LISTLEVEL, TEXT_PARAGRAPH_OFFSET_LISTSTYLE,
     TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT, TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING,
     TEXT_PARAGRAPH_OFFSET_SPANCOUNT, TEXT_PARAGRAPH_OFFSET_TEXTALIGN, TEXT_SPAN_OFFSET_BYTELEN,
-    TEXT_SPAN_OFFSET_COLOR, TEXT_SPAN_OFFSET_DECORATIONCOLOR, TEXT_SPAN_OFFSET_DECORATIONOFFSET,
+    TEXT_SPAN_OFFSET_FILLSBYTELENGTH, TEXT_SPAN_OFFSET_DECORATIONCOLOR, TEXT_SPAN_OFFSET_DECORATIONOFFSET,
     TEXT_SPAN_OFFSET_DECORATIONSTYLE, TEXT_SPAN_OFFSET_DECORATIONTHICKNESS,
     TEXT_SPAN_OFFSET_FONTID, TEXT_SPAN_OFFSET_FONTSIZE, TEXT_SPAN_OFFSET_FONTSTYLE,
     TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_OFFSET_LETTERSPACING,
@@ -134,7 +134,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
             let byte_len = u32_at(buf, off + TEXT_SPAN_OFFSET_BYTELEN) as usize;
             let font_size = f32_at(buf, off + TEXT_SPAN_OFFSET_FONTSIZE);
             let font_weight = i32_at(buf, off + TEXT_SPAN_OFFSET_FONTWEIGHT);
-            let color = u32_at(buf, off + TEXT_SPAN_OFFSET_COLOR);
+            let fills_bytes = u32_at(buf, off + TEXT_SPAN_OFFSET_FILLSBYTELENGTH) as usize;
             let letter_spacing = f32_at(buf, off + TEXT_SPAN_OFFSET_LETTERSPACING);
             let line_height = f32_at(buf, off + TEXT_SPAN_OFFSET_LINEHEIGHT);
             let lh_byte = buf[off + TEXT_SPAN_OFFSET_LINEHEIGHTUNIT];
@@ -155,6 +155,11 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
             let decoration_thickness = f32_at(buf, off + TEXT_SPAN_OFFSET_DECORATIONTHICKNESS);
             let decoration_offset = f32_at(buf, off + TEXT_SPAN_OFFSET_DECORATIONOFFSET);
             off += TEXT_SPAN_RECORD_SIZE;
+            need(off, fills_bytes)?;
+            let mut fill_cursor = Cursor::new(buf, off, off + fills_bytes);
+            let fills = super::sections::parse_fills(&mut fill_cursor)?;
+            if fill_cursor.pos != fill_cursor.end { return Err(DeltaError::Truncated); }
+            off += fills_bytes;
 
             span_byte_lens.push(byte_len);
             spans.push(TextSpan {
@@ -164,7 +169,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
                 text: String::new(), // filled from the blob below
                 font_size,
                 font_weight,
-                color,
+                fills,
                 letter_spacing,
                 letter_spacing_unit,
                 line_height,

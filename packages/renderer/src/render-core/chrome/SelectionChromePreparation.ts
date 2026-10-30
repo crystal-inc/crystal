@@ -21,6 +21,7 @@ import {
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
 import {
   hoveredNodeId,
   projectSelectedTargets,
@@ -204,6 +205,9 @@ function canCarryGeometryPolicy(
 function copySummary(value: SelectionWorldSummary): SelectionWorldSummary {
   return {
     box: { ...value.box },
+    ...(value.segment
+      ? { segment: [{ ...value.segment[0] }, { ...value.segment[1] }] as const }
+      : {}),
     resize: { ...value.resize },
     rotation: { ...value.rotation },
   };
@@ -321,7 +325,12 @@ export class SelectionChromePreparation {
       ? null
       : projectSelectedTargets(selection, {
           pageId: key.page,
-          graph: resolvedGraph,
+          graph: presenceSceneGraph(
+            resolvedGraph,
+            ctx.worldTransformCache,
+            presence,
+            graph,
+          ),
           components,
         });
     const resolvedTargets = projection?.resolvedInstances ?? [];

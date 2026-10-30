@@ -2,16 +2,32 @@ import { describe, expect, it } from 'vitest';
 import { createNode, readPlainText } from '@repo/engine/nodes';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
-import { ATTR_BY_NAME, ATTR_SPECS, SUMMARY_ATTRS, attrsFromComponents, componentsFromAttrs, summaryAttrs, type AttrSpec } from '../../src/model/attrs';
+import {
+  ATTR_BY_NAME,
+  ATTR_SPECS,
+  SUMMARY_ATTRS,
+  attrsFromComponents,
+  componentsFromAttrs,
+  summaryAttrs,
+  type AttrSpec,
+} from '../../src/model/attrs';
 import { nodeTypeForTag, tagForNode } from '../../src/model/tags';
 
 describe('attrsFromComponents', () => {
-  it('always prints name and geometry, omits type defaults', () => {
-    const node = createNode('frame', { transform: { x: 10, y: 20, width: 300, height: 200 } });
+  it('always prints name, geometry and fill, omits other type defaults', () => {
+    const node = createNode('frame', {
+      transform: { x: 10, y: 20, width: 300, height: 200 },
+    });
     const attrs = attrsFromComponents('frame', 'Hero', node.components);
-    expect(Object.keys(attrs).slice(0, 5)).toEqual(['name', 'x', 'y', 'w', 'h']);
+    expect(Object.keys(attrs).slice(0, 5)).toEqual([
+      'name',
+      'x',
+      'y',
+      'w',
+      'h',
+    ]);
     expect(attrs).toMatchObject({ name: 'Hero', x: 10, y: 20, w: 300, h: 200 });
-    expect(attrs).not.toHaveProperty('fill'); // frame default fill (white) is omitted
+    expect(attrs.fill).toBe('#ffffff');
     expect(attrs).not.toHaveProperty('opacity');
     expect(attrs).not.toHaveProperty('clip');
   });
@@ -59,17 +75,37 @@ describe('attrsFromComponents', () => {
     ]);
   });
 
+  it('prints default text fill and empty fills, without inventing fills for groups', () => {
+    expect(
+      attrsFromComponents('text', 'Text', createNode('text').components).fill,
+    ).toBe('#000000');
+    expect(
+      attrsFromComponents(
+        'frame',
+        'Frame',
+        createNode('frame', { fills: { fills: [] } }).components,
+      ).fill,
+    ).toEqual([]);
+    expect(
+      attrsFromComponents('group', 'Group', createNode('group').components),
+    ).not.toHaveProperty('fill');
+  });
+
   it('prints a single opaque solid fill as a hex string and anything else as JSON', () => {
     const solid = createNode('rect', {
       fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] },
     });
-    expect(attrsFromComponents('rect', 'R', solid.components).fill).toBe('#ff0000');
+    expect(attrsFromComponents('rect', 'R', solid.components).fill).toBe(
+      '#ff0000',
+    );
 
     // 0.8 * 255 = 204 exactly, so the hex8 shorthand round-trips losslessly.
     const translucent = createNode('rect', {
       fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 0.8 })] },
     });
-    expect(attrsFromComponents('rect', 'R', translucent.components).fill).toBe('#ff0000cc');
+    expect(attrsFromComponents('rect', 'R', translucent.components).fill).toBe(
+      '#ff0000cc',
+    );
 
     // 0.5 * 255 = 127.5 — no 8-bit hex byte maps back to exactly 0.5, so the
     // shorthand would silently change the node's color on the next parse.
@@ -77,12 +113,23 @@ describe('attrsFromComponents', () => {
     const imprecise = createNode('rect', {
       fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 0.5 })] },
     });
-    expect(Array.isArray(attrsFromComponents('rect', 'R', imprecise.components).fill)).toBe(true);
+    expect(
+      Array.isArray(
+        attrsFromComponents('rect', 'R', imprecise.components).fill,
+      ),
+    ).toBe(true);
 
     const two = createNode('rect', {
-      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }), solidFill({ r: 0, g: 0, b: 1, a: 1 })] },
+      fills: {
+        fills: [
+          solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+          solidFill({ r: 0, g: 0, b: 1, a: 1 }),
+        ],
+      },
     });
-    expect(Array.isArray(attrsFromComponents('rect', 'R', two.components).fill)).toBe(true);
+    expect(
+      Array.isArray(attrsFromComponents('rect', 'R', two.components).fill),
+    ).toBe(true);
 
     const none = createNode('rect', { fills: { fills: [] } });
     expect(attrsFromComponents('rect', 'R', none.components).fill).toEqual([]);
@@ -95,7 +142,9 @@ describe('attrsFromComponents', () => {
     // Deciding from the raw color would print an array here and only collapse to hex on a
     // later read of the (by-then-canonicalized) value — a spurious diff on every sync.
     const perturbed = createNode('rect', {
-      fills: { fills: [solidFill({ r: 0.2 + Number.EPSILON, g: 0.4, b: 0.6, a: 1 })] },
+      fills: {
+        fills: [solidFill({ r: 0.2 + Number.EPSILON, g: 0.4, b: 0.6, a: 1 })],
+      },
     });
     const attrs1 = attrsFromComponents('rect', 'R', perturbed.components);
     expect(attrs1.fill).toBe('#336699');
@@ -106,14 +155,23 @@ describe('attrsFromComponents', () => {
   });
 
   it('prints corner radius as a number or a 4-tuple', () => {
-    const uniform = createNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } });
+    const uniform = createNode('rect', {
+      cornerRadius: { cornerRadius: uniformValue(8) },
+    });
     expect(attrsFromComponents('rect', 'R', uniform.components).radius).toBe(8);
     const per = createNode('rect', {
       cornerRadius: {
-        cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }),
+        cornerRadius: perCornerValue({
+          topLeft: 1,
+          topRight: 2,
+          bottomRight: 3,
+          bottomLeft: 4,
+        }),
       },
     });
-    expect(attrsFromComponents('rect', 'R', per.components).radius).toEqual([1, 2, 3, 4]);
+    expect(attrsFromComponents('rect', 'R', per.components).radius).toEqual([
+      1, 2, 3, 4,
+    ]);
   });
 
   // NOTE: adapted from the task brief. `@repo/engine`'s `ChildrenComponent` stores auto
@@ -141,7 +199,13 @@ describe('attrsFromComponents', () => {
       },
     });
     const attrs = attrsFromComponents('frame', 'F', node.components);
-    expect(attrs).toMatchObject({ layout: 'column', gap: 24, padding: 48, justify: 'center', wSizing: 'fixed' });
+    expect(attrs).toMatchObject({
+      layout: 'column',
+      gap: 24,
+      padding: 48,
+      justify: 'center',
+      wSizing: 'fixed',
+    });
     expect(attrs).not.toHaveProperty('align'); // 'start' is the layout default (both axes)
     expect(attrs).not.toHaveProperty('hSizing'); // 'hug' is the layout default for both axes
     expect(attrs).not.toHaveProperty('distribute'); // 'packed' is the default
@@ -158,10 +222,20 @@ describe('attrsFromComponents', () => {
       },
     });
     const attrs = attrsFromComponents('frame', 'Child', source.components);
-    expect(attrs).toMatchObject({ sizeW: 'fill', sizeH: 'hug', absolute: true, minW: 10, maxW: 200 });
+    expect(attrs).toMatchObject({
+      sizeW: 'fill',
+      sizeH: 'hug',
+      absolute: true,
+      minW: 10,
+      maxW: 200,
+    });
     expect(attrs).not.toHaveProperty('minH');
     expect(attrs).not.toHaveProperty('maxH');
-    const { components, diagnostics } = componentsFromAttrs('frame', attrs, null);
+    const { components, diagnostics } = componentsFromAttrs(
+      'frame',
+      attrs,
+      null,
+    );
     expect(diagnostics).toEqual([]);
     expect(attrsFromComponents('frame', 'Child', components)).toEqual(attrs);
   });
@@ -179,7 +253,11 @@ describe('componentsFromAttrs', () => {
       cornerRadius: { cornerRadius: uniformValue(6) },
     });
     const attrs = attrsFromComponents('rect', 'Box', source.components);
-    const { components, name, diagnostics } = componentsFromAttrs('rect', attrs, null);
+    const { components, name, diagnostics } = componentsFromAttrs(
+      'rect',
+      attrs,
+      null,
+    );
     expect(diagnostics).toEqual([]);
     expect(name).toBe('Box');
     expect(components).toEqual(source.components);
@@ -190,11 +268,27 @@ describe('componentsFromAttrs', () => {
     // position differ. `stroke` must still print alongside its companions —
     // otherwise strokeWidth/strokeAlign parse back with no primary to attach to.
     const source = createNode('line', {
-      strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(3), position: 'inside' }] },
+      strokes: {
+        strokes: [
+          {
+            ...createDefaultStroke(),
+            weight: uniformValue(3),
+            position: 'inside',
+          },
+        ],
+      },
     });
     const attrs = attrsFromComponents('line', 'L', source.components);
-    expect(attrs).toMatchObject({ stroke: '#000000', strokeWidth: 3, strokeAlign: 'inside' });
-    const { components, diagnostics } = componentsFromAttrs('line', attrs, null);
+    expect(attrs).toMatchObject({
+      stroke: '#000000',
+      strokeWidth: 3,
+      strokeAlign: 'inside',
+    });
+    const { components, diagnostics } = componentsFromAttrs(
+      'line',
+      attrs,
+      null,
+    );
     expect(diagnostics).toEqual([]);
     expect(components.strokes).toEqual(source.components.strokes);
   });
@@ -202,7 +296,16 @@ describe('componentsFromAttrs', () => {
   it('builds a solid stroke from stroke / strokeWidth / strokeAlign', () => {
     const { components } = componentsFromAttrs(
       'rect',
-      { name: 'R', x: 0, y: 0, w: 10, h: 10, stroke: '#00ff00', strokeWidth: 2, strokeAlign: 'inside' },
+      {
+        name: 'R',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        stroke: '#00ff00',
+        strokeWidth: 2,
+        strokeAlign: 'inside',
+      },
       null,
     );
     expect(components.strokes?.strokes).toHaveLength(1);
@@ -216,7 +319,16 @@ describe('componentsFromAttrs', () => {
   it('reports unknown and invalid attributes without throwing', () => {
     const { diagnostics } = componentsFromAttrs(
       'rect',
-      { name: 'R', x: 0, y: 0, w: 10, h: 10, bogus: 1, opacity: 'high', gap: 8 },
+      {
+        name: 'R',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        bogus: 1,
+        opacity: 'high',
+        gap: 8,
+      },
       null,
     );
     expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([
@@ -227,22 +339,58 @@ describe('componentsFromAttrs', () => {
   });
 
   it('reports an invalid layout or stroke companion under its own name and keeps the primary', () => {
-    const layout = componentsFromAttrs('frame', { name: 'F', x: 0, y: 0, w: 10, h: 10, layout: 'column', gap: 'big' }, null);
-    expect(layout.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'gap']]);
+    const layout = componentsFromAttrs(
+      'frame',
+      { name: 'F', x: 0, y: 0, w: 10, h: 10, layout: 'column', gap: 'big' },
+      null,
+    );
+    expect(layout.diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'gap'],
+    ]);
     expect(layout.components.children?.flexLayout?.direction).toBe('vertical');
-    const stroke = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, stroke: '#ff0000', strokeWidth: -2, strokeAlign: 'inside' }, null);
-    expect(stroke.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'strokeWidth']]);
-    expect(stroke.components.strokes?.strokes[0]).toMatchObject({ position: 'inside', weight: uniformValue(1) });
+    const stroke = componentsFromAttrs(
+      'rect',
+      {
+        name: 'R',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        stroke: '#ff0000',
+        strokeWidth: -2,
+        strokeAlign: 'inside',
+      },
+      null,
+    );
+    expect(stroke.diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'strokeWidth'],
+    ]);
+    expect(stroke.components.strokes?.strokes[0]).toMatchObject({
+      position: 'inside',
+      weight: uniformValue(1),
+    });
   });
 
   it('rejects malformed paints, unknown blend modes and unknown effect types (minimal shape check)', () => {
     const bad = componentsFromAttrs(
       'rect',
       {
-        name: 'R', x: 0, y: 0, w: 10, h: 10,
+        name: 'R',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
         fill: [{ foo: 1 }],
         blend: 'nope',
-        stroke: [{ paint: { type: 'plaid' }, opacity: 1, visible: true, weight: { kind: 'uniform', value: 1 }, position: 'center' }],
+        stroke: [
+          {
+            paint: { type: 'plaid' },
+            opacity: 1,
+            visible: true,
+            weight: { kind: 'uniform', value: 1 },
+            position: 'center',
+          },
+        ],
         effects: [{ type: 'glow', visible: true, radius: 4 }],
       },
       null,
@@ -254,13 +402,38 @@ describe('componentsFromAttrs', () => {
       ['invalid-attr', 'effects'],
     ]);
     const gradient = {
-      paint: { type: 'linear-gradient', angle: 90, stops: [{ id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] },
+      paint: {
+        type: 'linear-gradient',
+        angle: 90,
+        stops: [
+          { id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+          { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+        ],
+      },
       opacity: 1,
       visible: true,
     };
     const good = componentsFromAttrs(
       'rect',
-      { name: 'R', x: 0, y: 0, w: 10, h: 10, fill: [gradient], blend: 'multiply', effects: [{ type: 'dropShadow', visible: true, radius: 4, color: { r: 0, g: 0, b: 0, a: 0.25 }, offset: { x: 0, y: 2 }, spread: 0 }] },
+      {
+        name: 'R',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        fill: [gradient],
+        blend: 'multiply',
+        effects: [
+          {
+            type: 'dropShadow',
+            visible: true,
+            radius: 4,
+            color: { r: 0, g: 0, b: 0, a: 0.25 },
+            offset: { x: 0, y: 2 },
+            spread: 0,
+          },
+        ],
+      },
       null,
     );
     expect(good.diagnostics).toEqual([]);
@@ -269,9 +442,15 @@ describe('componentsFromAttrs', () => {
   it('hydrates a text node document from the text argument', () => {
     const doc = {
       type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }],
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] },
+      ],
     };
-    const { components } = componentsFromAttrs('text', { name: 'T', x: 0, y: 0, w: 100, h: 20 }, doc);
+    const { components } = componentsFromAttrs(
+      'text',
+      { name: 'T', x: 0, y: 0, w: 100, h: 20 },
+      doc,
+    );
     expect(readPlainText(components.text?.doc)).toBe('Hello');
   });
 });
@@ -279,11 +458,29 @@ describe('componentsFromAttrs', () => {
 describe('tags', () => {
   it('derives component-system tags from attrs and maps back to frame', () => {
     const base = { id: 'n', pageId: 'p', parentId: null, text: null } as const;
-    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'F' } })).toBe('Frame');
-    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'S', axes: [], defaultVariant: 'v' } })).toBe('ComponentSet');
-    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'V', variant: {} } })).toBe('Variant');
-    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'I', of: 'v', ofSet: 's' } })).toBe('Instance');
-    expect(tagForNode({ ...base, type: 'star', attrs: { name: 'S' } })).toBe('Star');
+    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'F' } })).toBe(
+      'Frame',
+    );
+    expect(
+      tagForNode({
+        ...base,
+        type: 'frame',
+        attrs: { name: 'S', axes: [], defaultVariant: 'v' },
+      }),
+    ).toBe('ComponentSet');
+    expect(
+      tagForNode({ ...base, type: 'frame', attrs: { name: 'V', variant: {} } }),
+    ).toBe('Variant');
+    expect(
+      tagForNode({
+        ...base,
+        type: 'frame',
+        attrs: { name: 'I', of: 'v', ofSet: 's' },
+      }),
+    ).toBe('Instance');
+    expect(tagForNode({ ...base, type: 'star', attrs: { name: 'S' } })).toBe(
+      'Star',
+    );
     expect(nodeTypeForTag('Instance')).toBe('frame');
     expect(nodeTypeForTag('Ellipse')).toBe('ellipse');
     expect(nodeTypeForTag('Nope')).toBeUndefined();
@@ -291,7 +488,13 @@ describe('tags', () => {
 });
 
 describe('behavior attribute', () => {
-  const entry = { id: 'e1', kind: 'hover', title: 'Lift', enabled: true, css: '&:hover{scale:1.08}' } as const;
+  const entry = {
+    id: 'e1',
+    kind: 'hover',
+    title: 'Lift',
+    enabled: true,
+    css: '&:hover{scale:1.08}',
+  } as const;
 
   it('round-trips declared node refs and rejects malformed targets strictly', () => {
     const declared = {
@@ -322,10 +525,18 @@ describe('behavior attribute', () => {
     const attrs = attrsFromComponents('rect', 'R', node.components);
     expect(attrs.behavior).toEqual([entry]);
     expect(Object.keys(attrs).indexOf('behavior')).toBeGreaterThan(-1);
-    expect(componentsFromAttrs('rect', attrs, null).components.behavior).toEqual({ entries: [entry] });
-    expect(attrsFromComponents('rect', 'R', createNode('rect').components)).not.toHaveProperty('behavior');
     expect(
-      attrsFromComponents('rect', 'R', createNode('rect', { behavior: { entries: [] } }).components),
+      componentsFromAttrs('rect', attrs, null).components.behavior,
+    ).toEqual({ entries: [entry] });
+    expect(
+      attrsFromComponents('rect', 'R', createNode('rect').components),
+    ).not.toHaveProperty('behavior');
+    expect(
+      attrsFromComponents(
+        'rect',
+        'R',
+        createNode('rect', { behavior: { entries: [] } }).components,
+      ),
     ).not.toHaveProperty('behavior');
   });
 
@@ -340,14 +551,19 @@ describe('behavior attribute', () => {
     ['an invalid kind', [{ ...entry, kind: 'explode' }]],
     ['a missing id', [{ kind: 'hover', title: '', enabled: true }]],
     ['duplicate ids', [entry, { ...entry }]],
-    ['more than 32 entries', Array.from({ length: 33 }, (_, i) => ({ ...entry, id: `e${i}` }))],
+    [
+      'more than 32 entries',
+      Array.from({ length: 33 }, (_, i) => ({ ...entry, id: `e${i}` })),
+    ],
   ])('rejects %s strictly', (_l, value) => {
     const { diagnostics } = componentsFromAttrs(
       'rect',
       { name: 'R', x: 0, y: 0, w: 1, h: 1, behavior: value } as never,
       null,
     );
-    expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'behavior']]);
+    expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'behavior'],
+    ]);
   });
 
   it('normalizes behavior={[]} to no component rather than creating an empty one (strict)', () => {
@@ -367,18 +583,26 @@ describe('behavior attribute', () => {
       null,
     );
     expect(diagnostics.map((d) => d.attr)).toEqual(['behavior']);
-    expect(diagnostics[0]?.message).toBe('behavior: not supported on Slice nodes');
+    expect(diagnostics[0]?.message).toBe(
+      'behavior: not supported on Slice nodes',
+    );
   });
 });
 
 describe('collapsed summary attributes', () => {
   it('never collide with a real attribute name', () => {
     expect(SUMMARY_ATTRS.has('behaviors')).toBe(true);
-    for (const name of SUMMARY_ATTRS) expect(ATTR_BY_NAME.has(name)).toBe(false);
+    for (const name of SUMMARY_ATTRS)
+      expect(ATTR_BY_NAME.has(name)).toBe(false);
   });
 
   it('refuses a summary name that shadows an attribute', () => {
-    const shadowing = { ...(ATTR_BY_NAME.get('behavior') as AttrSpec), collapsedSummary: { attr: 'fill', summarize: () => '1' } };
-    expect(() => summaryAttrs([shadowing], ATTR_BY_NAME)).toThrow('collapsed summary "fill" collides with an attribute name');
+    const shadowing = {
+      ...(ATTR_BY_NAME.get('behavior') as AttrSpec),
+      collapsedSummary: { attr: 'fill', summarize: () => '1' },
+    };
+    expect(() => summaryAttrs([shadowing], ATTR_BY_NAME)).toThrow(
+      'collapsed summary "fill" collides with an attribute name',
+    );
   });
 });

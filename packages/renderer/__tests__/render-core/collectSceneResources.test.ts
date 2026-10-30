@@ -1498,7 +1498,7 @@ describe('collectSceneResources', () => {
       layoutGrids: 'none',
       text: 'font-token',
       points: 'none',
-      arrowheads: 'none',
+      endpoints: 'none',
       image: 'image',
       path: 'none',
       exportSettings: 'none',
@@ -1726,4 +1726,15 @@ describe('collectSceneResources', () => {
     expect(result.requiredResources).toHaveLength(1);
     expect(result.diagnostics).toHaveLength(referenceCount);
   });
+});
+
+it('includes image bytes referenced only by a text range Fill in detached snapshots', () => {
+  const graph = createStandaloneSceneGraph();
+  const text = node('text', 'range-image');
+  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Image glyphs', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'range-fill', visible: true, opacity: 1, paint: { type: 'image', imageHash: FILL_IMAGE_RESOURCE_ID, scaleMode: 'fill' } }] } }] }] }]);
+  graph.addNode(text);
+  const bundle = createNativeSceneResourceBundle({ ...emptyBundle(), images: [{ id: FILL_IMAGE_RESOURCE_ID, mimeType: 'image/png', width: 1, height: 1, bytes: [21] }] });
+  const result = collectSceneResources(encodeNativeSceneSnapshot(graph, [text.id]), bundle, { rootIds: [text.id] });
+  expect(result.resources.images.map((image) => image.id)).toEqual([FILL_IMAGE_RESOURCE_ID]);
+  expect(result.requiredResources).toContainEqual(expect.objectContaining({ kind: 'image', id: FILL_IMAGE_RESOURCE_ID }));
 });

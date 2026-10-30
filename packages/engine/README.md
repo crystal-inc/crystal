@@ -83,7 +83,9 @@ src/
 │   │                              and a slice's band, in the node's OWN space;
 │   │                              distanceToPlacedBox: the bare measurement used by
 │   │                              nodeBoxDistance
-│   └── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
+│   ├── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
+│   ├── contentBounds.ts       — getVisibleContentBounds: everything a page paints
+│   └── primaryContent.ts      — getPrimaryContent: the page's main content cluster
 ├── tokens/                — the whole Token domain: registry + store
 │   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
 │   ├── registry.ts            — stable 18-type catalog and declarative definitions
@@ -770,7 +772,7 @@ section: defineNodeTypeWithoutCreationProperties(
       scalesDescendants: false,
       absorbsSiblingsOnPlace: true,
       unwrappable: true,
-      hoverBehavior: 'label-only',
+      hoverBehavior: 'body',
     },
     geometry: { alwaysPixelSnaps: true },
     componentSystem: { componentable: false },
@@ -1392,6 +1394,14 @@ resolveDropPoint(graph, worldX, worldY, parentPredicate?)
   // (e.g. skip ComponentSets), then subtracts the parent's world offset.
 ```
 
+`getVisibleContentBounds(graph)` is the union of everything a page paints, and
+`getPrimaryContent(graph)` is the part a viewer would call the work: each
+visible root is one unit (an inert component set measured by its painted
+variants), units within `1.5 × √area` of the larger one cluster transitively,
+and the cluster with the largest summed area wins — its `bounds` and its
+`rootIds` in page order, or `null` for an empty page — so a page preview frames
+the main screens rather than a far-off sketch or a stray marker.
+
 ## Operations (`@repo/engine/operations`)
 
 Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `await doc.atomic(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
@@ -1565,7 +1575,7 @@ A body VALUE no graph owns — a clone being materialized, a LocalScene overlay 
 - History: `crdt/yjsHistory.ts` reports a carrier append as a `text` step whose `TextChange` is in the body document's own clock space; `YjsHistoryTarget.revertText` / `textChangeIsLive` act on the body through the store.
 - Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic — the first entry is written under a client id derived from the node id — so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
 
-**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, tokenRef }` so any run can bind to a token.
+**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Marks carry `{ value, tokenRef }`. The `fills` mark overrides the node's Fill for a text range; its bindings live in `valueSources`.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
 
@@ -1585,7 +1595,7 @@ A body VALUE no graph owns — a clone being materialized, a LocalScene overlay 
 
 **`plainText.ts`.** Plain-text content access for a text node's `Y.XmlFragment`: `setPlainTextOnYFragment(fragment, text)` replaces the content with a single paragraph of plain text (an empty paragraph for `''`), `readPlainText(fragment)` reads it back, `countTextBlocks(fragment)` counts the block nodes. Same `prosemirrorJSONToYXmlFragment` write pattern as the rest of the subsystem.
 
-**Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, color, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
+**Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, fills, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
 
 ## HTML export (`@repo/engine/html-export`)
 
@@ -1634,8 +1644,8 @@ custom properties are read with the authored colour as the fallback:
   (rect, frame, section, group, image) is `background:var(--crystal-fill,<colour>)`.
   Vector shapes (ellipse, polygon, star, path, line) paint through SVG and do
   not read it; gradient and image fills do not either.
-- `--crystal-text-color` — a text node's glyph colour (its fill, every run's
-  colour mark, and the default black) is `color:var(--crystal-text-color,<colour>)`.
+- `--crystal-text-color` overrides solid text Fill colours through
+  `color:var(--crystal-text-color,<colour>)`.
 
 Every `.crystal-node` resets both to `initial`, so a value set on a node's
 `.crystal-body` (`&:hover{--crystal-fill:#222}`) recolours only that node's own
@@ -1762,7 +1772,7 @@ Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
 `crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
 `crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
-forwarded key (Escape, Shift+F and the editor's zoom shortcuts; none of them
+forwarded key (Escape, Alt+F and the editor's zoom shortcuts; none of them
 while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
 `crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
 with focus in the twin (released too on blur, hiding or uninstall); Space typed

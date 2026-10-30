@@ -19,15 +19,24 @@ export interface SelectGroup {
   note?: string;
 }
 
-export type SelectNode = SelectOption | SelectGroup;
+export interface SelectSeparator {
+  type: 'separator';
+}
+
+export type SelectNode = SelectOption | SelectGroup | SelectSeparator;
+
+function isSelectSeparator(node: SelectNode): node is SelectSeparator {
+  return 'type' in node && node.type === 'separator';
+}
 
 export function isSelectGroup(node: SelectNode): node is SelectGroup {
-  return (node as SelectGroup).options !== undefined;
+  return 'options' in node;
 }
 
 /** One entry in the flattened render sequence. Only leaves are navigable, so
  *  only they carry a sequential `navIndex`; `depth` drives indentation. */
 export type SelectRenderItem =
+  | { kind: 'separator'; depth: number; key: string }
   | { kind: 'group'; label: string; depth: number; key: string }
   | { kind: 'note'; text: string; depth: number; key: string }
   | { kind: 'option'; value: string; label: string; depth: number; navIndex: number; key: string };
@@ -50,7 +59,9 @@ export function flattenSelect(nodes: SelectNode[]): {
   const walk = (list: SelectNode[], depth: number, prefix: string): void => {
     list.forEach((node, i) => {
       const key = `${prefix}.${i}`;
-      if (isSelectGroup(node)) {
+      if (isSelectSeparator(node)) {
+        items.push({ kind: 'separator', depth, key });
+      } else if (isSelectGroup(node)) {
         items.push({ kind: 'group', label: node.label, depth, key });
         if (node.note) items.push({ kind: 'note', text: node.note, depth: depth + 1, key: `${key}.note` });
         walk(node.options, depth + 1, key);
@@ -75,6 +86,7 @@ export function flattenSelect(nodes: SelectNode[]): {
 export function findSelectPath(nodes: SelectNode[], value: string): string | undefined {
   const walk = (list: SelectNode[], trail: string[]): string | undefined => {
     for (const node of list) {
+      if (isSelectSeparator(node)) continue;
       if (isSelectGroup(node)) {
         const found = walk(node.options, [...trail, node.label]);
         if (found !== undefined) return found;

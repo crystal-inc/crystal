@@ -6,7 +6,7 @@
 use super::*;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers, MAX_MODIFIER_BOX_SPAN};
 use crate::scene::paint_data::{
-    ArrowheadKind, FillRule, PathData, PathVertex, PointsData, SubPath, VertexType,
+    EndpointKind, FillRule, PathData, PathVertex, PointsData, SubPath, VertexType,
 };
 use crate::scene::shape::{Kind, RadialShapeData, Shape};
 use skia_safe::{surfaces, Color, Paint, Path, PathFillType, Point, Rect};
@@ -317,8 +317,8 @@ fn ellipse_path_is_an_oval_in_the_local_box() {
 #[test]
 fn polyline_path_connects_points_without_closing() {
     let data = PointsData {
-        start_arrowhead: ArrowheadKind::None,
-        end_arrowhead: ArrowheadKind::None,
+        start_endpoint: EndpointKind::None,
+        end_endpoint: EndpointKind::None,
         points: vec![(0.0, 0.0), (50.0, 30.0), (100.0, 0.0)],
     };
     let path = polyline_path(&data);
@@ -337,8 +337,8 @@ fn polyline_path_connects_points_without_closing() {
 #[test]
 fn empty_polyline_yields_an_empty_path() {
     let data = PointsData {
-        start_arrowhead: ArrowheadKind::None,
-        end_arrowhead: ArrowheadKind::None,
+        start_endpoint: EndpointKind::None,
+        end_endpoint: EndpointKind::None,
         points: vec![],
     };
     assert!(polyline_path(&data).is_empty());
@@ -774,8 +774,8 @@ fn a_lines_polyline_follows_a_resize_box_override() {
         ..Shape::default()
     };
     line.points = Some(PointsData {
-        start_arrowhead: ArrowheadKind::None,
-        end_arrowhead: ArrowheadKind::None,
+        start_endpoint: EndpointKind::None,
+        end_endpoint: EndpointKind::None,
         points: vec![(0.0, 0.0), (100.0, 100.0)],
     });
     let mut mods = Modifiers::new();
@@ -785,12 +785,10 @@ fn a_lines_polyline_follows_a_resize_box_override() {
     assert_has_point(&sil, 300.0, 100.0, 1e-3);
 }
 
-/// An AUTHORED path is not derived from its box — the engine leaves its
-/// vertices alone when the box changes, so the preview must leave them alone
-/// too. Scaling one here would make the drag show something the release then
-/// undoes.
+/// A path preview refits its committed vertices to the effective box, matching
+/// the engine's commit-time resize of anchors and Bezier handles.
 #[test]
-fn an_authored_paths_contour_ignores_a_resize_box_override() {
+fn a_paths_contour_follows_a_resize_box_override() {
     let shape = Shape {
         id: 1,
         kind: Kind::Path,
@@ -803,7 +801,7 @@ fn an_authored_paths_contour_ignores_a_resize_box_override() {
     mods.set_box(1, 0.0, 0.0, 200.0, 50.0, 0.0, 0.0, false);
     let eff = mods.effective_local(&shape);
     let sil = silhouette(&shape, &eff).expect("silhouette");
-    assert_eq!(silhouette_bounds(&sil), (0.0, 0.0, 100.0, 100.0));
+    assert_eq!(silhouette_bounds(&sil), (0.0, 0.0, 200.0, 50.0));
 }
 
 /// A zero committed extent carries no ratio to scale by (the same guard the
@@ -818,8 +816,8 @@ fn a_zero_committed_extent_leaves_the_contour_alone_on_that_axis() {
         ..Shape::default()
     };
     line.points = Some(PointsData {
-        start_arrowhead: ArrowheadKind::None,
-        end_arrowhead: ArrowheadKind::None,
+        start_endpoint: EndpointKind::None,
+        end_endpoint: EndpointKind::None,
         points: vec![(0.0, 0.0), (100.0, 0.0)],
     });
     let mut mods = Modifiers::new();
@@ -1279,7 +1277,7 @@ fn geometry_registry_covers_the_frozen_kind_inventory() {
         ),
         (
             Kind::Path,
-            GeometryOwnership::Authored,
+            GeometryOwnership::BoxDerived,
             GeometryBuilder::Path,
             true,
         ),
@@ -1392,8 +1390,8 @@ fn silhouette_ellipse_line_and_path_dispatch() {
 
     let mut line = shape_of(Kind::Line, 100.0, 0.0);
     line.points = Some(PointsData {
-        start_arrowhead: ArrowheadKind::None,
-        end_arrowhead: ArrowheadKind::None,
+        start_endpoint: EndpointKind::None,
+        end_endpoint: EndpointKind::None,
         points: vec![(0.0, 0.0), (100.0, 0.0)],
     });
     let eff = EffectiveLocal::from_shape(&line);

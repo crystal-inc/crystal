@@ -3,71 +3,18 @@ import {
   getRotatedCornersWorld,
   mapAffinePoint,
   transformAffine,
-  WorldTransformCache,
 } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { PresenceProvider } from '../../src/core/PresenceProvider';
-import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import {
+  buildSelectionHitGeometry,
+  buildSelectionSummaryHitGeometry,
+} from '../../src/interactions/helpers/selectionHitGeometry';
+import { ALL_HANDLES_MASK } from '../../src/rendering/helpers/selectionGeometry';
 import { hitTestHandles } from '../../src/interactions/helpers/chromeHitTest';
-
-function makeNode(
-  id: string,
-  over: Partial<BaseNode['components']['transform']> = {},
-  type = 'rect',
-): BaseNode {
-  return {
-    id,
-    type: type as never,
-    name: id,
-    parentId: null,
-    components: {
-      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
-      appearance: {
-        opacity: 1,
-        visible: true,
-        locked: false,
-        blendMode: 'normal',
-      },
-    },
-  } as unknown as BaseNode;
-}
-
-function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
-  return {
-    getNode: (id: string) => nodes[id],
-    getParent: () => null,
-    getChildIds: () => [],
-    getRootIds: () => Object.keys(nodes),
-    getAllNodes: () => new Map(Object.entries(nodes)),
-    getVersion: () => 1,
-    getAncestors: () => [],
-  } as unknown as SceneGraphLike;
-}
-
-const noPresence: PresenceProvider = {
-  getLocalPresence: () => null,
-  getRemotePresences: () => new Map(),
-  setLocalPresence: () => {},
-  subscribe: () => () => {},
-} as unknown as PresenceProvider;
-
-const vp = { x: 0, y: 0, scale: 1 };
-
-function inputs(graph: SceneGraphLike, selectedIds: Set<string>) {
-  return {
-    selectedIds,
-    graph,
-    presence: noPresence,
-    worldTransformCache: new WorldTransformCache(),
-    viewport: vp,
-    editingNodeId: null,
-    hoveredId: null,
-  };
-}
+import { inputs, makeGraph, makeNode } from './_selectionHitGeometryFixtures';
 
 describe('buildSelectionHitGeometry', () => {
-  it('removes overlapping corner targets while keeping resize along the sides', () => {
+  it('keeps corner targets when zoom hides their overlapping squares', () => {
     const graph = makeGraph({ a: makeNode('a', { width: 16, height: 40 }) });
     const base = inputs(graph, new Set(['a']));
     const touching = buildSelectionHitGeometry({
@@ -79,18 +26,16 @@ describe('buildSelectionHitGeometry', () => {
       viewport: { x: 500, y: -200, scale: 0.49 },
     });
     expect(touching.handles).toHaveLength(8);
-    expect(overlapping.handles.map(({ position }) => position)).toEqual([
-      'n',
-      'e',
-      's',
-      'w',
-    ]);
+    expect(overlapping.handles.map(({ position }) => position)).toEqual(
+      touching.handles.map(({ position }) => position),
+    );
     expect(overlapping.corners).toHaveLength(4);
   });
 
   it('returns empty geometry when nothing is selected', () => {
     const graph = makeGraph({ a: makeNode('a') });
     expect(buildSelectionHitGeometry(inputs(graph, new Set()))).toEqual({
+      outline: null,
       handles: [],
       corners: [],
       scopes: [],
@@ -302,40 +247,295 @@ describe('buildSelectionHitGeometry → hitTestHandles (render-agnostic handle g
   });
 });
 
+describe('linear segment controls', () => {
+  it.each(['line', 'arrow'])(
+    'offers only the two directed endpoints and rotation for one %s',
+    (type) => {
+      const node = makeNode(
+        'a',
+        { x: 10, y: 20, width: 100, height: 40 },
+        type,
+      );
+      node.components.points = {
+        points: [
+          [0, 20],
+          [100, 20],
+        ],
+      };
+      const graph = makeGraph({ a: node });
+      const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+      expect(hitTestHandles(10, 40, geometry)).toEqual({
+        type: 'endpoint',
+        index: 0,
+        scopeIndex: 0,
+      });
+      expect(hitTestHandles(110, 40, geometry)).toEqual({
+        type: 'endpoint',
+        index: 1,
+        scopeIndex: 0,
+      });
+      expect(hitTestHandles(60, 20, geometry)).toBeNull();
+      expect(hitTestHandles(60, 60, geometry)).toBeNull();
+      expect(hitTestHandles(60, 40, geometry)).toBeNull();
+      expect(hitTestHandles(126, 46, geometry)).toEqual({
+        type: 'rotate',
+        position: 'ne',
+        scopeIndex: 0,
+      });
+      expect(geometry.scopes[0]!.box.height).toBe(0);
+    },
+  );
+});
+
 describe('selection edge resize', () => {
   it.each([
-    [30, 20, 'n'], [110, 33, 'e'], [85, 70, 's'], [10, 55, 'w'],
-    [30, 15, 'n'], [115, 33, 'e'],
-  ])('resizes at screen (%s, %s) along the %s edge', (x, y, position) => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
-    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    expect(hitTestHandles(x, y, geometry)).toEqual({ type: 'handle', position, scopeIndex: 0 });
+    { height: 8, inset: 0.1, expected: null },
+    { height: 20, inset: 0.1, expected: null },
+    { height: 24, inset: 2, expected: 'n' },
+    { height: 24, inset: 2.01, expected: null },
+    { height: 32, inset: 6, expected: 'n' },
+    { height: 32, inset: 6.01, expected: null },
+    { height: 100, inset: 6, expected: 'n' },
+    { height: 100, inset: 6.01, expected: null },
+  ])(
+    'reserves 20 screen pixels for moving a $height px selection at inset $inset',
+    ({ height, inset, expected }) => {
+      const graph = makeGraph({
+        a: makeNode('a', { x: 0, y: 0, width: 200, height }),
+      });
+      const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+      expect(hitTestHandles(50, inset, geometry)).toEqual(
+        expected === null
+          ? null
+          : { type: 'handle', position: expected, scopeIndex: 0 },
+      );
+    },
+  );
+
+  it('keeps affine handle boundaries consistent between summary and scene geometry', () => {
+    const box = {
+      x: 10,
+      y: 20,
+      width: 160,
+      height: 1380,
+      rotation: 2,
+      skew: 60,
+    };
+    const graph = makeGraph({ a: makeNode('a', box) });
+    const viewport = { x: 53, y: -17, scale: 0.1 };
+    const geometry = buildSelectionHitGeometry({
+      ...inputs(graph, new Set(['a'])),
+      viewport,
+    });
+    const summaryGeometry = buildSelectionSummaryHitGeometry(
+      {
+        box,
+        resize: { enabled: true, visible: true, handleMask: ALL_HANDLES_MASK },
+        rotation: { enabled: true, visible: true },
+      },
+      viewport,
+    );
+    for (const handle of geometry.handles) {
+      expect(
+        hitTestHandles(handle.screenX, handle.screenY, summaryGeometry),
+      ).toEqual({
+        type: 'handle',
+        position: handle.position,
+        scopeIndex: 0,
+      });
+    }
   });
 
-  it('keeps corners ahead of adjacent edges', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+  it.each([
+    { width: 2, height: 957, x: -1, y: 5, position: 'nw' },
+    { width: 2, height: 957, x: 7.26, y: 5, position: 'ne' },
+    { width: 957, height: 2, x: 5, y: -1, position: 'nw' },
+    { width: 957, height: 2, x: 5, y: 7.26, position: 'sw' },
+  ])(
+    'keeps $position corner resizing near an end when the corner square is hidden',
+    ({ width, height, x, y, position }) => {
+      // A 2px rectangle at 313% is only 6.26 screen pixels across. Its
+      // corner squares are hidden, but the corners must remain grabbable.
+      const box = { x: 0, y: 0, width, height, rotation: 0, skew: 0 };
+      const graph = makeGraph({ a: makeNode('a', box) });
+      const viewport = { x: 0, y: 0, scale: 3.13 };
+      const geometry = buildSelectionHitGeometry({
+        ...inputs(graph, new Set(['a'])),
+        viewport,
+      });
+      const summaryGeometry = buildSelectionSummaryHitGeometry(
+        {
+          box,
+          resize: {
+            enabled: true,
+            visible: true,
+            handleMask: ALL_HANDLES_MASK,
+          },
+          rotation: { enabled: true, visible: true },
+        },
+        viewport,
+      );
+      for (const path of [geometry, summaryGeometry]) {
+        expect(hitTestHandles(x, y, path)).toEqual({
+          type: 'handle',
+          position,
+          scopeIndex: 0,
+        });
+      }
+    },
+  );
+
+  it.each([
+    { width: 120, height: 1000, x: 6, y: -1, position: 'n' },
+    { width: 20, height: 1000, x: 1, y: -1, position: 'n' },
+    { width: 1000, height: 120, x: 101, y: 6, position: 'e' },
+    { width: 1000, height: 20, x: 101, y: 1, position: 'e' },
+  ])(
+    'keeps the $position midpoint reachable between nearby corner targets at low zoom',
+    ({ width, height, x, y, position }) => {
+      const graph = makeGraph({
+        a: makeNode('a', { x: 0, y: 0, width, height }),
+      });
+      const geometry = buildSelectionHitGeometry({
+        ...inputs(graph, new Set(['a'])),
+        viewport: { x: 0, y: 0, scale: 0.1 },
+      });
+      expect(
+        geometry.handles.some((handle) => handle.position === position),
+      ).toBe(true);
+      expect(hitTestHandles(x, y, geometry)).toEqual({
+        type: 'handle',
+        position,
+        scopeIndex: 0,
+      });
+    },
+  );
+
+  it('leaves a zoomed-out thin selection interior free to move and resizes only outside it', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 1000, height: 20 }),
+    });
+    const geometry = buildSelectionHitGeometry({
+      ...inputs(graph, new Set(['a'])),
+      viewport: { x: 0, y: 0, scale: 0.1 },
+    });
+    // On screen the bar is 100×2 px: its center must remain a move surface.
+    expect(hitTestHandles(50, 1, geometry)).toBeNull();
+    expect(hitTestHandles(50, -10, geometry)).toEqual({
+      type: 'handle',
+      position: 'n',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(50, 12, geometry)).toEqual({
+      type: 'handle',
+      position: 's',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(50, -10.01, geometry)).toBeNull();
+    expect(hitTestHandles(50, 12.01, geometry)).toBeNull();
+  });
+
+  it.each([
+    [30, 20, 'n'],
+    [110, 33, 'e'],
+    [85, 70, 's'],
+    [10, 55, 'w'],
+    [30, 15, 'n'],
+    [115, 33, 'e'],
+  ])('resizes at screen (%s, %s) along the %s edge', (x, y, position) => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
     const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    expect(hitTestHandles(107, 22, geometry)).toEqual({ type: 'handle', position: 'ne', scopeIndex: 0 });
-    expect(hitTestHandles(30, 12, geometry)).toBeNull();
+    expect(hitTestHandles(x, y, geometry)).toEqual({
+      type: 'handle',
+      position,
+      scopeIndex: 0,
+    });
+  });
+
+  it('chooses the nearest control when enlarged resize targets overlap', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 12, height: 40 }),
+    });
+    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+    for (const [x, position] of [
+      [1, 'nw'],
+      [5, 'n'],
+      [7, 'n'],
+      [11, 'ne'],
+    ] as const) {
+      expect(hitTestHandles(x, -1, geometry)).toEqual({
+        type: 'handle',
+        position,
+        scopeIndex: 0,
+      });
+    }
+  });
+
+  it('keeps corner targets reachable beside full-edge resize bands', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
+    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+    expect(hitTestHandles(113, 18, geometry)).toEqual({
+      type: 'handle',
+      position: 'ne',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(107, 22, geometry)).toEqual({
+      type: 'handle',
+      position: 'ne',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(30, 9.99, geometry)).toBeNull();
     expect(hitTestHandles(60, 45, geometry)).toBeNull();
   });
 
   it('projects the entire edge through rotation and zoom', () => {
     // Quarter-turn around (60,45): local top spans world (85,-5)..(85,95).
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50, rotation: 90 }) });
-    const geometry = buildSelectionHitGeometry({
-      ...inputs(graph, new Set(['a'])), viewport: { x: 5, y: 7, scale: 2 },
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50, rotation: 90 }),
     });
-    expect(hitTestHandles(175, 37, geometry)).toEqual({ type: 'handle', position: 'n', scopeIndex: 0 });
-    expect(hitTestHandles(183, 37, geometry)).toBeNull();
+    const geometry = buildSelectionHitGeometry({
+      ...inputs(graph, new Set(['a'])),
+      viewport: { x: 5, y: 7, scale: 2 },
+    });
+    expect(hitTestHandles(175, 37, geometry)).toEqual({
+      type: 'handle',
+      position: 'n',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(169, 37, geometry)).toEqual({
+      type: 'handle',
+      position: 'n',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(168.99, 37, geometry)).toBeNull();
+    expect(hitTestHandles(185, 37, geometry)).toEqual({
+      type: 'handle',
+      position: 'n',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(185.01, 37, geometry)).toBeNull();
   });
 
   it('honors the text width-only resize capability along the entire side', () => {
-    const node = makeNode('t', { x: 10, y: 20, width: 100, height: 100 }, 'text');
-    node.components.text = { autoResize: 'auto-width' } as BaseNode['components']['text'];
+    const node = makeNode(
+      't',
+      { x: 10, y: 20, width: 100, height: 100 },
+      'text',
+    );
+    node.components.text = {
+      autoResize: 'auto-width',
+    } as BaseNode['components']['text'];
     const graph = makeGraph({ t: node });
     const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['t'])));
-    expect(hitTestHandles(110, 40, geometry)).toEqual({ type: 'handle', position: 'e', scopeIndex: 0 });
+    expect(hitTestHandles(110, 40, geometry)).toEqual({
+      type: 'handle',
+      position: 'e',
+      scopeIndex: 0,
+    });
     expect(hitTestHandles(35, 20, geometry)).toBeNull();
   });
 });

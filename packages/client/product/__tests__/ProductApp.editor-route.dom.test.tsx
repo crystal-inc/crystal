@@ -1,4 +1,6 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { transferableAbortController } from 'node:util';
+import { useState } from 'react';
 import {
   WorkspaceViewRevokedError,
   type WorkspaceRealtimeProviderProps,
@@ -21,7 +23,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
 import type { ResourceCatalogEvent } from '@repo/api-contracts';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import type { ProductScreens } from '@/composition';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -105,14 +108,15 @@ function summary(name: string): WorkspaceSummary {
 
 function renderEditorRoute(
   createWorkspaceCatalog: () => Promise<WorkspaceCatalog>,
+  screens: ProductScreens = {},
 ) {
   window.history.replaceState(null, '', `/editor/${workspaceId}`);
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
 
   return render(
     <ProductApp
-      composition={{
-        screens: {},
+      composition={createTestProductComposition({
+        screens,
         services: {
           auth: signedInProductAuth(),
           agent: localServices.agent,
@@ -122,7 +126,7 @@ function renderEditorRoute(
           },
           workspacePreview: localServices.workspacePreview,
         },
-      }}
+      })}
     />,
   );
 }
@@ -158,6 +162,47 @@ describe('ProductApp editor route composition', () => {
     expect(
       await screen.findByRole('button', { name: 'Go to dashboard' }),
     ).toBeTruthy();
+  });
+
+  it('keeps the standard failure screen and dashboard exit after an unexpected editor exception', async () => {
+    const user = userEvent.setup();
+    const error = new Error(
+      'Unexpected editor failure with private document details',
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = createFakeWorkspaceCatalog();
+    renderEditorRoute(async () => fake.catalog, {
+      editor: () => {
+        throw error;
+      },
+    });
+
+    expect(await screen.findByText('Canvas unavailable')).toBeTruthy();
+    expect(screen.queryByText(error.message)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    await waitFor(() =>
+      expect(screen.queryByText('Canvas unavailable')).toBeNull(),
+    );
+  });
+
+  it('keeps the exit available when an already open editor fails on a later render', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = createFakeWorkspaceCatalog();
+    function Editor() {
+      const [failed, setFailed] = useState(false);
+      if (failed) throw new Error('Unexpected failure after opening');
+      return <button onClick={() => setFailed(true)}>Change selection</button>;
+    }
+    renderEditorRoute(async () => fake.catalog, { editor: Editor });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Change selection' }),
+    );
+    expect(await screen.findByText('Canvas unavailable')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
   it('places the square Home control directly after the traffic lights', async () => {

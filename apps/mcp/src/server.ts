@@ -28,6 +28,7 @@ async function start() {
     .filter(Boolean);
   const credential = process.env.CRYSTAL_MCP_CLIENT_TOKEN;
   let port = Number(process.env.CRYSTAL_MCP_PORT ?? MCP_LOCAL_PORT);
+  let configureClients = true;
   let configuration: LocalConfiguration | undefined;
   let connectionPath: string | undefined;
   let nativeLines: Interface | undefined;
@@ -48,6 +49,12 @@ async function start() {
       typeof input.clientName !== 'string'
     )
       throw new Error('MCP_STARTUP_INPUT_INVALID');
+    if (
+      input.configureClients !== undefined &&
+      typeof input.configureClients !== 'boolean'
+    )
+      throw new Error('MCP_STARTUP_INPUT_INVALID');
+    configureClients = input.configureClients !== false;
     const backend = new URL(input.apiOrigin);
     if (
       backend.username ||
@@ -115,11 +122,13 @@ async function start() {
   if (native) {
     process.stdin.once('end', close);
     process.stdin.resume();
-    const clients = await configureLocalClients(
-      resolve(process.argv[1]!),
-      connectionPath!,
-      clientName!,
-    );
+    const clients = configureClients
+      ? await configureLocalClients(
+          resolve(process.argv[1]!),
+          connectionPath!,
+          clientName!,
+        )
+      : [];
     process.stdout.write(
       JSON.stringify({ origin: server.origin, clients }) + '\n',
     );

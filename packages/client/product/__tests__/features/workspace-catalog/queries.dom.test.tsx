@@ -28,7 +28,7 @@ import type {
   WorkspaceSummary,
 } from '@repo/workspace';
 import type { WorkspaceCatalogService } from '@/composition';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
@@ -84,6 +84,7 @@ function createFakeCatalog() {
   const unsubscribe = vi.fn();
   const catalog: WorkspaceCatalog = {
     previews: {} as WorkspaceCatalog['previews'],
+    pagePreviews: {} as WorkspaceCatalog['pagePreviews'],
     listTeams: vi.fn(async () => []),
     setCurrentTeam: vi.fn(async () => undefined),
     getWorkspace: vi.fn(async () => null),
@@ -141,7 +142,7 @@ function createFakeCatalog() {
 }
 
 function createService(catalog: WorkspaceCatalog): WorkspaceCatalogService {
-  const localService = createLocalProductServices().workspaceCatalog;
+  const localService = createTestProductServices().workspaceCatalog;
   return {
     ...localService,
     createWorkspaceCatalog: async () => catalog,

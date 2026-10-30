@@ -153,3 +153,110 @@ fn a_live_instance_chain_keeps_its_depth_limit() {
         Err(SceneWalkError::DepthLimit),
     );
 }
+
+#[test]
+fn variant_drag_keeps_instance_resource_geometry_at_the_instance_origin() {
+    let mut pool = ShapesPool::new();
+    let mut variant = shape(10, ROOT_PARENT, Kind::Frame);
+    variant.x = 10.0;
+    variant.y = 10.0;
+    pool.upsert(variant);
+    let mut child = shape(11, 10, Kind::Rect);
+    child.x = 20.0;
+    child.y = 20.0;
+    pool.upsert(child);
+    let mut instance = shape(20, ROOT_PARENT, Kind::Instance);
+    instance.x = 200.0;
+    instance.y = 200.0;
+    instance.instance_variant = Some(10);
+    pool.upsert(instance);
+    let mut modifiers = Modifiers::new();
+    modifiers.set_modifier(10, 1000.0, 700.0);
+    let mut walk = EffectiveOccurrenceResourceWalk::for_indexed_roots();
+    let mut seen = false;
+    loop {
+        match walk
+            .advance_with_modifiers(&pool, &[20], Some(&modifiers))
+            .expect("valid scene")
+        {
+            EffectiveOccurrenceResourceStep::Inspected => {}
+            EffectiveOccurrenceResourceStep::Complete => break,
+            EffectiveOccurrenceResourceStep::Node(node) if node.source_id == 11 => {
+                assert_eq!(node.world.map_point(0.0, 0.0), (220.0, 220.0));
+                seen = true;
+            }
+            EffectiveOccurrenceResourceStep::Node(_) => {}
+        }
+    }
+    assert!(seen, "the instance child remains discoverable");
+}
+
+#[test]
+fn variant_root_rotation_cancels_in_resource_geometry_but_child_and_instance_rotations_remain() {
+    for live in [false, true] {
+        for grouped in [false, true] {
+            let mut pool = ShapesPool::new();
+            pool.upsert(Shape {
+                id: 10,
+                kind: Kind::Frame,
+                x: 10.0,
+                y: 10.0,
+                w: 100.0,
+                h: 80.0,
+                rotation: 37.0,
+                clip_content: true,
+                ..Shape::default()
+            });
+            pool.upsert(Shape {
+                id: 11,
+                parent: 10,
+                kind: Kind::Rect,
+                x: 20.0,
+                y: 10.0,
+                w: 30.0,
+                h: 10.0,
+                rotation: 90.0,
+                ..Shape::default()
+            });
+            pool.upsert(Shape {
+                id: 20,
+                kind: Kind::Instance,
+                x: 200.0,
+                y: 200.0,
+                w: 100.0,
+                h: 80.0,
+                rotation: 90.0,
+                instance_variant: Some(10),
+                ..Shape::default()
+            });
+            let mut modifiers = Modifiers::new();
+            if live {
+                modifiers.set_box(10, 10.0, 10.0, 100.0, 80.0, 90.0, 0.0, false);
+            }
+            if grouped {
+                modifiers.set_translation_group(&[10], 1000.0, 700.0);
+            } else {
+                modifiers.set_modifier(10, 1000.0, 700.0);
+            }
+            let mut walk = EffectiveOccurrenceResourceWalk::for_indexed_roots();
+            let mut seen = false;
+            loop {
+                match walk
+                    .advance_with_modifiers(&pool, &[20], Some(&modifiers))
+                    .unwrap()
+                {
+                    EffectiveOccurrenceResourceStep::Inspected => {}
+                    EffectiveOccurrenceResourceStep::Complete => break,
+                    EffectiveOccurrenceResourceStep::Node(node) if node.source_id == 11 => {
+                        let (x, y) = node.world.map_point(0.0, 0.0);
+                        assert!((x - 290.0).abs() < 0.001 && (y - 230.0).abs() < 0.001,
+                            "source root pose cancels (live={live}, grouped={grouped}), got {x},{y}");
+                        seen = true;
+                    }
+                    EffectiveOccurrenceResourceStep::Node(_) => {}
+                }
+            }
+            assert!(seen);
+        }
+    }
+}

@@ -13,10 +13,6 @@ interface AppShellWorkSpaceProps {
   variant?: 'framed' | 'flush';
 }
 
-interface AppShellPanelEnterStyle extends CSSProperties {
-  '--app-shell-panel-entry-width': string;
-}
-
 const WORK_SPACE_SURFACE_BOUNDS = {
   top: 0,
   left: WORK_SPACE_LEADING_INSET,
@@ -66,11 +62,6 @@ export function AppShellWorkSpace({
     variant === 'flush'
       ? width
       : width - WORK_SPACE_LEADING_INSET - WORK_SURFACE_GUTTER;
-  const enterStyle: AppShellPanelEnterStyle = {
-    width,
-    '--app-shell-panel-entry-width': '0px',
-  };
-
   if (collapsed) return null;
 
   return (
@@ -78,23 +69,27 @@ export function AppShellWorkSpace({
       aria-label={ariaLabel}
       // Content and resize affordances share a local stacking order, while
       // portaled menus remain above the entire slot.
-      className='app-shell-panel-enter relative isolate min-h-0 shrink-0 overflow-visible pointer-events-auto'
+      className='relative isolate min-h-0 shrink-0 overflow-visible pointer-events-auto'
       // No background of its own: the framed variant's gutter must show the
       // shell through it, while the flush surface paints the whole slot. A
       // framed gutter comes OUT of the panel's width rather than being added to
       // it, so the titlebar above — which is that same width — still ends where
       // the space does.
-      style={enterStyle}
+      style={{ width }}
     >
-      {/* The animated slot stays overflow-visible so the resize target can
-       * straddle its canvas edge. This inner layer alone clips the fixed-width
-       * surface while the slot reveals it from zero. */}
+      {/* The slot stays overflow-visible so the resize target can straddle its
+       * canvas edge. This inner layer alone clips the fixed-width surface, and
+       * eases it in once the slot already has its width. */}
       <div
         data-app-shell-work-space-clip=''
-        className='absolute inset-0 overflow-hidden'
+        className='app-shell-panel-content-enter absolute inset-0 overflow-hidden'
       >
         <div
-          className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
+          className={`absolute flex min-h-0 min-w-0 flex-col overflow-hidden ${
+            // A flush space is painted in the shell's colour, exactly as the
+            // titlebar above it is. Only a framed one is a surface of its own.
+            variant === 'flush' ? 'bg-app-shell' : 'bg-app-surface'
+          }`}
           style={{ ...surfaceBounds, width: surfaceWidth }}
         >
           {children}

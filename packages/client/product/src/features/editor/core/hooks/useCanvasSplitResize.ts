@@ -16,7 +16,8 @@ export function useCanvasSplitResize(width: number): PanelContextValue {
     state: {
       collapsed: false,
       size: splitEditorWidth(width, editor?.layout).side,
-      side: 'right',
+      // The handle resizes the second view, on whichever side it sits.
+      side: editor?.mainSide === 'right' ? 'left' : 'right',
       offset: 0,
       topOffset: 0,
     },

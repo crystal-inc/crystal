@@ -1,30 +1,30 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
 import {
   UnavailableSpecProfileError,
   createTargetExecutionPlan,
   type ProfileExecutionPartition,
   type TargetExecutionPlan,
-} from "../../config/executionPlan.ts";
+} from '../../config/executionPlan.ts';
 import {
   e2eSpec,
   executionForSpec,
   resolveSpecSelection,
   type SpecSelection,
-} from "../../config/suites.ts";
+} from '../../config/suites.ts';
 import {
   MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   type AutomationProfileId,
-} from "../../harness/core/runtime/automationProfile.ts";
-import { MACOS_TARGET } from "../../harness/core/runtime/target.ts";
+} from '../../harness/core/runtime/automationProfile.ts';
+import { MACOS_TARGET } from '../../harness/core/runtime/target.ts';
 
 function automaticPlan(selection: SpecSelection): TargetExecutionPlan {
   return createTargetExecutionPlan({
     target: MACOS_TARGET,
     concreteSpecs: resolveSpecSelection(selection, MACOS_TARGET),
-    profileSelection: { mode: "auto" },
+    profileSelection: { mode: 'auto' },
   });
 }
 
@@ -43,17 +43,17 @@ function expectedExecutionShape(
   concreteSpecs: readonly string[],
 ): Array<string | string[]> {
   const resettable = concreteSpecs
-    .filter((spec) => executionForSpec(spec) === "resettable")
+    .filter((spec) => executionForSpec(spec) === 'resettable')
     .map(e2eSpec);
   const isolated = concreteSpecs
-    .filter((spec) => executionForSpec(spec) === "isolated")
+    .filter((spec) => executionForSpec(spec) === 'isolated')
     .map(e2eSpec);
   return [resettable, ...isolated];
 }
 
-test("automatic ownership prefers Embedded for ordinary creation", () => {
-  const spec = "specs/editor/creation/create-frame.e2e.ts";
-  const plan = automaticPlan({ kind: "spec", path: spec });
+test('automatic ownership prefers Embedded for ordinary creation', () => {
+  const spec = 'specs/editor/creation/create-frame.e2e.ts';
+  const plan = automaticPlan({ kind: 'spec', path: spec });
 
   assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [
     spec,
@@ -61,33 +61,25 @@ test("automatic ownership prefers Embedded for ordinary creation", () => {
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
 });
 
-test("automatic ownership assigns selection transforms to Embedded exactly once", () => {
-  const spec = "specs/editor/transforms/selection-transforms.e2e.ts";
-  const plan = automaticPlan({ kind: "spec", path: spec });
-  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [spec]);
+test('automatic ownership assigns selection transforms to Embedded exactly once', () => {
+  const spec = 'specs/editor/transforms/selection-transforms.e2e.ts';
+  const plan = automaticPlan({ kind: 'spec', path: spec });
+  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [
+    spec,
+  ]);
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
-  const editor = automaticPlan({ kind: "suites", names: ["editor"] });
+  const editor = automaticPlan({ kind: 'suites', names: ['editor'] });
   assert.equal(
-    editor.partitions.flatMap((entry) => entry.concreteSpecs)
+    editor.partitions
+      .flatMap((entry) => entry.concreteSpecs)
       .filter((candidate) => candidate === spec).length,
     1,
   );
 });
 
-test("automatic ownership assigns keyboard-driven text creation to Mac2", () => {
-  const spec = "specs/editor/creation/text/text-creation.e2e.ts";
-  const plan = automaticPlan({ kind: "spec", path: spec });
-
-  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, []);
-  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, [
-    spec,
-  ]);
-});
-
-test("automatic ownership assigns component override propagation only to Mac2", () => {
-  const spec =
-    "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts";
-  const plan = automaticPlan({ kind: "spec", path: spec });
+test('automatic ownership assigns keyboard-driven text creation to Mac2', () => {
+  const spec = 'specs/editor/creation/text/text-creation.e2e.ts';
+  const plan = automaticPlan({ kind: 'spec', path: spec });
 
   assert.deepEqual(
     partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs,
@@ -98,10 +90,24 @@ test("automatic ownership assigns component override propagation only to Mac2", 
   ]);
 });
 
-test("automatic ownership assigns descendant component editing to Embedded", () => {
+test('automatic ownership assigns component override propagation only to Mac2', () => {
   const spec =
-    "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts";
-  const plan = automaticPlan({ kind: "spec", path: spec });
+    'specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts';
+  const plan = automaticPlan({ kind: 'spec', path: spec });
+
+  assert.deepEqual(
+    partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs,
+    [],
+  );
+  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, [
+    spec,
+  ]);
+});
+
+test('automatic ownership assigns descendant component editing to Embedded', () => {
+  const spec =
+    'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts';
+  const plan = automaticPlan({ kind: 'spec', path: spec });
 
   assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [
     spec,
@@ -109,9 +115,9 @@ test("automatic ownership assigns descendant component editing to Embedded", () 
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
 });
 
-test("automatic smoke ownership runs only Frame on Embedded", () => {
-  const plan = automaticPlan({ kind: "suites", names: ["smoke"] });
-  const frameSpec = "specs/editor/creation/create-frame.e2e.ts";
+test('automatic smoke ownership runs only Frame on Embedded', () => {
+  const plan = automaticPlan({ kind: 'suites', names: ['smoke'] });
+  const frameSpec = 'specs/editor/creation/create-frame.e2e.ts';
 
   assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [
     frameSpec,
@@ -123,18 +129,18 @@ test("automatic smoke ownership runs only Frame on Embedded", () => {
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).specs, []);
 });
 
-test("both native-pointer gates belong only to Embedded", () => {
+test('both native-pointer gates belong only to Embedded', () => {
   const gates = [
-    "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
-    "specs/editor/creation/native-pointer.gate.e2e.ts",
+    'specs/editor/creation/native-pointer.delivery.gate.e2e.ts',
+    'specs/editor/creation/native-pointer.gate.e2e.ts',
   ];
   const concreteSpecs = gates.flatMap((path) =>
-    resolveSpecSelection({ kind: "spec", path }, MACOS_TARGET),
+    resolveSpecSelection({ kind: 'spec', path }, MACOS_TARGET),
   );
   const plan = createTargetExecutionPlan({
     target: MACOS_TARGET,
     concreteSpecs,
-    profileSelection: { mode: "auto" },
+    profileSelection: { mode: 'auto' },
   });
 
   assert.deepEqual(
@@ -144,8 +150,8 @@ test("both native-pointer gates belong only to Embedded", () => {
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
 });
 
-test("forcing native-pointer gates to Mac2 fails with typed context", () => {
-  const spec = "specs/editor/creation/native-pointer.gate.e2e.ts";
+test('forcing native-pointer gates to Mac2 fails with typed context', () => {
+  const spec = 'specs/editor/creation/native-pointer.gate.e2e.ts';
 
   assert.throws(
     () =>
@@ -153,7 +159,7 @@ test("forcing native-pointer gates to Mac2 fails with typed context", () => {
         target: MACOS_TARGET,
         concreteSpecs: [spec],
         profileSelection: {
-          mode: "forced",
+          mode: 'forced',
           profile: MACOS_MAC2_PROFILE,
         },
       }),
@@ -167,12 +173,12 @@ test("forcing native-pointer gates to Mac2 fails with typed context", () => {
   );
 });
 
-test("overlapping full selection is assigned exactly once", () => {
+test('overlapping full selection is assigned exactly once', () => {
   const candidates = resolveSpecSelection(
-    { kind: "suites", names: ["full"] },
+    { kind: 'suites', names: ['full'] },
     MACOS_TARGET,
   );
-  const plan = automaticPlan({ kind: "suites", names: ["full"] });
+  const plan = automaticPlan({ kind: 'suites', names: ['full'] });
   const assigned = plan.partitions.flatMap(
     (candidate) => candidate.concreteSpecs,
   );
@@ -183,21 +189,21 @@ test("overlapping full selection is assigned exactly once", () => {
   // one at a time — so the exception is a SET, and adding another member must
   // not need this assertion rewritten a third time.
   const embeddedComponentSpecs = new Set([
-    "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts",
-    "specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts",
+    'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
+    'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
   ]);
   const embedded = candidates.filter(
     (spec) =>
       embeddedComponentSpecs.has(spec) ||
-      (!spec.startsWith("specs/editor/creation/text/") &&
-        !spec.startsWith("specs/editor/components/") &&
-        spec !== "specs/teams/native-links.e2e.ts"),
+      (!spec.startsWith('specs/editor/creation/text/') &&
+        !spec.startsWith('specs/editor/components/') &&
+        spec !== 'specs/teams/native-links.e2e.ts'),
   );
   const mac2 = candidates.filter(
     (spec) =>
-      spec === "specs/teams/native-links.e2e.ts" ||
-      spec.startsWith("specs/editor/creation/text/") ||
-      (spec.startsWith("specs/editor/components/") &&
+      spec === 'specs/teams/native-links.e2e.ts' ||
+      spec.startsWith('specs/editor/creation/text/') ||
+      (spec.startsWith('specs/editor/components/') &&
         !embeddedComponentSpecs.has(spec)),
   );
   assert.deepEqual(
@@ -210,9 +216,9 @@ test("overlapping full selection is assigned exactly once", () => {
   );
 });
 
-test("forcing the complete creation suite to Embedded rejects Mac2-owned text specs", () => {
+test('forcing the complete creation suite to Embedded rejects Mac2-owned text specs', () => {
   const candidates = resolveSpecSelection(
-    { kind: "suites", names: ["creation"] },
+    { kind: 'suites', names: ['creation'] },
     MACOS_TARGET,
   );
   assert.throws(
@@ -221,7 +227,7 @@ test("forcing the complete creation suite to Embedded rejects Mac2-owned text sp
         target: MACOS_TARGET,
         concreteSpecs: candidates,
         profileSelection: {
-          mode: "forced",
+          mode: 'forced',
           profile: MACOS_EMBEDDED_PROFILE,
         },
       }),

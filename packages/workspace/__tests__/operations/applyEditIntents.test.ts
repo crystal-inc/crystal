@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { solidFill } from '@repo/paint';
 import * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -14,6 +15,57 @@ import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner
 import { applyEditIntents } from '../../src/operations/applyEditIntents';
 
 describe('applyEditIntents', () => {
+  it('writes text Fill defaults and clears range overrides without replacing the live body', async () => {
+    const fixture = await workspaceFixture('edit-intents-text-fills');
+    const label = createTestNode('text');
+    label.id = 'label';
+    label.components.text!.doc = buildTextDocFragment([
+      {
+        runs: [
+          {
+            text: 'Label',
+            marks: [
+              {
+                type: 'fills',
+                attrs: { value: [solidFill({ r: 0, g: 0, b: 1, a: 1 })] },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    await fixture.doc.atomic('Add label', () => fixture.graph.addNode(label));
+    const liveBody = fixture.graph.getNode(label.id)!.components.text!.doc;
+    const fill = {
+      ...solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+      referenceId: 'red',
+    };
+    const result = await fixture.runner.run('Set text Fill', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId: label.id },
+            property: { kind: 'text-field', field: 'fills' },
+            value: [fill],
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    const updated = fixture.graph.getNode(label.id)!;
+    expect(updated.components.fills?.fills).toEqual([fill]);
+    expect(updated.components.text!.doc).toBe(liveBody);
+    const pm = textSchema.nodeFromJSON(textFragmentToPmJson(liveBody));
+    pm.descendants((node) => {
+      if (node.isText)
+        expect(node.marks.some((mark) => mark.type.name === 'fills')).toBe(
+          false,
+        );
+    });
+  });
+
   it('writes a whole-document text field through the canonical node intent', async () => {
     const fixture = await workspaceFixture('edit-intents-text-field');
     const label = createTestNode('text');

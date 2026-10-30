@@ -24,9 +24,17 @@ import { ResetPasswordScreen } from './reset-password/ResetPasswordScreen';
  * ephemeral target by replacing that auth entry. Account/session keys retire all
  * resource providers; a team preference never decides whether a link may open.
  */
-export function AuthBoundary({ children }: { readonly children: ReactNode }) {
+export function AuthBoundary({
+  children,
+  unavailable,
+  allowReauthentication = false,
+}: {
+  readonly children: ReactNode;
+  readonly unavailable?: (error: string, fallback: ReactNode) => ReactNode;
+  readonly allowReauthentication?: boolean;
+}) {
   const { session } = useAuthServices();
-  const { route, pendingTarget, resumeAfterSignIn } = useNavigation();
+  const { route, resumeAfterSignIn } = useNavigation();
   const snapshot = useSyncExternalStore(
     session.subscribe,
     session.getSnapshot,
@@ -84,13 +92,35 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
     const show = (event: PageTransitionEvent) => {
       if (event.persisted && owner.departed) void resume();
     };
+    const catchUp = () => {
+      // The deadline timer runs in the background. These are only recovery
+      // hints after suspension/network loss; BFCache keeps its fresh-proof flow.
+      if (!owner.alive || owner.departed) return;
+      const current = session.getSnapshot();
+      if (current.status === 'authenticated') {
+        // Online/visible are recovery hints, not authority. One explicit retry may
+        // bypass the ordinary I/O backoff; its outcome still belongs to the owner.
+        const check =
+          Date.now() >= current.refreshAfter
+            ? session.refresh()
+            : session.getRequestAuthorization();
+        void check.catch(() => undefined);
+      }
+    };
+    const visibilityChanged = () => {
+      if (document.visibilityState === 'visible') catchUp();
+    };
     retryReturn.current = () => void resume();
+    window.addEventListener('online', catchUp);
+    document.addEventListener('visibilitychange', visibilityChanged);
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
     return () => {
       owner.alive = false;
       owner.epoch++;
       retryReturn.current = null;
+      window.removeEventListener('online', catchUp);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', show);
     };
@@ -121,7 +151,7 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
 
   switch (snapshot.status) {
     case 'authenticated':
-      if (pendingTarget && isAuthRoute(route))
+      if (isAuthRoute(route))
         return <ResumeSignInTarget resume={resumeAfterSignIn} />;
       // Every account owns its own catalog and document runtime. A direct
       // account switch must release the previous account's providers.
@@ -134,10 +164,13 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
       );
     case 'unauthenticated':
       return <AuthScreen route={route} />;
-    case 'failed':
-      return (
+    case 'failed': {
+      if (allowReauthentication && isAuthRoute(route))
+        return <AuthScreen route={route} />;
+      const fallback = (
         <main className='auth-screen min-h-dvh bg-app-shell flex flex-col items-center justify-center gap-4 px-6'>
-          <InlineNotice appearance='surface'
+          <InlineNotice
+            appearance='surface'
             severity='error'
             action={{
               label: 'Try again',
@@ -148,10 +181,14 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
           </InlineNotice>
         </main>
       );
+      return unavailable ? unavailable(snapshot.error, fallback) : fallback;
+    }
     case 'bootstrapping':
       return (
         <main className='auth-screen min-h-dvh bg-app-shell flex items-center justify-center'>
-          <InlineNotice appearance='plain' severity='info'>Restoring your session…</InlineNotice>
+          <InlineNotice appearance='plain' severity='info'>
+            Restoring your session…
+          </InlineNotice>
         </main>
       );
   }

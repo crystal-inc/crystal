@@ -32,6 +32,7 @@ vi.mock('@/features/auth/authorizedFetch', () => ({
     fetch(input, init),
 }));
 vi.mock('@/features/auth/core/authServices', () => ({
+  useOptionalAuthServices: () => null,
   useAuthServices: () => ({
     session: {
       getSnapshot: () => ({ status: 'authenticated' }),

@@ -86,6 +86,121 @@ afterEach(() => {
 });
 
 describe('AuthBoundary', () => {
+  it('keeps the same editor mounted across a network refresh failure and an online recovery', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    const response = (proof: string) =>
+      Response.json({
+        principal: {
+          userId: 'u',
+          sessionId: 's',
+          email: 'u@example.test',
+          roles: ['user'],
+        },
+        csrfToken: proof,
+        expiresAt: proof === 'recovered' ? 3_150_000 : 1_800_000,
+        refreshAfter: proof === 'recovered' ? 2_700_000 : 1_350_000,
+        providers: [],
+      });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(response('initial'))
+      .mockRejectedValueOnce(new TypeError('Network unavailable'))
+      .mockResolvedValueOnce(response('recovered'));
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://api.crystal.test',
+      fetch,
+    });
+    const view = renderBoundary(session);
+    try {
+      const editor = await screen.findByText('authenticated product');
+      await act(async () => {
+        await session.refresh().catch(() => undefined);
+      });
+      expect(screen.getByText('authenticated product')).toBe(editor);
+      expect(
+        screen.queryByText('Crystal could not restore your session.'),
+      ).toBeNull();
+      now.mockReturnValue(1_350_001);
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(session.requireRequestAuthorization().credential).toBe(
+        'recovered',
+      );
+      expect(screen.getByText('authenticated product')).toBe(editor);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    } finally {
+      view.unmount();
+      session.invalidate();
+    }
+  });
+
+  it.each(['online', 'visibilitychange'])(
+    'catches up an overdue session on %s without remounting the product',
+    async (event) => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const response = (proof: string, refreshAfter: number) =>
+        Response.json({
+          principal: {
+            userId: 'user-1',
+            sessionId: 'session-1',
+            email: 'user@crystal.test',
+            roles: ['user'],
+          },
+          csrfToken: proof,
+          expiresAt: 1_800_000,
+          refreshAfter,
+          providers: [],
+        });
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(response('initial', 1_350_000))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(response('rotated', 1_700_000));
+      const session = createBrowserAuthSession({
+        baseUrl: 'https://api.crystal.test',
+        fetch,
+      });
+      const mounted = vi.fn();
+      const unmounted = vi.fn();
+      function Product() {
+        useMountEffect(() => {
+          mounted();
+          return unmounted;
+        });
+        return <div>live product</div>;
+      }
+      const rendered = render(
+        <RouterProvider>
+          <AuthServicesProvider session={session}>
+            <AuthBoundary>
+              <Product />
+            </AuthBoundary>
+          </AuthServicesProvider>
+        </RouterProvider>,
+      );
+      try {
+        await screen.findByText('live product');
+        now.mockReturnValue(1_350_001);
+        await act(async () => {
+          (event === 'online' ? window : document).dispatchEvent(
+            new Event(event),
+          );
+        });
+        expect(session.requireRequestAuthorization().credential).toBe(
+          'rotated',
+        );
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(mounted).toHaveBeenCalledOnce();
+        expect(unmounted).not.toHaveBeenCalled();
+      } finally {
+        rendered.unmount();
+        session.invalidate();
+      }
+    },
+  );
+
   it('bootstraps once and withholds product children until the session is authenticated', async () => {
     const auth = createSession({ status: 'bootstrapping' });
     renderBoundary(auth.session);
@@ -486,7 +601,11 @@ it.each(
       });
     };
     const view = renderBoundary(session);
-    expect(requests.filter((r) => r.endsWith('/auth/session'))).toHaveLength(1);
+    await waitFor(() =>
+      expect(requests.filter((r) => r.endsWith('/auth/session'))).toHaveLength(
+        1,
+      ),
+    );
     act(() => transition('pagehide'));
     act(() => transition('pageshow'));
     await act(async () => {
@@ -570,8 +689,9 @@ it('final review: an older bootstrap overlapping establish cannot replace comple
       csrfToken: 'proof-' + sid,
     });
   };
-  const old = session.bootstrap(),
-    issued = session.establish({});
+  const old = session.bootstrap();
+  await waitFor(() => expect(reads).toBe(1));
+  const issued = session.establish({});
   const view = renderBoundary(session);
   act(() => transition('pagehide'));
   act(() => transition('pageshow'));
@@ -597,4 +717,27 @@ it('final review: an older bootstrap overlapping establish cannot replace comple
   });
   view.unmount();
   session.invalidate();
+});
+it('replaces a completed cold confirmation route before exposing the product so sign-out cannot reopen the spent link', async () => {
+  window.history.replaceState(null, '', '/auth/confirm?token=spent-link');
+  const auth = createSession({
+    status: 'authenticated',
+    expiresAt: 1800000,
+    refreshAfter: 1350000,
+    providers: [],
+    principal: {
+      userId: 'user',
+      sessionId: 'session',
+      email: 'user@crystal.test',
+      roles: ['user'],
+    },
+  });
+  try {
+    renderBoundary(auth.session);
+    await screen.findByText('authenticated product');
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
 });

@@ -7,14 +7,14 @@ applyTo: "packages/workspace/**"
 
 # @repo/workspace
 
-Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, Tokens, undo history, IndexedDB persistence, and cross-page indexes.
+Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, Tokens, undo history, injected persistence, and cross-page indexes.
 
 **Dependencies:** `@repo/engine` (SceneGraph, TokenStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
 
 ## What lives here vs. in engine
 
 - **Engine** owns the Yjs-backed `SceneGraph` and `TokenStore`, the observer pipeline, the `transact()` helper, and the node/Token/geometry/layout types.
-- **Workspace** stitches those classes onto a concrete Y.Doc, adds IndexedDB persistence + StrictMode safety, wires labeled undo, keeps cross-page indexes in sync via hooks, and publishes a cross-workspace listing.
+- **Workspace** stitches those classes onto a concrete Y.Doc, adds native journal or IndexedDB persistence + StrictMode safety, wires labeled undo, keeps cross-page indexes in sync via hooks, and publishes a cross-workspace listing.
 
 Put differently: engine is a set of reusable document-model primitives. Workspace is a specific product-shaped document built from them.
 
@@ -111,6 +111,33 @@ and stable composite item identities. It creates no Yjs writes or Undo entries
 and requires no active renderer. Product-owned geometry can enrich those patches
 with its available metrics before publication; missing text metrics preserve the
 previous box.
+
+## Page previews
+
+`WorkspaceCatalog.pagePreviews` holds one picture per page of a file (preset
+`page-card-v1`, 720 × 450 JPEG, at most 1 MiB), next to the file's own preview.
+Every catalog reads them (`PagePreviewReader`: `list(workspaceId)`, `readAsset`,
+`subscribe` reporting the file whose records changed); a catalog that renders
+its own pages also writes them (`PagePreviewWriter`). A record carries the
+fingerprint it was rendered from and whether something was missing
+(`incomplete`). `commit` replaces a page's record only while its stored
+fingerprint still equals `expected` (`null` = none), so a late render never
+overwrites a newer one; `retain(workspaceId, pageIds)` deletes the records and
+pictures of every other page, and `remove(workspaceId, pageId)` those of one.
+
+The local adapter keeps a file's records under one key,
+`page-preview-index:<workspaceId>`, so listing is one read and a commit one
+compare-and-swap, and each picture under
+`page-preview-asset:<workspaceId>:<pageId>:<fingerprint>`; a replaced or
+retained-away picture is deleted. It invalidates through the catalog's
+`previews` map under `page:<workspaceId>`, which catalog and file-preview
+listeners ignore, since no listing changes with a page picture. The hosted
+catalog only reads them, through `HostedPagePreviewRepository` over
+`catalog.pagePreviews`: a response that is not a valid record list for the
+requested file reads as none and an invalid asset as absent, so the picker
+shows placeholders rather than failing. The server renders and commits them;
+its commit reaches clients as the workspace's catalog `changed` event, which
+the host routes to `notify(workspaceId)`.
 
 ## Testing subpath
 
@@ -393,6 +420,10 @@ located `Interaction` diagnostics.
 
 **Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
 
+## Page canvas background
+
+`WorkspacePage.canvasBackground` is the page's own stored background (`parsePageCanvasBackground` refuses anything that is not a whole one), or `null`. `DEFAULT_PAGE_CANVAS_COLOR` (`#fafafa`) is the light-theme colour a page without one is drawn on — the product's default work surface is this constant — and `pagePreviewBackground(page)` is the colour a page preview is drawn on: the stored colour, else that default, never the viewer's theme or preference.
+
 ## Revisions and snapshots
 
 Two APIs answer two different questions, and mixing them up is expensive.
@@ -550,3 +581,22 @@ pnpm workspace:check-types
 ```
 
 Tests use `WorkspaceTesting.open(...)` for ephemeral in-memory docs; the one persistence-regression test uses a UUID-prefixed `workspaceId` to isolate its IDB scope.
+
+## Native local durability
+
+Native libraries declare the Yjs journal format explicitly. An injected Yjs
+storage binding selects that backend independently of the hosted application's
+default; an explicit compact backend with a Yjs binding is rejected before IO.
+Hosted format negotiation, compact sessions, per-node text documents and the
+current HistoryManager retain their existing owners.
+
+A `WorkspaceRef` carries the document id and an explicit `local` or `hosted` origin. A local origin includes its account and library ids; they are part of every pool, navigation and cache key. Native callers inject a `WorkspaceStorageNamespace` and keyed values. Browser IndexedDB remains available for legacy and hosted caches, and is never selected implicitly for a native local file.
+
+`JournalPersistence` captures incremental Yjs updates, including inverse clocks, and serializes exact operation ids through `WorkspaceWriteQueue`. Acknowledgement requires the native writer receipt. Native storage uses SQLite WAL with full synchronization, checksummed ordered entries, verified checkpoints, and independently verified recovery copies. Pending input is bounded. An actual storage failure retains the pending owner, pauses further authored input, and retries that exact operation; normal saving has no button or status announcement.
+
+Native imports reserve a private stream, populate and flush it, publish catalog metadata, then mark the stream published. Reserved streams cannot be opened by editor URLs. A catalog's shared resource owns both its persistence provider and its keyed-value storage lease until the final facade retires. Required font subsets and image bytes are prepared before a document operation acknowledges. Closing or changing account drains imports, documents and catalog writers before retiring their native handles.
+
+`captureSnapshot()` retains external image references. Deliberate portable
+exports use `captureEmbeddedSnapshot()` to resolve the captured immutable image
+keys into a detached snapshot without changing the live document. Missing
+resources reject the export. Neither operation runs on the per-edit path.

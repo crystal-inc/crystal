@@ -9,7 +9,11 @@
  * `resolveEffectiveWorldAffine`, which is what the hover outline is placed by.
  */
 import { describe, it, expect } from 'vitest';
-import { WorldTransformCache, nodeWorldAffine } from '@repo/engine/geometry';
+import {
+  WorldTransformCache,
+  nodeWorldAffine,
+  decomposeAffine,
+} from '@repo/engine/geometry';
 import type { GesturePresence } from '../../../src/core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
@@ -20,6 +24,7 @@ import {
   presenceSceneGraph,
 } from '../../../src/rendering/helpers/presenceSceneGraph';
 import { LocalScene } from '@repo/engine/scene';
+import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
 import { dragPresence } from '../../_gesturePresence';
 import { frameWithChild } from './_drawnSceneFixture';
 
@@ -107,6 +112,59 @@ describe('presenceSceneGraph', () => {
     }
   });
 
+  it('decodes mirrored ancestor and child rotations once while retaining preview ghosts', () => {
+    const graph = frameWithChild();
+    graph.updateComponent('f', 'transform', { rotation: 20 });
+    graph.updateComponent('c', 'transform', { rotation: 10 });
+    const local = new LocalScene(graph);
+    const preview = local.forOwner('rotation');
+    preview.overrideNode('f', { transform: { rotation: 40 } });
+    preview.overrideNode('c', { transform: { rotation: 40 } });
+    preview.addGhost({ ...graph.getNode('c')!, id: 'ghost' }, 'f');
+    const presence: GesturePresence = {
+      gestureId: 'rotate-parent-and-child',
+      kind: 'rotate',
+      nodeIds: ['f', 'c'],
+      overrides: new Map([
+        [
+          'f',
+          {
+            transform: {
+              ...graph.getNode('f')!.components.transform,
+              rotation: 40,
+            },
+          },
+        ],
+        [
+          'c',
+          {
+            transform: {
+              ...graph.getNode('c')!.components.transform,
+              rotation: 60,
+            },
+          },
+        ],
+      ]),
+    };
+    const live = presenceSceneGraph(
+      effectiveSceneGraph(graph, local),
+      new WorldTransformCache(),
+      presence,
+      graph,
+    );
+
+    // Child world delta is 60° - committed 30°; its new local 40° is
+    // composed with the parent's live 40°, rather than decoded a second time.
+    expect(live.getNode('c')!.components.transform.rotation).toBeCloseTo(40);
+    expect(decomposeAffine(nodeWorldAffine(live, 'c')).rotation).toBeCloseTo(
+      80,
+    );
+    expect(live.getNode('ghost')).toBeDefined();
+    expect(live.getChildIds('f')).toContain('ghost');
+    expect(live.getAllNodes().has('ghost')).toBe(true);
+    expect(graph.getNode('ghost')).toBeUndefined();
+  });
+
   it('leaves topology alone — a gesture moves things, it does not reparent them', () => {
     const graph = frameWithChild();
     const live = presenceSceneGraph(
@@ -167,8 +225,8 @@ describe('drawnScene', () => {
 
     local.forOwner('remote').overrideNode('c', { transform: { x: 400 } });
     const previewed = drawnScene(graph, new WorldTransformCache(), null, local);
-    expect(previewed.unindexed!({ x: 460, y: 60, width: 1, height: 1 })).toEqual(
-      ['c'],
-    );
+    expect(
+      previewed.unindexed!({ x: 460, y: 60, width: 1, height: 1 }),
+    ).toEqual(['c']);
   });
 });

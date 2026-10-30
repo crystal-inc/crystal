@@ -59,6 +59,7 @@ test('editor resolves its product contracts and full also includes renderer pari
       ...ORDINARY_PRODUCT_SPECS,
       ...RENDERER_SPECS,
       ...AUTH_SPECS,
+      'specs/product-access/full-and-local.e2e.ts',
       ...TEAMS_SPECS.filter(
         (spec) =>
           spec !== 'specs/teams/native-links.e2e.ts' &&
@@ -81,6 +82,7 @@ test('multi-suite selection unions overlapping suites exactly once', () => {
       ...ORDINARY_PRODUCT_SPECS,
       ...RENDERER_SPECS,
       ...AUTH_SPECS,
+      'specs/product-access/full-and-local.e2e.ts',
       ...TEAMS_SPECS.filter(
         (spec) =>
           spec !== 'specs/teams/native-links.e2e.ts' &&
@@ -147,6 +149,7 @@ test('unknown suites list only current canonical names', () => {
         'renderer',
         'auth',
         'teams',
+        'product-access',
       ]);
       return true;
     },

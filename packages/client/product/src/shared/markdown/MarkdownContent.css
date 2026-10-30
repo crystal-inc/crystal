@@ -1,0 +1,146 @@
+.markdown-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-size: var(--text-title);
+  line-height: 1.7;
+}
+
+.markdown-content > * + * {
+  margin-top: 0.85em;
+}
+
+.markdown-content :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.markdown-content :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-top: 1.5em;
+}
+
+.markdown-content strong {
+  font-weight: 600;
+}
+
+.markdown-content :is(p, li) {
+  white-space: pre-wrap;
+}
+
+.markdown-content :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.markdown-content ul {
+  list-style: disc;
+}
+
+.markdown-content ol {
+  list-style: decimal;
+}
+
+.markdown-content li + li {
+  margin-top: 0.3em;
+}
+
+.markdown-content li::marker {
+  color: var(--app-label-muted);
+}
+
+.markdown-content a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.markdown-content a:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+
+.markdown-content code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--panel-input-bg);
+  font-size: 0.9em;
+}
+
+.markdown-content pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel-input-bg);
+}
+
+.markdown-content pre code {
+  padding: 0;
+  background: transparent;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.markdown-content blockquote {
+  border-left: 2px solid var(--border);
+  padding-left: 1em;
+  color: var(--app-label-muted);
+}
+
+.markdown-content hr {
+  border-color: var(--border);
+}
+
+.markdown-content [data-ai-chat-tail] {
+  animation: var(--sd-animation) var(--sd-duration) var(--sd-easing) both;
+}
+
+@supports (mask-image: linear-gradient(to right, #000, transparent)) {
+  .markdown-content [data-ai-chat-tail] {
+    /* Mask colors encode alpha, independently of themed text opacity. */
+    mask-image: linear-gradient(
+      100deg,
+      #000 0%,
+      #000 40%,
+      transparent 65%,
+      transparent 100%
+    );
+    mask-size: 300% 100%;
+  }
+}
+
+@keyframes sd-ai-chat-reveal {
+  from {
+    opacity: 0.55;
+    mask-position: 100% 0;
+  }
+  to {
+    opacity: 1;
+    mask-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-content [data-ai-chat-tail] {
+    animation: none;
+    mask-image: none;
+  }
+}
+
+.ai-chat-image-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ai-chat-image-results > * {
+  flex-shrink: 0;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.markdown-content.inherit-font-size {
+  font-size: inherit;
+}

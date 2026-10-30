@@ -807,7 +807,7 @@ describe('PropertiesPanel — live authored edits', () => {
     expect(graph.getNode('contained')?.parentId).toBe(created.id);
   });
 
-  it('uses normal filled flow insertion when a frame is drawn inside auto-layout', async () => {
+  it('uses transparent flow insertion when a frame is drawn inside auto-layout', async () => {
     const rendered = await renderWithDoc(<CreationSurfaces />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
@@ -868,10 +868,10 @@ describe('PropertiesPanel — live authored edits', () => {
     expect(created.type).toBe('frame');
     expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
     expect(graph.getChildren(created.id)).toEqual([]);
-    expect(created.components.fills?.fills).toHaveLength(1);
+    expect(created.components.fills?.fills).toEqual([]);
     expect(
       context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
-    ).toHaveLength(1);
+    ).toEqual([]);
 
     await rendered.user.pointer({
       keys: '[/MouseLeft]',
@@ -888,7 +888,7 @@ describe('PropertiesPanel — live authored edits', () => {
     ]);
     expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
     expect(graph.getChildren(created.id)).toEqual([]);
-    expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
+    expect(graph.getNode(created.id)?.components.fills?.fills).toEqual([]);
   });
 
   it('keeps held section surfaces authored and captures a legal nested section in one history step', async () => {
@@ -945,7 +945,7 @@ describe('PropertiesPanel — live authored edits', () => {
       ).toBe('true');
       expect(inputValue('Width')).toBe('100');
       expect(inputValue('Height')).toBe('100');
-      expect(screen.getByText('#AAAAAA')).toBeTruthy();
+      expect(screen.getByText('#FFFFFF')).toBeTruthy();
     });
     expect(graph.getNode('nested-section')?.parentId).toBeNull();
     expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
@@ -1053,27 +1053,17 @@ describe('PropertiesPanel — live authored edits', () => {
         width: text.length * fontSize,
         height: fontSize,
       })).build();
-      // One transform box, plus the segment's own shape outline: a sole
-      // selected shape whose contour is not its box is outlined beside it.
+      // A straight line has one selection axis, independent of stroke thickness.
       const [primary, ...outlines] = chrome.selection;
+      const axis = canonicalLinearSegment(start, held, 0).transform;
       expect(primary?.isPrimary).toBe(true);
       expect(primary?.showHandles).toBe(true);
-      expect(primary?.bbox.w).toBeCloseTo(finalGeometry.transform.width, 10);
-      expect(primary?.bbox.h).toBeCloseTo(finalGeometry.transform.height, 10);
-      expect(outlines).toHaveLength(1);
-      expect(outlines[0]).toMatchObject({
-        isPrimary: false,
-        showHandles: false,
-      });
-      const segment = outlines[0]!.contour!.map(({ ax, ay }) => ({
-        x: ax,
-        y: ay,
-      }));
-      expect(segment).toHaveLength(2);
-      expect(segment[0]!.x).toBeCloseTo(start.x, 9);
-      expect(segment[0]!.y).toBeCloseTo(start.y, 9);
-      expect(segment[1]!.x).toBeCloseTo(held.x, 9);
-      expect(segment[1]!.y).toBeCloseTo(held.y, 9);
+      expect(primary?.bbox.x).toBeCloseTo(axis.x, 10);
+      expect(primary?.bbox.y).toBeCloseTo(axis.y, 10);
+      expect(primary?.bbox.w).toBeCloseTo(axis.width, 10);
+      expect(primary?.bbox.h).toBe(0);
+      expect(primary?.bbox.rotation).toBeCloseTo(axis.rotation * Math.PI / 180, 10);
+      expect(outlines).toHaveLength(0);
 
       if (terminal === 'release') {
         await rendered.user.pointer({

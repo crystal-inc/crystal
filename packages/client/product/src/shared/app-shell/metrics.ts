@@ -1,11 +1,24 @@
 export const APP_SHELL_BAR_HEIGHT = 42;
 export const APP_SHELL_FOREGROUND_Z_INDEX = 50;
-export const TRAFFIC_LIGHT_RESERVE = 112;
+/**
+ * The titlebar's leading space for the window's own controls (the macOS
+ * traffic lights), as a CSS length. The host owns whether they are on screen:
+ * `--window-controls-reserve` is their width past `TITLEBAR_LEADING_INSET`,
+ * and the host zeroes it while they are hidden (macOS full screen), so the
+ * titlebar row moves into their place instead of leaving a gap.
+ */
+const WINDOW_CONTROLS_RESERVE = 'var(--window-controls-reserve, 77px)';
+/** Where the titlebar row starts when the window shows no controls of its own. */
+const TITLEBAR_LEADING_INSET = 12;
+/** First titlebar item after the window controls (the back chevron). */
+export const TITLEBAR_LEADING_OFFSET = `calc(${TITLEBAR_LEADING_INSET}px + ${WINDOW_CONTROLS_RESERVE})`;
+/** Start of the titlebar row beside a left panel, past its back button and gap. */
+export const TRAFFIC_LIGHT_RESERVE = `calc(${TITLEBAR_LEADING_INSET + 23}px + ${WINDOW_CONTROLS_RESERVE})`;
 export const TITLEBAR_CONTROLS_GAP = 6;
 
 /** Leading edge of the macOS traffic lights — mirrors `trafficLightPosition.x`
  *  in `apps/native/src-tauri/tauri.conf.json`. Change one and change the other. */
-export const TRAFFIC_LIGHT_INSET = 24;
+export const TRAFFIC_LIGHT_INSET = 18;
 
 /**
  * Extra leading padding for a left-panel content root, so the panel's items

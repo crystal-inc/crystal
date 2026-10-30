@@ -9,6 +9,7 @@ import {
   type Point,
 } from '../geometry';
 import type { ScopeSelectionBox } from './types';
+import { uniformResizeFactor } from './uniformResizeFactor';
 
 /** Which way each handle pushes its box. `0` = that axis is not dragged. */
 const HANDLE_DIRECTION: Record<
@@ -90,19 +91,24 @@ export function resizeScope(
   // as fast for the same travel.
   const reach = input.anchor === 'center' ? 2 : 1;
 
-  let factorX = axisFactor(input.box.width, direction.x * drag.x * reach);
-  let factorY = axisFactor(input.box.height, direction.y * drag.y * reach);
-
+  const growthX = direction.x * drag.x * reach;
+  const growthY = direction.y * drag.y * reach;
+  let factorX: number;
+  let factorY: number;
   if (input.coupling === 'uniform') {
-    // One factor for both axes. Which one: the axis the user pushed hardest, in
-    // ratio terms. An axis this handle does not drag reports exactly 1 and can
-    // never win, so an edge handle always drives from the axis it moves — while
-    // a CORNER, which moves both, follows whichever the drag actually favoured
-    // instead of always deferring to X and going dead when the travel is
-    // vertical.
-    const driving = Math.abs(factorX - 1) >= Math.abs(factorY - 1) ? factorX : factorY;
-    factorX = driving;
-    factorY = driving;
+    // One projection per scope, shared by every member. Edge handles contribute
+    // only their active axis; corners follow the aspect-ratio diagonal smoothly.
+    const factor = uniformResizeFactor(
+      direction.x === 0 ? 0 : input.box.width,
+      direction.y === 0 ? 0 : input.box.height,
+      growthX,
+      growthY,
+    );
+    factorX = factor;
+    factorY = factor;
+  } else {
+    factorX = axisFactor(input.box.width, growthX);
+    factorY = axisFactor(input.box.height, growthY);
   }
 
   const fixed = fixedPointForHandle(input.handle, input.box, input.anchor);

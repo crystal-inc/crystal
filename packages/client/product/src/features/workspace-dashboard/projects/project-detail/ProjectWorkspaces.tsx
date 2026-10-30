@@ -6,7 +6,7 @@ import {
   useCreateWorkspaceMutation,
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { CollectionEmpty } from '../../workspace-collection/CollectionEmpty';
 import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
@@ -22,7 +22,7 @@ export function ProjectWorkspaces({
   project: Project;
   teamId: TeamId;
 }) {
-  const { navigate, captureNavigation } = useNavigation();
+  const { navigate, captureNavigation } = useCatalogNavigation();
   const location: WorkspaceLocation = {
     kind: 'project',
     teamId,

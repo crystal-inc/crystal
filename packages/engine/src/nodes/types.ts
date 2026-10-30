@@ -203,9 +203,12 @@ export interface PointsComponent {
   points: [number, number][];
 }
 
-export interface ArrowheadComponent {
-  startArrowhead: 'none' | 'arrow' | 'circle';
-  endArrowhead: 'none' | 'arrow' | 'circle';
+export const ENDPOINT_STYLES = ['none', 'round', 'arrow', 'circle'] as const;
+export type EndpointStyle = (typeof ENDPOINT_STYLES)[number];
+
+export interface EndpointComponent {
+  start: EndpointStyle;
+  end: EndpointStyle;
 }
 
 /**
@@ -438,7 +441,7 @@ export interface NodeComponents {
   // ── Content ───────────────────────────
   text?: TextComponent;
   points?: PointsComponent;
-  arrowheads?: ArrowheadComponent;
+  endpoints?: EndpointComponent;
   image?: ImageComponent;
   path?: PathComponent;
   /** Parametric params for `polygon` / `star` — the contour is DERIVED via the

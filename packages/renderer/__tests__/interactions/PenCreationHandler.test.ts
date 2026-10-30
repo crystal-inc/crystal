@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import type { CanvasStateProvider } from '../../src/types';
+import { WorldTransformCache } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { nodeSelection } from '../_sceneSelection';
@@ -30,6 +31,8 @@ function createMockContext() {
       onKeydown: vi.fn(() => vi.fn()),
     },
     localScene: new LocalScene(graph),
+    worldTransformCache: new WorldTransformCache(),
+    presence: { getLocalPresence: () => null },
     getPlugin: vi.fn(() => ({ setPreview: vi.fn() })),
     addedNodes,
     updatedComponents,

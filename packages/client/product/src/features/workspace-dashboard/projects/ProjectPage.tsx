@@ -22,7 +22,7 @@ import { TransferResourceDialog } from '../resource-transfer/TransferResourceDia
 
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { useProjectRoute } from './queries/useProjectRoute';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
 import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
 import { type ProjectId } from '@repo/workspace';
@@ -59,7 +59,7 @@ function HostedProjectPage({
 }) {
   const query = useProjectRoute(projectId, linkId);
   const { hosted } = useWorkspaceCatalog();
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const importer = useCrystalImport(
     {
       kind: 'project',
@@ -183,7 +183,7 @@ function HostedProjectActions({
   origin: ResourceOrigin;
   disabled: boolean;
 }) {
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const [dialog, setDialog] = useState<'settings' | 'move' | null>(null);
   const location = {
     kind: 'project' as const,

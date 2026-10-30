@@ -163,8 +163,7 @@ a run.
 
 The stack enables the unified agent's real `/rpc/agent/*` route and turn worker.
 `composeServerEnv` sets `AGENT_WORKER_ENABLED=true`,
-`AGENT_E2E_SCRIPTED_MODEL=true`, `CRYSTAL_AGENT_LOOK=false` and
-`CRYSTAL_CRITIC_ENABLED=false`. It also provisions the loopback document tenant;
+`AGENT_E2E_SCRIPTED_MODEL=true` and `CRYSTAL_AGENT_LOOK=false`. It also provisions the loopback document tenant;
 the web build enables local document sync when the agent spec is selected. The
 deterministic `crystal:e2e:scripted` model
 streams an `edit` tool call and a final answer through the normal agent service,

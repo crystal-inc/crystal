@@ -84,7 +84,9 @@ export async function captureLocalScrollContent(
           ...deps,
           rootKey: component.rootKey,
           identityKey: `${plan.key}_identity`,
-          retainSourceSubtrees: scoped.components.map((nested) => nested.sourceKey),
+          retainSourceSubtrees: scoped.components.map(
+            (nested) => nested.sourceKey,
+          ),
           limits: { ...deps.limits, maxLayerNodes: remaining },
           viewport: {
             x: 0,
@@ -107,9 +109,13 @@ export async function captureLocalScrollContent(
           });
         // The outer sample clips this viewport, but a retained native scroller
         // still owns its complete independently scrollable contents.
-        const nativeContents = new Map<WebImportLayerNode, WebImportLayerNode[]>();
+        const nativeContents = new Map<
+          WebImportLayerNode,
+          WebImportLayerNode[]
+        >();
         visit(capture.layerTree.root, (node) => {
-          if (node.kind !== 'frame' || !node.interaction?.scrollContainer) return;
+          if (node.kind !== 'frame' || !node.interaction?.scrollContainer)
+            return;
           nativeContents.set(node, node.children);
           node.children = [];
         });

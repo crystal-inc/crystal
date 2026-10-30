@@ -35,8 +35,6 @@ export type UnitKind = 'auto' | 'px' | 'percent';
  * }
  */
 export const TEXT_FIELD_SCHEMA = {
-  color: { tokenType: 'color', inTypography: false, storage: 'mark' },
-  colorOpacity: { tokenType: 'opacity', inTypography: false, storage: 'mark' },
   fontSize: { tokenType: 'fontSize', inTypography: true, storage: 'mark' },
   fontFamily: {
     tokenType: 'fontFamily',

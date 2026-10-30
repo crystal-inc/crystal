@@ -112,7 +112,10 @@ describe('bound crystal.refs', () => {
     ).toBeNull();
     loadDocument(html);
     const manifest = document.getElementById('crystal-behavior')!;
-    manifest.textContent = JSON.stringify({ ...JSON.parse(manifest.textContent!), entries: malformed.entries });
+    manifest.textContent = JSON.stringify({
+      ...JSON.parse(manifest.textContent!),
+      entries: malformed.entries,
+    });
     win.__log = [];
     const host = recordingHost();
     runtime = bootCrystalDocument({ window: win, document, host });

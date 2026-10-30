@@ -12,7 +12,10 @@ import {
   writeBehaviorRows,
 } from '../../src/scene/behaviorRows';
 import { validateBehaviorPayload } from '../../src/serialization/nativeSceneComponentValidation';
-import { encodeNativeSceneSnapshot, decodeNativeSceneSnapshot } from '../../src/serialization';
+import {
+  encodeNativeSceneSnapshot,
+  decodeNativeSceneSnapshot,
+} from '../../src/serialization';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
 const entry = { id: 'e', kind: 'load', title: '', enabled: true } as const;
@@ -108,8 +111,13 @@ describe('declared behavior node references', () => {
     const graph = createStandaloneSceneGraph();
     const source = createNode('rect', { behavior: { entries: [value] } });
     graph.addNode(source);
-    const snapshot = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [source.id])));
-    expect(decodeNativeSceneSnapshot(snapshot).getNode(source.id)?.components.behavior?.entries).toEqual([value]);
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, [source.id])),
+    );
+    expect(
+      decodeNativeSceneSnapshot(snapshot).getNode(source.id)?.components
+        .behavior?.entries,
+    ).toEqual([value]);
     expect(() =>
       validateBehaviorPayload(
         { entries: [{ ...entry, nodeRefs: { owner: 1 } }] },

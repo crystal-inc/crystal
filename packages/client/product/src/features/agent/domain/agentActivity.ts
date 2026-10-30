@@ -1,5 +1,6 @@
 import type { AgentSessionEventPayload } from '@repo/api-contracts';
 import type { AgentTimelineItem, AgentTimelineTurn } from './agentTimeline';
+import { agentTimelineItemKey } from './agentTimelineItemKey';
 
 export type AgentActivityEntry =
   | Readonly<{ kind: 'status'; key: string; status: 'thinking' | 'writing' }>
@@ -46,12 +47,6 @@ function activeChild(
   return null;
 }
 
-function itemKey(item: Exclude<AgentTimelineItem, { kind: 'text' }>): string {
-  if (item.kind === 'tool') return `tool:${item.toolCallId}`;
-  if (item.kind === 'child') return `child:${item.childSessionId}`;
-  return `notice:${item.seq}`;
-}
-
 function scopeItems(
   items: readonly AgentTimelineItem[],
   path: readonly string[],
@@ -80,15 +75,20 @@ export function projectAgentActivity(
     current?.kind === 'status' && current.status === value
       ? current
       : { kind: 'status', key: `activity:${seq}`, status: value };
-  const working = (): AgentActivityEntry => {
-    const key = activeTool(turn.items)?.key ?? activeChild(turn.items);
+  const working = (
+    retainedPhase?: AgentActivityEntry | null,
+  ): AgentActivityEntry => {
+    const key =
+      activeTool(turn.items)?.key ??
+      (retainedPhase?.kind === 'item' ? retainedPhase.key : null) ??
+      activeChild(turn.items);
     return key ? { kind: 'item', key } : status('thinking');
   };
   if (turn.phase === 'running' && previous !== turn) {
     switch (payload.kind) {
+      case 'context.compaction':
       case 'turn.started':
       case 'tool.started':
-      case 'tool.completed':
       case 'tool.failed':
       case 'agent.spawned':
       case 'agent.completed':
@@ -98,17 +98,29 @@ export function projectAgentActivity(
       case 'message.retracted':
         current = working();
         break;
+      case 'tool.completed': {
+        // Result interpretation belongs to the same phase until another action
+        // or assistant text advances it. The tool card remains completed.
+        const key = `${sessionPath.length ? `${sessionPath.join('/')}/` : ''}tool:${payload.toolCallId}`;
+        current = working(
+          current?.kind === 'item' && current.key === key ? current : null,
+        );
+        break;
+      }
       case 'message.delta':
         if (
+          payload.delta.trim().length > 0 &&
           scopeItems(previous.items, sessionPath) !==
-          scopeItems(turn.items, sessionPath)
+            scopeItems(turn.items, sessionPath)
         )
           current = status('writing');
         break;
       case 'message.completed':
         if (
+          (payload.text.trim().length > 0 ||
+            (current?.kind === 'status' && current.status === 'writing')) &&
           scopeItems(previous.items, sessionPath) !==
-          scopeItems(turn.items, sessionPath)
+            scopeItems(turn.items, sessionPath)
         )
           current = working();
         break;
@@ -117,14 +129,18 @@ export function projectAgentActivity(
     current = null;
   }
   let entries = trace?.entries ?? [];
+  if (payload.kind === 'message.retracted' && sessionPath.length === 0) {
+    const retained = new Set(turn.items.map(agentTimelineItemKey));
+    entries = entries.filter(
+      (entry) => entry.kind === 'status' || retained.has(entry.key),
+    );
+  }
   const additions: AgentActivityEntry[] = [];
-  // The timeline appends non-text items; updates retain their index and only
-  // message retraction removes items. Existing activity entries therefore need
-  // no rescan when a text delta or a tool result changes an existing item.
+  // Record each new segment or card once. Deltas and tool updates keep their
+  // item identity; retracted messages disappear when these references project.
   const appended = trace ? turn.items.slice(previous.items.length) : turn.items;
   for (const item of appended) {
-    if (item.kind === 'text') continue;
-    const key = itemKey(item);
+    const key = agentTimelineItemKey(item);
     additions.push({ kind: 'item', key });
   }
   if (current?.kind === 'status' && current !== trace?.current)

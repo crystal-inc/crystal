@@ -1,6 +1,12 @@
+import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
-import { useCallback, useState } from 'react';
-import { ChatAdd, SelectPoint3d } from '@repo/ui-kit/icons';
+import { useCallback, useState, type ReactNode } from 'react';
+import {
+  ChatAdd,
+  ChevronDown,
+  Comment,
+  SelectPoint3d,
+} from '@repo/ui-kit/icons';
 import { TaskAgentWorkIndicator } from '@/features/agent/ui/TaskAgentWorkIndicator';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
@@ -24,6 +30,7 @@ import {
   AppShell,
   CONTROL_HEIGHT,
   CONTROL_ROW_INSET,
+  CANVAS_SIDEBAR_DEFAULT_WIDTH,
   PROPERTIES_PANEL_DEFAULT_WIDTH,
   RIGHT_PANEL_MODULE_RADIUS,
   WORK_SURFACE_GUTTER,
@@ -150,11 +157,62 @@ import {
  */
 
 /**
- * Tasks: a heading and about four rows — enough to see what is there and know
- * there is more. It is a list a designer GLANCES at on the way to opening it,
- * so four rows is the whole job.
+ * The card's sections speak the inspector's section language — the medium
+ * secondary label, hairlines between sections — so the two cards either side
+ * of the canvas read as one system. The header hugs its label (a 16px line,
+ * 4px above, 6px to the first row) rather than taking the inspector's 36px
+ * row: the card closes 4px under its last row, and a 36px header left the top
+ * of the card visibly emptier than its bottom. The header's 12px plus the card's 4px puts
+ * its text on the 16px column the rows' content starts on, as the inspector's
+ * headers share their fields' column.
  */
-const TASKS_MAX_HEIGHT = 160;
+const SECTION_HEADING_CLASS =
+  'flex shrink-0 items-center px-3 pt-1 pb-1.5 text-section-label leading-4 font-medium text-foreground-secondary';
+const SECTION_SEPARATOR_STYLE = {
+  borderTop: '0.5px solid var(--panel-separator)',
+} as const;
+
+/**
+ * A section's header in the card, the inspector's (`@repo/ui-kit` `Section`):
+ * the label, then a chevron that folds the section to this row.
+ */
+function CardSectionHeading({
+  id,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  open: boolean;
+  onToggle(): void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      id={id}
+      role='heading'
+      aria-level={2}
+      className={SECTION_HEADING_CLASS}
+    >
+      <button
+        type='button'
+        aria-expanded={open}
+        onClick={onToggle}
+        className='flex min-w-0 cursor-pointer items-center gap-1'
+      >
+        <span className='truncate'>{children}</span>
+        <ChevronDown
+          aria-hidden='true'
+          size={10}
+          className={`shrink-0 text-app-label-muted transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
+        />
+      </button>
+    </div>
+  );
+}
+
+/** Four task rows (a `h-7` menu row each, `gap-0.5` between) before scrolling. */
+const TASK_ROWS_MAX_HEIGHT = 4 * 28 + 3 * 2;
 
 /**
  * Tokens: three GROUPS, because it is not the same kind of thing.
@@ -283,11 +341,13 @@ export function WorkspaceActions({
   onShowTokens,
   onNewTask,
   canCreateTask,
+  tasksAvailable = true,
 }: {
   readonly tokensPressed: boolean;
   readonly onShowTokens?: () => void;
   readonly onNewTask?: () => void;
   readonly canCreateTask: boolean;
+  readonly tasksAvailable?: boolean;
 }) {
   return (
     <div
@@ -306,18 +366,20 @@ export function WorkspaceActions({
         <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
 
-      <button
-        type='button'
-        className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
-        style={{ height: CONTROL_HEIGHT }}
-        onClick={onNewTask}
-        disabled={!canCreateTask}
-      >
-        <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
-        <span className='truncate text-foreground-subtle font-medium'>
-          New task
-        </span>
-      </button>
+      {tasksAvailable ? (
+        <button
+          type='button'
+          className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
+          style={{ height: CONTROL_HEIGHT }}
+          onClick={onNewTask}
+          disabled={!canCreateTask}
+        >
+          <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
+          <span className='truncate text-foreground-subtle font-medium'>
+            New task
+          </span>
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -342,14 +404,8 @@ export function SidebarHomeView() {
 function SidebarHomeViewContent() {
   const workSpace = useWorkSpace();
   const document = useWorkspaceDoc();
-  const tasksWidth = useAppShellLeftPanelController({
-    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
-    persistence: editorPanelPersistence({
-      sizeKey: EDITOR_STORAGE_KEYS.sidebarTasksWidth,
-    }),
-  });
   const layersWidth = useAppShellLeftPanelController({
-    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    defaultSize: CANVAS_SIDEBAR_DEFAULT_WIDTH,
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.sidebarLayersWidth,
     }),
@@ -373,7 +429,11 @@ function SidebarHomeViewContent() {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const hasLayers = rootLayerIds.length > 0 || sharedLayers.side !== null;
+  // The canvas the panel lists, Main or the side one, decides: an empty one
+  // has no panel, as an empty page has none.
+  const hasLayers = sharedLayers.showsSide
+    ? sharedLayers.sideHasLayers
+    : rootLayerIds.length > 0;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -382,7 +442,14 @@ function SidebarHomeViewContent() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
-  const hasTasks = workSpace.sessions.length > 0;
+  const aiAvailable = useProductCapability('crystal-ai');
+  const hasTasks = aiAvailable && workSpace.sessions.length > 0;
+  // Tasks and Layers share one card: the work on this document, then the
+  // document itself. It stands while either has something to list.
+  const hasStructure = hasTasks || hasLayers;
+  // Each list folds to its header, as the inspector's sections do.
+  const [tasksOpen, setTasksOpen] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(true);
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -414,16 +481,7 @@ function SidebarHomeViewContent() {
     readonly floor: number;
     readonly resizable: boolean;
   }> = [
-    ...(hasTasks
-      ? [
-          {
-            module: 'tasks' as const,
-            floor: MODULE_MIN_HEIGHT,
-            resizable: true,
-          },
-        ]
-      : []),
-    ...(hasLayers
+    ...(hasStructure
       ? [
           {
             module: 'layers' as const,
@@ -555,15 +613,6 @@ function SidebarHomeViewContent() {
   });
   claims.set('layers', claimOf(MODULE_MIN_HEIGHT, layersHeight.height));
 
-  const tasksHeight = useSidebarModuleHeight({
-    module: 'tasks',
-    seedHeight: TASKS_MAX_HEIGHT,
-    minHeight: MODULE_MIN_HEIGHT,
-    reservedBelow: reservedBelow('tasks'),
-    columnLayoutVersion,
-    reportColumnLayout,
-  });
-
   return (
     <Layers.Provider>
       <div
@@ -583,6 +632,7 @@ function SidebarHomeViewContent() {
           onShowTokens={workSpace.showTokens}
           onNewTask={() => workSpace.newChat()}
           canCreateTask={workSpace.canCreateChat}
+          tasksAvailable={aiAvailable}
         />
         {workSpace.modelCatalogNotice ? (
           <AiNotices
@@ -593,74 +643,7 @@ function SidebarHomeViewContent() {
           />
         ) : null}
 
-        {hasTasks ? (
-          // Never shrinks, so the column's give-way order is unchanged; the
-          // rule under it divides Tasks from whatever comes next — or rides
-          // its own edge on the rare column where Tasks is all there is.
-          <SidebarModuleRegion
-            module={tasksHeight}
-            width={tasksWidth}
-            widthHandleLabel='Resize Tasks width'
-            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
-            below={
-              hasLayers ? layersHeight : canvasTokensShown ? tokensHeight : null
-            }
-            handle={ruleFor('tasks', 'Resize Tasks')}
-            shrink={0}
-          >
-            <FloatingContainer
-              as='section'
-              aria-label='Tasks'
-              radius={RIGHT_PANEL_MODULE_RADIUS}
-              className='pointer-events-auto flex min-h-0 shrink-0 flex-col px-1 py-2'
-              // A ceiling until the reader sets a height, and then just the
-              // height: a ceiling left in place would win over a taller one they
-              // dragged to, and the card would refuse to follow the rule.
-              style={
-                tasksHeight.height === null
-                  ? { maxHeight: TASKS_MAX_HEIGHT }
-                  : { height: tasksHeight.height }
-              }
-            >
-              <div
-                role='heading'
-                aria-level={2}
-                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
-              >
-                Tasks
-              </div>
-
-              {/* Scrolled rather than truncated: "Show more" made the reader ask
-                for a list they had already asked for, and the module has a cap
-                now, so there is a place for the overflow to go. */}
-              <ScrollArea className='min-h-0 flex-1'>
-                <div className='flex flex-col gap-0.5 px-1 pb-1'>
-                  {workSpace.sessions.map((session) => (
-                    <AppShell.Menu.Button
-                      key={session.id}
-                      emphasis='content'
-                      pressed={
-                        workSpace.open &&
-                        workSpace.view.kind === 'chat' &&
-                        workSpace.view.sessionId === session.id
-                      }
-                      onClick={() => workSpace.selectSession(session.id)}
-                    >
-                      <span className='truncate'>{session.title}</span>
-                      <TaskAgentWorkIndicator
-                        document={document}
-                        sessionId={session.id}
-                        running={session.running}
-                      />
-                    </AppShell.Menu.Button>
-                  ))}
-                </div>
-              </ScrollArea>
-            </FloatingContainer>
-          </SidebarModuleRegion>
-        ) : null}
-
-        {hasLayers ? (
+        {hasStructure ? (
           // The one module the column may squeeze past its own content, and
           // the last to be asked for height it is not using.
           <SidebarModuleRegion
@@ -675,7 +658,7 @@ function SidebarHomeViewContent() {
           >
             <FloatingContainer
               as='section'
-              aria-labelledby='sidebar-layers-heading'
+              aria-label='Tasks and layers'
               radius={RIGHT_PANEL_MODULE_RADIUS}
               // Sized by its content, and the only module that may shrink — so it
               // fills what the capped ones leave when the tree is long, and takes
@@ -696,31 +679,100 @@ function SidebarHomeViewContent() {
               // every pinned module, which is how a stated condition goes
               // missing. With something below, the card stays inside its box
               // and the drag range is what keeps the height honest.
-              className={`pointer-events-auto flex min-h-0 flex-col px-1 py-2${
+              // The inspector's box: 4px to the card's edge.
+              className={`pointer-events-auto flex min-h-0 flex-col p-1${
                 layersHeight.height !== null && endsTheColumn('layers')
                   ? ' shrink-0'
                   : ''
               }`}
               style={{ height: layersHeight.height ?? undefined }}
             >
-              <div
-                id='sidebar-layers-heading'
-                role='heading'
-                aria-level={2}
-                className='truncate px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
-              >
-                <SharedLayersTitle />
-              </div>
+              {hasTasks ? (
+                // The work on this document, above the document itself: four
+                // rows at most — a list glanced at on the way to opening one —
+                // then it scrolls inside its own share of the card.
+                <section
+                  aria-labelledby='sidebar-tasks-heading'
+                  // 8px under the last row before the hairline — the same
+                  // distance the next header's label sits below it (its 4px
+                  // padding plus the 16px line's leading above the glyphs).
+                  className={`flex shrink-0 flex-col${tasksOpen ? ' pb-2' : ''}`}
+                >
+                  <CardSectionHeading
+                    id='sidebar-tasks-heading'
+                    open={tasksOpen}
+                    onToggle={() => setTasksOpen((open) => !open)}
+                  >
+                    Tasks
+                  </CardSectionHeading>
+                  {tasksOpen ? (
+                    <ScrollArea style={{ maxHeight: TASK_ROWS_MAX_HEIGHT }}>
+                      <div className='flex flex-col gap-0.5 px-1'>
+                        {workSpace.sessions.map((session) => (
+                          <AppShell.Menu.Button
+                            key={session.id}
+                            emphasis='content'
+                            pressed={
+                              workSpace.open &&
+                              workSpace.view.kind === 'chat' &&
+                              workSpace.view.sessionId === session.id
+                            }
+                            onClick={() => workSpace.selectSession(session.id)}
+                          >
+                            {/* A leading glyph like a layer row's type icon,
+                                so the two lists in the card read alike. */}
+                            <span className='flex min-w-0 flex-1 items-center gap-1.5'>
+                              <Comment
+                                aria-hidden='true'
+                                size={12}
+                                className='shrink-0 text-foreground-muted'
+                              />
+                              <span className='truncate'>{session.title}</span>
+                            </span>
+                            <TaskAgentWorkIndicator
+                              document={document}
+                              sessionId={session.id}
+                              running={session.running}
+                            />
+                          </AppShell.Menu.Button>
+                        ))}
+                      </div>
+                    </ScrollArea>
+                  ) : null}
+                </section>
+              ) : null}
 
-              {/*
+              {hasLayers ? (
+                <section
+                  aria-labelledby='sidebar-layers-heading'
+                  // Collapsed, the section is its header alone and the card
+                  // gives the tree's height back.
+                  className={`flex min-h-0 flex-col${layersOpen ? ' flex-1' : ' shrink-0'}`}
+                  // A hairline between the card's lists, as the inspector
+                  // draws between its sections.
+                  style={hasTasks ? SECTION_SEPARATOR_STYLE : undefined}
+                >
+                  <CardSectionHeading
+                    id='sidebar-layers-heading'
+                    open={layersOpen}
+                    onToggle={() => setLayersOpen((open) => !open)}
+                  >
+                    <SharedLayersTitle />
+                  </CardSectionHeading>
+
+                  {/*
                 The tree scrolls itself. It is virtualized, so the element it
                 measures has to be the one it owns — a scroller above it would
                 make the window depend on a box the tree cannot see, and two
                 nested scrollers would fight over the same wheel.
               */}
-              <div className='flex min-h-0 flex-1 flex-col'>
-                <SharedLayers />
-              </div>
+                  {layersOpen ? (
+                    <div className='flex min-h-0 flex-1 flex-col'>
+                      <SharedLayers />
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
             </FloatingContainer>
           </SidebarModuleRegion>
         ) : null}
@@ -750,6 +802,9 @@ function SidebarHomeViewContent() {
             // the floor, both fall to the pinned height — the column stops
             // holding room the reader has said they do not want.
             pinnedClaim={tokensClaim}
+            // Pinned from the panel on the left, it arrives from there: a short
+            // slide and fade, not a pop. Less motion asked for: the fade alone.
+            className='transition-[opacity,translate] duration-200 ease-[var(--motion-ease-out)] starting:-translate-x-2 starting:opacity-0 motion-reduce:starting:translate-x-0'
           >
             {/* The module owns its own box, so its height is set through the
              *  bounds it already takes: a pinned height is both, which is the

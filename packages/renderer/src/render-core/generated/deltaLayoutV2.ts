@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 13;
+export const DELTA_V2_VERSION = 15;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -145,7 +145,7 @@ export const SECTION_BITS = {
   instanceOverrides: 512,
 } as const;
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
   center: 0,
@@ -159,10 +159,11 @@ export const STROKE_CAPS = {
   square: 2,
 } as const;
 
-export const ARROWHEADS = {
+export const ENDPOINTS = {
   none: 0,
   arrow: 1,
   circle: 2,
+  round: 3,
 } as const;
 
 export const VERTEX_TYPES = {
@@ -283,7 +284,7 @@ export const TEXT_SPAN_OFFSETS = {
   byteLen: 8,
   fontSize: 12,
   fontWeight: 16,
-  color: 20,
+  fillsByteLength: 20,
   letterSpacing: 24,
   lineHeight: 28,
   lineHeightUnit: 32,
@@ -310,11 +311,17 @@ export const SNAP_AXES = {
   y: 1,
 } as const;
 
-// Where a chrome label sits along its edge, and which presentation it takes.
+// Where a chrome label sits along its edge.
 export const CHROME_LABEL_ALIGNS = {
   start: 0,
   center: 1,
   end: 2,
+} as const;
+
+// How a chrome label is drawn: plain glyphs, or glyphs inside a bordered pill.
+export const CHROME_LABEL_STYLES = {
+  plain: 0,
+  pill: 1,
 } as const;
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
@@ -360,14 +367,14 @@ export const CHROME_AUTO_LAYOUT_MARK_OFFSETS = {
   state: 37,
   _pad: 38,
 } as const;
-export const CHROME_HEADER_SIZE = 40;
+export const CHROME_HEADER_SIZE = 44;
 export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 16;
 export const CHROME_SNAP_CONTACT_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
 export const CHROME_FOCUS_DIM_RECORD_SIZE = 28;
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = 28;
-export const CHROME_LABEL_RECORD_SIZE = 44;
+export const CHROME_LABEL_RECORD_SIZE = 64;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 40;
 export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
@@ -397,6 +404,8 @@ export const CHROME_HEADER_OFFSETS = {
   hoverVertexCount: 34,
   autoLayoutMarkCount: 36,
   sceneRevealCount: 38,
+  animationCount: 40,
+  animationVersion: 42,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -465,10 +474,15 @@ export const CHROME_LABEL_OFFSETS = {
   color: 32,
   _pad0: 36,
   align: 37,
-  _pad1: 38,
+  style: 38,
   _pad: 39,
   textByteLen: 40,
   _pad2: 42,
+  pillBackground: 44,
+  pillBorder: 48,
+  pillPadXPx: 52,
+  pillPadYPx: 56,
+  pillRadiusPx: 60,
 } as const;
 
 export const CHROME_CURSOR_OFFSETS = {
@@ -622,3 +636,68 @@ export const LOD_SHADOWS = 0.25;
 export const LOD_SOLID_FILLS = 0.35;
 export const LOD_HIDE_TEXT = 0.12;
 export const LOD_MIN_LABEL = 0.2;
+
+// Immutable animation resource protocol.
+export const ANIMATION_VERSION = 2;
+export const ANIMATION_MAGIC = 1296649793;
+export const ANIMATION_MAX_BYTES = 16777216;
+export const ANIMATION_MAX_PRIMITIVES = 256;
+export const ANIMATION_MAX_VARIANTS = 16;
+export const ANIMATION_MAX_SAMPLES = 100000;
+export const ANIMATION_MAX_FRAMES = 100000;
+export const ANIMATION_MAX_POINTS = 65536;
+export const ANIMATION_MAX_CLIPS = 1024;
+export const ANIMATION_MAX_INSTANCES = 4096;
+export const ANIMATION_MAX_TINTS = 256;
+export const ANIMATION_INSTANCE_SIZE = 56;
+export const ANIMATION_INSTANCE_OFFSET_ID = 0;
+export const ANIMATION_INSTANCE_OFFSET_GENERATION = 4;
+export const ANIMATION_INSTANCE_OFFSET_CLIP_ID = 8;
+export const ANIMATION_INSTANCE_OFFSET_ELAPSED_MS = 12;
+export const ANIMATION_INSTANCE_OFFSET_FLAGS = 16;
+export const ANIMATION_INSTANCE_OFFSET_PLACEMENT0 = 20;
+export const ANIMATION_INSTANCE_OFFSET_PLACEMENT1 = 36;
+export const ANIMATION_INSTANCE_OFFSET_TINT_COUNT = 52;
+export const ANIMATION_HEADER_SIZE = 64;
+export const ANIMATION_HEADER_OFFSET_MAGIC = 0;
+export const ANIMATION_HEADER_OFFSET_VERSION = 4;
+export const ANIMATION_HEADER_OFFSET_BYTE_LENGTH = 8;
+export const ANIMATION_HEADER_OFFSET_DURATION_MS = 12;
+export const ANIMATION_HEADER_OFFSET_INTRO_DURATION_MS = 16;
+export const ANIMATION_HEADER_OFFSET_FLAGS = 20;
+export const ANIMATION_HEADER_OFFSET_BOUNDS = 24;
+export const ANIMATION_HEADER_OFFSET_CLIP = 40;
+export const ANIMATION_HEADER_OFFSET_PRIMITIVE_COUNT = 56;
+export const ANIMATION_HEADER_OFFSET_REDUCED_PRIMITIVE_COUNT = 60;
+export const ANIMATION_PRIMITIVE_SIZE = 48;
+export const ANIMATION_PRIMITIVE_OFFSET_KIND = 0;
+export const ANIMATION_PRIMITIVE_OFFSET_TINT_SLOT = 4;
+export const ANIMATION_PRIMITIVE_OFFSET_BOUNDS = 8;
+export const ANIMATION_PRIMITIVE_OFFSET_SAMPLE_COUNT = 24;
+export const ANIMATION_PRIMITIVE_OFFSET_VARIANT_COUNT = 28;
+export const ANIMATION_PRIMITIVE_OFFSET_POINT_COUNT = 32;
+export const ANIMATION_PRIMITIVE_OFFSET_CLOSED = 36;
+export const ANIMATION_PRIMITIVE_OFFSET_WIDTH_CSS_PX = 40;
+export const ANIMATION_PRIMITIVE_OFFSET_RADIUS = 44;
+export const ANIMATION_SAMPLE_SIZE = 32;
+export const ANIMATION_SAMPLE_OFFSET_TIME_MS = 0;
+export const ANIMATION_SAMPLE_OFFSET_A = 4;
+export const ANIMATION_SAMPLE_OFFSET_B = 8;
+export const ANIMATION_SAMPLE_OFFSET_C = 12;
+export const ANIMATION_SAMPLE_OFFSET_D = 16;
+export const ANIMATION_SAMPLE_OFFSET_E = 20;
+export const ANIMATION_SAMPLE_OFFSET_F = 24;
+export const ANIMATION_SAMPLE_OFFSET_OPACITY = 28;
+export const ANIMATION_VARIANT_SIZE = 24;
+export const ANIMATION_VARIANT_OFFSET_DENSITY = 0;
+export const ANIMATION_VARIANT_OFFSET_ASSET_ID = 4;
+export const ANIMATION_VARIANT_OFFSET_WIDTH = 8;
+export const ANIMATION_VARIANT_OFFSET_HEIGHT = 12;
+export const ANIMATION_VARIANT_OFFSET_PADDING = 16;
+export const ANIMATION_VARIANT_OFFSET_FRAME_COUNT = 20;
+export const ANIMATION_FRAME_SIZE = 20;
+export const ANIMATION_FRAME_OFFSET_TIME_MS = 0;
+export const ANIMATION_FRAME_OFFSET_RECT = 4;
+export const ANIMATION_POINT_SIZE = 8;
+export const ANIMATION_POINT_OFFSET_X = 0;
+export const ANIMATION_POINT_OFFSET_Y = 4;

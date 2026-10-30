@@ -1,6 +1,11 @@
 import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
 import {
   canonicalLinearSegment,
+  snapSegmentEndpoint,
+  boundsFromPoints,
+  mapAffinePoint,
+  IDENTITY_AFFINE,
+  invertAffine,
   screenToWorld,
   type Point,
 } from '@repo/engine/geometry';
@@ -47,8 +52,9 @@ import {
   type EscapeResolution,
 } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
-import { MIN_SIZE } from '../../config';
+import { MIN_SIZE, LINE_ANGLE_SNAP_DEGREES } from '../../config';
 import { resolveCreationStart } from '../helpers/resolveCreationStart';
+import { applyFramePlacementDefaults } from '../helpers/applyFramePlacementDefaults';
 import { CreationSnapSession } from '../helpers/CreationSnapSession';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { DragTracker } from '../helpers/DragTracker';
@@ -62,7 +68,12 @@ import {
   normalizeCanvasModifiers,
 } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
-import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
+import {
+  SceneGeometryProjection,
+  projectCommitGeometry,
+  materializeEngineGeometry,
+} from '../../systems/SceneGeometryProjection';
+import { mergeGeometryPlans } from '../../systems/sceneGeometry/readPlan';
 import { CreationGeometryHistory } from '../helpers/CreationGeometryHistory';
 import {
   captureCreationPropertySession,
@@ -195,16 +206,20 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private readonly tracker = new DragTracker();
+  private readonly geometry = new SceneGeometryProjection();
   private config: ElementConfig | null = null;
   private snapSession: CreationSnapSession | null = null;
   private snapBypass = false;
+  private shiftConstrained = false;
   private lastRawPoint: Point | null = null;
   private unsubscribeKeys: (() => void)[] = [];
 
   private readonly onModifierChange = (event: KeyboardEvent): void => {
     const bypass = normalizeCanvasModifiers(event).snapBypass;
-    if (bypass === this.snapBypass) return;
+    if (bypass === this.snapBypass && event.shiftKey === this.shiftConstrained)
+      return;
     this.snapBypass = bypass;
+    this.shiftConstrained = event.shiftKey;
     if (this.authoredCreation && this.lastRawPoint)
       this.previewAuthoredGeometry(this.lastRawPoint);
   };
@@ -266,6 +281,7 @@ export class CreationHandler extends BaseInputHandler {
     this.pointerMoveCount = 0;
 
     this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
+    this.shiftConstrained = event.shiftKey;
     this.startX = worldPoint.x;
     this.startY = worldPoint.y;
     devTrace('creation.pointer-down', () => ({
@@ -304,6 +320,7 @@ export class CreationHandler extends BaseInputHandler {
     if (!this.config || !this.tracker.isActive) return;
 
     this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
+    this.shiftConstrained = event.shiftKey;
     this.pointerMoveCount += 1;
     const worldPoint = this.toWorld(event, canvas);
     this.lastRawPoint = worldPoint;
@@ -503,6 +520,7 @@ export class CreationHandler extends BaseInputHandler {
     const authoredNode = this.buildFinalNode(node, config.interaction);
     const nodeId = authoredNode.id;
     const parentId = this.parentFrameId;
+    applyFramePlacementDefaults(authoredNode, parentId, graph);
     const containedSiblingCaptureActivation =
       resolveContainedSiblingCaptureActivation(
         graph,
@@ -576,12 +594,7 @@ export class CreationHandler extends BaseInputHandler {
         if (this.authoredCreation !== lifecycle) return;
         gesture.begin([nodeId]);
         lifecycle.gestureReady = true;
-        gesture.preview({
-          kind: 'node',
-          id: nodeId,
-          patch: lifecycle.latestPatch,
-          transformSpace: 'local',
-        });
+        this.publishAuthoredGeometry(lifecycle);
       },
     );
     lifecycle.insertion = task;
@@ -600,10 +613,22 @@ export class CreationHandler extends BaseInputHandler {
     const patch = this.authoredGeometryPatch(worldPoint);
     lifecycle.latestPatch = patch;
     if (!lifecycle.gestureReady) return;
-    lifecycle.gesture.preview({
-      kind: 'node',
-      id: lifecycle.nodeId,
-      patch,
+    this.publishAuthoredGeometry(lifecycle);
+  }
+
+  private publishAuthoredGeometry(lifecycle: AuthoredCreationLifecycle): void {
+    const source = new Map([[lifecycle.nodeId, lifecycle.latestPatch]]);
+    const derived = projectCommitGeometry(
+      this.geometry,
+      this.context.state,
+      source,
+      new Map(),
+      lifecycle.graph,
+    );
+    const overrides = mergeGeometryPlans(source, derived ?? new Map());
+    lifecycle.gesture.previewPresenceFrame({
+      nodeIds: [...overrides.keys()],
+      overrides,
       transformSpace: 'local',
     });
   }
@@ -627,27 +652,54 @@ export class CreationHandler extends BaseInputHandler {
       });
       return patch;
     }
+    const start = { x: this.startX, y: this.startY };
+    if (this.shiftConstrained) {
+      worldPoint = snapSegmentEndpoint(
+        start,
+        worldPoint,
+        LINE_ANGLE_SNAP_DEGREES,
+      );
+    }
+    this.snapSession?.publishFinalBounds(boundsFromPoints([start, worldPoint]));
+    const graph = effectiveSceneGraph(
+      this.context.state.getGraph(),
+      this.context.localScene,
+    );
+    const toParent = invertAffine(
+      this.parentFrameId
+        ? autoLayoutWorldAffine(this.context, graph, this.parentFrameId)
+        : IDENTITY_AFFINE,
+    );
     const geometry = canonicalLinearSegment(
-      { x: this.startX, y: this.startY },
-      worldPoint,
+      mapAffinePoint(toParent, start),
+      mapAffinePoint(toParent, worldPoint),
     );
     return {
-      transform: {
-        ...geometry.transform,
-        ...this.localCreationPoint(geometry.transform),
-      },
+      transform: geometry.transform,
       points: { points: geometry.points },
     };
   }
 
   private boxGeometryPatch(worldPoint: Point): AuthoredGeometryPatch {
-    const x = Math.min(this.startX, worldPoint.x);
-    const y = Math.min(this.startY, worldPoint.y);
+    let width = Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX));
+    let height = Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY));
+    let x = Math.min(this.startX, worldPoint.x);
+    let y = Math.min(this.startY, worldPoint.y);
+    if (
+      this.shiftConstrained &&
+      this.config?.interaction.kind === 'viewport-box'
+    ) {
+      const side = Math.max(width, height);
+      width = side;
+      height = side;
+      x = worldPoint.x < this.startX ? this.startX - width : this.startX;
+      y = worldPoint.y < this.startY ? this.startY - height : this.startY;
+    }
     return {
       transform: {
         ...this.localCreationPoint({ x, y }),
-        width: Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX)),
-        height: Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY)),
+        width,
+        height,
         rotation: 0,
       },
     };
@@ -1049,6 +1101,7 @@ export class CreationHandler extends BaseInputHandler {
     const interactionId = options.interactionId ?? this.interactionId;
     const interactionGeneration = this.interactionGeneration;
     const state = this.context.state;
+    applyFramePlacementDefaults(localNode, parentId, state.getGraph());
     const label = `Create ${localNode.type}`;
     devTrace('creation.discrete-commit-requested', () => ({
       interactionId,
@@ -1185,6 +1238,7 @@ export class CreationHandler extends BaseInputHandler {
     this.lastRawPoint = null;
     this.snapSession = null;
     this.snapBypass = false;
+    this.shiftConstrained = false;
     this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     publishAutoLayoutInsertion(this.context, null);
     this.insertionPreview = null;

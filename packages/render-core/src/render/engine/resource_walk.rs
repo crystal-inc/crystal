@@ -1,5 +1,5 @@
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
-use crate::scene::shapes_pool::{Affine, local_affine};
+use crate::scene::shapes_pool::{instance_source_pose_base, Affine, local_affine};
 use std::collections::HashSet;
 
 use crate::render::paint::{
@@ -257,11 +257,15 @@ impl EffectiveOccurrenceResourceWalk {
                         self.stack[frame_index].variant_scheduled = true;
                         let scope = self.stack[frame_index].variant_scope.clone();
                         let variant_shape = source.get(variant).ok_or(SceneWalkError::Limit)?;
-                        // Same cancellation as the inline paint path: variant storage
-                        // position is not its placement inside this instance.
+                        // Share the paint path's source-root pose cancellation:
+                        // source canvas X/Y/rotation do not place instance content.
+                        let local = modifiers.map_or_else(
+                            || crate::scene::modifiers::EffectiveLocal::from_shape(variant_shape),
+                            |modifiers| modifiers.effective_local(variant_shape),
+                        );
                         let parent = self.stack[frame_index]
                             .world
-                            .concat(&Affine::translate(-variant_shape.x, -variant_shape.y));
+                            .concat(&instance_source_pose_base(&local));
                         self.push(variant, scope, parent)?;
                         continue;
                     }

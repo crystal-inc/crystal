@@ -31,11 +31,18 @@ export function discoverCaptureScrollRegions(
   return host.evaluate(
     ({ stateKey, maxNodes }) => {
       const state = globalThis as unknown as Record<string, unknown>;
-      const identity = { ids: new WeakMap<Element, number>(), next: 0, retained: new WeakSet<Element>() };
+      const identity = {
+        ids: new WeakMap<Element, number>(),
+        next: 0,
+        retained: new WeakSet<Element>(),
+      };
       state[`${stateKey}_identity`] = identity;
       const keyOf = (el: Element) => {
         let key = identity.ids.get(el);
-        if (key === undefined) { key = identity.next++; identity.ids.set(el, key); }
+        if (key === undefined) {
+          key = identity.next++;
+          identity.ids.set(el, key);
+        }
         return key;
       };
       const componentRoots: string[] = [];
@@ -110,11 +117,21 @@ export function discoverCaptureScrollRegions(
           }
           next = next.nextElementSibling;
         }
-        if (end > start) {
+        // A following overlapping section can end the reserved story before
+        // the source sticky release. Keep that unsupported overlap static;
+        // publishing a shortened scene would place its active range outside it.
+        if (end > activeEnd) {
           const rootKey = `${stateKey}_component_${componentRoots.length}`;
           componentRoots.push(rootKey);
           state[rootKey] = el;
-          pinned.push({ start, end, activeEnd, ownerSourceKey: keyOf(el), rootKey, top: parseFloat(cs.top) || 0 });
+          pinned.push({
+            start,
+            end,
+            activeEnd,
+            ownerSourceKey: keyOf(el),
+            rootKey,
+            top: parseFloat(cs.top) || 0,
+          });
         }
       };
       const add = (el: HTMLElement, isDocument: boolean) => {
@@ -297,7 +314,10 @@ export function restoreCaptureScrollRegions(
         delete state[stateKey];
         delete state[`${stateKey}_roots`];
         delete state[`${stateKey}_identity`];
-        for (const root of (state[`${stateKey}_componentRoots`] as string[] | undefined) ?? []) delete state[root];
+        for (const root of (state[`${stateKey}_componentRoots`] as
+          | string[]
+          | undefined) ?? [])
+          delete state[root];
         delete state[`${stateKey}_componentRoots`];
       }
     },

@@ -11,6 +11,15 @@ import {
   type NativeProcessStep,
 } from '../scripts/build/native.ts';
 
+const credentialSigning = () => ({
+  kind: 'development' as const,
+  identity: 'Apple Development: Crystal',
+  credentials: {
+    profilePath: '/profiles/crystal.provisionprofile',
+    entitlements: '<plist><dict/></plist>',
+  },
+});
+
 const nativeIndexHtml =
   '<html><head></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>';
 const readNativeFile = (path: string) =>
@@ -54,6 +63,7 @@ describe('native lifecycle', () => {
     const refreshed: string[] = [];
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
+      credentialSigning,
       refreshLocalAiManifest: async (app) => {
         refreshed.push(app);
       },
@@ -65,7 +75,6 @@ describe('native lifecycle', () => {
       worktreeLabel: () => 'hosted',
       waitForDevServer: async () => {},
       tmpDirectory: '/tmp',
-      signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
       uniqueId: () => 'test-hosted-install',
       exists: () => false,
       remove: () => {},
@@ -125,6 +134,7 @@ describe('native lifecycle', () => {
 
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
+      credentialSigning,
       refreshLocalAiManifest: async () => {},
       readFile: (path) =>
         path.endsWith('/index.html')
@@ -137,7 +147,6 @@ describe('native lifecycle', () => {
       worktreeLabel: () => 'feature/ports',
       waitForDevServer,
       tmpDirectory: '/tmp',
-      signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
       uniqueId: () => 'test-install',
       exists: () => true,
       remove: (path) => files.push(`remove ${path}`),
@@ -181,6 +190,7 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'http://localhost:3111' },
         args: [
           'tauri',
           'build',
@@ -207,7 +217,6 @@ describe('native lifecycle', () => {
             },
             plugins: {
               'deep-link': { desktop: { schemes: ['crystal-auth-dev-s1'] } },
-              'crystal-credentials': { apiOrigin: 'http://localhost:3111' },
             },
           }),
         ],
@@ -259,14 +268,24 @@ describe('native lifecycle', () => {
       args: [
         '--force',
         '--sign',
-        'Crystal Local Development',
+        'Apple Development: Crystal',
+        '--entitlements',
+        expect.stringContaining('/credentials.plist'),
         '/Applications/.Crystal 3111.test-install.staging.app',
       ],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
+    expect(files).toContain(
+      'write /tmp/crystal-dev-app-bundles/s1/native.stderr.log: ',
+    );
     expect(steps.at(-1)).toEqual({
       command: 'open',
-      args: ['-W', '/Applications/Crystal 3111.app'],
+      args: [
+        '-W',
+        '--stderr',
+        '/tmp/crystal-dev-app-bundles/s1/native.stderr.log',
+        '/Applications/Crystal 3111.app',
+      ],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
   });
@@ -279,13 +298,14 @@ describe('native lifecycle', () => {
       .mockResolvedValue();
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
+      credentialSigning,
       refreshLocalAiManifest: async () => {},
       readFile: readNativeFile,
       waitForDevServer,
       env: {},
       worktreeLabel: () => 'main',
-      signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
       uniqueId: () => 'slot-zero',
+      tmpDirectory: '/tmp',
       makeDirectory: () => {},
       writeFile: (_path, content) => files.push(content),
       copy: () => {},
@@ -305,6 +325,8 @@ describe('native lifecycle', () => {
     );
     expect(steps.at(-1)?.args).toEqual([
       '-W',
+      '--stderr',
+      '/tmp/crystal-dev-app-bundles/s0/native.stderr.log',
       '/Applications/Crystal 3011.app',
     ]);
   });
@@ -315,11 +337,11 @@ describe('native lifecycle', () => {
     await expect(
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
+        credentialSigning,
         refreshLocalAiManifest: async () => {},
         readFile: readNativeFile,
         waitForDevServer: () => Promise.resolve(),
         realpath: () => '/canonical/worktree',
-        signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
         worktreeLabel: () => 'main',
         uniqueId: () => 'failed-signature',
         env: {},
@@ -352,11 +374,11 @@ describe('native lifecycle', () => {
     await expect(
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
+        credentialSigning,
         refreshLocalAiManifest: async () => {},
         readFile: readNativeFile,
         waitForDevServer: () => Promise.resolve(),
         realpath: () => '/canonical/worktree',
-        signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
         uniqueId: () => 'failed-promotion',
         env: {},
         worktreeLabel: () => 'main',
@@ -378,7 +400,7 @@ describe('native lifecycle', () => {
     expect(files).not.toContain(`remove ${backup}`);
   });
 
-  it('requires a stable signing identity before building the dev app', async () => {
+  it('requires credential provisioning before building the dev app', async () => {
     const steps: NativeProcessStep[] = [];
     await expect(
       runNativeLifecycle('dev', {
@@ -386,7 +408,9 @@ describe('native lifecycle', () => {
         refreshLocalAiManifest: async () => {},
         readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
         realpath: () => '/canonical/worktree',
-        signingIdentities: () => '0 valid identities found',
+        credentialSigning: () => {
+          throw new Error('Apple Development profile is required');
+        },
         env: {},
         makeDirectory: () => {},
         writeFile: () => {},
@@ -395,9 +419,7 @@ describe('native lifecycle', () => {
           return Promise.resolve();
         },
       }),
-    ).rejects.toThrow(
-      'Create the Crystal Local Development code-signing certificate',
-    );
+    ).rejects.toThrow('Apple Development profile is required');
     expect(steps).toEqual([]);
   });
 
@@ -407,6 +429,7 @@ describe('native lifecycle', () => {
 
     await runNativeLifecycle('release', {
       repoRoot: '/workspace/crystal',
+      credentialSigning,
       refreshLocalAiManifest: async () => {},
       env: { VITE_API_URL: 'https://api.example.test' },
       readFile: (path) =>
@@ -467,16 +490,15 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'https://api.example.test' },
+        args: ['tauri', 'build', '--no-sign'],
+        cwd: '/workspace/crystal/apps/native/src-tauri',
+      },
+      {
+        command: '/bin/cp',
         args: [
-          'tauri',
-          'build',
-          '--no-sign',
-          '--config',
-          JSON.stringify({
-            plugins: {
-              'crystal-credentials': { apiOrigin: 'https://api.example.test' },
-            },
-          }),
+          '/profiles/crystal.provisionprofile',
+          '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app/Contents/embedded.provisionprofile',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
@@ -494,7 +516,7 @@ describe('native lifecycle', () => {
         args: [
           '--force',
           '--sign',
-          '-',
+          'Apple Development: Crystal',
           '--entitlements',
           '/workspace/crystal/packages/plugins/plugin-runtime-native/macos/plugin-host.entitlements',
           '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app/Contents/XPCServices/CrystalPluginHost.xpc',
@@ -506,7 +528,7 @@ describe('native lifecycle', () => {
         args: [
           '--force',
           '--sign',
-          '-',
+          'Apple Development: Crystal',
           '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app/Contents/Resources/local-ai/bin/node',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
@@ -516,7 +538,9 @@ describe('native lifecycle', () => {
         args: [
           '--force',
           '--sign',
-          '-',
+          'Apple Development: Crystal',
+          '--entitlements',
+          expect.stringContaining('/credentials.plist'),
           '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
@@ -549,6 +573,7 @@ describe('native lifecycle', () => {
     const steps: NativeProcessStep[] = [];
     await runNativeLifecycle('release', {
       repoRoot: '/workspace/crystal',
+      credentialSigning,
       refreshLocalAiManifest: async () => {},
       env: devStackEnv(devStack(2)),
       readFile: (path) =>
@@ -607,6 +632,7 @@ describe('native lifecycle', () => {
 
     await runNativeLifecycle('e2e', {
       repoRoot: '/workspace/crystal',
+      credentialSigning,
       refreshLocalAiManifest: async () => {},
       readFile: (path) => {
         if (path.endsWith('tauri.e2e.conf.json')) {
@@ -670,10 +696,10 @@ describe('native lifecycle', () => {
         command: 'pnpm',
         args: ['build:e2e'],
         cwd: '/workspace/crystal/apps/native',
-        env: { VITE_API_URL: 'http://localhost:3011' },
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'http://localhost:3011' },
         args: [
           'tauri',
           'build',
@@ -681,13 +707,14 @@ describe('native lifecycle', () => {
           '--features',
           'e2e-runtime',
           '--config',
-          '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794","plugins":{"crystal-credentials":{"apiOrigin":"http://localhost:3011"}}}',
+          '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794"}',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
     ]);
     expect(steps[6]?.args).not.toContain('--debug');
     expect(steps.slice(7).map(({ command }) => command)).toEqual([
+      '/bin/cp',
       '/usr/bin/xattr',
       'codesign',
       'codesign',
@@ -739,6 +766,7 @@ it('binds the code-owned provider catalog to the actual release bundle before si
   let resource: Record<string, unknown> | undefined;
   await runNativeLifecycle('release', {
     repoRoot: '/workspace/crystal',
+    credentialSigning,
     release: { version: '1.2.3', outputDirectory: '/tmp/ticket07-release' },
     readFile: (path) =>
       path.endsWith('/Info.plist')
@@ -774,3 +802,75 @@ it('binds the code-owned provider catalog to the actual release bundle before si
   );
   expect(events.indexOf('signed')).toBeGreaterThan(0);
 });
+
+it.each([undefined, 5])(
+  'reports fixed release build boundaries and stops at a failed build (%s)',
+  async (failedIndex) => {
+    const messages: string[] = [];
+    const phases = [
+      'wasm',
+      'mcp',
+      'local-ai-server',
+      'local-ai-resources',
+      'frontend',
+      'native-app',
+    ];
+    const failure = new Error('private source path and compiler output');
+    let count = 0;
+    let copied = false;
+    const pending = runNativeLifecycle('release', {
+      repoRoot: '/workspace/crystal',
+      credentialSigning,
+      reportProgress: (message) => messages.push(message),
+      readFile: (path) =>
+        path.endsWith('/Info.plist')
+          ? '<plist><dict><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>'
+          : readNativeFile(path),
+      writeFile: () => {},
+      readExecutableHeader: () =>
+        new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1]),
+      realpath: () => '/canonical/worktree',
+      env: {},
+      remove: () => {},
+      makeDirectory: () => {},
+      copy: () => {
+        expect(messages.at(-1)).toBe('Release step: copy-app started');
+        copied = true;
+      },
+      refreshLocalAiManifest: async () => {},
+      run: async () => {
+        if (count < phases.length) {
+          expect(messages.at(-1)).toBe(
+            `Release step: ${phases[count]} started`,
+          );
+          if (count++ === failedIndex) throw failure;
+        }
+      },
+    });
+    if (failedIndex === undefined) {
+      await pending;
+      expect(copied).toBe(true);
+      expect(messages.slice(0, 14)).toEqual([
+        'Release step: wasm started',
+        'Release step: wasm finished',
+        'Release step: mcp started',
+        'Release step: mcp finished',
+        'Release step: local-ai-server started',
+        'Release step: local-ai-server finished',
+        'Release step: local-ai-resources started',
+        'Release step: local-ai-resources finished',
+        'Release step: frontend started',
+        'Release step: frontend finished',
+        'Release step: native-app started',
+        'Release step: native-app finished',
+        'Release step: copy-app started',
+        'Release step: copy-app finished',
+      ]);
+    } else {
+      await expect(pending).rejects.toBe(failure);
+      expect(copied).toBe(false);
+      expect(messages.at(-1)).toBe('Release step: native-app failed');
+      expect(messages).toHaveLength(12);
+    }
+  },
+);

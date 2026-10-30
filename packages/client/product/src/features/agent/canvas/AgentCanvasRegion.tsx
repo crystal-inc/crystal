@@ -1,7 +1,4 @@
 import { useId, useState, type CSSProperties } from 'react';
-import { Check } from '@repo/ui-kit/icons';
-import { resolveBoxLabelPlacementFromCorners } from '@repo/renderer';
-import { AGENT_CANVAS_LABELS } from './agentCanvasLabels';
 import type { AgentCanvasActivityItem } from './canvasActivity';
 import type { AgentCanvasGeometry } from './agentCanvasGeometry';
 import './AgentCanvasActivity.css';
@@ -10,11 +7,9 @@ import './AgentCanvasActivity.css';
 export function AgentCanvasRegion({
   item,
   geometry,
-  showLabel = true,
 }: {
   item: AgentCanvasActivityItem;
   geometry: AgentCanvasGeometry;
-  showLabel?: boolean;
 }) {
   const id = useId();
   const [mountedAtMs] = useState(Date.now);
@@ -23,19 +18,7 @@ export function AgentCanvasRegion({
   const points = geometry.points
     .map((point) => `${point.x - geometry.left},${point.y - geometry.top}`)
     .join(' ');
-  const label =
-    item.phase === 'error'
-      ? AGENT_CANVAS_LABELS.error
-      : AGENT_CANVAS_LABELS[item.operation][item.phase === 'settled' ? 'settled' : 'working'];
-  const placement = resolveBoxLabelPlacementFromCorners(geometry.points, { side: 'top', align: 'start', gapPx: 8 });
-  const captionAbove = placement && placement.normal.x * -placement.tangent.y + placement.normal.y * placement.tangent.x < 0;
-  const captionStyle: CSSProperties | undefined = placement ? {
-    left: placement.anchor.x + placement.normal.x * placement.gapPx - geometry.left,
-    top: placement.anchor.y + placement.normal.y * placement.gapPx - geometry.top,
-    transform: `rotate(${placement.angleRad}rad) translateY(${captionAbove ? '-100%' : '0'})`,
-    transformOrigin: '0 0',
-  } : undefined;
-  const outline = (className: string, extra?: { pathLength?: string; vectorEffect?: 'non-scaling-stroke' }) => geometry.path
+  const outline = (className: string, extra?: { vectorEffect?: 'non-scaling-stroke' }) => geometry.path
     ? <path className={className} d={geometry.path} transform={`translate(${-geometry.left},${-geometry.top})`} {...extra} />
     : <polygon className={className} points={points} {...extra} />;
   const style = {
@@ -75,19 +58,7 @@ export function AgentCanvasRegion({
           />
         </g>
         {outline('agent-canvas-rim', { vectorEffect: 'non-scaling-stroke' })}
-        {outline('agent-canvas-trace', { pathLength: '100', vectorEffect: 'non-scaling-stroke' })}
       </svg>
-      {showLabel && placement ? (
-        <div className='agent-canvas-caption' style={captionStyle}>
-          {item.phase === 'settled' ? (
-            <Check size={12} />
-          ) : (
-            <span className='agent-canvas-signal' />
-          )}
-          <span className='agent-canvas-caption-agent'>AI</span>
-          <span>{label}</span>
-        </div>
-      ) : null}
     </div>
   );
 }

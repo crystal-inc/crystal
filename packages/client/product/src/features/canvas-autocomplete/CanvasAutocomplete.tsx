@@ -1,3 +1,4 @@
+import { useProductCapability } from '@/features/product-access/useProductAccess';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -28,10 +29,7 @@ function CanvasAutocompleteForDocument() {
   const doc = useWorkspaceDoc();
   // Keyed per document instance so a document switch remounts the runtime.
   return (
-    <CanvasAutocompleteSession
-      key={`${doc.id}:${doc.instanceId}`}
-      doc={doc}
-    />
+    <CanvasAutocompleteSession key={`${doc.id}:${doc.instanceId}`} doc={doc} />
   );
 }
 
@@ -41,5 +39,8 @@ function CanvasAutocompleteForDocument() {
  */
 export function CanvasAutocomplete() {
   const { autocomplete } = useCanvasPreferences();
-  return autocomplete === 'on' ? <CanvasAutocompleteForDocument /> : null;
+  const available = useProductCapability('crystal-ai');
+  return available && autocomplete === 'on' ? (
+    <CanvasAutocompleteForDocument />
+  ) : null;
 }

@@ -53,14 +53,25 @@ export type {
 export {
   DEFAULT_WORKSPACE_NAME,
   createLocalWorkspaceCatalog,
+  flushRetainedLocalCatalogs,
+  getLocalWorkspaceCatalogBinding,
+  type LocalWorkspaceCatalogBinding,
   type LocalWorkspaceCatalogOptions,
 } from './catalog';
 export {
+  PAGE_PREVIEW_HEIGHT,
+  PAGE_PREVIEW_PRESET,
+  PAGE_PREVIEW_WIDTH,
   WorkspacePreviewCodecError,
   decodeWorkspacePreviewManifest,
   parseWorkspacePreviewLease,
 } from './preview';
 export type {
+  PagePreviewPreset,
+  PagePreviewReader,
+  PagePreviewRecord,
+  PagePreviewRepository,
+  PagePreviewWriter,
   WorkspacePreviewAsset,
   WorkspacePreviewLease,
   WorkspacePreviewManifest,
@@ -77,6 +88,8 @@ export {
   type WorkspaceFreshDocumentDecision,
   type WorkspaceDocumentSnapshot,
   type WorkspaceFontResource,
+  type WorkspaceFontMetadata,
+  type WorkspaceStoredFontResource,
   type WorkspaceImageResource,
 } from './doc/WorkspaceDoc';
 export {
@@ -115,6 +128,8 @@ export {
   type WorkspaceImageStoreProvider,
 } from './doc/workspaceImageStore';
 export {
+  DEFAULT_PAGE_CANVAS_COLOR,
+  pagePreviewBackground,
   parsePageCanvasBackground,
   type PageCanvasBackground,
   type PageCanvasBackgroundPattern,
@@ -238,3 +253,10 @@ export {
   type CompactConversion,
   type CompactConversionDiagnostic,
 } from './compact/compactFromWorkspace';
+
+export {
+  parseWorkspaceRef,
+  workspaceRefKey,
+  type WorkspaceRef,
+  type WorkspaceOrigin,
+} from './doc/WorkspaceRef';

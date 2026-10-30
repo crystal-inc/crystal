@@ -927,3 +927,46 @@ describe('LocalScene — rebind (page switch)', () => {
     expect(fires).toBe(1);
   });
 });
+
+describe('LocalScene — subscription lifecycle during notification', () => {
+  it.each(['override', 'clear', 'canonical-remove', 'rebind'] as const)(
+    '%s does not deliver an in-flight change to a replacement subscription',
+    (change) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createTestNode('text');
+      graph.addNode(node);
+      const scene = new LocalScene(graph);
+      const owner = scene.forOwner('preview');
+      owner.overrideNode(node.id, { transform: { width: 200 } });
+      let calls = 0;
+      let unsubscribe = () => {};
+      const subscribe = () => {
+        unsubscribe = scene.subscribe(() => {
+          calls++;
+          unsubscribe();
+          // Bound the reproducer itself so broken dispatch cannot hang the runner.
+          if (calls < 3) subscribe();
+        });
+      };
+      subscribe();
+      switch (change) {
+        case 'override':
+          owner.overrideNode(node.id, { transform: { width: 300 } });
+          break;
+        case 'clear':
+          owner.clear();
+          break;
+        case 'canonical-remove':
+          scene.handleRealNodeRemoved(node.id);
+          break;
+        case 'rebind':
+          scene.rebind(createStandaloneSceneGraph());
+          break;
+      }
+      expect(calls).toBe(1);
+      scene.forOwner('next-change').addGhost(createTestNode('rect'), null);
+      expect(calls).toBe(2);
+      unsubscribe();
+    },
+  );
+});

@@ -1,3 +1,4 @@
+import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
   AgentSessionEvent,
   AgentSessionEventPayload,
@@ -6,17 +7,39 @@ import type {
 } from '@repo/api-contracts';
 import type { AgentToolCardStatus } from '@/features/ai-agent/domain/aiNotices';
 import { projectAgentActivity, type AgentActivityTrace } from './agentActivity';
+import type { AgentStandaloneActivity } from './agentStandaloneActivity';
 
 /** A pure projection of the ordered session log. `lastSeq` makes replay after reconnect idempotent. */
-export type AgentTurnPhase = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
-export type AgentSubagentStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+export type AgentTurnPhase =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+export type AgentSubagentStatus =
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
 
 export interface AgentTextItem {
   readonly kind: 'text';
+  readonly artifactSeq?: number;
   readonly step: number;
+  /** A continued assistant message gets a new segment after a user message. */
+  readonly segmentSeq?: number;
+  readonly messageId?: string;
   readonly attempt: number;
   readonly text: string;
   readonly final: boolean;
+}
+export interface AgentUserMessageItem {
+  readonly kind: 'user-message';
+  readonly messageId: string;
+  readonly text: string;
+  readonly attachmentIds: readonly string[];
+  readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+  readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
 }
 export interface AgentToolItem {
   readonly kind: 'tool';
@@ -29,8 +52,14 @@ export interface AgentToolItem {
   readonly changedIds: readonly string[];
   readonly lint: Readonly<{ errorCount: number; warningCount: number }> | null;
   readonly lookAssetRefs: readonly string[];
-  readonly photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
-  readonly photoAttributions: readonly Readonly<{ credit: string; pageUrl: string }>[];
+  readonly photoAttribution: Readonly<{
+    credit: string;
+    pageUrl: string;
+  }> | null;
+  readonly photoAttributions: readonly Readonly<{
+    credit: string;
+    pageUrl: string;
+  }>[];
 }
 export interface AgentNoticeItem {
   readonly kind: 'notice';
@@ -49,121 +78,459 @@ export interface AgentChildItem {
   readonly done: boolean;
   readonly status: AgentSubagentStatus;
   readonly code: AgentTurnFailureCode | null;
-  readonly overall: number | null;
   readonly items: readonly AgentTimelineItem[];
 }
-export type AgentTimelineItem = AgentTextItem | AgentToolItem | AgentNoticeItem | AgentChildItem;
-export interface AgentReview {
-  readonly lint: readonly Readonly<{ round: number; errorCount: number; warningCount: number }>[];
-  readonly critiques: readonly Readonly<{
-    round: number;
-    overall: number;
-    scores: Readonly<Record<string, number>>;
-    fixes: readonly Readonly<{ target: string; fix: string }>[];
-  }>[];
-}
+export type AgentTimelineItem =
+  | AgentStandaloneActivity
+  | AgentTextItem
+  | AgentUserMessageItem
+  | AgentToolItem
+  | AgentNoticeItem
+  | AgentChildItem;
 export interface AgentTimelineTurn {
   readonly turnId: string;
   readonly ordinal: number | null;
   readonly userText: string | null;
+  readonly fileDeviceId?: string;
   readonly attachmentIds: readonly string[];
+  readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+  readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   readonly phase: AgentTurnPhase;
   readonly startedAtMs: number | null;
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
   readonly items: readonly AgentTimelineItem[];
   readonly activity?: AgentActivityTrace;
-  readonly review: AgentReview;
-  readonly undone: Readonly<{ result: 'undone' | 'partial'; reverted: number; skipped: number; seq: number }> | null;
+  readonly undone: Readonly<{
+    result: 'undone' | 'partial';
+    reverted: number;
+    skipped: number;
+    seq: number;
+  }> | null;
 }
 export interface AgentTimeline {
   readonly lastSeq: number;
+  readonly artifacts?: readonly AgentArtifactEntry[];
   readonly turns: readonly AgentTimelineTurn[];
 }
 
 export const EMPTY_AGENT_TIMELINE: AgentTimeline = { lastSeq: 0, turns: [] };
-const EMPTY_REVIEW: AgentReview = { lint: [], critiques: [] };
-const newChild = (childSessionId: string): AgentChildItem => ({ kind: 'child', childSessionId, toolCallId: null, index: null, name: null, brief: null, frameId: null, done: false, status: 'running', code: null, overall: null, items: [] });
+const newChild = (childSessionId: string): AgentChildItem => ({
+  kind: 'child',
+  childSessionId,
+  toolCallId: null,
+  index: null,
+  name: null,
+  brief: null,
+  frameId: null,
+  done: false,
+  status: 'running',
+  code: null,
+  items: [],
+});
 
 export function isTerminalPhase(phase: AgentTurnPhase): boolean {
   return phase === 'completed' || phase === 'failed' || phase === 'cancelled';
 }
 
-function replaceAt<T>(items: readonly T[], index: number, item: T): readonly T[] {
+function replaceAt<T>(
+  items: readonly T[],
+  index: number,
+  item: T,
+): readonly T[] {
   return [...items.slice(0, index), item, ...items.slice(index + 1)];
 }
 
-function freezeText(items: readonly AgentTimelineItem[]): readonly AgentTimelineItem[] {
+function settleItems(
+  items: readonly AgentTimelineItem[],
+): readonly AgentTimelineItem[] {
   return items.map((item) => {
-    if (item.kind === 'text') return item.final ? item : { ...item, final: true };
-    if (item.kind === 'child') return { ...item, items: freezeText(item.items) };
+    if (item.kind === 'activity' && item.status === 'running')
+      return { ...item, status: 'interrupted' };
+    if (item.kind === 'text')
+      return item.final ? item : { ...item, final: true };
+    if (item.kind === 'child')
+      return { ...item, items: settleItems(item.items) };
     return item;
   });
 }
 
+function startsMessageSegment(item: AgentTimelineItem): boolean {
+  return item.kind === 'user-message' || item.kind === 'activity';
+}
+
 function newTool(toolCallId: string, name: string): AgentToolItem {
-  return { kind: 'tool', toolCallId, name, subject: null, count: 0, status: 'running', changedIds: [], lint: null, lookAssetRefs: [], photoAttribution: null, photoAttributions: [] };
+  return {
+    kind: 'tool',
+    toolCallId,
+    name,
+    subject: null,
+    count: 0,
+    status: 'running',
+    changedIds: [],
+    lint: null,
+    lookAssetRefs: [],
+    photoAttribution: null,
+    photoAttributions: [],
+  };
 }
 
-function upsertTool(items: readonly AgentTimelineItem[], toolCallId: string, create: () => AgentToolItem, update: (tool: AgentToolItem) => AgentToolItem): readonly AgentTimelineItem[] {
-  const index = items.findIndex((item) => item.kind === 'tool' && item.toolCallId === toolCallId);
-  return index < 0 ? [...items, update(create())] : replaceAt(items, index, update(items[index] as AgentToolItem));
+function upsertTool(
+  items: readonly AgentTimelineItem[],
+  toolCallId: string,
+  create: () => AgentToolItem,
+  update: (tool: AgentToolItem) => AgentToolItem,
+): readonly AgentTimelineItem[] {
+  const index = items.findIndex(
+    (item) => item.kind === 'tool' && item.toolCallId === toolCallId,
+  );
+  return index < 0
+    ? [...items, update(create())]
+    : replaceAt(items, index, update(items[index] as AgentToolItem));
 }
 
-function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEventPayload, seq: number): readonly AgentTimelineItem[] {
+function applyItem(
+  items: readonly AgentTimelineItem[],
+  payload: AgentSessionEventPayload,
+  seq: number,
+  artifactSeq?: number,
+): readonly AgentTimelineItem[] {
   switch (payload.kind) {
+    case 'context.compaction': {
+      const index = items.findLastIndex(
+        (item) =>
+          item.kind === 'activity' &&
+          item.name === 'compaction' &&
+          item.status === 'running',
+      );
+      if (payload.status === 'running')
+        return index < 0
+          ? [
+              ...items,
+              { kind: 'activity', name: 'compaction', seq, status: 'running' },
+            ]
+          : items;
+      const item = items[index];
+      return item?.kind === 'activity'
+        ? replaceAt(items, index, { ...item, status: 'completed' })
+        : items;
+    }
+    case 'message.received':
+      return items.some(
+        (item) =>
+          item.kind === 'user-message' && item.messageId === payload.messageId,
+      )
+        ? items
+        : [
+            ...items,
+            {
+              kind: 'user-message',
+              messageId: payload.messageId,
+              text: payload.text,
+              attachmentIds: payload.attachmentIds,
+              ...(payload.fileMentions?.length
+                ? { fileMentions: payload.fileMentions }
+                : {}),
+              ...(payload.localFiles?.length
+                ? { localFiles: payload.localFiles }
+                : {}),
+            },
+          ];
     case 'message.delta': {
-      const index = items.findIndex((item) => item.kind === 'text' && item.step === payload.step);
-      if (index < 0) return [...items, { kind: 'text', step: payload.step, attempt: payload.attempt, text: payload.delta, final: false }];
+      const imageContext = artifactSeq === undefined ? {} : { artifactSeq };
+      const identity =
+        payload.messageId === undefined ? {} : { messageId: payload.messageId };
+      const index = items.findLastIndex(
+        (item) => item.kind === 'text' && item.step === payload.step,
+      );
+      if (index < 0)
+        return [
+          ...items,
+          {
+            kind: 'text',
+            ...imageContext,
+            ...identity,
+            step: payload.step,
+            attempt: payload.attempt,
+            text: payload.delta,
+            final: false,
+          },
+        ];
       const text = items[index] as AgentTextItem;
       if (text.final || payload.attempt < text.attempt) return items;
-      return replaceAt(items, index, payload.attempt > text.attempt ? { ...text, attempt: payload.attempt, text: payload.delta } : { ...text, text: text.text + payload.delta });
+      if (payload.attempt > text.attempt) {
+        // Retried steps replace only assistant output; accepted user messages survive.
+        const retried: AgentTextItem = {
+          kind: 'text',
+          ...imageContext,
+          step: payload.step,
+          ...identity,
+          attempt: payload.attempt,
+          text: payload.delta,
+          final: false,
+        };
+        if (
+          items.slice(index + 1).some(startsMessageSegment) ||
+          (payload.messageId !== undefined &&
+            payload.messageId !== text.messageId)
+        )
+          return [
+            ...items.filter(
+              (item) => item.kind !== 'text' || item.step !== payload.step,
+            ),
+            { ...retried, segmentSeq: seq },
+          ];
+        return items.flatMap((item, position) =>
+          item.kind === 'text' && item.step === payload.step
+            ? position === index
+              ? [retried]
+              : []
+            : [item],
+        );
+      }
+      if (
+        items.slice(index + 1).some(startsMessageSegment) ||
+        (payload.messageId !== undefined &&
+          payload.messageId !== text.messageId)
+      )
+        return [
+          ...items,
+          {
+            kind: 'text',
+            ...imageContext,
+            step: payload.step,
+            segmentSeq: seq,
+            ...identity,
+            attempt: payload.attempt,
+            text: payload.delta,
+            final: false,
+          },
+        ];
+      return replaceAt(items, index, {
+        ...text,
+        ...imageContext,
+        text: text.text + payload.delta,
+      });
     }
     case 'message.completed': {
-      const index = items.findIndex((item) => item.kind === 'text' && item.step === payload.step);
-      if (index < 0) return [...items, { kind: 'text', step: payload.step, attempt: 1, text: payload.text, final: true }];
+      const imageContext = artifactSeq === undefined ? {} : { artifactSeq };
+      const index = items.findLastIndex(
+        (item) => item.kind === 'text' && item.step === payload.step,
+      );
+      if (index < 0)
+        return [
+          ...items,
+          {
+            kind: 'text',
+            ...imageContext,
+            step: payload.step,
+            attempt: 1,
+            text: payload.text,
+            final: true,
+          },
+        ];
       const text = items[index] as AgentTextItem;
-      return text.final ? items : replaceAt(items, index, { ...text, text: payload.text, final: true });
+      if (text.final) return items;
+      const boundaryAfterLast = items
+        .slice(index + 1)
+        .some(startsMessageSegment);
+      let offset = 0;
+      // Completion contains the full step, including text before steering. Reconcile
+      // it over the existing segment boundaries instead of repeating that prefix.
+      const completed = items.map((item, position) => {
+        if (item.kind !== 'text' || item.step !== payload.step) return item;
+        const end =
+          position === index && !boundaryAfterLast
+            ? payload.text.length
+            : offset + item.text.length;
+        const updated = {
+          ...item,
+          ...(position === index && !boundaryAfterLast ? imageContext : {}),
+          text: payload.text.slice(offset, end),
+          final: true,
+        };
+        offset = end;
+        return updated;
+      });
+      return offset < payload.text.length
+        ? [
+            ...completed,
+            {
+              kind: 'text',
+              ...imageContext,
+              step: payload.step,
+              segmentSeq: seq,
+              attempt: text.attempt,
+              text: payload.text.slice(offset),
+              final: true,
+            },
+          ]
+        : completed;
     }
     case 'message.retracted':
-      return items.filter((item) => item.kind !== 'text' || item.step !== payload.step);
+      return items.filter(
+        (item) => item.kind !== 'text' || item.step !== payload.step,
+      );
     case 'tool.started':
-      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, name: payload.name, subject: payload.subject, count: payload.count, activitySeq: tool.activitySeq ?? seq }));
+      return upsertTool(
+        items,
+        payload.toolCallId,
+        () => newTool(payload.toolCallId, payload.name),
+        (tool) => ({
+          ...tool,
+          name: payload.name,
+          subject: payload.subject,
+          count: payload.count,
+          activitySeq: tool.activitySeq ?? seq,
+        }),
+      );
     case 'tool.completed':
-      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, status: 'completed', subject: payload.subject, count: payload.count, changedIds: payload.changedIds, lint: payload.lint, photoAttribution: payload.photoAttribution ?? null, photoAttributions: payload.photoAttributions ?? (payload.photoAttribution ? [payload.photoAttribution] : []) }));
+      return upsertTool(
+        items,
+        payload.toolCallId,
+        () => newTool(payload.toolCallId, payload.name),
+        (tool) => ({
+          ...tool,
+          status: 'completed',
+          subject: payload.subject,
+          count: payload.count,
+          changedIds: payload.changedIds,
+          lint: payload.lint,
+          photoAttribution: payload.photoAttribution ?? null,
+          photoAttributions:
+            payload.photoAttributions ??
+            (payload.photoAttribution ? [payload.photoAttribution] : []),
+        }),
+      );
     case 'tool.failed':
-      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, status: 'failed' }));
-    case 'look.image':
-      return upsertTool(items, payload.toolCallId, () => ({ ...newTool(payload.toolCallId, 'look'), status: 'completed' }), (tool) => tool.lookAssetRefs.includes(payload.assetRef) ? tool : { ...tool, lookAssetRefs: [...tool.lookAssetRefs, payload.assetRef] });
+      return upsertTool(
+        items,
+        payload.toolCallId,
+        () => newTool(payload.toolCallId, payload.name),
+        (tool) => ({ ...tool, status: 'failed' }),
+      );
+    case 'artifact.available':
+      return upsertTool(
+        items,
+        payload.toolCallId,
+        () => ({ ...newTool(payload.toolCallId, 'look'), status: 'completed' }),
+        (tool) =>
+          tool.lookAssetRefs.includes(
+            payload.artifact.kind === 'image'
+              ? payload.artifact.assetRef
+              : `artifact:${payload.artifact.id}`,
+          )
+            ? tool
+            : {
+                ...tool,
+                lookAssetRefs: [
+                  ...tool.lookAssetRefs,
+                  payload.artifact.kind === 'image'
+                    ? payload.artifact.assetRef
+                    : `artifact:${payload.artifact.id}`,
+                ],
+              },
+      );
     case 'notice':
-      return [...items, { kind: 'notice', seq, code: payload.code, severity: payload.severity }];
+      return [
+        ...items,
+        { kind: 'notice', seq, code: payload.code, severity: payload.severity },
+      ];
     case 'agent.spawned': {
-      const index = items.findIndex((item) => item.kind === 'child' && item.childSessionId === payload.childSessionId);
-      const child = index < 0 ? newChild(payload.childSessionId) : items[index] as AgentChildItem;
-      const updated = { ...child, toolCallId: payload.toolCallId, index: payload.index, name: payload.name, brief: payload.brief, frameId: payload.frameId };
+      const index = items.findIndex(
+        (item) =>
+          item.kind === 'child' &&
+          item.childSessionId === payload.childSessionId,
+      );
+      const child =
+        index < 0
+          ? newChild(payload.childSessionId)
+          : (items[index] as AgentChildItem);
+      const updated = {
+        ...child,
+        toolCallId: payload.toolCallId,
+        index: payload.index,
+        name: payload.name,
+        brief: payload.brief,
+        frameId: payload.frameId,
+      };
       return index < 0 ? [...items, updated] : replaceAt(items, index, updated);
     }
     case 'agent.completed':
-      return items.map((item) => item.kind === 'child' && item.childSessionId === payload.childSessionId ? { ...item, done: true, status: payload.status, code: payload.code, overall: payload.overall ?? item.overall, frameId: payload.frameId, items: freezeText(item.items) } : item);
+      return items.map((item) =>
+        item.kind === 'child' && item.childSessionId === payload.childSessionId
+          ? {
+              ...item,
+              done: true,
+              status: payload.status,
+              code: payload.code,
+              frameId: payload.frameId,
+              items: settleItems(item.items),
+            }
+          : item,
+      );
     default:
       return items;
   }
 }
 
-function applyToChild(items: readonly AgentTimelineItem[], path: readonly string[], payload: AgentSessionEventPayload, seq: number): readonly AgentTimelineItem[] {
+function applyToChild(
+  items: readonly AgentTimelineItem[],
+  path: readonly string[],
+  payload: AgentSessionEventPayload,
+  seq: number,
+  artifactSeq?: number,
+): readonly AgentTimelineItem[] {
   const childSessionId = path[0];
   if (childSessionId === undefined) return items;
-  const index = items.findIndex((item) => item.kind === 'child' && item.childSessionId === childSessionId);
-  const child: AgentChildItem = index < 0 ? newChild(childSessionId) : items[index] as AgentChildItem;
-  if (child.done && path.length === 1 && (payload.kind === 'message.delta' || payload.kind === 'message.completed')) return items;
-  const terminal = payload.kind === 'turn.completed' || payload.kind === 'turn.failed' || payload.kind === 'turn.cancelled';
-  const next: AgentChildItem = path.length > 1
-    ? { ...child, items: applyToChild(child.items, path.slice(1), payload, seq) }
-    : terminal
-      ? { ...child, done: true, status: child.status === 'running' ? payload.kind === 'turn.completed' ? 'completed' : payload.kind === 'turn.failed' ? 'failed' : 'cancelled' : child.status, code: payload.kind === 'turn.failed' ? payload.code : child.code, items: freezeText(child.items) }
-      : payload.kind === 'review.critique'
-        ? child.status === 'running' ? { ...child, overall: payload.overall } : child
-        : { ...child, items: applyItem(child.items, payload, seq) };
+  const index = items.findIndex(
+    (item) => item.kind === 'child' && item.childSessionId === childSessionId,
+  );
+  const child: AgentChildItem =
+    index < 0 ? newChild(childSessionId) : (items[index] as AgentChildItem);
+  if (
+    child.done &&
+    (payload.kind === 'context.compaction' ||
+      (path.length === 1 &&
+        (payload.kind === 'message.delta' ||
+          payload.kind === 'message.completed')))
+  )
+    return items;
+  const terminal =
+    payload.kind === 'turn.completed' ||
+    payload.kind === 'turn.failed' ||
+    payload.kind === 'turn.cancelled';
+  const next: AgentChildItem =
+    path.length > 1
+      ? {
+          ...child,
+          items: applyToChild(
+            child.items,
+            path.slice(1),
+            payload,
+            seq,
+            artifactSeq,
+          ),
+        }
+      : terminal
+        ? {
+            ...child,
+            done: true,
+            status:
+              child.status === 'running'
+                ? payload.kind === 'turn.completed'
+                  ? 'completed'
+                  : payload.kind === 'turn.failed'
+                    ? 'failed'
+                    : 'cancelled'
+                : child.status,
+            code: payload.kind === 'turn.failed' ? payload.code : child.code,
+            items: settleItems(child.items),
+          }
+        : {
+            ...child,
+            items: applyItem(child.items, payload, seq, artifactSeq),
+          };
   return index < 0 ? [...items, next] : replaceAt(items, index, next);
 }
 
@@ -172,61 +539,186 @@ function eventTimeMs(createdAt: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function applyToTurn(turn: AgentTimelineTurn, payload: AgentSessionEventPayload, seq: number, createdAt: string): AgentTimelineTurn {
-  if (isTerminalPhase(turn.phase) && (payload.kind === 'message.delta' || payload.kind === 'message.completed')) return turn;
+function applyToTurn(
+  turn: AgentTimelineTurn,
+  payload: AgentSessionEventPayload,
+  seq: number,
+  createdAt: string,
+  artifactSeq?: number,
+): AgentTimelineTurn {
+  if (
+    isTerminalPhase(turn.phase) &&
+    (payload.kind === 'message.delta' || payload.kind === 'message.completed')
+  )
+    return turn;
   switch (payload.kind) {
     case 'turn.queued':
-      return { ...turn, ordinal: payload.ordinal, userText: payload.text, attachmentIds: payload.attachmentIds };
+      return {
+        ...turn,
+        ordinal: payload.ordinal,
+        userText: payload.text,
+        attachmentIds: payload.attachmentIds,
+        ...(payload.fileMentions?.length
+          ? { fileMentions: payload.fileMentions }
+          : {}),
+        ...(payload.localFiles?.length
+          ? { localFiles: payload.localFiles }
+          : {}),
+      };
     case 'turn.started':
-      return { ...turn, ordinal: payload.ordinal, phase: isTerminalPhase(turn.phase) ? turn.phase : 'running', startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt) };
+      return {
+        ...turn,
+        ...(payload.fileDeviceId ? { fileDeviceId: payload.fileDeviceId } : {}),
+        ordinal: payload.ordinal,
+        phase: isTerminalPhase(turn.phase) ? turn.phase : 'running',
+        startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
+      };
     case 'turn.completed':
-      return { ...turn, phase: 'completed', endedAtMs: eventTimeMs(createdAt), items: freezeText(turn.items) };
+      return {
+        ...turn,
+        phase: 'completed',
+        endedAtMs: eventTimeMs(createdAt),
+        items: settleItems(turn.items),
+      };
     case 'turn.failed':
-      return { ...turn, phase: 'failed', endedAtMs: eventTimeMs(createdAt), failureCode: payload.code, items: freezeText(turn.items) };
+      return {
+        ...turn,
+        phase: 'failed',
+        endedAtMs: eventTimeMs(createdAt),
+        failureCode: payload.code,
+        items: settleItems(turn.items),
+      };
     case 'turn.cancelled':
-      return { ...turn, phase: 'cancelled', endedAtMs: eventTimeMs(createdAt), items: freezeText(turn.items) };
+      return {
+        ...turn,
+        phase: 'cancelled',
+        endedAtMs: eventTimeMs(createdAt),
+        items: settleItems(turn.items),
+      };
     case 'turn.undone':
-      return { ...turn, undone: { result: payload.result, reverted: payload.reverted, skipped: payload.skipped, seq } };
+      return {
+        ...turn,
+        undone: {
+          result: payload.result,
+          reverted: payload.reverted,
+          skipped: payload.skipped,
+          seq,
+        },
+      };
     case 'review.lint':
-      return { ...turn, review: { ...turn.review, lint: [...turn.review.lint, { round: payload.round, errorCount: payload.errorCount, warningCount: payload.warningCount }] } };
-    case 'review.critique':
-      return { ...turn, review: { ...turn.review, critiques: [...turn.review.critiques, { round: payload.round, overall: payload.overall, scores: payload.scores, fixes: payload.fixes }] } };
+      return turn;
     default:
-      return { ...turn, items: applyItem(turn.items, payload, seq) };
+      return {
+        ...turn,
+        items: applyItem(turn.items, payload, seq, artifactSeq),
+      };
   }
 }
 
 function newTurn(turnId: string): AgentTimelineTurn {
-  return { turnId, ordinal: null, userText: null, attachmentIds: [], phase: 'queued', startedAtMs: null, endedAtMs: null, failureCode: null, items: [], review: EMPTY_REVIEW, undone: null };
+  return {
+    turnId,
+    ordinal: null,
+    userText: null,
+    attachmentIds: [],
+    phase: 'queued',
+    startedAtMs: null,
+    endedAtMs: null,
+    failureCode: null,
+    items: [],
+    undone: null,
+  };
 }
 
-export function foldAgentEvent(timeline: AgentTimeline, event: AgentSessionEvent): AgentTimeline {
+export function foldAgentEvent(
+  timeline: AgentTimeline,
+  event: AgentSessionEvent,
+): AgentTimeline {
   if (event.seq <= timeline.lastSeq) return timeline;
   if (event.turnId === null) return { ...timeline, lastSeq: event.seq };
+  const artifacts =
+    event.payload.kind === 'artifact.available'
+      ? [
+          ...(timeline.artifacts ?? []),
+          { seq: event.seq, artifact: event.payload.artifact },
+        ]
+      : timeline.artifacts;
   // Child events retain their own turn id in the journal. The root's earlier
   // agent.spawned event identifies the parent card in this shared event log.
   const childSessionId = event.sessionPath[0];
-  const byTurnId = timeline.turns.findIndex((turn) => turn.turnId === event.turnId);
-  const index = byTurnId >= 0 || childSessionId === undefined
-    ? byTurnId
-    : timeline.turns.findIndex((turn) => containsChild(turn.items, childSessionId));
+  const byTurnId = timeline.turns.findIndex(
+    (turn) => turn.turnId === event.turnId,
+  );
+  const index =
+    byTurnId >= 0 || childSessionId === undefined
+      ? byTurnId
+      : timeline.turns.findIndex((turn) =>
+          containsChild(turn.items, childSessionId),
+        );
   const current = index < 0 ? newTurn(event.turnId) : timeline.turns[index];
-  const projected = event.sessionPath.length === 0
-    ? applyToTurn(current, event.payload, event.seq, event.createdAt)
-    : { ...current, items: applyToChild(current.items, event.sessionPath, event.payload, event.seq) };
-  const activity = projectAgentActivity(current, projected, event.payload, event.seq, event.sessionPath);
+  if (
+    isTerminalPhase(current.phase) &&
+    event.payload.kind === 'context.compaction'
+  )
+    return { ...timeline, lastSeq: event.seq };
+  const projected =
+    event.sessionPath.length === 0
+      ? applyToTurn(
+          current,
+          event.payload,
+          event.seq,
+          event.createdAt,
+          artifacts?.length ? event.seq : undefined,
+        )
+      : {
+          ...current,
+          items: applyToChild(
+            current.items,
+            event.sessionPath,
+            event.payload,
+            event.seq,
+            artifacts?.length ? event.seq : undefined,
+          ),
+        };
+  const activity = projectAgentActivity(
+    current,
+    projected,
+    event.payload,
+    event.seq,
+    event.sessionPath,
+  );
   const updated = activity ? { ...projected, activity } : projected;
-  return { lastSeq: event.seq, turns: index < 0 ? [...timeline.turns, updated] : replaceAt(timeline.turns, index, updated) };
+  return {
+    lastSeq: event.seq,
+    ...(artifacts ? { artifacts } : {}),
+    turns:
+      index < 0
+        ? [...timeline.turns, updated]
+        : replaceAt(timeline.turns, index, updated),
+  };
 }
 
-function containsChild(items: readonly AgentTimelineItem[], childSessionId: string): boolean {
-  return items.some((item) => item.kind === 'child' && (item.childSessionId === childSessionId || containsChild(item.items, childSessionId)));
+function containsChild(
+  items: readonly AgentTimelineItem[],
+  childSessionId: string,
+): boolean {
+  return items.some(
+    (item) =>
+      item.kind === 'child' &&
+      (item.childSessionId === childSessionId ||
+        containsChild(item.items, childSessionId)),
+  );
 }
 
-export function foldAgentEvents(timeline: AgentTimeline, events: readonly AgentSessionEvent[]): AgentTimeline {
+export function foldAgentEvents(
+  timeline: AgentTimeline,
+  events: readonly AgentSessionEvent[],
+): AgentTimeline {
   return events.reduce(foldAgentEvent, timeline);
 }
 
-export function activeAgentTurn(timeline: AgentTimeline): AgentTimelineTurn | null {
+export function activeAgentTurn(
+  timeline: AgentTimeline,
+): AgentTimelineTurn | null {
   return timeline.turns.find((turn) => !isTerminalPhase(turn.phase)) ?? null;
 }

@@ -16,8 +16,10 @@ import {
   createHostedWorkspaceCatalog,
   createLocalWorkspaceCatalog,
   decodeHostedCatalogBootstrap,
+  HostedPagePreviewRepository,
   HostedWorkspacePreviewRepository,
   type WorkspaceCatalog,
+  type WorkspaceId,
   type HostedCatalogEventListener,
   type HostedCatalogSubscribeOptions,
   type OpenHostedCatalogEvents,
@@ -215,26 +217,45 @@ export async function openHostedWorkspaceCatalog(
       const previewListeners = new Set<() => void>();
       const references = new Map<
         string,
-        { reference: string; origin: ResourceOrigin }
+        { channel: 'file' | 'page'; reference: string; origin: ResourceOrigin }
       >();
       const aliases = new Map<string, string>();
-      const rememberManifest = (
-        manifest: WorkspacePreviewManifest | null,
+      // A server reference is only readable through the link origin it was
+      // listed under, so the reader receives an alias that remembers both.
+      const rememberReference = (
+        channel: 'file' | 'page',
+        workspaceId: string,
+        reference: string,
         origin: ResourceOrigin,
       ) => {
-        if (!manifest?.reference) return manifest;
         const key = JSON.stringify([
-          manifest.workspaceId,
-          manifest.reference,
+          channel,
+          workspaceId,
+          reference,
           origin.linkId,
         ]);
         let alias = aliases.get(key);
         if (!alias) {
           alias = `hosted-preview:${crypto.randomUUID()}`;
           aliases.set(key, alias);
-          references.set(alias, { reference: manifest.reference, origin });
+          references.set(alias, { channel, reference, origin });
         }
-        return { ...manifest, reference: alias };
+        return alias;
+      };
+      const rememberManifest = (
+        manifest: WorkspacePreviewManifest | null,
+        origin: ResourceOrigin,
+      ) => {
+        if (!manifest?.reference) return manifest;
+        return {
+          ...manifest,
+          reference: rememberReference(
+            'file',
+            manifest.workspaceId,
+            manifest.reference,
+            origin,
+          ),
+        };
       };
       const getManifest = async (value: GetPreviewManifestInput) => {
         const origin = links.capture({
@@ -259,7 +280,7 @@ export async function openHostedWorkspaceCatalog(
             ),
           readAsset: async (value) => {
             const captured = references.get(value.reference);
-            return captured
+            return captured?.channel === 'file'
               ? createHostedCatalogApi(
                   scope,
                   captured.origin,
@@ -279,9 +300,56 @@ export async function openHostedWorkspaceCatalog(
           return () => previewListeners.delete(listener);
         },
       });
+      // Workspaces whose page previews a reader listed: a reconnect or a
+      // resync may have missed their changes, so each is reported again.
+      const listedPagePreviews = new Set<string>();
+      const pagePreviews = new HostedPagePreviewRepository(
+        {
+          list: async ({ workspaceId }) => {
+            const origin = links.capture({ kind: 'workspace', id: workspaceId });
+            const records: unknown = await createHostedCatalogApi(
+              scope,
+              origin,
+            ).catalog.pagePreviews.list({ workspaceId });
+            scope.assertActive();
+            listedPagePreviews.add(workspaceId);
+            // The repository validates the response; only alias what can be.
+            if (!Array.isArray(records)) return records;
+            return records.map((record: unknown) =>
+              record !== null &&
+              typeof record === 'object' &&
+              'reference' in record &&
+              typeof record.reference === 'string'
+                ? {
+                    ...record,
+                    reference: rememberReference(
+                      'page',
+                      workspaceId,
+                      record.reference,
+                      origin,
+                    ),
+                  }
+                : record,
+            );
+          },
+          readAsset: async ({ reference }) => {
+            const captured = references.get(reference);
+            return captured?.channel === 'page'
+              ? createHostedCatalogApi(
+                  scope,
+                  captured.origin,
+                ).catalog.pagePreviews.readAsset({
+                  reference: captured.reference,
+                })
+              : null;
+          },
+        },
+        { assertActive: scope.assertActive },
+      );
       catalog = await createHostedWorkspaceCatalog({
         api,
         previews,
+        pagePreviews,
         signal: scope.signal,
         subscribeEvents: (listener, options) =>
           subscribeHostedCatalogEvents(
@@ -302,9 +370,25 @@ export async function openHostedWorkspaceCatalog(
       const stopPreviews = catalog.subscribe(() => {
         for (const listener of previewListeners) listener();
       });
+      // A committed page preview reaches clients as the workspace's `changed`
+      // event; the wire does not say which change it was, so any change to a
+      // workspace asks its page readers to refetch.
+      const stopPagePreviews = subscribeHostedCatalogEvents(
+        { ...input, signal: scope.signal },
+        (event) => {
+          if (event === null || event.kind === 'resync-required') {
+            for (const workspaceId of listedPagePreviews)
+              pagePreviews.notify(workspaceId as WorkspaceId);
+          } else if (event.resource.kind === 'workspace') {
+            pagePreviews.notify(event.resource.id as WorkspaceId);
+          }
+        },
+      );
       const destroy = catalog.destroy;
       catalog.destroy = async () => {
         stopPreviews();
+        stopPagePreviews();
+        listedPagePreviews.clear();
         previewListeners.clear();
         references.clear();
         aliases.clear();

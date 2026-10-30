@@ -1,3 +1,4 @@
+import { textFills, textFillColor } from '@test/_textFills';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -10,7 +11,7 @@ import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { rgbaToHex, type Fill, type Paint, type Stroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
-import { parseTokenId } from '@repo/engine/tokens';
+import { bindingTargetKey, parseTokenId } from '@repo/engine/tokens';
 import * as Y from 'yjs';
 import { collectSelectionColors } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
 import {
@@ -79,17 +80,41 @@ describe('SelectionColorEditSession', () => {
                   {
                     type: 'text',
                     text: 'red',
-                    marks: [{ type: 'color', attrs: { value: '#ff0000ff' } }],
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: {
+                          value: textFills('#ff0000ff'),
+                          tokenRef: null,
+                        },
+                      },
+                    ],
                   },
                   {
                     type: 'text',
                     text: 'blue',
-                    marks: [{ type: 'color', attrs: { value: '#0000ffff' } }],
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: {
+                          value: textFills('#0000ffff'),
+                          tokenRef: null,
+                        },
+                      },
+                    ],
                   },
                   {
                     type: 'text',
                     text: 'yellow',
-                    marks: [{ type: 'color', attrs: { value: '#ffff00ff' } }],
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: {
+                          value: textFills('#ffff00ff'),
+                          tokenRef: null,
+                        },
+                      },
+                    ],
                   },
                 ],
               },
@@ -145,7 +170,12 @@ describe('SelectionColorEditSession', () => {
         if (run.isText)
           runColors.set(
             run.text ?? '',
-            run.marks.find((mark) => mark.type.name === 'color')?.attrs.value,
+            textFillColor(
+              run.marks.map((mark) => ({
+                type: mark.type.name,
+                attrs: mark.attrs,
+              })),
+            ),
           );
       });
     expect(runColors.get('red')).toBe('#0000ffff');
@@ -167,7 +197,12 @@ describe('SelectionColorEditSession', () => {
                   {
                     type: 'text',
                     text: 'red',
-                    marks: [{ type: 'color', attrs: { value: '#FF0000' } }],
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: { value: textFills('#FF0000'), tokenRef: null },
+                      },
+                    ],
                   },
                 ],
               },
@@ -238,7 +273,12 @@ describe('SelectionColorEditSession', () => {
                   {
                     type: 'text',
                     text: 'red',
-                    marks: [{ type: 'color', attrs: { value: '#FF0000' } }],
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: { value: textFills('#FF0000'), tokenRef: null },
+                      },
+                    ],
                   },
                 ],
               },
@@ -265,7 +305,12 @@ describe('SelectionColorEditSession', () => {
             {
               type: 'text',
               text: 'new',
-              marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+              marks: [
+                {
+                  type: 'fills',
+                  attrs: { value: textFills('#0000FF'), tokenRef: null },
+                },
+              ],
             },
           ],
         },
@@ -279,7 +324,11 @@ describe('SelectionColorEditSession', () => {
     });
     expect(() => edit.preview(green, 1)).toThrow('text range was removed');
     edit.cancel();
-    expect(JSON.stringify(textFragmentToPmJson(fragment))).toContain('#0000FF');
+    expect(
+      textFillColor(
+        textFragmentToPmJson(fragment).content![0]!.content![0]!.marks,
+      ),
+    ).toBe('#0000ffff');
   });
   it('preserves occurrence-local gradient stop handles while replacing the matching gradient', async () => {
     const { doc, page, graph, localScene } = await fixture();
@@ -491,15 +540,20 @@ describe('SelectionColorEditSession', () => {
                     text: 'red',
                     marks: [
                       {
-                        type: 'color',
-                        attrs: { value: '#FF0000', tokenRef: 'brand.red' },
+                        type: 'fills',
+                        attrs: { value: textFills('#FF0000'), tokenRef: null },
                       },
                     ],
                   },
                   {
                     type: 'text',
                     text: 'blue',
-                    marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: { value: textFills('#0000FF'), tokenRef: null },
+                      },
+                    ],
                   },
                 ],
               },
@@ -508,6 +562,16 @@ describe('SelectionColorEditSession', () => {
         },
       }),
       id: 'text-only',
+    });
+    graph.updateComponent('text-only', 'valueSources', {
+      sources: {
+        [bindingTargetKey({
+          kind: 'fill',
+          fillKey: 'text-fill',
+          field: 'paint',
+          range: { from: 1, to: 4 },
+        })]: { source: '{brand.red}' },
+      },
     });
     const original = textFragmentToPmJson(
       graph.getNode('text-only')!.components.text!.doc,
@@ -564,14 +628,22 @@ describe('SelectionColorEditSession', () => {
                     type: 'text',
                     text: 'red',
                     marks: [
-                      { type: 'color', attrs: { value: '#FF0000' } },
+                      {
+                        type: 'fills',
+                        attrs: { value: textFills('#FF0000'), tokenRef: null },
+                      },
                       { type: 'fontSize', attrs: { value: 24 } },
                     ],
                   },
                   {
                     type: 'text',
                     text: 'blue',
-                    marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: { value: textFills('#0000FF'), tokenRef: null },
+                      },
+                    ],
                   },
                 ],
               },
@@ -619,7 +691,12 @@ describe('SelectionColorEditSession', () => {
       if (run.isText)
         runColors.set(
           run.text ?? '',
-          run.marks.find((mark) => mark.type.name === 'color')?.attrs.value,
+          textFillColor(
+            run.marks.map((mark) => ({
+              type: mark.type.name,
+              attrs: mark.attrs,
+            })),
+          ),
         );
     });
     expect(runColors.get('red')).toBe('#0000ffff');
@@ -721,14 +798,22 @@ describe('SelectionColorEditSession', () => {
               type: 'text',
               text: 'red',
               marks: [
-                { type: 'color', attrs: { value: '#FF0000' } },
+                {
+                  type: 'fills',
+                  attrs: { value: textFills('#FF0000'), tokenRef: null },
+                },
                 { type: 'fontSize', attrs: { value: 24 } },
               ],
             },
             {
               type: 'text',
               text: 'blue',
-              marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+              marks: [
+                {
+                  type: 'fills',
+                  attrs: { value: textFills('#0000FF'), tokenRef: null },
+                },
+              ],
             },
           ],
         },
@@ -770,8 +855,13 @@ describe('SelectionColorEditSession', () => {
     const result = textFragmentToPmJson(
       graph.getNode('text')!.components.text!.doc,
     );
-    expect(JSON.stringify(result)).toContain('#00ff00ff');
-    expect(JSON.stringify(result)).toContain('#0000FF');
+    expect(
+      result.content![0]!.content!.map(
+        (run: {
+          marks?: { type: string; attrs?: Record<string, unknown> }[];
+        }) => textFillColor(run.marks),
+      ),
+    ).toEqual(['#00ff00ff', '#0000ffff']);
     expect(JSON.stringify(result)).toContain('24');
     expect(doc.undo.undoStackLength).toBe(before + 1);
     doc.undo.undo();
@@ -782,4 +872,164 @@ describe('SelectionColorEditSession', () => {
       red,
     );
   });
+});
+
+it('binds a sampled token to corresponding text gradient stops without changing their handles', async () => {
+  const { doc, page, graph } = await fixture();
+  for (const id of ['gradient-text-a', 'gradient-text-b']) {
+    const paint: Paint = {
+      type: 'linear-gradient',
+      angle: 90,
+      stops: [
+        { id: `${id}-start`, position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+        { id: `${id}-end`, position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    };
+    graph.addNode({
+      ...createTestNode('text', {
+        fills: { fills: [] },
+        text: {
+          ...createTestNode('text').components.text!,
+          doc: createStandaloneTextFragment({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'gradient',
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: {
+                          value: [{ ...fill(paint), referenceId: 'text-fill' }],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      }),
+      id,
+    });
+  }
+  const tokenId = parseTokenId('text-gradient-green');
+  doc.tokenStore.addSet({
+    id: 'text-gradient-colors',
+    name: 'Text gradient colors',
+    tokens: {
+      [tokenId]: {
+        id: tokenId,
+        setId: 'text-gradient-colors',
+        name: 'text.gradient.green',
+        path: 'text.gradient.green',
+        type: 'color',
+        value: { type: 'color', source: '#00ff00' },
+      },
+    },
+  });
+  const entry = collectSelectionColors({
+    pageId: page.id,
+    graph,
+    components: doc.componentIndex,
+    targets: ['gradient-text-a', 'gradient-text-b'].map(nodeSceneTarget),
+  })[0]!;
+  expect(entry.occurrences).toHaveLength(2);
+  await bindSelectionColor({
+    doc,
+    pageId: page.id,
+    entry,
+    path: 'text.gradient.green',
+    stopId: 'gradient-text-a-start',
+  });
+  for (const id of ['gradient-text-a', 'gradient-text-b']) {
+    const fills = textFragmentToPmJson(graph.getNode(id)!.components.text!.doc)
+      .content![0]!.content![0]!.marks![0]!.attrs!.value as Fill[];
+    const paint = fills[0]!.paint;
+    if (paint.type !== 'linear-gradient')
+      throw new Error('expected text gradient');
+    expect(paint.stops.map((stop) => stop.id)).toEqual([
+      `${id}-start`,
+      `${id}-end`,
+    ]);
+    expect(paint.stops[0]!.color).toEqual({ r: 0, g: 1, b: 0, a: 1 });
+    expect(paint.stops[1]!.color).toEqual({ r: 0, g: 0, b: 1, a: 1 });
+  }
+});
+
+it('keeps each text occurrence gradient stop handles when replacing one grouped gradient paint', async () => {
+  const { doc, page, graph, localScene } = await fixture();
+  for (const id of ['gradient-text-a', 'gradient-text-b']) {
+    const paint: Paint = {
+      type: 'linear-gradient',
+      angle: 90,
+      stops: [
+        { id: `${id}-start`, position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+        { id: `${id}-end`, position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    };
+    graph.addNode({
+      ...createTestNode('text', {
+        fills: { fills: [] },
+        text: {
+          ...createTestNode('text').components.text!,
+          doc: createStandaloneTextFragment({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'gradient',
+                    marks: [
+                      {
+                        type: 'fills',
+                        attrs: {
+                          value: [{ ...fill(paint), referenceId: 'text-fill' }],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      }),
+      id,
+    });
+  }
+  const entry = collectSelectionColors({
+    pageId: page.id,
+    graph,
+    components: doc.componentIndex,
+    targets: ['gradient-text-a', 'gradient-text-b'].map(nodeSceneTarget),
+  })[0]!;
+  if (entry.paint.type !== 'linear-gradient')
+    throw new Error('expected gradient');
+  const session = new SelectionColorEditSession({
+    doc,
+    pageId: page.id,
+    entry,
+    localScene,
+  });
+  session.preview({ ...entry.paint, angle: 45 }, 1);
+  await session.commit();
+  for (const id of ['gradient-text-a', 'gradient-text-b']) {
+    const fills = textFragmentToPmJson(graph.getNode(id)!.components.text!.doc)
+      .content![0]!.content![0]!.marks![0]!.attrs!.value as Fill[];
+    const paint = fills[0]!.paint;
+    if (paint.type !== 'linear-gradient')
+      throw new Error('expected text gradient');
+    expect(paint.angle).toBe(45);
+    expect(paint.stops.map((stop) => stop.id)).toEqual([
+      `${id}-start`,
+      `${id}-end`,
+    ]);
+  }
 });

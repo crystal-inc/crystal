@@ -265,6 +265,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
       selectedIds: new Set<string>(),
       hoveredId: null,
       colors: LABEL_COLORS,
+      pill: { background: 0, border: 0, ink: 0 },
       measure: labelMeasure,
     });
     return { nodeId: node.id, label: label! };
@@ -306,23 +307,22 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
         };
         expect(hitTestLabel(centre.x, centre.y, hitTargets)).toBe(nodeId);
 
-        // A boundary angle leaves the label slanted across its own bounds, so
-        // the collision box claims all four of its corners and the paint
-        // reaches none of them. That the two shapes really are different here
-        // is ASSERTED rather than assumed — otherwise a placement change could
-        // collapse the quad onto its AABB and leave this proving nothing.
+        // Paint is the slanted quad. Its click target additionally forgives
+        // ten screen pixels, so nearby AABB corners can legitimately hit it.
         const { x, y, width, height } = label.bounds.aabb;
         const boxCorners = [
-          { x, y },
-          { x: x + width, y },
-          { x: x + width, y: y + height },
-          { x, y: y + height },
+          { x, y }, { x: x + width, y },
+          { x: x + width, y: y + height }, { x, y: y + height },
         ];
-        for (const corner of boxCorners) {
-          expect(labelQuadContains(label.bounds.quad, corner, GRAB_HIT_PADDING)).toBe(
-            false,
-          );
-          expect(hitTestLabel(corner.x, corner.y, hitTargets)).toBeNull();
+        for (const corner of boxCorners)
+          expect(labelQuadContains(label.bounds.quad, corner, 0)).toBe(false);
+        // Probe just inside/outside the padded top edge in its own frame.
+        const [topLeft, topRight, , bottomLeft] = label.bounds.quad;
+        const edgeHeight = Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y);
+        const normal = { x: (bottomLeft.x - topLeft.x) / edgeHeight, y: (bottomLeft.y - topLeft.y) / edgeHeight };
+        const midpoint = { x: (topLeft.x + topRight.x) / 2, y: (topLeft.y + topRight.y) / 2 };
+        for (const [padding, expected] of [[GRAB_HIT_PADDING - 1, nodeId], [GRAB_HIT_PADDING + 1, null]] as const) {
+          expect(hitTestLabel(midpoint.x - normal.x * padding, midpoint.y - normal.y * padding, hitTargets)).toBe(expected);
         }
       });
     }

@@ -285,6 +285,7 @@ export function FlipGateSpikeScreen() {
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},
+      tryReleaseLocks: () => {},
       setEditingPathId: () => {},
       getEditingState: () => ({
         nodeId: null,

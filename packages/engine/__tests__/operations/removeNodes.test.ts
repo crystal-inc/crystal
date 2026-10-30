@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import { hasComponent } from '@repo/engine/nodes';
 import { removeNodesPreservingComponentInstances } from '@repo/engine/operations';
 import {
@@ -11,8 +12,7 @@ import {
   createTestNode,
   createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
-import type { ComponentIndexReader } from '@repo/engine/scene';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { SceneGraph, type ComponentIndexReader, type SceneGraphLike } from '@repo/engine/scene';
 import { addInstance, addSet } from './_removeNodesFixtures';
 
 function expectNativeSnapshotRoundTrip(
@@ -43,6 +43,64 @@ function removeNodes(
 }
 
 describe('removeNodesPreservingComponentInstances', () => {
+  it.each([1, 10, 100])('publishes one coherent removal for %s selected roots', (count) => {
+    const doc = new Y.Doc();
+    const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+    const graph = new SceneGraph(doc, nodes, Symbol('test'));
+    const parent = createTestNode('frame');
+    graph.addNode(parent);
+    const ids: string[] = [];
+    graph.batchUpdate(() => {
+      for (let i = 0; i < 1000; i++) graph.addNode(createTestNode('rect'));
+      for (let i = 0; i < count; i++) {
+        const node = createTestNode(i % 2 === 0 ? 'text' : 'rect');
+        graph.addNode(node, parent.id);
+        ids.push(node.id);
+      }
+    });
+    const publications: number[] = [];
+    const stop = graph.subscribeAll(() => publications.push(graph.getChildIds(parent.id).length));
+    const reads = vi.spyOn(nodes, 'get');
+    try {
+      removeNodes(graph, ids);
+      expect(reads.mock.calls.length).toBeLessThan(count * 20 + 40);
+      expect(publications).toEqual([0]);
+      expect(graph.getNode(parent.id)).toBeDefined();
+    } finally {
+      reads.mockRestore();
+      stop();
+      graph.destroy();
+      doc.destroy();
+    }
+  });
+
+  it.each(['text', 'rect', 'frame'] as const)(
+    'does not enumerate page content when deleting ordinary %s content',
+    (type) => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createTestNode('frame');
+      graph.addNode(parent);
+      const removed = createTestNode(type);
+      graph.addNode(removed, parent.id);
+      if (type === 'frame') graph.addNode(createTestNode('text'), removed.id);
+      const survivor = createTestNode('rect');
+      graph.addNode(survivor, parent.id);
+      const survivorBefore = graph.getNode(survivor.id);
+      // Work-budget assertion at the supplied scene interface: deletion of
+      // ordinary content must not enumerate the whole page for component refs.
+      const enumerate = vi.spyOn(graph, 'getAllNodes');
+      try {
+        removeNodes(graph, [removed.id]);
+        expect(graph.getNode(removed.id)).toBeUndefined();
+        expect(graph.getChildIds(parent.id)).toEqual([survivor.id]);
+        expect(graph.getNode(survivor.id)).toEqual(survivorBefore);
+        expect(enumerate).not.toHaveBeenCalled();
+      } finally {
+        enumerate.mockRestore();
+      }
+    },
+  );
+
   it('keeps same-id component references on another page', () => {
     const source = createStandaloneSceneGraph();
     const other = createStandaloneSceneGraph();
@@ -245,53 +303,61 @@ describe('removeNodesPreservingComponentInstances', () => {
     expect(graph.getNode(instance.id)).toBeUndefined();
   });
 
-  it('removes an instance-swap definition whose default target is deleted', () => {
-    const graph = createStandaloneSceneGraph();
-    const target = addSet(graph, 1);
-    const survivingTarget = addSet(graph, 1);
-    const owner = addSet(graph, 1);
-    graph.updateComponent(owner.set.id, 'componentPropertyDefs', {
-      definitions: [
-        {
-          id: 'swap-def',
-          name: 'Icon',
-          type: 'instanceSwap',
-          defaultValue: target.set.id,
-          preferredValues: [target.set.id],
-        },
-      ],
-    });
-    const nestedInstance = addInstance(
-      graph,
-      survivingTarget.set.id,
-      survivingTarget.variants[0]!.id,
-    );
-    graph.updateComponent(nestedInstance.id, 'componentPropertyRefs', {
-      mainComponent: 'swap-def',
-    });
-    graph.moveNode(nestedInstance.id, owner.variants[0]!.id);
-    const ownerInstance = addInstance(
-      graph,
-      owner.set.id,
-      owner.variants[0]!.id,
-    );
-    graph.updateComponent(ownerInstance.id, 'componentProperties', {
-      values: { 'swap-def': survivingTarget.set.id },
-    });
+  it.each([false, true])(
+    'removes an instance-swap definition whose default target is deleted (nested: %s)',
+    (nested) => {
+      const graph = createStandaloneSceneGraph();
+      const target = addSet(graph, 1);
+      const survivingTarget = addSet(graph, 1);
+      const owner = addSet(graph, 1);
+      graph.updateComponent(owner.set.id, 'componentPropertyDefs', {
+        definitions: [
+          {
+            id: 'swap-def',
+            name: 'Icon',
+            type: 'instanceSwap',
+            defaultValue: target.set.id,
+            preferredValues: [target.set.id],
+          },
+        ],
+      });
+      const nestedInstance = addInstance(
+        graph,
+        survivingTarget.set.id,
+        survivingTarget.variants[0]!.id,
+      );
+      graph.updateComponent(nestedInstance.id, 'componentPropertyRefs', {
+        mainComponent: 'swap-def',
+      });
+      graph.moveNode(nestedInstance.id, owner.variants[0]!.id);
+      const ownerInstance = addInstance(
+        graph,
+        owner.set.id,
+        owner.variants[0]!.id,
+      );
+      graph.updateComponent(ownerInstance.id, 'componentProperties', {
+        values: { 'swap-def': survivingTarget.set.id },
+      });
 
-    removeNodes(graph, [target.set.id]);
+      const container = createTestNode('frame');
+      if (nested) {
+        graph.addNode(container);
+        graph.moveNode(target.set.id, container.id);
+      }
+      removeNodes(graph, [nested ? container.id : target.set.id]);
 
-    expect(
-      graph.getNode(owner.set.id)?.components.componentPropertyDefs,
-    ).toBeUndefined();
-    expect(
-      graph.getNode(nestedInstance.id)?.components.componentPropertyRefs,
-    ).toBeUndefined();
-    expect(
-      graph.getNode(ownerInstance.id)?.components.componentProperties,
-    ).toBeUndefined();
-    expectNativeSnapshotRoundTrip(graph);
-  });
+      expect(
+        graph.getNode(owner.set.id)?.components.componentPropertyDefs,
+      ).toBeUndefined();
+      expect(
+        graph.getNode(nestedInstance.id)?.components.componentPropertyRefs,
+      ).toBeUndefined();
+      expect(
+        graph.getNode(ownerInstance.id)?.components.componentProperties,
+      ).toBeUndefined();
+      expectNativeSnapshotRoundTrip(graph);
+    },
+  );
 
   it('filters a deleted component set out of instance-swap preferred values', () => {
     const graph = createStandaloneSceneGraph();

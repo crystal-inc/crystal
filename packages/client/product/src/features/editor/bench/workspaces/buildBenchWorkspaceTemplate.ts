@@ -1,4 +1,10 @@
 import {
+  collectAssets,
+  fromWorkspace,
+  pack,
+  print,
+} from '@repo/crystal-format';
+import {
   WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,
 } from '@repo/workspace';
@@ -16,7 +22,7 @@ import type { BenchWorkspaceSceneId } from './benchWorkspaces';
 export async function buildBenchWorkspaceTemplate(
   sceneId: BenchWorkspaceSceneId,
   resources: WorkspaceBinaryResourceBundle,
-): Promise<Uint8Array> {
+): Promise<{ snapshot: Uint8Array; file: Uint8Array }> {
   const doc = await WorkspaceDoc.createEphemeral({
     workspaceId: `bench-template-${sceneId}`,
     workspaceName: sceneId,
@@ -31,7 +37,16 @@ export async function buildBenchWorkspaceTemplate(
         buildBenchScene(graph, sceneId),
       );
     }
-    return doc.captureSnapshot().update;
+    const model = fromWorkspace(doc);
+    const assets = await collectAssets(doc, model);
+    return {
+      snapshot: doc.captureSnapshot().update,
+      file: pack({
+        text: print(model),
+        images: assets.images,
+        fonts: assets.fonts,
+      }),
+    };
   } finally {
     doc.destroy();
   }

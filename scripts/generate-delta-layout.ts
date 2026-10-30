@@ -6,7 +6,7 @@
  * can never drift because they share one computed table.
  *
  * Emission scope: CORE offsets + wire enums (kinds, paints, effects, blends,
- * stroke positions, arrowheads, vertex types, fill rules, image fits, handle
+ * stroke positions, endpoints, vertex types, fill rules, image fits, handle
  * flags) + view constants. No read/write functions are emitted: the
  * variable-section writer (TS `encodeSections.ts`) and reader (Rust
  * `apply_delta_v2.rs`) are hand-written against these constants.
@@ -181,6 +181,10 @@ function rustFlagConsts(recordName: string, fields: Field[]): string {
 // ---------------------------------------------------------------------------
 
 interface SchemaV2 {
+  animationVersion: number;
+  animationMagic: number;
+  animationLimits: Record<string, number>;
+  animationLayout: Record<string, Field[]>;
   magic: string;
   version: number;
   header: Field[];
@@ -199,7 +203,7 @@ interface SchemaV2 {
   sectionBits: Record<string, number>;
   strokePositions: Record<string, number>;
   strokeCaps: Record<string, number>;
-  arrowheads: Record<string, number>;
+  endpoints: Record<string, number>;
   vertexTypes: Record<string, number>;
   fillRules: Record<string, number>;
   imageFits: Record<string, number>;
@@ -216,6 +220,7 @@ interface SchemaV2 {
   chromeTheme: Record<string, number>;
   snapAxes: Record<string, number>;
   chromeLabelAlign: Record<string, number>;
+  chromeLabelStyle: Record<string, number>;
   chromeAutoLayoutMarkKind: Record<string, number>;
   chromeAutoLayoutMarkState: Record<string, number>;
   chromeLayout: {
@@ -529,7 +534,7 @@ export const SECTION_BITS = {
 ${tsDictEntries(schemaV2.sectionBits)}
 } as const;
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
 ${tsDictEntries(schemaV2.strokePositions)}
@@ -539,8 +544,8 @@ export const STROKE_CAPS = {
 ${tsDictEntries(schemaV2.strokeCaps)}
 } as const;
 
-export const ARROWHEADS = {
-${tsDictEntries(schemaV2.arrowheads)}
+export const ENDPOINTS = {
+${tsDictEntries(schemaV2.endpoints)}
 } as const;
 
 export const VERTEX_TYPES = {
@@ -622,9 +627,14 @@ export const SNAP_AXES = {
 ${tsDictEntries(schemaV2.snapAxes)}
 } as const;
 
-// Where a chrome label sits along its edge, and which presentation it takes.
+// Where a chrome label sits along its edge.
 export const CHROME_LABEL_ALIGNS = {
 ${tsDictEntries(schemaV2.chromeLabelAlign)}
+} as const;
+
+// How a chrome label is drawn: plain glyphs, or glyphs inside a bordered pill.
+export const CHROME_LABEL_STYLES = {
+${tsDictEntries(schemaV2.chromeLabelStyle)}
 } as const;
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
@@ -960,13 +970,13 @@ ${rustDictConsts("BLEND", schemaV2.blendModes, "u8")}
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
 ${rustDictConsts("SECTION_BIT", schemaV2.sectionBits, "u16")}
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
 ${rustDictConsts("STROKE_POSITION", schemaV2.strokePositions, "u8")}
 
 ${rustDictConsts("STROKE_CAP", schemaV2.strokeCaps, "u8")}
 
-${rustDictConsts("ARROWHEAD", schemaV2.arrowheads, "u8")}
+${rustDictConsts("ENDPOINT", schemaV2.endpoints, "u8")}
 
 ${rustDictConsts("VERTEX", schemaV2.vertexTypes, "u8")}
 
@@ -1015,6 +1025,9 @@ ${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
 
 // Where a chrome label sits along its edge.
 ${rustDictConsts("CHROME_LABEL_ALIGN", schemaV2.chromeLabelAlign, "u8")}
+
+// How a chrome label is drawn: plain glyphs, or glyphs inside a bordered pill.
+${rustDictConsts("CHROME_LABEL_STYLE", schemaV2.chromeLabelStyle, "u8")}
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
@@ -1179,7 +1192,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 40);
+        assert_eq!(CHROME_HEADER_SIZE, 44);
         assert_eq!(CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, 36);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR, 32);
@@ -1188,7 +1201,7 @@ mod tests {
         assert_eq!(CHROME_SNAP_CONTACT_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
-        assert_eq!(CHROME_LABEL_RECORD_SIZE, 44);
+        assert_eq!(CHROME_LABEL_RECORD_SIZE, 64);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 40);
         assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
@@ -1252,6 +1265,8 @@ mod tests {
         assert_eq!(CHROME_LABEL_ALIGN_START, 0);
         assert_eq!(CHROME_LABEL_ALIGN_CENTER, 1);
         assert_eq!(CHROME_LABEL_ALIGN_END, 2);
+        assert_eq!(CHROME_LABEL_STYLE_PLAIN, 0);
+        assert_eq!(CHROME_LABEL_STYLE_PILL, 1);
         assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
         assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
         assert_eq!(CHROME_THEME_LIGHT, 0);
@@ -1273,9 +1288,10 @@ mod tests {
         assert_eq!(STROKE_CAP_BUTT, 0);
         assert_eq!(STROKE_CAP_ROUND, 1);
         assert_eq!(STROKE_CAP_SQUARE, 2);
-        assert_eq!(ARROWHEAD_NONE, 0);
-        assert_eq!(ARROWHEAD_ARROW, 1);
-        assert_eq!(ARROWHEAD_CIRCLE, 2);
+        assert_eq!(ENDPOINT_NONE, 0);
+        assert_eq!(ENDPOINT_ARROW, 1);
+        assert_eq!(ENDPOINT_CIRCLE, 2);
+        assert_eq!(ENDPOINT_ROUND, 3);
         assert_eq!(VERTEX_STRAIGHT, 0);
         assert_eq!(VERTEX_MIRRORED, 1);
         assert_eq!(VERTEX_ASYMMETRIC, 2);
@@ -1311,8 +1327,27 @@ function writeGenerated(path: string, contents: string): void {
   writeFileSync(path, contents, "utf-8");
 }
 
-writeGenerated(tsV2Out, emitTsV2());
-writeGenerated(rustV2Out, emitRustV2());
+writeGenerated(tsV2Out, emitTsV2() + emitAnimationLayout("ts"));
+writeGenerated(rustV2Out, emitRustV2() + emitAnimationLayout("rs"));
 
 console.log(`generated ${tsV2Out}`);
 console.log(`generated ${rustV2Out}`);
+
+function emitAnimationLayout(language: "ts" | "rs"): string {
+  const constant = (name: string, value: number, type = "usize") => language === "ts"
+    ? `export const ${name} = ${value};`
+    : `pub const ${name}: ${type} = ${value};`;
+  const lines = ["\n// Immutable animation resource protocol.",
+    constant("ANIMATION_VERSION", schemaV2.animationVersion, "u32"),
+    constant("ANIMATION_MAGIC", schemaV2.animationMagic, "u32")];
+  for (const [name, value] of Object.entries(schemaV2.animationLimits))
+    lines.push(constant(`ANIMATION_MAX_${name}`, value));
+  for (const [name, fields] of Object.entries(schemaV2.animationLayout)) {
+    const record = layout(fields);
+    const prefix = `ANIMATION_${upperSnake(name)}`;
+    lines.push(constant(`${prefix}_SIZE`, record.size));
+    for (const field of record.fields)
+      lines.push(constant(`${prefix}_OFFSET_${upperSnake(field.name)}`, field.offset));
+  }
+  return lines.join("\n") + "\n";
+}

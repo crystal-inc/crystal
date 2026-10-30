@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
@@ -35,10 +36,20 @@ const toActionResult = (result: PasswordAuthResult): AuthActionResult =>
  * would have to remember; product data lives in IndexedDB, so the cost is one refetch.
  */
 export function useAuthActions() {
-  const { session, api } = useAuthServices();
+  const { session, api, transitions } = useAuthServices();
   const queryClient = useQueryClient();
 
   return useMemo(() => {
+    const changeAccount = async <T>(change: () => Promise<T>): Promise<T> => {
+      if (!transitions) return change();
+      flushSync(() => transitions.begin());
+      try {
+        await transitions.beforeChange();
+        return await change();
+      } finally {
+        transitions.afterChange();
+      }
+    };
     /**
      * Reads the session the server just created. Answered as a failure when the session did not
      * come up after all — e.g. the browser refused the cookie, or the host could not keep the
@@ -48,8 +59,10 @@ export function useAuthActions() {
       result: SessionIssuingResult,
     ): Promise<AuthActionResult> => {
       if (!result.ok) return toActionResult(result);
-      queryClient.clear();
-      await session.establish(result.issued);
+      await changeAccount(async () => {
+        queryClient.clear();
+        await session.establish(result.issued);
+      });
       return session.getSnapshot().status === 'authenticated'
         ? OK
         : Object.freeze({ ok: false, error: mapAuthError(null) });
@@ -69,7 +82,7 @@ export function useAuthActions() {
         queryClient.clear();
         // The popup returning says nothing about identity. Only the verified cookie
         // session may let AuthBoundary resume the opener's original destination.
-        await session.bootstrap();
+        await changeAccount(() => session.bootstrap());
         return session.getSnapshot().status === 'authenticated'
           ? OK
           : {
@@ -106,7 +119,7 @@ export function useAuthActions() {
        */
       signOut: async (): Promise<AuthActionResult> => {
         try {
-          await session.signOut();
+          await changeAccount(() => session.signOut());
           return OK;
         } catch {
           return Object.freeze({ ok: false, error: mapAuthError(null) });
@@ -115,5 +128,5 @@ export function useAuthActions() {
         }
       },
     };
-  }, [api, queryClient, session]);
+  }, [api, queryClient, session, transitions]);
 }

@@ -12,7 +12,12 @@ import {
   WORK_SURFACE_CORNER_RADIUS,
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
-import { EditorSideTools } from './EditorSideTools';
+import { SpacePicker } from './SpacePicker';
+import { SplitDropPlaceholder } from './SplitDropPlaceholder';
+import { editorWorkSurfacePanes } from '@/features/editor/core/workspace/useWorkSurfacePanes';
+import { SplitPaneTile } from './SplitPaneTile';
+import { createPortal } from 'react-dom';
+import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
 
 /**
  * The window-pinned surface behind the Main opening, offset back by the
@@ -43,14 +48,9 @@ function canvasSurfaceStyle(
  * container, painted over the full-window canvas layer everywhere but the
  * panes, with each pane's shadow cast onto it.
  */
-export function EditorCanvases({
-  main,
-  paneNavigation,
-}: {
-  main: ReactNode;
-  paneNavigation?: ReactNode;
-}) {
+export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
+  const tileSlots = useSplitPaneTileSlots();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
   const mainContent = editor?.mainContent;
@@ -67,18 +67,23 @@ export function EditorCanvases({
     visible.width > 0
       ? visible
       : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  const presentation = !editor?.sidePaneShown
-    ? 'none'
-    : editor.layout.maximizedPaneId === 'side'
-      ? 'maximized'
-      : 'split';
-  const panes = workSurfacePanes(
-    rect.width,
-    rect.height,
-    editor?.layout,
-    presentation,
-    WORK_SURFACE_PANE_INSET,
-  );
+  const { side: presentation, panes } = editor
+    ? editorWorkSurfacePanes(
+        editor,
+        rect.width,
+        rect.height,
+        WORK_SURFACE_PANE_INSET,
+      )
+    : {
+        side: 'none' as const,
+        panes: workSurfacePanes(
+          rect.width,
+          rect.height,
+          undefined,
+          'none',
+          WORK_SURFACE_PANE_INSET,
+        ),
+      };
   const resize = useCanvasSplitResize(panes.contentWidth);
   const hidden = !panes.mainVisible;
   const mainLeft = rect.x + panes.main.left;
@@ -89,9 +94,21 @@ export function EditorCanvases({
     width: pane.width,
     height: pane.height,
   });
+  // An empty side half shows the picker straight on the tray, so it cuts no
+  // pane out of it and casts no pane shadow.
+  const pickerShown =
+    !side || side.adapter.descriptor.resource.kind === 'tools';
+  const mainIsCanvas = panes.mainVisible && !mainContent;
+  const sideIsCanvas = !!side?.adapter.canvasSession;
+  const leftCanvas =
+    presentation === 'split' && mainIsCanvas && sideIsCanvas && panes.side
+      ? editor?.mainSide === 'right'
+        ? { id: 'side', pane: panes.side }
+        : { id: 'main', pane: panes.main }
+      : null;
   const holes = [
     ...(panes.mainVisible ? [panes.main] : []),
-    ...(panes.side ? [panes.side] : []),
+    ...(panes.side && !pickerShown ? [panes.side] : []),
   ];
 
   return (
@@ -129,24 +146,33 @@ export function EditorCanvases({
           className='absolute inset-0 overflow-hidden'
           style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
         />
-        {editor?.sidePaneVisible && editor.layout.maximizedPaneId === 'main'
-          ? paneNavigation
-          : null}
       </div>
       {panes.side && editor ? (
         <div
           id='side-canvas-pane'
           role='region'
+          // Its canvas follows this opening wherever the pane is placed.
+          data-canvas-opening
           aria-label='Side canvas pane'
-          className='absolute z-0'
+          // The picker cuts no hole in the tray, so it stands above it.
+          className={pickerShown ? 'absolute z-[1]' : 'absolute z-0'}
           style={place(panes.side)}
         >
-          <div className='absolute inset-0 overflow-hidden' ref={outlet}>
-            {!side || side.adapter.descriptor.resource.kind === 'tools' ? (
-              <EditorSideTools />
+          <div
+            // The picker's cards cast their shadows past the pane's edge.
+            className={
+              pickerShown
+                ? 'absolute inset-0 overflow-visible'
+                : 'absolute inset-0 overflow-hidden'
+            }
+            ref={outlet}
+          >
+            {editor.splitDropPreview ? (
+              <SplitDropPlaceholder side={editor.splitDropPreview} />
+            ) : pickerShown ? (
+              <SpacePicker />
             ) : null}
           </div>
-          {paneNavigation}
         </div>
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases
@@ -187,6 +213,24 @@ export function EditorCanvases({
           }}
         />
       ))}
+      {[...tileSlots].map(([paneId, slot]) =>
+        createPortal(<SplitPaneTile paneId={paneId} />, slot, paneId),
+      )}
+      {leftCanvas ? (
+        // Both halves are canvases: the canvas controls, and the tile above
+        // them, stand over the right one; the left one gets its own tile at
+        // the same place in its pane.
+        <div
+          className='pointer-events-none absolute z-[2] flex justify-end'
+          style={{
+            left: place(leftCanvas.pane).left,
+            top: place(leftCanvas.pane).top + WORK_SURFACE_PANE_INSET,
+            width: leftCanvas.pane.width - WORK_SURFACE_PANE_INSET,
+          }}
+        >
+          <SplitPaneTile paneId={leftCanvas.id} />
+        </div>
+      ) : null}
       {panes.gap ? (
         // After the tray, so the handle's hover line shows over it; centred
         // in the gap the user sees between the two panes.

@@ -213,7 +213,10 @@ it('retrying this workspace cannot attribute another workspace unreadable blob t
     workspaceId: 'foreign-unreadable',
     bytes: new Uint8Array([1]),
   });
-  const failure = new DOMException('The object can not be found here.', 'NotFoundError');
+  const failure = new DOMException(
+    'The object can not be found here.',
+    'NotFoundError',
+  );
   const get = f.outbox.get.bind(f.outbox);
   vi.spyOn(f.outbox, 'get').mockImplementation((id) =>
     id === foreign.operationId ? Promise.reject(failure) : get(id),
@@ -226,7 +229,10 @@ it('retrying this workspace cannot attribute another workspace unreadable blob t
     await act(async () => {
       await expect(runtime.retryWorkspace!(f.doc.id)).resolves.toBeUndefined();
     });
-    expect(runtime.getStatus!(f.doc.id)).toEqual({ status: 'synced', error: null });
+    expect(runtime.getStatus!(f.doc.id)).toEqual({
+      status: 'synced',
+      error: null,
+    });
     await expect(runtime.waitForReady(f.doc.id)).resolves.toBeUndefined();
     expect(await f.outbox.listEntries('account-a')).toMatchObject([
       { workspaceId: 'foreign-unreadable', operationId: foreign.operationId },

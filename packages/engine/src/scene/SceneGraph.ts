@@ -58,7 +58,7 @@ import {
 import { SceneTransaction } from './SceneTransaction';
 import type { TextBodyEventEffect } from './textBodyEvents';
 import { placementOfNode, type NodePlacement } from './nodePlacement';
-import { affectsHierarchy, projectParentLinks } from './hierarchyProjection';
+import { affectsHierarchy, preservesCanonicalForest, projectParentLinks } from './hierarchyProjection';
 import {
   readHierarchyIndex,
   readHierarchyParent,
@@ -157,6 +157,8 @@ export type AllListener = (
   dirtyIds: ReadonlySet<string>,
   batch: SceneGraphBatchInfo,
 ) => void;
+
+const POSITION_ONLY_HOOK_FACTS = { positionOnly: true } as const;
 
 const REMOTE_SOURCE: SceneChangeSource = { kind: 'remote' };
 const OWN_AUTHORED_SOURCE: SceneChangeSource = { kind: 'local-authored' };
@@ -1630,7 +1632,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         );
       const previousParents =
         hierarchyChanged &&
-        (!canReuseShadow || !this.canAppendToCanonicalForest(batch))
+        (!canReuseShadow || !this.canApplyToCanonicalForest(batch))
           ? new Map([...this.shadow].map(([id, node]) => [id, node.parentId]))
           : undefined;
       const shadowSummary = measureDevWork(
@@ -1710,25 +1712,17 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     }
   }
 
-  /** A fresh leaf under an existing canonical parent cannot close a cycle.
-   * Any old orphan/cut edge invalidates this certificate, so a late parent
-   * still uses the complete deterministic projection. Check before copying
-   * the old forest; valid single-node appends must remain constant work.
-   */
-  private canAppendToCanonicalForest(batch: ObserverBatch): boolean {
-    if (this.hasProjectedParentLinks) return false;
-    for (const [id, { op }] of batch.nodeChanges) {
-      if (op !== 'added') return false;
-      const parentId = readHierarchyParent(this.yNodes.get(id));
-      if (parentId === null) continue;
-      if (
-        typeof parentId !== 'string' ||
-        parentId === id ||
-        !this.shadow.has(parentId)
+  private canApplyToCanonicalForest(batch: ObserverBatch): boolean {
+    return (
+      !this.hasProjectedParentLinks &&
+      this.shadowProjectionComplete &&
+      preservesCanonicalForest(
+        batch.nodeChanges,
+        this.shadow,
+        (id) => readHierarchyParent(this.yNodes.get(id)),
+        (id) => this.nodeIndex.childSetSize(id) > 0,
       )
-        return false;
-    }
-    return true;
+    );
   }
 
   /** Phase 1 — rebuild shadow cache + byParent index per NodeOp. */
@@ -1971,7 +1965,11 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       for (const p of prefixes) {
         // Successful publication needs no diagnostic string or per-node closure.
         try {
-          hooks.onComponentChanged?.(id, p);
+          if (p === 'transform' && change.positionOnly === true) {
+            hooks.onComponentChanged?.(id, p, POSITION_ONLY_HOOK_FACTS);
+          } else {
+            hooks.onComponentChanged?.(id, p);
+          }
         } catch (err) {
           console.error(
             `[SceneGraph] onComponentChanged hook failed for ${id}.${p}`,

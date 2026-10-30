@@ -1,3 +1,4 @@
+pub mod animations;
 // The render loop: the timesliced frame scheduler that turns a stream of
 // scheduled tiles (D.2's `PendingTiles`) into per-frame work bounded by a time
 // budget. The actual tile painting is injected as a callback — D.5 plugs in the
@@ -71,7 +72,7 @@ pub use eviction::{EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_reindex, Clock, FrameType, InstantClock};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
-    draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
+    draw_instance, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
 };
 pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};
 pub use paint::{paint_tile, snapshot_variant, OverrideContext};

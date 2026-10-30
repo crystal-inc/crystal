@@ -16,7 +16,7 @@ import {
   CORE_FLAGS,
   STROKE_POSITIONS,
   STROKE_CAPS,
-  ARROWHEADS,
+  ENDPOINTS,
   VERTEX_TYPES,
   FILL_RULES,
   IMAGE_FITS,
@@ -90,7 +90,7 @@ import {
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(13);
+    expect(DELTA_V2_VERSION).toBe(15);
     expect(OPS.POSITION).toBe(4);
     expect(POSITION_RECORD_SIZE).toBe(12);
     expect(POSITION_OFFSETS).toEqual({ id: 0, x: 4, y: 8 });
@@ -142,7 +142,7 @@ describe('delta layout v2', () => {
   it('pins the section sub-enums (schema-generated, mirrored by Rust)', () => {
     expect(STROKE_POSITIONS).toEqual({ center: 0, inside: 1, outside: 2 });
     expect(STROKE_CAPS).toEqual({ butt: 0, round: 1, square: 2 });
-    expect(ARROWHEADS).toEqual({ none: 0, arrow: 1, circle: 2 });
+    expect(ENDPOINTS).toEqual({ none: 0, arrow: 1, circle: 2, round: 3 });
     expect(VERTEX_TYPES).toEqual({
       straight: 0,
       mirrored: 1,
@@ -215,7 +215,7 @@ describe('delta layout v2', () => {
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
-    expect(CHROME_HEADER_SIZE).toBe(40);
+    expect(CHROME_HEADER_SIZE).toBe(44);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(16);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
@@ -225,7 +225,7 @@ describe('delta layout v2', () => {
     expect(CHROME_FOCUS_DIM_OFFSETS.skew).toBe(20);
     expect(CHROME_FOCUS_DIM_OFFSETS.alpha).toBe(24);
     expect(CHROME_HOVER_VERTEX_RECORD_SIZE).toBe(28);
-    expect(CHROME_LABEL_RECORD_SIZE).toBe(44);
+    expect(CHROME_LABEL_RECORD_SIZE).toBe(64);
     expect(CHROME_CURSOR_RECORD_SIZE).toBe(16);
     expect(CHROME_CORNER_HANDLE_RECORD_SIZE).toBe(40);
     expect(CHROME_PATH_VERTEX_RECORD_SIZE).toBe(28);

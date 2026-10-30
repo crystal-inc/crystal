@@ -39,7 +39,6 @@ const retired = [...api.keys()].filter(
     [
       'ANTHROPIC_API_KEY',
       'OPENAI_API_KEY',
-      'CRYSTAL_CRITIC_MAX_ROUNDS',
     ].includes(name),
 );
 if (retired.length)
@@ -129,8 +128,16 @@ requireApi(
   '32..8192 characters',
 );
 requireApi('EMAIL_FROM', emailPattern, 'a valid email address');
-if (allowed.some((value) => !emailPattern.test(value)))
-  failures.push('Registration allowlist contains an invalid email address');
+// An entry is one address, or `@domain` for every address at that domain.
+if (
+  allowed.some(
+    (value) =>
+      !emailPattern.test(value.startsWith('@') ? `domain${value}` : value),
+  )
+)
+  failures.push(
+    'Registration allowlist contains an invalid email address or domain',
+  );
 try {
   const smtp = new URL(api.get('SMTP_URL'));
   if (!['smtp:', 'smtps:'].includes(smtp.protocol) || !smtp.hostname)

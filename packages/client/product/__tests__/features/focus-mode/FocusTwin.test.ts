@@ -1,4 +1,14 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as shared from '@repo/shared';
+import { focusAssetCache } from '@/features/focus-mode/core/focusAssetCache';
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
@@ -9,7 +19,12 @@ import {
 } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
-import { createNode, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
+import {
+  createNode,
+  buildTextDocFragment,
+  type BaseNode,
+  type NodeComponents,
+} from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import { PAN_SPEED } from '@repo/renderer/config';
 import * as htmlExport from '@repo/engine/html-export';
@@ -19,11 +34,16 @@ import {
   zoomOut,
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
-import { FocusTwin, twinOccurrenceKeys, type FocusTwinFrame } from '@/features/focus-mode/FocusTwin';
+import {
+  FocusTwin,
+  twinOccurrenceKeys,
+  type FocusTwinFrame,
+} from '@/features/focus-mode/FocusTwin';
 import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 
 vi.mock('@repo/engine/html-export', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@repo/engine/html-export')>();
+  const actual =
+    await importOriginal<typeof import('@repo/engine/html-export')>();
   return { ...actual, serializeTwin: vi.fn(actual.serializeTwin) };
 });
 
@@ -35,7 +55,11 @@ vi.mock('@/features/editor/core/operations/viewport/zoomActions', () => ({
 
 const serializeTwinSpy = vi.mocked(htmlExport.serializeTwin);
 
-function node(type: 'frame' | 'rect', id: string, components: Partial<NodeComponents> = {}): BaseNode {
+function node(
+  type: 'frame' | 'rect',
+  id: string,
+  components: Partial<NodeComponents> = {},
+): BaseNode {
   return { ...createTestNode(type, components), id };
 }
 
@@ -65,7 +89,9 @@ describe('FocusTwin', () => {
     while (queue.length > 0) queue.shift()!();
   };
   const send = (data: unknown) =>
-    messages.dispatchEvent(new MessageEvent('message', { data, source: twinWindow }));
+    messages.dispatchEvent(
+      new MessageEvent('message', { data, source: twinWindow }),
+    );
   const fireLoad = () => {
     for (const listener of [...loadListeners]) listener();
   };
@@ -73,7 +99,10 @@ describe('FocusTwin', () => {
   beforeEach(async () => {
     serializeTwinSpy.mockClear();
     useViewportStore.setState(useViewportStore.getInitialState(), true);
-    useFocusTwinReportStore.setState(useFocusTwinReportStore.getInitialState(), true);
+    useFocusTwinReportStore.setState(
+      useFocusTwinReportStore.getInitialState(),
+      true,
+    );
     doc = await WorkspaceTesting.open({ workspaceId: `twin-${Math.random()}` });
     page = doc.getPages()[0]!;
     graph = page.sceneGraph;
@@ -129,6 +158,53 @@ describe('FocusTwin', () => {
     channel.port2.close();
   });
 
+  it('patches translucent image tiles when their intrinsic dimensions finish loading', async () => {
+    const decode = vi
+      .spyOn(shared, 'getImageDimensions')
+      .mockResolvedValue({ width: 32, height: 24 });
+    const source = 'data:image/png;base64,aA==';
+    const text = {
+      ...createNode('text', {
+        fills: {
+          fills: [
+            {
+              paint: { type: 'image', imageHash: source, scaleMode: 'tile' },
+              opacity: 0.5,
+              visible: true,
+            },
+          ],
+        },
+      }),
+      id: 'tile',
+    };
+    text.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Tile', marks: [] }] },
+    ]);
+    graph.addNode(text, 'f');
+    try {
+      twin.start();
+      send({ type: 'crystal:ready' });
+      await vi.waitFor(() =>
+        expect(focusAssetCache(doc).imageSizes?.get(source)).toEqual({
+          width: 32,
+          height: 24,
+        }),
+      );
+      flushAll();
+      expect(frame.load).toHaveBeenCalledTimes(1);
+      expect(
+        frame.post.mock.calls.some(
+          ([message]) => message.type === 'crystal:patch',
+        ),
+      ).toBe(true);
+      expect(serializeTwinSpy.mock.results.at(-1)?.value.html).toContain(
+        'background-repeat:repeat',
+      );
+    } finally {
+      decode.mockRestore();
+    }
+  });
+
   it('loads the full twin once on start and nothing posts before ready', () => {
     twin.start();
     expect(frame.load).toHaveBeenCalledTimes(1);
@@ -155,7 +231,9 @@ describe('FocusTwin', () => {
     flushAll();
     expect(frame.post).toHaveBeenLastCalledWith({
       type: 'crystal:patch',
-      patch: expect.objectContaining({ lookCss: expect.stringContaining('opacity') }),
+      patch: expect.objectContaining({
+        lookCss: expect.stringContaining('opacity'),
+      }),
     });
     expect(twin.counters).toMatchObject({ loads: 1, patches: 1 });
   });
@@ -202,14 +280,26 @@ describe('FocusTwin', () => {
     const p2 = doc.getPage(doc.addPage('P2', { id: 'P2' }))!;
     await doc.atomic('seed', () => {
       p2.sceneGraph.addNode(
-        node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }),
+        node('frame', 'S', {
+          componentSet: { defaultVariantId: 'sv', variantAxes: [] },
+        }),
       );
-      p2.sceneGraph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
       p2.sceneGraph.addNode(
-        node('rect', 'inner', { componentLayer: { id: componentLayerId('inner-layer') } }),
+        node('frame', 'sv', { componentVariant: { coordinates: {} } }),
+        'S',
+      );
+      p2.sceneGraph.addNode(
+        node('rect', 'inner', {
+          componentLayer: { id: componentLayerId('inner-layer') },
+        }),
         'sv',
       );
-      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+      graph.addNode(
+        node('frame', 'inst', {
+          instance: { componentSetId: 'S', variantId: 'sv' },
+        }),
+        'f',
+      );
     });
     twin.start();
     send({ type: 'crystal:ready' });
@@ -246,13 +336,27 @@ describe('FocusTwin', () => {
 
   it('re-serializes when a component set on the same page changes', async () => {
     await doc.atomic('seed', () => {
-      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
-      graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
       graph.addNode(
-        node('rect', 'inner', { componentLayer: { id: componentLayerId('inner-layer') } }),
+        node('frame', 'S', {
+          componentSet: { defaultVariantId: 'sv', variantAxes: [] },
+        }),
+      );
+      graph.addNode(
+        node('frame', 'sv', { componentVariant: { coordinates: {} } }),
+        'S',
+      );
+      graph.addNode(
+        node('rect', 'inner', {
+          componentLayer: { id: componentLayerId('inner-layer') },
+        }),
         'sv',
       );
-      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+      graph.addNode(
+        node('frame', 'inst', {
+          instance: { componentSetId: 'S', variantId: 'sv' },
+        }),
+        'f',
+      );
     });
     twin.start();
     send({ type: 'crystal:ready' });
@@ -264,13 +368,27 @@ describe('FocusTwin', () => {
 
   it('re-serializes for a LocalScene preview of a same-page component set the frame renders', async () => {
     await doc.atomic('seed', () => {
-      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
-      graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
       graph.addNode(
-        node('rect', 'inner', { componentLayer: { id: componentLayerId('inner-layer') } }),
+        node('frame', 'S', {
+          componentSet: { defaultVariantId: 'sv', variantAxes: [] },
+        }),
+      );
+      graph.addNode(
+        node('frame', 'sv', { componentVariant: { coordinates: {} } }),
+        'S',
+      );
+      graph.addNode(
+        node('rect', 'inner', {
+          componentLayer: { id: componentLayerId('inner-layer') },
+        }),
         'sv',
       );
-      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+      graph.addNode(
+        node('frame', 'inst', {
+          instance: { componentSetId: 'S', variantId: 'sv' },
+        }),
+        'f',
+      );
     });
     const presence = getDocumentPresence(doc);
     const local = new LocalScene(graph);
@@ -280,7 +398,9 @@ describe('FocusTwin', () => {
       send({ type: 'crystal:ready' });
       flushAll();
       const before = twin.counters.serializations;
-      local.forOwner(Symbol('preview')).overrideNode('inner', { appearance: { opacity: 0.5 } });
+      local
+        .forOwner(Symbol('preview'))
+        .overrideNode('inner', { appearance: { opacity: 0.5 } });
       flushAll();
       // The preview is judged relevant and re-serialized. (Instance occurrences
       // resolve their source through the canonical component index, so the
@@ -295,22 +415,44 @@ describe('FocusTwin', () => {
     const p2 = doc.getPage(doc.addPage('P2', { id: 'P2' }))!;
     await doc.atomic('seed', () => {
       p2.sceneGraph.addNode(
-        node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }),
+        node('frame', 'S', {
+          componentSet: { defaultVariantId: 'sv', variantAxes: [] },
+        }),
       );
-      p2.sceneGraph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
-      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+      p2.sceneGraph.addNode(
+        node('frame', 'sv', { componentVariant: { coordinates: {} } }),
+        'S',
+      );
+      graph.addNode(
+        node('frame', 'inst', {
+          instance: { componentSetId: 'S', variantId: 'sv' },
+        }),
+        'f',
+      );
     });
     const p3 = doc.getPage(doc.addPage('P3', { id: 'P3' }))!;
     await doc.atomic('seed P3', () => {
       p3.sceneGraph.addNode(
-        node('frame', 'T', { componentSet: { defaultVariantId: 'tv', variantAxes: [] } }),
+        node('frame', 'T', {
+          componentSet: { defaultVariantId: 'tv', variantAxes: [] },
+        }),
       );
-      p3.sceneGraph.addNode(node('frame', 'tv', { componentVariant: { coordinates: {} } }), 'T');
-      graph.addNode(node('frame', 'inst2', { instance: { componentSetId: 'T', variantId: 'tv' } }), 'f');
+      p3.sceneGraph.addNode(
+        node('frame', 'tv', { componentVariant: { coordinates: {} } }),
+        'T',
+      );
+      graph.addNode(
+        node('frame', 'inst2', {
+          instance: { componentSetId: 'T', variantId: 'tv' },
+        }),
+        'f',
+      );
     });
     // P3 is referenced but momentarily unavailable to the owner.
     const getPage = doc.getPage.bind(doc);
-    vi.spyOn(doc, 'getPage').mockImplementation((id) => (id === 'P3' ? undefined : getPage(id)));
+    vi.spyOn(doc, 'getPage').mockImplementation((id) =>
+      id === 'P3' ? undefined : getPage(id),
+    );
     const createReader = vi.spyOn(p2.sceneGraph, 'createChangeReader');
     twin.start();
     send({ type: 'crystal:ready' });
@@ -349,7 +491,10 @@ describe('FocusTwin', () => {
   it('accepts messages only from its own frame and drops malformed ones', () => {
     twin.start();
     messages.dispatchEvent(
-      new MessageEvent('message', { data: { type: 'crystal:back' }, source: otherWindow }),
+      new MessageEvent('message', {
+        data: { type: 'crystal:back' },
+        source: otherWindow,
+      }),
     );
     send({ type: 'crystal:navigate', entryId: 'e1' }); // missing frameId
     expect(onBack).not.toHaveBeenCalled();
@@ -365,7 +510,11 @@ describe('FocusTwin', () => {
     send({ type: 'crystal:navigate', entryId: 'e3', frameId: 'on-other-page' });
     expect(onNavigate.mock.calls).toEqual([['g']]);
     expect(useFocusTwinReportStore.getState().diagnostics).toEqual([
-      { entryId: 'e2', nodeId: 'a', message: 'Navigate target is not a top-level frame on this page' },
+      {
+        entryId: 'e2',
+        nodeId: 'a',
+        message: 'Navigate target is not a top-level frame on this page',
+      },
       {
         entryId: 'e3',
         nodeId: 'on-other-page',
@@ -387,57 +536,130 @@ describe('FocusTwin', () => {
 
   it('selects the logical layer inside an instance, as the canvas deep select does', async () => {
     await doc.atomic('seed', () => {
-      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
-      graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
       graph.addNode(
-        node('rect', 'inner', { componentLayer: { id: componentLayerId('inner-layer') } }),
+        node('frame', 'S', {
+          componentSet: { defaultVariantId: 'sv', variantAxes: [] },
+        }),
+      );
+      graph.addNode(
+        node('frame', 'sv', { componentVariant: { coordinates: {} } }),
+        'S',
+      );
+      graph.addNode(
+        node('rect', 'inner', {
+          componentLayer: { id: componentLayerId('inner-layer') },
+        }),
         'sv',
       );
-      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+      graph.addNode(
+        node('frame', 'inst', {
+          instance: { componentSetId: 'S', variantId: 'sv' },
+        }),
+        'f',
+      );
     });
     twin.start();
     // Read the occurrence keys off the document the twin actually shows.
     const html: string = frame.load.mock.calls[0]![0];
     const occurrences = [
-      ...html.matchAll(/data-crystal-id="([^"]*)"[^>]*data-crystal-key="([^"]*)"/g),
+      ...html.matchAll(
+        /data-crystal-id="([^"]*)"[^>]*data-crystal-key="([^"]*)"/g,
+      ),
     ].map(([, id, key]) => ({ id: id!, key: key!.replaceAll('&quot;', '"') }));
-    const layer = occurrences.find((o) => o.key.startsWith('["inst",') && !o.key.endsWith(',0]'));
+    const layer = occurrences.find(
+      (o) => o.key.startsWith('["inst",') && !o.key.endsWith(',0]'),
+    );
     const root = occurrences.find((o) => o.key === '["inst",0]');
     expect(layer).toBeDefined();
     expect(root).toBeDefined();
     send({ type: 'crystal:select', key: layer!.key, nodeId: layer!.id });
     send({ type: 'crystal:select', key: root!.key, nodeId: root!.id });
     expect(onSelect.mock.calls).toEqual([
-      [{ kind: 'instance-layer', instanceId: 'inst', layerPath: [componentLayerId('inner-layer')] }],
+      [
+        {
+          kind: 'instance-layer',
+          instanceId: 'inst',
+          layerPath: [componentLayerId('inner-layer')],
+        },
+      ],
       [{ kind: 'node', nodeId: 'inst' }],
     ]);
   });
 
   it('maps interactive variant occurrences to native instance layers without changing the authored variant', async () => {
     await doc.atomic('seed interactive variants', () => {
-      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
+      graph.addNode(
+        node('frame', 'S', {
+          componentSet: { defaultVariantId: 'sv', variantAxes: [] },
+        }),
+      );
       for (const id of ['sv', 'alternate']) {
-        graph.addNode(node('frame', id, { componentVariant: { coordinates: {} } }), 'S');
-        graph.addNode(node('rect', `${id}-inner`, { componentLayer: { id: componentLayerId('inner-layer') } }), id);
+        graph.addNode(
+          node('frame', id, { componentVariant: { coordinates: {} } }),
+          'S',
+        );
+        graph.addNode(
+          node('rect', `${id}-inner`, {
+            componentLayer: { id: componentLayerId('inner-layer') },
+          }),
+          id,
+        );
       }
-      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv', interactiveVariants: true } }), 'f');
+      graph.addNode(
+        node('frame', 'inst', {
+          instance: {
+            componentSetId: 'S',
+            variantId: 'sv',
+            interactiveVariants: true,
+          },
+        }),
+        'f',
+      );
     });
     twin.start();
     const html: string = frame.load.mock.calls[0]![0];
-    const occurrences = [...html.matchAll(/data-crystal-id="([^"]*)"[^>]*data-crystal-key="([^"]*)"/g)]
-      .map(([, id, key]) => ({ id: id!, key: key!.replaceAll('&quot;', '"') }));
-    const alternate = occurrences.find(o => o.id === 'alternate-inner')!;
+    const occurrences = [
+      ...html.matchAll(
+        /data-crystal-id="([^"]*)"[^>]*data-crystal-key="([^"]*)"/g,
+      ),
+    ].map(([, id, key]) => ({ id: id!, key: key!.replaceAll('&quot;', '"') }));
+    const alternate = occurrences.find((o) => o.id === 'alternate-inner')!;
     expect(alternate).toBeDefined();
     send({ type: 'crystal:select', key: alternate.key, nodeId: alternate.id });
-    send({ type: 'crystal:select', key: '["inst","alternate",0]', nodeId: 'alternate' });
-    send({ type: 'crystal:select', key: '["inst","missing",0]', nodeId: 'missing' });
+    send({
+      type: 'crystal:select',
+      key: '["inst","alternate",0]',
+      nodeId: 'alternate',
+    });
+    send({
+      type: 'crystal:select',
+      key: '["inst","missing",0]',
+      nodeId: 'missing',
+    });
     expect(onSelect.mock.calls).toEqual([
-      [{ kind: 'instance-layer', instanceId: 'inst', layerPath: [componentLayerId('inner-layer')] }],
+      [
+        {
+          kind: 'instance-layer',
+          instanceId: 'inst',
+          layerPath: [componentLayerId('inner-layer')],
+        },
+      ],
       [{ kind: 'node', nodeId: 'inst' }],
     ]);
-    expect(twinOccurrenceKeys({ kind: 'instance-layer', instanceId: 'inst', layerPath: [componentLayerId('inner-layer')] }, {
-      pageId: page.id, graph, components: doc.componentIndex,
-    })).toContain(alternate.key);
+    expect(
+      twinOccurrenceKeys(
+        {
+          kind: 'instance-layer',
+          instanceId: 'inst',
+          layerPath: [componentLayerId('inner-layer')],
+        },
+        {
+          pageId: page.id,
+          graph,
+          components: doc.componentIndex,
+        },
+      ),
+    ).toContain(alternate.key);
     expect(graph.getNode('inst')?.components.instance?.variantId).toBe('sv');
   });
 
@@ -453,8 +675,18 @@ describe('FocusTwin', () => {
 
   it('records a diagnostic from the twin', () => {
     twin.start();
-    send({ type: 'crystal:diagnostic', entryId: 'e1', nodeId: 'a', message: 'boom' });
-    send({ type: 'crystal:diagnostic', entryId: 'e1', nodeId: 'a', message: 'boom' });
+    send({
+      type: 'crystal:diagnostic',
+      entryId: 'e1',
+      nodeId: 'a',
+      message: 'boom',
+    });
+    send({
+      type: 'crystal:diagnostic',
+      entryId: 'e1',
+      nodeId: 'a',
+      message: 'boom',
+    });
     expect(useFocusTwinReportStore.getState().diagnostics).toEqual([
       { entryId: 'e1', nodeId: 'a', message: 'boom' },
     ]);
@@ -464,7 +696,15 @@ describe('FocusTwin', () => {
     twin.start();
     const key = (key: string, metaKey = false) => ({
       type: 'crystal:input',
-      input: { kind: 'key', key, code: key, metaKey, ctrlKey: false, altKey: false, shiftKey: false },
+      input: {
+        kind: 'key',
+        key,
+        code: key,
+        metaKey,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      },
     });
     send(key('Escape'));
     expect(onExit).toHaveBeenCalledOnce();
@@ -539,9 +779,18 @@ describe('FocusTwin', () => {
 
   it('retargets to another frame with a fresh session', () => {
     twin.start();
-    send({ type: 'crystal:diagnostic', entryId: 'e1', nodeId: 'a', message: 'boom' });
+    send({
+      type: 'crystal:diagnostic',
+      entryId: 'e1',
+      nodeId: 'a',
+      message: 'boom',
+    });
     twin.retarget('g');
-    expect(serializeTwinSpy).toHaveBeenLastCalledWith(expect.anything(), 'g', expect.anything());
+    expect(serializeTwinSpy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'g',
+      expect.anything(),
+    );
     expect(twin.counters.loads).toBe(2);
     expect(useFocusTwinReportStore.getState().diagnostics).toEqual([]);
   });
@@ -565,7 +814,9 @@ describe('FocusTwin', () => {
     flushAll();
     send({ type: 'crystal:patch-failed', message: 'morph failed' });
     expect(twin.counters.loads).toBe(2);
-    expect(useFocusTwinReportStore.getState().patchFailures).toEqual(['morph failed']);
+    expect(useFocusTwinReportStore.getState().patchFailures).toEqual([
+      'morph failed',
+    ]);
     send({ type: 'crystal:ready' });
     send({ type: 'crystal:patch-failed', message: 'again' });
     expect(twin.counters.loads).toBe(2);
@@ -624,7 +875,10 @@ describe('FocusTwin', () => {
     });
     graph.updateComponent('a', 'appearance', { opacity: 0.5 });
     flushAll();
-    expect(useFocusTwinReportStore.getState()).toMatchObject({ status: 'failed', failure: 'too big' });
+    expect(useFocusTwinReportStore.getState()).toMatchObject({
+      status: 'failed',
+      failure: 'too big',
+    });
     expect(twin.counters.loads).toBe(1);
     expect(frame.post).not.toHaveBeenCalled();
     // The next successful serialization recovers the report and posts.
@@ -643,7 +897,10 @@ describe('FocusTwin', () => {
     });
     twin.start();
     expect(frame.load).not.toHaveBeenCalled();
-    expect(useFocusTwinReportStore.getState()).toMatchObject({ status: 'failed', failure: 'nope' });
+    expect(useFocusTwinReportStore.getState()).toMatchObject({
+      status: 'failed',
+      failure: 'nope',
+    });
   });
 
   it('exits on its first flush when started on a frame that is already gone', () => {
@@ -773,8 +1030,15 @@ describe('FocusTwin', () => {
 
     it('hands the geometry on as outlines with their accent, and clears them on release', async () => {
       await doc.atomic('seed', () => {
-        graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
-        graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
+        graph.addNode(
+          node('frame', 'S', {
+            componentSet: { defaultVariantId: 'sv', variantAxes: [] },
+          }),
+        );
+        graph.addNode(
+          node('frame', 'sv', { componentVariant: { coordinates: {} } }),
+          'S',
+        );
       });
       send({ type: 'crystal:modifier', primary: true });
       send({
@@ -810,7 +1074,11 @@ describe('FocusTwin', () => {
       expect(onInspect).toHaveBeenLastCalledWith(null);
       // Geometry arriving after release draws nothing.
       onInspect.mockClear();
-      send({ type: 'crystal:inspect-geometry', hover: quad('a', 'a'), selection: [] });
+      send({
+        type: 'crystal:inspect-geometry',
+        hover: quad('a', 'a'),
+        selection: [],
+      });
       expect(onInspect).not.toHaveBeenCalled();
     });
 

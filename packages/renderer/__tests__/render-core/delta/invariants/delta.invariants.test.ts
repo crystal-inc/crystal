@@ -36,7 +36,7 @@ import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../../src/render-core/delta/DeltaSerializerV2';
 import {
-  ARROWHEADS,
+  ENDPOINTS,
   AUTO_RESIZE_MODES,
   BLEND_MODES,
   EFFECT_TYPES,
@@ -215,7 +215,7 @@ function flatToDecodedText(doc: FlatTextDoc): DecodedTextV2 {
         pmStart: s.pmStart,
         fontSize: s.fontSize,
         fontWeight: s.fontWeight,
-        color: s.color >>> 0,
+        fills: s.fills.map((fill) => fillToDecoded(fill, () => { throw new Error("unexpected image text fixture"); })),
         letterSpacing: s.letterSpacing,
         lineHeight: s.lineHeight,
         lineHeightUnit: LINE_HEIGHT_UNITS[s.lineHeightUnit],
@@ -300,8 +300,8 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const points =
       pointsComp !== undefined && pointsComp.points.length > 0
         ? {
-            startArrowhead: ARROWHEADS[node.components.arrowheads?.startArrowhead ?? 'none'],
-            endArrowhead: ARROWHEADS[node.components.arrowheads?.endArrowhead ?? 'none'],
+            start: ENDPOINTS[node.components.endpoints?.start ?? 'none'],
+            end: ENDPOINTS[node.components.endpoints?.end ?? 'none'],
             points: pointsComp.points.map(([x, y]) => [x, y] as [number, number]),
           }
         : null;
@@ -363,7 +363,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const textComp = node.components.text;
     const text =
       textComp !== undefined
-        ? flatToDecodedText(flattenTextDoc(textComp, fontIdFor))
+        ? flatToDecodedText(flattenTextDoc(textComp, fontIdFor, undefined, undefined, node.components.fills?.fills ?? []))
         : null;
 
     // C.7 — an instance node serializes as kind=instance with its interned

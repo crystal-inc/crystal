@@ -57,7 +57,7 @@ fn text_data(paragraphs: usize) -> TextData {
             text: "x".to_string(),
             font_size: 12.0,
             font_weight: 400,
-            color: 0x101010ff,
+            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x101010ff } }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::Px,
             line_height: 0.0,
@@ -558,4 +558,48 @@ fn encoded_dimensions_are_rejected_before_decode_exceeds_the_raster_budget() {
         0,
         "header dimensions must reject the asset before Image::from_encoded",
     );
+}
+
+#[test]
+fn a_raised_text_budget_admits_a_page_the_default_refuses() {
+    const TEXT: u32 = 30;
+    let run = |budget: Option<usize>| -> Option<ExportStatus> {
+        let mut state = state()?;
+        state.pool.upsert(Shape {
+            id: TEXT,
+            parent: ROOT_PARENT,
+            kind: Kind::Text,
+            w: 200.0,
+            h: 200.0,
+            // ~600 paragraphs: past the default budget's ~500-paragraph admission.
+            text: Some(text_data(600)),
+            ..Shape::default()
+        });
+        let request = NodeExportRequest {
+            node_id: TEXT,
+            scale: 0.25,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: false,
+        };
+        let id = match budget {
+            None => state.begin_node_export(request),
+            Some(bytes) => state.begin_node_export_with_text_budget(request, bytes),
+        };
+        let clock = InstantClock::default();
+        for _ in 0..10_000 {
+            if !matches!(state.export_status(id), ExportStatus::Queued | ExportStatus::Active) {
+                break;
+            }
+            state.export_step(4.0, &clock);
+        }
+        Some(state.export_status(id))
+    };
+    let Some(default) = run(None) else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    assert_eq!(default, ExportStatus::ResourceBytes);
+    assert_eq!(run(Some(0)), Some(ExportStatus::ResourceBytes), "0 asks for the default");
+    assert_eq!(run(Some(96 * 1024 * 1024)), Some(ExportStatus::Completed));
 }

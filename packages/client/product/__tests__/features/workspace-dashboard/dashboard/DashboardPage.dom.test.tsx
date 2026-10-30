@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import '../../onboarding/_existingAccountRpc';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -11,7 +12,7 @@ import type {
   WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -68,10 +69,10 @@ function workspace(id: string, name: string): WorkspaceSummary {
 
 function renderDashboard(catalog: WorkspaceCatalog) {
   window.history.replaceState(null, '', '/');
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
   return render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
@@ -82,7 +83,7 @@ function renderDashboard(catalog: WorkspaceCatalog) {
           },
           workspacePreview: localServices.workspacePreview,
         },
-      }}
+      })}
     />,
   );
 }

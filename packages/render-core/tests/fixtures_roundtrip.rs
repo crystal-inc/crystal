@@ -228,7 +228,7 @@ fn v2_text() {
     assert_eq!(bold.text, "Bold ");
     assert_eq!(bold.font_id, 1);
     assert_eq!(bold.font_weight, 700);
-    assert_eq!(bold.color, 0xFF0000FF);
+    assert_eq!(bold.fills[0].paint, render_core::scene::paint_data::Paint::Solid { rgba: 0xFF0000FF });
     assert!(!bold.italic);
     assert_eq!(bold.font_alias, "1-700-normal");
 
@@ -246,7 +246,7 @@ fn v2_text() {
     assert_eq!(p1.align, TextAlign::Center);
     assert_eq!(p1.spans.len(), 1);
     assert_eq!(p1.spans[0].text, "green");
-    assert_eq!(p1.spans[0].color, 0x00FF00FF);
+    assert_eq!(p1.spans[0].fills[0].paint, render_core::scene::paint_data::Paint::Solid { rgba: 0x00FF00FF });
     assert_eq!(p1.spans[0].font_alias, "3-400-normal");
 }
 
@@ -259,6 +259,24 @@ fn chrome_roundtrip() {
     // genFixturesV2 test that emits the scene deltas.)
     let bytes = fs::read(fixtures_dir().join("chrome.bin")).expect("read chrome.bin");
     let chrome = decode_chrome(&bytes).expect("chrome.bin decodes");
+    assert_eq!(chrome.animations.len(), 1);
+    let animation = &chrome.animations[0];
+    assert_eq!(
+        (animation.id, animation.generation, animation.clip_id),
+        (7, 3, 2)
+    );
+    assert_eq!(animation.elapsed_ms, 25.5);
+    assert!(animation.labels && !animation.reduced_motion);
+    assert_eq!(animation.tints, vec![0x2563ebff, 0xffffff80]);
+    assert_eq!(
+        animation.placement,
+        render_core::render::animations::player::Placement::Screen {
+            anchor: [3., 4.],
+            offset: [5., 6.],
+            size: [8., 8.],
+            rotation: 0.25
+        }
+    );
 
     // Header.
     assert_eq!(chrome.theme, 1); // dark
@@ -675,5 +693,11 @@ fn v2_advanced_sections() {
 
 #[test]
 fn v2_position_retains_untouched_sections() {
-    assert_fixture_v2(&["v2-position-retained.bulk.bin", "v2-position-retained.delta.bin"], "v2-position-retained");
+    assert_fixture_v2(
+        &[
+            "v2-position-retained.bulk.bin",
+            "v2-position-retained.delta.bin",
+        ],
+        "v2-position-retained",
+    );
 }

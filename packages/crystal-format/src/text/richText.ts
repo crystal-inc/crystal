@@ -1,3 +1,5 @@
+import type { Fill } from '@repo/paint';
+import { fillsFromAttrValue, fillsToAttrValue } from '../model/attrs';
 import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
 import { readTag } from './tokenizer';
 import { escapeText, printAttrValue, unescapeText } from './values';
@@ -40,7 +42,7 @@ const MARK_ORDER = [
   'fontFamily',
   'fontWeight',
   'fontStyle',
-  'color',
+  'fills',
   'lineHeight',
   'letterSpacing',
   'textDecoration',
@@ -60,7 +62,7 @@ const SPAN_ATTRS: readonly (readonly [string, (typeof MARK_ORDER)[number]])[] =
     ['family', 'fontFamily'],
     ['weight', 'fontWeight'],
     ['style', 'fontStyle'],
-    ['color', 'color'],
+    ['fill', 'fills'],
     ['lineHeight', 'lineHeight'],
     ['letterSpacing', 'letterSpacing'],
     ['decoration', 'textDecoration'],
@@ -102,7 +104,7 @@ function canonicalMarks(marks: unknown): Mark[] | undefined {
       type: m.type,
       attrs: {
         value: m.attrs?.value ?? null,
-        tokenRef: (m.attrs?.tokenRef as string | null | undefined) ?? null,
+        tokenRef: m.type === 'fills' ? null : (m.attrs?.tokenRef as string | null | undefined) ?? null,
       },
     }))
     .sort(
@@ -271,7 +273,7 @@ function printRun(run: Run): string {
     else {
       const attr = MARK_TO_SPAN.get(mark.type as never)!;
       spanAttrs.push(
-        `${attr}=${printAttrValue(mark.attrs.value as CrystalAttrValue)}`,
+        `${attr}=${printAttrValue(mark.type === 'fills' ? fillsToAttrValue(mark.attrs.value as Fill[]) : mark.attrs.value as CrystalAttrValue)}`,
       );
       if (mark.attrs.tokenRef !== null)
         spanAttrs.push(`${attr}Ref=${printAttrValue(mark.attrs.tokenRef)}`);
@@ -361,6 +363,10 @@ function marksFromSpan(
 ): Mark[] {
   const marks: Mark[] = [];
   for (const [attr, value] of Object.entries(attrs)) {
+    if (attr === 'fillRef') {
+      errors.push('span: use a range Fill binding on the Text node instead of fillRef');
+      continue;
+    }
     if (attr.endsWith('Ref')) continue;
     const type = SPAN_TO_MARK.get(attr);
     if (!type) {
@@ -368,9 +374,14 @@ function marksFromSpan(
       continue;
     }
     const ref = attrs[`${attr}Ref`];
+    const parsed = type === 'fills' ? fillsFromAttrValue(value) : null;
+    if (parsed?.error !== undefined) {
+      errors.push(`span: ${parsed.error}`);
+      continue;
+    }
     marks.push({
       type,
-      attrs: { value, tokenRef: typeof ref === 'string' ? ref : null },
+      attrs: { value: parsed?.fills ?? value, tokenRef: typeof ref === 'string' ? ref : null },
     });
   }
   return marks;

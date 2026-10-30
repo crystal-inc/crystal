@@ -33,7 +33,7 @@ export {
   getParentWorldOffset,
   localPositionUnderParent,
 } from './worldTransform';
-export { getNodeWorldCorners } from './worldCorners';
+export { getNodeWorldCorners, mapWorldBoxCorners } from './worldCorners';
 export {
   transformBoxesCoincide,
   type TransformBox,
@@ -44,6 +44,8 @@ export {
   overlapsFrame,
   distanceToBounds,
   getIntersectionArea,
+  boundsOverlapQuad,
+  boundsIntersectQuad,
   getNodeWorldBounds,
   getNodeStrokeOutset,
   getNodeStrokeOutsetPerSide,
@@ -95,6 +97,7 @@ export {
 } from './pathEditGeometry';
 export {
   canonicalLinearSegment,
+  snapSegmentEndpoint,
   getNodePointBoundsInParent,
   type CanonicalLinearSegment,
 } from './linearSegment';
@@ -127,3 +130,8 @@ export {
   type RadialShapeSpec,
   type RadialContourSpec,
 } from './radialShape';
+
+export {
+  resizeNodeGeometry,
+  type NodeGeometryResize,
+} from './resizeNodeGeometry';

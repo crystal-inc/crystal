@@ -84,6 +84,8 @@ for (const changes of [
   { SMTP_URL: 'https://smtp.crystal.test' },
   { EMAIL_FROM: 'invalid' },
   { AUTH_REGISTRATION_ALLOWED_EMAILS: 'bad-address' },
+  { AUTH_REGISTRATION_ALLOWED_EMAILS: '@localhost' },
+  { AUTH_REGISTRATION_ALLOWED_EMAILS: '@@crystal.test' },
   { API_PUBLIC_ORIGIN: 'https://api.crystal.test/path' },
   { API_PUBLIC_ORIGIN: 'https://user:pass@api.crystal.test' },
   { API_PUBLIC_ORIGIN: 'http://api.crystal.test' },
@@ -104,6 +106,13 @@ for (const changes of [
     ])
       assert.ok(!result.stderr.includes(v));
   });
+test('a registration allowlist entry may name a whole domain', () => {
+  assert.equal(
+    check({ AUTH_REGISTRATION_ALLOWED_EMAILS: '@crystal.test,one@other.test' })
+      .status,
+    0,
+  );
+});
 test('runtime validator requires exact booleans, readiness and configured rollout', () => {
   const script = new URL('../deployment-health.mjs', import.meta.url).pathname;
   for (const [body, mode, status] of [

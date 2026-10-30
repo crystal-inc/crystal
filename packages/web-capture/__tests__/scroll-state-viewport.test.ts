@@ -169,7 +169,9 @@ describe('a scroll state keeps only its viewport', () => {
     const result = await capturePage(host, {
       viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
     });
-    const owner = nodes(result.layerTree.root).find(node => node.interaction?.scrollScene);
+    const owner = nodes(result.layerTree.root).find(
+      (node) => node.interaction?.scrollScene,
+    );
     const states = owner?.kind === 'frame' ? owner.children : [];
     expect(states.length).toBeGreaterThan(1);
     expect(result.layerTree.root.rect.height).toBe(result.metrics.pageHeight);
@@ -217,7 +219,17 @@ describe('a scroll state keeps only its viewport', () => {
     expect(
       await host.evaluate(() => ({ x: scrollX, y: scrollY }), undefined),
     ).toEqual({ x: 0, y: 0 });
-    expect(await host.evaluate(() => Object.keys(globalThis).filter(key => /^__t\d+_(identity|componentRoots|native_\d+|component_\d+)$/.test(key)), undefined)).toEqual([]);
+    expect(
+      await host.evaluate(
+        () =>
+          Object.keys(globalThis).filter((key) =>
+            /^__t\d+_(identity|componentRoots|native_\d+|component_\d+)$/.test(
+              key,
+            ),
+          ),
+        undefined,
+      ),
+    ).toEqual([]);
   });
 
   it('keeps an offscreen ancestor and its visible descendant without photographing its invisible background', async () => {
@@ -270,7 +282,9 @@ describe('a scroll state keeps only its viewport', () => {
       viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
     });
     const root = result.layerTree.root;
-    expect(nodes(root).some(node => node.interaction?.scrollScene)).toBe(true);
+    expect(nodes(root).some((node) => node.interaction?.scrollScene)).toBe(
+      true,
+    );
     // Ancestors survive through visible children; offscreen paint needs no raster.
     expect(grabs.filter((grab) => grab.scrollY > 0)).toEqual([]);
     // Every asset in the tree is one a node draws.

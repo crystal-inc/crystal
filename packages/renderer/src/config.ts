@@ -2,6 +2,11 @@
 
 // Selection
 export const SELECTION_HANDLE_SIZE = 8;
+/** Screen-space reach (px) outside the selection boundary for resizing. */
+export const SELECTION_RESIZE_HIT_RADIUS = 10;
+/** Maximum inward resize reach, while preserving a central move surface (screen px). */
+export const SELECTION_RESIZE_INSET = 6;
+export const SELECTION_MOVE_MIN_SIZE = 20;
 export const SELECTION_ROTATE_ZONE = 20;
 
 /** Screen-space tolerance (px) for hit-testing a slice's dashed outline. */
@@ -16,7 +21,7 @@ export const SLICE_OUTLINE_HIT_PX = 6;
  * (÷ scale); the label resolver (`hitTestLabel`) in screen px (labels are
  * screen-space). One constant, every surface.
  */
-export const GRAB_HIT_PADDING = 5;
+export const GRAB_HIT_PADDING = 10;
 
 // Corner radius
 export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
@@ -77,11 +82,12 @@ export const LOD_SOLID_FILLS = 0.35;
 export const LOD_MIN_LABEL = 0.2;
 
 // Interaction
+export const LINE_ANGLE_SNAP_DEGREES = 45;
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
 /** Screen travel (CSS px) before a press becomes a drag, at any zoom. */
 export const MIN_DRAG_SCREEN_PX = 5;
-export const FRAME_ENTER_DELAY = 40;
+export const FRAME_ENTER_DELAY = 30;
 export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping
@@ -111,6 +117,28 @@ export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.9;
+/**
+ * The line box of the one typeface chrome labels use (Inter), in em: what
+ * render-core lays a label's glyphs in (`descent - ascent`). A pill is sized
+ * from it rather than from the canvas ink box, so the tag the producer
+ * hit-tests is the tag render-core paints.
+ */
+export const CONTAINER_LABEL_LINE_BOX_EM = 2478 / 2048;
+/** A section's name tag (Figma-style): inset around the glyphs and corner radius, CSS px. */
+export const SECTION_LABEL_PILL_PAD_X_PX = 8;
+export const SECTION_LABEL_PILL_PAD_Y_PX = 4;
+export const SECTION_LABEL_PILL_RADIUS_PX = 6;
+/** Tag fill / hairline (`0xRRGGBBAA`) and idle name ink (`0xRRGGBB`) per theme. */
+export const SECTION_LABEL_PILL_LIGHT = {
+  background: 0xffffffff,
+  border: 0x00000026,
+  ink: 0x1f1f1f,
+} as const;
+export const SECTION_LABEL_PILL_DARK = {
+  background: 0x2c2c2cff,
+  border: 0xffffff26,
+  ink: 0xebebeb,
+} as const;
 
 /**
  * How dark Focus mode makes everything outside the focused frame: the opacity

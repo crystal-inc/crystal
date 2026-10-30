@@ -1,8 +1,14 @@
 import { afterEach, expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, createInstanceNode } from '@repo/engine/nodes';
+import {
+  concatAffine,
+  nodeLocalAffine,
+  nodeWorldAffine,
+} from '@repo/engine/geometry';
 import { uniformValue } from '@repo/shared';
 import { parseTokenId } from '@repo/engine/tokens';
-import { deepCloneSubtree } from '@repo/engine/scene';
+import { deepCloneSubtree, componentLayerId } from '@repo/engine/scene';
+import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import {
   WorkspaceDoc,
   WorkspaceActionRunner,
@@ -315,3 +321,88 @@ it('transfers canonical border and shadow composite fanout as owned literals aft
     },
   ]);
 });
+
+it.each([0, 37, 90])(
+  'preserves instance content when copying a source rotated by %s degrees to another workspace',
+  async (rotation) => {
+    const source = await documentState('rotation-copy-source');
+    const target = await documentState('rotation-copy-target');
+    const variant = createNode('frame', {
+      transform: { x: 40, y: 70, width: 120, height: 80, rotation: 0 },
+    });
+    const set = wrapVariantInComponentSet(variant);
+    const child = createNode('rect', {
+      transform: { x: 7, y: 9, width: 30, height: 20, rotation: -20 },
+      componentLayer: { id: componentLayerId('rotated-source-child') },
+    });
+    child.name = 'Preserved child';
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: { x: 300, y: 400, width: 120, height: 80, rotation: 25 },
+    });
+    await source.doc.atomic('Source fixture', () => {
+      const graph = source.page.sceneGraph;
+      graph.addNode(set);
+      graph.addNode(variant, set.id);
+      graph.addNode(child, variant.id);
+      graph.addNode(instance);
+      graph.updateComponent(variant.id, 'transform', {
+        x: 15,
+        y: 30,
+        rotation,
+      });
+    });
+    const nodes = deepCloneSubtree(
+      source.page.sceneGraph,
+      instance.id,
+      'independent',
+    );
+    const snapshot = source.clipboard.capture(
+      source.state,
+      [
+        {
+          kind: 'subtree',
+          destinationParentId: null,
+          rootId: nodes[0]!.id,
+          nodes,
+        },
+      ],
+      new Map([[nodes[0]!.id, instance.id]]),
+    );
+    await source.doc.destroy();
+    const prepared = await target.clipboard.preparePaste(
+      target.state,
+      snapshot,
+    );
+    await target.state.commit('Paste component', (graph) => {
+      prepared.stageResources();
+      for (const item of prepared.items) {
+        if (item.kind !== 'subtree') throw new Error('Expected copied subtree');
+        for (const node of item.nodes) graph.addNode(node, node.parentId);
+      }
+    });
+    const graph = target.page.sceneGraph;
+    const pastedChild = [...graph.getAllNodes().values()].find(
+      (node) => node.name === child.name,
+    )!;
+    expect(pastedChild).toBeDefined();
+    const pastedContents = [...graph.getAllNodes().values()].find(
+      (node) => node.name === 'Contents',
+    )!;
+    expect(pastedContents).toBeDefined();
+    const contentsWorld = nodeWorldAffine(graph, pastedContents.id);
+    const instanceWorld = nodeLocalAffine(instance);
+    for (const key of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
+      expect(contentsWorld[key]).toBeCloseTo(instanceWorld[key], 8);
+    }
+    const expected = concatAffine(
+      nodeLocalAffine(instance),
+      nodeLocalAffine(child),
+    );
+    const actual = nodeWorldAffine(graph, pastedChild.id);
+    for (const key of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
+      expect(actual[key]).toBeCloseTo(expected[key], 8);
+    }
+  },
+);

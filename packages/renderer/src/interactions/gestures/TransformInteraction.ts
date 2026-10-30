@@ -1,10 +1,17 @@
+import { LinearSegmentEndpointInteraction } from './LinearSegmentEndpointInteraction';
+import type { CursorManager } from '../../systems/CursorManager';
 import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
 import { buildSelectionSummaryHitGeometry } from '../helpers/selectionHitGeometry';
 import {
   resizeControlDistance,
   rotationControlScreenPoint,
 } from '../helpers/chromeHitTest';
-import { getParentWorldOffset, boundsFromPoints } from '@repo/engine/geometry';
+import {
+  getParentWorldOffset,
+  boundsFromPoints,
+  resizeNodeGeometry,
+  type NodeGeometryResize,
+} from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
   carrySubtrees,
@@ -19,12 +26,11 @@ import {
 } from '@repo/engine/snapping';
 import {
   componentFieldTarget,
-  getGeometryConfig,
   getParentingConfig,
   hasComponent,
+  isAutoFittingContainer,
   normalizeTransformForWrite,
   type BaseNode,
-  type PointsComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
@@ -57,6 +63,7 @@ import {
   type SceneGraphLike,
   type SceneChangeFact,
   type SceneTarget,
+  type OwnedLocalScene,
 } from '@repo/engine/scene';
 import {
   createSetPropertyIntent,
@@ -74,6 +81,7 @@ import {
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import {
+  ENDPOINT_CURSOR,
   resizeCursorForWorldBox,
   rotateCursorAngleForWorldBox,
   rotateCursorForWorldBox,
@@ -99,7 +107,8 @@ import {
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
-import { DOUBLE_CLICK_THRESHOLD } from '../../config';
+import { projectedSceneGraph } from '../../rendering/helpers/projectedSceneGraph';
+import { DOUBLE_CLICK_THRESHOLD, SELECTION_HANDLE_SIZE } from '../../config';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   SceneGeometryProjection,
@@ -139,6 +148,7 @@ const FLEX_ITEM_BOUND_SCALE_BINDING_KEYS =
 
 /** Nothing selected: no boxes, no handles, no scopes to index into. */
 const EMPTY_HIT_GEOMETRY: SelectionHitGeometry = {
+  outline: null,
   handles: [],
   corners: [],
   scopes: [],
@@ -155,6 +165,7 @@ interface ConstraintFrameSnapshot {
 interface TransformState {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: NodeLiveEditSession;
+  previewScene: OwnedLocalScene;
   /** Capture bound to the product document/page/graph active at pointer-down. */
   creationPropertyCapture: ((targets: readonly SceneTarget[]) => void) | null;
   mode: TransformMode;
@@ -211,8 +222,8 @@ interface TransformState {
    * rectangle and the reflection as nothing at all.
    */
   lastUpdates: Map<string, Partial<TransformComponent>>;
-  /** Point geometry synchronized with the final transform size. */
-  lastPointUpdates: Map<string, PointsComponent>;
+  /** Baked point/path geometry synchronized with the final transform size. */
+  lastGeometryUpdates: Map<string, NodeGeometryResize>;
   /**
    * Constraint-reflow snapshot for a single constraining, non-auto-layout
    * container (frame/section) resize. Keyed by frame id: the root PLUS every
@@ -283,31 +294,6 @@ function captureConstraintFrames(
 
   visit(rootFrameId);
   return frames;
-}
-
-function pointUpdateForTransform(
-  node: NonNullable<ReturnType<SceneGraphLike['getNode']>>,
-  partial: Partial<TransformComponent>,
-): PointsComponent | undefined {
-  if (
-    getGeometryConfig(node).primitive !== 'polyline' ||
-    !hasComponent(node, 'points')
-  ) {
-    return undefined;
-  }
-  const current = node.components.transform;
-  const nextWidth = partial.width ?? current.width;
-  const nextHeight = partial.height ?? current.height;
-  if (nextWidth === current.width && nextHeight === current.height) {
-    return undefined;
-  }
-  const scaleX = current.width === 0 ? 1 : nextWidth / current.width;
-  const scaleY = current.height === 0 ? 1 : nextHeight / current.height;
-  return {
-    points: node.components.points.points.map(
-      ([x, y]) => [x * scaleX, y * scaleY] as [number, number],
-    ),
-  };
 }
 
 function canonicalTransformPatch(
@@ -560,7 +546,10 @@ export class TransformInteraction implements CanvasInteraction {
   private lastWorldPoint: Point = { x: 0, y: 0 };
   private unsubKeyDown?: () => void;
   private unsubKeyUp?: () => void;
-  isActive = false;
+  private readonly endpointInteraction: LinearSegmentEndpointInteraction;
+  get isActive(): boolean {
+    return this.state !== null || this.endpointInteraction.isActive;
+  }
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
     // Shift/Alt drive the transform math, physical Control bypasses snapping
@@ -582,6 +571,7 @@ export class TransformInteraction implements CanvasInteraction {
     sharedRotationSession?: SelectionRotationSession,
   ) {
     this.context = context;
+    this.endpointInteraction = new LinearSegmentEndpointInteraction(context);
     this.geometry = new SceneGeometryProjection({
       getTextLayoutMetrics: context.getTextLayoutMetricsProvider,
     });
@@ -635,6 +625,13 @@ export class TransformInteraction implements CanvasInteraction {
   hitDistance(screenX: number, screenY: number): number | null {
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return null;
+    if (hit.type === 'endpoint') {
+      const p = geometry.segment!.points[hit.index];
+      return Math.max(
+        0,
+        Math.hypot(screenX - p.x, screenY - p.y) - SELECTION_HANDLE_SIZE / 2,
+      );
+    }
     if (hit.type === 'handle') {
       const handle = geometry.handles.find(
         (item) =>
@@ -653,10 +650,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   private getCursorManager() {
-    return this.context.getPlugin<{
-      setTemporary(cursor: string): void;
-      resetTemporary(): void;
-    }>('cursorManager');
+    return this.context.getPlugin<CursorManager>('cursorManager');
   }
 
   /**
@@ -770,7 +764,7 @@ export class TransformInteraction implements CanvasInteraction {
     worldPoint: Point,
     canvasRect: DOMRect,
   ): boolean {
-    if (this.state !== null) return false;
+    if (this.isActive) return false;
     const selectedIds = new Set(
       selectedNodeIds(this.context.state.getSelection()),
     );
@@ -780,13 +774,20 @@ export class TransformInteraction implements CanvasInteraction {
     const screenY = e.clientY - canvasRect.top;
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return false;
+    if (hit.type === 'endpoint') {
+      const started = this.endpointInteraction.begin(
+        hit.index,
+        geometry.scopes[0]!.segment!,
+        worldPoint,
+      );
+      if (started) {
+        this.lastWorldPoint = worldPoint;
+        this.listenForModifiers();
+      }
+      return started;
+    }
 
-    // This gesture publishes through presence, outside LocalScene. Reading the
-    // effective scene therefore includes private layout but excludes our preview.
-    const graph = effectiveSceneGraph(
-      this.context.state.getGraph(),
-      this.context.localScene,
-    );
+    const graph = this.readTransformSource();
     const sizingHandleClickKey =
       hit.type === 'handle' && selectedIds.size === 1
         ? `${[...selectedIds][0]!}:${hit.position}`
@@ -869,13 +870,12 @@ export class TransformInteraction implements CanvasInteraction {
       );
     } else {
       mode = 'resize';
-      // A single constraint-less container (group) SCALES its contents on a
-      // plain box-drag: it has no per-child constraints, so a "resize" of its
-      // box means "scale the whole subtree". Data-driven: reads the flag, never
-      // `node.type ===`.
+      // A single container whose resize means "scale the whole subtree" (a
+      // group) SCALES its contents on a plain box-drag. Data-driven: reads the
+      // flag, never `node.type ===`.
       if (mode === 'resize' && isSingleElementSelection(resolved)) {
         const only = graph.getNode(resolved[0]!.members[0]!.id);
-        if (only && !getParentingConfig(only).constrainsChildren)
+        if (only && getParentingConfig(only).resizeScalesContents)
           mode = 'scale';
       }
       handle = hit.position;
@@ -950,10 +950,11 @@ export class TransformInteraction implements CanvasInteraction {
       mode === 'rotate'
         ? null
         : (this.context.state.createCreationPropertyCapture?.() ?? null);
+    const previewScene = this.context.localScene.forOwner(Symbol('transform'));
     const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
-      localScene: this.context.localScene.forOwner(Symbol('transform')),
+      localScene: previewScene,
       overlay: 'presence',
       kind: mode,
     });
@@ -961,6 +962,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     this.state = {
       gesture,
+      previewScene,
       creationPropertyCapture,
       mode,
       handle,
@@ -977,7 +979,7 @@ export class TransformInteraction implements CanvasInteraction {
       ownsRotationSession,
       startAngle,
       lastUpdates: new Map(),
-      lastPointUpdates: new Map(),
+      lastGeometryUpdates: new Map(),
       constraintFrames,
       lastConstraintPatches: new Map(),
       lastConstraintSizes: new Map(),
@@ -989,15 +991,22 @@ export class TransformInteraction implements CanvasInteraction {
           : null,
     };
     this.lastWorldPoint = worldPoint;
-    this.isActive = true;
     if (rotationCursorStartAngle !== null) {
       this.getCursorManager()?.setTemporary(
         rotateCursorValue(rotationCursorStartAngle),
       );
       this.cursorSet = true;
+    } else if (handle !== null) {
+      this.getCursorManager()?.setTemporary(
+        resizeCursorForWorldBox(
+          handle,
+          geometry.scopes[hit.scopeIndex]!.box,
+          this.context.state.getViewport(),
+        ),
+      );
+      this.cursorSet = true;
     }
-    this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
-    this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
+    this.listenForModifiers();
     return true;
   }
 
@@ -1006,7 +1015,7 @@ export class TransformInteraction implements CanvasInteraction {
     worldPoint: Point,
     _canvasRect: DOMRect,
   ): void {
-    if (!this.state) return;
+    if (!this.isActive) return;
     this.lastWorldPoint = worldPoint;
     this.applyTransform(e);
   }
@@ -1017,6 +1026,11 @@ export class TransformInteraction implements CanvasInteraction {
     metaKey: boolean;
     ctrlKey: boolean;
   }): void {
+    if (this.endpointInteraction.isActive) {
+      this.endpointInteraction.move(this.lastWorldPoint, e.shiftKey);
+      if (!this.endpointInteraction.isActive) this.removeKeyListeners();
+      return;
+    }
     if (!this.state) return;
 
     const {
@@ -1045,12 +1059,7 @@ export class TransformInteraction implements CanvasInteraction {
       y: worldPoint.y - startWorldCursor.y,
     };
 
-    // This gesture publishes through presence, outside LocalScene. Reading the
-    // effective scene therefore includes private layout but excludes our preview.
-    const graph = effectiveSceneGraph(
-      this.context.state.getGraph(),
-      this.context.localScene,
-    );
+    const graph = this.readTransformSource();
     let updates: Map<string, Partial<TransformComponent>>;
     let snapFeedback: SnapLine[] = [];
 
@@ -1258,16 +1267,42 @@ export class TransformInteraction implements CanvasInteraction {
     // --- Layout reflow ---
     // Preview what `SceneGeometrySystem` writes after the commit; a derived box
     // supersedes the gesture patch here as it does in the document.
-    const reflow =
-      mode === 'rotate'
-        ? null
-        : this.projectLayoutReflow(
-            graph,
-            mode,
-            normalizedUpdates,
-            constraintPatches,
-            constraintSizes,
-          );
+    const ownership = new Map<string, NodeComponentOverride>();
+    for (const [id, partial] of mode === 'rotate' ? [] : normalizedUpdates) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const { clearedBindingKeys: _cleared, ...writes } =
+        gestureOwnershipWrites(
+          graph,
+          node,
+          partial,
+          mode,
+          this.state.fillExtents,
+        );
+      if (Object.keys(writes).length)
+        ownership.set(id, {
+          ...(writes.children && {
+            children: { ...node.components.children!, ...writes.children },
+          }),
+          ...(writes.layoutChild && {
+            layoutChild: {
+              ...(node.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT),
+              ...writes.layoutChild,
+            },
+          }),
+          ...(writes.text && {
+            text: { ...node.components.text!, ...writes.text },
+          }),
+        });
+    }
+    const reflow = this.projectLayoutReflow(
+      graph,
+      mode,
+      normalizedUpdates,
+      constraintPatches,
+      constraintSizes,
+      ownership,
+    );
     const previewIds = new Set<string>(presenceSource.keys());
     const reflowIds = new Set<string>();
     for (const id of reflow?.keys() ?? []) {
@@ -1278,14 +1313,8 @@ export class TransformInteraction implements CanvasInteraction {
     for (const id of this.state.reflowIds) previewIds.add(id);
     this.state.reflowIds = reflowIds;
 
-    const pointUpdates = new Map<string, PointsComponent>();
-    for (const [id, partial] of presenceSource) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      const points = pointUpdateForTransform(node, partial);
-      if (points) pointUpdates.set(id, points);
-    }
-    this.state.lastPointUpdates = pointUpdates;
+    const geometryUpdates = new Map<string, NodeGeometryResize>();
+    this.state.lastGeometryUpdates = geometryUpdates;
 
     // Write presence overrides. A transform override carries the FULL transform
     // component (replace-semantics — see NodeComponentOverride). For these box
@@ -1310,6 +1339,7 @@ export class TransformInteraction implements CanvasInteraction {
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
     const feedbackPoints: Point[] = [];
+    const overrides = new Map<string, NodeComponentOverride>();
     for (const id of previewIds) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -1327,6 +1357,9 @@ export class TransformInteraction implements CanvasInteraction {
           : constraintChildIds.has(id)
             ? normalizeTransformForWrite(node.type, rawPartial)
             : rawPartial;
+
+      const geometry = resizeNodeGeometry(node, partial);
+      if (geometry) geometryUpdates.set(id, geometry);
 
       const canonicalGraph = this.context.state.getGraph();
       const canonicalNode = canonicalGraph.getNode(id) ?? node;
@@ -1386,21 +1419,47 @@ export class TransformInteraction implements CanvasInteraction {
       // the same atomic (see onPointerUp); `markConstraintSizesCommitted` then
       // advances SceneGeometrySystem's baseline so its next poll does not reflow
       // them a second time.
-      gesture.preview({
-        kind: 'node',
-        id,
-        patch: {
-          transform,
-          ...(pointUpdates.has(id) && { points: pointUpdates.get(id)! }),
-        },
+      overrides.set(id, {
+        ...ownership.get(id),
+        transform,
+        ...geometryUpdates.get(id),
       });
     }
+    // A pointer sample replaces the complete frame: components no longer
+    // overridden (including a contour back at its baseline) must disappear.
+    gesture.previewPresenceFrame({
+      nodeIds: [...overrides.keys()],
+      overrides,
+      transformSpace: 'world',
+      semanticOverrides: ownership,
+    });
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     const guides = feedbackPoints.length
       ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)
       : [];
     if (guides.length) store?.setGuides(guides);
     else store?.clearGuides();
+  }
+
+  /** Other owners remain visible, but a sample must never read its own semantic result. */
+  private readTransformSource(): SceneGraphLike {
+    const { localScene, state } = this.context;
+    const graph = effectiveSceneGraph(state.getGraph(), localScene);
+    const preview = this.state?.previewScene;
+    if (!preview || preview.isEmpty()) return graph;
+    // One immutable source view per sample; memoization ends with that view.
+    const nodes = new Map<string, BaseNode | undefined>();
+    return projectedSceneGraph(graph, (id) => {
+      if (nodes.has(id)) return nodes.get(id);
+      const node = localScene.getEffectiveNodeExcluding(id, preview.owner);
+      const parentId = localScene.getEffectiveParent(id);
+      const source =
+        !node || parentId === undefined || parentId === node.parentId
+          ? node
+          : { ...node, parentId };
+      nodes.set(id, source);
+      return source;
+    });
   }
 
   /**
@@ -1413,7 +1472,24 @@ export class TransformInteraction implements CanvasInteraction {
     updates: ReadonlyMap<string, Partial<TransformComponent>>,
     constraintPatches: ReadonlyMap<string, ConstraintPatch>,
     constraintSizes: ReadonlyMap<string, GeometrySize>,
+    ownership: ReadonlyMap<string, NodeComponentOverride>,
   ): SceneGeometryPlan | null {
+    // Rotation changes the space reserved by its parent, not its own children's
+    // local layout. Free/root rotations need no layout walk, even at large selections.
+    if (mode === 'rotate') {
+      let affectsLayout = false;
+      for (const id of updates.keys()) {
+        const parent = graph.getParent(id);
+        if (
+          parent &&
+          (hasAutoLayout(parent) || isAutoFittingContainer(parent))
+        ) {
+          affectsLayout = true;
+          break;
+        }
+      }
+      if (!affectsLayout) return null;
+    }
     const source = new Map<string, NodeComponentOverride>();
     // The system reflows constraint children from the pre-commit size, unless
     // the commit already wrote that reflow.
@@ -1421,12 +1497,12 @@ export class TransformInteraction implements CanvasInteraction {
     const add = (
       node: BaseNode,
       partial: Partial<TransformComponent>,
-      writes: Omit<GestureOwnershipWrites, 'clearedBindingKeys'> = {},
+      writes: NodeComponentOverride = {},
     ): void => {
       const committed = node.components.transform;
       // Partial components; geometry reads merge them like `updateComponent`.
       source.set(node.id, {
-        ...(writes as NodeComponentOverride),
+        ...writes,
         transform: { ...committed, ...partial },
       });
       if (getParentingConfig(node).acceptsChildren) {
@@ -1442,15 +1518,7 @@ export class TransformInteraction implements CanvasInteraction {
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
       if (!node) continue;
-      const { clearedBindingKeys: _cleared, ...writes } =
-        gestureOwnershipWrites(
-          graph,
-          node,
-          partial,
-          mode,
-          this.state?.fillExtents ?? null,
-        );
-      add(node, partial, writes);
+      add(node, partial, ownership.get(id));
     }
     for (const [id, patch] of constraintPatches) {
       const node = graph.getNode(id);
@@ -1467,6 +1535,14 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   async onPointerUp(e: PointerEvent): Promise<void> {
+    if (this.endpointInteraction.isActive) {
+      try {
+        await this.endpointInteraction.finish(e.type === 'pointercancel');
+      } finally {
+        this.removeKeyListeners();
+      }
+      return;
+    }
     const terminalState = this.state;
     if (!terminalState) {
       this.cleanupListeners();
@@ -1484,7 +1560,7 @@ export class TransformInteraction implements CanvasInteraction {
       gesture,
       mode,
       lastUpdates,
-      lastPointUpdates,
+      lastGeometryUpdates,
       lastConstraintPatches,
       lastConstraintSizes,
       selectedIds,
@@ -1507,10 +1583,7 @@ export class TransformInteraction implements CanvasInteraction {
     const committedConstraintSizes = new Map(lastConstraintSizes);
     try {
       const committedGraph = this.context.state.getGraph();
-      const baselineGraph = effectiveSceneGraph(
-        committedGraph,
-        this.context.localScene,
-      );
+      const baselineGraph = this.readTransformSource();
       const completedSizingHandleClick =
         mode === 'resize' &&
         sizingHandleClickKey !== null &&
@@ -1612,8 +1685,6 @@ export class TransformInteraction implements CanvasInteraction {
             graph.updateComponent(id, 'transform', localPartial);
             recordTransform(node);
             clearValueSourceEntries(graph, id, changedBindingKeys);
-            const points = lastPointUpdates.get(id);
-            if (points) graph.updateComponent(id, 'points', points);
             // The sizing ownership, text mode lock and rescaled lengths the
             // preview already projected, in this gesture's single atomic.
             if (writes.children) {
@@ -1634,8 +1705,11 @@ export class TransformInteraction implements CanvasInteraction {
             if (!node) continue;
             graph.updateComponent(id, 'transform', patch);
             recordTransform(node);
-            const points = lastPointUpdates.get(id);
-            if (points) graph.updateComponent(id, 'points', points);
+          }
+          for (const [id, geometry] of lastGeometryUpdates) {
+            if (geometry.points)
+              graph.updateComponent(id, 'points', geometry.points);
+            if (geometry.path) graph.updateComponent(id, 'path', geometry.path);
           }
           if (mode === 'resize') {
             // Only consequences of this admitted resize may join its atomic.
@@ -1713,7 +1787,6 @@ export class TransformInteraction implements CanvasInteraction {
     if (this.state !== expectedState) return;
     this.cleanupListeners();
     this.state = null;
-    this.isActive = false;
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
@@ -1733,7 +1806,7 @@ export class TransformInteraction implements CanvasInteraction {
     }
     if (summary === null) {
       if (this.cursorSet) {
-        cursorManager?.resetTemporary();
+        cursorManager?.setHoverCursor(null);
         this.cursorSet = false;
       }
       return;
@@ -1745,18 +1818,21 @@ export class TransformInteraction implements CanvasInteraction {
       e.clientY - canvasRect.top,
       geometry,
     );
-    if (hit?.type === 'handle') {
-      cursorManager?.setTemporary(
+    if (hit?.type === 'endpoint') {
+      cursorManager?.setHoverCursor(ENDPOINT_CURSOR);
+      this.cursorSet = true;
+    } else if (hit?.type === 'handle') {
+      cursorManager?.setHoverCursor(
         resizeCursorForWorldBox(hit.position, summary.box, viewport),
       );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
-      cursorManager?.setTemporary(
+      cursorManager?.setHoverCursor(
         rotateCursorForWorldBox(hit.position, summary.box, viewport),
       );
       this.cursorSet = true;
     } else if (this.cursorSet) {
-      cursorManager?.resetTemporary();
+      cursorManager?.setHoverCursor(null);
       this.cursorSet = false;
     }
   }
@@ -1764,10 +1840,7 @@ export class TransformInteraction implements CanvasInteraction {
   private onHoverLegacy(
     e: PointerEvent,
     canvasRect: DOMRect,
-    providedCursor?: {
-      setTemporary(value: string): void;
-      resetTemporary(): void;
-    },
+    providedCursor?: CursorManager,
     hasProvidedCursor = false,
   ): void {
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
@@ -1776,7 +1849,7 @@ export class TransformInteraction implements CanvasInteraction {
       : this.getCursorManager();
     if (selectedIds.size === 0) {
       if (this.cursorSet) {
-        cursorManager?.resetTemporary();
+        cursorManager?.setHoverCursor(null);
         this.cursorSet = false;
       }
       return;
@@ -1786,14 +1859,17 @@ export class TransformInteraction implements CanvasInteraction {
     const screenY = e.clientY - canvasRect.top;
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
 
-    if (hit?.type === 'handle') {
+    if (hit?.type === 'endpoint') {
+      cursorManager?.setHoverCursor(ENDPOINT_CURSOR);
+      this.cursorSet = true;
+    } else if (hit?.type === 'handle') {
       // The arrow points the way this handle actually pulls. The box it belongs
       // to is the one the hit was taken against — the handle carries the index
       // of the scope it was placed from, into the array built in that same pass —
       // so the cursor and the resize that follows read one measurement of one
       // box. `resizeCursorForWorldBox` owns the choice of frame within it.
       const { box } = geometry.scopes[hit.scopeIndex]!;
-      cursorManager?.setTemporary(
+      cursorManager?.setHoverCursor(
         resizeCursorForWorldBox(
           hit.position,
           box,
@@ -1803,7 +1879,7 @@ export class TransformInteraction implements CanvasInteraction {
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
       const { box } = geometry.scopes[hit.scopeIndex]!;
-      cursorManager?.setTemporary(
+      cursorManager?.setHoverCursor(
         rotateCursorForWorldBox(
           hit.position,
           box,
@@ -1812,15 +1888,21 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     } else if (this.cursorSet) {
-      cursorManager?.resetTemporary();
+      cursorManager?.setHoverCursor(null);
       this.cursorSet = false;
     }
   }
 
   destroy(): void {
+    this.endpointInteraction.cancel();
     const state = this.state;
     state?.gesture.cancel();
     this.cleanupState(state);
+  }
+
+  private listenForModifiers(): void {
+    this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
+    this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
   }
 
   private removeKeyListeners(): void {

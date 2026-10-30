@@ -33,6 +33,7 @@ import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCat
 import { createHostedCatalogApi } from '@/features/workspace-catalog/hostedCatalogApi';
 import { createResourceLinkContext } from '@/features/workspace-catalog/resourceLinkContext';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
+import { FullProductAccess } from '../product-access/_fullProductAccess';
 import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
 beforeEach(() => {
   sessionStorage.clear();
@@ -2463,9 +2464,11 @@ it('Drafts imports a file as a personal draft and other personal collections off
     );
   }
   const f = fixture(
-    <RouterProvider>
-      <Collections />
-    </RouterProvider>,
+    <FullProductAccess>
+      <RouterProvider>
+        <Collections />
+      </RouterProvider>
+    </FullProductAccess>,
   );
   const childId = 'drafts-imported-child';
   const metadata = {

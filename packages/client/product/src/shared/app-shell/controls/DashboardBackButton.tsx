@@ -1,7 +1,8 @@
 import { ChevronLeft } from '@repo/ui-kit/icons';
+import { TITLEBAR_LEADING_OFFSET } from '../metrics';
 
-/** The Home chevron starts immediately after the macOS traffic lights. */
-export const DASHBOARD_BACK_BUTTON_LEADING_OFFSET = 89;
+/** The Home chevron starts immediately after the window's own controls. */
+export const DASHBOARD_BACK_BUTTON_LEADING_OFFSET = TITLEBAR_LEADING_OFFSET;
 
 const DASHBOARD_BACK_BUTTON_CLASS_NAME =
   'flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';

@@ -1,3 +1,4 @@
+import type { WorkspaceRef } from '@repo/workspace';
 import { useOpenPageCanvasBeside } from '@/features/editor/core/hooks/useOpenPageCanvasBeside';
 import { useOpenWorkspaceCanvasBeside } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { WorkspaceCanvas } from './WorkspaceCanvas';
@@ -11,6 +12,6 @@ export function useOpenWorkspaceBeside() {
   const open = useOpenWorkspaceCanvasBeside((request) => (
     <WorkspaceCanvas key={request.descriptor.viewId} request={request} />
   ));
-  return (workspaceId: string, title?: string) =>
+  return (workspaceId: WorkspaceRef | string, title?: string) =>
     open(workspaceId, undefined, title);
 }

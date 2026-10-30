@@ -31,8 +31,8 @@ describe('resizeCursorValue', () => {
     const svg = svgOf(resizeCursorValue(0));
     const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
     const path = document.querySelector('path');
-    expect(path?.getAttribute('fill')).toBe('#000000');
-    expect(path?.getAttribute('stroke')).toBe('#FFFFFF');
+    expect(document.querySelector('use[fill="#000000"]')).not.toBeNull();
+    expect(document.querySelector('use[stroke="#FFFFFF"]')).not.toBeNull();
     expect(path?.getAttribute('d')?.match(/[Mm](?=[\d-])/g)).toHaveLength(2);
   });
 

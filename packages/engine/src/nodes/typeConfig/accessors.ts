@@ -53,7 +53,13 @@ export function getParentingConfig(node: BaseNode): ParentingConfig {
   if (!config.constrainsChildren) return config;
   for (const key of COMPONENTS_WITHOUT_CHILD_CONSTRAINTS) {
     if (hasComponent(node, key))
-      return { ...config, constrainsChildren: false };
+      // A constraint-less marker (a component set) keeps scaling on resize,
+      // as it did when that was implied by `constrainsChildren: false`.
+      return {
+        ...config,
+        constrainsChildren: false,
+        resizeScalesContents: true,
+      };
   }
   return config;
 }
@@ -216,6 +222,28 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
   return NODE_TYPE_DEFINITIONS[type].parenting;
 }
 
+/** Effective selection boundary, including component roles carried by frames. */
+export function createsSelectionScope(node: BaseNode): boolean {
+  return (
+    getParentingConfig(node).createsSelectionScope && !isInertContainer(node)
+  );
+}
+
+/** Parent that owns selection entry, skipping organizational wrappers. */
+export function getSelectionScopeParentId(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): string | null {
+  let parentId = node.parentId;
+  while (parentId !== null) {
+    const parent = graph.getNode(parentId);
+    // Preserve a missing id so the caller can reject a broken hierarchy.
+    if (!parent || createsSelectionScope(parent)) return parentId;
+    parentId = parent.parentId;
+  }
+  return null;
+}
+
 /**
  * Resolve the effective hover behavior for a specific node in a specific
  * graph, applying overrides that depend on graph state, position, or
@@ -227,15 +255,17 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  *   out the component-set root so it falls through to the type-config rule.
  * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
- *     - `'label-only'`  → always label (sections at any depth).
+ *     - `'label-only'`  → always label.
  *     - `'body-when-empty'` (frames):
  *         - no children          → body (empty container, leaf-like).
- *         - top-level + children + Auto Layout → body (the frame's spacing
+ *         - root + children + Auto Layout → body (the frame's spacing
  *           remains a surface for hover and selection).
- *         - top-level + children otherwise → label-only (outermost container
+ *         - root + children otherwise → label-only (outermost container
  *           body acts as workspace background — users select via the name label).
  *         - nested + children    → body (nested frames are drilled into via
  *           their body, mirroring step-by-step navigation through scope).
+ *
+ * Root here ignores organizational ancestors that do not create a selection scope.
  *
  * Returns either `'body'` (hover on cursor anywhere inside the node) or
  * `'label-only'` (hover only when the cursor is on the name label above the
@@ -266,7 +296,9 @@ export function getHoverBehavior(
   // 'body-when-empty'
   if (graph.getChildIds(node.id).length === 0) return 'body';
   if (node.components.children?.flexLayout) return 'body';
-  return node.parentId === null ? 'label-only' : 'body';
+  return getSelectionScopeParentId(graph, node) === null
+    ? 'label-only'
+    : 'body';
 }
 
 export function getComponentSystemConfig(

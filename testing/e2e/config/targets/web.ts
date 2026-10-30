@@ -35,6 +35,7 @@ import {
 } from '../e2eAccount.ts';
 import {
   specEntriesUseTeams,
+  specEntriesUseDistribution,
   specEntriesUseDocumentTransportFault,
 } from '../suites.ts';
 import { signInPage } from '../../harness/core/lifecycle/signIn.ts';
@@ -126,7 +127,15 @@ const capabilities = {
     args: [
       '--window-size=1200,800',
       '--force-color-profile=srgb',
-      ...(process.env.CRYSTAL_E2E_HEADLESS === '1' ? ['--headless=new'] : []),
+      ...(process.env.CRYSTAL_E2E_HEADLESS === '1'
+        ? [
+            '--headless=new',
+            '--use-mock-keychain',
+            '--password-store=basic',
+            '--no-first-run',
+            '--no-default-browser-check',
+          ]
+        : []),
     ],
     // A product export is a browser download. Landing it in the harness's
     // export OUTPUT directory, without a save prompt, is what lets a file spec
@@ -167,6 +176,9 @@ export const config: WebdriverIO.Config = {
         env: process.env,
         start: () =>
           startAuthStack({
+            distribution: specEntriesUseDistribution(
+              launcherConfig.specs ?? [],
+            ),
             teams: specEntriesUseTeams(launcherConfig.specs ?? []),
             documentTransportFault: specEntriesUseDocumentTransportFault(
               launcherConfig.specs ?? [],
@@ -201,8 +213,17 @@ export const config: WebdriverIO.Config = {
   },
   async before(capabilities, specs, browser): Promise<void> {
     await initializeWorker(capabilities, specs, browser);
+    if (process.env.CRYSTAL_E2E_HEADLESS === '1') {
+      // Keep the real file input pending for WebDriver instead of opening
+      // native UI (which headless Chromium immediately cancels).
+      await browser.sendCommand('Page.setInterceptFileChooserDialog', {
+        enabled: true,
+      });
+    }
     // Workers with retained product specs sign in to the static E2E server.
-    if (specEntriesNeedE2EAccount(specs)) {
+    if (specEntriesUseDistribution(specs)) {
+      await browser.url(webServer.baseUrl);
+    } else if (specEntriesNeedE2EAccount(specs)) {
       await signInPage(readE2EAccount());
     }
   },

@@ -5,6 +5,7 @@ import type {
 } from '@repo/renderer/render-core/mirror';
 import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
 import type { StoredSceneMirror } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import type { WorkspaceRef } from '@repo/workspace';
 
 const recording = (byte: number): SceneMirrorRecording => ({
   wireVersion: 12,
@@ -50,6 +51,53 @@ function fixture() {
 describe('persistSceneMirror', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it('keeps identical document ids from separate native libraries and Full in separate cache rows', () => {
+    const written: StoredSceneMirror[] = [];
+    const refs: WorkspaceRef[] = [
+      {
+        workspaceId: 'same-id',
+        origin: { kind: 'local', accountId: 'reader', libraryId: 'a' },
+      },
+      {
+        workspaceId: 'same-id',
+        origin: { kind: 'local', accountId: 'reader', libraryId: 'b' },
+      },
+      {
+        workspaceId: 'same-id',
+        origin: {
+          kind: 'hosted',
+          accountId: 'reader',
+          endpoint: 'https://api.example.test/',
+          sessionId: 'live-proof',
+        },
+      },
+    ];
+    for (const reference of refs) {
+      const item = fixture();
+      const stop = persistSceneMirror({
+        recorder: item.recorder,
+        store: {
+          read: async () => null,
+          write: async (row) => {
+            written.push(row);
+          },
+          close: () => {},
+        },
+        workspaceId: 'same-id',
+        reference,
+        pageId: () => 'page',
+        frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+        isSettled: () => true,
+      });
+      item.change(recording(1));
+      stop();
+    }
+    expect(new Set(written.map((row) => row.workspaceId)).size).toBe(3);
+    expect(written.map((row) => row.workspaceId).join('')).not.toContain(
+      'live-proof',
+    );
+  });
 
   it('keeps the picture once it stops changing, and never mid-gesture', () => {
     const { recorder, store, written, change } = fixture();

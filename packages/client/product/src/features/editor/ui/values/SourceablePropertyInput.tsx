@@ -8,7 +8,11 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
+import {
+  Input,
+  useInputContext,
+  type ScrubHaptics,
+} from '@repo/ui-kit/inputs/Input';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { resizeCursorValue } from '@repo/renderer/cursors';
 import {
@@ -68,6 +72,8 @@ interface SourceablePropertyInputProps {
   max?: number;
   step?: number;
   precision?: number;
+  /** What scrubbing feels like on haptic hardware, e.g. detents at 45°. */
+  haptics?: ScrubHaptics;
   mixed?: boolean;
   className?: string;
   /** `Input.Root` variant — `'inline'` drops the box background (for fields
@@ -203,6 +209,7 @@ export function SourceablePropertyInput({
   max,
   step,
   precision = 0,
+  haptics,
   mixed,
   className,
   variant,
@@ -487,6 +494,7 @@ export function SourceablePropertyInput({
         max={max}
         step={step}
         precision={precision}
+        haptics={haptics}
         mixed={mixed}
       >
         <Input.Root variant={variant} className={cn('group/field', className)}>

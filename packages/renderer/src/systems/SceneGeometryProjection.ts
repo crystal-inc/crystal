@@ -64,6 +64,8 @@ import {
   type GeometryProjectionEnvironment,
 } from '../geometry-projection/environment';
 import {
+  withResizedGeometry,
+  resizedGeometryPlan,
   collectGeometryInvalidation,
   geometryPlansEqual,
   graphGeometryRead,
@@ -930,7 +932,7 @@ export class SceneGeometryProjection {
       }
       if (geometryPlansEqual(beforePass, patches)) {
         return {
-          patches,
+          patches: resizedGeometryPlan(read, patches),
           passes,
           diagnostics: Object.freeze(passDiagnostics),
           stageDurations: collectStageDurations(stageMs),
@@ -1139,7 +1141,7 @@ export function materializeSceneGeometry(
       const transform: NonNullable<LocalSceneComponentPatch['transform']> = {};
       collectGeometryTransformWrites(node, patch, outputs, transform);
       if (!Object.keys(transform).length) continue;
-      const retained = { transform };
+      const retained = withResizedGeometry(node, { transform });
       owned.set(
         id,
         isCurrentFlexFractionalTransform(patch)
@@ -2002,7 +2004,7 @@ export class SceneGeometrySystem implements EngineSystem {
         privateTransform,
       );
       if (Object.keys(owned).length) {
-        const ownedPatch = { transform: owned };
+        const ownedPatch = withResizedGeometry(node, { transform: owned });
         publish.set(
           id,
           isCurrentFlexFractionalTransform(patch)
@@ -2041,7 +2043,12 @@ export class SceneGeometrySystem implements EngineSystem {
     try {
       this.background?.batch(() => {
         for (const id of examined) {
-          const patch = next.get(id) ?? {};
+          const node = graph.getNode(id);
+          const sourcePatch = next.get(id) ?? {};
+          const patch = node
+            ? withResizedGeometry(node, sourcePatch)
+            : sourcePatch;
+          if (next.has(id)) next.set(id, patch);
           if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
             continue;
           this.background!.replaceOverride(id, patch);
@@ -2437,7 +2444,7 @@ interface LayoutCommitPlan {
   readonly sourcePlanCount: number;
 }
 
-function projectLayoutGeometry(
+export function projectEditGeometry(
   projection: SceneGeometryProjection,
   read: LayoutEditRead,
   sourcePatches: SceneGeometryPlan,
@@ -2548,7 +2555,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       this.applyPreview(this.source!, this.sourceIds, source.patches);
       // Authored geometry depends on canonical data plus this edit's source.
       // Private AI/plugin owners must not influence the exported derived frame.
-      const derived = projectLayoutGeometry(
+      const derived = projectEditGeometry(
         this.geometry,
         latest,
         source.patches,
@@ -2570,7 +2577,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     latest: LayoutEditRead,
   ): LayoutCommitPlan {
     const source = this.buildSourcePlan(latest);
-    const geometry = projectLayoutGeometry(
+    const geometry = projectEditGeometry(
       this.geometry,
       latest,
       source.patches,

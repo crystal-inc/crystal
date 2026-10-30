@@ -187,6 +187,45 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("projectSceneGeometry", () => {
+  it.each(['path', 'line'] as const)(
+    'returns a transform-only plan for a resized %s',
+    (type) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createNode(type, {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      graph.addNode(node);
+      const stage: GeometryStage = {
+        name: 'resize',
+        project: ({ read }) =>
+          new Map([
+            [
+              node.id,
+              {
+                transform: {
+                  ...read.getNode(node.id)!.components.transform,
+                  width: 20,
+                },
+              },
+            ],
+          ]),
+      };
+      const result = projectSceneGeometry(graph, {
+        environment: makeEnvironment({ createStages: () => [stage] }),
+        allowedNodeIds: [node.id],
+        maxPasses: 3,
+      });
+      expect(result.diagnostics).toEqual([]);
+      expect(result.patches).toEqual([
+        {
+          nodeId: node.id,
+          transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+        },
+      ]);
+      expect(graph.getNode(node.id)?.components.transform.width).toBe(10);
+    },
+  );
+
   it("keeps an explicit projection unchanged when it has no canonical text metrics authority", () => {
     const graph = createStandaloneSceneGraph();
     const text = createNode("text", {
@@ -1065,5 +1104,34 @@ describe("projectSceneGeometry", () => {
     })).toThrow("allowedNodeIds must contain at most 10000 ids");
     expect(graphRead).not.toHaveBeenCalled();
     expect(rejectedFactory).not.toHaveBeenCalled();
+  });
+
+  it("lets an off-frame caller raise the node bound up to 100,000, and no further", () => {
+    const source = createNode("rect");
+    source.id = "shared-source";
+    const graph = {
+      getNode: () => source,
+      getChildIds: () => [],
+    } as unknown as Parameters<typeof projectSceneGeometry>[0];
+    const ids = (count: number) =>
+      Array.from({ length: count }, (_, index) => `node-${index}`);
+    const project = (allowedNodeIds: readonly string[], maxNodes?: number) =>
+      projectSceneGeometry(graph, {
+        environment: makeEnvironment({ createStages: () => [] }),
+        allowedNodeIds,
+        ...(maxNodes === undefined ? {} : { maxNodes }),
+        maxPasses: 1,
+      });
+
+    expect(() => project(ids(14_623), 20_000)).not.toThrow();
+    expect(() => project(ids(20_001), 20_000)).toThrow(
+      "allowedNodeIds must contain at most 20000 ids",
+    );
+    expect(() => project(ids(1), 100_001)).toThrow(
+      "maxNodes must be an integer from 1 to 100000",
+    );
+    expect(() => project(ids(1), 0)).toThrow(
+      "maxNodes must be an integer from 1 to 100000",
+    );
   });
 });

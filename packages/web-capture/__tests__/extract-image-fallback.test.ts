@@ -9,7 +9,8 @@ import {
 } from '../src';
 import { captureCssStates } from '../src/capture-css-states';
 
-const CROP = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const CROP =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 const imageLayer: DomLayer = {
   parent: -1,
@@ -69,40 +70,59 @@ function fakeHost(options: {
 }
 
 const imageNode = (out: Awaited<ReturnType<typeof extractPageLayers>>) => {
-  const node = out.layerTree.root.kind === 'frame' ? out.layerTree.root.children[0] : undefined;
+  const node =
+    out.layerTree.root.kind === 'frame'
+      ? out.layerTree.root.children[0]
+      : undefined;
   if (node?.kind !== 'image') throw new Error('expected an image layer');
   return node;
 };
 
 describe('extractPageLayers image fallback', () => {
   it('overlaps a bounded window of image reads while committing assets in source order', async () => {
-    let active = 0, peak = 0;
+    let active = 0,
+      peak = 0;
     const reads: string[] = [];
-    const assetData = (index: number) => `data:image/svg+xml;base64,${Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#00000${index}"/></svg>`,
-    ).toString('base64')}`;
+    const assetData = (index: number) =>
+      `data:image/svg+xml;base64,${Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#00000${index}"/></svg>`,
+      ).toString('base64')}`;
     const layers = Array.from({ length: 8 }, (_, index) => ({
       ...imageLayer,
       src: `https://cdn.example/image-${index}.png`,
       rect: { ...imageLayer.rect, x: index * 30 },
     }));
     const { host } = fakeHost({
-      crop: null, layers,
+      crop: null,
+      layers,
       readLoadedAsset: async (url) => {
         reads.push(url);
         active++;
         peak = Math.max(peak, active);
         const index = Number(/image-(\d+)/.exec(url)![1]);
-        await new Promise((resolve) => setTimeout(resolve, 45 - index % 4 * 10));
+        await new Promise((resolve) =>
+          setTimeout(resolve, 45 - (index % 4) * 10),
+        );
         active--;
         return assetData(index);
       },
     });
-    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS });
+    const out = await extractPageLayers(host, {
+      limits: DEFAULT_CAPTURE_LIMITS,
+    });
     expect(peak).toBe(4);
-    expect(out.layerTree.assets.map((asset) => asset.id)).toEqual(layers.map((_, index) => `asset:${index}`));
-    expect(out.layerTree.root.kind === 'frame' && out.layerTree.root.children.map((node) => node.kind === 'image' ? node.assetId : null)).toEqual(layers.map((_, index) => `asset:${index}`));
-    expect(out.layerTree.assets.map((asset) => asset.dataUrl)).toEqual(layers.map((_, index) => assetData(index)));
+    expect(out.layerTree.assets.map((asset) => asset.id)).toEqual(
+      layers.map((_, index) => `asset:${index}`),
+    );
+    expect(
+      out.layerTree.root.kind === 'frame' &&
+        out.layerTree.root.children.map((node) =>
+          node.kind === 'image' ? node.assetId : null,
+        ),
+    ).toEqual(layers.map((_, index) => `asset:${index}`));
+    expect(out.layerTree.assets.map((asset) => asset.dataUrl)).toEqual(
+      layers.map((_, index) => assetData(index)),
+    );
     expect(out.missingImages).toBe(0);
     reads.length = 0;
     peak = 0;
@@ -117,11 +137,13 @@ describe('extractPageLayers image fallback', () => {
   it('abandons lookahead at the asset budget without starting page fetches after extraction ends', async () => {
     const releases: (() => void)[] = [];
     const layers = Array.from({ length: 8 }, (_, index) => ({
-      ...imageLayer, src: `https://cdn.example/image-${index}.png`,
+      ...imageLayer,
+      src: `https://cdn.example/image-${index}.png`,
     }));
     let reads = 0;
     const { host } = fakeHost({
-      crop: null, layers,
+      crop: null,
+      layers,
       readLoadedAsset: async () => {
         if (++reads === 1) return CROP;
         await new Promise<void>((resolve) => releases.push(resolve));
@@ -147,7 +169,9 @@ describe('extractPageLayers image fallback', () => {
 
   it('leaves an image no fetch could load without pixels, and never crops it', async () => {
     const { host, regions } = fakeHost({ crop: CROP });
-    const out = await extractPageLayers(host, { limits: DEFAULT_CAPTURE_LIMITS });
+    const out = await extractPageLayers(host, {
+      limits: DEFAULT_CAPTURE_LIMITS,
+    });
     expect(imageNode(out).assetId).toBe('missing:0');
     expect(regions).toEqual([]);
     expect(out.missingImages).toBe(1);
@@ -156,13 +180,16 @@ describe('extractPageLayers image fallback', () => {
   it.each([
     ['rejects', () => Promise.reject(new Error('host broke its contract'))],
     ['never settles', () => new Promise<never>(() => {})],
-  ])('keeps capturing when the host readLoadedAsset %s', async (_, readLoadedAsset) => {
-    const { host } = fakeHost({ crop: null, readLoadedAsset });
-    const out = await extractPageLayers(host, {
-      limits: { ...DEFAULT_CAPTURE_LIMITS, maxEvaluateMs: 50 },
-    });
-    expect(imageNode(out).assetId).toBe('missing:0');
-    expect(out.missingImages).toBe(1);
-    expect(out.warnings.map((w) => w.code)).toEqual(['EXTRACTOR_PARTIAL']);
-  });
+  ])(
+    'keeps capturing when the host readLoadedAsset %s',
+    async (_, readLoadedAsset) => {
+      const { host } = fakeHost({ crop: null, readLoadedAsset });
+      const out = await extractPageLayers(host, {
+        limits: { ...DEFAULT_CAPTURE_LIMITS, maxEvaluateMs: 50 },
+      });
+      expect(imageNode(out).assetId).toBe('missing:0');
+      expect(out.missingImages).toBe(1);
+      expect(out.warnings.map((w) => w.code)).toEqual(['EXTRACTOR_PARTIAL']);
+    },
+  );
 });

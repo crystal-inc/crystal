@@ -6,7 +6,7 @@ import type { McpCanvasWorkState } from '@repo/api-contracts/mcp-host/tool-activ
 import { McpToolError } from '@repo/api-contracts/mcp-host/relay';
 import type { AgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
 
-export const MCP_CANVAS_IDLE_MS = 40_000;
+export const MCP_CANVAS_IDLE_MS = 50_000;
 
 type Call = Readonly<{
   connectionId: string;

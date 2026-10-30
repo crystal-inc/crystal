@@ -97,6 +97,85 @@ function setup() {
 }
 
 describe('LayoutLiveEditSession', () => {
+  it('keeps a Fill path contour aligned through materialization, preview, cancellation and commit', async () => {
+    const { graph, frame, localScene, state } = setup();
+    for (const id of graph.getChildIds(frame.id)) graph.removeNode(id);
+    const path = createNode('path', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fill' },
+      },
+      path: {
+        fillRule: 'nonzero',
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: 10,
+                y: 10,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    graph.addNode(path, frame.id);
+    materializeSceneGeometry(graph, [frame.id]);
+    expect(graph.getNode(path.id)?.components.transform).toMatchObject({
+      width: 100,
+      height: 40,
+    });
+    expect(
+      graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1],
+    ).toMatchObject({ x: 100, y: 40 });
+    // Settled layout is idempotent; it must not scale baked coordinates twice.
+    materializeSceneGeometry(graph, [frame.id]);
+    expect(
+      graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1],
+    ).toMatchObject({ x: 100, y: 40 });
+    const session = new LayoutLiveEditSession({ state, localScene });
+    const width = createSetPropertyIntent(
+      { kind: 'node', nodeId: frame.id },
+      { kind: 'component-field', component: 'transform', path: ['width'] },
+      200,
+    );
+    session.begin();
+    session.preview([width]);
+    expect(
+      localScene.getEffectiveNode(path.id)?.components.path?.subPaths[0]
+        ?.vertices[1],
+    ).toMatchObject({ x: 200, y: 40 });
+    expect(
+      graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1],
+    ).toMatchObject({ x: 100, y: 40 });
+    session.cancel();
+    expect(
+      localScene.getEffectiveNode(path.id)?.components.path?.subPaths[0]
+        ?.vertices[1],
+    ).toMatchObject({ x: 100, y: 40 });
+    const committedSession = new LayoutLiveEditSession({ state, localScene });
+    committedSession.begin();
+    committedSession.preview([width]);
+    await committedSession.commit('Resize Auto Layout');
+    expect(graph.getNode(path.id)?.components.transform.width).toBe(200);
+    expect(
+      graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1],
+    ).toMatchObject({ x: 200, y: 40 });
+    graph.destroy();
+  });
+
   it('materializes nothing when a commit names no surviving node', () => {
     // Deleting a page root leaves no ancestor to reflow. Unsettled geometry
     // elsewhere on the page (this hugging frame) is not the commit's to write.

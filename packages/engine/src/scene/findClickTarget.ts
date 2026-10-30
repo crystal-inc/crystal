@@ -1,8 +1,12 @@
 import {
+  createsSelectionScope,
   getHoverBehavior,
   getParentingConfig,
+  getSelectionScopeParentId,
   isInertContainer,
 } from '../nodes/typeConfig';
+import { isRootSelectionContainer } from './selectionScope';
+import type { BaseNode } from '../nodes/types';
 import type { SceneGraphLike } from './SceneGraphLike';
 
 /** Ordinary pointing target and the direct child a completed double-click can enter. */
@@ -21,8 +25,9 @@ export function findClickTarget(
 }
 
 /**
- * Selecting a container does not enter it. Only ancestors of a selected child
- * are open to ordinary pointing; its siblings stay reachable in one click.
+ * Ordinary root frames keep direct children accessible, including through
+ * organizational wrappers. Selecting any other container does not enter it;
+ * ancestors of a selected child expose its siblings to ordinary pointing.
  * Keep the next direct child alongside the target for double-click entry,
  * without opening the container for hover, single clicks or drag initiation.
  */
@@ -47,45 +52,44 @@ export function resolveClickTarget(
     )
       return { target: current.id, childEntry };
 
-    // With a selection in another branch, a root frame is a closed target.
-    // With no selection its existing click-through workspace behavior remains.
-    if (
-      childEntry !== null &&
-      selectedIds.size > 0 &&
-      current.parentId === null &&
-      !isInertContainer(current) &&
-      getParentingConfig(current).hoverBehavior === 'body-when-empty'
-    )
-      return { target: current.id, childEntry };
+    const scopeParentId = getSelectionScopeParentId(graph, current);
 
     if (getHoverBehavior(graph, current) === 'label-only') {
-      currentId = current.parentId;
+      currentId = scopeParentId;
       continue;
     }
 
-    const parentId = current.parentId;
+    const parentId = scopeParentId;
     if (parentId === null) return { target: current.id, childEntry };
 
     const parent = graph.getNode(parentId);
     if (!parent) return null;
 
-    // Initial pointing can enter root frames. Once a selection establishes a
-    // scope, another branch stays closed. Sections and inert wrappers stay pass-through.
+    // Ordinary root workspaces keep their direct children reachable; nested
+    // containers retain their entry scope. Sections and inert wrappers pass through.
     const parentParenting = getParentingConfig(parent);
+    const parentSelected = selectedIds.has(parentId);
+    const parentIsRootContainer = isRootSelectionContainer(graph, parent);
+    const parentIsWorkspace =
+      parentIsRootContainer &&
+      parentParenting.hoverBehavior === 'body-when-empty' &&
+      !isInertContainer(parent) &&
+      getHoverBehavior(graph, parent) === 'label-only';
     const parentIsTopLevelContainer =
-      parent.parentId === null &&
-      parentParenting.acceptsChildren &&
-      !parentParenting.selectsAsUnit &&
-      (selectedIds.size === 0 ||
+      parentIsRootContainer &&
+      (parentIsWorkspace ||
+        selectedIds.size === 0 ||
+        hasSelectedOrganizationalAncestor(graph, parent, selectedIds) ||
         parentParenting.hoverBehavior === 'label-only' ||
         isInertContainer(parent));
     if (
-      selectedIds.has(parentId) &&
+      parentSelected &&
+      !parentIsWorkspace &&
       parentParenting.hoverBehavior !== 'label-only'
     )
       return { target: parentId, childEntry: current.id };
     const parentOpen =
-      selectedIds.has(parentId) ||
+      parentSelected ||
       parentIsTopLevelContainer ||
       (entered ??= enteredContainers(graph, selectedIds)).has(parentId);
 
@@ -95,6 +99,22 @@ export function resolveClickTarget(
     currentId = parentId;
   }
   return null;
+}
+
+/** Organizational selection keeps workspaces below it accessible without opening nested scopes. */
+function hasSelectedOrganizationalAncestor(
+  graph: SceneGraphLike,
+  node: BaseNode,
+  selectedIds: ReadonlySet<string>,
+): boolean {
+  let parentId = node.parentId;
+  while (parentId !== null) {
+    const parent = graph.getNode(parentId);
+    if (!parent || createsSelectionScope(parent)) return false;
+    if (selectedIds.has(parentId)) return true;
+    parentId = parent.parentId;
+  }
+  return false;
 }
 
 /**

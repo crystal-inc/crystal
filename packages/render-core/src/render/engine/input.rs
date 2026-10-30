@@ -89,6 +89,13 @@ const MAX_SANE_SURFACE_PX: f32 = 1.0e5;
 const MAX_SANE_DPR: f32 = 32.0;
 
 impl RenderState {
+    /// Composition demand is independent of tile completion/explicit settles.
+    pub fn needs_animation_frame(&self, now_ms: f64) -> bool {
+        self.animation_instances_pending
+            || self.animation_player.needs_frame(now_ms)
+            || self.resource_needs.animation_uploads_pending
+    }
+
     /// Recreate the ON-SCREEN surface at a new framebuffer size, reusing the live
     /// GPU `DirectContext` + every offscreen pool (tiles / snapshots / fonts /
     /// assets live in the same context but are independent of the screen target,
@@ -318,6 +325,7 @@ impl RenderState {
         {
             self.coverage.clear();
         }
+        self.animation_instances_pending |= self.chrome.animations != next.animations;
         self.chrome = next;
         true
     }

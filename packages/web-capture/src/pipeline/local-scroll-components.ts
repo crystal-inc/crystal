@@ -127,7 +127,11 @@ export async function observeLocalScrollComponentScope(
           }
         }
         const ownsControl = (el: HTMLElement, button: HTMLButtonElement) => {
-          for (let scope = button.parentElement; scope; scope = scope.parentElement) {
+          for (
+            let scope = button.parentElement;
+            scope;
+            scope = scope.parentElement
+          ) {
             const owners = controlScopes.get(scope);
             if (owners) return owners.has(el);
           }
@@ -190,8 +194,7 @@ export async function observeLocalScrollComponentScope(
           ) {
             // A nested scroller cannot borrow a control group outside its
             // nearest native scroll owner.
-            if (owner instanceof HTMLElement && scrollOwners.has(owner))
-              break;
+            if (owner instanceof HTMLElement && scrollOwners.has(owner)) break;
             const candidates = Array.from(
               owner.querySelectorAll('button'),
             ).filter(
@@ -360,8 +363,7 @@ export async function observeLocalScrollComponentScope(
               }
               const moved = stops.some(
                 (stop) =>
-                  stop.left !== stops[0]!.left ||
-                  stop.top !== stops[0]!.top,
+                  stop.left !== stops[0]!.left || stop.top !== stops[0]!.top,
               );
               if (!moved && !sampled) {
                 // Nearby dots may belong to a sibling scroller. Keep only
@@ -508,7 +510,8 @@ export async function observeLocalScrollComponentScope(
             height,
             initialIndex:
               controls.some((control) => control.action === 'select') &&
-              selectedIndex >= 0 && selectedIndex < stops.length
+              selectedIndex >= 0 &&
+              selectedIndex < stops.length
                 ? selectedIndex
                 : nearest,
             loop,

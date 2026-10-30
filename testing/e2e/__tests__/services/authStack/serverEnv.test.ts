@@ -96,7 +96,6 @@ test('composeServerEnv serves the deterministic agent model and keeps the agent 
   assert.equal(env.AGENT_E2E_SCRIPTED_MODEL, 'true');
   assert.equal(env.AGENT_WORKER_ENABLED, 'true');
   assert.equal(env.CRYSTAL_AGENT_LOOK, 'false');
-  assert.equal(env.CRYSTAL_CRITIC_ENABLED, 'false');
   // The server refuses the scripted model off loopback; the stack already binds loopback.
   assert.equal(env.BIND_ADDRESS, '127.0.0.1');
 });
@@ -132,7 +131,6 @@ test('composeServerEnv result matches exactly, key for key', () => {
     AGENT_E2E_SCRIPTED_MODEL: 'true',
     AGENT_WORKER_ENABLED: 'true',
     CRYSTAL_AGENT_LOOK: 'false',
-    CRYSTAL_CRITIC_ENABLED: 'false',
     FOO: 'bar',
     PORT: '3021',
     BIND_ADDRESS: '127.0.0.1',

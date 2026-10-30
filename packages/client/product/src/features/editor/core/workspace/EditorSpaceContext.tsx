@@ -1,6 +1,12 @@
 import { requestTabPalette } from '../editor-tabs/tabPalette';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
-import { editorTabAnchor } from '../editor-tabs/editorTabs';
+import {
+  editorTabAnchor,
+  mainViewAnchor,
+  mainViewResource,
+  type EditorTab,
+  type SplitSide,
+} from '../editor-tabs/editorTabs';
 import { createSharedResourceBudget } from '@repo/renderer';
 import {
   createContext,
@@ -48,6 +54,7 @@ export interface EditorPane {
 
 /** Where the space currently is, as an opaque key panes are anchored to. */
 export interface EditorSpaceAnchorSource {
+  upgrade?(anchor: string): string;
   get(): string | null;
   /** Fires when the current anchor changes or an anchor stops existing. */
   subscribe(listener: () => void): () => void;
@@ -68,6 +75,31 @@ export function isAnchoredAt(
   return pane.anchor === null || pane.anchor === anchor;
 }
 const noAnchorSubscribe = () => () => {};
+/** Where the active tab puts the space: its side-pane anchor and Main's. */
+function placeOf(
+  activeTab: EditorTab | undefined,
+  pageAnchor: string | null,
+): {
+  anchor: string | null;
+  mainAnchor: string | null;
+  splitActive: boolean;
+  mainSide: SplitSide;
+} {
+  if (!activeTab)
+    return {
+      anchor: pageAnchor,
+      mainAnchor: pageAnchor,
+      splitActive: false,
+      mainSide: 'left',
+    };
+  const resource = activeTab.resource;
+  return {
+    anchor: editorTabAnchor(activeTab),
+    mainAnchor: mainViewAnchor(activeTab),
+    splitActive: resource.kind === 'split',
+    mainSide: resource.kind === 'split' ? resource.mainSide : 'left',
+  };
+}
 export interface WorkArea {
   readonly x: number;
   readonly y: number;
@@ -98,7 +130,13 @@ export function EditorContentPresentation({
 export interface EditorSpacePersistence {
   readonly ownerId: string;
   readonly content: Readonly<
-    Record<string, (tab: SavedEditorTab) => EditorPaneContent | null>
+    Record<
+      string,
+      (
+        tab: SavedEditorTab,
+        context: { anchor: string | null },
+      ) => EditorPaneContent | null
+    >
   >;
 }
 
@@ -137,7 +175,7 @@ function useOwnedEditorSpace(
           const restored =
             kind === 'tools'
               ? createToolsContent(pane.id, tab.descriptor)
-              : restore?.(tab);
+              : restore?.(tab, { anchor: pane.anchor ?? null });
           return restored ? [restored] : [];
         });
         // Upgrade the previous empty picker to an owned new tab on restore.
@@ -232,6 +270,10 @@ function useOwnedEditorSpace(
     new Map(),
   );
   const [workArea, setWorkArea] = useState(EMPTY_AREA);
+  /** While a view is dragged over an unsplit work area: the side it would open on. */
+  const [splitDropPreview, setSplitDropPreview] = useState<SplitSide | null>(
+    null,
+  );
   const [anchorSource, setAnchorSource] =
     useState<EditorSpaceAnchorSource | null>(null);
   const anchorSourceRef = useRef<EditorSpaceAnchorSource | null>(null);
@@ -239,42 +281,66 @@ function useOwnedEditorSpace(
     anchorSource?.subscribe ?? noAnchorSubscribe,
     anchorSource?.get ?? NO_ANCHOR,
   );
+  // The active tab's anchor owns the side pane; Main's own content (a browser
+  // in Main) belongs to the anchor of the view filling Main — for a split,
+  // its primary view, which is also a tab of its own.
+  const { anchor, mainAnchor, splitActive, mainSide } = placeOf(
+    activeTab,
+    pageAnchor,
+  );
   // Read in event handlers, where the subscribed value may be a render behind.
-  const anchor = activeTab ? editorTabAnchor(activeTab) : pageAnchor;
-  const currentAnchor = () => {
+  const currentTab = () => {
     const snapshot = tabsOwner?.controller.getSnapshot();
-    const tab = snapshot?.tabs.find((tab) => tab.id === snapshot.activeTabId);
+    return snapshot?.tabs.find((tab) => tab.id === snapshot.activeTabId);
+  };
+  const currentAnchor = () => {
+    const tab = currentTab();
     return tab
       ? editorTabAnchor(tab)
       : (anchorSourceRef.current?.get() ?? null);
   };
+  const currentMainAnchor = () => {
+    const tab = currentTab();
+    return tab ? mainViewAnchor(tab) : (anchorSourceRef.current?.get() ?? null);
+  };
+  const anchorFor = (paneId: string) =>
+    paneId === 'main' ? currentMainAnchor() : currentAnchor();
+  const isHere = (pane: EditorPane) => isAnchoredAt(pane, anchorFor(pane.id));
   const mainFocus = () => {
-    const snapshot = tabsOwner?.controller.getSnapshot();
-    const resource = snapshot?.tabs.find(
-      (tab) => tab.id === snapshot.activeTabId,
-    )?.resource;
+    const tab = currentTab();
+    const resource = tab ? mainViewResource(tab) : undefined;
     space.focus(
       resource?.kind === 'browser' ? resource.contentViewId : 'main-canvas',
       { awaitRegistration: true },
     );
   };
   const currentPane = (paneId: string) =>
-    panesRef.current.find(
-      (pane) => pane.id === paneId && isAnchoredAt(pane, currentAnchor()),
-    );
+    panesRef.current.find((pane) => pane.id === paneId && isHere(pane));
 
   const open = (content: EditorPaneContent) => {
     const { viewId, paneId, resource } = content.adapter.descriptor;
     if (owners.current.has(viewId))
       throw new Error(`Editor tab ${viewId} is already open`);
+    // Content beside Main makes a split of what Main shows, unless a split is
+    // already on screen; the split is a tab of its own, anchoring the pane.
+    const opening = paneId !== 'main' ? currentTab() : undefined;
+    if (opening && opening.resource.kind !== 'split')
+      tabsOwner?.controller.openSplit(
+        mainViewResource(opening),
+        'left',
+        opening.title,
+      );
     const pane = currentPane(paneId);
     const active = pane?.tabs.find(
       (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
     );
-    // Choosing content fills the selected new tab; another plus always adds one.
+    const activeKind = active?.adapter.descriptor.resource.kind;
+    // A split shows ONE view beside Main, so new side content replaces it; in
+    // Main only a placeholder is replaced.
     const replaced =
-      resource.kind !== 'tools' &&
-      active?.adapter.descriptor.resource.kind === 'tools'
+      active &&
+      (paneId !== 'main' || activeKind === 'tools') &&
+      !(resource.kind === 'tools' && activeKind !== 'tools')
         ? active
         : undefined;
     if (replaced) {
@@ -294,7 +360,7 @@ function useOwnedEditorSpace(
     else mainFocus();
     setPanes((previous) => {
       const pane = previous.find(
-        (value) => value.id === paneId && isAnchoredAt(value, currentAnchor()),
+        (value) => value.id === paneId && isHere(value),
       );
       const next: EditorPane = {
         id: paneId,
@@ -303,9 +369,9 @@ function useOwnedEditorSpace(
           : [...(pane?.tabs ?? []), content],
         activeViewId: viewId,
         hidden: false,
-        // Opening content beside Main anchors the pane HERE: a split belongs
-        // to the page it was made on, even if it was made on another before.
-        anchor: currentAnchor(),
+        // The pane belongs to the split on screen (Main's own content to the
+        // view it is).
+        anchor: anchorFor(paneId),
       };
       return pane
         ? previous.map((value) => (value === pane ? next : value))
@@ -348,7 +414,7 @@ function useOwnedEditorSpace(
     if (
       owningPane?.tabs.length === 1 &&
       !owningPane.hidden &&
-      isAnchoredAt(owningPane, currentAnchor())
+      isHere(owningPane)
     )
       layoutOwner.restore();
     if (space.getFocusedViewId() === id) {
@@ -395,9 +461,7 @@ function useOwnedEditorSpace(
     mainFocus();
     setPanes((previous) =>
       previous.map((pane) =>
-        pane.id === paneId && isAnchoredAt(pane, currentAnchor())
-          ? { ...pane, hidden: true }
-          : pane,
+        pane.id === paneId && isHere(pane) ? { ...pane, hidden: true } : pane,
       ),
     );
   };
@@ -408,9 +472,7 @@ function useOwnedEditorSpace(
     }
     setPanes((previous) =>
       previous.map((pane) =>
-        pane.id === paneId && isAnchoredAt(pane, currentAnchor())
-          ? { ...pane, hidden: false }
-          : pane,
+        pane.id === paneId && isHere(pane) ? { ...pane, hidden: false } : pane,
       ),
     );
   };
@@ -432,17 +494,50 @@ function useOwnedEditorSpace(
    * longer on screen.
    */
   const registerAnchor = (source: EditorSpaceAnchorSource) => {
+    if (source.upgrade) {
+      const upgrade = source.upgrade;
+      const upgraded = panesRef.current.map((pane) =>
+        pane.anchor === null ? pane : { ...pane, anchor: upgrade(pane.anchor) },
+      );
+      if (
+        upgraded.some(
+          (pane, index) => pane.anchor !== panesRef.current[index]?.anchor,
+        )
+      ) {
+        panesRef.current = upgraded;
+        setPanesState(upgraded);
+        getPersistenceOwner().request();
+      }
+    }
     anchorSourceRef.current = source;
     setAnchorSource(source);
     // Pre-anchor saved panes belong to the first restored main tab. Give them
-    // that ownership once, so a later close or switch cannot leak the split.
-    const restoredAnchor = currentAnchor();
-    if (restoredAnchor && panesRef.current.some((pane) => pane.anchor === null))
-      setPanes((previous) =>
-        previous.map((pane) =>
-          pane.anchor === null ? { ...pane, anchor: restoredAnchor } : pane,
-        ),
+    // that ownership once, so a later close or switch cannot leak the split —
+    // with a strip, as a split of that tab, once the strip has one.
+    const adoptPreAnchorPanes = () => {
+      if (!panesRef.current.some((pane) => pane.anchor === null)) return;
+      if (tabsOwner && !currentTab()) return;
+      const restoring = currentTab();
+      const besideMain = panesRef.current.some(
+        (pane) => pane.anchor === null && pane.id !== 'main',
       );
+      if (besideMain && restoring && restoring.resource.kind !== 'split')
+        tabsOwner?.controller.openSplit(
+          mainViewResource(restoring),
+          'left',
+          restoring.title,
+        );
+      const restoredAnchor = currentAnchor();
+      if (restoredAnchor)
+        setPanes((previous) =>
+          previous.map((pane) =>
+            pane.anchor === null
+              ? { ...pane, anchor: anchorFor(pane.id) ?? restoredAnchor }
+              : pane,
+          ),
+        );
+    };
+    adoptPreAnchorPanes();
     // A pane whose anchor is gone can never come back on screen: close its
     // content rather than keep it alive, and persisted, forever.
     const closeOrphans = () => {
@@ -476,6 +571,7 @@ function useOwnedEditorSpace(
     closeOrphans();
     let previous = source.get();
     const release = source.subscribe(() => {
+      adoptPreAnchorPanes();
       closeOrphans();
       const here = currentAnchor();
       if (here === previous) return;
@@ -484,7 +580,7 @@ function useOwnedEditorSpace(
       const owner = panesRef.current.find((pane) =>
         pane.tabs.some((tab) => tab.adapter.descriptor.viewId === focusedId),
       );
-      if (owner && !isAnchoredAt(owner, here))
+      if (owner && !isHere(owner))
         space.focus('main-canvas', { awaitRegistration: true });
       // A maximize is a state of the split it was made in; carried to
       // another page it would hide that page's own split on the way back.
@@ -544,10 +640,10 @@ function useOwnedEditorSpace(
     (pane) => pane.id === 'side' && isAnchoredAt(pane, anchor),
   );
   const mainContent =
-    panes.find((pane) => pane.id === 'main' && isAnchoredAt(pane, anchor))
+    panes.find((pane) => pane.id === 'main' && isAnchoredAt(pane, mainAnchor))
       ?.tabs[0] ?? null;
-  const sidePaneVisible =
-    !!sidePane && !sidePane.hidden && isAnchoredAt(sidePane, anchor);
+  // An active split always shows its second half: its content, or the picker.
+  const sidePaneVisible = sidePane ? !sidePane.hidden : splitActive;
   const sidePaneShown = sidePaneVisible && layout.maximizedPaneId !== 'main';
   const side =
     sidePane && sidePaneShown
@@ -581,6 +677,10 @@ function useOwnedEditorSpace(
     getPaneForAnchor: (ownedAnchor: string) =>
       panes.find((pane) => pane.id === 'side' && pane.anchor === ownedAnchor),
     persistenceEnabled: storage !== null,
+    /** Whether panes belong to the tabs of a strip rather than to Main's page. */
+    tabsOwned: tabsOwner !== null,
+    getPanes: () => panesRef.current,
+    getAnchor: currentAnchor,
     checkpoint,
     getMainViewState: (key: string) => mainViews.current.get(key),
     saveMainViewState: (key: string, viewState: unknown) => {
@@ -595,6 +695,9 @@ function useOwnedEditorSpace(
     sidePaneVisible,
     sidePaneShown,
     anchor,
+    mainAnchor,
+    mainSide,
+    splitActive,
     registerAnchor,
     layout,
     layoutOwner,
@@ -612,6 +715,8 @@ function useOwnedEditorSpace(
     workArea,
     publishWorkArea,
     publishOutlet,
+    splitDropPreview: sidePaneShown ? null : splitDropPreview,
+    previewSplitDrop: setSplitDropPreview,
   };
 }
 const Context = createContext<ReturnType<typeof useOwnedEditorSpace> | null>(
@@ -640,7 +745,10 @@ export function EditorSpaceProvider({
             value={{
               active:
                 !pane.hidden &&
-                isAnchoredAt(pane, value.anchor) &&
+                isAnchoredAt(
+                  pane,
+                  pane.id === 'main' ? value.mainAnchor : value.anchor,
+                ) &&
                 (value.layout.maximizedPaneId === null ||
                   value.layout.maximizedPaneId === pane.id) &&
                 pane.activeViewId === tab.adapter.descriptor.viewId,

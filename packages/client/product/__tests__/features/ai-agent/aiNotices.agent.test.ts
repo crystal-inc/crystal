@@ -9,8 +9,6 @@ import {
   agentChildCardLabel,
   agentFailureMessage,
   GENERIC_DELIVERY_FAILURE,
-  agentReviewLintLine,
-  agentReviewScoreLine,
   agentSessionNotice,
   agentToolCardDetail,
   agentToolCardLabel,
@@ -54,7 +52,7 @@ describe('agent copy', () => {
         count: 12,
         status: 'completed',
       }),
-    ).toBe('Editing: Hero · 12 layers');
+    ).toBe('Editing');
     expect(
       agentToolCardLabel({
         name: 'edit',
@@ -70,7 +68,7 @@ describe('agent copy', () => {
         count: 0,
         status: 'completed',
       }),
-    ).toBe('Preview');
+    ).toBe('Viewed an image');
     expect(
       agentToolCardLabel({
         name: 'guide',
@@ -89,23 +87,57 @@ describe('agent copy', () => {
     ).toBe('Icon: arrow-right');
   });
 
-  it('details lint and failure without raw codes', () => {
-    expect(agentToolCardDetail({ status: 'completed', lint: null })).toBeNull();
-    expect(
-      agentToolCardDetail({
-        status: 'completed',
-        lint: { errorCount: 0, warningCount: 0 },
-      }),
-    ).toBe('Check: no issues');
-    expect(
-      agentToolCardDetail({
-        status: 'completed',
-        lint: { errorCount: 2, warningCount: 1 },
-      }),
-    ).toBe('Check: 2 errors · 1 warning');
-    expect(agentToolCardDetail({ status: 'failed', lint: null })).toBe(
-      'Failed.',
-    );
+  it.each(['running', 'completed', 'failed'] as const)(
+    'keeps the edit label concise when %s, regardless of frame or layer count',
+    (status) => {
+      for (const subject of [null, 'Hero']) {
+        for (const count of [0, 1, 12]) {
+          expect(
+            agentToolCardLabel({ name: 'edit', subject, count, status }),
+          ).toBe('Editing');
+        }
+      }
+    },
+  );
+
+  it.each([
+    ['native:claude:Bash', 'Running command', 'Ran command'],
+    ['native:claude:TaskStop', 'Stopping command'],
+    ['native:claude:Read', 'Reading file'],
+    ['native:claude:Edit', 'Editing file'],
+    ['native:claude:Write', 'Writing file'],
+    ['native:claude:WebSearch', 'Searching web'],
+    ['native:claude:WebFetch', 'Reading web page'],
+    ['native:claude:Glob', 'Searching files'],
+    ['native:claude:Grep', 'Searching files'],
+    ['native:codex:exec_command', 'Running command', 'Ran command'],
+    ['native:codex:write_stdin', 'Running command', 'Ran command'],
+    ['native:codex:apply_patch', 'Editing files'],
+    ['native:codex:web_search', 'Searching web'],
+    ['native:codex:web.run', 'Searching web'],
+    ['look', 'Viewed an image'],
+    ['native:codex:view_image', 'Viewed an image'],
+    ['native:other:unrecognized_private_tool', 'Using tool'],
+  ])(
+    'labels %s without exposing native tool details',
+    (name, label, completedLabel?: string) => {
+      for (const status of ['running', 'completed', 'failed'] as const) {
+        expect(
+          agentToolCardLabel({
+            name,
+            subject: '/private/workspace/secret.txt --raw-command',
+            count: 3,
+            status,
+          }),
+        ).toBe(status === 'completed' ? (completedLabel ?? label) : label);
+      }
+    },
+  );
+
+  it('shows actual tool failures, without automatic lint details', () => {
+    expect(agentToolCardDetail({ status: 'completed' })).toBeNull();
+    expect(agentToolCardDetail({ status: 'running' })).toBeNull();
+    expect(agentToolCardDetail({ status: 'failed' })).toBe('Failed.');
   });
 
   it('words every failure and notice code', () => {
@@ -120,6 +152,7 @@ describe('agent copy', () => {
       expect(notice.message.length).toBeGreaterThan(10);
     }
     for (const code of AGENT_SESSION_NOTICE_CODES) {
+      if (code === 'lint-unavailable') continue;
       const notice = agentSessionNotice(code, 'warning', `k-${code}`);
       expect(notice).toMatchObject({
         id: `agent-notice:k-${code}`,
@@ -135,14 +168,7 @@ describe('agent copy', () => {
     expect(history).toMatch(/smaller part of the design/);
   });
 
-  it('words the review, children and undo outcomes', () => {
-    expect(agentReviewLintLine({ errorCount: 0, warningCount: 0 })).toBe(
-      'Lint: no errors',
-    );
-    expect(agentReviewLintLine({ errorCount: 1, warningCount: 3 })).toBe(
-      'Lint: 1 error · 3 warnings',
-    );
-    expect(agentReviewScoreLine(6.5)).toBe('Design score: 6.5/10');
+  it('words children and undo outcomes', () => {
     expect(agentChildCardLabel(0)).toBe('Subagent 1');
     expect(agentUndoNotice({ undone: 3, remaining: 0 })).toBeNull();
     expect(agentUndoNotice({ undone: 1, remaining: 2 })).toMatchObject({

@@ -622,7 +622,14 @@ export function buildHtmlDocument(
           );
         if (node.components.text)
           append(
-            emitHtmlText(node, (tuple) => useFont(node.id, tuple)),
+            emitHtmlText(node, (tuple) => useFont(node.id, tuple), {
+              nextId,
+              image: (source) => image(node.id, source),
+              warn: warnNode,
+              width: t.width,
+              height: t.height,
+              imageSize: options.resources?.imageSize,
+            }),
             tokens,
           );
         append('<div class="crystal-children">', tokens);

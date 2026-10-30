@@ -381,6 +381,16 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     expect(Array.from(body.slice(4))).toEqual([7, 8]);
   });
 
+  it('registerAnimationClip prefixes a 4-byte LE id header', () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
+    const host = make(invoke);
+    host.registerAnimationClip(42, new Uint8Array([7, 8]));
+    const body = invoke.mock.calls[0]![1] as Uint8Array;
+    const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
+    expect(dv.getUint32(0, true)).toBe(42);
+    expect(Array.from(body.slice(4))).toEqual([7, 8]);
+  });
+
   it('registerAssetRgba prefixes a 12-byte LE [id, width, height] header', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
@@ -1513,6 +1523,7 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     'visibility',
     'font',
     'asset',
+    'animation',
     'read',
   ] as const)(
     'preserves the %s barrier between pending geometry segments',
@@ -1546,6 +1557,7 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
           italic: false,
         });
       else if (barrier === 'asset') host.registerAsset(1, new Uint8Array([2]));
+      else if (barrier === 'animation') host.registerAnimationClip(1, new Uint8Array([2]));
       else void host.samplePixel(1, 2);
       if (['delta', 'chrome', 'modifier', 'clean'].includes(barrier))
         host.render(0, 16);
@@ -1853,4 +1865,34 @@ it('does not enqueue an obsolete hidden-cache discard after returning while nati
     calls.some((call) => call.command === 'discard_canvas_derived_resources'),
   ).toBe(false);
   host.teardown();
+});
+
+
+describe('animation resource ordering', () => {
+  it('waits for registration acknowledgment before the dependent frame', async () => {
+    let acknowledge!: () => void;
+    const calls: string[] = [];
+    const invoke: TauriInvoke = async (command) => {
+      calls.push(command);
+      if (command === 'register_animation_clip') await new Promise<void>(resolve => { acknowledge = resolve; });
+      return 0 as never;
+    };
+    const host = make(invoke);
+    host.registerAnimationClip(9, new Uint8Array([1, 2]));
+    host.setChrome(new Uint8Array([3])); host.render(0, 16);
+    await flush(); expect(calls).toEqual(['register_animation_clip']);
+    acknowledge(); await flush();
+    expect(calls.indexOf('frame_commit')).toBeGreaterThan(calls.indexOf('register_animation_clip'));
+    host.teardown();
+  });
+  it('latches host death from animation registration and suppresses later frames', async () => {
+    const dead = vi.fn();
+    const invoke = vi.fn(async () => { throw new Error('render host is dead'); });
+    const host = make(invoke, dead);
+    host.registerAnimationClip(9, new Uint8Array([1])); await flush();
+    host.setChrome(new Uint8Array([3])); host.render(0, 16); await flush();
+    expect(dead).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls).toHaveLength(1);
+    host.teardown();
+  });
 });

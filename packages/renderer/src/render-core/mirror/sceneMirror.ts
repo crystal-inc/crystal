@@ -12,6 +12,7 @@
  *
  * Recording is a pass-through: every call reaches the wrapped host unchanged.
  */
+import { inheritInputLatencyHost } from '../latency/activeInputLatencyProbe';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import { HEADER_FLAGS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 
@@ -191,6 +192,8 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
         : value;
     },
   });
+
+  if (import.meta.env.DEV) inheritInputLatencyHost(wrapped, host);
 
   return {
     host: wrapped,

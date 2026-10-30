@@ -46,6 +46,8 @@ const SKIP_DIRS = new Set([
   'dist',
   'build',
   '__tests__',
+  // Instrumented harness controls are stripped from both production bundles.
+  'e2e-fixtures',
   'spike',
   'bench',
   '.private',
@@ -267,6 +269,12 @@ describe('mutation boundary architecture invariant', () => {
       [
         'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
         'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
+        // Prepares exact font bytes inside the already-active native write.
+        'packages/client/product/src/features/local-library/localResourceOwner.ts',
+        // Source import stages inside its WorkspaceActionRunner action; browser
+        // capture stages inside state.commit. Both share that atomic's rollback.
+        'packages/workspace/src/import/finalizeSourceImport.ts',
+        'packages/client/product/src/features/editor/core/operations/insertCapturedLayers.ts',
       ],
     );
     expect(stagingCallers).toEqual([]);

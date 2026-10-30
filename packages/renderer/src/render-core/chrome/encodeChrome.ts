@@ -1,3 +1,9 @@
+import {
+  measureAnimationInstances,
+  encodeAnimationInstances,
+} from '../animations/encodeAnimationInstances';
+import type { CanvasAnimationSnapshotInstance } from '../animations/types';
+import { ANIMATION_VERSION } from '../generated/deltaLayoutV2';
 import type { AutoLayoutCanvasQuad } from './autoLayoutCanvasGeometry';
 import {
   CHROME_SCENE_REVEAL_OFFSETS,
@@ -21,6 +27,7 @@ import {
   CHROME_HOVER_VERTEX_OFFSETS,
   CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_ALIGNS,
+  CHROME_LABEL_STYLES,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_LAYOUT_GRID_OFFSETS,
@@ -70,7 +77,7 @@ import type {
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
  * records, `layoutGridCount` layout-grid records, `componentSetOutlineCount`
- * Component Set outline records, auto-layout mark records, scene-reveal records, then ONE trailing UTF-8 blob
+ * Component Set outline records, auto-layout mark records, scene-reveal records, animation records and their tint arrays, then ONE trailing UTF-8 blob
  * holding each label's text then each cursor's name in record order (slice = its
  * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
  * remote-selection, pen-guide, layout-grid, Component Set outline and Auto Layout records
@@ -245,15 +252,30 @@ export interface FlatChromeLabel {
   gapPx: number;
   /** Font size in CSS px. */
   fontSize: number;
-  /**
-   * The glyph colour, 0xRRGGBBAA straight. Every label is plain text — a
-   * container's name, a selection's dimensions, a measurement — so there is one
-   * colour and no presentation to choose between.
-   */
+  /** The glyph colour, 0xRRGGBBAA straight. */
   color: number;
   /** Where the label sits along the readable tangent. */
   align: EdgeAlign;
   text: string;
+  /**
+   * Draw the glyphs inside a bordered tag (a section's name). Absent: plain
+   * glyphs — a frame's name, a selection's dimensions, a measurement. The gap
+   * is then the clearance to the tag's near side.
+   */
+  pill?: ChromeLabelPill;
+}
+
+/** A label's tag, sized by the producer so the click quad and the paint agree. */
+export interface ChromeLabelPill {
+  /** Fill, 0xRRGGBBAA straight. */
+  background: number;
+  /** Hairline border, 0xRRGGBBAA straight. */
+  border: number;
+  /** Inset from the glyphs to the tag's edge, CSS px. */
+  padXPx: number;
+  padYPx: number;
+  /** Corner radius, CSS px. */
+  radiusPx: number;
 }
 
 /** The placement half of a label record — everything `boxLabelPlacement` decides. */
@@ -458,6 +480,7 @@ export interface FlatSceneReveal {
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   sceneReveals?: readonly FlatSceneReveal[];
+  animations?: readonly CanvasAnimationSnapshotInstance[];
   selection: FlatChromeSelection[];
   snapLines: FlatChromeSnapLine[];
   /** Marquee rectangle, or null for no marquee. */
@@ -529,6 +552,7 @@ export function measureChrome(
   textBytes: ChromeTextBytes = encodeTextBytes,
 ): number {
   let size = CHROME_HEADER_SIZE;
+  size += measureAnimationInstances(state.animations ?? []);
   size += (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE;
   size += state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
   size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
@@ -663,6 +687,16 @@ export function encodeChrome(
     state.componentSelectionColor >>> 0,
     true,
   );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.animationCount,
+    state.animations?.length ?? 0,
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.animationVersion,
+    ANIMATION_VERSION,
+    true,
+  );
   off += CHROME_HEADER_SIZE;
 
   // -- selection records -------------------------------------------------
@@ -751,6 +785,7 @@ export function encodeChrome(
   // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
+    measureAnimationInstances(state.animations ?? []) +
     (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE +
     state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
@@ -793,15 +828,37 @@ export function encodeChrome(
       off + CHROME_LABEL_OFFSETS.align,
       CHROME_LABEL_ALIGNS[label.align],
     );
-    // _pad1 u8 @38 — where the presentation kind was — and _pad u8 @39 stay
-    // zero. The record kept its size when the kind retired, so the layout is
-    // unchanged and only the meaning of one byte is gone.
+    view.setUint8(
+      off + CHROME_LABEL_OFFSETS.style,
+      label.pill ? CHROME_LABEL_STYLES.pill : CHROME_LABEL_STYLES.plain,
+    );
+    // _pad u8 @39 stays zero.
     view.setUint16(
       off + CHROME_LABEL_OFFSETS.textByteLen,
       assertU16Count(bytes.length, 'chrome label text byte'),
       true,
     );
-    // _pad2 u16 @42 stays zero.
+    // _pad2 u16 @42 stays zero, and so do the pill fields of a plain label.
+    if (label.pill) {
+      const pill = label.pill;
+      view.setUint32(
+        off + CHROME_LABEL_OFFSETS.pillBackground,
+        pill.background >>> 0,
+        true,
+      );
+      view.setUint32(
+        off + CHROME_LABEL_OFFSETS.pillBorder,
+        pill.border >>> 0,
+        true,
+      );
+      view.setFloat32(off + CHROME_LABEL_OFFSETS.pillPadXPx, pill.padXPx, true);
+      view.setFloat32(off + CHROME_LABEL_OFFSETS.pillPadYPx, pill.padYPx, true);
+      view.setFloat32(
+        off + CHROME_LABEL_OFFSETS.pillRadiusPx,
+        pill.radiusPx,
+        true,
+      );
+    }
     off += CHROME_LABEL_RECORD_SIZE;
     outputBytes.set(bytes, blobOff);
     blobOff += bytes.length;
@@ -980,6 +1037,8 @@ export function encodeChrome(
     );
     off += CHROME_SCENE_REVEAL_RECORD_SIZE;
   }
+
+  off = encodeAnimationInstances(view, off, state.animations ?? []);
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).
   void start;

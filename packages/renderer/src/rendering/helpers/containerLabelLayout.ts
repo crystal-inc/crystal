@@ -14,7 +14,13 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { effectiveWorldBox } from './effectiveWorldBox';
-import { CONTAINER_LABEL_GAP_PX } from '../../config';
+import {
+  CONTAINER_LABEL_GAP_PX,
+  CONTAINER_LABEL_LINE_BOX_EM,
+  SECTION_LABEL_PILL_PAD_X_PX,
+  SECTION_LABEL_PILL_PAD_Y_PX,
+  SECTION_LABEL_PILL_RADIUS_PX,
+} from '../../config';
 import {
   boxLabelBounds,
   projectBoxLabelPlacement,
@@ -145,6 +151,22 @@ export interface LabelMeasure {
 /** Family palettes for idle and interactive label states (24-bit `0xRRGGBB`). */
 export type ContainerLabelColors = NodeInteractionColors;
 
+/** The theme's name tag: fill and hairline (`0xRRGGBBAA`), idle ink (`0xRRGGBB`). */
+export interface ContainerLabelPillTheme {
+  background: number;
+  border: number;
+  ink: number;
+}
+
+/** A laid-out name's tag, as the chrome wire carries it (CSS px, `0xRRGGBBAA`). */
+export interface ContainerLabelPill {
+  background: number;
+  border: number;
+  padXPx: number;
+  padYPx: number;
+  radiusPx: number;
+}
+
 /** A single eligible container label, fully laid out and surviving collision. */
 export interface LaidOutContainerLabel {
   nodeId: string;
@@ -170,6 +192,8 @@ export interface LaidOutContainerLabel {
   fontSize: number;
   /** Resolved 24-bit `0xRRGGBB` fill color. */
   color: number;
+  /** The name's tag (a section), or `null` for plain glyphs. */
+  pill: ContainerLabelPill | null;
   selected: boolean;
   hovered: boolean;
 }
@@ -182,6 +206,8 @@ export interface LayoutContainerLabelsInputs {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   colors: ContainerLabelColors;
+  /** The theme's tag for containers whose name is drawn as a pill. */
+  pill: ContainerLabelPillTheme;
   /** Measure the rendered extent of `text` at `fontSize` (CSS px). */
   measure: (text: string, fontSize: number) => LabelMeasure;
 }
@@ -273,6 +299,7 @@ export function layoutPreparedContainerLabels(
   inputs: LayoutContainerLabelsInputs,
 ): LaidOutContainerLabel[] {
   const { graph, viewport, selectedIds, hoveredId, colors, measure } = inputs;
+  const pillTheme = inputs.pill;
   // Phase 2: per label, resolve color + truncate + collision-check.
   //
   // The collision check asks "does this box overlap anything already placed",
@@ -294,7 +321,20 @@ export function layoutPreparedContainerLabels(
 
   for (const { id, node, placement } of pending) {
     const screen = projectBoxLabelPlacement(placement, viewport);
-    const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
+    const display = getDisplayConfig(node);
+    const fontSize = display.containerLabelFontSizePx;
+    const pill: ContainerLabelPill | null =
+      display.containerLabelStyle === 'pill'
+        ? {
+            background: pillTheme.background,
+            border: pillTheme.border,
+            padXPx: SECTION_LABEL_PILL_PAD_X_PX,
+            padYPx: SECTION_LABEL_PILL_PAD_Y_PX,
+            radiusPx: SECTION_LABEL_PILL_RADIUS_PX,
+          }
+        : null;
+    // A tag's inset is part of what has to fit along the edge.
+    const textBudget = screen.edgeLengthPx - (pill ? 2 * pill.padXPx : 0);
 
     // A name is drawn whenever its edge can hold at least an ellipsis, and
     // TRUNCATED to that edge otherwise. It is never hidden for being short.
@@ -310,26 +350,31 @@ export function layoutPreparedContainerLabels(
     //
     // Below one ellipsis there is genuinely nothing left: drawing it would
     // paint a label wider than the frame it names. That is the only floor.
-    if (screen.edgeLengthPx < measure(LABEL_ELLIPSIS, fontSize).width) continue;
+    if (textBudget < measure(LABEL_ELLIPSIS, fontSize).width) continue;
 
     // A selected container carries its descendants, including their labels.
     const isSelected =
       selectedIds.has(id) ||
       graph.getAncestors(id).some((ancestor) => selectedIds.has(ancestor.id));
     const isHovered = hoveredId === id;
-    const color = resolveNodeInteractionColor(
+    const resolvedColor = resolveNodeInteractionColor(
       graph,
       node,
       isSelected || isHovered,
       colors,
     );
+    // An idle tag reads in its own ink; interaction keeps the shared accent.
+    const color =
+      pill && resolvedColor === colors.ordinary.idle
+        ? pillTheme.ink
+        : resolvedColor;
 
     // Truncate the name to fit that edge. `truncateToWidth`'s strict-< guard
     // truncates at exact-equal widths (sub-pixel clip safety), matching the
     // legacy `text.width >= maxWidth` check.
     const text = truncateToWidth(
       node.name,
-      screen.edgeLengthPx,
+      textBudget,
       (s) => measure(s, fontSize).width,
     );
     // A container whose name has been emptied has nothing to draw, and the
@@ -339,7 +384,16 @@ export function layoutPreparedContainerLabels(
     // the frame under it that would stop being selectable.
     if (text.length === 0) continue;
     const final = measure(text, fontSize);
-    const bounds = boxLabelBounds(screen, final);
+    // A tag's footprint is the padded line box render-core fills, not the ink.
+    const bounds = boxLabelBounds(
+      screen,
+      pill
+        ? {
+            width: final.width + 2 * pill.padXPx,
+            height: fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * pill.padYPx,
+          }
+        : final,
+    );
 
     // Touching edges do not collide — `getIntersectionArea` is zero unless the
     // overlap has area, which is the rule the hand-written comparison it
@@ -364,6 +418,7 @@ export function layoutPreparedContainerLabels(
       bounds,
       fontSize,
       color,
+      pill,
       selected: isSelected,
       hovered: isHovered,
     });

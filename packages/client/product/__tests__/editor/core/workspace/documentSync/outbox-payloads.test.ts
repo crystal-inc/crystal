@@ -276,9 +276,9 @@ it.each([
   'operationId',
   'generation',
   'updateId',
-    'endpoint',
-    'sessionId',
-    'linkId',
+  'endpoint',
+  'sessionId',
+  'linkId',
   'sha256',
   'byteLength',
 ] as const)(

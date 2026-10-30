@@ -1,0 +1,29 @@
+[[permission]]
+identifier = "allow-local-library-test-environment"
+description = "Inspect this isolated native test run's local-library ownership."
+commands.allow = ["local_library_test_environment"]
+
+[[permission]]
+identifier = "allow-local-library-test-cleanup"
+description = "Clean only a local-library handle created by this isolated native test run."
+commands.allow = ["local_library_test_cleanup"]
+
+[[permission]]
+identifier = "allow-local-library-test-configure"
+description = "Run-owned local persistence acceptance control."
+commands.allow = ["local_library_test_configure"]
+
+[[permission]]
+identifier = "allow-local-library-test-clear-faults"
+description = "Run-owned local persistence acceptance control."
+commands.allow = ["local_library_test_clear_faults"]
+
+[[permission]]
+identifier = "allow-local-library-test-crash-now"
+description = "Run-owned local persistence acceptance control."
+commands.allow = ["local_library_test_crash_now"]
+
+[[permission]]
+identifier = "allow-local-library-test-cleanup-run"
+description = "Remove the exact isolated run after every native alias has retired."
+commands.allow = ["local_library_test_cleanup_run"]

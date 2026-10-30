@@ -1708,6 +1708,126 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     await client.dispose();
   });
 
+  it('retries temporarily unavailable reauthorization without losing pending edits', async () => {
+    const doc = await openDoc();
+    const reconnect = backoffScheduler();
+    const sockets: FakeSocket[] = [];
+    let proof = 'initial';
+    const factory = vi.fn(() => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    });
+    const reauthorize = vi.fn(async () => {
+      throw new TypeError('session refresh unavailable');
+    });
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: async () => ['crystal-workspace-v2', proof],
+      webSocketFactory: factory,
+      head,
+      scheduleReconnect: reconnect.schedule,
+      reauthorizeWebSocketProtocols: reauthorize,
+    });
+    try {
+      const started = client.start();
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      sockets[0]!.open();
+      sockets[0]!.message(accepted(doc));
+      await started;
+      doc.ydoc.transact(
+        () => doc.ydoc.getMap('meta').set('local', 'edit'),
+        doc,
+      );
+      const pending = JSON.parse(sockets[0]!.sent[1]!);
+      expect(pending).toMatchObject({ kind: 'update' });
+
+      sockets[0]!.serverClose(4401, 'credential expired');
+      await vi.waitFor(() => expect(reconnect.pending()).toBe(1));
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'reconnecting',
+        syncFailure: null,
+      });
+      expect(reauthorize).toHaveBeenCalledExactlyOnceWith([
+        'crystal-workspace-v2',
+        'initial',
+      ]);
+      expect(sockets).toHaveLength(1);
+      expect(doc.ydoc.getMap('meta').get('local')).toBe('edit');
+
+      proof = 'refreshed';
+      reconnect.fire();
+      await vi.waitFor(() => expect(sockets).toHaveLength(2));
+      expect(factory).toHaveBeenLastCalledWith(
+        'wss://crystal.test/realtime/workspace',
+        ['crystal-workspace-v2', 'refreshed'],
+      );
+      sockets[1]!.open();
+      sockets[1]!.message(accepted(doc));
+      await vi.waitFor(() => expect(sockets[1]!.sent).toHaveLength(2));
+      expect(JSON.parse(sockets[1]!.sent[1]!)).toEqual(pending);
+      expect(head.store.getSnapshot().connectivity).toBe('online');
+      expect(reconnect.pending()).toBe(0);
+    } finally {
+      await client.dispose();
+    }
+  });
+
+  it.each([
+    ['disposed', 'resolved'],
+    ['disposed', 'rejected'],
+    ['superseded', 'resolved'],
+    ['superseded', 'rejected'],
+  ] as const)(
+    'ignores late reauthorization when %s and the lookup %s',
+    async (ending, completion) => {
+      const doc = await openDoc();
+      const reconnect = backoffScheduler();
+      let resolve!: (protocols: readonly [string, ...string[]]) => void;
+      let reject!: (error: Error) => void;
+      const reauthorization = new Promise<readonly [string, ...string[]]>(
+        (done, fail) => {
+          resolve = done;
+          reject = fail;
+        },
+      );
+      const { client, socket, head, factory } = await startConnected({
+        doc,
+        scheduleReconnect: reconnect.schedule,
+        reauthorizeWebSocketProtocols: () => reauthorization,
+      });
+      try {
+        socket.serverClose(4401);
+        if (ending === 'disposed') {
+          await client.dispose();
+        } else {
+          const nextSocket = new FakeSocket();
+          factory.mockImplementationOnce(() => nextSocket);
+          const retried = client.retryConnection();
+          nextSocket.open();
+          nextSocket.message(accepted(doc));
+          await retried;
+        }
+
+        if (completion === 'resolved')
+          resolve(['crystal-workspace-v2', 'late-proof']);
+        else reject(new TypeError('late session refresh failure'));
+        await reauthorization.catch(() => undefined);
+
+        expect(reconnect.pending()).toBe(0);
+        expect(reconnect.schedule).not.toHaveBeenCalled();
+        expect(factory).toHaveBeenCalledTimes(ending === 'disposed' ? 1 : 2);
+        expect(head.store.getSnapshot().connectivity).toBe(
+          ending === 'disposed' ? 'offline' : 'online',
+        );
+      } finally {
+        await client.dispose();
+      }
+    },
+  );
+
   it('waits for session readiness and resolves fresh protocols on every reconnect', async () => {
     const doc = await openDoc();
     const sockets: FakeSocket[] = [];

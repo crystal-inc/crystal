@@ -1,5 +1,6 @@
 import type {
   WorkspaceId,
+  WorkspaceRef,
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
@@ -26,11 +27,13 @@ import type {
   WorkspacePreviewSource,
 } from './types';
 import { debugWorkspacePreview } from '../debug';
+import { workspacePreviewCheckpoint } from './workspacePreviewCheckpoint';
 
 export interface DefaultWorkspacePreviewGeneratorOptions {
   repository: WorkspacePreviewRepository;
   renderer: WorkspacePreviewRenderer;
   source: WorkspacePreviewSource;
+  reference: (workspaceId: WorkspaceId) => WorkspaceRef;
   now?: () => number;
   getTheme?: () => Theme;
 }
@@ -43,6 +46,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   private readonly repairs = new RepairQueue(
     WORKSPACE_PREVIEW_REPAIR_CONCURRENCY,
   );
+  private readonly controller = new AbortController();
   private closePromise: Promise<void> | null = null;
 
   constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
@@ -125,6 +129,9 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     try {
       const asset = await this.options.renderer.render({
         snapshot: checkpoint.snapshot,
+        ...(checkpoint.imageReader
+          ? { imageReader: checkpoint.imageReader }
+          : {}),
         width: WORKSPACE_PREVIEW_WIDTH,
         height: WORKSPACE_PREVIEW_HEIGHT,
         fillRatio: WORKSPACE_PREVIEW_FILL_RATIO,
@@ -160,15 +167,16 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   repair(workspaceId: WorkspaceId): Promise<void> {
     return this.repairs.run(async () => {
       debugWorkspacePreview('repair.open', { workspaceId });
-      const document = await this.options.source.open(workspaceId);
+      const opened = await this.options.source.open(
+        this.options.reference(workspaceId),
+        this.controller.signal,
+      );
+      const document = opened.doc;
       try {
         // Nothing to render until the server's state arrives; the editor's
         // hydrated document schedules its own preview afterwards.
         if (document.isAwaitingAuthority()) return;
-        const checkpoint: WorkspacePreviewCheckpoint = {
-          snapshot: document.captureSnapshot(),
-          firstPageId: document.getPages()[0]?.id ?? null,
-        };
+        const checkpoint = workspacePreviewCheckpoint(document);
         debugWorkspacePreview('repair.checkpoint', {
           workspaceId,
           sourceRevision: checkpoint.snapshot.revision,
@@ -176,13 +184,14 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         });
         await this.generateSnapshot(checkpoint);
       } finally {
-        await document.destroy();
+        await opened.close();
       }
     });
   }
 
   close(): Promise<void> {
     if (!this.closePromise) {
+      this.controller.abort();
       this.closePromise = this.repairs.close(
         new Error('Workspace preview generator is closed.'),
       );

@@ -41,9 +41,11 @@ import {
  */
 export function EditorToolBars({
   aiOpen = false,
+  aiAvailable = true,
   onToggleAi,
 }: {
   readonly aiOpen?: boolean;
+  readonly aiAvailable?: boolean;
   readonly onToggleAi?: () => void;
 }) {
   const { activeTool, setTool } = useActiveTool();
@@ -120,11 +122,13 @@ export function EditorToolBars({
           <ComponentsTool />
         </Toolbar.Bar>
       </ReactProfilerBoundary>
-      <ReactProfilerBoundary id='toolbar-actions'>
-        <Toolbar.Bar className='!p-1'>
-          <AiTool active={aiOpen} onClick={onToggleAi} />
-        </Toolbar.Bar>
-      </ReactProfilerBoundary>
+      {aiAvailable ? (
+        <ReactProfilerBoundary id='toolbar-actions'>
+          <Toolbar.Bar className='!p-1'>
+            <AiTool active={aiOpen} onClick={onToggleAi} />
+          </Toolbar.Bar>
+        </ReactProfilerBoundary>
+      ) : null}
     </div>
   );
 }

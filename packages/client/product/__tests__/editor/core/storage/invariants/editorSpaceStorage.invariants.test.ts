@@ -83,3 +83,42 @@ it.prop([fc.double({ min: 1.001, max: 1000, noNaN: true })])(
     expect(storage.read()).toBeNull();
   },
 );
+
+it.prop([organization, fc.uuid()])(
+  'refuses live hosted session authority in persisted canvas references',
+  (value, sessionId) => {
+    const pane = value.panes[0]!;
+    const tab = pane.tabs[0]!;
+    const storage = createEditorSpaceStorage('session-proof');
+    storage.write({
+      ...value,
+      panes: [
+        {
+          ...pane,
+          activeViewId: tab.descriptor.viewId,
+          tabs: [
+            {
+              ...tab,
+              descriptor: {
+                ...tab.descriptor,
+                resource: {
+                  ...tab.descriptor.resource,
+                  reference: {
+                    workspaceId: tab.descriptor.resource.workspaceId,
+                    origin: {
+                      kind: 'hosted',
+                      accountId: 'account',
+                      endpoint: 'https://api.example.test/',
+                      sessionId,
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(storage.read()).toBeNull();
+  },
+);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { SourceImportIR } from '@repo/engine/import';
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
 import type {
@@ -148,6 +148,7 @@ function fakeSession(overrides: Partial<BrowserState>) {
 /** The content request a tab owner hands the view, over one fake engine session. */
 async function renderBrowser(overrides: Partial<BrowserState>) {
   const { session, press, actionListeners } = fakeSession(overrides);
+  const navigate = vi.fn(async (_target: unknown) => true);
   const runtime = { session, sessionId: 'session-1' };
   const request = {
     adapter: {},
@@ -157,21 +158,19 @@ async function renderBrowser(overrides: Partial<BrowserState>) {
     getSnapshot: session.getSnapshot,
     subscribe: () => () => {},
     start: () => {},
-    navigate: async () => true,
+    navigate,
     retry: async () => {},
     subscribeFocusAddress: () => () => {},
   } as unknown as BrowserContentRequest;
   const rendered = await renderWithDoc(<BrowserView request={request} />);
-  return { ...rendered, session, press, actionListeners };
+  return { ...rendered, session, press, actionListeners, navigate };
 }
 
 it('shows the feature list before any page is open', async () => {
   await renderBrowser({ url: null });
-  screen.getByRole('heading', { name: 'Search or enter a URL' });
+  screen.getByRole('search');
   screen.getByText('Insert page');
   screen.getByText('Select element');
-  const upcoming = screen.getByText('AI sees what you browse').closest('li');
-  expect(upcoming?.getAttribute('aria-disabled')).toBe('true');
   expect(
     screen.getByRole<HTMLButtonElement>('button', { name: 'Select element' })
       .disabled,
@@ -180,6 +179,51 @@ it('shows the feature list before any page is open', async () => {
     screen.getByRole<HTMLButtonElement>('button', { name: 'Insert page' })
       .disabled,
   ).toBe(true);
+});
+
+it('goes where the start screen search says', async () => {
+  const { user, navigate } = await renderBrowser({ url: null });
+  const field = within(screen.getByRole('search')).getByRole('textbox', {
+    name: 'Search or enter a URL',
+  });
+  await user.type(field, 'example.com{Enter}');
+  await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  expect(String(navigate.mock.calls[0]?.[0])).toContain('example.com');
+});
+
+it('lays out a browser opened in the background without an animation frame', async () => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  const { session } = await renderBrowser({ url: 'https://ex.com' });
+
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenCalledWith(
+      expect.objectContaining({ width: PANE.width, height: PANE.height }),
+      true,
+      [],
+    ),
+  );
+  expect(frame).not.toHaveBeenCalled();
+});
+
+it('publishes pending browser geometry when its window becomes hidden', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  const { session } = await renderBrowser({ url: 'https://ex.com' });
+  session.updateView.mockClear();
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+    new DOMRect(20, 30, 600, 400),
+  );
+  await act(async () => window.dispatchEvent(new Event('resize')));
+  expect(session.updateView).not.toHaveBeenCalled();
+
+  hidden.mockReturnValue(true);
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  expect(session.updateView).toHaveBeenLastCalledWith(
+    expect.objectContaining({ x: 20, y: 30, width: 600, height: 400 }),
+    true,
+    [],
+  );
 });
 
 it('toggles select mode from the toolbar', async () => {

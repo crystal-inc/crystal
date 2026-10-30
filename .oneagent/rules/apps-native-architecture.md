@@ -129,21 +129,9 @@ HTML entry using [Vite's external HTML integration](https://vite.dev/guide/backe
 and waits for that slot's Vite server before opening the app. Restart
 `native:dev` after changes to Rust, native configuration or the HTML entry. Vite
 runs in development mode, so editor devtools (`Cmd+Shift+P`) and native profiling
-remain available. Release and E2E builds retain their production frontend.
-
-The credentials plugin owns bearer refresh across these document reloads: its
-native task exchanges and replaces the Keychain token before replying with only
-an access token. Concurrent refreshes share that task; sign-in saves and logout
-clears use the same lock. Failed credential writes retain only the newest pending
-save or clear intent in
-native memory and retry it before another exchange. HTTP refresh has a total
-30-second deadline, including response body reads, and 10 seconds to connect.
-The launcher embeds the API origin beside the frontend configuration in the
-`crystal-credentials` plugin config. The fixed refresh
-command accepts no URL and follows no redirects.
-
-The launcher signs and verifies a staged app before replacing the installed one;
-it first asks the running app of this slot to quit. If Crystal cannot quit, close it and
+remain available. Release and E2E builds retain their production frontend. The launcher
+signs and verifies a staged app before replacing the installed one; it first
+asks the running app of this slot to quit. If Crystal cannot quit, close it and
 rerun the command. Ctrl+C in the terminal stops the API, frontend and this
 slot's Crystal app, including an app opened through macOS LaunchServices. Other
 dev slots and shared Docker services remain running. Always start it from the
@@ -157,23 +145,26 @@ independent of any slot, while their WebView remains incognito. The single
 commands instead of invoking Cargo/Tauri directly. A `release` build bakes the
 `VITE_API_URL` it is given; without one it points at the local dev stack.
 
-Each macOS developer sets up their **own** local signing identity once. In
-**Keychain Access**, select the **login** keychain, then open **Certificate
-Assistant → Create a Certificate**. Name it exactly **Crystal Local
-Development**, choose **Self Signed Root** for the identity type and **Code
-Signing** for the certificate type, and complete the assistant. Keep its private
-key in that Mac's login keychain; do not export or share it with teammates or
-commit a `.p12` file. Each developer can use the same certificate name because
-the underlying private keys remain separate.
+Native session credentials use the Data Protection Keychain. Each developer
+needs an **Apple Development** signing identity and a Mac App Development
+provisioning profile authorizing their Mac and Crystal's dev bundle IDs.
+A profile for `com.crystal.design.dev.*` can cover dev slots and E2E worktrees.
+Keep certificates, private keys and profiles outside the repository.
 
-Run `security find-identity -v -p codesigning` and check that **Crystal Local
-Development** appears among the valid identities. Then run `pnpm native:dev`
-from the repository root. The launcher stops before building if the identity
-is unavailable. A stable signing identity lets later debug builds keep the
-same Keychain access requirement. The existing ad hoc signed app may prompt
-once when switching identities; choose **Always Allow** only after confirming
-the request is for this app. Use a distribution identity for shipped builds,
-never this local certificate.
+The launcher finds profiles in Xcode's standard user profile directories.
+If multiple profiles match, set `APPLE_PROVISIONING_PROFILE` to the desired
+profile's path. `APPLE_SIGNING_IDENTITY` can select a certificate when needed;
+otherwise the profile must match exactly one valid installed identity.
+Production packaging needs a **Developer ID Application** identity and a
+matching Developer ID provisioning profile for `com.crystal.design`.
+Ad-hoc signing cannot authorize persistent native credentials.
+
+Profiles are checked before building or replacing a working dev installation.
+Only the main app receives its private credential entitlement; bundled Node
+and the plugin host do not share it. Sessions remain local to this Mac and
+available when it is unlocked, without a user-presence requirement. Old
+file-based Keychain entries are neither read nor deleted; sign in again after
+switching storage. No plaintext fallback is used.
 
 ### Previewing a native dev app
 
@@ -232,3 +223,27 @@ finished bundles outside the worktree before signing them, under
 `$TMPDIR/crystal-release-app-bundles/<digest>/Crystal.app` for release and
 `$TMPDIR/crystal-e2e-app-bundles/<digest>/Crystal.app` for E2E. This keeps macOS
 file-provider metadata from invalidating a signature after the build finishes.
+
+The native product webview has an explicit `native-product` capability for the
+existing platform, renderer, browser, plugin and AI commands. Local-library
+commands retain their separate account-bound capability. Both target the trusted
+`main` webview and grant no remote origin. The E2E manifest references the same
+product permission source; its additional test grants cannot establish that the
+ordinary app can boot. `src-tauri/tests/native_permissions.rs` exercises the compiled Tauri
+runtime authority without opening a window or touching Keychain.
+
+## Local files and product editions
+
+Free and Pro are account capabilities in the same installed application. Pro retains hosted defaults from `hosted.env`. The Free edition uses the native library regardless of those hosted feature flags; only auth and signed updates use the server. Pro-only provider preparation, credential discovery and MCP startup begin after Pro admission and stop when its lifetime retires.
+
+Local libraries live under the operating system's application-data directory, outside webview caches. Each opaque library directory holds its identity marker, locked SQLite WAL journal and verified recovery copies. Account/library ids and admission are checked by the native command boundary; renderer paths cannot choose arbitrary files. The in-app location action reveals the actual library in Finder. Uninstalling caches, signing out or changing edition does not delete these files. No software can protect against deleting the entire application-data directory or losing the disk; separately exported copies remain useful for that case.
+
+The native writer owns all synchronous disk work off the UI thread. Atomic journal commits use full durability; ordered receipts, integrity checks and verified checkpoints govern replay. Backups retain verified generations rather than replacing the last good copy with unverified data. Close/quit is guarded until every admitted native lease drains. Actual disk errors retain their owners and provide Retry or an emergency export.
+
+Disk and protected-identity tests use temporary directories and an injected
+in-memory protected store. They cover process crashes, lost receipts, recovery
+and disk failures without opening the application or accessing the real
+Keychain. Free/Pro browser acceptance runs headlessly against an isolated
+server. The isolated MCP check uses an ephemeral port and disables external
+client configuration. These checks do not establish native pixel or OS file
+panel acceptance.

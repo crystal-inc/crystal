@@ -110,6 +110,7 @@ export const NODE_TYPE_DEFINITIONS = {
         acceptsChildren: true,
         unwrappable: true,
         hoverBehavior: 'body-when-empty',
+        createsSelectionScope: true,
       },
       geometry: {
         snapFrameCorners: true,
@@ -120,6 +121,7 @@ export const NODE_TYPE_DEFINITIONS = {
       wrapping: {
         removesDefaultFillsWhenWrappingExistingNodes: true,
       },
+      selection: { prefersWholeMarqueeSelection: true },
       display: { hidesChildContainerLabels: true },
     },
   ),
@@ -130,9 +132,11 @@ export const NODE_TYPE_DEFINITIONS = {
       unwrappable: true,
       removeWhenEmpty: true,
       constrainsChildren: false,
+      resizeScalesContents: true,
       boxless: true,
       autoFitsToChildren: true,
       selectsAsUnit: true,
+      createsSelectionScope: true,
     },
     geometry: { primitive: 'none' },
     autoLayout: { hostConversionTarget: 'frame' },
@@ -240,9 +244,15 @@ export const NODE_TYPE_DEFINITIONS = {
         acceptsChildren: true,
         allowedParentTypes: ['section'],
         scalesDescendants: false,
+        // A section is an organizing area: resizing it never moves its content.
+        constrainsChildren: false,
+        clipsContent: false,
         absorbsSiblingsOnPlace: true,
         unwrappable: true,
-        hoverBehavior: 'label-only',
+        // Its body selects it, like its name tag; it adds no selection scope,
+        // so the content inside stays directly reachable.
+        hoverBehavior: 'body',
+        createsSelectionScope: false,
       },
       geometry: {
         alwaysPixelSnaps: true,
@@ -252,6 +262,7 @@ export const NODE_TYPE_DEFINITIONS = {
       },
       display: {
         containerLabelFontSizePx: 12,
+        containerLabelStyle: 'pill',
       },
     },
   ),

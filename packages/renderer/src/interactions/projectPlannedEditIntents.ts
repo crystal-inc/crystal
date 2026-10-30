@@ -32,17 +32,25 @@ export function projectPlannedEditIntents(
       patches.set(plan.write.nodeId, {
         ...patches.get(plan.write.nodeId),
         valueSources: { sources: plan.write.sources },
+        ...(plan.property.kind === 'collection-item-field' &&
+        plan.property.component === 'fills' &&
+        plan.property.range !== undefined
+          ? { text: plan.effectiveNode.components.text }
+          : {}),
       });
       continue;
     }
     const property = plan.property;
     if (
-      property.kind === 'text-field' &&
-      (property.field === 'color' || property.field === 'colorOpacity')
+      (property.kind === 'text-field' && property.field === 'fills') ||
+      (property.kind === 'collection-item-field' &&
+        property.component === 'fills' &&
+        property.range !== undefined)
     ) {
       patches.set(plan.write.nodeId, {
         ...patches.get(plan.write.nodeId),
         text: plan.effectiveNode.components.text,
+        fills: plan.effectiveNode.components.fills,
         valueSources: plan.effectiveNode.components.valueSources,
       });
       continue;

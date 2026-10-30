@@ -3,7 +3,6 @@ import {
   concatAffine,
   mapAffinePoint,
   nodeLocalAffine,
-  translateAffine,
 } from '../../src/geometry';
 import { createTestNode, createStandaloneSceneGraph } from '../../src/testing';
 import {
@@ -147,6 +146,102 @@ function instance(
     id,
   );
 }
+
+describe('instance-owned canvas placement', () => {
+  it.each([0, 25, -35])(
+    'ignores source root position and rotation while keeping instance rotation %s',
+    (rotation) => {
+      const graph = createStandaloneSceneGraph();
+      try {
+        const { set, variant } = setAndVariant(graph, 'posed', {
+          x: 300,
+          y: 200,
+          width: 100,
+          height: 60,
+          rotation: 0,
+        });
+        const layerId = componentLayerId('child');
+        const child = addNode(
+          graph,
+          createTestNode('rect', {
+            transform: { x: 10, y: 8, width: 20, height: 12, rotation: -20 },
+            componentLayer: { id: layerId },
+          }),
+          'posed-child',
+          variant.id,
+        );
+        const root = instance(graph, 'posed-instance', set, variant, 640, 480);
+        graph.updateComponent(root.id, 'transform', {
+          width: 100,
+          height: 60,
+          rotation,
+        });
+        const components = testComponentIndex(graph, {
+          sets: [set],
+          variants: [{ setId: set.id, node: variant }],
+          layers: [
+            {
+              setId: set.id,
+              variantId: variant.id,
+              path: [layerId],
+              node: child,
+            },
+          ],
+        });
+        const target: SceneTarget = {
+          kind: 'instance-layer',
+          instanceId: root.id,
+          layerPath: [layerId],
+        };
+        const instancePose = nodeLocalAffine(graph.getNode(root.id)!);
+        const assertContent = () => {
+          const expected = concatAffine(
+            instancePose,
+            nodeLocalAffine(graph.getNode(child.id)!),
+          );
+          const tree = resolveInstanceTree({
+            pageId: PAGE_ID,
+            graph,
+            components,
+            instanceId: root.id,
+          })!;
+          const direct = resolveSceneTarget({
+            pageId: PAGE_ID,
+            graph,
+            components,
+            target,
+          })!;
+          expect(tree.layers).toHaveLength(1);
+          for (const actual of [
+            tree.layers[0]!.worldAffine,
+            direct.worldAffine,
+          ]) {
+            for (const field of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const)
+              expect(actual[field]).toBeCloseTo(expected[field], 9);
+          }
+          expect(tree.root.worldAffine).toEqual(instancePose);
+        };
+        for (const sourceRotation of [0, 37, 90, -45]) {
+          graph.updateComponent(variant.id, 'transform', {
+            x: 300 + sourceRotation,
+            y: 200 - sourceRotation,
+            rotation: sourceRotation,
+          });
+          assertContent();
+        }
+        // A child's rotation IS content and continues to affect both read paths.
+        graph.updateComponent(child.id, 'transform', {
+          rotation: 65,
+          x: 24,
+          y: 16,
+        });
+        assertContent();
+      } finally {
+        graph.destroy();
+      }
+    },
+  );
+});
 
 describe('resolved instance tree', () => {
   it('resolves an instance through its page-qualified component source', () => {
@@ -1071,7 +1166,7 @@ describe('resolved instance tree', () => {
     expect(fromTree.worldAffine).toEqual(direct.worldAffine);
   });
 
-  it('composes variant, transformed instance, and auto-layout child geometry', () => {
+  it('composes instance and auto-layout child geometry independently of source placement', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'card', {
       x: 300,
@@ -1168,19 +1263,7 @@ describe('resolved instance tree', () => {
           },
         },
       }),
-      concatAffine(
-        translateAffine(
-          -variant.components.transform.x,
-          -variant.components.transform.y,
-        ),
-        concatAffine(
-          nodeLocalAffine(variant),
-          concatAffine(
-            nodeLocalAffine(resolvedRow),
-            nodeLocalAffine(resolvedItem),
-          ),
-        ),
-      ),
+      concatAffine(nodeLocalAffine(resolvedRow), nodeLocalAffine(resolvedItem)),
     );
 
     for (const key of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {

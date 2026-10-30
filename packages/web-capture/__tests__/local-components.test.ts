@@ -348,3 +348,20 @@ it('retains a negative sticky inset as valid local scene metadata', async () => 
   expect(result.layerTree.root.rect.height).toBe(2400);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
+
+it('keeps overlapping sticky stories valid when the following section starts before sticky release', async () => {
+  const page = await openPage(`<!doctype html><style>
+  body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:1200px;margin-top:-800px}
+  </style><main class="story"><div class="stage"><h1>Sticky content</h1></div></main><footer>Normal continuation</footer><script>
+  addEventListener('scroll',()=>document.querySelector('h1').textContent=scrollY===0?'Sticky content':'Changed content');
+  </script>`);
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
+    true,
+  );
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(
+    nodes(result.layerTree.root).some((node) => node.interaction?.scrollScene),
+  ).toBe(false);
+});

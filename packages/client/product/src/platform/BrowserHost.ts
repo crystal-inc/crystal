@@ -1,3 +1,4 @@
+import type { BrowserScreenshotOptions } from '@repo/api-contracts';
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
 
 export interface BrowserHtmlDocument {
@@ -143,6 +144,14 @@ export interface BrowserSession {
   subscribe(listener: () => void): () => void;
   /** Commands report failures in the snapshot and resolve after settlement. */
   navigate(url: string): Promise<void>;
+  /** Captures this exact live document and restores the user viewport before settling. */
+  screenshot?(
+    options?: BrowserScreenshotOptions,
+    signal?: AbortSignal,
+  ): Promise<{
+    readonly mediaType: 'image/png' | 'image/jpeg';
+    readonly base64: string;
+  }>;
   back(): Promise<void>;
   forward(): Promise<void>;
   reload(): Promise<void>;
@@ -188,6 +197,8 @@ export interface BrowserHost {
     readonly onFocusAddress?: () => void;
     /** Trusted application shortcut from the native guest first responder. */
     readonly onNewTab?: () => void;
+    /** ⌘W from the guest: close the editor's tab, never the window. */
+    readonly onCloseTab?: () => void;
     readonly onSelectTab?: (number: number) => void;
     readonly onCommandModifier?: (pressed: boolean) => void;
   }): BrowserSession;

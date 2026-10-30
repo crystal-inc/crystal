@@ -25,6 +25,7 @@ export function drawnSceneRead(
       effectiveSceneGraph(context.state.getGraph(), context.localScene),
       context.worldTransformCache,
       context.presence.getLocalPresence(),
+      context.state.getGraph(),
     ),
     components: context.state.getComponentIndex(),
   };

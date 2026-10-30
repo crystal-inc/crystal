@@ -1,5 +1,6 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import '../../../features/onboarding/_existingAccountRpc';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
@@ -421,7 +422,7 @@ it('opens another Page beside main, creates independently with one toolbar, and 
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -502,7 +503,7 @@ it('edits side text through its own overlay and exits it when the other canvas r
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -556,14 +557,18 @@ it('edits side text through its own overlay and exits it when the other canvas r
       node.components.text?.doc.toString().includes('Reference only'),
     ),
   ).toBe(true);
-  // The split belongs to the page it was made on: leaving that page leaves the
-  // side canvas behind, and its page tab brings it back, edit and all.
+  // A page's own tab shows it alone; the split, a space of its own, brings
+  // both views back, edit and all.
   const pagesStrip = screen.getByRole('tablist', { name: 'Open views' });
-  await user.click(within(pagesStrip).getByRole('tab', { name: 'Other' }));
+  await user.click(within(pagesStrip).getByRole('tab', { name: 'Page 1' }));
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
-  await user.click(within(pagesStrip).getByRole('tab', { name: 'Page 1' }));
+  await user.click(
+    within(screen.getByRole('group', { name: 'Spaces' })).getByRole('tab', {
+      name: 'Page 1 · Reference',
+    }),
+  );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
@@ -594,7 +599,7 @@ it('restores one focused Side text editor when shared history reopens editing on
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -713,7 +718,7 @@ it('preserves a side image paste target through other-canvas focus and retains c
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -787,7 +792,7 @@ it('places a resource chosen once in the shared toolbar on the clicked side Page
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -828,7 +833,7 @@ it('routes keyboard zoom to the clicked canvas camera while keeping Main unchang
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -884,7 +889,7 @@ it('accepts public file drops into either unfocused canvas and focuses their rec
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -952,7 +957,7 @@ it('updates both same-Page renderer mirrors for edits from either canvas and sha
     ).getByRole('tab', { name: page.name }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -1156,7 +1161,7 @@ it('delivers text edits from both same-Page overlays to both renderer mirrors', 
     ).getByRole('tab', { name: page.name }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -1279,7 +1284,7 @@ it('keeps the settled peer asleep through same-Page zoom and pan on either camer
     ).getByRole('tab', { name: doc.getPages()[0]!.name }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -1356,7 +1361,7 @@ it('delivers shared image resources to both hosts and completes another paste af
     ).getByRole('tab', { name: page.name }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -2486,7 +2491,7 @@ it('keeps shared Properties field edits on the clicked Page and returns to Main 
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -2601,7 +2606,7 @@ it.each([false, true])(
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
-        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+        await screen.findByRole('menuitem', { name: 'Open in split' }),
       );
     } else await openWorkspaceMenu(user);
     await waitFor(() =>
@@ -2817,7 +2822,7 @@ it('reveals Side layers while Main is empty and selects the Side row for subsequ
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await showSideLayers(user);
   await user.click(
@@ -2834,6 +2839,42 @@ it('reveals Side layers while Main is empty and selects the Side row for subsequ
     ),
   );
   expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
+});
+
+it('names the listed page in the Layers heading only while the canvases are split', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'split-layers-title' });
+  documents.push(doc);
+  const main = createNode('rect');
+  main.name = 'Main shape';
+  doc.getPages()[0]!.sceneGraph.addNode(main);
+  const reference = doc.getPage(await doc.addPage('Reference'))!;
+  const node = createNode('rect');
+  node.name = 'Reference shape';
+  reference.sceneGraph.addNode(node);
+  const user = userEvent.setup();
+  render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
+  await screen.findByText('Ready split-layers-title');
+  expect(
+    await screen.findByRole('heading', { name: 'Layers' }),
+  ).toBeTruthy();
+
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
+  );
+  await showSideLayers(user);
+  expect(
+    await screen.findByRole('heading', { name: 'Layers (Reference)' }),
+  ).toBeTruthy();
+  await showMainLayers(user);
+  expect(
+    await screen.findByRole('heading', { name: 'Layers (Page 1)' }),
+  ).toBeTruthy();
 });
 
 it('retains the auto-layout field owner through another action awaiting external I/O', async () => {
@@ -3060,7 +3101,7 @@ it.each(
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
-        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+        await screen.findByRole('menuitem', { name: 'Open in split' }),
       );
     } else await openWorkspaceMenu(user);
     await showSideLayers(user);
@@ -3214,7 +3255,7 @@ it.each([false, true])(
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
-        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+        await screen.findByRole('menuitem', { name: 'Open in split' }),
       );
       await showSideLayers(user);
     }
@@ -3352,7 +3393,7 @@ it.each(
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
-        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+        await screen.findByRole('menuitem', { name: 'Open in split' }),
       );
     } else await openWorkspaceMenu(user);
     await showSideLayers(user);
@@ -3483,7 +3524,7 @@ it('retains several Side Page views through Main Page navigation, hide, reopen a
         .find((tab) => !tab.closest('[aria-label="Side views"]'))!,
     });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Open beside main' }),
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
     );
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -3598,7 +3639,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
   }
   vi.stubGlobal('WebSocket', OfflineSocket);
   const user = userEvent.setup();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   function RoutedEditor() {
     const doc = useWorkspaceDoc();
     return (
@@ -3611,7 +3652,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
   const destroy = vi.spyOn(main, 'destroy');
   render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: RoutedEditor },
         services: {
           ...local,
@@ -3625,7 +3666,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
             createRenderer: () => null,
           },
         },
-      }}
+      })}
     />,
   );
   await screen.findByText(`Ready ${main.id}`);
@@ -3636,7 +3677,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
     ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -3665,8 +3706,8 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
     await screen.findByRole('menuitemradio', { name: 'Next document' }),
   );
   await screen.findByText(`Ready ${next.id}`);
-  // The split belongs to its page, which is not in this document: the side
-  // canvas leaves the screen, but the view — and the document it holds — stay.
+  // Another document's page is on screen now: the split's second canvas
+  // leaves the screen, but the view — and the document it holds — stay.
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
@@ -3678,6 +3719,12 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
     await screen.findByRole('menuitemradio', { name: 'Main document' }),
   );
   await screen.findByText(`Ready ${main.id}`);
+  // Returning to the document returns to a page; the split waits in Spaces.
+  await user.click(
+    within(screen.getByRole('group', { name: 'Spaces' })).getAllByRole(
+      'tab',
+    )[0]!,
+  );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
@@ -3747,7 +3794,7 @@ it('restores independent camera and validated selection for two retained views o
       .find((value) => !value.closest('[aria-label="Side views"]'))!;
     await user.pointer({ keys: '[MouseRight]', target: tab });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Open beside main' }),
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
     );
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -3829,7 +3876,7 @@ it.each([false, true])(
         .find((tab) => !tab.closest('[aria-label="Side views"]'))!;
     await user.pointer({ keys: '[MouseRight]', target: mainTab() });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Open beside main' }),
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
     );
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -3983,7 +4030,7 @@ it('drains pending Properties edits before releasing the last local pooled Side 
       trashedAt: null,
     },
   ];
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -4064,7 +4111,7 @@ it('adjusts the split with pointer and keyboard without replacing either canvas 
     target: screen.getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -4131,7 +4178,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
     target: screen.getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -4232,7 +4279,7 @@ it('publishes final split bounds and DPR through rapid reversal, maximize, resto
     target: screen.getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() => expect(nativeWork).toHaveLength(2));
   reconcile();
@@ -4561,7 +4608,7 @@ it('restores actual ProductApp cards, active canvas, split partition and camera 
     target: screen.getByRole('tab', { name: 'Restart reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),

@@ -18,6 +18,9 @@ export type AgentStreamConnection =
 export interface AgentPendingTurn {
   readonly turnId: string;
   readonly text: string;
+  readonly attachmentIds?: readonly string[];
+  readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+  readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
 }
 export interface AgentTimelineSnapshot {
   readonly timeline: AgentTimeline;
@@ -95,29 +98,60 @@ const EMPTY_CANVAS_TARGETS: readonly AgentSessionEvent[] = [];
 export const MAX_ACTIVE_CANVAS_SCOPES = 64;
 const samePath = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id, index) => id === b[index]);
-const withinPath = (path: readonly string[], ancestor: readonly string[]): boolean =>
-  ancestor.every((id, index) => path[index] === id);
+const withinPath = (
+  path: readonly string[],
+  ancestor: readonly string[],
+): boolean => ancestor.every((id, index) => path[index] === id);
 
-function activeCanvasTargetsAfterEvent(active: readonly AgentSessionEvent[], event: AgentSessionEvent): readonly AgentSessionEvent[] {
+function activeCanvasTargetsAfterEvent(
+  active: readonly AgentSessionEvent[],
+  event: AgentSessionEvent,
+): readonly AgentSessionEvent[] {
   if (event.turnId === null) return active;
   const payload = event.payload;
   switch (payload.kind) {
     case 'tool.canvas-targets': {
-      const next = [...active.filter((candidate) => candidate.turnId !== event.turnId || !samePath(candidate.sessionPath, event.sessionPath) || candidate.payload.kind !== 'tool.canvas-targets' || candidate.payload.toolCallId !== payload.toolCallId), event];
-      if (next.length > MAX_ACTIVE_CANVAS_SCOPES) devTrace('design-agent.canvas-targets-truncated', () => ({ count: next.length, capacity: MAX_ACTIVE_CANVAS_SCOPES }));
+      const next = [
+        ...active.filter(
+          (candidate) =>
+            candidate.turnId !== event.turnId ||
+            !samePath(candidate.sessionPath, event.sessionPath) ||
+            candidate.payload.kind !== 'tool.canvas-targets' ||
+            candidate.payload.toolCallId !== payload.toolCallId,
+        ),
+        event,
+      ];
+      if (next.length > MAX_ACTIVE_CANVAS_SCOPES)
+        devTrace('design-agent.canvas-targets-truncated', () => ({
+          count: next.length,
+          capacity: MAX_ACTIVE_CANVAS_SCOPES,
+        }));
       return next.slice(-MAX_ACTIVE_CANVAS_SCOPES);
     }
     case 'tool.completed':
     case 'tool.canvas-committed':
     case 'tool.failed':
-      return active.filter((candidate) => candidate.turnId !== event.turnId || !samePath(candidate.sessionPath, event.sessionPath) || candidate.payload.kind !== 'tool.canvas-targets' || candidate.payload.toolCallId !== payload.toolCallId);
+      return active.filter(
+        (candidate) =>
+          candidate.turnId !== event.turnId ||
+          !samePath(candidate.sessionPath, event.sessionPath) ||
+          candidate.payload.kind !== 'tool.canvas-targets' ||
+          candidate.payload.toolCallId !== payload.toolCallId,
+      );
     case 'turn.completed':
     case 'turn.failed':
     case 'turn.cancelled':
-      return event.sessionPath.length === 0 ? EMPTY_CANVAS_TARGETS : active.filter((candidate) => !withinPath(candidate.sessionPath, event.sessionPath));
+      return event.sessionPath.length === 0
+        ? EMPTY_CANVAS_TARGETS
+        : active.filter(
+            (candidate) =>
+              !withinPath(candidate.sessionPath, event.sessionPath),
+          );
     case 'agent.completed': {
       const childPath = [...event.sessionPath, payload.childSessionId];
-      return active.filter((candidate) => !withinPath(candidate.sessionPath, childPath));
+      return active.filter(
+        (candidate) => !withinPath(candidate.sessionPath, childPath),
+      );
     }
     default:
       return active;
@@ -217,7 +251,13 @@ export function createAgentTimelineStream(input: {
         const { readyAtMs: _readyAtMs, ...unready } = snapshot;
         // Reconnect keeps ongoing scopes for replay reconciliation. Permanent
         // closure revokes them so a late consumer cannot acquire dead activity.
-        publish({ ...unready, connection, ...(connection === 'closed' ? { activeCanvasTargets: EMPTY_CANVAS_TARGETS } : {}) });
+        publish({
+          ...unready,
+          connection,
+          ...(connection === 'closed'
+            ? { activeCanvasTargets: EMPTY_CANVAS_TARGETS }
+            : {}),
+        });
       } else publish({ ...snapshot, connection });
     }
   };
@@ -231,7 +271,10 @@ export function createAgentTimelineStream(input: {
   const apply = (event: AgentSessionEvent): void => {
     if (event.payload.kind === 'stream.ready') {
       if (event.seq !== snapshot.timeline.lastSeq) {
-        devTrace('design-agent.stream-ready-drift', () => ({ readySeq: event.seq, cursor: snapshot.timeline.lastSeq }));
+        devTrace('design-agent.stream-ready-drift', () => ({
+          readySeq: event.seq,
+          cursor: snapshot.timeline.lastSeq,
+        }));
         // The boundary repeats the replay cursor. Either direction means this
         // connection cannot certify a complete log; reopen from the folded cursor.
         throw new Error('Agent stream replay cursor drift');
@@ -246,7 +289,16 @@ export function createAgentTimelineStream(input: {
     notify({ kind: 'event', event, delivery: caughtUp ? 'live' : 'history' });
     const timeline = foldAgentEvent(snapshot.timeline, event);
     if (timeline === snapshot.timeline) return;
-    publish({ ...snapshot, timeline, connection: 'live', pending: snapshot.pending.filter((turn) => !delivered(turn, timeline)), activeCanvasTargets: activeCanvasTargetsAfterEvent(snapshot.activeCanvasTargets ?? EMPTY_CANVAS_TARGETS, event) });
+    publish({
+      ...snapshot,
+      timeline,
+      connection: 'live',
+      pending: snapshot.pending.filter((turn) => !delivered(turn, timeline)),
+      activeCanvasTargets: activeCanvasTargetsAfterEvent(
+        snapshot.activeCanvasTargets ?? EMPTY_CANVAS_TARGETS,
+        event,
+      ),
+    });
     for (const listener of [...eventListeners]) listener(event);
   };
 
@@ -315,7 +367,9 @@ export function createAgentTimelineStream(input: {
     },
     subscribeEvents(listener) {
       eventListeners.add(listener);
-      return () => { eventListeners.delete(listener); };
+      return () => {
+        eventListeners.delete(listener);
+      };
     },
     notePending(turn) {
       if (

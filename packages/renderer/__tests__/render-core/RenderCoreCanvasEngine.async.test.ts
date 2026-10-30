@@ -13,6 +13,7 @@ import {
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
+import { recordSceneMirror } from '../../src/render-core/mirror/sceneMirror';
 import { RenderCoreCanvasEngine } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
@@ -25,6 +26,7 @@ import type {
 } from '../../src/core/PresenceProvider';
 import {
   getInputLatencyProbe,
+  getInputLatencyProbeForHost,
   registerInputLatencyHostPixelReadbackCapability,
   setInputLatencyHostPresentedFrameSupport,
 } from '../../src/render-core/latency';
@@ -65,6 +67,7 @@ function asyncRecordingCore(applyResponses: (number | Promise<number>)[]): {
     setModifierBox: () => {},
     setModifierCorner: () => {},
     registerFont: () => {},
+    registerAnimationClip: () => {},
     registerAsset: () => {},
     cleanModifiers: () => {},
     render: () => {
@@ -158,6 +161,7 @@ function makeStateProvider(initial: SceneGraph): {
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),
+    tryReleaseLocks: vi.fn(),
     setEditingPathId: vi.fn(),
     getEditingState: () => ({
       nodeId: null,
@@ -377,68 +381,81 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
     engine.destroy();
   });
 
-  it('never claims or samples pixels from a host registered for async readback', () => {
-    const { core } = asyncRecordingCore([0, 0]);
-    const samplePixel = vi.fn(() =>
-      Promise.resolve({ r: 1, g: 0, b: 0, a: 1 }),
-    );
-    core.samplePixel = samplePixel;
-    core.readFrameMetrics = () =>
-      parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
-    const unregister = registerInputLatencyHostPixelReadbackCapability(
-      core,
-      'async',
-    );
-    setInputLatencyHostPresentedFrameSupport(core, true);
-    const graph = seedGraph();
-    const ownedCanvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, ownedCanvas);
-    engine.systems.register(new SpatialIndexSystem());
-    engine.init(
-      document.createElement('div'),
-      makeStateProvider(graph).provider,
-      makePresence(),
-    );
-    const latencies: unknown[] = [];
-    engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
-    const probe = getInputLatencyProbe(ownedCanvas)!;
-    expect(probe.hasPixelSampler()).toBe(false);
-    flushFrames(1);
-    samplePixel.mockClear();
-    latencies.length = 0;
+  it.each(['direct', 'mirrored', 'nested mirror'] as const)(
+    'never samples async pixels and preserves native presentation lookup with a %s host',
+    (kind) => {
+      const { core } = asyncRecordingCore([0, 0]);
+      const samplePixel = vi.fn(() =>
+        Promise.resolve({ r: 1, g: 0, b: 0, a: 1 }),
+      );
+      core.samplePixel = samplePixel;
+      core.readFrameMetrics = () =>
+        parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
+      const unregister = registerInputLatencyHostPixelReadbackCapability(
+        core,
+        'async',
+      );
+      setInputLatencyHostPresentedFrameSupport(core, true);
+      const graph = seedGraph();
+      const ownedCanvas = makeCanvas();
+      const mirrored =
+        kind === 'direct'
+          ? core
+          : recordSceneMirror(core, { maxBytes: 1 << 20 }).host;
+      const engineHost =
+        kind === 'nested mirror'
+          ? recordSceneMirror(mirrored, { maxBytes: 1 << 20 }).host
+          : mirrored;
+      const engine = new RenderCoreCanvasEngine(engineHost, ownedCanvas);
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(
+        document.createElement('div'),
+        makeStateProvider(graph).provider,
+        makePresence(),
+      );
+      const latencies: unknown[] = [];
+      engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
+      const probe = getInputLatencyProbe(ownedCanvas)!;
+      expect(probe.hasPixelSampler()).toBe(false);
+      expect(getInputLatencyProbeForHost(core)).toBe(probe);
+      flushFrames(1);
+      samplePixel.mockClear();
+      latencies.length = 0;
 
-    probe.markInput(
-      { inputSeq: 7, sceneRevision: 11, viewportRevision: 1 },
-      performance.now(),
-      0,
-      0,
-      ownedCanvas,
-    );
-    probe.markInput(
-      { inputSeq: 8, sceneRevision: 12, viewportRevision: 1 },
-      performance.now(),
-      0,
-      0,
-      ownedCanvas,
-    );
-    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 20 });
-    engine.markDirty();
-    flushFrames(1);
+      probe.markInput(
+        { inputSeq: 7, sceneRevision: 11, viewportRevision: 1 },
+        performance.now(),
+        0,
+        0,
+        ownedCanvas,
+      );
+      probe.markInput(
+        { inputSeq: 8, sceneRevision: 12, viewportRevision: 1 },
+        performance.now(),
+        0,
+        0,
+        ownedCanvas,
+      );
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 20 });
+      engine.markDirty();
+      flushFrames(1);
 
-    expect(samplePixel).not.toHaveBeenCalled();
-    expect(latencies).toEqual([]);
-    expect(probe.claimLatestPendingIdentity()).toEqual({
-      inputSeq: 8,
-      sceneRevision: 12,
-      viewportRevision: 1,
-    });
-    expect(probe.takeResolvedSamples()).toEqual([
-      expect.objectContaining({ kind: 'superseded', inputSeq: 7 }),
-    ]);
+      expect(samplePixel).not.toHaveBeenCalled();
+      expect(latencies).toEqual([]);
+      expect(probe.claimLatestPendingIdentity()).toEqual({
+        inputSeq: 8,
+        sceneRevision: 12,
+        viewportRevision: 1,
+      });
+      expect(probe.takeResolvedSamples()).toEqual([
+        expect.objectContaining({ kind: 'superseded', inputSeq: 7 }),
+      ]);
 
-    engine.destroy();
-    unregister();
-  });
+      engine.destroy();
+      expect(getInputLatencyProbeForHost(core)).toBeNull();
+      unregister();
+    },
+  );
 
   it('wakes its own metrics path and publishes an async terminal result exactly once', () => {
     const { core } = asyncRecordingCore([0]);

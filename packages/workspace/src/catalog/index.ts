@@ -84,6 +84,10 @@ export {
   HostedWorkspacePreviewRepository,
   type HostedWorkspacePreviewClient,
 } from './hosted/HostedWorkspacePreviewRepository';
+export {
+  HostedPagePreviewRepository,
+  type HostedPagePreviewClient,
+} from './hosted/HostedPagePreviewRepository';
 
 export {
   createHostedWorkspaceCatalog,
@@ -96,3 +100,10 @@ export {
   type HostedCatalogSubscribeOptions,
   type OpenHostedCatalogEvents,
 } from './hosted/createHostedCatalogEvents';
+
+export {
+  getLocalWorkspaceCatalogBinding,
+  type LocalWorkspaceCatalogBinding,
+} from './local/catalogBinding';
+
+export { flushRetainedLocalCatalogs } from './local/catalogResource';

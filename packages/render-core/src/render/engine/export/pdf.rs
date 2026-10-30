@@ -80,6 +80,7 @@ struct PdfExportJob {
     resource_text_registered: bool,
     resource_paragraph_cursor: usize,
     resource_span_cursor: usize,
+    resource_span_fill_cursor: usize,
     asset_ids: Vec<u32>,
     asset_set: std::collections::HashSet<u32>,
     text_occurrences: Vec<PdfTextOccurrence>,
@@ -124,6 +125,7 @@ impl PdfExportJob {
             resource_text_registered: false,
             resource_paragraph_cursor: 0,
             resource_span_cursor: 0,
+            resource_span_fill_cursor: 0,
             asset_ids: Vec::new(),
             asset_set: std::collections::HashSet::new(),
             text_occurrences: Vec::new(),
@@ -695,6 +697,19 @@ impl RenderState {
                 }
                 if let Some(paragraph) = text.paragraphs.get(job.resource_paragraph_cursor) {
                     if let Some(span) = paragraph.spans.get(job.resource_span_cursor) {
+                        if let Some(fill) = span.fills.get(job.resource_span_fill_cursor) {
+                            job.resource_span_fill_cursor += 1;
+                            if let crate::scene::paint_data::Paint::Image { image } = &fill.paint {
+                                if fill.visible && job.asset_set.insert(image.asset_id) {
+                                    if !job.image_budget.reserve_bytes(PDF_ASSET_COLLECTION_SLOT_BYTES) || job.asset_ids.try_reserve(1).is_err() {
+                                        return Self::fail_pdf_job(job, PdfExportError::ResourceBytes);
+                                    }
+                                    job.asset_ids.push(image.asset_id);
+                                }
+                            }
+                            return;
+                        }
+                        job.resource_span_fill_cursor = 0;
                         job.resource_span_cursor += 1;
                         if job.font_family_set.insert(span.font_id) {
                             job.font_family_ids.push(span.font_id);
@@ -1653,7 +1668,7 @@ mod island_budget_tests {
             text: String::new(),
             font_size: 16.0,
             font_weight: 400,
-            color: 0x000000ff,
+            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000ff } }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::default(),
             line_height: 0.0,

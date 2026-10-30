@@ -59,7 +59,9 @@ it.each(engines)(
   async ({ open }) => {
     const source = await open();
     const data = await image(source);
-    await source.setContent(`<body style="margin:0"><div id="card" style="width:100px;height:50px;background-image:url('${data}');background-size:400px 400px;background-position:-100px -200px;background-repeat:no-repeat"></div></body>`);
+    await source.setContent(
+      `<body style="margin:0"><div id="card" style="width:100px;height:50px;background-image:url('${data}');background-size:400px 400px;background-position:-100px -200px;background-repeat:no-repeat"></div></body>`,
+    );
     const out = await extractPageLayers(playwrightTestHost(source), {
       limits: DEFAULT_CAPTURE_LIMITS,
     });
@@ -77,16 +79,18 @@ it.each(engines)(
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
       fills: {
-        fills: [{
-          visible: true,
-          opacity: 1,
-          paint: {
-            type: 'image',
-            imageHash: fill.assetId,
-            scaleMode: fill.scaleMode ?? 'fill',
-            cropTransform: fill.cropTransform,
+        fills: [
+          {
+            visible: true,
+            opacity: 1,
+            paint: {
+              type: 'image',
+              imageHash: fill.assetId,
+              scaleMode: fill.scaleMode ?? 'fill',
+              cropTransform: fill.cropTransform,
+            },
           },
-        }],
+        ],
       },
     });
     graph.addNode(node);
@@ -96,11 +100,19 @@ it.each(engines)(
     if (!native.ok) throw new Error('Native image export failed');
     const target = await open();
     await target.setContent(native.html);
-    const sourcePixel = await pixel(source, await source.locator('#card').screenshot());
+    const sourcePixel = await pixel(
+      source,
+      await source.locator('#card').screenshot(),
+    );
     expect(sourcePixel).toEqual([60, 120, 90, 255]);
-    expect(await pixel(target, await target.screenshot({
-      clip: { x: 0, y: 0, width: 100, height: 50 },
-    }))).toEqual(sourcePixel);
+    expect(
+      await pixel(
+        target,
+        await target.screenshot({
+          clip: { x: 0, y: 0, width: 100, height: 50 },
+        }),
+      ),
+    ).toEqual(sourcePixel);
     await source.close();
     await target.close();
   },
@@ -111,7 +123,9 @@ it.each(engines)(
   async ({ open }) => {
     const page = await open();
     const data = await image(page);
-    await page.setContent(`<body style="margin:0"><div style="transform:scale(.5);transform-origin:0 0"><div style="width:200px;height:100px;background-image:url('${data}');background-size:800px 400px;background-position:-200px -200px"></div></div></body>`);
+    await page.setContent(
+      `<body style="margin:0"><div style="transform:scale(.5);transform-origin:0 0"><div style="width:200px;height:100px;background-image:url('${data}');background-size:800px 400px;background-position:-200px -200px"></div></div></body>`,
+    );
     const out = await extractPageLayers(playwrightTestHost(page), {
       limits: DEFAULT_CAPTURE_LIMITS,
     });
@@ -130,14 +144,24 @@ it.each(engines)(
 it('maps every explicit image layer using its own size and position', async () => {
   const page = await newPage();
   const data = await image(page);
-  await page.setContent(`<body><div style="width:100px;height:50px;background-image:url('${data}'),linear-gradient(red,blue),url('${data}');background-size:400px 200px,auto,200px 100px;background-position:-100px -100px,0% 0%,50% 100%"></div></body>`);
+  await page.setContent(
+    `<body><div style="width:100px;height:50px;background-image:url('${data}'),linear-gradient(red,blue),url('${data}');background-size:400px 200px,auto,200px 100px;background-position:-100px -100px,0% 0%,50% 100%"></div></body>`,
+  );
   const out = await extractPageLayers(playwrightTestHost(page), {
     limits: DEFAULT_CAPTURE_LIMITS,
   });
-  const card = walk(out.layerTree.root).find((node) => node.fills.length === 3)!;
+  const card = walk(out.layerTree.root).find(
+    (node) => node.fills.length === 3,
+  )!;
   expect(card.fills.filter((fill) => fill.type === 'image')).toEqual([
-    expect.objectContaining({ scaleMode: 'crop', cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.5] }),
-    expect.objectContaining({ scaleMode: 'crop', cropTransform: [0.25, 0, 0.25, 0, 0.25, 0.5] }),
+    expect.objectContaining({
+      scaleMode: 'crop',
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.5],
+    }),
+    expect.objectContaining({
+      scaleMode: 'crop',
+      cropTransform: [0.25, 0, 0.25, 0, 0.25, 0.5],
+    }),
   ]);
   expect(out.warnings).toEqual([]);
   await page.close();
@@ -146,13 +170,23 @@ it('maps every explicit image layer using its own size and position', async () =
 it('keeps cover, contain and default background sizing semantics', async () => {
   const page = await newPage();
   const data = await image(page);
-  await page.setContent(`<body>${['cover', 'contain', 'auto'].map((size) => `<div style="width:100px;height:100px;background-image:url('${data}');background-size:${size}"></div>`).join('')}</body>`);
-  const out = await extractPageLayers(playwrightTestHost(page, undefined, {
-    imageSize: async () => ({ width: 400, height: 200 }),
-  }), { limits: DEFAULT_CAPTURE_LIMITS });
-  const fills = walk(out.layerTree.root).flatMap((node) => node.fills).filter((fill) => fill.type === 'image');
+  await page.setContent(
+    `<body>${['cover', 'contain', 'auto'].map((size) => `<div style="width:100px;height:100px;background-image:url('${data}');background-size:${size}"></div>`).join('')}</body>`,
+  );
+  const out = await extractPageLayers(
+    playwrightTestHost(page, undefined, {
+      imageSize: async () => ({ width: 400, height: 200 }),
+    }),
+    { limits: DEFAULT_CAPTURE_LIMITS },
+  );
+  const fills = walk(out.layerTree.root)
+    .flatMap((node) => node.fills)
+    .filter((fill) => fill.type === 'image');
   expect(fills).toEqual([
-    expect.objectContaining({ scaleMode: 'crop', cropTransform: [0.5, 0, 0, 0, 1, 0] }),
+    expect.objectContaining({
+      scaleMode: 'crop',
+      cropTransform: [0.5, 0, 0, 0, 1, 0],
+    }),
     expect.objectContaining({ scaleMode: 'fit' }),
     expect.objectContaining({ scaleMode: 'fill' }),
   ]);
@@ -165,18 +199,31 @@ it.each(['400px 200px', '50% auto'])(
   async (size) => {
     const page = await newPage();
     const data = await image(page);
-    await page.setContent(`<body><div style="width:100px;height:50px;background-image:url('${data}'),linear-gradient(red,blue);background-size:${size},auto;background-position:20px 10px,0% 0%"><span>editable foreground</span></div></body>`);
+    await page.setContent(
+      `<body><div style="width:100px;height:50px;background-image:url('${data}'),linear-gradient(red,blue);background-size:${size},auto;background-position:20px 10px,0% 0%"><span>editable foreground</span></div></body>`,
+    );
     const regions: VisualRegionRequest[] = [];
-    const out = await extractPageLayers(playwrightTestHost(page, undefined, {
-      captureVisualRegion: async (request) => { regions.push(request); return data; },
-    }), { limits: DEFAULT_CAPTURE_LIMITS });
-    expect(regions).toEqual([expect.objectContaining({ backgroundOnly: true })]);
-    expect(out.warnings).toEqual([expect.objectContaining({
-      code: 'STYLE_UNSUPPORTED',
-      message: 'Background paint imported as pixels; foreground layers stay editable',
-    })]);
+    const out = await extractPageLayers(
+      playwrightTestHost(page, undefined, {
+        captureVisualRegion: async (request) => {
+          regions.push(request);
+          return data;
+        },
+      }),
+      { limits: DEFAULT_CAPTURE_LIMITS },
+    );
+    expect(regions).toEqual([
+      expect.objectContaining({ backgroundOnly: true }),
+    ]);
+    expect(out.warnings).toEqual([
+      expect.objectContaining({
+        code: 'STYLE_UNSUPPORTED',
+        message:
+          'Background paint imported as pixels; foreground layers stay editable',
+      }),
+    ]);
     const text = walk(out.layerTree.root)
-      .flatMap((node) => node.kind === 'text' ? [node.text.characters] : [])
+      .flatMap((node) => (node.kind === 'text' ? [node.text.characters] : []))
       .join(' ');
     expect(text).toContain('editable foreground');
     await page.close();

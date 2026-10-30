@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import '../onboarding/_existingAccountRpc';
 import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -47,7 +48,7 @@ vi.mock('@/shared/api/queryClient', async () => {
 
 import { ProductApp } from '@/ProductApp';
 import type { WorkspaceCatalogService } from '@/composition';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
@@ -84,6 +85,11 @@ function createFakeCatalog() {
       commitGeneration: async () => null,
       failGeneration: async () => null,
       subscribe: vi.fn(() => () => undefined),
+    },
+    pagePreviews: {
+      list: async () => [],
+      readAsset: async () => null,
+      subscribe: () => () => undefined,
     },
     listTeams: vi.fn(async () => []),
     setCurrentTeam: vi.fn(async () => undefined),
@@ -135,7 +141,7 @@ function liveSubscriptions(fake: ReturnType<typeof createFakeCatalog>): number {
 function createService(
   createWorkspaceCatalog: () => Promise<WorkspaceCatalog>,
 ): WorkspaceCatalogService {
-  const localService = createLocalProductServices().workspaceCatalog;
+  const localService = createTestProductServices().workspaceCatalog;
   return {
     ...localService,
     createWorkspaceCatalog,
@@ -221,15 +227,15 @@ describe('WorkspaceCatalogProvider', () => {
 
     render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: {},
           services: {
             auth: signedInProductAuth(),
-            agent: createLocalProductServices().agent,
+            agent: createTestProductServices().agent,
             workspaceCatalog: createService(createWorkspaceCatalog),
-            workspacePreview: createLocalProductServices().workspacePreview,
+            workspacePreview: createTestProductServices().workspacePreview,
           },
-        }}
+        })}
       />,
     );
 

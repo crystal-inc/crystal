@@ -21,11 +21,11 @@
 // `circle` arrowhead exists in the engine model but TS never painted it
 // (matrix §11 known gap). v2 paints it as a FILLED circle of radius
 // `ARROWHEAD_LENGTH / 2` centered on the endpoint — the natural reading
-// ("round" arrowheads are filled dots), not a stroked ring.
+// (a circle marker), distinct from a stroke-width-dependent round cap.
 
 use skia_safe::{Canvas, Paint, PaintStyle, PathBuilder};
 
-use crate::scene::paint_data::{ArrowheadKind, PointsData};
+use crate::scene::paint_data::{EndpointKind, PointsData};
 
 /// Wing length in LOCAL units (ArrowShape.ts `ARROWHEAD_LENGTH`).
 pub const ARROWHEAD_LENGTH: f32 = 10.0;
@@ -46,26 +46,27 @@ pub fn draw_polyline_arrowheads(canvas: &Canvas, points: &PointsData, head_paint
     }
     draw_head(
         canvas,
-        points.end_arrowhead,
+        points.end_endpoint,
         pts[pts.len() - 1],
         pts[pts.len() - 2],
         head_paint,
     );
-    draw_head(canvas, points.start_arrowhead, pts[0], pts[1], head_paint);
+    draw_head(canvas, points.start_endpoint, pts[0], pts[1], head_paint);
 }
 
 /// One head at `tip`, aimed along the segment `from → tip`
 /// (ArrowShape.ts `drawArrowhead(tipX, tipY, fromX, fromY, …)`).
 fn draw_head(
     canvas: &Canvas,
-    kind: ArrowheadKind,
+    kind: EndpointKind,
     tip: (f32, f32),
     from: (f32, f32),
     base_paint: &Paint,
 ) {
     match kind {
-        ArrowheadKind::None => {}
-        ArrowheadKind::Arrow => {
+        // Round caps belong to the shaft geometry, not the marker pass.
+        EndpointKind::None | EndpointKind::Round => {}
+        EndpointKind::Arrow => {
             // Two OPEN wing lines from the tip, at ±ARROWHEAD_ANGLE off the
             // reversed segment direction (TS: moveTo(tip); lineTo(wing) ×2 —
             // never a closed/filled triangle).
@@ -84,7 +85,7 @@ fn draw_head(
             paint.set_stroke_width(ARROWHEAD_STROKE_WIDTH);
             canvas.draw_path(&pb.detach(), &paint);
         }
-        ArrowheadKind::Circle => {
+        EndpointKind::Circle => {
             // Filled dot — see the module's CIRCLE note (documented v2 choice).
             let mut paint = base_paint.clone();
             paint.set_style(PaintStyle::Fill);

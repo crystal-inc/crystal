@@ -37,12 +37,17 @@ interface DialogProps {
   backdropStyle?: CSSProperties;
   /** Inline styles applied to the dialog surface. */
   style?: CSSProperties;
+  /** `bare` drops the panel surface (fill, border, shadow) so the caller's
+   *  `style` dresses the dialog on its own. Default: `panel`. */
+  surface?: 'panel' | 'bare';
   /** Accessible name for the dialog (`aria-label`). Strongly recommended — a
    *  dialog with no name is announced as just "dialog". */
   ariaLabel?: string;
   children: ReactNode;
   /** Optional acquired trigger; the existing focus manager owns restoration and retirement. */
   returnFocus?: MutableRefObject<HTMLElement | null>;
+  /** Preferred initial focus target inside the dialog. */
+  initialFocus?: MutableRefObject<HTMLElement | null>;
 }
 
 const DRAG_HANDLE = '[data-dialog-header]';
@@ -63,9 +68,11 @@ export function Dialog({
   backdropClassName,
   backdropStyle,
   style,
+  surface = 'panel',
   ariaLabel,
   children,
   returnFocus,
+  initialFocus,
 }: DialogProps): JSX.Element | null {
   const { setFloating, context, getFloatingProps } = useOverlay({
     open,
@@ -106,6 +113,7 @@ export function Dialog({
         context={context}
         modal={!isAnchored}
         returnFocus={returnFocus}
+        initialFocus={initialFocus}
       >
         {isAnchored ? (
           <DraggableContent
@@ -136,7 +144,7 @@ export function Dialog({
                 onClose();
             }}
           >
-            <Surface className={className} style={style}>
+            <Surface className={className} style={style} surface={surface}>
               {children}
             </Surface>
           </div>
@@ -149,14 +157,20 @@ export function Dialog({
 function Surface({
   className,
   style,
+  surface = 'panel',
   children,
 }: {
   className?: string;
   style?: CSSProperties;
+  surface?: 'panel' | 'bare';
   children: ReactNode;
 }) {
   return (
-    <div data-dialog-surface style={PANEL_SURFACE_STYLE} className='rounded-xl'>
+    <div
+      data-dialog-surface
+      style={surface === 'panel' ? PANEL_SURFACE_STYLE : undefined}
+      className={surface === 'panel' ? 'rounded-xl' : undefined}
+    >
       <div className={cn('relative rounded-xl', className)} style={style}>
         {children}
       </div>

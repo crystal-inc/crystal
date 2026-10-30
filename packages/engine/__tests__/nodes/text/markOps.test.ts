@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import {
+  yXmlFragmentToProsemirrorJSON,
+  prosemirrorJSONToYXmlFragment,
+} from 'y-prosemirror';
 import {
   applyListKindToYFragment,
   applyMarkToYFragment,
@@ -8,17 +11,26 @@ import {
 } from '../../../src/nodes/text/markOps';
 import { textSchema } from '../../../src/nodes/text/schema';
 
-function seedFragmentWithText(text: string): { ydoc: Y.Doc; fragment: Y.XmlFragment } {
+function seedFragmentWithText(text: string): {
+  ydoc: Y.Doc;
+  fragment: Y.XmlFragment;
+} {
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('text-doc', Y.XmlFragment);
   const docNode = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, text ? textSchema.text(text) : undefined),
+    textSchema.nodes.paragraph!.create(
+      null,
+      text ? textSchema.text(text) : undefined,
+    ),
   ]);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
   return { ydoc, fragment };
 }
 
-function seedFragmentWithTwoParagraphs(): { ydoc: Y.Doc; fragment: Y.XmlFragment } {
+function seedFragmentWithTwoParagraphs(): {
+  ydoc: Y.Doc;
+  fragment: Y.XmlFragment;
+} {
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('text-doc', Y.XmlFragment);
   const docNode = textSchema.nodes.doc!.create(null, [
@@ -36,7 +48,10 @@ describe('applyMarkToYFragment', () => {
     const json = yXmlFragmentToProsemirrorJSON(fragment);
     const runs = json.content[0].content ?? [];
     expect(runs).toHaveLength(1);
-    expect(runs[0].marks?.find((m: { type: string }) => m.type === 'fontSize')?.attrs?.value).toBe(24);
+    expect(
+      runs[0].marks?.find((m: { type: string }) => m.type === 'fontSize')?.attrs
+        ?.value,
+    ).toBe(24);
   });
 
   it('clamps fontSize to the canonical range', () => {
@@ -73,22 +88,29 @@ describe('applyMarkToYFragment', () => {
 
   it('stamps tokenRef on the mark when provided', () => {
     const { fragment } = seedFragmentWithText('abc');
-    applyMarkToYFragment(fragment, 'color', '#ff0000', { tokenRef: 'var.brand.red' });
+    applyMarkToYFragment(fragment, 'fontFamily', 'Inter', {
+      tokenRef: 'var.brand.font',
+    });
     const json = yXmlFragmentToProsemirrorJSON(fragment);
     const runs = json.content[0].content ?? [];
-    const colorMark = runs[0].marks?.find((m: { type: string }) => m.type === 'color');
-    expect(colorMark?.attrs?.value).toBe('#ff0000');
-    expect(colorMark?.attrs?.tokenRef).toBe('var.brand.red');
+    const colorMark = runs[0].marks?.find(
+      (m: { type: string }) => m.type === 'fontFamily',
+    );
+    expect(colorMark?.attrs?.value).toBe('Inter');
+    expect(colorMark?.attrs?.tokenRef).toBe('var.brand.font');
   });
 
   it('honors range parameter — only affects characters within range', () => {
     const { fragment } = seedFragmentWithText('Hello world');
-    applyMarkToYFragment(fragment, 'fontWeight', 700, { range: { from: 1, to: 6 } });
+    applyMarkToYFragment(fragment, 'fontWeight', 700, {
+      range: { from: 1, to: 6 },
+    });
     const json = yXmlFragmentToProsemirrorJSON(fragment);
     const runs = json.content[0].content ?? [];
     expect(runs.length).toBeGreaterThanOrEqual(2);
-    const boldRun = runs.find((r: { marks?: { type: string; attrs?: { value?: unknown } }[] }) =>
-      r.marks?.some(m => m.type === 'fontWeight' && m.attrs?.value === 700),
+    const boldRun = runs.find(
+      (r: { marks?: { type: string; attrs?: { value?: unknown } }[] }) =>
+        r.marks?.some((m) => m.type === 'fontWeight' && m.attrs?.value === 700),
     );
     expect(boldRun).toBeDefined();
   });
@@ -108,7 +130,9 @@ describe('applyParagraphAttrToYFragment', () => {
     const { fragment } = seedFragmentWithTwoParagraphs();
     // Range 0–5 covers only the first paragraph ("one" = 3 chars inside para, plus
     // the paragraph open/close tokens). Paragraph 2 starts after position 5.
-    applyParagraphAttrToYFragment(fragment, 'textAlign', 'right', { range: { from: 0, to: 5 } });
+    applyParagraphAttrToYFragment(fragment, 'textAlign', 'right', {
+      range: { from: 0, to: 5 },
+    });
     const json = yXmlFragmentToProsemirrorJSON(fragment);
     expect(json.content[0].attrs?.textAlign).toBe('right');
     // Second paragraph retains default

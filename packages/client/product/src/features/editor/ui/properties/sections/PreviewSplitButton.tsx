@@ -1,5 +1,5 @@
 import { useOpenBrowserBeside } from '@/features/editor/ui/editor/components/useOpenBrowserBeside';
-import { ChevronDown, Globe } from '@repo/ui-kit/icons';
+import { ChevronDown, Globe, Maximize2 } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import type { SceneGraphLike } from '@repo/engine/scene';
@@ -14,7 +14,6 @@ import {
 } from '@/features/focus-mode/core/resolveFocusFrame';
 import { FOCUS_SHORTCUT_ID, SHORTCUT_KEYS } from '@/features/editor/core/constants';
 import { formatShortcutKeys } from '@/shared/utils/keyboard';
-import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 const FOCUS_KEYS = SHORTCUT_KEYS[FOCUS_SHORTCUT_ID]!;
@@ -50,9 +49,15 @@ export function canPreviewSelection(
 }
 
 /**
- * Header action: preview the selection. The main button enters Focus on the
- * selection's top-level frame; the arrow opens the preview choices — Focus, and
- * Open in browser where the host has an embedded browser.
+ * The preview control's own look: the header action's box, but in the text
+ * colour rather than muted, so the two halves read as one dark control.
+ */
+const PREVIEW_ACTION_CLASS = `${SECTION_HEADER_ACTION_CLASS} !text-foreground disabled:cursor-default disabled:opacity-40`;
+
+/**
+ * Header action: preview the selection. The main button opens it in the
+ * embedded browser where the host has one, and enters Focus otherwise; the
+ * arrow lists every preview the selection offers.
  */
 export function PreviewSplitButton({
   selection,
@@ -65,6 +70,7 @@ export function PreviewSplitButton({
   if (!canPreviewSelection(selection, graph)) return null;
 
   const canFocus = canFocusSelection(selection, graph);
+  const canBrowse = canOpenSelectionInBrowser(selection);
   const focus = () => void openSelectionInFocus(canvas ?? undefined);
   const openInBrowser = () =>
     void openNodesInBrowser(
@@ -74,39 +80,53 @@ export function PreviewSplitButton({
       },
       canvas ?? undefined,
     );
+  const focusTitle = `Focus (${formatShortcutKeys(FOCUS_KEYS)})`;
 
   return (
     <div role='group' aria-label='Preview' className='flex items-center'>
-      <button
-        type='button'
-        aria-label='Focus'
-        title={`Focus (${formatShortcutKeys(FOCUS_KEYS)})`}
-        disabled={!canFocus}
-        onClick={focus}
-        className={SECTION_HEADER_ACTION_CLASS}
-      >
-        <Globe size={14} aria-hidden='true' />
-      </button>
-      <ContextMenu>
+      {canBrowse ? (
+        <button
+          type='button'
+          aria-label='Open in browser'
+          title='Open in browser'
+          onClick={openInBrowser}
+          className={PREVIEW_ACTION_CLASS}
+        >
+          <Globe size={14} aria-hidden='true' />
+        </button>
+      ) : (
+        <button
+          type='button'
+          aria-label='Focus'
+          title={focusTitle}
+          disabled={!canFocus}
+          onClick={focus}
+          className={PREVIEW_ACTION_CLASS}
+        >
+          <Maximize2 size={14} aria-hidden='true' />
+        </button>
+      )}
+      <ContextMenu appearance='inverted'>
         <ContextMenu.ButtonTrigger
           label='Preview options'
-          className={SECTION_HEADER_ACTION_CLASS}
+          className={PREVIEW_ACTION_CLASS}
         >
           <ChevronDown size={10} aria-hidden='true' />
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
-          <ContextMenu.Item
-            disabled={!canFocus}
-            onSelect={focus}
-            shortcut={<MenuShortcutBadge keys={FOCUS_KEYS} />}
-          >
-            Focus
-          </ContextMenu.Item>
-          {canOpenSelectionInBrowser(selection) && (
-            <ContextMenu.Item onSelect={openInBrowser}>
+          {canBrowse && (
+            <ContextMenu.Item icon={<Globe />} onSelect={openInBrowser}>
               Open in browser
             </ContextMenu.Item>
           )}
+          <ContextMenu.Item
+            icon={<Maximize2 />}
+            disabled={!canFocus}
+            onSelect={focus}
+            shortcut={formatShortcutKeys(FOCUS_KEYS)}
+          >
+            Focus
+          </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu>
     </div>

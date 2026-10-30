@@ -22,7 +22,7 @@ pub(in crate::render::engine) struct ResourceOccurrenceCursor {
     pub text_source: OccurrenceTextSource,
     component_text_bytes: usize,
     resources: crate::render::paint::EffectiveOccurrenceResources,
-    image_slot: usize,
+    images: crate::render::paint::ImageResourceCursor,
     inspect_images: bool,
     has_text: bool,
     text_stroke_selection: TextStrokeSelectionCursor,
@@ -44,7 +44,7 @@ impl ResourceOccurrenceCursor {
             text_source,
             component_text_bytes,
             resources,
-            image_slot: 0,
+            images: crate::render::paint::ImageResourceCursor::default(),
             inspect_images: true,
             has_text,
             text_stroke_selection: TextStrokeSelectionCursor::new(),
@@ -112,8 +112,7 @@ impl ResourceOccurrenceCursor {
         source: &dyn ShapeSource,
     ) -> ResourceOccurrenceStep {
         if self.inspect_images {
-            if let Some(image) = self.resources.image_slot(source, self.image_slot) {
-                self.image_slot += 1;
+            if let Some(image) = self.images.advance(&self.resources, source) {
                 return ResourceOccurrenceStep::InspectedImage(image.map(|image| image.asset_id));
             }
             self.inspect_images = false;

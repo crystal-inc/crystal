@@ -512,7 +512,7 @@ describe('snapResizeCorrection — uniform coupling (Shift)', () => {
     const placements = placementsFor(
       [scope],
       'se',
-      { x: 40, y: 0 },
+      { x: 40, y: 40 / ratio },
       'opposite',
       'uniform',
     );
@@ -580,7 +580,7 @@ describe('snapResizeCorrection — uniform coupling (Shift)', () => {
     const placements = placementsFor(
       [scope],
       'se',
-      { x: 40, y: 0 },
+      { x: 40, y: 40 / ratio },
       'opposite',
       'uniform',
     );
@@ -619,7 +619,7 @@ describe('snapResizeCorrection — uniform coupling (Shift)', () => {
     const placements = placementsFor(
       [scope],
       'se',
-      { x: 43, y: 0 },
+      { x: 43, y: 43 / ratio },
       'opposite',
       'uniform',
     );

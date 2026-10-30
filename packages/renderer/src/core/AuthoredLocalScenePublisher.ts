@@ -51,8 +51,13 @@ export function createAuthoredLocalScenePublisher(
     }
   >();
   let depth = 0;
+  let publicationPending = false;
   const publish = () => {
-    if (depth > 0) return;
+    if (depth > 0) {
+      publicationPending = true;
+      return;
+    }
+    publicationPending = false;
     const overrides = new Map<string, LocalSceneComponentPatch>();
     const ghosts = new Map<
       string,
@@ -129,7 +134,7 @@ export function createAuthoredLocalScenePublisher(
             scene.batch(action);
           } finally {
             depth--;
-            publish();
+            if (depth === 0 && publicationPending) publish();
           }
         },
         addGhost(node, parentId, index) {
@@ -161,8 +166,7 @@ export function createAuthoredLocalScenePublisher(
         },
         releaseOverride(id) {
           scene.releaseOverride(id);
-          overrides.delete(id);
-          publish();
+          if (overrides.delete(id)) publish();
         },
         reparent(nodeId, parentId, index) {
           scene.reparent(nodeId, parentId, index);
@@ -171,8 +175,7 @@ export function createAuthoredLocalScenePublisher(
         },
         releaseReparent(id) {
           scene.releaseReparent(id);
-          reparents.delete(id);
-          publish();
+          if (reparents.delete(id)) publish();
         },
         reorder(nodeId, index) {
           scene.reorder(nodeId, index);
@@ -181,8 +184,7 @@ export function createAuthoredLocalScenePublisher(
         },
         releaseReorder(id) {
           scene.releaseReorder(id);
-          reorders.delete(id);
-          publish();
+          if (reorders.delete(id)) publish();
         },
         setHidden(id, value) {
           scene.setHidden(id, value);

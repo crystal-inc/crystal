@@ -22,7 +22,9 @@ export function createCaptureImageReader(
   upcomingUrls: readonly string[],
   hasAssetBudget: () => boolean,
 ): CaptureImageReader {
-  const urls = [...new Set(upcomingUrls)].filter((url) => !url.startsWith('data:'));
+  const urls = [...new Set(upcomingUrls)].filter(
+    (url) => !url.startsWith('data:'),
+  );
   const pending = new Map<string, Promise<string | null>>();
   const consumed = new Set<string>();
   let next = 0;

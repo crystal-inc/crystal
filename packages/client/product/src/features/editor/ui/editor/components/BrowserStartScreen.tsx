@@ -1,92 +1,99 @@
+import { useState } from 'react';
 import {
-  Eye,
-  Globe,
   InsertPage,
   PickElement,
   Search,
   type IconComponent,
 } from '@repo/ui-kit/icons';
-import { cn } from '@repo/ui-kit/utils/cn';
-import { TOP_BAR_TEXT_BUTTON_CLASS_NAME } from '@/features/editor/templates/primary/topBarStyles';
+import { useDeferredAutoFocus } from '@repo/ui-kit/hooks';
+import { WORK_SURFACE_TRAY_RADIUS } from '@/shared/app-shell/metrics';
 
 interface Feature {
   readonly title: string;
-  readonly description: string;
   readonly icon: IconComponent;
-  readonly upcoming?: boolean;
+  readonly shortcut?: string;
 }
 
 const FEATURES: readonly Feature[] = [
-  {
-    title: 'Insert page',
-    description: 'Turn the whole page into editable layers on your canvas.',
-    icon: InsertPage,
-  },
-  {
-    title: 'Select element',
-    description: 'Pick any element, then insert it or copy it. ⇧⌘C',
-    icon: PickElement,
-  },
-  {
-    title: 'AI sees what you browse',
-    description:
-      'Coming next: the open page and your selection go to the agent.',
-    icon: Eye,
-    upcoming: true,
-  },
+  { title: 'Insert page', icon: InsertPage },
+  { title: 'Select element', icon: PickElement, shortcut: '⇧⌘C' },
 ];
 
-/** What an empty browser tab offers; the address bar stays the primary action. */
+/** The flat tray the search card rests on, as the AI prompt's does. */
+const TRAY_STYLE = {
+  background: 'var(--app-prompt-tray-bg)',
+  borderRadius: WORK_SURFACE_TRAY_RADIUS,
+} as const;
+
+/** The white card, with the edge every editor surface carries. */
+const CARD_STYLE = {
+  background: 'var(--app-surface-bg)',
+  boxShadow: 'var(--app-contour-shadow)',
+  borderRadius: WORK_SURFACE_TRAY_RADIUS,
+} as const;
+
+/**
+ * An empty browser tab, built like the AI prompt: on the browser's own
+ * surface, one search card to go somewhere, and on the tray beneath it what the browser
+ * can then do with the page.
+ */
 export function BrowserStartScreen({
-  onFocusAddress,
+  onGo,
 }: {
-  onFocusAddress: () => void;
+  /** Goes to an address, or searches for what was typed. */
+  onGo: (input: string) => void;
 }) {
+  const [value, setValue] = useState('');
+  const focusRef = useDeferredAutoFocus<HTMLInputElement>();
   return (
-    <div className='flex h-full flex-col items-center justify-center gap-5 overflow-y-auto p-6 text-center'>
-      <span className='flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--panel-input-bg)] text-foreground-secondary'>
-        <Globe size={22} aria-hidden='true' />
-      </span>
-      <div className='flex max-w-[280px] flex-col gap-1'>
-        <h2 className='text-title font-medium text-foreground'>
-          Search or enter a URL
-        </h2>
-        <p className='text-label text-foreground-secondary'>
-          Pages open here, beside your canvas.
-        </p>
-      </div>
-      <button
-        type='button'
-        onClick={onFocusAddress}
-        className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
+    <div className='flex h-full flex-col items-center overflow-y-auto px-6 pt-[22vh] pb-6'>
+      <form
+        role='search'
+        className='flex w-full max-w-[480px] flex-col'
+        style={TRAY_STYLE}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (value.trim()) onGo(value);
+        }}
       >
-        <Search size={14} aria-hidden='true' className='mr-1.5' />
-        Focus address bar
-      </button>
-      <ul className='flex w-full max-w-[320px] flex-col gap-2'>
-        {FEATURES.map(({ title, description, icon: Icon, upcoming }) => (
-          <li
-            key={title}
-            aria-disabled={upcoming ? 'true' : undefined}
-            className={cn(
-              'flex items-start gap-3 rounded-xl bg-[var(--panel-input-bg)] p-3 text-left',
-              upcoming && 'opacity-60',
-            )}
-          >
-            <span className='mt-0.5 shrink-0 text-foreground-secondary'>
-              <Icon size={16} aria-hidden='true' />
-            </span>
-            <span className='flex min-w-0 flex-col gap-0.5'>
-              <span className='text-label font-medium text-foreground'>
-                {title}
-              </span>
-              <span className='text-caption text-foreground-secondary'>
-                {description}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
+        <label className='relative block' style={CARD_STYLE}>
+          <span className='sr-only'>Search or enter a URL</span>
+          <Search
+            size={16}
+            aria-hidden='true'
+            className='pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-app-label-muted'
+          />
+          <input
+            ref={focusRef}
+            type='text'
+            inputMode='url'
+            autoCapitalize='none'
+            autoCorrect='off'
+            spellCheck={false}
+            placeholder='Search or enter a URL'
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            className='h-12 w-full bg-transparent pr-4 pl-11 text-title text-foreground outline-none placeholder:text-foreground/40'
+          />
+        </label>
+        <ul
+          aria-label='What you can do with a page'
+          className='flex h-9 min-w-0 items-center gap-3 px-3'
+        >
+          {FEATURES.map(({ title, icon: Icon, shortcut }) => (
+            <li
+              key={title}
+              className='flex min-w-0 items-center gap-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint'
+            >
+              <Icon size={14} aria-hidden='true' className='shrink-0' />
+              <span className='truncate'>{title}</span>
+              {shortcut ? (
+                <kbd className='font-sans text-app-label-faint'>{shortcut}</kbd>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </form>
     </div>
   );
 }

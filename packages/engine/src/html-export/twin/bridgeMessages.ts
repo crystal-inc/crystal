@@ -157,7 +157,11 @@ function parseQuad(value: unknown): TwinOccurrenceQuad {
 }
 
 /** A bounded array, each element read by `item`. */
-function list<T>(value: unknown, max: number, item: (value: unknown) => T): T[] {
+function list<T>(
+  value: unknown,
+  max: number,
+  item: (value: unknown) => T,
+): T[] {
   if (!Array.isArray(value) || value.length > max) throw INVALID;
   return (value as unknown[]).map(item);
 }

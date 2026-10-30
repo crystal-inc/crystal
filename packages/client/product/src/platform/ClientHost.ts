@@ -1,3 +1,7 @@
+import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
+import type { HapticFeedback } from '@repo/ui-kit/feedback/haptics';
+import type { LocalLibraryHost } from './localLibrary';
+export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
 import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
@@ -28,6 +32,37 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  /** Platform file access; web must transfer selected Files rather than expose native paths. */
+  localFile?(
+    request: import('@repo/api-contracts').LocalFileRequest,
+  ): Promise<
+    | (import('@repo/api-contracts').AgentLocalFile & {
+        previewUrl: string;
+        /** Desktop association lookup; absent on platforms without native file opening. */
+        canOpenExternally?: boolean;
+        posterUrl?: string;
+      })
+    | null
+  >;
+  registerCodeProjectWorkspace?(
+    workspaceId: string,
+    principalId: string,
+    open: (
+      project: import('@repo/api-contracts').CodeProject,
+      signal: AbortSignal,
+    ) => void | Promise<void>,
+  ): () => void;
+  registerBrowserWorkspace?(
+    workspaceId: string,
+    principalId: string,
+    execute: import('@repo/api-contracts').BrowserExecute,
+  ): () => void;
+  codeProject?(
+    workspaceId: string,
+    input: import('@repo/api-contracts').CodeProjectLocalInput,
+    operationId: string,
+    signal?: AbortSignal,
+  ): Promise<import('@repo/api-contracts').CodeProjectResult>;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
 
@@ -415,12 +450,12 @@ export type SessionCarrier =
       loadRefreshToken(): Promise<string | null>;
       /** Replaces whatever token was kept before: only the newest one is ever valid. */
       saveRefreshToken(token: string): Promise<void>;
+      /** Atomic across all host owners, including separate native processes. */
+      compareExchangeRefreshToken(
+        expected: string | null,
+        replacement: string | null,
+      ): Promise<boolean>;
       clearRefreshToken(): Promise<void>;
-      /**
-       * When the native host owns refresh, its exchange and persistence survive
-       * a replaced document. Only the access token returns to the document.
-       */
-      refreshAccessToken?(): Promise<string | null>;
       /**
        * Runs a provider sign-in outside the app: opens `startUrl` in the system browser — where
        * the user's own password manager and passkeys work and the app never sees the provider
@@ -444,7 +479,24 @@ export interface ColorSamplerHost {
   sample(signal?: AbortSignal): Promise<RGBA | null>;
 }
 
+export interface HapticsHost {
+  /** Play one feedback on the device's haptic hardware; never blocks or fails. */
+  perform(feedback: HapticFeedback): void;
+}
+
+export interface CloseBarrierHandlers {
+  beforeClose(): void;
+  drain(): Promise<void>;
+  failed?(error: unknown): void;
+}
+
 export interface ClientHost {
+  registerCloseBarrier?(handlers: CloseBarrierHandlers): Promise<() => void>;
+  /** Acquire full-only native integrations after product access is verified. */
+  startFullServices?(signal: AbortSignal): Promise<() => void | Promise<void>>;
+  /** Present only when the host owns a durable local file library. */
+  localLibrary?: LocalLibraryHost;
+  localLibraryIdentity?: LocalLibraryIdentityStore;
   /** Public web product origin for portable sharing URLs; null means unavailable. */
   publicApplicationOrigin?(): string | null;
   /** Present only when the shell supports isolated embedded browser sessions. */
@@ -455,6 +507,8 @@ export interface ClientHost {
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
+  /** Present when the host can drive haptic hardware, such as a Force Touch trackpad. */
+  haptics?: HapticsHost;
   /** Present when the host can sample colors outside the application. */
   colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */

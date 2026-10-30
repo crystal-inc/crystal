@@ -16,13 +16,14 @@ import { orderedEffectiveChildEntries } from '../preview/mergeLocalScene';
 
 /**
  * What the overlay diff last emitted for one overlay-affected id: its effective
- * parent + a content key. Two consecutive frames whose `(parent, key)` match
- * mean the entry is unchanged and is skipped (no UPSERT). `key === HIDDEN_KEY`
+ * parent, non-position content key and XY. Matching all three across frames
+ * means the entry is unchanged and is skipped. `key === HIDDEN_KEY`
  * marks an id whose effective node is undefined (hidden).
  */
 export interface OverlayEmitState {
   readonly parent: string | null;
   readonly key: string;
+  readonly position?: { readonly x: number; readonly y: number };
 }
 
 /** Content-key sentinel for a hidden id (effective node is undefined). */
@@ -30,11 +31,9 @@ const HIDDEN_KEY = '\u0000hidden';
 
 /**
  * A cheap content key for an effective node — the change detector for the
- * overlay diff. A drag-preview override mutates `transform` each frame, so the
- * key must reflect the full component bag. `JSON.stringify` over the components
- * is correct (deep) and bounded by the node's own size; it never walks the
- * committed scene. Equal keys ⇒ identical serialized output, so the diff
- * skipping an unchanged entry can't diverge from the bulk reference.
+ * overlay diff. X/Y are compared separately so a witnessed root translation
+ * can preserve the receiver's remaining fields. All other components and the
+ * node type remain in this deep key, bounded by the node's own size.
  *
  * Text components carry a `Y.XmlFragment` (`doc`) that JSON-stringifies to an
  * opaque/cyclic value. Replace only that handle with its deterministic JSON
@@ -43,14 +42,21 @@ const HIDDEN_KEY = '\u0000hidden';
  */
 function overlayContentKey(node: BaseNode): string {
   try {
-    const text = node.components.text;
+    const components = {
+      ...node.components,
+      transform: { ...node.components.transform, x: 0, y: 0 },
+    };
+    const text = components.text;
     if (text !== undefined) {
       return JSON.stringify({
-        ...node.components,
-        text: { ...text, doc: text.doc.toJSON() },
+        type: node.type,
+        components: {
+          ...components,
+          text: { ...text, doc: text.doc.toJSON() },
+        },
       });
     }
-    return JSON.stringify(node.components);
+    return JSON.stringify({ type: node.type, components });
   } catch {
     return `\u0000nonjson:${node.id}:${overlayKeyCounter++}`;
   }
@@ -127,6 +133,14 @@ function addEmitState(
   out.set(id, {
     parent,
     key: node === undefined ? HIDDEN_KEY : overlayContentKey(node),
+    ...(node
+      ? {
+          position: {
+            x: node.components.transform.x,
+            y: node.components.transform.y,
+          },
+        }
+      : {}),
   });
 }
 
@@ -146,6 +160,8 @@ export interface OverlayContext {
   overlayChanged?: ReadonlySet<string>;
   /** Foreign definitions contribute live receiver roots outside this scene. */
   hasForeignRoots: boolean;
+  /** Acknowledged prior publication, unchanged source revision and no structural previews. */
+  allowRootPositions?: boolean;
 }
 
 /** What the overlay diff hands back: the delta bytes + the next-frame state. */
@@ -208,11 +224,35 @@ export function serializeOverlayIncremental(
       prev !== undefined &&
       prev.parent === state.parent &&
       prev.key === state.key &&
+      prev.position?.x === state.position?.x &&
+      prev.position?.y === state.position?.y &&
       !committedChanged.has(id)
     ) {
       continue; // identical to last frame — nothing to emit.
     }
     considered.add(id);
+    if (
+      ctx.allowRootPositions &&
+      !ctx.hasForeignRoots &&
+      prev?.position &&
+      state.position &&
+      prev.parent === null &&
+      state.parent === null &&
+      prev.key === state.key &&
+      registry.isInterned(id) &&
+      registry.parentOf.has(id) &&
+      registry.parentOf.get(id) === null
+    ) {
+      const node = localScene.getEffectiveNode(id);
+      if (
+        node &&
+        node.components.instance === undefined &&
+        node.components.children?.flexLayout === undefined
+      ) {
+        records.push({ op: OPS.POSITION, node, parentId: null });
+        continue;
+      }
+    }
     emitEffectiveUpsert(
       localScene,
       registry,

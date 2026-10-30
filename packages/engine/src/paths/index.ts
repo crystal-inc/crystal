@@ -22,3 +22,5 @@ export {
   nodeToSubPaths,
 } from './geometry';
 export type { PathBounds } from './geometry';
+
+export { transformSubPath } from './transformSubPath';

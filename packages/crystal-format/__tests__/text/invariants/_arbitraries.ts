@@ -1,7 +1,7 @@
 import { fc } from '@fast-check/vitest';
 import { BEHAVIOR_KINDS, createNode, normalizeTransformForWrite, type BehaviorEntry, type BehaviorParam, type BehaviorParamUnit, type NodeComponents, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { createDefaultStroke, solidFill, type Effect, type RGBA } from '@repo/paint';
+import { createDefaultStroke, solidFill, hexToRgba, type Effect, type RGBA } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { applyPatchToModel } from '../../../src/diff/applyToModel';
 import type { CrystalPatchOp } from '../../../src/diff/patch';
@@ -243,7 +243,7 @@ const markArb = fc.oneof(
   fc
     .tuple(fc.integer({ min: 6, max: 96 }), fc.option(fc.constant('{type.size}'), { nil: null }))
     .map(([value, tokenRef]) => ({ type: 'fontSize', attrs: { value, tokenRef } })),
-  hex.map((value) => ({ type: 'color', attrs: { value, tokenRef: null } })),
+  hex.map((value) => ({ type: 'fills', attrs: { value: [solidFill(hexToRgba(value))], tokenRef: null } })),
   fc.integer({ min: -5, max: 20 }).map((value) => ({ type: 'letterSpacing', attrs: { value: { unit: 'px', value }, tokenRef: null } })),
   fc.constant({ type: 'hyperlink', attrs: { value: { type: 'url', value: 'https://x.y' }, tokenRef: null } }),
 );

@@ -1,3 +1,9 @@
+import {
+  resolveBoxLabelPlacementFromCorners,
+  projectBoxLabelPlacement,
+  boxLabelBounds,
+  type CanvasAnimationInstance,
+} from '@repo/renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -25,7 +31,25 @@ import {
   SCRIPTED_MODEL,
 } from '../../features/agent/_fakeAgentSessionService';
 import { AnimationsTab } from '@/features/editor/devtools/tabs/animations/AnimationsTab';
+import { subscribeAnimationPreviewTarget } from '@/features/editor/devtools/tabs/animations/animationPreviewTarget';
 
+const canvasInstances = new Map<
+  HTMLElement,
+  readonly CanvasAnimationInstance[]
+>();
+const instances = (host: HTMLElement) => canvasInstances.get(host) ?? [];
+const loader = (host: HTMLElement) =>
+  instances(host).find((item) => item.clipId === 'loader');
+const outlinePoints = (host: HTMLElement) => {
+  const value = outline(host);
+  return value?.placement.kind === 'world'
+    ? value.placement.quad
+        .reduce<
+          string[]
+        >((points, n, index, quad) => (index % 2 ? points : [...points, `${n},${quad[index + 1]}`]), [])
+        .join(' ')
+    : undefined;
+};
 const releases: (() => void | Promise<void>)[] = [];
 beforeEach(() => {
   vi.useFakeTimers({
@@ -50,6 +74,7 @@ afterEach(async () => {
   document
     .querySelectorAll('[data-canvas-view]')
     .forEach((element) => element.remove());
+  canvasInstances.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -114,6 +139,16 @@ async function fixture() {
       session.attachRenderer(
         {
           id: session.descriptor.viewId,
+          canvasAnimations: {
+            acquire: () => ({
+              set: (values) => {
+                canvasInstances.set(container, values);
+              },
+              dispose: () => {
+                canvasInstances.set(container, []);
+              },
+            }),
+          },
           beginReset: async () => {},
           endReset() {},
           resync() {},
@@ -123,28 +158,20 @@ async function fixture() {
             read(id) {
               const q = readAgentCanvasGeometry(session, id);
               if (!q) return null;
-              const vp = session.state.getViewport();
-              const x = q[0].x * vp.scale + vp.x;
-              const y = q[0].y * vp.scale + vp.y;
+              const worldPlacement = resolveBoxLabelPlacementFromCorners(q, {
+                side: 'top',
+                align: 'start',
+                gapPx: 6,
+              });
+              if (!worldPlacement) return null;
+              const placement = projectBoxLabelPlacement(
+                worldPlacement,
+                session.state.getViewport(),
+              );
               return {
-                placement: {
-                  anchor: { x, y },
-                  tangent: { x: 1, y: 0 },
-                  normal: { x: 0, y: -1 },
-                  angleRad: 0,
-                  align: 'start',
-                  gapPx: 6,
-                  edgeLengthPx: (q[1].x - q[0].x) * vp.scale,
-                },
-                bounds: {
-                  quad: [
-                    { x, y: y - 17 },
-                    { x: x + 80, y: y - 17 },
-                    { x: x + 80, y: y - 6 },
-                    { x, y: y - 6 },
-                  ],
-                  aabb: { x, y: y - 17, width: 80, height: 11 },
-                },
+                worldPlacement,
+                placement,
+                bounds: boxLabelBounds(placement, { width: 80, height: 11 }),
                 opacity: 1,
               };
             },
@@ -184,7 +211,7 @@ async function fixture() {
   };
 }
 const outline = (host: HTMLElement) =>
-  host.querySelector('g[data-agent-effect] > polygon');
+  instances(host).find((item) => item.clipId === 'outline') ?? null;
 
 it('chooses the containing frame and uses the product read scan, then clears a finished run', async () => {
   const f = await fixture();
@@ -195,15 +222,11 @@ it('chooses the containing frame and uses the product read scan, then clears a f
     screen.queryByRole('combobox', { name: 'Animation working duration' }),
   ).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Read' }));
-  expect(f.host.querySelector('g[data-agent-effect="read"]')).not.toBeNull();
   expect(
-    f.host
-      .querySelector('.agent-canvas-motion')
-      ?.getAttribute('data-operation'),
-  ).toBe('read');
-  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')?.hidden).toBe(
-    true,
-  );
+    instances(f.host).find((item) => item.clipId === 'read') ?? null,
+  ).not.toBeNull();
+  expect(instances(f.host).some((item) => item.clipId === 'read')).toBe(true);
+  expect(!loader(f.host)).toBe(true);
   act(() => vi.advanceTimersByTime(3500));
   expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
   expect(screen.getByRole('status', { name: '' }).textContent).toBe('Idle');
@@ -216,10 +239,10 @@ it('interpolates resize on the outline while preserving the actual scene and sel
   const selection = f.view.session.binding.state.selection.getState().selection;
   f.renderPanel();
   fireEvent.click(screen.getByRole('button', { name: 'Resize' }));
-  const before = outline(f.host)?.getAttribute('points');
+  const before = outlinePoints(f.host);
   expect(before).toBe('10,20 210,20 210,120 10,120');
   act(() => vi.advanceTimersByTime(300));
-  expect(outline(f.host)?.getAttribute('points')).not.toBe(before);
+  expect(outlinePoints(f.host)).not.toBe(before);
   expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()])).toBe(original);
   expect(f.view.session.binding.state.selection.getState().selection).toBe(
     selection,
@@ -232,10 +255,10 @@ it('collapses the delete outline without removing the frame or children', async 
   const f = await fixture();
   f.renderPanel();
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-  const before = outline(f.host)?.getAttribute('points');
+  const before = outlinePoints(f.host);
   expect(before).toBeTruthy();
   act(() => vi.advanceTimersByTime(160));
-  expect(outline(f.host)?.getAttribute('points')).not.toBe(before);
+  expect(outlinePoints(f.host)).not.toBe(before);
   act(() => vi.advanceTimersByTime(180));
   expect(outline(f.host)).toBeNull();
   expect(f.page.sceneGraph.getNode(f.frame.id)).toEqual(f.frame);
@@ -250,11 +273,11 @@ it('keeps loading until stopped and disposes previews on selection change or tab
   const ui = f.renderPanel();
   fireEvent.click(screen.getByRole('button', { name: 'Loading' }));
   act(() => vi.advanceTimersByTime(10000));
-  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')?.hidden).toBe(
-    false,
-  );
+  expect(!loader(f.host)).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Look' }));
-  expect(f.host.querySelectorAll('[data-agent-loader]')).toHaveLength(1);
+  expect(
+    instances(f.host).filter((item) => item.clipId === 'loader'),
+  ).toHaveLength(1);
   act(() => f.view.session.binding.state.selection.getState().clearSelection());
   expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
   expect(
@@ -308,12 +331,8 @@ it('targets the focused side canvas and cleans up when that view closes', async 
   });
   expect(screen.getByText('Side frame')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Loading' }));
-  expect(
-    sideHost.querySelector<HTMLElement>('[data-agent-loader]')!.hidden,
-  ).toBe(false);
-  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')!.hidden).toBe(
-    true,
-  );
+  expect(!loader(sideHost)).toBe(false);
+  expect(!loader(f.host)).toBe(true);
   expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(1);
   act(() => side.close());
   expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
@@ -335,13 +354,13 @@ it('anchors loading above the outermost frame while the scan targets a nested fr
   f.renderPanel();
   expect(screen.getByText('Nested frame')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Loading' }));
-  const loader = f.host.querySelector<HTMLElement>('[data-agent-loader]')!;
-  expect(loader.hidden).toBe(false);
-  expect(loader.style.transform).toBe(
-    'translate3d(202px, 4.5px, 0) rotate(0rad)',
-  );
+  expect(loader(f.host)?.placement).toMatchObject({
+    kind: 'screen',
+    worldAnchor: [210, 20],
+    offsetCssPx: [-8, -15.5],
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Read' }));
-  expect(outline(f.host)?.getAttribute('points')).toBe(
+  expect(outlinePoints(f.host)).toBe(
     readAgentCanvasGeometry(f.view.session, nested.id)!
       .map((p) => `${p.x},${p.y}`)
       .join(' '),
@@ -385,7 +404,9 @@ it('publishes devtools work to the document activity used by page chrome and cle
   expect(
     fake.service.canvas.peek(f.doc)!.getSnapshot().runs[0]!.taskSessionId,
   ).toBe('first-task');
-  expect(f.host.querySelectorAll('[data-agent-loader]')).toHaveLength(1);
+  expect(
+    instances(f.host).filter((item) => item.clipId === 'loader'),
+  ).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'Stop' }));
   expect(screen.queryByRole('status', { name: 'Agent working' })).toBeNull();
   expect(fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
@@ -407,10 +428,8 @@ it.each(['Read', 'Look', 'Review', 'Create', 'Edit', 'Resize', 'Delete'])(
     );
     await user.click(screen.getByRole('button', { name }));
     expect(screen.getByRole('status', { name: 'Agent working' })).toBeTruthy();
-    expect(
-      f.host.querySelector<HTMLElement>('[data-agent-loader]')!.hidden,
-    ).toBe(name === 'Read');
-    expect(f.host.querySelector('g[data-agent-effect]')).not.toBeNull();
+    expect(!loader(f.host)).toBe(name === 'Read');
+    expect(outline(f.host)).not.toBeNull();
     expect(f.host.querySelectorAll('.agent-canvas-overlay')).toHaveLength(1);
     expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()])).toBe(original);
     ui.unmount();
@@ -438,7 +457,61 @@ it('stopping a preview does not clear a concurrent real agent run', async () => 
   expect(store.getSnapshot().runs.map((run) => run.key)).toEqual([
     'real-session:real-turn',
   ]);
-  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')!.hidden).toBe(
-    false,
-  );
+  expect(!loader(f.host)).toBe(false);
+});
+
+it.each(['create', 'edit', 'delete'] as const)(
+  'settles animation target notifications after a canonical %s',
+  async (change) => {
+    const f = await fixture();
+    releases.push(f.view.attach());
+    const changed = vi.fn(() => {
+      // Fail a notification loop without hanging the test worker.
+      if (changed.mock.calls.length > 20)
+        throw new Error('Animation target notification did not settle');
+    });
+    const unsubscribe = subscribeAnimationPreviewTarget(changed);
+    changed.mockClear();
+    try {
+      expect(() => {
+        switch (change) {
+          case 'create':
+            f.page.sceneGraph.addNode(createNode('rect'), f.frame.id);
+            break;
+          case 'edit':
+            f.page.sceneGraph.updateNode(f.frame.id, { name: 'Renamed frame' });
+            break;
+          case 'delete':
+            f.page.sceneGraph.removeNode(f.child.id);
+            break;
+        }
+      }).not.toThrow();
+      expect(changed.mock.calls.length).toBeGreaterThan(0);
+      expect(changed.mock.calls.length).toBeLessThan(5);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+it('keeps the animation target current after edits and releases its subscriptions', async () => {
+  const f = await fixture();
+  releases.push(f.view.attach());
+  const changed = vi.fn();
+  const unsubscribe = subscribeAnimationPreviewTarget(changed);
+  f.renderPanel();
+  act(() => {
+    f.page.sceneGraph.addNode(createNode('rect'), f.frame.id);
+    f.page.sceneGraph.updateNode(f.frame.id, { name: 'Renamed frame' });
+  });
+  expect(screen.getByText('Renamed frame')).toBeTruthy();
+  act(() => f.page.sceneGraph.removeNode(f.child.id));
+  expect(screen.getByText('No frame selected')).toBeTruthy();
+  unsubscribe();
+  changed.mockClear();
+  act(() => {
+    f.page.sceneGraph.updateNode(f.frame.id, { name: 'After unsubscribe' });
+    f.space.focus(f.view.session.descriptor.viewId);
+  });
+  expect(changed).not.toHaveBeenCalled();
 });

@@ -1,5 +1,5 @@
 import type { WorkspacePreviewRenderer } from './types';
-import { WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES } from '@/features/editor/core/render-core/loadPreviewRenderCore';
+import { WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES } from '@/features/editor/core/render-core/previewRenderCoreHost';
 import { createBrowserWorkspacePreviewRenderer } from './WebWorkspacePreviewRenderer';
 
 /**

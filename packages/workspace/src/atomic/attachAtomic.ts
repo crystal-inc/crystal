@@ -24,6 +24,12 @@ interface AttachedAtomicHooks {
   readonly beforeRollback?: () => void;
 }
 
+const attachedQueues = new WeakMap<WorkspaceDoc, ActionQueue>();
+/** @internal Accepted actions finish before their owning document closes. */
+export async function awaitAttachedActions(doc: WorkspaceDoc): Promise<void> {
+  await attachedQueues.get(doc)?.awaitIdle();
+}
+
 const attachedAtomics = new WeakMap<WorkspaceDoc, AttachedAtomic>();
 
 /** @internal Canonical action entry used by WorkspaceActionRunner. */
@@ -67,16 +73,20 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   let activeAtomic: AtomicContext | null = null;
   let activeRollbackCallbacks: Set<() => void> | null = null;
   const queue = new ActionQueue();
+  attachedQueues.set(doc, queue);
   devTrace('atomic.runtime-attached', () => ({
     runtimeId,
     doc: devTraceObjectId(doc, 'doc'),
     queue: devTraceObjectId(queue, 'queue'),
   }));
   doc.undo.setHistoryActionScheduler((action) =>
-    queue.runSyncOrEnqueue(() => {
-      assertLocalMutationAllowed(doc.ydoc);
-      action();
-    }),
+    queue
+      .runSyncOrEnqueue(() => {
+        assertLocalMutationAllowed(doc.ydoc);
+        action();
+        if (doc.persistenceDurability === 'disk') return doc.flushPersistence();
+      })
+      .then(() => {}),
   );
 
   async function runAtomic<T>(
@@ -118,21 +128,40 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     // is cleared in `finally` to survive a rollback() that itself throws —
     // both paths would otherwise leak `activeAtomic` and break all future
     // top-level atomic calls (they'd take the reentrant branch indefinitely).
+    const disk = doc.persistenceDurability === 'disk';
+    const operationId = disk ? crypto.randomUUID() : '';
+    let durablyCommitted = false;
+    let persistenceStarted = false;
     activeAtomic = ctx;
     const rollbackCallbacks = new Set<() => void>();
     activeRollbackCallbacks = rollbackCallbacks;
     try {
+      if (disk) {
+        doc.beginPersistenceAtomic(operationId);
+        persistenceStarted = true;
+      }
       devTrace('atomic.run.body-entered', () => ({ runtimeId, label }));
       const result = await Promise.resolve(
         measureDevWork('atomic.body-sync', fn, () => ({ runtimeId, label })),
       );
       devTrace('atomic.run.body-resolved', () => ({ runtimeId, label }));
+      if (disk) await doc.preparePersistenceCommit();
       assertLocalMutationAllowed(doc.ydoc);
       measureDevWork(
         'atomic.commit',
-        () => ctx.commit(),
+        () => (disk ? ctx.prepareCommit() : ctx.commit()),
         () => ({ runtimeId, label }),
       );
+      if (disk) {
+        activeAtomic = null;
+        activeRollbackCallbacks = null;
+        const receipt = await doc.finishPersistenceAtomic(
+          operationId,
+          'commit',
+        );
+        durablyCommitted = receipt !== null;
+        ctx.finalizeCommit();
+      }
       devTrace('atomic.run.committed', () => ({ runtimeId, label }));
       return result;
     } catch (cause) {
@@ -141,6 +170,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
         label,
         cause,
       }));
+      if (durablyCommitted) throw new AtomicError(label, cause, false);
       let rollbackFailure: unknown;
       try {
         ctx.rollback(() => {
@@ -152,6 +182,12 @@ export function attachAtomic(doc: WorkspaceDoc): void {
         });
       } catch (rollbackCause) {
         rollbackFailure = rollbackCause;
+      }
+      try {
+        if (persistenceStarted)
+          await doc.finishPersistenceAtomic(operationId, 'rollback');
+      } catch (failure) {
+        rollbackFailure ??= failure;
       }
       devTrace('atomic.run.rolled-back', () => ({ runtimeId, label }));
       throw new AtomicError(
@@ -186,6 +222,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   };
   attachedAtomics.set(doc, atomic);
   doc.atomic = (label, fn) => atomic(label, fn);
+  doc.hasActiveAtomicScope = () => activeAtomic !== null;
   doc.registerAtomicRollback = (callback) => {
     if (activeAtomic === null || activeRollbackCallbacks === null) return false;
     activeRollbackCallbacks.add(callback);

@@ -4,6 +4,7 @@ import { cn } from '../utils/cn';
 interface IconButtonProps {
   icon: ElementType;
   active?: boolean;
+  disabled?: boolean;
   onClick?: () => void;
   onMouseDown?: (e: React.MouseEvent) => void;
   onMouseUp?: () => void;
@@ -24,6 +25,7 @@ interface IconButtonProps {
 export function IconButton({
   icon: Icon,
   active = false,
+  disabled = false,
   onClick,
   onMouseDown,
   onMouseUp,
@@ -41,6 +43,7 @@ export function IconButton({
   return (
     <button
       type='button'
+      disabled={disabled}
       onClick={onClick}
       onMouseDown={onMouseDown}
       onMouseUp={onMouseUp}
@@ -49,14 +52,14 @@ export function IconButton({
       aria-pressed={ariaPressed}
       value={value}
       className={cn(
-        'flex items-center justify-center transition-colors cursor-pointer shrink-0',
+        'flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-40',
         isCompact
-          ? 'text-foreground-muted hover:text-foreground'
+          ? 'text-foreground-muted enabled:hover:text-foreground'
           : cn(
               'w-8 h-8 rounded-full',
               active
                 ? 'text-primary'
-                : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+                : 'text-foreground-secondary enabled:hover:bg-surface-hover enabled:hover:text-foreground',
             ),
         className,
       )}

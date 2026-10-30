@@ -7,7 +7,7 @@ import {
   useWorkspaceRealtimeConfiguration,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import {
@@ -65,8 +65,6 @@ import { mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import { resolveInstanceTree, componentLayerId } from '@repo/engine/scene';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
-import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 
 const documents: WorkspaceDoc[] = [];
 const originalAdapter = axios.defaults.adapter;
@@ -169,6 +167,7 @@ beforeEach(() => {
           registerAsset(_id, bytes) {
             assets.push(bytes.slice());
           },
+          registerAnimationClip() {},
           render: () => 0,
           isContextLost: () => false,
           layoutSnapshot: () => null,
@@ -245,10 +244,8 @@ function ReadyDocumentEditor({
             {children}
             <PageTabWorkSurfaceBridge canvasColor='#242424'>
               <TopBarPages />
-              <TopBarTools />
             </PageTabWorkSurfaceBridge>
             <EditorCanvases
-              paneNavigation={<SideViewNavigation />}
               main={<Editor.Canvas />}
             />
           </Editor.Provider>
@@ -1866,7 +1863,7 @@ function renderWorkspacePair(main: WorkspaceDoc, side: WorkspaceDoc) {
     <QueryClientProvider client={queryClient}>
       <WorkspaceCatalogProvider
         service={{
-          ...createLocalProductServices().workspaceCatalog,
+          ...createTestProductServices().workspaceCatalog,
           createWorkspaceCatalog: async () => catalog,
         }}
       >
@@ -1980,7 +1977,7 @@ it.each(['ordinary', 'split'] as const)(
         target: screen.getByRole('tab', { name: 'Destination' }),
       });
       await user.click(
-        await screen.findByRole('menuitem', { name: 'Open beside main' }),
+        await screen.findByRole('menuitem', { name: 'Open in split' }),
       );
       await waitFor(() =>
         expect(document.querySelectorAll('canvas')).toHaveLength(2),

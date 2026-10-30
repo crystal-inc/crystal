@@ -206,7 +206,7 @@ describe('MCP presentation inactivity', () => {
     };
   }
 
-  it('hides external work after exactly 40 seconds without ending internal agent turns', () => {
+  it('hides external work after exactly 50 seconds without ending internal agent turns', () => {
     const f = fixture();
     try {
       f.store.notePending('internal', 'internal-turn', ['hero'], 'page');
@@ -214,7 +214,7 @@ describe('MCP presentation inactivity', () => {
       const call = f.call('external', 'first');
       f.work('external', 1);
       call.dispose();
-      vi.advanceTimersByTime(39_999);
+      vi.advanceTimersByTime(49_999);
       expect(f.store.getSnapshot().runs).toHaveLength(2);
       vi.advanceTimersByTime(1);
       expect(f.store.getSnapshot().runs.map((r) => r.turnId)).toEqual([
@@ -234,7 +234,7 @@ describe('MCP presentation inactivity', () => {
       f.work('second', 1);
       vi.advanceTimersByTime(30_000);
       f.bridge.noteCall('first');
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(20_000);
       expect(f.store.getSnapshot().runs).toHaveLength(1);
       vi.advanceTimersByTime(29_999);
       expect(f.store.getSnapshot().runs).toHaveLength(1);
@@ -252,7 +252,7 @@ describe('MCP presentation inactivity', () => {
       f.work('external', 1);
       vi.advanceTimersByTime(30_000);
       f.work('external', 2);
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(20_000);
       expect(f.store.getSnapshot().runs).toEqual([]);
       f.work('external', 3);
       old.receive({
@@ -270,7 +270,7 @@ describe('MCP presentation inactivity', () => {
       next.dispose();
       old.dispose();
       expect(f.store.getSnapshot().runs).toHaveLength(1);
-      vi.advanceTimersByTime(40_000);
+      vi.advanceTimersByTime(50_000);
       expect(f.store.getSnapshot().runs).toEqual([]);
     } finally {
       f.dispose();
@@ -286,7 +286,7 @@ describe('MCP presentation inactivity', () => {
     expect(vi.getTimerCount()).toBe(1);
     f.dispose();
     expect(vi.getTimerCount()).toBe(0);
-    vi.advanceTimersByTime(40_000);
+    vi.advanceTimersByTime(50_000);
     expect(f.store.getSnapshot().runs).toEqual([]);
   });
 });

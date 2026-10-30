@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { accountRpc } from './features/onboarding/_existingAccountRpc';
 import {
   EMPTY_ONBOARDING_ANSWERS,
@@ -14,7 +15,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { formatShortcutKeys, isApplePlatform } from '@/shared/utils/keyboard';
@@ -55,10 +56,10 @@ async function signedInServer(): Promise<FakeAuthServer> {
 function renderProduct(path: string, server: FakeAuthServer) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: {},
         services: {
           auth: {
@@ -78,7 +79,7 @@ function renderProduct(path: string, server: FakeAuthServer) {
           },
           workspacePreview: local.workspacePreview,
         },
-      }}
+      })}
     />,
   );
   return { user: userEvent.setup() };
@@ -156,7 +157,7 @@ describe('ProductApp behind the auth boundary', () => {
     expect(
       screen.queryByRole('heading', { name: 'Welcome to Crystal' }),
     ).toBeNull();
-    expect(window.location.pathname).toBe('/auth/sign-in');
+    expect(window.location.pathname).toBe('/');
   });
 
   it('opens settings from the account menu', async () => {

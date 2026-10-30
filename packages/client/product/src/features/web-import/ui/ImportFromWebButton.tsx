@@ -1,3 +1,4 @@
+import { useProductCapability } from '@/features/product-access/useProductAccess';
 import {
   CommittedWorkspaceRecovery,
   type ResourceOrigin,
@@ -63,7 +64,12 @@ function CaptureStatus() {
   );
 }
 
-export function ImportFromWebButton({
+export function ImportFromWebButton(props: ImportFromWebButtonProps) {
+  return useProductCapability('server-capture') ? (
+    <AvailableImportFromWebButton {...props} />
+  ) : null;
+}
+function AvailableImportFromWebButton({
   onImported,
   location,
   origin,

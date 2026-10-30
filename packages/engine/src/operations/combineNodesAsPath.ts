@@ -1,10 +1,9 @@
 import { assignNumberedNodeNames } from './assignNumberedNodeNames';
-import { nodeWorldAffine, mapAffinePoint, invertAffine } from '../geometry';
-import type { Affine2D } from '../geometry';
+import { nodeWorldAffine, invertAffine } from '../geometry';
 import { createNode } from '../nodes/factory';
 import { cloneNode } from '../nodes/clone';
 import { canAcceptChildInGraph } from '../nodes/typeConfig/accessors';
-import type { PathVertex, SubPath } from '../nodes/types';
+import type { SubPath } from '../nodes/types';
 import {
   booleanExclude,
   booleanIntersect,
@@ -13,6 +12,7 @@ import {
   computeSubPathsBounds,
   nodeToSubPaths,
   normalizeSubPaths,
+  transformSubPath,
 } from '../paths';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 
@@ -65,7 +65,9 @@ export function combineNodesAsPath(
   // several sub-paths (a path with holes, a multi-contour glyph).
   const worldGroups = nodes.map((node) => {
     const world = nodeWorldAffine(graph, node!.id);
-    return nodeToSubPaths(node!).map((subPath) => mapSubPath(subPath, world));
+    return nodeToSubPaths(node!).map((subPath) =>
+      transformSubPath(subPath, world),
+    );
   });
   if (worldGroups.every((group) => group.length === 0)) return null;
 
@@ -79,7 +81,7 @@ export function combineNodesAsPath(
   const toParentLocal =
     parentId == null ? null : invertAffine(nodeWorldAffine(graph, parentId));
   const localSubPaths = toParentLocal
-    ? combined.map((subPath) => mapSubPath(subPath, toParentLocal))
+    ? combined.map((subPath) => transformSubPath(subPath, toParentLocal))
     : combined;
 
   const bounds = computeSubPathsBounds(localSubPaths);
@@ -158,38 +160,4 @@ function applyOperation(
   if (operation === 'intersect') return booleanIntersect(all);
   if (operation === 'exclude') return booleanExclude(all);
   return booleanUnion(all);
-}
-
-/** Map a sub-path's vertices AND their bezier handles through `matrix`. */
-function mapSubPath(subPath: SubPath, matrix: Affine2D): SubPath {
-  return {
-    closed: subPath.closed,
-    vertices: subPath.vertices.map((vertex): PathVertex => {
-      const point = mapAffinePoint(matrix, { x: vertex.x, y: vertex.y });
-      return {
-        ...vertex,
-        x: point.x,
-        y: point.y,
-        // Handles are offsets from their vertex, so they carry the matrix's
-        // linear part only — mapping them as points would add the translation
-        // twice.
-        ...(vertex.handleIn && {
-          handleIn: mapOffset(matrix, vertex.handleIn),
-        }),
-        ...(vertex.handleOut && {
-          handleOut: mapOffset(matrix, vertex.handleOut),
-        }),
-      };
-    }),
-  };
-}
-
-function mapOffset(
-  matrix: Affine2D,
-  offset: { x: number; y: number },
-): { x: number; y: number } {
-  return {
-    x: matrix.a * offset.x + matrix.c * offset.y,
-    y: matrix.b * offset.x + matrix.d * offset.y,
-  };
 }

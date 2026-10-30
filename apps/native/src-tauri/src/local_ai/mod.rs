@@ -1,3 +1,6 @@
+pub mod file_previews;
+mod file_opening;
+mod video_poster;
 pub mod provider_tools;
 mod process;
 mod protocol;
@@ -15,10 +18,11 @@ async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str
 }
 
 #[tauri::command]
-pub async fn local_ai_bind_principal(principal_id: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_ai_bind_principal(files: State<'_, file_previews::FilePreviewState>, principal_id: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     if let Some(id) = &principal_id {
         if id.is_empty() || id.len() > 512 { return Err("LOCAL_AI_INVALID_PRINCIPAL".into()); }
     }
+    files.bind(principal_id.as_deref());
     expect_kind(&state, json!({"kind":"bind-principal","principalId":principal_id}), "ok").await?;
     Ok(())
 }
@@ -55,6 +59,16 @@ pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Ch
 }
 
 #[tauri::command]
+pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    crate::browser::trusted_caller(&webview)?;
+    if request_token.is_empty() || request_token.len() > 512 || result.is_some() == error.is_some() {
+        return Err("LOCAL_AI_INVALID_BROWSER_RESPONSE".into());
+    }
+    expect_kind(&state, json!({"kind":"browser-response","requestToken":request_token,"result":result,"error":error}), "ok").await?;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"cancel","fence":fence}), "ok").await?;
     Ok(())
@@ -72,7 +86,8 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub fn local_ai_dispose(state: State<'_, LocalAiProcessState>) {
+pub fn local_ai_dispose(files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) {
+    files.bind(None);
     state.shutdown();
 }
 
@@ -82,11 +97,80 @@ pub async fn local_ai_connect_provider(provider: String, request: Value, state: 
     Ok(expect_kind(&state, json!({"kind":"provider-connect","provider":provider,"request":request}), "provider-connection").await?["result"].clone())
 }
 
-/// Profile credential startup is independent of Crystal-account authorization.
+/// Full startup may discover this machine's provider credentials.
 pub fn start_auth_discovery(app: &tauri::AppHandle) {
     use tauri::Manager;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = app.state::<LocalAiProcessState>().request(json!({"kind":"provider-auth-startup"})).await;
+        if !crate::startup::is_active(&app) {
+            return;
+        }
+        let _ = app
+            .state::<LocalAiProcessState>()
+            .request(json!({"kind":"provider-auth-startup"}))
+            .await;
+        if !crate::startup::is_active(&app) {
+            app.state::<LocalAiProcessState>().shutdown();
+        }
     });
+}
+
+/// Creates ordinary filesystem projects through the local helper, never the API.
+#[tauri::command]
+pub async fn local_project_create(name: Option<String>, directory: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if name.as_ref().is_some_and(|value| value.is_empty() || value.len() > 64 ||
+        !value.as_bytes()[0].is_ascii_lowercase() && !value.as_bytes()[0].is_ascii_digit() ||
+        !value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')) ||
+       directory.as_ref().is_some_and(|value| value.is_empty() || value.len() > 4096) {
+        return Err("LOCAL_PROJECT_INVALID_DESTINATION".into());
+    }
+    let mut payload = json!({"kind":"local-project-create"});
+    if let Some(name) = name { payload["name"] = Value::String(name); }
+    if let Some(directory) = directory { payload["directory"] = Value::String(directory); }
+    let result = state.request(payload).await?;
+    if result["kind"] == "local-project-error" {
+        let code = result["code"].as_str().unwrap_or("STORAGE_FAILED");
+        return Err(format!("LOCAL_PROJECT_{code}"));
+    }
+    if result["kind"] != "local-project-created" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    Ok(result["project"].clone())
+}
+
+/// Local filesystem operations are dispatched only through the authenticated helper.
+#[tauri::command]
+pub async fn local_code_project(workspace_id: String, input: Value, operation_id: String, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if workspace_id.is_empty() || workspace_id.len() > 512 || operation_id.is_empty() || operation_id.len() > 512 {
+        return Err("invalid-arguments: invalid project invocation".into());
+    }
+    let result = state.request(json!({"kind":"code-project", "workspaceId":workspace_id, "input":input, "operationId":operation_id})).await?;
+    if result["kind"] == "code-project-error" {
+        return Err(result["message"].as_str().unwrap_or("storage-failed: local project request failed").into());
+    }
+    if result["kind"] != "code-project-result" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    Ok(result["result"].clone())
+}
+
+/// Only the product can register picker grants. The helper owns account grants and workspace roots.
+#[tauri::command]
+pub async fn local_ai_file(files: State<'_, file_previews::FilePreviewState>, app: tauri::AppHandle, webview: tauri::Webview, request: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    use tauri_plugin_fs::FsExt;
+    use tauri_plugin_opener::OpenerExt;
+    crate::browser::trusted_caller(&webview)?;
+    let action = request["action"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
+    let path = request["path"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
+    if action == "register" && !app.fs_scope().is_allowed(path) {
+        return Err("LOCAL_AI_FILE_NOT_SELECTED".into());
+    }
+    let epoch = files.epoch().ok_or("LOCAL_AI_UNAUTHORIZED")?;
+    let result = expect_kind(&state, json!({"kind":"local-file", "request":request}), "local-file-result").await?;
+    let file = &result["file"];
+    if file.is_null() { return Ok(Value::Null); }
+    let validated = file["path"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
+    let token = files.grant(epoch, validated.into(), file["mediaType"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?.into()).ok_or("LOCAL_AI_FILE_SCOPE")?;
+    let can_open_externally = file_opening::can_open(std::path::Path::new(validated));
+    if action == "open" {
+        if !can_open_externally { return Err("LOCAL_AI_FILE_NO_APPLICATION".into()); }
+        app.opener().open_path(validated, None::<&str>).map_err(|_| "LOCAL_AI_FILE_OPEN")?;
+    }
+    Ok(json!({ "file": file, "token": token, "canOpenExternally": can_open_externally }))
 }

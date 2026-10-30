@@ -1676,7 +1676,7 @@ fn strokes_paint_after_fills_in_the_tile_walk() {
 
 // ── B.5 per-kind painting: ellipse / section / line / arrow ──────────
 
-use crate::scene::paint_data::{ArrowheadKind, PointsData, Stroke, StrokePosition};
+use crate::scene::paint_data::{EndpointKind, PointsData, Stroke, StrokePosition};
 
 fn solid_stroke(rgba: u32, width: f32, position: StrokePosition) -> Stroke {
     Stroke {
@@ -1722,8 +1722,8 @@ fn polyline_shape(
     w: f32,
     h: f32,
     points: Vec<(f32, f32)>,
-    start: ArrowheadKind,
-    end: ArrowheadKind,
+    start: EndpointKind,
+    end: EndpointKind,
 ) -> Shape {
     Shape {
         id: 1,
@@ -1733,8 +1733,8 @@ fn polyline_shape(
         w,
         h,
         points: Some(PointsData {
-            start_arrowhead: start,
-            end_arrowhead: end,
+            start_endpoint: start,
+            end_endpoint: end,
             points,
         }),
         ..Shape::default()
@@ -1835,8 +1835,8 @@ fn line_and_arrow_suppress_fills_and_paint_gradient_strokes() {
             100.0,
             50.0,
             vec![(0.0, 0.0), (50.0, 50.0), (100.0, 0.0)],
-            ArrowheadKind::None,
-            ArrowheadKind::None,
+            EndpointKind::None,
+            EndpointKind::None,
         );
         s.fills = solid_fills(0xFF0000FF); // must be suppressed
         s.strokes = vec![Stroke {
@@ -1895,8 +1895,8 @@ fn arrow_paints_arrow_head_at_the_end() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::None,
-        ArrowheadKind::Arrow,
+        EndpointKind::None,
+        EndpointKind::Arrow,
     );
     s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
     let mut pool = ShapesPool::new();
@@ -1920,7 +1920,7 @@ fn arrow_paints_arrow_head_at_the_end() {
     // Beyond the tip (152,50): wings extend BACKWARD only; butt cap ends
     // the shaft at x=150 → empty.
     assert_eq!(read_px(&mut surface, 152, 50), [0, 0, 0, 0], "beyond tip");
-    // start_arrowhead = None: the would-be start-wing pixel (54,53)
+    // start_endpoint = None: the would-be start-wing pixel (54,53)
     // (perp ≈ 0.78 to the hypothetical wing) must stay empty.
     assert_eq!(read_px(&mut surface, 54, 53), [0, 0, 0, 0], "no start head");
 }
@@ -1938,8 +1938,8 @@ fn arrow_start_head_points_outward_along_reversed_first_segment() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::Arrow,
-        ArrowheadKind::None,
+        EndpointKind::Arrow,
+        EndpointKind::None,
     );
     s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
     let mut pool = ShapesPool::new();
@@ -1961,9 +1961,66 @@ fn arrow_start_head_points_outward_along_reversed_first_segment() {
         3,
         "upper wing",
     );
-    // end_arrowhead = None: the end-wing pixel from the test above stays
+    // end_endpoint = None: the end-wing pixel from the test above stays
     // empty.
     assert_eq!(read_px(&mut surface, 145, 52), [0, 0, 0, 0], "no end head");
+}
+
+#[test]
+fn round_endpoints_follow_stroke_width_independently_without_double_opacity() {
+    for kind in [Kind::Line, Kind::Arrow] {
+        for width in [4.0, 20.0] {
+            let mut shape = polyline_shape(kind.clone(), 50.0, 50.0, 100.0, 0.0,
+                vec![(0.0, 0.0), (100.0, 0.0)], EndpointKind::Round, EndpointKind::None);
+            shape.strokes = vec![solid_stroke(0xFF000080, width, StrokePosition::Center)];
+            let mut pool = ShapesPool::new();
+            pool.upsert(shape);
+            let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+            let left = 50 - (width / 2.0) as i32 + 1;
+            assert_px_close(read_px(&mut surface, left, 49), [255, 0, 0, 128], 3, "round start radius follows width");
+            assert_px_close(read_px(&mut surface, 50, 49), [255, 0, 0, 128], 3, "cap/shaft join paints once");
+            assert_eq!(read_px(&mut surface, 151, 49), [0, 0, 0, 0], "other end remains flat");
+            if width == 20.0 {
+                assert_eq!(read_px(&mut surface, 41, 41), [0, 0, 0, 0], "rounded corner, not a projecting square");
+            }
+        }
+    }
+}
+
+#[test]
+fn round_endpoints_follow_reversed_and_vertical_segments() {
+    for (points, w, h, round_pixel, flat_pixel) in [
+        (vec![(100.0, 0.0), (0.0, 0.0)], 100.0, 0.0, (154, 49), (49, 49)),
+        (vec![(0.0, 100.0), (0.0, 0.0)], 0.0, 100.0, (49, 154), (49, 49)),
+    ] {
+        let mut shape = polyline_shape(Kind::Line, 50.0, 50.0, w, h, points,
+            EndpointKind::Round, EndpointKind::None);
+        shape.strokes = vec![solid_stroke(0xFF0000FF, 20.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(read_px(&mut surface, round_pixel.0, round_pixel.1), [255, 0, 0, 255], 3, "round follows ordered start");
+        assert_eq!(read_px(&mut surface, flat_pixel.0, flat_pixel.1), [0, 0, 0, 0], "ordered end stays flat");
+    }
+}
+
+#[test]
+fn round_endpoints_skip_duplicate_vertices_and_collapsed_segments_form_a_disc() {
+    for (points, width) in [
+        (vec![(0.0, 0.0), (0.0, 0.0), (100.0, 0.0)], 100.0),
+        (vec![(0.0, 0.0), (0.0, 0.0)], 0.0),
+    ] {
+        let mut shape = polyline_shape(Kind::Line, 50.0, 50.0, width, 0.0, points,
+            EndpointKind::Round, EndpointKind::Round);
+        shape.strokes = vec![solid_stroke(0xFF0000FF, 20.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(read_px(&mut surface, 44, 49), [255, 0, 0, 255], 3, "round projects outward even with no first segment");
+        if width == 0.0 {
+            assert_px_close(read_px(&mut surface, 55, 49), [255, 0, 0, 255], 3, "collapsed round is a whole disc");
+        }
+    }
 }
 
 #[test]
@@ -1979,8 +2036,8 @@ fn circle_arrowhead_paints_a_filled_dot() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::None,
-        ArrowheadKind::Circle,
+        EndpointKind::None,
+        EndpointKind::Circle,
     );
     s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
     let mut pool = ShapesPool::new();
@@ -2014,8 +2071,8 @@ fn arrow_gradient_paint_covers_shaft_and_heads() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::None,
-        ArrowheadKind::Arrow,
+        EndpointKind::None,
+        EndpointKind::Arrow,
     );
     s.strokes = vec![Stroke {
         visible: true,
@@ -3043,6 +3100,227 @@ fn fast_mode_bake_keeps_layer_blur() {
 // Below the snapshot promotion threshold (`EmptyInstanceProvider` → no baked
 // snapshot) the instance paints the variant subtree INLINE through the lens —
 // the exact production path for the bug.
+#[test]
+fn variant_root_drag_does_not_move_instance_content() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 100.0, 0));
+    pool.upsert(rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF));
+    pool.upsert(Shape {
+        id: 20,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: 200.0,
+        y: 200.0,
+        w: 100.0,
+        h: 100.0,
+        instance_variant: Some(10),
+        ..Shape::default()
+    });
+    for grouped in [false, true] {
+        let mut modifiers = Modifiers::new();
+        if grouped {
+            modifiers.set_translation_group(&[10], 100.0, 0.0);
+        } else {
+            modifiers.set_modifier(10, 100.0, 0.0);
+        }
+        let mut surface = paint_to_surface(&pool, &modifiers, &test_viewport());
+        assert_eq!(
+            read_px(&mut surface, 140, 40),
+            [255, 0, 0, 255],
+            "the source variant must follow its drag"
+        );
+        assert_eq!(
+            read_px(&mut surface, 240, 240),
+            [255, 0, 0, 255],
+            "the instance must keep its content at its own origin (grouped={grouped})"
+        );
+        assert_eq!(
+            read_px(&mut surface, 340, 240),
+            [0, 0, 0, 0],
+            "source placement must not translate instance content"
+        );
+    }
+}
+
+#[test]
+fn variant_root_rotation_is_placement_but_instance_and_child_rotations_are_content() {
+    for live in [false, true] {
+        for grouped in [false, true] {
+            let mut pool = ShapesPool::new();
+            let mut variant = frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 80.0, 0);
+            variant.rotation = 37.0;
+            variant.clip_content = true;
+            pool.upsert(variant);
+            let mut child = rect(11, 10, 20.0, 10.0, 30.0, 10.0, 0xFF0000FF);
+            child.rotation = if live { 0.0 } else { 90.0 };
+            pool.upsert(child);
+            pool.upsert(rect(12, 10, -30.0, 30.0, 20.0, 20.0, 0x0000FFFF));
+            pool.upsert(Shape {
+                id: 20,
+                parent: ROOT_PARENT,
+                kind: Kind::Instance,
+                x: 200.0,
+                y: 200.0,
+                w: 100.0,
+                h: 80.0,
+                rotation: if live { 0.0 } else { 90.0 },
+                instance_variant: Some(10),
+                ..Shape::default()
+            });
+            let mut modifiers = Modifiers::new();
+            if live {
+                modifiers.set_box(10, 10.0, 10.0, 100.0, 80.0, 90.0, 0.0, false);
+                modifiers.set_box(11, 20.0, 10.0, 30.0, 10.0, 90.0, 0.0, false);
+                modifiers.set_box(20, 200.0, 200.0, 100.0, 80.0, 90.0, 0.0, false);
+            }
+            if grouped {
+                modifiers.set_translation_group(&[10], 100.0, 70.0);
+            } else {
+                modifiers.set_modifier(10, 100.0, 70.0);
+            }
+            let mut surface = paint_to_surface(&pool, &modifiers, &test_viewport());
+            assert_eq!(read_px(&mut surface, 265, 225), [255, 0, 0, 255],
+                "instance and child rotations remain, root pose cancels (live={live}, grouped={grouped})");
+            assert_eq!(
+                read_px(&mut surface, 275, 235),
+                [0, 0, 0, 0],
+                "the child rotation must still affect its silhouette"
+            );
+            assert_eq!(read_px(&mut surface, 250, 170), [0, 0, 0, 0],
+                "the source clip still clips overflow inside the rotated instance");
+        }
+    }
+}
+
+#[test]
+fn variant_snapshot_ignores_root_drag_but_keeps_child_edits_and_padding() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 100.0, 0));
+    pool.upsert(rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF));
+    for move_child in [false, true] {
+        let mut modifiers = Modifiers::new();
+        modifiers.set_modifier(10, 100.0, 70.0);
+        if move_child {
+            modifiers.set_modifier(11, 30.0, 0.0);
+        }
+        let mut surface = surfaces::raster_n32_premul((140, 140)).expect("snapshot surface");
+        // Ten units of surrounding padding; the body begins at (10,10).
+        snapshot_variant(
+            surface.canvas(),
+            &pool,
+            &modifiers,
+            &crate::render::images::EmptyImageProvider,
+            10,
+            0.0,
+            0.0,
+            1.0,
+            None,
+            &crate::render::text::EmptyTextLayoutProvider,
+        );
+        let x = if move_child { 80 } else { 40 };
+        assert_eq!(
+            read_px(&mut surface, x, 40),
+            [255, 0, 0, 255],
+            "snapshots keep content changes while excluding source-root placement"
+        );
+        assert_eq!(
+            read_px(&mut surface, 5, 5),
+            [0, 0, 0, 0],
+            "padding stays transparent"
+        );
+    }
+}
+
+#[test]
+fn variant_snapshot_cancels_root_rotation_at_scaled_padded_bake_origin() {
+    let mut pool = ShapesPool::new();
+    let mut variant = frame(10, ROOT_PARENT, 31.0, 27.0, 100.0, 80.0, 0);
+    variant.rotation = 37.0;
+    variant.fills = solid_fills(0x0000FFFF);
+    variant.effects = vec![Effect {
+        kind: EffectKind::DropShadow,
+        blend_mode: BlendMode::Normal,
+        visible: true,
+        rgba: 0x000000FF,
+        offset: (-20.0, 0.0),
+        radius: 0.0,
+        spread: 0.0,
+    }];
+    pool.upsert(variant);
+    let mut child = rect(11, 10, 20.0, 10.0, 30.0, 10.0, 0xFF0000FF);
+    child.rotation = 90.0;
+    pool.upsert(child);
+    for live in [false, true] {
+        for move_child in [false, true] {
+            let mut modifiers = Modifiers::new();
+            if live {
+                modifiers.set_box(10, 131.0, 97.0, 100.0, 80.0, 90.0, 0.0, false);
+            }
+            if move_child {
+                modifiers.set_modifier(11, 30.0, 0.0);
+            }
+            let mut surface = surfaces::raster_n32_premul((280, 240)).expect("snapshot surface");
+            // Bake left/top (11,17) leave (20,10) padding around the source body.
+            snapshot_variant(
+                surface.canvas(),
+                &pool,
+                &modifiers,
+                &crate::render::images::EmptyImageProvider,
+                10,
+                11.0,
+                17.0,
+                2.0,
+                None,
+                &crate::render::text::EmptyTextLayoutProvider,
+            );
+            let x = if move_child { 170 } else { 110 };
+            assert_eq!(
+                read_px(&mut surface, x, 50),
+                [255, 0, 0, 255],
+                "scaled padded snapshots retain child rotation/edits (live={live})"
+            );
+            assert_eq!(read_px(&mut surface, 5, 5), [0, 0, 0, 0]);
+            assert_eq!(
+                read_px(&mut surface, 10, 100),
+                [0, 0, 0, 255],
+                "the root shadow remains in the padded margin"
+            );
+        }
+    }
+}
+
+#[test]
+fn variant_child_drag_still_updates_instance_content() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 10.0, 10.0, 100.0, 100.0, 0));
+    pool.upsert(rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF));
+    pool.upsert(Shape {
+        id: 20,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: 200.0,
+        y: 200.0,
+        w: 100.0,
+        h: 100.0,
+        instance_variant: Some(10),
+        ..Shape::default()
+    });
+    let mut modifiers = Modifiers::new();
+    modifiers.set_modifier(10, 100.0, 0.0);
+    modifiers.set_modifier(11, 30.0, 0.0);
+    let mut surface = paint_to_surface(&pool, &modifiers, &test_viewport());
+    assert_eq!(
+        read_px(&mut surface, 270, 240),
+        [255, 0, 0, 255],
+        "child edits propagate"
+    );
+    assert_eq!(
+        read_px(&mut surface, 240, 240),
+        [0, 0, 0, 0],
+        "old child position is empty"
+    );
+}
+
 #[test]
 fn instance_visibility_override_is_bidirectional() {
     const VISIBLE_DEF: u32 = 7;

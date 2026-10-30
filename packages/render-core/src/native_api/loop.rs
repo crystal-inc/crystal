@@ -577,6 +577,15 @@ fn copy_scalar_context(record: &mut TraceRecord, context: &CompactFrameContextV2
     }
 }
 
+pub(crate) fn autonomous_frame_due(
+    dirty: bool,
+    animation: bool,
+    resource_active: bool,
+    drive: RenderDrivePolicy,
+) -> bool {
+    resource_active && drive == RenderDrivePolicy::Autonomous && (dirty || animation)
+}
+
 pub(crate) fn receive_strategy(
     dirty: bool,
     pending_export: bool,
@@ -824,7 +833,12 @@ pub(crate) fn run_thread(
                 .map_or(0, |trace| trace.runtime.control().recording_generation()),
         );
         let next = match receive_strategy(
-            dirty && resource_active && render_drive == RenderDrivePolicy::Autonomous,
+            autonomous_frame_due(
+                dirty,
+                state.needs_animation_frame(clock.now_ms()),
+                resource_active,
+                render_drive,
+            ),
             export_replies.has_pending(),
             state.has_background(),
             retry_after_missing_drawable,
@@ -1022,7 +1036,12 @@ pub(crate) fn run_thread(
                 export_replies.publish_ready(&mut state);
             }
             None => {
-                if resource_active && dirty && render_drive == RenderDrivePolicy::Autonomous {
+                if autonomous_frame_due(
+                    dirty,
+                    state.needs_animation_frame(clock.now_ms()),
+                    resource_active,
+                    render_drive,
+                ) {
                     debug_assert!(state.has_background());
                     match present_one_frame(
                         &mut *target,
@@ -1257,6 +1276,16 @@ fn handle(
             }
             let _ = reply.send(state.apply_deltas(&buf));
             true
+        }
+        Msg::RegisterAnimationClip { id, bytes, reply } => {
+            let registered = state.register_animation_clip(id, &bytes).is_ok();
+            if registered {
+                if let Some(ack) = registration_ack {
+                    ack();
+                }
+            }
+            let _ = reply.send(());
+            registered
         }
         Msg::RegisterAsset { id, bytes, reply } => {
             if bytes.is_empty() {

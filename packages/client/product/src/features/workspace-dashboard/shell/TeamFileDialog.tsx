@@ -5,7 +5,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProjects } from '@/features/workspace-catalog';
 import { teamDisplayName } from '@/features/teams/ui/teamLabels';
 import { useTeams } from '@/features/teams/queries/useTeams';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { ProjectFileButton } from '../projects/CreateFileButton';
 
 export function TeamFileDialog({
@@ -17,7 +17,7 @@ export function TeamFileDialog({
 }) {
   const teams = useTeams();
   const projects = useProjects(teamId);
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const [selected, setSelected] = useState<Pick<Project, 'id' | 'name'> | null>(
     null,
   );

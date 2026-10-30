@@ -126,3 +126,16 @@ describe('NetworkUpdateBuffer', () => {
     }
   });
 });
+it('releases capture even when a broadcaster throws after durable publication', () => {
+  const doc = new Y.Doc();
+  const send = vi.fn(() => {
+    throw new Error('transport closed');
+  });
+  const buffer = new NetworkUpdateBuffer(doc, { send }, doc);
+  buffer.open();
+  doc.transact(() => doc.getMap('data').set('key', 1), doc);
+  expect(() => buffer.commit()).toThrow('transport closed');
+  expect(() => buffer.open()).not.toThrow();
+  buffer.discard();
+  doc.destroy();
+});

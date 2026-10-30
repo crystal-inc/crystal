@@ -1,8 +1,9 @@
+import { createTestProductComposition } from '../../../features/product-access/_testProductComposition';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 import '../../../features/onboarding/_existingAccountRpc';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '../../../features/product-access/_testProductComposition';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
 import {
   EDITOR_STORAGE_KEYS,
@@ -27,8 +28,6 @@ import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHome
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { DocumentPagesDialog } from '@/features/editor/templates/primary/page-tabs/DocumentPagesDialog';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
-import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import {
   WorkSpaceContext,
@@ -310,6 +309,7 @@ export function setupProductCanvasHarness(
             registerAsset(_id, bytes) {
               work.assets.push(bytes.slice());
             },
+            registerAnimationClip() {},
             render: () => {
               work.renders++;
               return 0;
@@ -442,12 +442,10 @@ function ReadyDocumentEditor({
           {geometry ? <MeasuredCanvasWorkArea /> : null}
           <PageTabWorkSurfaceBridge canvasColor='#242424'>
             <TopBarPages />
-            <TopBarTools />
           </PageTabWorkSurfaceBridge>
           <PrimaryToolbar />
           <DocumentPagesDialog />
           <EditorCanvases
-            paneNavigation={<SideViewNavigation />}
             main={<Editor.Canvas />}
           />
           {layers}
@@ -750,7 +748,7 @@ export function renderWorkspacePair(
     <QueryClientProvider client={queryClient}>
       <WorkspaceCatalogProvider
         service={{
-          ...createLocalProductServices().workspaceCatalog,
+          ...createTestProductServices().workspaceCatalog,
           createWorkspaceCatalog: async () => catalog,
         }}
       >
@@ -848,7 +846,7 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
     }
   }
   vi.stubGlobal('WebSocket', OfflineSocket);
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   function RoutedEditor() {
     const doc = useWorkspaceDoc();
     return (
@@ -859,7 +857,7 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
   }
   return (
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: RoutedEditor },
         services: {
           ...local,
@@ -873,7 +871,7 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
             createRenderer: () => null,
           },
         },
-      }}
+      })}
     />
   );
 }
@@ -889,17 +887,18 @@ export async function openRestartPage(
     ).getByRole('tab', { name }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
 }
 
-/** Select the focused canvas through the same controls used in the editor. */
+/** Focus the split's second canvas the way a user does: press into it. */
 export async function showSideLayers(user: ReturnType<typeof userEvent.setup>) {
-  const menu = await sideViewMenu(user);
-  await user.click(menu.getByRole('button', { current: 'page' }));
+  const pane = screen.getByRole('region', { name: 'Side canvas pane' });
+  const canvas = pane.querySelector<HTMLElement>('[data-canvas-view]');
+  await user.pointer({ keys: '[MouseLeft]', target: canvas ?? pane });
   return screen.findByRole('tree', { name: 'Side layers' });
 }
 
@@ -909,7 +908,10 @@ export async function showMainLayers(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole('tree', { name: 'Main layers' });
 }
 
-/** Open the production floating list only when it is not already visible. */
+/**
+ * The floating list of several views beside one page. That model was replaced
+ * by splits holding one view each; tests still on it are to be rewritten.
+ */
 export async function sideViewMenu(user: ReturnType<typeof userEvent.setup>) {
   if (!screen.queryByRole('dialog', { name: 'Side views' }))
     await user.click(screen.getByRole('button', { name: 'Side views' }));
@@ -925,16 +927,16 @@ export async function selectSideView(
   await user.click(menu.getAllByRole('button', { name })[index]!);
 }
 
+/** Close the split on screen, and with it the view beside Main. */
 export async function closeActiveSideView(
   user: ReturnType<typeof userEvent.setup>,
 ) {
-  const menu = await sideViewMenu(user);
-  const selected = menu.getByRole('button', { current: 'page' });
-  await user.click(
-    within(selected.parentElement!).getByRole('button', {
-      name: `Close ${selected.textContent}`,
-    }),
-  );
+  const tabs = screen.getByRole('tablist', { name: 'Open views' });
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: within(tabs).getByRole('tab', { selected: true }),
+  });
+  await user.click(await screen.findByRole('menuitem', { name: 'Close split' }));
 }
 
 export async function manageDocumentPages(

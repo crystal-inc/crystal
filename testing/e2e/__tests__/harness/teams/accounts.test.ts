@@ -115,11 +115,20 @@ function nativeLinkFixture() {
     ),
   );
   const calls: unknown[] = [];
+  let committedRoute = '';
   _setGlobal(
     'browser',
     {
       async execute(_script: unknown, path: string) {
         calls.push(['route', path]);
+        committedRoute = path;
+      },
+      $(selector: string) {
+        assert.equal(selector, '[aria-label="E2E committed route"]');
+        return { getValue: async () => committedRoute };
+      },
+      async waitUntil(check: () => Promise<boolean>) {
+        assert.equal(await check(), true);
       },
       async url(url: string) {
         calls.push(['full-navigation', url]);

@@ -1,3 +1,5 @@
+import type { BenchSceneId } from './benchSceneId';
+export type { BenchSceneId } from './benchSceneId';
 import { uniformValue } from '@repo/shared';
 import {
   createNode as createEngineNode,
@@ -36,22 +38,6 @@ import {
  *  - S4    — text-heavy (glyph layout + atlas)
  *  - S5    — effect-heavy (shadow / blur filter passes)
  */
-export type BenchSceneId =
-  | 'mixed-1k'
-  | 'mixed-10k'
-  | 'rects-50k'
-  | 'text-5k'
-  | 'effects-2k'
-  | 'effects-layered-1k'
-  | 'effects-backdrop-500'
-  | 'instances-1k'
-  | 'flat-100k'
-  | 'real-file'
-  | 'heavy-mixed'
-  | 'gradients-2k'
-  | 'flat-2k'
-  | 'parity-surface';
-
 /** 32-bit linear congruential generator → [0, 1] (1.0 only when s === 0xffffffff). Numerical-Recipes constants. */
 function lcg(seed: number) {
   let s = seed >>> 0;
@@ -186,7 +172,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   );
 
   // Arrow with BOTH head kinds: arrow wings at the start, a circle dot at the
-  // end (circle arrowheads are NEW in v2 — matrix §11 re-baseline).
+  // end (circle endpoints are NEW in v2 — matrix §11 re-baseline).
   graph.addNode(
     createBenchNode('arrow', {
       transform: { x: 280, y: y + 25, width: 100, height: 0 },
@@ -196,7 +182,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
           [100, 0],
         ],
       },
-      arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' },
+      endpoints: { start: 'arrow', end: 'circle' },
       strokes: { strokes: [solidStroke({ r: 0.85, g: 0.2, b: 0.2, a: 1 }, 4)] },
     }),
     null,

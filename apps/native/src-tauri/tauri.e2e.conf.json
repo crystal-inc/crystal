@@ -3,6 +3,8 @@
     "withGlobalTauri": true,
     "security": {
       "capabilities": [
+        "local-library",
+        "native-product",
         {
           "identifier": "e2e-main",
           "description": "enables the E2E-only embedded WebDriver",
@@ -18,7 +20,14 @@
             "fs:allow-write-file",
             {
               "identifier": "opener:allow-open-url",
-              "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+              "allow": [
+                {
+                  "url": "https://*"
+                },
+                {
+                  "url": "http://*"
+                }
+              ]
             },
             "wdio:default",
             "wdio-webdriver:default",

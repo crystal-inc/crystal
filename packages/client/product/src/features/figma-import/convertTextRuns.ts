@@ -1,5 +1,5 @@
 import type { TextDocParagraph, TextDocRun } from '@repo/engine/nodes';
-import type { FigmaNodeChange as NodeChange, FigmaTextStyleOverride } from './parseFigFile';
+import type { FigmaNodeChange as NodeChange, FigmaTextStyleOverride, FigmaPaint } from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 import {
   buildRunMarks,
@@ -71,7 +71,7 @@ function mergeRunStyle(base: NodeChange, override: FigmaTextStyleOverride): Text
  *  - a per-run `fontVariations` (variable-font axes) crystal doesn't model → warn.
  *  - a substituted font on any run → surfaced once per family by `buildRunMarks`.
  */
-export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): TextDocParagraph[] {
+export function buildStyledParagraphs(node: NodeChange, push?: PushWarning, resolveImage?: (paint: FigmaPaint) => string | null): TextDocParagraph[] {
   const attrs = paragraphAttrsFor(node);
   const characters = node.textData?.characters ?? '';
   const styleIDs = node.textData?.characterStyleIDs;
@@ -130,7 +130,7 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): Tex
       );
     }
     const marks = override
-      ? buildRunMarks(mergeRunStyle(node, override), { push, seenFontSubs })
+      ? buildRunMarks(mergeRunStyle(node, override), { push, seenFontSubs, includeFills: override.fillPaints !== undefined, resolveImage })
       : baseMarks;
     marksByStyleID.set(styleID, marks);
     return marks;

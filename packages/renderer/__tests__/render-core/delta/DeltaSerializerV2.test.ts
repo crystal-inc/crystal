@@ -580,7 +580,7 @@ describe('DeltaSerializerV2', () => {
     expect(new DataView(s.serializeIncremental()).getUint32(6, true)).toBe(1);
   });
 
-  it('uses the first visible solid node fill as the effective text color', () => {
+  it('inherits node Fill for unmarked text', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
       fills: {
@@ -599,7 +599,7 @@ describe('DeltaSerializerV2', () => {
             runs: [
               {
                 text: 'Text',
-                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+                marks: [],
               },
             ],
           },
@@ -613,10 +613,10 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0xff0000ff);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ paint: { rgba: 0xff0000ff }, visible: true, opacity: 1 }]);
   });
 
-  it('keeps each text run color when no visible solid node fill exists', () => {
+  it('keeps range Fill overrides', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
       text: {
@@ -632,7 +632,7 @@ describe('DeltaSerializerV2', () => {
             runs: [
               {
                 text: 'Text',
-                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+                marks: [{ type: 'fills', attrs: { value: [solidFill({ r: 0, g: 0, b: 1, a: 1 })] } }],
               },
             ],
           },
@@ -646,10 +646,10 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0x0000ffff);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ paint: { rgba: 0x0000ffff } }]);
   });
 
-  it('skips hidden fills and composes the selected fill alpha with its opacity', () => {
+  it('preserves every Fill layer with independent visibility and opacity', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
       fills: {
@@ -676,7 +676,7 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0x00ff0040);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ visible: false, paint: { rgba: 0xff0000ff } }, { visible: true, opacity: 0.5, paint: { rgba: 0x00ff0080 } }]);
   });
 
   it('remove of a container retires interned ids of its emitted descendants (no leak)', () => {
@@ -754,7 +754,7 @@ describe('DeltaSerializerV2', () => {
     expect(new Uint8Array(second)).toEqual(new Uint8Array(first)); // byte-identical
   });
 
-  it('arrow: points section carries count, arrowheads and coordinates', () => {
+  it('arrow: points section carries count, endpoints and coordinates', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
       createTestNode('arrow', {
@@ -765,7 +765,7 @@ describe('DeltaSerializerV2', () => {
             [100, 50],
           ],
         },
-        arrowheads: { startArrowhead: 'circle', endArrowhead: 'arrow' },
+        endpoints: { start: 'circle', end: 'arrow' },
       }),
       null,
     );
@@ -784,15 +784,27 @@ describe('DeltaSerializerV2', () => {
 
     const sec = FIRST_BODY_OFF + UPSERT_CORE_SIZE;
     expect(view.getUint16(sec, true)).toBe(2); // point count
-    expect(view.getUint8(sec + 2)).toBe(2); // startArrowhead: circle
-    expect(view.getUint8(sec + 3)).toBe(1); // endArrowhead: arrow
+    expect(view.getUint8(sec + 2)).toBe(2); // start: circle
+    expect(view.getUint8(sec + 3)).toBe(1); // end: arrow
     expect(view.getFloat32(sec + 4, true)).toBe(0);
     expect(view.getFloat32(sec + 8, true)).toBe(0);
     expect(view.getFloat32(sec + 12, true)).toBe(100);
     expect(view.getFloat32(sec + 16, true)).toBe(50);
   });
 
-  it('line without arrowheads encodes 0,0 arrowhead bytes', () => {
+  it('round endpoints travel independently in the existing POINTS section', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(createTestNode('line', {
+      strokes: { strokes: [] },
+      endpoints: { start: 'round', end: 'none' },
+    }), null);
+    const view = new DataView(new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk());
+    const sec = FIRST_BODY_OFF + UPSERT_CORE_SIZE;
+    expect(view.getUint8(sec + 2)).toBe(3);
+    expect(view.getUint8(sec + 3)).toBe(0);
+  });
+
+  it('line without endpoints encodes 0,0 arrowhead bytes', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
       createTestNode('line', {
@@ -810,8 +822,8 @@ describe('DeltaSerializerV2', () => {
       new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk(),
     );
     const sec = FIRST_BODY_OFF + UPSERT_CORE_SIZE;
-    expect(view.getUint8(sec + 2)).toBe(0); // startArrowhead: none
-    expect(view.getUint8(sec + 3)).toBe(0); // endArrowhead: none
+    expect(view.getUint8(sec + 2)).toBe(0); // start: none
+    expect(view.getUint8(sec + 3)).toBe(0); // end: none
   });
 
   it('path section: vertices, vertex types and a null handle clearing its flag bit', () => {

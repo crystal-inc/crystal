@@ -1,3 +1,7 @@
+import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
+import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
+import { env } from '@/env';
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
 }));
@@ -17,7 +21,7 @@ import type { WorkspacePreviewRenderer } from '@/features/workspace-preview/gene
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
 import type { WorkspacePreviewLifecycle } from '@/features/workspace-preview';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   createFakeWorkspaceCatalog,
   fakeUserId,
@@ -67,14 +71,20 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
     emptyReason: 'no-sets' as const,
   }),
 }));
-vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  WorkspaceDocProvider: ({ children }: { children: ReactNode }) => children,
-  // The shell holds no document here, but chrome inside it reads the open
-  // workspace's identity to scope per-document preferences (the canvas
-  // column's module heights). Its id is all any of them needs.
-  useWorkspaceDoc: () => ({ id: 'workspace-1' }),
-  useOptionalWorkspaceDoc: () => null,
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceDocContext',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
+    >()),
+    WorkspaceDocProvider: ({ children }: { children: ReactNode }) => children,
+    // The shell holds no document here, but chrome inside it reads the open
+    // workspace's identity to scope per-document preferences (the canvas
+    // column's module heights). Its id is all any of them needs.
+    useWorkspaceDoc: () => ({ id: 'workspace-1' }),
+    useOptionalWorkspaceDoc: () => null,
+  }),
+);
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
   WorkspaceSurfaceProvider: ({ children }: { children: ReactNode }) => children,
 }));
@@ -103,7 +113,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
   useWorkspaceSyncStatus: () => null,
 }));
-vi.mock('@/navigation/RouterProvider', () => ({
+vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/navigation/RouterProvider')>()),
   useNavigation: () => ({
     route: { screen: 'editor', workspaceId: 'workspace-1' },
     navigate: vi.fn(),
@@ -172,7 +183,7 @@ function previewService(): WorkspacePreviewService {
     destroy: vi.fn(async () => undefined),
   } as unknown as WorkspacePreviewRenderer;
   return {
-    ...createLocalProductServices().workspacePreview,
+    ...createTestProductServices().workspacePreview,
     createRenderer: () => renderer,
     createSource: () => ({ open: vi.fn() }) as never,
   };
@@ -185,7 +196,7 @@ async function renderEditorAheadOfItsCatalog() {
   const catalogLanding = new Promise<WorkspaceCatalog>((resolve) => {
     resolveCatalog = resolve;
   });
-  const localCatalogService = createLocalProductServices().workspaceCatalog;
+  const localCatalogService = createTestProductServices().workspaceCatalog;
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -200,9 +211,16 @@ async function renderEditorAheadOfItsCatalog() {
         createWorkspaceCatalog: () => catalogLanding,
       }}
     >
-      <WorkspacePreviewRuntimeProvider service={previewService()}>
-        <PrimaryLayout workspaceId={workspaceId} />
-      </WorkspacePreviewRuntimeProvider>
+      <WorkspaceDocumentsProvider
+        service={createWorkspaceDocumentService({
+          session: signedInProductAuth().session,
+          apiUrl: env.VITE_API_URL,
+        })}
+      >
+        <WorkspacePreviewRuntimeProvider service={previewService()}>
+          <PrimaryLayout workspaceId={workspaceId} />
+        </WorkspacePreviewRuntimeProvider>
+      </WorkspaceDocumentsProvider>
     </WorkspaceCatalogProvider>,
     { queryClient },
   );

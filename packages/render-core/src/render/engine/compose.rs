@@ -860,6 +860,14 @@ pub(super) fn time_compose_passes(
 
     let t = crate::metrics::now();
     blit_chrome(state);
+    state.animation_player.paint(
+        state.screen.canvas(),
+        &state.viewport,
+        &super::providers::DecodedAssets(&state.assets),
+        &state.animation_clips,
+        state.animation_frame_ms,
+        state.lod_flags.show_labels,
+    );
     crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
 
     let t = crate::metrics::now();

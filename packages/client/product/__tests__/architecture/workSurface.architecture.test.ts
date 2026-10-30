@@ -81,9 +81,19 @@ function directDeclarationValues(
 }
 
 it('owns the approved work-surface color in one neutral module', () => {
+  // `styles/index.css` declares `--app-prompt-tray-bg`, a chrome token for the
+  // AI composer's tray that happens to share the light hex; it is themed on
+  // its own (dark `#1a1a1c`, not the work surface's `#242424`), so it is not a
+  // second owner of the work-surface colour.
   expect(productionLiteralOccurrences('#fafafa')).toEqual([
     'shared/work-surface.ts',
+    'styles/index.css',
   ]);
+  const promptTray = directScopeBlocks(
+    parseStyleSheet(readFileSync(PRODUCT_STYLES_SOURCE, 'utf8')),
+    ':root',
+  ).flatMap((block) => directDeclarationValues(block, '--app-prompt-tray-bg'));
+  expect(promptTray).toEqual(['#fafafa']);
 });
 
 it('keeps consumers coupled to the neutral owner without re-exporting it', () => {

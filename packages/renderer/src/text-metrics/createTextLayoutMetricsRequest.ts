@@ -74,6 +74,13 @@ export function createTextLayoutMetricsRequest(
   input: CreateTextLayoutMetricsRequestInput,
   admission?: TextMeasurementAdmission,
 ): TextLayoutMetricsRequest {
+  const rejectEncodedBytes = (byteLength: number): never => {
+    admission?.admit(input.nodeId, byteLength);
+    throw new TextLayoutMetricsError(
+      `${byteLength} document bytes exceeds the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit for node ${input.nodeId}`,
+      'measurement-limit-exceeded',
+    );
+  };
   const flat = flattenTextDoc(
     input.text,
     input.internFont,
@@ -84,11 +91,7 @@ export function createTextLayoutMetricsRequest(
       maxDepth: MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
       onExceeded: (failure) => {
         if (failure.kind === 'encoded-bytes') {
-          admission?.admit(input.nodeId, failure.observedMinimumBytes);
-          throw new TextLayoutMetricsError(
-            `${failure.observedMinimumBytes} document bytes exceeds the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit for node ${input.nodeId}`,
-            'measurement-limit-exceeded',
-          );
+          return rejectEncodedBytes(failure.observedMinimumBytes);
         }
 
         // Structural failures must exhaust the shared geometry-pass ledger as
@@ -116,6 +119,7 @@ export function createTextLayoutMetricsRequest(
     },
   );
   const byteLength = measureEncodedTextByteLength(flat);
+  if (byteLength > MAX_SYNC_TEXT_MEASUREMENT_BYTES) rejectEncodedBytes(byteLength);
   admission?.admit(input.nodeId, byteLength);
   const buffer = new ArrayBuffer(byteLength);
   encodeText(new DataView(buffer), 0, flat);

@@ -39,10 +39,11 @@ function fixture() {
     setId: string,
     id: string,
     size: { readonly width: number; readonly height: number },
+    rotation = 0,
   ) => {
     const variant = createTestNode('frame', {
       componentVariant: { coordinates: {} },
-      transform: { x: 0, y: 0, ...size, rotation: 0 },
+      transform: { x: 0, y: 0, ...size, rotation },
     });
     variant.id = id;
     source.addNode(variant, setId);
@@ -72,10 +73,15 @@ function fixture() {
   addLayer(oldSet.id, oldVariant.id, [SHARED_LABEL]);
 
   const newSet = addSet('new-set', 'new-variant');
-  const newVariant = addVariant(newSet.id, 'new-variant', {
-    width: 240,
-    height: 120,
-  });
+  const newVariant = addVariant(
+    newSet.id,
+    'new-variant',
+    {
+      width: 240,
+      height: 120,
+    },
+    73,
+  );
   addLayer(newSet.id, newVariant.id, [SHARED_LABEL]);
 
   const instance = createTestNode('frame', {
@@ -223,11 +229,10 @@ describe('semantic component switch planning', () => {
   it('stores nested source identity while inheriting its natural size', () => {
     const value = fixture();
     const nestedSet = value.addSet('nested-old-set', 'nested-old-variant');
-    const nestedVariant = value.addVariant(
-      nestedSet.id,
-      'nested-old-variant',
-      { width: 100, height: 60 },
-    );
+    const nestedVariant = value.addVariant(nestedSet.id, 'nested-old-variant', {
+      width: 100,
+      height: 60,
+    });
     value.addLayer(nestedSet.id, nestedVariant.id, [OLD_LABEL]);
     value.addLayer(nestedSet.id, nestedVariant.id, [SHARED_LABEL]);
     value.addLayer(

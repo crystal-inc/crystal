@@ -1,3 +1,4 @@
+import { devTrace } from '@repo/shared';
 import { createSharedResourceBudget } from '@repo/renderer';
 import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudget';
 /**
@@ -47,6 +48,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
+import { observeOpeningPlacement } from '@/features/editor/core/workspace/observeOpeningPlacement';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
 import {
   loadRenderCore,
@@ -80,12 +82,15 @@ import {
   type OpeningMilestone,
 } from '@/features/editor/core/opening/openingProgress';
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { workspaceViewIdentity } from './workspaceViewIdentity';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
   readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
+  readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
   readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
@@ -308,9 +313,13 @@ export function useCanvasEngine(
      */
     /** A milestone of opening the file this main canvas shows. */
     function markMainOpening(milestone: OpeningMilestone): void {
-      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
-      if (ownsMain() && workspaceId !== undefined)
-        markOpening(workspaceId, milestone);
+      const document = session?.document ?? getCurrentDoc();
+      if (ownsMain() && document)
+        markOpening(
+          workspaceViewIdentity(document.id, getWorkspaceDocumentRef(document))
+            .key,
+          milestone,
+        );
     }
 
     function recordMirror<Host extends RenderCoreHost>(
@@ -318,9 +327,8 @@ export function useCanvasEngine(
       canvas: HTMLCanvasElement,
     ): Host {
       const store = getSceneMirrorStore();
-      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
-      if (!ownsMain() || store === null || workspaceId === undefined)
-        return host;
+      const document = session?.document ?? getCurrentDoc();
+      if (!ownsMain() || store === null || !document) return host;
       const recorder = recordSceneMirror(host, {
         maxBytes: SCENE_MIRROR_MAX_BYTES,
       });
@@ -328,7 +336,8 @@ export function useCanvasEngine(
       mirrorRelease = persistSceneMirror({
         recorder,
         store,
-        workspaceId,
+        workspaceId: document.id,
+        reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
         frame: () => {
           const box = canvas.getBoundingClientRect();
@@ -417,6 +426,7 @@ export function useCanvasEngine(
         autoLayoutPreview: live.autoLayoutPreview,
         containerLabels: live.containerLabels,
         sceneReveal: live.sceneReveal,
+        canvasAnimations: live.canvasAnimations,
         eyedropper:
           live.interactions && glCanvas
             ? createCanvasEyedropperPort(live.interactions, glCanvas)
@@ -670,6 +680,26 @@ export function useCanvasEngine(
               openingRect.y !== rect.y ||
               openingRect.width !== rect.width ||
               openingRect.height !== rect.height);
+          devTrace('canvas-output.rect', () => ({
+            outputId:
+              host.outputId ?? session?.descriptor.viewId ?? 'main-canvas',
+            rect: {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            },
+            opening: openingRect
+              ? {
+                  x: openingRect.x,
+                  y: openingRect.y,
+                  width: openingRect.width,
+                  height: openingRect.height,
+                }
+              : null,
+            clipped: !!clipped,
+            main: !!main,
+          }));
           host.setCanvasRect?.({
             x: rect.x,
             y: rect.y,
@@ -696,6 +726,9 @@ export function useCanvasEngine(
           opening ?? container!,
           publishRect,
         );
+        const stopPlacement = opening
+          ? observeOpeningPlacement(opening, publishRect)
+          : undefined;
         publishRect();
         const releaseActive = wireCanvasActive(
           host,
@@ -704,6 +737,7 @@ export function useCanvasEngine(
         );
         nativeCanvasActiveDispose = () => {
           geometryWatcher.destroy();
+          stopPlacement?.();
           releaseActive?.();
         };
         if (import.meta.env.DEV && ownsMain()) {

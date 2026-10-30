@@ -153,6 +153,7 @@ export function createRecordingHost(): {
     },
     registerFont(): void {},
     registerAsset(): void {},
+    registerAnimationClip(): void {},
     layoutSnapshot(_nodeId: number): Uint8Array | null {
       // Honest cache-miss: no render-core pre-pass runs against this host; callers
       // already fall back to in-thread layout on a miss.

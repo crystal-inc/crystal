@@ -206,9 +206,10 @@ export type ClearLayoutBindingIntent = Omit<ClearBindingIntent, 'binding'> & {
       });
 };
 
-/** Exact source edits accepted by the specialized auto-layout projection. */
+/** Exact layout source edits, including baked geometry carried by a size edit. */
 export type LayoutEditIntent =
   | SetPropertyIntent<LayoutPropertyTarget>
+  | SetStructureIntent
   | ClearLayoutBindingIntent;
 
 export type BindingEditIntent = ClearBindingIntent | SetBindingSourceIntent;

@@ -35,12 +35,20 @@ export interface ParentingConfig {
    *  Frames: true (default). Sections: false. */
   scalesDescendants: boolean;
   /** When this container resizes, do its children reflow per their own
-   *  constraints (`true`) or scale rigidly with the container (`false`)?
-   *  Frame / section: true (children honour their constraints). Group: false
-   *  (a group is constraint-less — its children move/scale with it as one).
-   *  Read by SceneGeometryProjection and TransformInteraction;
+   *  constraints? Frame: true. Group and section: false — a group's children
+   *  scale with it (see `resizeScalesContents`), a section's stay where they
+   *  are. Read by SceneGeometryProjection and TransformInteraction;
    *  the engine only owns the field + default. Default: true. */
   constrainsChildren: boolean;
+  /** Can this container clip its children to its box? Frame / group: true
+   *  (designer's choice, the Clip content toggle). Section: false — an
+   *  organizing area never hides what sits in it, so the toggle is not offered.
+   *  Default: true. */
+  clipsContent: boolean;
+  /** Does dragging a handle of this container alone SCALE its whole subtree
+   *  instead of resizing its box? Group: true — it has no box of its own to
+   *  resize. Frame / section: false. Default: false. */
+  resizeScalesContents: boolean;
   /** This container has NO paintable box: no fills, strokes, clip, or corner
    *  radius. It may still carry effects / opacity / blend (whole-subtree
    *  treatments). Group: true. Frame / section: false — they own a box the
@@ -84,26 +92,13 @@ export interface ParentingConfig {
    *  for frames and sections. Can be flipped on for any container type
    *  whose UX should support this gesture. */
   unwrappable: boolean;
-  /**
-   * A CLICK or HOVER on ANY DESCENDANT of this container selects the CONTAINER,
-   * not the descendant — the container is an atomic "selection unit" (a group).
-   * You pick the whole thing as one object. To reach a child you must first ENTER
-   * the unit (select it, then click again), which drills exactly one level per
-   * click. When units NEST, a hit on the deepest descendant resolves to the
-   * OUTERMOST unit, and each subsequent click steps one level inward.
-   *
-   * `false` — a "click-into" container (frame / section): clicking inside it
-   * selects the child directly; the container is entered by default.
-   *
-   * Example: a group wrapping rects A + B → clicking A selects the GROUP; with the
-   * group selected, clicking A again selects A. A frame wrapping A + B → clicking
-   * A selects A straight away.
-   *
-   * Read via `getParentingConfig(node).selectsAsUnit`; consumed by
-   * `findClickTarget` (the shared hit → selection-target resolver behind click,
-   * hover, and drag-grab).
-   */
+  /** Whether descendant hits initially select this container as one unit (groups).
+   *  Frame and section body rules remain separate. Selection-aware entry uses
+   *  createsSelectionScope and the shared pointing resolver. */
   selectsAsUnit: boolean;
+  /** Whether this container adds a level to selection entry.
+   *  False for organizational wrappers such as sections. */
+  createsSelectionScope: boolean;
   /** This container cannot exist without children — when its last child is
    *  removed or reparented out, the container itself is removed (cascading to
    *  its own parent). Group: true. Frame / section: false — they may be empty.
@@ -113,7 +108,7 @@ export interface ParentingConfig {
   /** Where hover highlight applies on this type.
    *  - 'body': cursor anywhere over the node triggers hover (leaves, instances).
    *  - 'label-only': only the name label triggers hover; body is "see-through" for
-   *    hover (sections).
+   *    hover (no type declares it today; a component marker can force it).
    *  - 'body-when-empty': body when no children, label-only with children (frames).
    *  Variants and instances are resolved separately by `getHoverBehavior` and
    *  always behave as `'body'` regardless of this field. */
@@ -266,6 +261,11 @@ export type SelectionCapabilityVisibility = Partial<
 
 export interface SelectionConfig {
   /**
+   * A whole selected container makes other intersected, accessible containers
+   * with this capability select as a whole during marquee selection.
+   */
+  prefersWholeMarqueeSelection: boolean;
+  /**
    * Presentation-only visibility overrides keyed by domain capability. The
    * renderer maps controls to capabilities and intersects this profile with
    * domain editability; this callback never grants or revokes an operation.
@@ -291,6 +291,12 @@ export interface CleanupConfig {
 export interface DisplayConfig {
   /** Screen-pixel font size used by the renderer's container-label plugin. */
   containerLabelFontSizePx: number;
+  /**
+   * How the container name is drawn: `'text'` — plain glyphs (frames);
+   * `'pill'` — the name in a bordered tag (sections, as in Figma), so an
+   * organizing area reads differently from a frame. Default: `'text'`.
+   */
+  containerLabelStyle: 'text' | 'pill';
   /**
    * When true, this type's children skip the screen-space container label
    * even if they'd otherwise be eligible. Standard nesting convention:

@@ -1,19 +1,28 @@
+import {
+  preserveTextFillInheritance,
+  reconcileTextFillSources,
+  setScopedTextFillSource,
+} from '../../tokens/binding/textFillSources';
 import { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './schema';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
-import { canNodeTypeCarryComponent } from '../typeConfig/accessors';
+import {
+  canNodeTypeCarryComponent,
+  getParentingConfigByType,
+} from '../typeConfig/accessors';
 import { collectionItemIndexByIdentity } from '../../scene/collectionItemIdentity';
 import type { ListKind } from '../text/markOps';
 import { editDetachedTextBody, textBodyRevision } from '../text/textBody';
 import { cloneTextDocFragment } from '../text/textDocFragment';
-import {
-  captureTextColorRange,
-  resolveTextColorRange,
-  subtractTextColorRange,
-  textColorRangeIdentity,
-} from '../text/textColorRange';
+import { resolveTextRange, textRangeIdentity } from '../text/textRange';
 import type * as Y from 'yjs';
-import { rgbaToHex8, type Paint, type RGBA } from '@repo/paint';
-import { asPureReference } from '../../tokens/source/references';
+import { type Fill, type Paint, type RGBA } from '@repo/paint';
+import {
+  clearTextFillOverrides,
+  identifyTextFills,
+  mapTextRangeFills,
+  replaceTextRangeFills,
+  readTextFillRuns,
+} from '../text/textFills';
 import type {
   BaseNode,
   NodeComponents,
@@ -23,7 +32,6 @@ import type {
 import type { SerializedPropertyValue } from '../../scene/componentIdentity';
 import {
   bindingTargetKey,
-  parseBindingTargetKey,
   propertyTargetToBindingTarget,
 } from '../../tokens/binding/targets';
 import type {
@@ -153,12 +161,14 @@ export function getPropertyDefinition(
     case 'collection-item-field':
       return collectionItemDefinition(target);
     case 'text-field':
-      return NODE_PROPERTY_SCHEMA.text.fields.doc as TextDocumentDefinition;
+      return target.field === 'fills'
+        ? NODE_PROPERTY_SCHEMA.fills.fields.fills
+        : (NODE_PROPERTY_SCHEMA.text.fields.doc as TextDocumentDefinition);
   }
 }
 
 /** Canonical, collision-safe serialized identity of a property address. */
-export function propertyTargetKey(property: PropertyTarget): string {
+function propertyTargetBaseKey(property: PropertyTarget): string {
   switch (property.kind) {
     case 'node-field':
       return JSON.stringify([property.kind, property.field]);
@@ -197,12 +207,20 @@ export function propertyTargetKey(property: PropertyTarget): string {
       return JSON.stringify([
         property.kind,
         property.field,
-        ...((property.field === 'color' || property.field === 'colorOpacity') &&
-        property.range !== undefined
-          ? [textColorRangeIdentity(property.range)]
+        ...(property.field === 'fills' && property.range !== undefined
+          ? [textRangeIdentity(property.range)]
           : []),
       ]);
   }
+}
+
+export function propertyTargetKey(property: PropertyTarget): string {
+  const base = propertyTargetBaseKey(property);
+  return property.kind === 'collection-item-field' &&
+    property.component === 'fills' &&
+    property.range !== undefined
+    ? JSON.stringify([JSON.parse(base), textRangeIdentity(property.range)])
+    : base;
 }
 
 function propertyIsBindable(property: PropertyTarget): boolean {
@@ -337,7 +355,37 @@ function materializeCollectionItemField(
   node: BaseNode,
   property: CollectionItemFieldTarget,
   value: SerializedPropertyValue,
+  reference?: Y.XmlFragment,
 ): BaseNode {
+  if (
+    property.component === 'fills' &&
+    property.range !== undefined &&
+    node.components.text !== undefined
+  ) {
+    const text = node.components.text;
+    const doc = cloneTextDocFragment(text.doc);
+    mapTextRangeFills(
+      doc,
+      node.components.fills?.fills ?? [],
+      property.range,
+      (fills) => {
+        const patched = materializeCollectionItemField(
+          {
+            ...node,
+            components: { ...node.components, fills: { fills: [...fills] } },
+          },
+          { ...property, range: undefined },
+          value,
+        );
+        return patched.components.fills?.fills ?? [];
+      },
+      reference ?? text.doc,
+    );
+    return {
+      ...node,
+      components: { ...node.components, text: { ...text, doc } },
+    };
+  }
   const current = node.components[property.component];
   if (current === undefined) return node;
   const component = cloneCanonicalJson(current) as unknown as Record<
@@ -423,9 +471,8 @@ function materializeTextField(
     materializedTextBySource.set(text, bySource);
   }
   const range =
-    (property.field === 'color' || property.field === 'colorOpacity') &&
-    property.range !== undefined
-      ? resolveTextColorRange(reference ?? text.doc, property.range)
+    property.field === 'fills' && property.range !== undefined
+      ? resolveTextRange(reference ?? text.doc, property.range)
       : undefined;
   const key = canonicalJsonStringify([
     propertyTargetKey(property),
@@ -441,7 +488,13 @@ function materializeTextField(
   }
   return {
     ...node,
-    components: { ...node.components, text: materialized },
+    components: {
+      ...node.components,
+      text: materialized,
+      ...(property.field === 'fills' && property.range === undefined
+        ? { fills: { fills: identifyTextFills(value.value as Fill[]) } }
+        : {}),
+    },
   };
 }
 
@@ -452,27 +505,16 @@ function materializeTextValue(
   reference?: Y.XmlFragment,
 ): TextComponent {
   const doc = cloneTextDocFragment(text.doc);
-  const colorRange = (
-    range: Parameters<typeof resolveTextColorRange>[1] | undefined,
-  ) =>
-    range === undefined
-      ? {}
-      : { range: resolveTextColorRange(reference ?? text.doc, range) };
-  const tokenRef =
-    value.valueSource === undefined
-      ? null
-      : asPureReference(value.valueSource.source);
   editDetachedTextBody(doc, (body) => {
-    if (property.field === 'color') {
-      body.applyMark('color', rgbaToHex8(value.value as RGBA), {
-        ...colorRange(property.range),
-        tokenRef,
-      });
-    } else if (property.field === 'colorOpacity') {
-      body.applyMark('colorOpacity', value.value, {
-        ...colorRange(property.range),
-        tokenRef,
-      });
+    if (property.field === 'fills') {
+      if (property.range === undefined) clearTextFillOverrides(doc);
+      else
+        replaceTextRangeFills(
+          doc,
+          value.value as Fill[],
+          property.range,
+          reference ?? text.doc,
+        );
     } else if (property.field === 'content') {
       body.materializeTextOverride(value.value as string);
     } else if (
@@ -498,7 +540,7 @@ export function materializePropertyOverrideOnNode(
   textRangeReference?: Y.XmlFragment,
 ): BaseNode {
   getPropertyDefinition(property);
-  const materialized = (() => {
+  let materialized = (() => {
     switch (property.kind) {
       case 'node-field':
         return value.kind === 'value'
@@ -507,95 +549,67 @@ export function materializePropertyOverrideOnNode(
       case 'component-field':
         return materializeComponentField(node, property, value);
       case 'collection-item-field':
-        return materializeCollectionItemField(node, property, value);
+        return materializeCollectionItemField(
+          node,
+          property,
+          value,
+          textRangeReference,
+        );
       case 'text-field':
         return materializeTextField(node, property, value, textRangeReference);
     }
   })();
-  const binding = propertyTargetToBindingTarget(property);
-  if (binding === null) return materialized;
-  let key = bindingTargetKey(binding);
-  if (
-    binding.kind === 'text' &&
-    (binding.field === 'color' || binding.field === 'colorOpacity') &&
-    binding.range !== undefined
-  ) {
-    for (const existing of Object.keys(
-      materialized.components.valueSources?.sources ?? {},
-    )) {
-      try {
-        const addressed = parseBindingTargetKey(existing);
-        if (
-          addressed.kind === 'text' &&
-          addressed.field === binding.field &&
-          addressed.range !== undefined &&
-          textColorRangeIdentity(addressed.range) ===
-            textColorRangeIdentity(binding.range)
-        ) {
-          key = existing;
-          break;
-        }
-      } catch {
-        /* An unrelated stale source key does not address this range. */
-      }
-    }
-  }
-  const sources = {
-    ...(materialized.components.valueSources?.sources ?? {}),
-  };
   if (
     property.kind === 'text-field' &&
-    (property.field === 'color' || property.field === 'colorOpacity')
-  ) {
-    const reference = textRangeReference ?? node.components.text?.doc;
-    if (reference !== undefined) {
-      const size = readTextDocSize(reference);
-      const edited =
-        property.range === undefined
-          ? { from: 0, to: size }
-          : resolveTextColorRange(reference, property.range);
-      for (const [oldKey, source] of Object.entries(sources)) {
-        let old;
-        try {
-          old = parseBindingTargetKey(oldKey);
-        } catch {
-          continue;
-        }
-        if (old.kind !== 'text' || old.field !== property.field) continue;
-        const previous =
-          old.range === undefined
-            ? { from: 0, to: size }
-            : resolveTextColorRange(reference, old.range);
-        if (previous.to <= edited.from || previous.from >= edited.to) continue;
-        delete sources[oldKey];
-        for (const remaining of subtractTextColorRange(previous, edited)) {
-          sources[
-            bindingTargetKey({
-              kind: 'text',
-              field: property.field,
-              range: captureTextColorRange(reference, remaining),
-            })
-          ] = source;
-        }
-      }
+    property.field === 'fills' &&
+    property.range === undefined
+  )
+    materialized = preserveTextFillInheritance(node, materialized);
+  const binding = propertyTargetToBindingTarget(property);
+  const isTextFills =
+    property.kind === 'text-field' && property.field === 'fills';
+  const rangedFill =
+    property.kind === 'collection-item-field' &&
+    property.component === 'fills' &&
+    property.range !== undefined;
+  const reference = textRangeReference ?? node.components.text?.doc;
+  const edited =
+    (isTextFills || rangedFill) &&
+    property.range !== undefined &&
+    reference !== undefined
+      ? resolveTextRange(reference, property.range)
+      : undefined;
+  let sources =
+    (isTextFills || rangedFill) && reference !== undefined
+      ? reconcileTextFillSources(
+          node,
+          materialized,
+          edited,
+          reference,
+          isTextFills,
+        )
+      : { ...(materialized.components.valueSources?.sources ?? {}) };
+  if (binding !== null) {
+    const source =
+      value.kind === 'value' && value.valueSource !== undefined
+        ? cloneCanonicalJson(value.valueSource)
+        : undefined;
+    if (
+      binding.kind === 'fill' &&
+      binding.range !== undefined &&
+      reference !== undefined
+    )
+      sources = setScopedTextFillSource(sources, binding, source, reference);
+    else {
+      const key = bindingTargetKey(binding);
+      if (source === undefined) delete sources[key];
+      else sources[key] = source;
     }
-  }
-  if (value.kind === 'value' && value.valueSource !== undefined) {
-    sources[key] = cloneCanonicalJson(value.valueSource);
-  } else {
-    delete sources[key];
   }
   const components = { ...materialized.components };
   if (Object.keys(sources).length > 0) components.valueSources = { sources };
   else delete components.valueSources;
   return { ...materialized, components };
-}
-
-function readTextDocSize(fragment: Y.XmlFragment): number {
-  return resolveTextColorRange(fragment, {
-    from: 0,
-    to: Number.MAX_SAFE_INTEGER,
-  }).to;
 }
 
 /** Apply one authored property value to a detached effective node view. */
@@ -677,11 +691,31 @@ function isSupported(
   if (definition.kind === 'internal' || definition.kind === 'nested') {
     return false;
   }
+  if (
+    definition.capabilities.includes('clip-content') &&
+    !getParentingConfigByType(context.node.type).clipsContent
+  )
+    return false;
 
   const component = propertyComponent(property);
   if (component === null) return true;
   if (property.kind === 'collection-item-field') {
-    const items = nodeCollectionItems(context.node, property.component);
+    if (
+      property.component === 'fills' &&
+      property.range !== undefined &&
+      context.node.components.text === undefined
+    )
+      return false;
+    const items =
+      property.component === 'fills' &&
+      property.range !== undefined &&
+      context.node.components.text !== undefined
+        ? readTextFillRuns(
+            context.node.components.text.doc,
+            context.node.components.fills?.fills ?? [],
+            property.range,
+          ).flatMap((run) => [...run.fills])
+        : nodeCollectionItems(context.node, property.component);
     if ('stopId' in property) {
       const index = collectionItemIndexByIdentity(
         items,

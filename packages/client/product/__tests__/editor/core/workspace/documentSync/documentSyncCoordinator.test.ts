@@ -945,14 +945,19 @@ it.each([false, true])(
       'The object can not be found here.',
       'NotFoundError',
     );
-    const ownFailure = Object.assign(new Error('Saved changes need edit access'), {
-      status: 403,
-      code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
-    });
-    const get = f.outbox.get.bind(f.outbox);
-    const read = vi.spyOn(f.outbox, 'get').mockImplementation((id) =>
-      id === foreign.operationId ? Promise.reject(foreignFailure) : get(id),
+    const ownFailure = Object.assign(
+      new Error('Saved changes need edit access'),
+      {
+        status: 403,
+        code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
+      },
     );
+    const get = f.outbox.get.bind(f.outbox);
+    const read = vi
+      .spyOn(f.outbox, 'get')
+      .mockImplementation((id) =>
+        id === foreign.operationId ? Promise.reject(foreignFailure) : get(id),
+      );
     const coordinator = new DocumentSyncCoordinator({
       outbox: f.outbox,
       getAccountId: () => 'a',
@@ -968,8 +973,9 @@ it.each([false, true])(
       const retry = coordinator.retryDocument('a', 'w');
       if (ownBlocked) await expect(retry).rejects.toBe(ownFailure);
       else await expect(retry).resolves.toBeUndefined();
-      expect((await f.outbox.listEntries('a')).map((entry) => entry.workspaceId))
-        .toEqual(ownBlocked ? ['foreign', 'w'] : ['foreign']);
+      expect(
+        (await f.outbox.listEntries('a')).map((entry) => entry.workspaceId),
+      ).toEqual(ownBlocked ? ['foreign', 'w'] : ['foreign']);
       if (ownBlocked) expect(await get(own.operationId)).toMatchObject(own);
     } finally {
       read.mockRestore();
@@ -990,7 +996,9 @@ it('workspace retry still rejects an account-wide transport failure', async () =
     outbox: f.outbox,
     getAccountId: () => 'a',
     authorizeRecovery: async () => undefined,
-    createTicket: async () => { throw failure; },
+    createTicket: async () => {
+      throw failure;
+    },
     transport: { upload: f.upload },
     commit: f.commit,
   });

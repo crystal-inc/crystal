@@ -19,7 +19,7 @@ use crate::render::text::{
     effective_layout_box, paint_text, paint_text_shadows, text_paint_extent, text_stroke,
     text_vertical_offset, OccurrenceTextLayoutKey,
 };
-use crate::render::transform::local_matrix;
+use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::Kind;
 
@@ -747,8 +747,8 @@ pub(super) fn paint_body(
         // stepped-snapshot softness — the C.7 zoom-flat blur), no snapshot
         // VRAM, and nested instances now RESOLVE (each paints via its own
         // snapshot-or-inline instead of the v1 not-recursed gap). The base
-        // transform mirrors `snapshot_base_matrix`: cancel the variant's own
-        // stored (x, y) so its body lands at the instance origin. The subtree
+        // transform shares source-pose cancellation with the snapshot path:
+        // source X/Y/rotation do not place instance content. The subtree
         // walks with `relevant: None` — the variant's nodes live at THEIR
         // world position in the grid, so the tile's candidate set can't prune
         // them (the per-node AABB∩tile cull still applies via the matrices).
@@ -800,10 +800,12 @@ pub(super) fn paint_body(
                         variant,
                         pass.overrides,
                     );
-                    let (vx, vy) = (v.x, v.y);
+                    // Source placement is editor geometry, not instance content.
+                    let effective_variant = pass.modifiers.effective_local(v);
+                    let source_base = instance_source_pose_base_matrix(&effective_variant);
                     canvas.save();
-                    canvas.translate((-vx, -vy));
-                    let inline_parent = world_matrix * Matrix::translate((-vx, -vy));
+                    canvas.concat(&source_base);
+                    let inline_parent = world_matrix * source_base;
                     let inline_pass = PaintPass {
                         relevant: None,
                         overrides: overrides.as_ref(),
@@ -885,7 +887,7 @@ pub(super) fn paint_body(
                         box_w,
                         box_h,
                         text_stroke(s.strokes.as_slice()),
-                    );
+                    ).with_paint_box(eff.w, eff.h);
                     pass.text_layout.layout_override(id, key)
                 })
                 .or_else(|| pass.text_layout.layout(id));

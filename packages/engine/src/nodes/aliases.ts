@@ -8,7 +8,7 @@ import type {
   EffectsComponent,
   TextComponent,
   PointsComponent,
-  ArrowheadComponent,
+  EndpointComponent,
   ImageComponent,
   PathComponent,
 } from './types';
@@ -111,7 +111,7 @@ export type ArrowNode = BaseNode & {
   components: NodeComponents & {
     strokes: StrokeComponent;
     points: PointsComponent;
-    arrowheads: ArrowheadComponent;
+    endpoints: EndpointComponent;
     effects: EffectsComponent;
   };
 };

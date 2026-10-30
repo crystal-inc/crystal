@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   bindingTargetKey,
+  narrowBindingTarget,
   parseBindingTargetKey,
   type BindingTarget,
 } from '../../../src/tokens/binding/targets';
@@ -133,4 +134,48 @@ describe('BindingTarget round-trip', () => {
   ])('rejects non-canonical key %s', (key) => {
     expect(() => parseBindingTargetKey(key)).toThrow(/invalid|canonical/i);
   });
+});
+
+it('round-trips ranged fill and gradient stop identities without positional row hints', async () => {
+  const fc = await import('fast-check');
+  fc.assert(
+    fc.property(
+      fc.record({
+        fillKey: fc.string({ minLength: 1 }),
+        from: fc.nat({ max: 100 }),
+        length: fc.integer({ min: 1, max: 100 }),
+        stopId: fc.option(fc.string({ minLength: 1 }), { nil: undefined }),
+        rangeId: fc.string({ minLength: 1 }),
+      }),
+      ({ fillKey, from, length, stopId, rangeId }) => {
+        const target: BindingTarget = {
+          kind: 'fill',
+          fillKey,
+          field: 'paint',
+          itemIndex: 3,
+          ...(stopId === undefined ? {} : { stopId }),
+          range: { from, to: from + length, id: rangeId },
+        };
+        const { itemIndex: _itemIndex, ...stored } = target;
+        expect(parseBindingTargetKey(bindingTargetKey(target))).toEqual(stored);
+      },
+    ),
+  );
+});
+
+it('narrows complete Fill addresses without accepting incomplete or invalid item addresses', () => {
+  const target = {
+    kind: 'fill',
+    fillKey: 'second',
+    itemIndex: 1,
+    field: 'paint',
+    stopId: 'start',
+    range: { from: 1, to: 4, id: 'saved' },
+  } as const;
+  expect(narrowBindingTarget(target)).toEqual(target);
+  expect(narrowBindingTarget({ kind: 'fill', field: 'paint' })).toBeNull();
+  expect(narrowBindingTarget({ ...target, itemIndex: -1 })).toBeNull();
+  expect(
+    narrowBindingTarget({ ...target, range: { from: 4, to: 1 } }),
+  ).toBeNull();
 });

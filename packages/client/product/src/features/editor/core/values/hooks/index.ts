@@ -5,3 +5,4 @@ export { useDetachOnEdit } from './useDetachOnEdit';
 export { useTokenPicker } from './useTokenPicker';
 export { useStableTargetKey } from './useStableTargetKey';
 export { useNodeValueSources } from './useNodeValueSources';
+export { useValueSource } from './useValueSource';

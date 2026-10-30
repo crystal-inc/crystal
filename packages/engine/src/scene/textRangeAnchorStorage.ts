@@ -1,7 +1,7 @@
 /**
- * Storage boundary for text-colour range anchors.
+ * Storage boundary for text range anchors.
  *
- * In memory a {@link TextColorRange} may carry `anchor` — JSON of Yjs
+ * In memory a {@link TextRange} may carry `anchor` — JSON of Yjs
  * relative positions that let it follow insertions in the text it addresses.
  * Those positions are CRDT item ids, so they must not become part of a
  * persisted identity: a valueSources map key or an instance-override key that
@@ -16,18 +16,15 @@
  * exactly as an unresolvable anchor already does.
  */
 import type * as Y from 'yjs';
-import {
-  textColorRangeId,
-  type TextColorRange,
-} from '../nodes/text/textColorRange';
+import { textRangeId, type TextRange } from '../nodes/text/textRange';
 
 /** Strip the CRDT endpoints off a range, recording them under its id. */
-export function dehydrateTextColorRange(
-  range: TextColorRange,
+export function dehydrateTextRange(
+  range: TextRange,
   anchors: Map<string, string>,
-): TextColorRange {
+): TextRange {
   if (range.anchor === undefined) return range;
-  const id = range.id ?? textColorRangeId(range.anchor);
+  const id = range.id ?? textRangeId(range.anchor);
   anchors.set(id, range.anchor);
   return { from: range.from, to: range.to, id };
 }
@@ -38,14 +35,14 @@ export function dehydrateTextColorRange(
  * was written in (`{ from, to, anchor }`), so a write/read round trip is the
  * identity on in-memory values.
  */
-export function rehydrateTextColorRange(
-  range: TextColorRange,
+export function rehydrateTextRange(
+  range: TextRange,
   readAnchor: (id: string) => unknown,
-): TextColorRange {
+): TextRange {
   if (range.anchor !== undefined || typeof range.id !== 'string') return range;
   const anchor = readAnchor(range.id);
   if (typeof anchor !== 'string') return range;
-  return textColorRangeId(anchor) === range.id
+  return textRangeId(anchor) === range.id
     ? { from: range.from, to: range.to, anchor }
     : { from: range.from, to: range.to, id: range.id, anchor };
 }

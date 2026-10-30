@@ -97,3 +97,44 @@ fn local_matrix_preserves_signed_zero_for_degenerate_boxes() {
         }
     }
 }
+
+#[test]
+fn instance_source_pose_cancellation_matches_normalized_content_with_skew_and_flip() {
+    use crate::scene::shapes_pool::{instance_source_pose_base, local_affine};
+
+    for rotation in [0.0, 37.0, 90.0, -73.0] {
+        for skew in [0.0, 23.0] {
+            for flip_horizontal in [false, true] {
+                let eff = EffectiveLocal::from_shape(&Shape {
+                    x: 123.5,
+                    y: -44.25,
+                    w: 100.0,
+                    h: 80.0,
+                    rotation,
+                    skew,
+                    flip_horizontal,
+                    ..Shape::default()
+                });
+                let normalized = EffectiveLocal {
+                    x: 0.0,
+                    y: 0.0,
+                    rotation: 0.0,
+                    ..eff
+                };
+                let expected = local_matrix(&normalized);
+                let painted = instance_source_pose_base_matrix(&eff) * local_matrix(&eff);
+                let resource = instance_source_pose_base(&eff).concat(&local_affine(&eff));
+                for (x, y) in [(0.0, 0.0), (100.0, 0.0), (0.0, 80.0), (100.0, 80.0)] {
+                    let expected = expected.map_point((x, y));
+                    let painted = painted.map_point((x, y));
+                    let resource = resource.map_point(x, y);
+                    for (actual_x, actual_y) in [(painted.x, painted.y), resource] {
+                        assert!((actual_x - expected.x).abs() < 0.001
+                            && (actual_y - expected.y).abs() < 0.001,
+                            "root pose cancels without losing skew/flip: {eff:?}, {actual_x},{actual_y} != {expected:?}");
+                    }
+                }
+            }
+        }
+    }
+}

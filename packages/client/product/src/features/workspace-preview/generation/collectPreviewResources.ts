@@ -1,41 +1,53 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
-import { findDocumentFont } from '@/features/editor/core/fonts/bootstrapWebFonts';
+import { findDocumentFonts } from '@repo/workspace/resources';
 import { fontTupleKey, nodeImageKeys, scanDocFonts } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
-import {
-  editorPreviewFontSource,
-  type PreviewFontSource,
-} from './previewFontSource';
+import type { PreviewFontSource } from './previewFontSource';
 import type {
   PreviewFontResource,
   PreviewImageResource,
   PreviewResources,
 } from './types';
 
-type PreviewResourceDocument = Pick<
-  WorkspaceDoc,
-  'getFonts' | 'loadImage'
->;
+type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'loadImage'>;
+
+export interface CollectPreviewResourcesOptions {
+  /**
+   * What a missing image does. A file card refuses to render (`'throw'`); a
+   * page preview renders without it and names it in `missingImages`
+   * (`'report'`), so the picture is kept and marked incomplete.
+   */
+  readonly missingImages?: 'throw' | 'report';
+}
 
 /**
- * Read the cloned document's first-page resources.
+ * Read one page's resources from a document.
  *
- * Images are REQUIRED: a preview that silently substitutes a missing bitmap
- * misrepresents the document. Fonts are optional — render-core falls back to a
- * bundled face, which is a degraded but honest rendering.
+ * Images are REQUIRED by default: a file card that silently substitutes a
+ * missing bitmap misrepresents the document. Fonts are optional — render-core
+ * falls back to a bundled face, which is a degraded but honest rendering.
  *
- * The clone's own fonts win over anything resident: a document carries the
+ * The document's own fonts win over anything resident: a document carries the
  * exact bytes its text was laid out with, and a same-tuple face registered by
- * the open editor is not guaranteed to be the same binary.
+ * the open editor is not guaranteed to be the same binary. The other faces come
+ * from `fonts` — the editor's registry on the main thread, the faces the
+ * editor answered with in a worker.
  */
 export async function collectPreviewResources(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'>,
-  fonts: PreviewFontSource = editorPreviewFontSource,
+  fonts: PreviewFontSource,
+  options: CollectPreviewResourcesOptions = {},
 ): Promise<PreviewResources> {
+  const { images, missingImages } = await collectImages(
+    document,
+    page,
+    options.missingImages ?? 'throw',
+  );
   return {
-    images: await collectImages(document, page),
+    images,
+    ...(options.missingImages === 'report' ? { missingImages } : {}),
     fonts: await collectFonts(document, page, fonts),
   };
 }
@@ -43,7 +55,11 @@ export async function collectPreviewResources(
 async function collectImages(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'>,
-): Promise<readonly PreviewImageResource[]> {
+  missing: 'throw' | 'report',
+): Promise<{
+  images: readonly PreviewImageResource[];
+  missingImages: readonly string[];
+}> {
   const sources = new Set<string>();
   for (const node of page.sceneGraph.getAllNodes().values()) {
     if (node.components.image?.src) sources.add(node.components.image.src);
@@ -51,13 +67,36 @@ async function collectImages(
   }
 
   // An image may live outside the document and have to be fetched.
-  return Promise.all(
+  const read = await Promise.all(
     [...sources].map(async (src) => {
-      const bytes = inlineImageBytes(src) ?? (await document.loadImage(src));
-      if (!bytes) throw new Error(`Workspace preview missing image "${src}".`);
+      const bytes = await readImage(document, src, missing);
+      if (!bytes && missing === 'throw')
+        throw new Error(`Workspace preview missing image "${src}".`);
       return { src, bytes };
     }),
   );
+  const images: PreviewImageResource[] = [];
+  const missingImages: string[] = [];
+  for (const { src, bytes } of read) {
+    if (bytes) images.push({ src, bytes });
+    else missingImages.push(src);
+  }
+  return { images, missingImages };
+}
+
+async function readImage(
+  document: PreviewResourceDocument,
+  src: string,
+  missing: 'throw' | 'report',
+): Promise<Uint8Array | null> {
+  if (missing === 'throw')
+    return inlineImageBytes(src) ?? (await document.loadImage(src));
+  try {
+    return inlineImageBytes(src) ?? (await document.loadImage(src));
+  } catch {
+    // A page preview renders without an image it cannot read.
+    return null;
+  }
 }
 
 async function collectFonts(
@@ -67,17 +106,17 @@ async function collectFonts(
 ): Promise<readonly PreviewFontResource[]> {
   const embedded = embeddedFontsByTuple(document);
   const used = scanDocFonts(page.sceneGraph);
-  const sourceFaces = [...embedded.values()];
+  const sourceFaces = [...embedded.values()].flat();
   for (const font of used) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
     if (embedded.has(key)) continue;
-    const source = findDocumentFont(
+    const source = findDocumentFonts(
       sourceFaces,
       font.family,
       font.weight,
       font.italic,
     );
-    if (source) embedded.set(key, source);
+    if (source.length) embedded.set(key, [...source]);
   }
   const missing = used.filter(
     (font) =>
@@ -90,12 +129,17 @@ async function collectFonts(
     const key = fontTupleKey(font.family, font.weight, font.italic);
     const embeddedFont = embedded.get(key);
     if (embeddedFont) {
-      resolved.push({
-        family: font.family,
-        weight: font.weight,
-        italic: font.italic,
-        bytes: embeddedFont.bytes,
-      });
+      for (const face of embeddedFont)
+        resolved.push({
+          family: font.family,
+          weight: font.weight,
+          italic: font.italic,
+          bytes: face.bytes,
+          ...(face.subsetTag === undefined
+            ? {}
+            : { subsetTag: face.subsetTag }),
+          ...(face.isFallback ? { isFallback: true } : {}),
+        });
       continue;
     }
     for (const face of fonts.findAll(font.family, font.weight, font.italic)) {
@@ -108,7 +152,21 @@ async function collectFonts(
       });
     }
   }
-  for (const fallback of fonts.findFallbacks?.() ?? []) {
+  const embeddedFallbacks = sourceFaces.filter((font) => font.isFallback);
+  const fallbacks = [
+    ...embeddedFallbacks,
+    ...(fonts.findFallbacks?.() ?? []).filter(
+      (font) =>
+        !embeddedFallbacks.some(
+          (stored) =>
+            stored.family === font.family &&
+            stored.weight === font.weight &&
+            stored.italic === font.italic &&
+            stored.subsetTag === font.subsetTag,
+        ),
+    ),
+  ];
+  for (const fallback of fallbacks) {
     let mergedIntoSelectedTuple = false;
     for (const [index, font] of resolved.entries()) {
       if (
@@ -128,20 +186,23 @@ async function collectFonts(
 
 function embeddedFontsByTuple(
   document: PreviewResourceDocument,
-): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number]> {
+): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number][]> {
   const byTuple = new Map<
     string,
-    ReturnType<PreviewResourceDocument['getFonts']>[number]
+    ReturnType<PreviewResourceDocument['getFonts']>[number][]
   >();
   for (const font of document.getFonts()) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
     const existing = byTuple.get(key);
-    if (existing && !equalBytes(existing.bytes, font.bytes)) {
+    const sameSubset = existing?.find(
+      (face) => face.subsetTag === font.subsetTag,
+    );
+    if (sameSubset && !equalBytes(sameSubset.bytes, font.bytes)) {
       throw new Error(
         `Workspace preview found conflicting font resources for "${font.family}" ${font.weight}${font.italic ? ' italic' : ''}.`,
       );
     }
-    byTuple.set(key, font);
+    if (!sameSubset) byTuple.set(key, [...(existing ?? []), font]);
   }
   return byTuple;
 }

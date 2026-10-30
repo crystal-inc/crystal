@@ -7,8 +7,8 @@ cd "$ROOT"
 fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
 stamp=dist/.wasm-build-fingerprint
 
-# Server and design-eval setup use this gate. Check the actual JS/WASM exports on
-# both paths; portable cargo tests do not require Emsdk or a built artifact.
+# Server setup uses this gate to check the actual JS/WASM exports.
+# Portable cargo tests do not require Emsdk or a built artifact.
 verify_measurement_exports() {
   node --test tests/wasm_measurement_exports.test.mjs
 }

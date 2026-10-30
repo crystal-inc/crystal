@@ -4,6 +4,7 @@ import type { LocalFileDragEvent, PickedFile } from '@/platform/ClientHost';
 import { AgentChatPanel } from '@/features/editor/templates/primary/AgentChatPanel';
 
 const drag = vi.hoisted(() => ({ listener: null as ((event: LocalFileDragEvent) => void) | null, addPickedFiles: vi.fn() }));
+vi.mock('@/features/agent/context/AgentSessionContext', () => ({ useAgentSessionService: () => ({}) }));
 vi.mock('@/platform', () => ({ getClientHost: () => ({ files: { subscribeLocalFileDrag: async (listener: (event: LocalFileDragEvent) => void) => { drag.listener = listener; return () => { drag.listener = null; }; } } }) }));
 vi.mock('@/features/agent/hooks/useAgentChat', () => ({ useAgentChat: () => ({ actions: { addPickedFiles: drag.addPickedFiles }, meta: {}, state: {} }) }));
 vi.mock('@/features/editor/ui/agent-chat/AgentChat', () => ({ AgentChat: { Provider: ({ children }: { children: React.ReactNode }) => children, Timeline: () => null, Composer: () => null, LookThumbnail: () => null } }));

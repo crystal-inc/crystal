@@ -22,8 +22,6 @@ import { RouterProvider } from '@/navigation/RouterProvider';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
-import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
@@ -61,7 +59,6 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
       'div',
       { className: 'flex items-center' },
       createElement(TopBarPages),
-      createElement(TopBarTools),
     ),
   };
   const content = createElement(
@@ -94,7 +91,6 @@ function CanvasWorkArea() {
     { ref, style: { position: 'absolute', inset: 0 } },
     createElement(EditorCanvases, {
       main: createElement(Editor.Canvas),
-      paneNavigation: createElement(SideViewNavigation),
     }),
   );
 }
@@ -168,6 +164,7 @@ function installPublicHost() {
           cleanModifiers() {},
           registerFont() {},
           registerAsset() {},
+          registerAnimationClip() {},
           render: () => 0,
           isContextLost: () => false,
           layoutSnapshot: () => null,
@@ -227,7 +224,7 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
   reactRoot.render(createElement(WorkspaceRealtimeProvider, realtimeProps));
   await expect.poll(() => document.querySelectorAll('canvas').length).toBe(1);
   await page.getByRole('tab', { name: 'Reference' }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Open beside main' }).click();
+  await page.getByRole('menuitem', { name: 'Open in split' }).click();
   await expect.poll(() => document.querySelectorAll('canvas').length).toBe(2);
   const root = [
     ...document.querySelectorAll<HTMLElement>('[data-canvas-view]'),

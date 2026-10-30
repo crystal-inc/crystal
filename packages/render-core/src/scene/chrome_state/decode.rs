@@ -10,8 +10,8 @@ use crate::delta::generated_layout_v2::{
     CHROME_AUTO_LAYOUT_MARK_OFFSET_Y3, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y4,
     CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, CHROME_AUTO_LAYOUT_MARK_STATE_EMPHASIZED,
     CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, CHROME_HEADER_OFFSET_SCENEREVEALCOUNT,
-    CHROME_SCENE_REVEAL_OFFSET_OPACITY, CHROME_SCENE_REVEAL_OFFSET_CLIP,
-    CHROME_SCENE_REVEAL_OFFSET_ID, CHROME_SCENE_REVEAL_RECORD_SIZE,
+    CHROME_SCENE_REVEAL_OFFSET_CLIP, CHROME_SCENE_REVEAL_OFFSET_ID,
+    CHROME_SCENE_REVEAL_OFFSET_OPACITY, CHROME_SCENE_REVEAL_RECORD_SIZE,
 };
 use crate::delta::generated_layout_v2::{
     CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W,
@@ -44,6 +44,9 @@ use crate::delta::generated_layout_v2::{
     CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FONTSIZEPX, CHROME_LABEL_OFFSET_GAPPX,
     CHROME_LABEL_OFFSET_NORMALX, CHROME_LABEL_OFFSET_NORMALY, CHROME_LABEL_OFFSET_TANGENTX,
     CHROME_LABEL_OFFSET_TANGENTY, CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_RECORD_SIZE,
+    CHROME_LABEL_OFFSET_STYLE, CHROME_LABEL_OFFSET_PILLBACKGROUND, CHROME_LABEL_OFFSET_PILLBORDER,
+    CHROME_LABEL_OFFSET_PILLPADXPX, CHROME_LABEL_OFFSET_PILLPADYPX, CHROME_LABEL_OFFSET_PILLRADIUSPX,
+    CHROME_LABEL_STYLE_PILL,
     CHROME_LAYOUT_GRID_OFFSET_COLOR, CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W,
     CHROME_LAYOUT_GRID_OFFSET_X, CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE,
     CHROME_MARQUEE_OFFSET_H, CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X,
@@ -80,6 +83,8 @@ use crate::delta::generated_layout_v2::{
 
 use super::super::apply_delta_v2::{Cursor, DeltaError};
 use super::types::*;
+use crate::delta::generated_layout_v2::*;
+use crate::render::animations::player::{AnimationInstance, Placement};
 
 /// Read a world box at fixed offsets relative to `base`. The offsets for
 /// x/y/w/h/rotation are identical across the selection / hover / label records
@@ -206,6 +211,26 @@ fn label_align(byte: u8) -> ChromeLabelAlign {
         CHROME_LABEL_ALIGN_END => ChromeLabelAlign::End,
         _ => ChromeLabelAlign::Start,
     }
+}
+
+/// A pill this build cannot paint — an unknown style byte, or metrics that are
+/// not finite and non-negative — degrades to plain glyphs: the name is still
+/// worth reading, and refusing the buffer would freeze every chrome element.
+fn label_pill(rec: &[u8]) -> Option<ChromeLabelPill> {
+    if rec[CHROME_LABEL_OFFSET_STYLE] != CHROME_LABEL_STYLE_PILL {
+        return None;
+    }
+    let pill = ChromeLabelPill {
+        background: u32_at(rec, CHROME_LABEL_OFFSET_PILLBACKGROUND),
+        border: u32_at(rec, CHROME_LABEL_OFFSET_PILLBORDER),
+        pad_x: f32_at(rec, CHROME_LABEL_OFFSET_PILLPADXPX),
+        pad_y: f32_at(rec, CHROME_LABEL_OFFSET_PILLPADYPX),
+        radius: f32_at(rec, CHROME_LABEL_OFFSET_PILLRADIUSPX),
+    };
+    [pill.pad_x, pill.pad_y, pill.radius]
+        .iter()
+        .all(|value| value.is_finite() && *value >= 0.0)
+        .then_some(pill)
 }
 
 /// Unaligned LE reads at a fixed offset within an already-bounds-checked slice.
@@ -409,6 +434,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
             align: label_align(rec[CHROME_LABEL_OFFSET_ALIGN]),
             text: String::new(), // filled from the blob below
+            pill: label_pill(rec),
         };
         let usable = label_placement_is_usable(&label);
         label_claims.push((usable.then_some(label), byte_len));
@@ -608,6 +634,70 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 opacity: opacity.clamp(0.0, 1.0),
             });
         }
+    }
+
+    let count = u16_at(buf, CHROME_HEADER_OFFSET_ANIMATIONCOUNT) as usize;
+    if count > ANIMATION_MAX_INSTANCES
+        || (count > 0
+            && u16_at(buf, CHROME_HEADER_OFFSET_ANIMATIONVERSION) as u32 != ANIMATION_VERSION)
+    {
+        return Err(DeltaError::Truncated);
+    }
+    let mut ids = std::collections::HashSet::new();
+    for _ in 0..count {
+        let r = c.take(ANIMATION_INSTANCE_SIZE)?;
+        let id = u32_at(r, ANIMATION_INSTANCE_OFFSET_ID);
+        let clip_id = u32_at(r, ANIMATION_INSTANCE_OFFSET_CLIP_ID);
+        let flags = u32_at(r, ANIMATION_INSTANCE_OFFSET_FLAGS);
+        let elapsed = f32_at(r, ANIMATION_INSTANCE_OFFSET_ELAPSED_MS);
+        let n = u32_at(r, ANIMATION_INSTANCE_OFFSET_TINT_COUNT) as usize;
+        if id == 0
+            || clip_id == 0
+            || !ids.insert(id)
+            || flags & !7 != 0
+            || !elapsed.is_finite()
+            || elapsed < 0.
+            || n > ANIMATION_MAX_TINTS
+        {
+            return Err(DeltaError::Truncated);
+        }
+        let q: [f32; 8] = std::array::from_fn(|i| {
+            f32_at(
+                r,
+                if i < 4 {
+                    ANIMATION_INSTANCE_OFFSET_PLACEMENT0 + i * 4
+                } else {
+                    ANIMATION_INSTANCE_OFFSET_PLACEMENT1 + (i - 4) * 4
+                },
+            )
+        });
+        if !q.iter().all(|n| n.is_finite()) || (flags & 1 != 0 && (q[4] <= 0. || q[5] <= 0.)) {
+            return Err(DeltaError::Truncated);
+        }
+        let tints = c
+            .take(n * 4)?
+            .chunks_exact(4)
+            .map(|r| u32_at(r, 0))
+            .collect();
+        state.animations.push(AnimationInstance {
+            id,
+            clip_id,
+            generation: u32_at(r, ANIMATION_INSTANCE_OFFSET_GENERATION),
+            elapsed_ms: elapsed as f64,
+            placement: if flags & 1 == 0 {
+                Placement::World(q)
+            } else {
+                Placement::Screen {
+                    anchor: [q[0], q[1]],
+                    offset: [q[2], q[3]],
+                    size: [q[4], q[5]],
+                    rotation: q[6],
+                }
+            },
+            reduced_motion: flags & 2 != 0,
+            labels: flags & 4 != 0,
+            tints,
+        });
     }
 
     // -- trailing UTF-8 blob: label texts then cursor names, in record order

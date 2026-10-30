@@ -131,7 +131,7 @@ describe('browser auth session', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch).toHaveBeenCalledTimes(5);
     expect(resumed).not.toHaveBeenCalled();
-    expect(fetch.mock.calls[3]?.[1]?.headers).toEqual({
+    expect(fetch.mock.calls[3]?.[1]?.headers).toMatchObject({
       'x-crystal-csrf': 'pre-departure',
     });
     finishFresh(
@@ -186,6 +186,64 @@ describe('browser auth session', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('refreshes once before concurrent requests when a suspended timer missed its deadline', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse('initial'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        sessionResponse('rotated', {
+          expiresAt: 3_150_000,
+          refreshAfter: 2_700_000,
+        }),
+      );
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://api.crystal.test',
+      fetch,
+    });
+    await session.bootstrap();
+    // Time passed while callbacks were suspended. Do not execute the queued timer.
+    vi.setSystemTime(1_350_001);
+    const [proofs, protocols] = await Promise.all([
+      Promise.all(
+        Array.from({ length: 20 }, () => session.getRequestAuthorization()),
+      ),
+      session.requireRealtimeProtocols(),
+    ]);
+    expect(proofs.every((proof) => proof.credential === 'rotated')).toBe(true);
+    expect(protocols[1]).toBe('rotated');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    expect(vi.getTimerCount()).toBe(1);
+    session.invalidate();
+  });
+
+  it('rotates the kept replacement after recovering an already-expired browser access credential', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse('initial'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        sessionResponse('expired-result', {
+          expiresAt: 1_340_000,
+          refreshAfter: 1_340_000,
+        }),
+      )
+      .mockResolvedValueOnce(
+        sessionResponse('fresh', {
+          expiresAt: 3_150_000,
+          refreshAfter: 2_700_000,
+        }),
+      );
+    const session = createBrowserAuthSession({ baseUrl: BASE_URL, fetch });
+    await session.bootstrap();
+    vi.setSystemTime(1_350_001);
+    await session.refresh();
+    expect(session.requireRequestAuthorization().credential).toBe('fresh');
+    expect(fetch).toHaveBeenCalledTimes(4);
+    session.invalidate();
+  });
+
   it('coalesces refreshes and does not restore authority after invalidation during refresh', async () => {
     let finish!: (response: Response) => void;
     const fetch = vi
@@ -203,6 +261,7 @@ describe('browser auth session', () => {
     });
     await session.bootstrap();
     const pending = [session.refresh(), session.refresh()];
+    await vi.advanceTimersByTimeAsync(0);
     expect(fetch).toHaveBeenCalledTimes(2);
     session.invalidate();
     finish(new Response(null, { status: 204 }));
@@ -212,22 +271,29 @@ describe('browser auth session', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('revokes authority when a scheduled refresh fails', async () => {
+  it('keeps the product authenticated during a transient refresh failure and recovers on its retry timer', async () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(sessionResponse('initial'))
-      .mockRejectedValueOnce(new TypeError('Network unavailable'));
+      .mockRejectedValueOnce(new TypeError('Network unavailable'))
+      .mockResolvedValueOnce(sessionResponse('initial'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        sessionResponse('rotated', { refreshAfter: 2_700_000 }),
+      );
     const session = createBrowserAuthSession({
       baseUrl: 'https://api.crystal.test',
       fetch,
     });
     await session.bootstrap();
     await vi.advanceTimersByTimeAsync(1_350_000);
-    expect(session.getSnapshot().status).toBe('unauthenticated');
-    expect(() => session.requireRequestAuthorization().credential).toThrow(
-      AuthSessionUnavailableError,
-    );
-    expect(vi.getTimerCount()).toBe(0);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    await expect(session.getRequestAuthorization()).rejects.toThrow();
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    expect(session.requireRequestAuthorization().credential).toBe('rotated');
+    session.invalidate();
   });
 
   it('bootstraps the cookie session once and keeps the CSRF proof outside the public snapshot', async () => {
@@ -426,6 +492,42 @@ describe('bearer auth session', () => {
     return { ...host, session };
   }
 
+  it('keeps a shared native credential valid when two session owners bootstrap concurrently', async () => {
+    const host = await signedIn();
+    host.session.invalidate();
+    let requests: Promise<unknown> = Promise.resolve();
+    const attempts: string[] = [];
+    // The real server serializes rotations on its session row. Model the same
+    // transaction boundary while both client owners reach host storage together.
+    const fetch: typeof globalThis.fetch = (url, init) => {
+      if (!String(url).endsWith('/auth/native/refresh'))
+        return host.server.fetch(url, init);
+      attempts.push(JSON.parse(String(init?.body)).attemptId);
+      const result = requests.then(() => host.server.fetch(url, init));
+      requests = result.catch(() => undefined);
+      return result;
+    };
+    const launch = () =>
+      createBrowserAuthSession({
+        baseUrl: BASE_URL,
+        fetch,
+        sessionCarrier: () => host.keychain.carrier,
+      });
+    const a = launch(),
+      b = launch();
+    try {
+      await Promise.all([a.bootstrap(), b.bootstrap()]);
+      expect(a.getSnapshot().status).toBe('authenticated');
+      expect(b.getSnapshot().status).toBe('authenticated');
+      expect(attempts).toHaveLength(2);
+      expect(new Set(attempts).size).toBe(2);
+      expect(host.keychain.stored()).toMatch(/^refresh-/);
+    } finally {
+      a.invalidate();
+      b.invalidate();
+    }
+  });
+
   it('signs in with the tokens from the body: access in memory, refresh in the host keychain', async () => {
     const { session, keychain } = await signedIn();
 
@@ -446,6 +548,127 @@ describe('bearer auth session', () => {
     expect(JSON.stringify(session.getSnapshot())).not.toMatch(
       /access-|refresh-/,
     );
+  });
+
+  it.each([3_000_001, 3_600_001])(
+    'refreshes a native credential before I/O after the timer was suspended until %i',
+    async (now) => {
+      const { session, server, keychain } = await signedIn();
+      const previous = session.requireRequestAuthorization().credential;
+      const refreshToken = keychain.stored();
+      vi.setSystemTime(now);
+      const proofs = await Promise.all(
+        Array.from({ length: 20 }, () => session.getRequestAuthorization()),
+      );
+      expect(
+        proofs.every(
+          (proof) =>
+            proof.credential !== previous &&
+            proof.credential === proofs[0]!.credential,
+        ),
+      ).toBe(true);
+      expect(keychain.stored()).not.toBe(refreshToken);
+      expect(
+        server.received.filter(
+          (request) => request === 'POST /auth/native/refresh',
+        ),
+      ).toHaveLength(1);
+      expect(session.getSnapshot().status).toBe('authenticated');
+      session.invalidate();
+    },
+  );
+
+  it.each([
+    ['before', 0],
+    ['after', 0],
+    ['after', 4_000_000],
+  ] as const)(
+    'recovers a native refresh lost %s server consumption, including restart at %i',
+    async (where, resumedAt) => {
+      const host = nativeHost();
+      let dropped = false;
+      const session = createBrowserAuthSession({
+        baseUrl: BASE_URL,
+        sessionCarrier: () => host.keychain.carrier,
+        fetch: async (input, init) => {
+          if (dropped && String(input).endsWith('/auth/native/refresh')) {
+            dropped = false;
+            if (where === 'after') await host.server.fetch(input, init);
+            throw new TypeError('Synthetic lost response');
+          }
+          return host.server.fetch(input, init);
+        },
+      });
+      const result = await host.api.signIn({
+        email: 'ada@example.com',
+        password: PASSWORD,
+      });
+      if (!result.ok) throw new Error(result.code);
+      await session.establish(result.issued);
+      const original = host.keychain.stored();
+      dropped = true;
+      await expect(session.refresh()).rejects.toThrow();
+      expect(session.getSnapshot().status).toBe('authenticated');
+      await expect(session.requireRealtimeProtocols()).rejects.toThrow();
+      expect(host.keychain.stored()).not.toBe(original);
+      // The pending operation is kept atomically with the old token, so a fresh
+      // process can recover it without replaying a different operation.
+      session.invalidate();
+      vi.setSystemTime(resumedAt);
+      const restarted = host.launch();
+      await restarted.bootstrap();
+      expect(restarted.getSnapshot().status).toBe('authenticated');
+      expect(restarted.requireRequestAuthorization().credential).toMatch(
+        /^access-/,
+      );
+      expect(host.keychain.stored()).toMatch(/^refresh-/);
+      const requests = host.server.received.filter(
+        (request) => request === 'POST /auth/native/refresh',
+      );
+      expect(requests).toHaveLength(
+        (where === 'after' ? 2 : 1) + (resumedAt ? 1 : 0),
+      );
+      restarted.invalidate();
+    },
+  );
+
+  it('bounds transient retry traffic and cancels retry ownership on sign-out', async () => {
+    const host = nativeHost();
+    const session = host.launch();
+    const result = await host.api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    if (!result.ok) throw new Error(result.code);
+    await session.establish(result.issued);
+    host.server.goOffline();
+    await expect(session.refresh()).rejects.toThrow();
+    const calls = host.server.received.length;
+    await Promise.allSettled(
+      Array.from({ length: 20 }, () => session.getRequestAuthorization()),
+    );
+    expect(host.server.received).toHaveLength(calls);
+    expect(vi.getTimerCount()).toBe(1);
+    await session.signOut();
+    expect(host.keychain.stored()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(session.getSnapshot().status).toBe('unauthenticated');
+  });
+
+  it('reports a network reauthorization failure as unavailable rather than a revoked session', async () => {
+    const { session, server } = await signedIn();
+    const rejected = await session.requireRealtimeProtocols();
+    server.goOffline();
+    await expect(
+      session.reauthorizeRealtimeProtocols(rejected),
+    ).rejects.toThrow('AUTH_REFRESH_TEMPORARILY_UNAVAILABLE');
+    expect(session.getSnapshot().status).toBe('authenticated');
+    await expect(
+      session.reauthorizeRealtimeProtocols(rejected),
+    ).rejects.toThrow('AUTH_REFRESH_TEMPORARILY_UNAVAILABLE');
+    session.invalidate();
   });
 
   it('resumes after a restart from the kept refresh token and keeps the rotated one', async () => {
@@ -520,6 +743,101 @@ describe('bearer auth session', () => {
     expect(server.liveSessionCount()).toBe(0);
     expect(server.received.at(-1)).toBe('POST /auth/native/sign-out');
   });
+  it('never refreshes a newer account while recovering an expired replacement', async () => {
+    const host = nativeHost();
+    host.server.addAccount('bea@example.com', PASSWORD);
+    let recoveredToken: string | null = null;
+    let pauseNextLoad = false;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let ready!: () => void;
+    const started = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const carrier = {
+      ...host.keychain.carrier,
+      async compareExchangeRefreshToken(
+        expected: string | null,
+        replacement: string | null,
+      ) {
+        const changed = await host.keychain.carrier.compareExchangeRefreshToken(
+          expected,
+          replacement,
+        );
+        if (changed && replacement === recoveredToken) pauseNextLoad = true;
+        return changed;
+      },
+      async loadRefreshToken() {
+        if (pauseNextLoad) {
+          pauseNextLoad = false;
+          ready();
+          await held;
+        }
+        return host.keychain.carrier.loadRefreshToken();
+      },
+    };
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      sessionCarrier: () => carrier,
+      fetch: async (input, init) => {
+        const response = await host.server.fetch(input, init);
+        if (String(input).endsWith('/auth/native/refresh')) {
+          const issued: unknown = await response.clone().json();
+          if (
+            typeof issued !== 'object' ||
+            issued === null ||
+            !('refreshToken' in issued) ||
+            typeof issued.refreshToken !== 'string'
+          )
+            throw new Error('Issued refresh token required');
+          recoveredToken = issued.refreshToken;
+          // The recovered response's access credential expired while the app was absent.
+          vi.setSystemTime(4_000_000);
+        }
+        return response;
+      },
+    });
+    const a = await host.api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    if (!a.ok) throw new Error(a.code);
+    await session.establish(a.issued);
+    const recovering = session.refresh();
+    await started;
+    const b = await host.api.signIn({
+      email: 'bea@example.com',
+      password: PASSWORD,
+    });
+    if (!b.ok) throw new Error(b.code);
+    await session.establish(b.issued);
+    const newerFamily = host.keychain.stored();
+    const snapshot = session.getSnapshot();
+    release();
+    await recovering;
+    expect(session.getSnapshot()).toBe(snapshot);
+    expect(snapshot).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'bea@example.com' },
+    });
+    expect(host.keychain.stored()).toBe(newerFamily);
+    expect(
+      host.server.received.filter(
+        (request) => request === 'POST /auth/native/refresh',
+      ),
+    ).toHaveLength(1);
+    const restarted = host.launch();
+    await restarted.bootstrap();
+    expect(restarted.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'bea@example.com' },
+    });
+    session.invalidate();
+    restarted.invalidate();
+  });
+
   it('final review: a superseded bearer bootstrap cannot overwrite the newer established family', async () => {
     const host = nativeHost();
     host.server.addAccount('bea@example.com', PASSWORD);
@@ -757,6 +1075,37 @@ describe('bearer auth session', () => {
   });
 });
 
+it('releases a cancelled cookie read lock even if its response body never settles', async () => {
+  let release!: (value: unknown) => void;
+  const body = new Promise<unknown>((resolve) => {
+    release = resolve;
+  });
+  const stalled = sessionResponse('retired');
+  vi.spyOn(stalled, 'json').mockReturnValue(body);
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(stalled)
+    .mockResolvedValueOnce(sessionResponse('current'));
+  const session = createBrowserAuthSession({ baseUrl: BASE_URL, fetch });
+  const retired = session.bootstrap();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(stalled.json).toHaveBeenCalledOnce();
+  await session.establish(undefined);
+  const snapshot = session.getSnapshot();
+  expect(session.requireRequestAuthorization().credential).toBe('current');
+  release({
+    principal,
+    csrfToken: 'retired',
+    expiresAt: 1_800_000,
+    refreshAfter: 1_350_000,
+    providers,
+  });
+  await retired;
+  expect(session.getSnapshot()).toBe(snapshot);
+  expect(session.requireRequestAuthorization().credential).toBe('current');
+  session.invalidate();
+});
+
 describe('passive provider cookie completion proof', () => {
   it('verifies a valid preexisting cookie without publishing, rotating credentials or changing timers', async () => {
     const fetch = vi
@@ -773,7 +1122,7 @@ describe('passive provider cookie completion proof', () => {
     const signal = new AbortController().signal;
     expect(await session.hasVerifiedCookieSession(signal)).toBe(true);
     expect(fetch.mock.calls[1]).toEqual([
-      `${BASE_URL}/auth/session`,
+      `${BASE_URL}/auth/session?refresh=false`,
       { credentials: 'include', signal },
     ]);
     expect(session.getSnapshot()).toBe(snapshot);
@@ -848,4 +1197,22 @@ describe('passive provider cookie completion proof', () => {
     ).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it('native offline sign-out forgets the kept token without inventing a server proof', async () => {
+  const { carrier } = createMemorySessionCarrier('kept-refresh-token');
+  const fetch = vi.fn(async () => {
+    throw new TypeError('Network unavailable');
+  });
+  const session = createBrowserAuthSession({
+    baseUrl: BASE_URL,
+    fetch,
+    sessionCarrier: () => carrier,
+  });
+  await session.bootstrap();
+  expect(session.getSnapshot().status).toBe('failed');
+  await session.signOut();
+  expect(session.getSnapshot().status).toBe('unauthenticated');
+  expect(await carrier.loadRefreshToken()).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

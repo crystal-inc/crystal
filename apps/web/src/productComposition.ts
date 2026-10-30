@@ -1,7 +1,11 @@
 import type { ProductComposition } from '@repo/product/composition';
-import { createLocalProductServices } from '@repo/product/createLocalProductServices';
+import {
+  createProductServices,
+  productAuth,
+} from '@repo/product/createProductServices';
 
 export const webProductComposition = {
   screens: {},
-  services: createLocalProductServices(),
+  auth: productAuth,
+  createServices: (context) => createProductServices({ context }),
 } satisfies ProductComposition;

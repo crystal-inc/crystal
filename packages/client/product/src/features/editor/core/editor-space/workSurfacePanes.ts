@@ -9,6 +9,9 @@ export interface PaneRect {
   readonly height: number;
 }
 
+/** Which edge of the work area Main's pane sits on while split. */
+export type MainPaneSide = 'left' | 'right';
+
 export interface SplitPaneGeometry {
   readonly main: PaneRect;
   readonly side: PaneRect;
@@ -41,14 +44,25 @@ export function splitPaneGeometry(
   workHeight: number,
   layout: EditorPaneLayout | undefined,
   inset: number,
+  mainSide: MainPaneSide = 'left',
 ): SplitPaneGeometry {
   const contentWidth = Math.max(0, workWidth - inset * 3);
   const height = Math.max(0, workHeight - inset * 2);
   const { main, side } = splitEditorWidth(contentWidth, layout);
+  // A mirrored split keeps each pane's share; only the order across changes.
+  const leading = mainSide === 'left' ? main : side;
+  const first = { left: inset, top: inset, height };
+  const second = { left: inset * 2 + leading, top: inset, height };
   return {
-    main: { left: inset, top: inset, width: main, height },
-    gap: { left: inset + main, width: inset },
-    side: { left: inset * 2 + main, top: inset, width: side, height },
+    main:
+      mainSide === 'left'
+        ? { ...first, width: main }
+        : { ...second, width: main },
+    gap: { left: inset + leading, width: inset },
+    side:
+      mainSide === 'left'
+        ? { ...second, width: side }
+        : { ...first, width: side },
     contentWidth,
   };
 }
@@ -89,6 +103,7 @@ export function workSurfacePanes(
   layout: EditorPaneLayout | undefined,
   side: SidePanePresentation,
   inset: number,
+  mainSide: MainPaneSide = 'left',
 ): WorkSurfacePanes {
   const room: PaneRect = {
     left: inset,
@@ -109,6 +124,7 @@ export function workSurfacePanes(
     workHeight,
     layout ? { ...layout, maximizedPaneId: null } : undefined,
     inset,
+    mainSide,
   );
   if (side === 'maximized')
     return {
@@ -127,6 +143,28 @@ export function workSurfacePanes(
   };
 }
 
+/**
+ * The panes while a view is dragged over one side of an unsplit work area:
+ * exactly the split dropping it opens. The new view's pane is `placeholder`,
+ * empty until the drop, and Main has already moved aside to its share.
+ */
+export function splitDropPreviewPanes(
+  workWidth: number,
+  workHeight: number,
+  layout: EditorPaneLayout | undefined,
+  inset: number,
+  placeholder: MainPaneSide,
+): WorkSurfacePanes {
+  return workSurfacePanes(
+    workWidth,
+    workHeight,
+    layout,
+    'split',
+    inset,
+    placeholder === 'left' ? 'right' : 'left',
+  );
+}
+
 /** A box's distances from each edge of the work area. */
 export interface PaneInsets {
   readonly top: number;
@@ -135,16 +173,19 @@ export interface PaneInsets {
   readonly left: number;
 }
 
+/** The insets of the smallest box holding every given pane. */
 function insetsOf(
   workWidth: number,
   workHeight: number,
-  first: PaneRect,
-  last: PaneRect,
+  boxes: readonly PaneRect[],
 ): PaneInsets {
+  const first = boxes[0]!;
+  const left = Math.min(...boxes.map((box) => box.left));
+  const right = Math.max(...boxes.map((box) => box.left + box.width));
   return {
     top: first.top,
-    left: first.left,
-    right: Math.max(0, workWidth - (last.left + last.width)),
+    left,
+    right: Math.max(0, workWidth - right),
     bottom: Math.max(0, workHeight - (first.top + first.height)),
   };
 }
@@ -166,16 +207,10 @@ export function canvasChromeInsets(
   spansSide: boolean,
   mainIsCanvas = true,
 ): PaneInsets {
-  const first =
-    panes.side && spansSide && (!panes.mainVisible || !mainIsCanvas)
-      ? panes.side
-      : panes.main;
-  return insetsOf(
-    workWidth,
-    workHeight,
-    first,
-    spansSide && panes.side ? panes.side : first,
-  );
+  const boxes: PaneRect[] = [];
+  if (panes.mainVisible && mainIsCanvas) boxes.push(panes.main);
+  if (panes.side && spansSide) boxes.push(panes.side);
+  return insetsOf(workWidth, workHeight, boxes.length ? boxes : [panes.main]);
 }
 
 /** Main pane's own box as insets from the work area — what belongs to Main alone. */
@@ -184,5 +219,5 @@ export function mainPaneInsets(
   workHeight: number,
   panes: WorkSurfacePanes,
 ): PaneInsets {
-  return insetsOf(workWidth, workHeight, panes.main, panes.main);
+  return insetsOf(workWidth, workHeight, [panes.main]);
 }

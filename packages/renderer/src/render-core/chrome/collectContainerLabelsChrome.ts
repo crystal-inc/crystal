@@ -42,6 +42,8 @@ import {
   CONTAINER_LABEL_HOVER_ALPHA,
   COMPONENT_LABEL_COLOR,
   COMPONENT_SELECTION_COLOR,
+  SECTION_LABEL_PILL_DARK,
+  SECTION_LABEL_PILL_LIGHT,
 } from '../../config';
 import {
   layoutPreparedContainerLabels,
@@ -143,6 +145,10 @@ export function laidOutContainerLabels(
       selectedIds: inputs.selectedIds,
       hoveredId: inputs.hoveredId,
       colors,
+      pill:
+        inputs.theme === 'dark'
+          ? SECTION_LABEL_PILL_DARK
+          : SECTION_LABEL_PILL_LIGHT,
       measure: inputs.measure,
     },
   );
@@ -175,5 +181,6 @@ export function containerLabelChrome(
     fontSize: l.fontSize,
     color: ((l.color << 8) | alpha) >>> 0,
     text: l.text,
+    ...(l.pill ? { pill: l.pill } : {}),
   };
 }

@@ -4,6 +4,25 @@ import { createNode } from '../../src/nodes/factory';
 import { LocalScene } from '../../src/scene/LocalScene';
 
 describe('LocalScene ownership', () => {
+  it('can exclude its own derived preview without ignoring another owner', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect');
+    graph.addNode(node);
+    const scene = new LocalScene(graph);
+    const own = scene.forOwner(Symbol('fit'));
+    const other = scene.forOwner(Symbol('other'));
+    own.overrideNode(node.id, { transform: { x: 10 } });
+    expect(scene.isEmpty()).toBe(false);
+    expect(scene.isEmpty(own.owner)).toBe(true);
+    other.setHidden(node.id, true);
+    expect(scene.isEmpty(own.owner)).toBe(false);
+    other.clear();
+    expect(scene.isEmpty(own.owner)).toBe(true);
+    own.clear();
+    expect(scene.isEmpty()).toBe(true);
+    graph.destroy();
+  });
+
   it('isolates every projection kind and lets an owner clear only itself', () => {
     const graph = createStandaloneSceneGraph();
     const first = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });

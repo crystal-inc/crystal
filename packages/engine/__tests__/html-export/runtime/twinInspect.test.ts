@@ -24,8 +24,14 @@ function layout(
       bottom: rect.top + rect.height,
       toJSON: () => rect,
     }) as DOMRect;
-  Object.defineProperty(el, 'offsetWidth', { configurable: true, value: offset.width });
-  Object.defineProperty(el, 'offsetHeight', { configurable: true, value: offset.height });
+  Object.defineProperty(el, 'offsetWidth', {
+    configurable: true,
+    value: offset.width,
+  });
+  Object.defineProperty(el, 'offsetHeight', {
+    configurable: true,
+    value: offset.height,
+  });
 }
 
 let uninstall: (() => void) | null = null;
@@ -46,10 +52,20 @@ function setup() {
   const card = document.getElementById('card')!;
   const leaf = document.getElementById('leaf')!;
   layout(frame, { left: 0, top: 0, width: 400, height: 300 });
-  layout(frame.firstElementChild!, { left: 0, top: 0, width: 400, height: 300 });
+  layout(frame.firstElementChild!, {
+    left: 0,
+    top: 0,
+    width: 400,
+    height: 300,
+  });
   layout(card, { left: 20, top: 30, width: 100, height: 40 });
   // A behavior's hover lift: the card's body is painted 15 px above its box.
-  layout(card.firstElementChild!, { left: 20, top: 15, width: 100, height: 40 });
+  layout(card.firstElementChild!, {
+    left: 20,
+    top: 15,
+    width: 100,
+    height: 40,
+  });
   const posted: TwinToHostMessage[] = [];
   const frames: (() => void)[] = [];
   uninstall = installTwinInspect(window, (m) => posted.push(m), {
@@ -69,7 +85,12 @@ function setup() {
     window.dispatchEvent(new MessageEvent('message', { data, source: window }));
   const move = (target: Element, init: MouseEventInit = {}) =>
     target.dispatchEvent(
-      new MouseEvent('pointermove', { bubbles: true, clientX: 50, clientY: 50, ...init }),
+      new MouseEvent('pointermove', {
+        bubbles: true,
+        clientX: 50,
+        clientY: 50,
+        ...init,
+      }),
     );
   return { posted, frames, flush, host, move, leaf, card };
 }
@@ -80,13 +101,19 @@ const geometry = (posted: TwinToHostMessage[]) =>
 describe('installTwinInspect', () => {
   it('reports the select modifier as it changes, and releases it on blur', () => {
     const { posted, move, leaf } = setup();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true }));
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }),
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'a', metaKey: true }),
+    );
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Meta' }));
     move(leaf, { metaKey: true });
     window.dispatchEvent(new Event('blur'));
     // Ctrl is not the select modifier on a Mac.
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }),
+    );
     expect(posted).toEqual([
       { type: 'crystal:modifier', primary: true },
       { type: 'crystal:modifier', primary: false },
@@ -143,7 +170,11 @@ describe('installTwinInspect', () => {
         type: 'crystal:inspect-geometry',
         hover: null,
         selection: [
-          { key: 'frame', nodeId: 'frame', quad: [0, 0, 400, 0, 400, 300, 0, 300] },
+          {
+            key: 'frame',
+            nodeId: 'frame',
+            quad: [0, 0, 400, 0, 400, 300, 0, 300],
+          },
         ],
       },
     ]);
@@ -152,9 +183,9 @@ describe('installTwinInspect', () => {
   it('shows the arrow cursor while on, and stops measuring when off', () => {
     const { posted, frames, flush, host, move, leaf } = setup();
     host({ type: 'crystal:inspect', on: true, keys: [] });
-    expect(document.querySelector('style[data-crystal-inspect]')?.textContent).toContain(
-      'cursor:default',
-    );
+    expect(
+      document.querySelector('style[data-crystal-inspect]')?.textContent,
+    ).toContain('cursor:default');
     host({ type: 'crystal:inspect', on: false, keys: [] });
     expect(document.querySelector('style[data-crystal-inspect]')).toBeNull();
     expect(frames).toHaveLength(0);
@@ -166,7 +197,9 @@ describe('installTwinInspect', () => {
   it('ignores inspect requests from anywhere but the parent window', () => {
     const { frames } = setup();
     window.dispatchEvent(
-      new MessageEvent('message', { data: { type: 'crystal:inspect', on: true, keys: [] } }),
+      new MessageEvent('message', {
+        data: { type: 'crystal:inspect', on: true, keys: [] },
+      }),
     );
     expect(frames).toHaveLength(0);
   });
@@ -177,7 +210,11 @@ describe('occurrenceQuad', () => {
     document.body.innerHTML = '<div id="outer"><div id="box"></div></div>';
     const box = document.getElementById('box')!;
     // 100 × 50 turned 90°: its bounding rect is 50 × 100.
-    layout(box, { left: 10, top: 20, width: 50, height: 100 }, { width: 100, height: 50 });
+    layout(
+      box,
+      { left: 10, top: 20, width: 50, height: 100 },
+      { width: 100, height: 50 },
+    );
     const transforms = new Map<Element, string>([
       [document.getElementById('outer')!, 'matrix(0, 1, -1, 0, 0, 0)'],
     ]);

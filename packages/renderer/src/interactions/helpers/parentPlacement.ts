@@ -1,5 +1,4 @@
 import {
-  getParentWorldOffset,
   invertAffine,
   mapAffinePoint,
   type Affine2D,
@@ -12,7 +11,7 @@ export interface PlacementSize {
   readonly height: number;
 }
 
-/** A bare point: its centre is its top-left, so both parent rules agree on it. */
+/** A bare point: its centre is its top-left. */
 const POINT: PlacementSize = { width: 0, height: 0 };
 
 /** World ↔ parent-local for a box's top-left under one parent. */
@@ -22,17 +21,17 @@ export interface ParentPlacement {
 }
 
 /**
- * An Auto Layout parent carries a box's CENTRE through its full effective
- * affine, so rotation and skew place it exactly; any other parent (and the
- * page root) translates by its world offset.
+ * A parent carries a box's CENTRE through its full effective affine, matching
+ * the world box origin exposed by getWorldTransform and drag presence. The
+ * page root uses the same coordinates as world space.
  */
 export function parentPlacement(
   graph: SceneGraphLike,
   parentId: string | null,
-  autoLayoutAffine: (parentId: string) => Affine2D,
+  worldAffine: (parentId: string) => Affine2D,
 ): ParentPlacement {
-  if (parentId && graph.getNode(parentId)?.components.children?.flexLayout) {
-    const affine = autoLayoutAffine(parentId);
+  if (parentId && graph.getNode(parentId)) {
+    const affine = worldAffine(parentId);
     let inverse: Affine2D | null = null;
     const viaCentre = (
       map: Affine2D,
@@ -51,9 +50,8 @@ export function parentPlacement(
       toWorld: (local, size = POINT) => viaCentre(affine, local, size),
     };
   }
-  const offset = getParentWorldOffset(graph, parentId);
   return {
-    toLocal: (world) => ({ x: world.x - offset.x, y: world.y - offset.y }),
-    toWorld: (local) => ({ x: local.x + offset.x, y: local.y + offset.y }),
+    toLocal: ({ x, y }) => ({ x, y }),
+    toWorld: ({ x, y }) => ({ x, y }),
   };
 }

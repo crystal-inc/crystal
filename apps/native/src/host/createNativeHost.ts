@@ -1,20 +1,21 @@
+import {
+  createNativeFileHost,
+  localFileReference,
+  nativePickedFile,
+} from './nativeFileHost';
+import { registerLocalCloseBarrier } from './localCloseBarrier';
+import { createNativeLocalLibrary } from './local-library/nativeLocalLibrary';
 import { publicApplicationOrigin } from './publicApplicationOrigin';
-import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
-import { open, save } from '@tauri-apps/plugin-dialog';
-import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type {
   ClientHost,
   LocalFileDragEvent,
-  LocalFileReference,
   NativeInvokeTimingSample,
   NavigationHost,
-  PickedFile,
-  PickFilesRequest,
-  PickFilesResult,
   SessionCarrier,
   ToolbarGlassHost,
   ToolbarGlassMode,
@@ -34,6 +35,7 @@ import {
 import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeBrowserHost } from './browserHost';
 import { createNativeColorSampler } from './colorSampler';
+import { createNativeHaptics } from './haptics';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -90,72 +92,12 @@ function createToolbarGlassHost(): ToolbarGlassHost {
   };
 }
 
-async function toBytes(data: Blob | Uint8Array | string): Promise<Uint8Array> {
-  if (typeof data === 'string') return new TextEncoder().encode(data);
-  if (data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
-  return data;
-}
-
-function localFileName(path: string): string {
-  return path.split(/[/\\]/).at(-1) || path;
-}
-
-function localFileReference(path: string): LocalFileReference {
-  return {
-    path,
-    name: localFileName(path),
-    previewUrl: convertFileSrc(path),
-  };
-}
-
 function viewportPosition(position: Readonly<{ x: number; y: number }>) {
   const scaleFactor = window.devicePixelRatio || 1;
   return {
     x: position.x / scaleFactor,
     y: position.y / scaleFactor,
   };
-}
-
-function nativePickedFile(path: string): PickedFile {
-  const name = localFileName(path);
-  let loaded: Promise<File> | undefined;
-  return {
-    name,
-    localReference: localFileReference(path),
-    toFile() {
-      loaded ??= readFile(path).then((bytes) => new File([bytes], name));
-      return loaded;
-    },
-  };
-}
-
-async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
-  try {
-    const selected = await open({
-      multiple: request.selection === 'multiple',
-      directory: false,
-      ...(request.filters?.length
-        ? {
-            filters: request.filters.map((filter) => ({
-              name: filter.label,
-              extensions: [...filter.extensions],
-            })),
-          }
-        : {}),
-    });
-    if (selected === null) return { status: 'cancelled' };
-
-    const paths = Array.isArray(selected) ? selected : [selected];
-    const [first, ...rest] = paths;
-    if (!first) return { status: 'cancelled' };
-    return {
-      status: 'selected',
-      files: [nativePickedFile(first), ...rest.map(nativePickedFile)],
-    };
-  } catch (error) {
-    console.error('Native file selection failed', error);
-    return { status: 'failed', code: 'system', retryable: true };
-  }
 }
 
 async function subscribeLocalFileDrag(
@@ -206,10 +148,13 @@ function createSessionCarrier(
       invoke<string | null>(`${CREDENTIALS_PLUGIN}|load_refresh_token`),
     saveRefreshToken: (token) =>
       invoke<void>(`${CREDENTIALS_PLUGIN}|save_refresh_token`, { token }),
+    compareExchangeRefreshToken: (expected, replacement) =>
+      invoke<boolean>(`${CREDENTIALS_PLUGIN}|compare_exchange_refresh_token`, {
+        expected,
+        replacement,
+      }),
     clearRefreshToken: () =>
       invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
-    refreshAccessToken: () =>
-      invoke<string | null>(`${CREDENTIALS_PLUGIN}|refresh_access_token`),
     // The provider's pages run in the system browser, not in this webview, and come back through
     // the `crystal-auth://` scheme registered with the bundle.
     openProviderSignIn: createProviderSignIn(
@@ -224,10 +169,13 @@ function createSessionCarrier(
 interface CreateNativeHostOptions {
   /** Selected from the authoritative Rust host_platform value at startup. */
   readonly enableBrowser?: boolean;
+  readonly enableLocalLibrary?: boolean;
   readonly enableLocalAi?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
+  /** Force Touch trackpad feedback, played through AppKit. */
+  readonly enableHaptics?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -258,6 +206,21 @@ export function createNativeHost(
       )
     : undefined;
   return {
+    ...(options.enableLocalLibrary
+      ? {
+          registerCloseBarrier: (handlers) =>
+            registerLocalCloseBarrier(
+              {
+                invoke: (command, args) => invoke(command, args),
+                listen: (listener) =>
+                  listen('crystal:close-requested', (event) =>
+                    listener(event.payload),
+                  ),
+              },
+              handlers,
+            ),
+        }
+      : {}),
     ...(options.mcp ? { mcp: options.mcp } : {}),
     ...(options.enableBrowser
       ? {
@@ -272,20 +235,9 @@ export function createNativeHost(
     publicApplicationOrigin: () =>
       publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
     files: {
-      pickFiles,
+      ...createNativeFileHost(),
       exposesLocalFileReferences: true,
       subscribeLocalFileDrag,
-      async save(data, filename) {
-        try {
-          const path = await save({ defaultPath: filename });
-          if (!path) return 'cancelled';
-          await writeFile(path, await toBytes(data));
-          return 'saved';
-        } catch (error) {
-          console.error('Native file save failed', error);
-          return 'failed';
-        }
-      },
     },
     renderer: {
       kind: 'native',
@@ -382,10 +334,30 @@ export function createNativeHost(
     },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
+    ...(options.enableLocalLibrary
+      ? {
+          ...(() => {
+            const localLibrary = createNativeLocalLibrary({
+              invoke: (command, input) => invoke(command, input),
+            });
+            return {
+              localLibrary,
+              localLibraryIdentity: localLibrary.identity,
+            };
+          })(),
+        }
+      : {}),
     sessionCarrier: createSessionCarrier(
       options.documentLocation ?? window.location,
       options.providerSignInPorts,
     ),
+    ...(options.enableHaptics
+      ? {
+          haptics: createNativeHaptics((command, args) =>
+            invoke(command, args),
+          ),
+        }
+      : {}),
     ...(options.enableColorSampling
       ? {
           colorSampler: createNativeColorSampler(() =>

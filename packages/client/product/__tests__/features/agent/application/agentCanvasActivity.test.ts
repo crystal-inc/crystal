@@ -37,6 +37,45 @@ const scope = (
 });
 
 describe('document agent canvas activity', () => {
+  it('tracks a child without claiming a canvas frame when target is omitted', () => {
+    const store = createAgentCanvasActivityStore();
+    store.notePending('s1', 't1', ['selected'], 'p1');
+    store.ready('s1');
+    store.receive('s1', event(1, { kind: 'turn.started', ordinal: 1 }), 'live');
+    store.receive(
+      's1',
+      event(2, {
+        kind: 'agent.spawned',
+        childSessionId: 'cs1',
+        childTurnId: 'ct1',
+        toolCallId: 'spawn-1',
+        index: 0,
+        frameId: null,
+        name: 'Code',
+        brief: 'Inspect the project.',
+        modelId: 'device-model',
+      }),
+      'live',
+    );
+    expect(
+      store.getSnapshot().runs.find((run) => run.turnId === 'ct1'),
+    ).toMatchObject({ frameIds: [] });
+    store.receive(
+      's1',
+      event(3, {
+        kind: 'agent.completed',
+        childSessionId: 'cs1',
+        childTurnId: 'ct1',
+        frameId: null,
+        status: 'completed',
+        code: null,
+      }),
+      'live',
+    );
+    expect(store.getSnapshot().runs.map((run) => run.turnId)).toEqual(['t1']);
+    store.dispose();
+  });
+
   it('keeps context reads from claiming or retargeting established frame work', () => {
     const store = createAgentCanvasActivityStore();
     store.notePending('s1', 't1', ['selected'], 'p1');

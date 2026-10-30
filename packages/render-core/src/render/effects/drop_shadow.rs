@@ -3,8 +3,11 @@
 //! `effects` module doc for the SIGMA / SPREAD / STROKE-ONLY / EFFECT-ORDER
 //! provenance notes that govern this file.
 
+use crate::render::strokes::stroke_outline;
+use crate::scene::paint_data::PointsData;
+
 use skia_safe::{
-    image_filters, BlurStyle, Canvas, MaskFilter, Paint, PaintStyle, Path, PathBuilder, PathOp,
+    image_filters, BlurStyle, Canvas, MaskFilter, Paint, PaintStyle, Path, PathOp,
     RRect, Rect,
 };
 
@@ -139,15 +142,15 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
         StrokePosition::Center
     };
     let ring = match position {
-        StrokePosition::Center => stroke_fill_path(&base, ring_width)?,
+        StrokePosition::Center => stroke_fill_path(&base, ring_width, shape.points.as_ref())?,
         // Same construction as the stroke pass's clip/erase routes, but as
         // path ops so the result is a fillable silhouette: a doubled-width
         // band intersected with (inside) / subtracted by (outside) the body.
         StrokePosition::Inside => {
-            stroke_fill_path(&base, 2.0 * ring_width)?.op(&base, PathOp::Intersect)?
+            stroke_fill_path(&base, 2.0 * ring_width, shape.points.as_ref())?.op(&base, PathOp::Intersect)?
         }
         StrokePosition::Outside => {
-            stroke_fill_path(&base, 2.0 * ring_width)?.op(&base, PathOp::Difference)?
+            stroke_fill_path(&base, 2.0 * ring_width, shape.points.as_ref())?.op(&base, PathOp::Difference)?
         }
     };
     Some(ShadowGeometry::Geometric(ring))
@@ -156,13 +159,11 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
 /// The fill path of `path` stroked at `width` (centered) — Skia's
 /// `fill_path_with_paint`. `None` when Skia reports a hairline (nothing
 /// fillable at this width).
-fn stroke_fill_path(path: &Path, width: f32) -> Option<Path> {
+fn stroke_fill_path(path: &Path, width: f32, endpoints: Option<&PointsData>) -> Option<Path> {
     let mut paint = Paint::default();
     paint.set_style(PaintStyle::Stroke);
     paint.set_stroke_width(width);
-    let mut dst = PathBuilder::new();
-    skia_safe::path_utils::fill_path_with_paint(path, &paint, &mut dst, None, None)
-        .then(|| dst.detach())
+    stroke_outline(path, &paint, endpoints)
 }
 
 /// Draw every VISIBLE dropShadow of `shape` into `canvas` (whose matrix

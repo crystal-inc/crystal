@@ -57,6 +57,7 @@ pub enum BrowserEvent {
     },
     FocusAddress,
     NewTab,
+    CloseTab,
     SelectTab {
         number: u8,
     },
@@ -120,6 +121,37 @@ impl BrowserHtmlDocument {
             Ok(())
         }
     }
+}
+
+/// Live screenshot options shared by app and MCP. Defaults are resolved natively.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserScreenshotOptions {
+    pub viewport: Option<ScreenshotViewport>,
+    pub target: Option<ScreenshotTarget>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ScreenshotViewport {
+    Named(UserViewport),
+    Size { width: u32, height: u32 },
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserViewport {
+    User,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ScreenshotTarget {
+    Named(ScreenshotArea),
+    Element { selector: String },
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenshotArea {
+    Viewport,
+    Page,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq)]

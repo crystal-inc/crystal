@@ -91,16 +91,16 @@ their first blocked lane, and account/auth/network failures still reject.
 
 Consumers import through explicit subpaths — there is no root barrel.
 
-| Import                                     | What                                                                                                                                                                                                                    |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@repo/product/ProductApp`                 | the whole application, rendered by a host                                                                                                                                                                               |
-| `@repo/product/composition`                | service composition for the running app                                                                                                                                                                                 |
-| `@repo/product/createLocalProductServices` | the local (browser/native) service set                                                                                                                                                                                  |
-| `@repo/product/platform`                   | `ClientHost` contract + registry                                                                                                                                                                                        |
-| `@repo/product/editor-engine`              | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
-| `@repo/product/bench`                      | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
-| `@repo/product/testing`                    | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
-| `@repo/product/styles.css`                 | the product stylesheet                                                                                                                                                                                                  |
+| Import                                | What                                                                                                                                                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@repo/product/ProductApp`            | the whole application, rendered by a host                                                                                                                                                                               |
+| `@repo/product/composition`           | service composition for the running app                                                                                                                                                                                 |
+| `@repo/product/createProductServices` | the account-scoped Pro/Free service factory                                                                                                                                                                             |
+| `@repo/product/platform`              | `ClientHost` contract + registry                                                                                                                                                                                        |
+| `@repo/product/editor-engine`         | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
+| `@repo/product/testing`               | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
+| `@repo/product/styles.css`            | the product stylesheet                                                                                                                                                                                                  |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
 the real editor to count work. A harness supplying its own state provider or
@@ -125,7 +125,7 @@ interface ClientHost {
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
-  sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and optional owned refresh
+  sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
@@ -157,19 +157,6 @@ revokes the whole session when a spent refresh token comes back. Request sites
 never branch on the carrier: they apply the session's `RequestAuthorization`
 (credentials mode plus headers) as given.
 
-The packaged native carrier implements `refreshAccessToken`: the native process
-owns the complete load, exchange and Keychain replacement, coalesces concurrent
-calls, and finishes persistence even when a source reload destroys the waiting
-document. Only the access token returns through IPC. Native saves and clears
-share that operation lock, so a late refresh cannot overwrite sign-in or logout.
-The host retains only the newest pending save or clear intent in memory when the
-credential store fails, and retries it before reading or spending another token.
-The endpoint comes from the build's trusted Tauri plugin configuration and cannot
-be supplied by a document; redirects are refused and the complete exchange has
-a 30-second deadline (10 seconds to connect). Other bearer carriers retain
-the product-owned exchange. Retiring product authority never forgets an exchange
-still in flight, and bootstrap drains it before reading the kept token again.
-
 A bearer carrier also runs provider sign-in (`openProviderSignIn`): the product
 makes a PKCE pair, the host opens the server's start URL with
 `client=native&code_challenge=…` in the system browser and returns the one-time
@@ -196,7 +183,7 @@ implementations. Shared product code is the default, and a capability on
 src/
 ├── ProductApp.tsx        — the application root
 ├── composition.ts        — service composition
-├── createLocalProductServices.ts
+├── createProductServices.ts
 ├── navigation/           — router provider + route table
 ├── platform/             — ClientHost contract, registry, probes (.web / .tauri), saveFile
 ├── shared/               — cross-feature: api client, app-shell, panel, overlays,
@@ -353,13 +340,24 @@ conversation store.
 `useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
 and `templates/primary/AgentChatPanel` connects them to the editor.
 
-The composer attaches files from the picker or native drop and links through
-**Attach link**. `AgentSessionService.sendMessage` uploads files for the session
+A new conversation opens on the composer alone — no heading or starter
+prompts. The composer is the work-surface variant of `AiChatInput`: the prompt
+card sits on a tray whose strip carries the attachment chips and **Add images
+or files**, which attaches from the picker; files can also be dropped natively.
+`AgentSessionService.sendMessage` uploads files for the session
 when the message is sent (`features/agent/application/uploadAgentAttachments`,
 tus), then sends the attachment IDs. For a text-only device model, the composer
-warns that attached images cannot be viewed.
+warns that attached images cannot be viewed. The model picker shows only the
+chosen model's name, with an icon for where it runs (this device or AI Crystal).
 
-A completed turn with server eligibility offers **Undo turn**. The server replays that
+The chat shows a session only once its history has drained (`useAgentTimeline`
+holds the last settled snapshot while a replay folds), so a finished turn never
+reads as running during a reload. A turn's outcome reads as the agent's closing
+line (an alert when it failed); per-turn activity notices and look screenshots
+stay inside the collapsed activity history.
+
+A failed turn the server can retry offers **Try again**, beside **Undo turn**
+when both apply. A completed turn with server eligibility offers **Undo turn**. The server replays that
 turn's writes, applies one safe compensation and records a receipt. Reloads and
 other tabs see the same result. If a later edit overlaps, the server preserves
 that edit and reports the skipped changes; a full conflict leaves the turn
@@ -468,6 +466,75 @@ at their key rather than carrying a `data:` URL. Known gaps: the device copy is
 never evicted, and an image whose outbox enqueue fails stays on this device only
 (reported in the console, not to the user).
 
+## Pages, spaces and splits
+
+The titlebar strip is two lists. **Pages** on the left are open pages (grouped
+by document when more than one is open), followed by **New page**. **Spaces** on
+the right, after a divider, are everything else: browsers and splits.
+
+A split is a tab of its own (`EditorSplitResource` in
+`core/editor-tabs/editorTabs.ts`): Main's view — a page or a browser, which keeps
+its own tab — on `mainSide`, and one second view, side-pane content anchored to
+the split tab. Clicking a page shows it alone; clicking the split shows both.
+Opening anything beside Main (**Open in split**, **Open in browser**, a browser
+popup) makes a split of the view on screen, or replaces the second view of the
+split on screen.
+
+Dragging a tab onto the left or right half of the work area
+(`useEditorTabActions().dropOnSide`): an inactive page or browser splits with the
+view on screen, landing on that half; the view on screen dropped on a half
+moves there and leaves the other half to `SpacePicker`, a grid of every page
+and open browser plus a new page or browser. A page's card shows its stored
+page preview (`usePagePreviews`, from `WorkspaceCatalog.pagePreviews` of the
+catalog that lists the file); a page with nothing on it shows "Empty page",
+and one whose preview is not stored yet shows its name alone. Inside a split,
+dropping on Main's half replaces Main's view and on the other half the second
+view. A browser placed beside Main moves: its address
+opens there and its own tab closes. Closing a browser closes the splits showing
+it in Main; closing a split returns to the view it showed in Main.
+
+### Page previews of a local file
+
+A local file's page previews are rendered on this device
+(`core/page-previews`, mounted for an open document whose `WorkspaceRef` is
+`local`); a hosted file's come from the server. The editor's thread does no
+rendering: once it is idle (`requestIdleCallback`, 2 s at most) it hands one
+snapshot of the document to a module worker, then forwards its Yjs updates,
+coalesced per frame. The worker holds a replica of the document, fingerprints
+the pages it is asked about (`workspacePageFingerprints`) and renders those
+whose stored fingerprint differs on an `OffscreenCanvas` through render-core's
+wasm — 720 × 450, framed on the page's primary content (`fillRatio` 0.92, at
+most 2×), on the page's own background. Every page is asked about on start
+and again once the document has been quiet for 2.5 s after an edit — every
+page, since a page that instances a component set on another page changes with
+it, and the fingerprints say which pages did. Pictures are committed one at a
+time in arrival order against the fingerprint the store held, so a late one
+never replaces a newer one (a commit another writer beat is written once more
+over it), and a deleted page loses its record. An empty page is never
+rendered: the worker answers it as empty and its stored picture, if any, is
+removed, so the picker shows "Empty page". A picture with something missing
+is rendered again at most 8 times per fingerprint in a session. The worker
+asks the editor for what only it has: the wasm bytes, the bundled faces, the
+faces a page's text needs (the editor's own font residency) and the document's
+images; an image it cannot read is left out and the picture marked
+`incomplete`, which is rendered again on the next start. The worker's imports
+are held to the engine, workspace, format and renderer packages
+(`localPagePreviewBaker.test.ts`).
+
+In the app the worker is a Blob (inlined in a build, a Blob importing the
+served module in dev; `startPagePreviewWorker.tauri.ts`), and WebKit drops what
+is posted to a module worker before its module has run, so the editor waits for
+its `started` before sending anything. A host whose workers cannot render (no
+WebGL2 `OffscreenCanvas`) stops forwarding updates and bakes the same pages
+on the editor's thread instead, one page per idle slice, from one snapshot per
+pass while the document holds still. A compact-backed document bakes that way
+from the start: its changes are batches a worker replica of Yjs updates could
+not follow. In the browser the worker is the module
+the build emits beside the app. `apps/native/__tests__/host/pagePreviewWorker.webkit.test.ts`
+runs the app's worker in WebKit, built and served, from a page on another
+origin, and `apps/web/__tests__/host/pagePreviewWorker.chromium.test.ts` the
+web build's in Chromium.
+
 ## File exchange
 
 `features/crystal-file` moves a design in and out as a `.crystal` file. Every
@@ -475,11 +542,11 @@ FORMAT step is `@repo/crystal-format`'s; saving the file (`saveFile`) and
 registering the new workspace (`registerImportedWorkspace`) are this
 package's. Export (`Export .crystal` in the editor's workspace menu and on a
 dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` →
-`saveFile`. A dashboard export borrows the document without seeding it, so a
-workspace this device has never opened — one with no local copy — is refused
-(`CrystalExportError` `not-local`, shown as "Open this workspace once before
-exporting it.") rather than exported as an empty seed that would later merge
-into the server's document. Import (`Import .crystal` on the dashboard, or a
+`saveFile`. Dashboard exports borrow an explicit `WorkspaceRef` through the
+application document service, verify hosted export access, and drain the
+native persistence barrier before capturing bytes. Hosted acquisition waits
+for authenticated authority; the helper never guesses a document store from
+an ID. Import (`Import .crystal` on the dashboard, or a
 web drop on the workspace list) refuses a file over `MAX_CONTAINER_BYTES`
 before reading it, then runs `unpack` and a strict `parse`, and refuses a
 design with no pages, so a refused file creates no workspace; it then
@@ -503,11 +570,12 @@ imports through the button only.
 `@repo/engine/html-export` document with behavior running — in a sandboxed
 (`allow-scripts`) iframe laid exactly over the frame on a dimmed canvas
 (render-core paints the dim from `getFocusFrameId`). It is entered from the
-**Preview** split button in the properties panel — the main button is Focus,
-the arrow lists Focus and, where the host has an embedded browser, **Open in
-browser**, so web shows Focus only — from the canvas context menu, or with
-**Shift+F** (`FOCUS_SHORTCUT` in the editor's shortcut table; plain `F` is the
-Frame tool). Shift+F inside Focus leaves it, from the editor window or from the
+**Preview** split button in the properties panel — where the host has an
+embedded browser the main button is **Open in browser** and the arrow lists it
+and Focus; on web the main button is Focus and the arrow lists Focus only —
+from the canvas context menu, or with
+**Alt+F** (Option+F on macOS; `FOCUS_SHORTCUT` in the editor's shortcut table;
+plain `F` is the Frame tool). Alt+F inside Focus leaves it, from the editor window or from the
 twin, which forwards it unless a page text field has focus.
 `resolveFocusFrame` decides the frame: the single top-level frame that is, or
 contains, the whole selection (an instance layer anchors through its instance),
@@ -551,9 +619,9 @@ same page by root). Encoded images (128, by content hash) and font tuples (64,
 re-resolved each session) come from `focusAssetCache`, a per-document cache
 scope.
 
-- **Input.** A click on the dimmed canvas, Esc, Shift+F or the bar's ✕ exits;
+- **Input.** A click on the dimmed canvas, Esc, Alt+F or the bar's ✕ exits;
   a drag or a Space-held click pans; the wheel pans or zooms. The twin forwards
-  Escape, Shift+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
+  Escape, Alt+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
   the canvas on a modifier wheel or pinch and otherwise pans only by the axes
   the page could not scroll itself. Panning works over the twin as over the
   canvas: while Space is held — in the editor window, or in the twin, which
@@ -707,9 +775,11 @@ the repo's testing conventions.
 The shared product owns independent Teams, membership/settings/avatar, private projects,
 Personal Drafts/Shared with me, authenticated project/file Share, invitations/access requests,
 notifications/activity and resource transfer/trash recovery. Administrative owner/admin/member
-roles are separate from content view/edit rights: Team owners and admins automatically view
-private Team content. Edit requires resource ownership or an explicit content grant;
-Team administration grants no Personal Drafts access.
+roles determine administrative powers. Team owners and admins can edit every Team project
+and file, including private content, regardless of stored default content access. Members use
+default view/edit access on inherited content, plus explicit resource grants or valid links.
+Team administration grants no Personal Drafts access; Team ownership transfer and deletion
+remain owner-only.
 Organizations and collaborative presence/cursors are outside this feature.
 
 The catalog owns resource query namespaces, cache invalidation and current resource link proof.
@@ -733,3 +803,25 @@ public application origin paired to its backend; missing/invalid configuration m
 unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-teams-release-checklist.md)
 for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
 establish browser/native runtime or production release readiness.
+
+## Free and Pro product access
+
+One composition supports two server-issued editions. `pro` retains cloud catalog/document synchronization, collaboration and Crystal AI. `free` creates native files and contacts only authentication and signed-update endpoints. Native local files are also available explicitly to Pro accounts and never join the cloud outbox. An unavailable or malformed access response never implies a Pro grant.
+
+The Pro agent origin owns one combined cancellation signal per verified hosted scope. Repeated document/catalog captures reuse that identity; a new capture must not reset the live conversation or its Undo history. Account/edition retirement aborts the same owner.
+
+`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links, autocomplete and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
+
+The macOS local catalog exposes its library location, retained trash, explicit legacy-browser migration and recovery import. Migration copies a claimed source into a separate verified native library and retains the original. Full-document emergency exports import as separate idempotent files; pending-state archives require the original account, library and bootstrap. Regular edits save continuously; only real storage failures present Retry and recovery actions.
+
+Native imports and editor views share the resource owner of the exact pooled
+document. Its storage lease survives catalog closure and import handoff. An
+ordinary reopen keeps the existing lazy resource bootstrap; complete resource
+audits run explicitly before import publication. Preview snapshots carry an
+in-memory reader for their native origin, including after the editor closes;
+their immutable scene checkpoint and the existing render queue stay unchanged.
+Font exchange retains subset coverage, axes and fallback metadata. Legacy
+compact storage, future schemas and incomplete resource bundles are refused
+without changing their original databases.
+
+Hosts without durable local storage show the macOS download screen. Installer links come only from explicit HTTPS `installerUrl` fields in the public release manifest. Enable new Free-account distribution only after a compatible native release and both supported installer links are published and verified.

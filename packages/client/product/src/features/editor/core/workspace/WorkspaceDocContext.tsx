@@ -16,12 +16,40 @@ import {
   type ReactNode,
 } from 'react';
 import type { TokenStore } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '@repo/workspace';
+import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
+import type { WorkspaceStorageBinding } from '@repo/workspace/persistence';
 import type {
   WorkspaceHeadSnapshotV1,
   WorkspaceHeadStore,
 } from './workspaceHead';
 
+export interface WorkspaceDocumentBinding {
+  readonly ref: WorkspaceRef;
+  readonly storage?: WorkspaceStorageBinding;
+}
+const WorkspaceDocumentBindingContext =
+  createContext<WorkspaceDocumentBinding | null>(null);
+export function WorkspaceDocumentBindingProvider({
+  value,
+  children,
+}: {
+  value: WorkspaceDocumentBinding;
+  children: ReactNode;
+}) {
+  return (
+    <WorkspaceDocumentBindingContext value={value}>
+      {children}
+    </WorkspaceDocumentBindingContext>
+  );
+}
+export function useOptionalWorkspaceDocumentBinding() {
+  return use(WorkspaceDocumentBindingContext);
+}
+export function useWorkspaceRef(): WorkspaceRef {
+  const binding = useOptionalWorkspaceDocumentBinding();
+  if (!binding) throw new Error('Workspace origin is missing');
+  return binding.ref;
+}
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
 const WorkspaceHeadCtx = createContext<WorkspaceHeadStore | null>(null);
 
@@ -65,7 +93,7 @@ export function WorkspaceHeadProvider({
   value,
   children,
 }: {
-  value: WorkspaceHeadStore;
+  value: WorkspaceHeadStore | null;
   children: ReactNode;
 }) {
   return <WorkspaceHeadCtx value={value}>{children}</WorkspaceHeadCtx>;
@@ -86,7 +114,7 @@ export function WorkspaceConnectionProvider({
   value,
   children,
 }: {
-  value: WorkspaceConnectionActions;
+  value: WorkspaceConnectionActions | null;
   children: ReactNode;
 }) {
   return (

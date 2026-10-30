@@ -1,0 +1,45 @@
+import type { StoredWorkspaceRef } from './storedWorkspaceRef';
+import type {
+  WorkspaceDoc,
+  WorkspaceRef,
+  WorkspaceOrigin,
+} from '@repo/workspace';
+import type { WorkspaceStorageBinding } from '@repo/workspace/persistence';
+import type { WorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import type {
+  DocumentLifecycle,
+  WorkspaceRealtimeConfiguration,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+export interface OpenedWorkspace {
+  readonly doc: WorkspaceDoc;
+  readonly ref: WorkspaceRef;
+  readonly durability: 'browser' | 'disk';
+  readonly authority: WorkspaceEditAuthority;
+  readonly storage?: WorkspaceStorageBinding;
+  close(): Promise<void>;
+}
+export type HostedWorkspaceConfiguration = WorkspaceRealtimeConfiguration & {
+  assertCanExport?: () => Promise<void>;
+};
+export interface WorkspaceDocumentService {
+  reference(workspaceId: string, origin?: WorkspaceOrigin): WorkspaceRef;
+  restore(reference: StoredWorkspaceRef | string): WorkspaceRef;
+  assertCanExport(reference: WorkspaceRef): Promise<void>;
+  open(ref: WorkspaceRef, signal: AbortSignal): Promise<OpenedWorkspace>;
+  localRecoveryDocuments?(): Promise<
+    readonly { doc: WorkspaceDoc; ref: WorkspaceRef }[]
+  >;
+  flush(): Promise<void>;
+  readonly hostedLifecycle: DocumentLifecycle;
+  captureHosted(ref: WorkspaceRef): HostedWorkspaceConfiguration;
+}
+
+export class LocalWorkspaceOpenError extends Error {
+  readonly code = 'LOCAL_LIBRARY_OPEN_FAILED';
+  readonly ref: WorkspaceRef;
+  constructor(ref: WorkspaceRef, cause: unknown) {
+    super('Could not open this file from the local library.', { cause });
+    this.name = 'LocalWorkspaceOpenError';
+    this.ref = ref;
+  }
+}
