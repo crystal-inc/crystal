@@ -162,26 +162,82 @@ it('detach closes the document and unsubscribes', async () => {
   expect(f.calls).toEqual([]);
 });
 
-it('a failed push schedules a bounded reopen instead of throwing', async () => {
+it('a burst of failing pushes pauses pushes and keeps one pending reopen until the helper recovers', async () => {
   vi.useFakeTimers();
   const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
+  const statuses: string[] = [];
+  attachLocalAgentDocument(doc, f.host, { onStatus: (s) => statuses.push(s) });
   await vi.advanceTimersByTimeAsync(0);
   f.host.pushEditorUpdate.mockRejectedValue(
     Object.assign(new Error('busy'), { code: 'UNAVAILABLE' }),
   );
   f.host.openDocument.mockClear();
-  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-  expect(() => addRect(doc)).not.toThrow();
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(f.host.openDocument.mock.calls.length).toBeGreaterThanOrEqual(1);
   f.host.openDocument.mockRejectedValue(new Error('down'));
-  f.host.openDocument.mockClear();
+  for (let i = 0; i < 20; i++) addRect(doc);
+  await vi.advanceTimersByTimeAsync(0);
+  // only the first push reached the helper; the rest were paused
+  expect(f.host.pushEditorUpdate.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(statuses.at(-1)).toBe('recovering');
+  // reopen retries are sequential with growing delay, never concurrent, never given up
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  const attempts = f.host.openDocument.mock.calls.length;
+  expect(attempts).toBeGreaterThan(6);
+  const pushes = f.host.pushEditorUpdate.mock.calls.length;
+  addRect(doc);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.host.pushEditorUpdate.mock.calls.length).toBe(pushes);
+  // helper becomes available
+  f.host.openDocument.mockResolvedValue(undefined);
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(statuses.at(-1)).toBe('in-sync');
+  const opened = f.host.openDocument.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  expect(f.host.openDocument.mock.calls.length).toBe(opened);
+  // pushing resumes
+  f.host.pushEditorUpdate.mockResolvedValue(undefined);
+  addRect(doc);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.host.pushEditorUpdate.mock.calls.length).toBeGreaterThan(pushes);
+});
+
+it('TOO_LARGE is terminal: reported, no retries, no pushes', async () => {
+  vi.useFakeTimers();
+  const f = fakeHost();
+  const statuses: string[] = [];
+  f.host.openDocument.mockRejectedValue(
+    Object.assign(new Error('big'), { code: 'TOO_LARGE' }),
+  );
+  attachLocalAgentDocument(doc, f.host, { onStatus: (s) => statuses.push(s) });
+  await vi.advanceTimersByTimeAsync(0);
+  addRect(doc);
   f.emit({ kind: 'resync', documentId: doc.id });
-  await vi.advanceTimersByTimeAsync(600_000);
-  // bounded: stops retrying and reports
-  expect(f.host.openDocument.mock.calls.length).toBeLessThanOrEqual(6);
-  expect(err).toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(statuses).toEqual(['too-large']);
+  expect(f.host.openDocument).toHaveBeenCalledTimes(1);
+  expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
+});
+
+it('a new attach opens only after the previous detach closed', async () => {
+  const f = fakeHost();
+  let releaseClose!: () => void;
+  f.host.closeDocument.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        releaseClose = () => {
+          f.calls.push(`close:${doc.id}`);
+          resolve();
+        };
+      }),
+  );
+  const detach = attachLocalAgentDocument(doc, f.host);
+  await flush();
+  detach();
+  attachLocalAgentDocument(doc, f.host);
+  await flush();
+  expect(f.calls).toEqual([`open:${doc.id}`]);
+  releaseClose();
+  await flush();
+  expect(f.calls).toEqual([`open:${doc.id}`, `close:${doc.id}`, `open:${doc.id}`]);
 });
 
 it('exports the agent origin', () => {
