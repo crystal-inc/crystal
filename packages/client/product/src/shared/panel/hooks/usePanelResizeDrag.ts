@@ -8,6 +8,8 @@ interface DragState {
   /** Pointer position on the panel's own axis at pointerdown. */
   startPosition: number;
   startSize: number;
+  pointerId: number;
+  release: () => void;
 }
 
 interface PanelResizeDragBindings {
@@ -15,6 +17,7 @@ interface PanelResizeDragBindings {
   onPointerMove: (e: PointerEvent<HTMLElement>) => void;
   onPointerUp: (e: PointerEvent<HTMLElement>) => void;
   onPointerCancel: (e: PointerEvent<HTMLElement>) => void;
+  onLostPointerCapture: (e: PointerEvent<HTMLElement>) => void;
 }
 
 /**
@@ -37,57 +40,68 @@ interface PanelResizeDragBindings {
 export function usePanelResizeDrag(): PanelResizeDragBindings {
   const { state, actions } = usePanelContext();
   const dragRef = useRef<DragState | null>(null);
-  const releaseCursorRef = useRef<(() => void) | null>(null);
 
   const axis = panelAxis(state.side);
 
-  useMountEffect(() => () => {
-    const wasDragging = dragRef.current !== null;
+  const finishDrag = useCallback(() => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    // Releasing capture can synchronously report lostpointercapture.
     dragRef.current = null;
-    if (wasDragging) actions.endResize?.();
-    document.body.style.userSelect = '';
-    releaseCursorRef.current?.();
-    releaseCursorRef.current = null;
-  });
+    drag.release();
+  }, []);
+
+  useMountEffect(() => finishDrag);
 
   const onPointerDown = useCallback(
     (e: PointerEvent<HTMLElement>) => {
+      if (dragRef.current) return;
       e.preventDefault();
-      // Before the origin is recorded, so a provider that measures on
-      // `beginResize` measures the layout the gesture STARTS from.
+      // Measure the range before taking the gesture's origin.
       actions.beginResize?.();
+      const target = e.currentTarget;
+      const pointerId = e.pointerId;
+      const previousUserSelect = document.body.style.userSelect;
+      let releaseCursor: (() => void) | undefined;
       dragRef.current = {
         startPosition: axis === 'x' ? e.clientX : e.clientY,
         startSize: state.size,
+        pointerId,
+        release: () => {
+          window.removeEventListener('blur', finishDrag);
+          releaseCursor?.();
+          document.body.style.userSelect = previousUserSelect;
+          try {
+            if (target.hasPointerCapture(pointerId)) {
+              target.releasePointerCapture(pointerId);
+            }
+          } catch {
+            // Capture may already be gone, or unsupported.
+          }
+          // Release the blocking layer even if the owner's persistence fails.
+          actions.endResize?.();
+        },
       };
-      let captured = false;
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        captured = true;
-      } catch {
-        // setPointerCapture is a no-op / unimplemented in some environments.
-      }
-      // `user-select` on <body> is inherited too, but measurably free in both
-      // engines — it is the CURSOR that was costing a ~280ms style recalc of the
-      // whole document in WebKit. That one moves to a single overlay node.
+      window.addEventListener('blur', finishDrag);
       document.body.style.userSelect = 'none';
-      // Only with capture: the overlay is hit-tested (it has to be, or it would
-      // supply no cursor), so without capture it would swallow the very moves
-      // this drag runs on. Uncaptured drags keep the plain, un-styled cursor
-      // rather than losing the gesture.
-      if (captured) {
-        releaseCursorRef.current = holdDragCursor(
+      try {
+        target.setPointerCapture(pointerId);
+        // This hit-tested layer supplies the cursor without restyling the page.
+        // It is safe only while this handle owns pointer capture.
+        releaseCursor = holdDragCursor(
           axis === 'x' ? 'col-resize' : 'row-resize',
         );
+      } catch {
+        // Uncaptured drags keep the plain cursor, so no layer swallows moves.
       }
     },
-    [actions, axis, state.size],
+    [actions, axis, state.size, finishDrag],
   );
 
   const onPointerMove = useCallback(
     (e: PointerEvent<HTMLElement>) => {
       const drag = dragRef.current;
-      if (!drag) return;
+      if (!drag || drag.pointerId !== e.pointerId) return;
       const delta = (axis === 'x' ? e.clientX : e.clientY) - drag.startPosition;
       const signed = panelGrowsPositive(state.side) ? delta : -delta;
       actions.resize(drag.startSize + signed);
@@ -97,24 +111,9 @@ export function usePanelResizeDrag(): PanelResizeDragBindings {
 
   const endDrag = useCallback(
     (e: PointerEvent<HTMLElement>) => {
-      if (!dragRef.current) return;
-      dragRef.current = null;
-      actions.endResize?.();
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Ignore — capture was never established.
-      }
-      document.body.style.userSelect = '';
-      // Idempotent, and reached on both pointerup and pointercancel — the layer
-      // covers the whole viewport, so failing to remove it would leave the app
-      // unclickable, which is a worse failure than the stall this fixes.
-      releaseCursorRef.current?.();
-      releaseCursorRef.current = null;
+      if (dragRef.current?.pointerId === e.pointerId) finishDrag();
     },
-    [actions],
+    [finishDrag],
   );
 
   return {
@@ -122,5 +121,6 @@ export function usePanelResizeDrag(): PanelResizeDragBindings {
     onPointerMove,
     onPointerUp: endDrag,
     onPointerCancel: endDrag,
+    onLostPointerCapture: endDrag,
   };
 }

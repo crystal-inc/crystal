@@ -457,6 +457,7 @@ describe('EditorMount — accessibility + spellcheck', () => {
     expect(editable.getAttribute('role')).toBe('textbox');
     expect(editable.getAttribute('aria-multiline')).toBe('true');
     expect(editable.getAttribute('aria-label')).toBeTruthy();
+    expect(editable.hasAttribute('data-canvas-text-editor')).toBe(true);
   });
 
   it('PM editable has spellcheck disabled to suppress browser squigglies', async () => {

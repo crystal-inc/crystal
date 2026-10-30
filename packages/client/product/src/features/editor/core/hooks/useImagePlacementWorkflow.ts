@@ -1,12 +1,18 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { MIN_DRAG_SCREEN_PX } from '@repo/renderer/config';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
-import { isSvgFile } from '@repo/shared';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { usePendingDrop } from '@/features/editor/core/hooks';
 import { useCanvasImagePlacement } from '@/features/editor/core/workspace/useCanvasImagePlacement';
 import { registerImagePickerAction } from '@/features/editor/core/utils/imagePicker';
-import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
+import {
+  isSvgFile,
+  readFileAsDataURL,
+  getImageDimensions,
+  isInputOwnedEvent,
+  createInputDismissalClickGuard,
+} from '@repo/shared';
 import { toWorldPoint, buildImageNode } from '../operations/imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { nodeSceneTarget } from '@repo/engine/scene';
@@ -32,6 +38,9 @@ export function useImagePlacementWorkflow() {
   const preparingRef = useRef(false);
   const pendingDropRef = useRef(pendingDrop);
   const insertingRef = useRef(false);
+  const [placementClick] = useState(() =>
+    createInputDismissalClickGuard('create-element', MIN_DRAG_SCREEN_PX),
+  );
   pendingDropRef.current = pendingDrop;
 
   const prepareFile = useCallback(
@@ -173,6 +182,7 @@ export function useImagePlacementWorkflow() {
       (e: KeyboardEvent) => {
         if (
           e.key !== 'Escape' ||
+          isInputOwnedEvent(e) ||
           isLocalEscapeOwner(e.target) ||
           (!pendingDropRef.current && !preparingRef.current)
         )
@@ -192,7 +202,15 @@ export function useImagePlacementWorkflow() {
 
   return {
     state: { pendingDrop, isMain: session?.main !== false },
-    actions: { placeNode },
+    actions: {
+      placementPointerDown: placementClick.pointerDown,
+      placementPointerMove: placementClick.pointerMove,
+      placementPointerCancel: placementClick.pointerCancel,
+      placeNodeOnClick: (event: MouseEvent) => {
+        if (placementClick.allowsClick(event))
+          return placeNode(event.clientX, event.clientY);
+      },
+    },
   };
 }
 

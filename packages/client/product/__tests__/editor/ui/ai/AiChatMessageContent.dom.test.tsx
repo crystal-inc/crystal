@@ -6,6 +6,28 @@ import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 afterEach(cleanup);
 
 describe('assistant message content', () => {
+  it.each([false, true])(
+    'renders tables and CJK emphasis (streaming=%s)',
+    (streaming) => {
+      const view = render(
+        <MarkdownContent
+          streaming={streaming}
+          content={
+            '| Wskaźnik | Wynik |\n| --- | ---: |\n| Wykonany zakres | 72,1% |\n\n**한국어 구문(괄호 포함)**을 강조.\n\n**中文文本（带括号）。**这句子继续也没问题。\n\nhttps://example.com。这是一个链接。'
+          }
+        />,
+      );
+      expect(screen.getByRole('table')).toBeTruthy();
+      expect(screen.getAllByRole('columnheader')).toHaveLength(2);
+      expect(screen.getByRole('cell', { name: '72,1%' })).toBeTruthy();
+      expect(view.container.querySelectorAll('strong')).toHaveLength(2);
+      expect(screen.getByRole('link').getAttribute('href')).toBe(
+        'https://example.com',
+      );
+      expect(screen.queryByRole('button')).toBeNull();
+    },
+  );
+
   it.each([
     'Here are options: ![A](artifact:a) ![B](artifact:b)',
     '![A](artifact:a)  \n![B](artifact:b)',
@@ -14,10 +36,7 @@ describe('assistant message content', () => {
       <img src='data:image/png;base64,YQ==' alt={alt} />
     );
     const view = render(
-      <MarkdownContent
-        content={content}
-        renderArtifact={renderArtifact}
-      />,
+      <MarkdownContent content={content} renderArtifact={renderArtifact} />,
     );
     expect(
       view.container.querySelectorAll('.ai-chat-image-results'),
@@ -79,17 +98,13 @@ describe('assistant message content', () => {
   });
 
   it('shows the first snapshot immediately, reveals appended words together, and settles on completion', () => {
-    const view = render(
-      <MarkdownContent content='Hello there' streaming />,
-    );
+    const view = render(<MarkdownContent content='Hello there' streaming />);
     const paragraph = view.container.querySelector('p');
     expect(paragraph?.textContent).toBe('Hello there');
     expect(paragraph?.querySelectorAll('[data-sd-animate]').length).toBe(2);
 
     const firstWord = paragraph?.querySelector('[data-sd-animate]');
-    view.rerender(
-      <MarkdownContent content='Hello there friend' streaming />,
-    );
+    view.rerender(<MarkdownContent content='Hello there friend' streaming />);
     expect(view.container.querySelector('p')?.textContent).toBe(
       'Hello there friend',
     );
@@ -109,10 +124,7 @@ describe('assistant message content', () => {
 
   it('does not replay earlier paragraphs when an active history snapshot receives more text', () => {
     const view = render(
-      <MarkdownContent
-        content={'Earlier paragraph.\n\nCurrent'}
-        streaming
-      />,
+      <MarkdownContent content={'Earlier paragraph.\n\nCurrent'} streaming />,
     );
     const earlierWord = view.container.querySelector('[data-sd-animate]');
     view.rerender(
@@ -134,7 +146,7 @@ describe('assistant message content', () => {
     expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
   });
 
-  it('keeps native CommonMark structure without adding controls or richer formats', () => {
+  it('keeps native Markdown structure and GFM without adding controls', () => {
     const view = render(
       <MarkdownContent
         content={[
@@ -180,21 +192,21 @@ describe('assistant message content', () => {
     expect(code.tagName).toBe('CODE');
     expect(code.parentElement?.tagName).toBe('PRE');
     expect(code.className).toBe('language-js');
-    expect(view.container.querySelector('del, table, input, svg')).toBeNull();
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByRole('checkbox').hasAttribute('disabled')).toBe(true);
+    expect(view.container.querySelector('del')?.textContent).toBe(
+      'Keep tildes',
+    );
+    expect(screen.getByRole('link').getAttribute('href')).toBe(
+      'https://example.com',
+    );
+    expect(view.container.querySelector('svg')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
-    expect(
-      screen.getByText('~~Keep tildes~~ and https://example.com and $x^2$.'),
-    ).toBeTruthy();
-    expect(screen.getByText('[x] Keep the checkbox as text')).toBeTruthy();
+    expect(screen.getByText('Keep the checkbox as text')).toBeTruthy();
     expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
   });
 
   it.each([
-    {
-      content: 'Paragraph\n| A | B |\n| - | - |\n| C | D |\nAfter',
-      tags: ['P'],
-    },
     { content: '<http://a.example>\n---', tags: ['H2'] },
     { content: '    indent\n\n2. second', tags: ['PRE', 'P'] },
   ])(

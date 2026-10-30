@@ -127,7 +127,7 @@ it('captures sibling definitions and instances as one independently connected fo
   expect(copied.every((node) => sources.has(node.id))).toBe(true);
 });
 
-it('copies a mixed ancestor selection once while retaining unrelated roots in selection order', () => {
+it('copies a mixed ancestor selection once while retaining source sibling order', () => {
   const graph = createStandaloneSceneGraph();
   const parent = createTestNode('frame');
   const child = createTestNode('frame');
@@ -142,7 +142,7 @@ it('copies a mixed ancestor selection once while retaining unrelated roots in se
 
   const items = getInternalClipboardSnapshot().items;
   expect(items.map((item) => item.kind === 'subtree' && item.sourceId)).toEqual(
-    [sibling.id, parent.id],
+    [parent.id, sibling.id],
   );
   const copied = items.flatMap((item) =>
     item.kind === 'subtree' ? item.nodes : [],

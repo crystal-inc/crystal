@@ -560,6 +560,7 @@ export function mountTextEditor(
   // visible surface. We keep it in the DOM so the browser handles IME,
   // selection, and keyboard events natively.
   const editable = view.dom as HTMLElement;
+  editable.setAttribute('data-canvas-text-editor', '');
   // Surface the editable as a multi-line text input to assistive tech — PM
   // is the only focusable DOM the user can interact with during text
   // editing, so it needs to announce itself as such. `aria-label` is a

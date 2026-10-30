@@ -23,6 +23,16 @@ import {
 } from '@/features/agent/domain/agentDraft';
 import { type ResolveAttachmentPreview } from '../AiAttachmentTrigger';
 import { AiInlineAttachment } from '../AiInlineAttachment';
+import {
+  CHAT_CLIPBOARD_NODE_SELECTOR,
+  chatClipboardNodeDOM,
+  parseChatClipboardNode,
+  hasChatClipboardNodes,
+} from '../clipboard/chatClipboardNodes';
+import {
+  captureAttachmentNodes,
+  restoreAttachmentNodes,
+} from '../clipboard/attachmentClipboard';
 import './AiPromptEditor.css';
 
 export interface AiPromptEditorHandle {
@@ -66,7 +76,18 @@ const schema = new Schema({
       atom: true,
       selectable: true,
       attrs: { id: {}, file: { default: null } },
-      toDOM: (node) => ['span', { 'data-attachment-id': node.attrs.id }, ''],
+      toDOM: (node) =>
+        chatClipboardNodeDOM({
+          type: 'attachment',
+          attrs: node.attrs,
+          text: node.attrs.file?.name ?? '',
+        }),
+      parseDOM: [
+        {
+          tag: `span${CHAT_CLIPBOARD_NODE_SELECTOR}`,
+          getAttrs: (element) => parseChatClipboardNode(element, 'attachment'),
+        },
+      ],
     },
   },
 });
@@ -260,6 +281,9 @@ export function AiPromptEditor(props: Props) {
           latest.current.onChange(draftText(view.state.doc));
         }
       },
+      transformCopied: (slice) =>
+        captureAttachmentNodes(slice, allAttachments()),
+      transformPasted: (slice) => restoreAttachmentNodes(slice),
       clipboardTextSerializer: (slice) =>
         agentDraftText(
           slice.content.textBetween(0, slice.content.size, '\n', (node) =>
@@ -267,11 +291,20 @@ export function AiPromptEditor(props: Props) {
           ),
           allAttachments(),
         ),
-      handlePaste(_view, event) {
+      handlePaste(_view, event, slice) {
         const files = pickedFiles(event.clipboardData?.files);
         if (files.length) {
           event.preventDefault();
           insertAttachments(latest.current.onAttachFiles(files));
+          return true;
+        }
+        if (hasChatClipboardNodes(event.clipboardData)) {
+          event.preventDefault();
+          view.dispatch(
+            closeHistory(
+              view.state.tr.replaceSelection(slice),
+            ).scrollIntoView(),
+          );
           return true;
         }
         const text = event.clipboardData?.getData('text/plain');
@@ -298,7 +331,7 @@ export function AiPromptEditor(props: Props) {
         attachment(node) {
           const dom = document.createElement('span');
           dom.contentEditable = 'false';
-          dom.className = 'inline-flex align-baseline';
+          dom.className = 'ai-prompt-attachment';
           const attachmentView = {
             key: String(nextAttachmentViewId.current++),
             dom,
@@ -367,7 +400,7 @@ export function AiPromptEditor(props: Props) {
         ref={mount}
         onKeyDownCapture={props.onKeyDown}
         onBlur={props.onBlur}
-        className='ai-prompt-editor min-h-0 flex-1 overflow-y-auto text-title leading-6 text-foreground'
+        className='ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground'
       />
       {attachmentViews.map(({ key, dom, id, file: original }) => {
         const index = attachments.findIndex((file) => file.id === id);

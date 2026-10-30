@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { bindMediaViewportInput } from '@/shared/file-preview/mediaViewportInput';
+import { bindPreviewViewportInput } from '@/shared/file-preview/previewViewportInput';
 
 function setup() {
   const element = document.createElement('div');
@@ -7,7 +7,7 @@ function setup() {
   document.body.append(element);
   element.getBoundingClientRect = () => new DOMRect(10, 20, 300, 200);
   const actions = { scrollBy: vi.fn(), zoomBy: vi.fn() };
-  const dispose = bindMediaViewportInput(element, actions);
+  const dispose = bindPreviewViewportInput(element, actions);
   return {
     element,
     actions,
@@ -119,4 +119,38 @@ it('retires all wheel and gesture listeners when the viewport closes', () => {
   expect(actions.scrollBy).not.toHaveBeenCalled();
   expect(actions.zoomBy).not.toHaveBeenCalled();
   expect(event.defaultPrevented).toBe(false);
+});
+
+it('keeps native document scrolling and handles zoom before nested viewers', () => {
+  const viewport = document.createElement('div');
+  const content = document.createElement('div');
+  viewport.append(content);
+  document.body.append(viewport);
+  const zoomBy = vi.fn();
+  const innerWheel = vi.fn();
+  content.addEventListener('wheel', innerWheel);
+  const dispose = bindPreviewViewportInput(viewport, { zoomBy });
+  try {
+    const scroll = new WheelEvent('wheel', {
+      deltaY: 80,
+      bubbles: true,
+      cancelable: true,
+    });
+    content.dispatchEvent(scroll);
+    expect(scroll.defaultPrevented).toBe(false);
+    expect(innerWheel).toHaveBeenCalledOnce();
+    content.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -80,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(zoomBy).toHaveBeenCalledOnce();
+    expect(innerWheel).toHaveBeenCalledOnce();
+  } finally {
+    dispose();
+    viewport.remove();
+  }
 });

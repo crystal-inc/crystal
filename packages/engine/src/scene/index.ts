@@ -152,6 +152,7 @@ export {
   filterSceneTargetsToTopLevel,
   filterMappedSceneTargetsToTopLevel,
   collectTopLevelSceneTargets,
+  sceneTargetParent,
   resolveStyleTargetIds,
 } from './hierarchy';
 export {
@@ -265,3 +266,5 @@ export {
   type NodePlacement,
 } from './nodePlacement';
 export type { SceneChangeReader, SceneChanges } from './SceneChangeReader';
+
+export { orderedSiblingNodes } from './orderedSiblingNodes';

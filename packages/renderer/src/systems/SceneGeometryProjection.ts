@@ -126,6 +126,12 @@ import {
 } from './sceneGeometry/causalGeometry';
 
 export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
+import { EditGeometryRejectedError } from './sceneGeometry/editGeometryResult';
+import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
+export {
+  EditGeometryRejectedError,
+  assertEditGeometryAdmissible,
+} from './sceneGeometry/editGeometryResult';
 export type {
   GeometryFrameStats,
   GeometryProjectionDiagnostic,
@@ -543,6 +549,16 @@ export class SceneGeometryProjection {
     this.maxTextMeasurementBytesPerPass = assertTextMeasurementBudget(
       options.maxTextMeasurementBytesPerPass ?? MAX_SYNC_TEXT_MEASUREMENT_BYTES,
     );
+  }
+
+  /** Resource identity of this exact view, without requesting any measurement. */
+  getTextResourceVersion(): object | null {
+    const provider = this.getTextLayoutMetrics
+      ? this.getTextLayoutMetrics()
+      : this.textLayoutMetrics === undefined
+        ? getActiveTextLayoutMetricsProvider()
+        : this.textLayoutMetrics;
+    return provider ? textMetricsResourceVersion(provider) : null;
   }
 
   /** Closed authority: names and subclass overrides do not grant default-stage semantics. */
@@ -1289,9 +1305,7 @@ export function projectCommitGeometry(
 export const SCENE_GEOMETRY_SYSTEM_NAME = 'sceneGeometry';
 
 /** Only finite sizing modes are retained, never nodes or observer events. */
-function committedDirty(
-  dirty: DirtyFlags | undefined,
-): DirtyFlags | undefined {
+function committedDirty(dirty: DirtyFlags | undefined): DirtyFlags | undefined {
   const overlayOnly = dirty?.overlayOnlyNodes;
   if (!dirty || !overlayOnly?.size) return dirty;
   const nodes = new Set([...dirty.nodes].filter((id) => !overlayOnly.has(id)));
@@ -1930,9 +1944,7 @@ export class SceneGeometrySystem implements EngineSystem {
     // follows the edit rather than every derived node on the page.
     const whole = dirty === undefined || dirty.nodes.has(ALL_SENTINEL);
     const examined = new Set<string>(
-      whole
-        ? next.keys()
-        : [...dirty.nodes].filter((id) => next.has(id)),
+      whole ? next.keys() : [...dirty.nodes].filter((id) => next.has(id)),
     );
     // Retire canonical catch-up field by field, even outside this worklist.
     for (const id of [...examined]) {
@@ -2447,7 +2459,7 @@ interface LayoutCommitPlan {
 export function projectEditGeometry(
   projection: SceneGeometryProjection,
   read: LayoutEditRead,
-  sourcePatches: SceneGeometryPlan,
+  sourcePatches: ReadonlyMap<string, LocalSceneComponentPatch>,
   invalidatedIds: readonly string[],
 ): GeometryProjectionResult {
   const source = patchedGeometryRead(
@@ -2460,7 +2472,9 @@ export function projectEditGeometry(
     invalidatedIds,
   });
   if (instanceResolutionRejection(resolved) !== undefined) {
-    throw new Error('Instance geometry projection did not converge');
+    throw new EditGeometryRejectedError(
+      'Instance geometry projection did not converge',
+    );
   }
   return result;
 }

@@ -142,7 +142,9 @@ mod window {
     use render_core::native_api::{
         BuiltTarget, HostConfig, RenderDrivePolicy, RenderHost, ResizeFn,
     };
-    use render_core::platform::metal::{make_context, offscreen_surface, LayerTarget, SendLayer};
+    use render_core::platform::metal::{
+        layer_surface_resize, make_context, offscreen_surface, LayerTarget, SendLayer,
+    };
     use render_core::render::Viewport;
     use render_core::testing::tiny_scene_delta_v2;
 
@@ -224,12 +226,9 @@ mod window {
                 // `resize_screen`, so it owns `setDrawableSize` — keeping the CA
                 // drawable size in lockstep with the rebuilt screen surface.
                 // Main-thread window geometry can still update layer bounds;
-                // `LayerTarget` rejects any transient drawable-size mismatch.
-                let resize_layer: objc2::rc::Retained<CAMetalLayer> = layer.clone();
-                let resize: ResizeFn = Box::new(move |ctx, w, h| {
-                    resize_layer.setDrawableSize(CGSize::new(w as f64, h as f64));
-                    offscreen_surface(ctx, w, h)
-                });
+                // `LayerTarget` restores the committed screen dimensions.
+                let resize: ResizeFn =
+                    layer_surface_resize(layer.clone(), Box::new(offscreen_surface));
 
                 let queue: objc2::rc::Retained<ProtocolObject<dyn MTLCommandQueue>> = metal.queue;
                 // SAFETY: this retained handle remains on the same render thread

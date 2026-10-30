@@ -1,14 +1,21 @@
 import { measureDevWork, startDevWorkTiming } from '@repo/shared';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   buildTextDocFragment,
   createNode,
+  createInstanceNode,
   setPlainTextOnYFragment,
 } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type {
+  SceneGraph,
+  ComponentIndexReader,
+  ComponentIndexChangeSource,
+  ComponentIndexChange,
+} from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
@@ -26,6 +33,7 @@ import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/act
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
+  NativeExportTransport,
   type ExportRequest,
   type RenderCoreExportExports,
 } from '../../src/render-core/readback/ExportChannel';
@@ -127,8 +135,9 @@ function recordingCore(
     setChrome: (bytes) => calls.push({ kind: 'setChrome', len: bytes.length }),
     setBackground: (bg, dot, pattern) =>
       calls.push({ kind: 'setBackground', bg, dot, pattern }),
-    resizeSurface: (width, height) =>
-      calls.push({ kind: 'resizeSurface', width, height }),
+    resizeSurface: (width, height) => {
+      calls.push({ kind: 'resizeSurface', width, height });
+    },
     setModifier: () => calls.push({ kind: 'setModifier' }),
     setModifierBox: () => {},
     setModifierCorner: () => {},
@@ -209,6 +218,7 @@ function makeStateProvider(initial: SceneGraph): {
   const subs = new Set<() => void>();
   let viewport = { x: 0, y: 0, scale: 1 };
   const provider = {
+    isEditable: () => true,
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
@@ -719,6 +729,62 @@ describe('text editor presentation frames', () => {
 });
 
 describe('initial render-surface size', () => {
+  it('retries a failed asynchronous resize on the next unchanged size notification', async () => {
+    vi.stubGlobal('devicePixelRatio', 1);
+    const { core } = recordingCore();
+    const resize = vi.fn().mockResolvedValueOnce(3).mockResolvedValue(0);
+    core.resizeSurface = resize;
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 800 });
+    Object.defineProperty(container, 'clientHeight', { value: 600 });
+    engine.init(container, sp.provider, makePresence());
+    resizeObserverCallback?.([], {} as ResizeObserver);
+    expect(resize).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    resizeObserverCallback?.([], {} as ResizeObserver);
+    await Promise.resolve();
+    expect(resize.mock.calls).toEqual([
+      [800, 600],
+      [800, 600],
+    ]);
+    resizeObserverCallback?.([], {} as ResizeObserver);
+    expect(resize).toHaveBeenCalledTimes(2);
+    engine.destroy();
+  });
+
+  it('keeps the latest successful size when an older resize fails late', async () => {
+    vi.stubGlobal('devicePixelRatio', 1);
+    const { core } = recordingCore();
+    let failFirst!: (status: number) => void;
+    const first = new Promise<number>((resolve) => {
+      failFirst = resolve;
+    });
+    const resize = vi.fn().mockReturnValueOnce(first).mockResolvedValue(0);
+    core.resizeSurface = resize;
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const container = document.createElement('div');
+    let width = 800;
+    Object.defineProperty(container, 'clientWidth', { get: () => width });
+    Object.defineProperty(container, 'clientHeight', { value: 600 });
+    engine.init(container, sp.provider, makePresence());
+    width = 900;
+    resizeObserverCallback?.([], {} as ResizeObserver);
+    await Promise.resolve();
+    failFirst(3);
+    await Promise.resolve();
+    resizeObserverCallback?.([], {} as ResizeObserver);
+    expect(resize.mock.calls).toEqual([
+      [800, 600],
+      [900, 600],
+    ]);
+    engine.destroy();
+  });
+
   it('synchronizes the surface once when the DOM canvas already has the expected size', () => {
     vi.stubGlobal('devicePixelRatio', 1);
     const { core, calls } = recordingCore();
@@ -2937,6 +3003,640 @@ describe('RenderCoreCanvasEngine', () => {
       return { engine, graph };
     }
 
+    it.each(['node', 'region', 'pdf'] as const)(
+      'waits for referenced image bytes before accepting a %s export snapshot',
+      async (kind) => {
+        let release!: (bytes: Uint8Array | null) => void;
+        const bytes = new Promise<Uint8Array | null>((resolve) => {
+          release = resolve;
+        });
+        const graph = createStandaloneSceneGraph();
+        const image = createNode('image', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+          image: { src: 'document-image', fit: 'fill' },
+        });
+        graph.addNode(image, null);
+        const { core } = exportRecordingCore(FAKE_PNG);
+        core.rasterExport = undefined;
+        let registered = false;
+        const snapshots: boolean[] = [];
+        core.registerAsset = () => {
+          registered = true;
+        };
+        core.exportTransport = {
+          submit: () => {
+            snapshots.push(registered);
+            return {
+              id: 1,
+              result: Promise.resolve({
+                kind: 'completed',
+                bytes: new Uint8Array(FAKE_PNG),
+              }),
+              cancel() {},
+            };
+          },
+          dispose() {},
+        };
+        const state = makeStateProvider(graph);
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas(), {
+          resolveAssetBytes: () => bytes,
+        });
+        engine.systems.register(new SpatialIndexSystem());
+        engine.init(
+          document.createElement('div'),
+          state.provider,
+          makePresence(),
+        );
+        flushFrames(1);
+        const channel = engine.getExportChannel()!;
+        const pending =
+          kind === 'region'
+            ? channel.exportRegion({
+                viewport: { x: 0, y: 0, scale: 1 },
+                width: 100,
+                height: 100,
+                dpr: 1,
+                background: 0,
+              })
+            : channel.exportNode(image.id, {
+                format: kind === 'pdf' ? 'pdf' : 'png',
+                scale: 1,
+              });
+        await Promise.resolve();
+        expect(snapshots).toEqual([]);
+        release(new Uint8Array([1, 2, 3]));
+        expect((await pending).ok).toBe(true);
+        expect(snapshots).toEqual([true]);
+        engine.destroy();
+      },
+    );
+
+    function imageExportFixture(
+      resolve: () => Promise<Uint8Array | null>,
+      deferred = false,
+    ) {
+      const graph = createStandaloneSceneGraph();
+      if (deferred)
+        graph.batchUpdate(() => {
+          for (let index = 0; index < 2501; index++)
+            graph.addNode(
+              createNode('rect', {
+                transform: {
+                  x: 50_000 + index * 120,
+                  y: 0,
+                  width: 100,
+                  height: 100,
+                  rotation: 0,
+                },
+              }),
+              null,
+            );
+        });
+      const image = createNode('image', {
+        transform: {
+          x: deferred ? 100_000 : 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+        image: { src: 'required-image', fit: 'fill' },
+      });
+      graph.addNode(image, null);
+      const { core, deltas } = exportRecordingCore(FAKE_PNG);
+      core.rasterExport = undefined;
+      const snapshots: ExportRequest[] = [];
+      core.exportTransport = {
+        submit: (request) => {
+          snapshots.push(request);
+          return {
+            id: 1,
+            result: Promise.resolve({
+              kind: 'completed',
+              bytes: new Uint8Array(FAKE_PNG),
+            }),
+            cancel() {},
+          };
+        },
+        dispose() {},
+      };
+      const state = makeStateProvider(graph);
+      const canvas = makeCanvas();
+      if (deferred)
+        canvas.getBoundingClientRect = () => ({
+          x: 0,
+          y: 0,
+          width: 800,
+          height: 600,
+          top: 0,
+          left: 0,
+          bottom: 600,
+          right: 800,
+          toJSON() {},
+        });
+      const engine = new RenderCoreCanvasEngine(core, canvas, {
+        resolveAssetBytes: resolve,
+      });
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(
+        document.createElement('div'),
+        state.provider,
+        makePresence(),
+      );
+      return { engine, state, graph, image, snapshots, core, deltas };
+    }
+
+    it('prepares a deferred image root before pinning its streamed scene and resources', async () => {
+      let release!: (bytes: Uint8Array | null) => void;
+      const bytes = new Promise<Uint8Array | null>((resolve) => {
+        release = resolve;
+      });
+      const fixture = imageExportFixture(() => bytes, true);
+      flushFrames(1);
+      const initial = decodeDeltas(fixture.deltas);
+      expect(
+        initial.sortedIds().some((id) => initial.get(id)?.kind === 'image'),
+      ).toBe(false);
+      const pending = fixture.engine
+        .getExportChannel()!
+        .exportNode(fixture.image.id, { format: 'png', scale: 1 });
+      const streamed = decodeDeltas(fixture.deltas);
+      expect(
+        streamed.sortedIds().some((id) => streamed.get(id)?.kind === 'image'),
+      ).toBe(true);
+      await Promise.resolve();
+      expect(fixture.snapshots).toEqual([]);
+      release(new Uint8Array([1, 2, 3]));
+      expect((await pending).ok).toBe(true);
+      expect(fixture.snapshots).toHaveLength(1);
+      fixture.engine.destroy();
+    }, 20_000);
+
+    it('exports a valid shape without waiting for an unrelated unresolved image', async () => {
+      const fixture = imageExportFixture(() => new Promise(() => {}));
+      const rect = createNode('rect', {
+        transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      fixture.graph.addNode(rect, null);
+      flushFrames(1);
+      const result = await fixture.engine
+        .getExportChannel()!
+        .exportNode(rect.id, {
+          format: 'png',
+          scale: 1,
+          limits: { maxMs: 100 },
+        });
+      expect(result.ok).toBe(true);
+      expect(fixture.snapshots).toHaveLength(1);
+      fixture.engine.destroy();
+    });
+
+    it.each(['region', 'slice'] as const)(
+      'exports a valid %s crop without waiting for a broken image far outside it',
+      async (kind) => {
+        const fixture = imageExportFixture(async () => null);
+        fixture.graph.updateComponent(fixture.image.id, 'transform', {
+          x: 100_000,
+        });
+        fixture.graph.addNode(
+          createNode('rect', {
+            transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+          }),
+          null,
+        );
+        const slice = createNode('slice', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        });
+        fixture.graph.addNode(slice, null);
+        flushFrames(1);
+        const channel = fixture.engine.getExportChannel()!;
+        const result =
+          kind === 'region'
+            ? await channel.exportRegion({
+                viewport: { x: 0, y: 0, scale: 1 },
+                width: 100,
+                height: 100,
+                dpr: 1,
+                background: 0,
+                limits: { maxMs: 100 },
+              })
+            : await channel.exportNode(slice.id, {
+                format: 'png',
+                scale: 1,
+                limits: { maxMs: 100 },
+              });
+        expect(result.ok).toBe(true);
+        expect(fixture.snapshots).toHaveLength(1);
+        fixture.engine.destroy();
+      },
+    );
+
+    it.each(['overflow', 'effect'] as const)(
+      'keeps image readiness when %s reaches a crop from outside a root box',
+      async (kind) => {
+        let release!: (bytes: Uint8Array | null) => void;
+        const bytes = new Promise<Uint8Array | null>((resolve) => {
+          release = resolve;
+        });
+        const fixture = imageExportFixture(() => bytes);
+        if (kind === 'overflow') {
+          const parent = createNode('frame', {
+            transform: {
+              x: 10_000,
+              y: 0,
+              width: 100,
+              height: 100,
+              rotation: 0,
+            },
+            children: { clipContent: false },
+          });
+          fixture.graph.addNode(parent, null);
+          fixture.graph.moveNode(fixture.image.id, parent.id);
+          fixture.graph.updateComponent(fixture.image.id, 'transform', {
+            x: -10_000,
+          });
+        } else {
+          fixture.graph.updateComponent(fixture.image.id, 'transform', {
+            x: 200,
+          });
+          fixture.graph.replaceCollectionItems(fixture.image.id, 'effects', [
+            {
+              type: 'dropShadow',
+              visible: true,
+              color: { r: 0, g: 0, b: 0, a: 1 },
+              offset: { x: 0, y: 0 },
+              radius: 150,
+              spread: 0,
+            },
+          ]);
+        }
+        if (kind === 'effect')
+          expect(
+            getNodeRotatedVisualBounds(fixture.graph, fixture.image.id).x,
+          ).toBe(50);
+        flushFrames(1);
+        const pending = fixture.engine.getExportChannel()!.exportRegion({
+          viewport: { x: 0, y: 0, scale: 1 },
+          width: 100,
+          height: 100,
+          dpr: 1,
+          background: 0,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(fixture.snapshots).toEqual([]);
+        release(new Uint8Array([1, 2, 3]));
+        expect((await pending).ok).toBe(true);
+        expect(fixture.snapshots).toHaveLength(1);
+        fixture.engine.destroy();
+      },
+    );
+
+    it('waits for composed scene images when a slice owns no structural children', async () => {
+      let release!: (bytes: Uint8Array | null) => void;
+      const bytes = new Promise<Uint8Array | null>((resolve) => {
+        release = resolve;
+      });
+      const fixture = imageExportFixture(() => bytes);
+      const slice = createNode('slice', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      fixture.graph.addNode(slice, null);
+      flushFrames(1);
+      const pending = fixture.engine
+        .getExportChannel()!
+        .exportNode(slice.id, { format: 'png', scale: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fixture.snapshots).toEqual([]);
+      release(new Uint8Array([1, 2, 3]));
+      expect((await pending).ok).toBe(true);
+      expect(fixture.snapshots).toHaveLength(1);
+      fixture.engine.destroy();
+    });
+
+    it.each(['node', 'region', 'pdf'] as const)(
+      'revalidates the scene after native asynchronous admission for %s exports',
+      async (kind) => {
+        let release!: () => void;
+        const acknowledged = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let preparing = false;
+        const reached: string[] = [];
+        const { core } = exportRecordingCore(FAKE_PNG);
+        core.rasterExport = undefined;
+        core.exportTransport = new NativeExportTransport({
+          prepare: () => {
+            preparing = true;
+            return acknowledged;
+          },
+          orderedInvoke: async (command) => {
+            reached.push(command);
+            return command === 'export_node_pdf'
+              ? Uint8Array.from([3, 0, 0, 0, 0, 7])
+              : 41;
+          },
+          invoke: async () => ({ kind: 'completed', bytes: [7] }),
+        });
+        const { engine, graph } = initExportEngine(core);
+        const channel = engine.getExportChannel()!;
+        const pending =
+          kind === 'region'
+            ? channel.exportRegion({
+                viewport: { x: 0, y: 0, scale: 1 },
+                width: 100,
+                height: 100,
+                dpr: 1,
+                background: 0,
+              })
+            : channel.exportNode(graph.getRootIds()[0]!, {
+                format: kind === 'pdf' ? 'pdf' : 'png',
+                scale: 1,
+              });
+        await vi.waitFor(() => expect(preparing).toBe(true));
+        graph.addNode(
+          createNode('image', {
+            image: { src: 'new-unloaded-image', fit: 'fill' },
+          }),
+          null,
+        );
+        release();
+        expect((await pending).ok).toBe(false);
+        expect(reached).toEqual([]);
+        engine.destroy();
+      },
+    );
+
+    it('rejects a referenced foreign component image change during preparation', async () => {
+      const source = createStandaloneSceneGraph();
+      const set = createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      });
+      const variant = createNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
+      variant.id = 'variant';
+      const image = createNode('image', {
+        image: { src: 'old-image', fit: 'fill' },
+      });
+      source.addNode(set, null);
+      source.addNode(variant, set.id);
+      source.addNode(image, variant.id);
+      const consumer = createStandaloneSceneGraph();
+      const instance = createInstanceNode({
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        componentSetId: set.id,
+        variantId: variant.id,
+      });
+      consumer.addNode(instance, null);
+      const sourceListeners = new Set<(change: ComponentIndexChange) => void>();
+      const publish = (change: ComponentIndexChange) =>
+        sourceListeners.forEach((listener) => listener(change));
+      const components: ComponentIndexReader & ComponentIndexChangeSource = {
+        resolveComponentSet: ({ nodeId }) =>
+          nodeId === set.id
+            ? {
+                address: { pageId: 'source', nodeId: set.id },
+                node: set,
+                scene: source,
+              }
+            : undefined,
+        getComponentSet: ({ nodeId }) => (nodeId === set.id ? set : undefined),
+        getVariant: ({ variantId }) =>
+          variantId === variant.id ? variant : undefined,
+        getVariantLayer: () => undefined,
+        getInstances: () => [{ pageId: 'p1', nodeId: instance.id }],
+        subscribeComponentIndex: (listener) => {
+          sourceListeners.add(listener);
+          return () => sourceListeners.delete(listener);
+        },
+      };
+      let release!: (bytes: Uint8Array) => void;
+      const oldImage = new Promise<Uint8Array>((resolve) => {
+        release = resolve;
+      });
+      let loading = false;
+      const { core } = exportRecordingCore(FAKE_PNG);
+      core.rasterExport = undefined;
+      const accepted: ExportRequest[] = [];
+      core.exportTransport = {
+        submit: (request) => {
+          accepted.push(request);
+          return {
+            id: 1,
+            result: Promise.resolve({
+              kind: 'completed',
+              bytes: new Uint8Array(FAKE_PNG),
+            }),
+            cancel() {},
+          };
+        },
+        dispose() {},
+      };
+      const state = makeStateProvider(consumer);
+      state.provider.getComponentIndex = () => components;
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas(), {
+        resolveAssetBytes: (src) => {
+          loading = true;
+          return src === 'old-image' ? oldImage : new Promise(() => {});
+        },
+      });
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(
+        document.createElement('div'),
+        state.provider,
+        makePresence(),
+      );
+      flushFrames(1);
+      const pending = engine
+        .getExportChannel()!
+        .exportNode(instance.id, { format: 'png', scale: 1 });
+      await vi.waitFor(() => expect(loading).toBe(true));
+      // Let preparation finish scene settlement and enter its held image wait.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const version = consumer.getVersion();
+      source.updateComponent(image.id, 'image', { src: 'new-image' });
+      publish({
+        pageId: 'source',
+        nodeIds: new Set([image.id]),
+        componentSetIds: new Set([set.id]),
+      });
+      expect(consumer.getVersion()).toBe(version);
+      flushFrames(1);
+      release(new Uint8Array([1, 2, 3]));
+      expect((await pending).ok).toBe(false);
+      expect(accepted).toEqual([]);
+      engine.destroy();
+    });
+
+    it('accepts its own pending Auto Layout settlement before capturing preparation identity', async () => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+          },
+        },
+      });
+      const child = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+      });
+      graph.addNode(parent, null);
+      graph.addNode(child, parent.id);
+      const { core } = exportRecordingCore(FAKE_PNG);
+      core.rasterExport = undefined;
+      core.exportTransport = {
+        submit: () => ({
+          id: 1,
+          result: Promise.resolve({
+            kind: 'completed',
+            bytes: new Uint8Array(FAKE_PNG),
+          }),
+          cancel() {},
+        }),
+        dispose() {},
+      };
+      const state = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.systems.register(new SceneGeometrySystem());
+      engine.init(
+        document.createElement('div'),
+        state.provider,
+        makePresence(),
+      );
+      flushFrames(1);
+      let acknowledge!: (status: number) => void;
+      const ack = new Promise<number>((resolve) => {
+        acknowledge = resolve;
+      });
+      const apply = core.applyDeltas;
+      let held = false;
+      core.applyDeltas = (buffer) => {
+        const status = apply(buffer);
+        if (held) return status;
+        held = true;
+        return ack;
+      };
+      graph.updateComponent(child.id, 'transform', { width: 300 });
+      engine.markNodesDirty([child.id]);
+      const pending = engine
+        .getExportChannel()!
+        .exportNode(parent.id, { format: 'png', scale: 1 });
+      flushFrames(1);
+      expect(
+        engine.getLocalScene()?.getEffectiveNode(parent.id)?.components
+          .transform.width,
+      ).toBe(300);
+      acknowledge(0);
+      expect((await pending).ok).toBe(true);
+      engine.destroy();
+    });
+
+    it('rejects missing required image bytes instead of accepting a successful placeholder', async () => {
+      const fixture = imageExportFixture(async () => null);
+      flushFrames(1);
+      const result = await fixture.engine
+        .getExportChannel()!
+        .exportNode(fixture.image.id, { format: 'png', scale: 1 });
+      expect(result.ok).toBe(false);
+      expect(fixture.snapshots).toEqual([]);
+      fixture.engine.destroy();
+    });
+
+    it('does not forget a required upload failure that completed before export preparation', async () => {
+      const fixture = imageExportFixture(async () => new Uint8Array([1, 2, 3]));
+      fixture.core.registerAsset = () => {
+        throw new Error('upload failed');
+      };
+      flushFrames(1);
+      // Finish the automatic registry push before requesting the export.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const result = await fixture.engine
+        .getExportChannel()!
+        .exportNode(fixture.image.id, { format: 'png', scale: 1 });
+      expect(result.ok).toBe(false);
+      expect(fixture.snapshots).toEqual([]);
+      fixture.engine.destroy();
+    });
+
+    it.each(['page-switch', 'restore', 'dispose', 'abort'] as const)(
+      'does not admit pending image preparation after %s',
+      async (retirement) => {
+        let release!: (bytes: Uint8Array | null) => void;
+        const bytes = new Promise<Uint8Array | null>((resolve) => {
+          release = resolve;
+        });
+        const fixture = imageExportFixture(() => bytes);
+        flushFrames(1);
+        const controller = new AbortController();
+        const pending = fixture.engine
+          .getExportChannel()!
+          .exportNode(fixture.image.id, {
+            format: 'png',
+            scale: 1,
+            signal: controller.signal,
+          });
+        await Promise.resolve();
+        if (retirement === 'page-switch') fixture.state.setGraph(seedGraph());
+        if (retirement === 'restore') fixture.engine.reapplyAfterRestore();
+        if (retirement === 'dispose') fixture.engine.destroy();
+        if (retirement === 'abort') controller.abort();
+        if (
+          retirement === 'dispose' ||
+          retirement === 'abort' ||
+          retirement === 'restore'
+        ) {
+          expect((await pending).ok).toBe(false);
+        }
+        release(new Uint8Array([1, 2, 3]));
+        expect((await pending).ok).toBe(false);
+        expect(fixture.snapshots).toEqual([]);
+        fixture.engine.destroy();
+      },
+    );
+
+    it('waits for real off-thread image decode and raw registration before admission', async () => {
+      let finishDecode!: (bitmap: ImageBitmap) => void;
+      const bitmap = new Promise<ImageBitmap>((resolve) => {
+        finishDecode = resolve;
+      });
+      vi.stubGlobal('createImageBitmap', () => bitmap);
+      vi.stubGlobal(
+        'OffscreenCanvas',
+        class {
+          getContext() {
+            return {
+              drawImage() {},
+              getImageData: () => ({
+                data: new Uint8ClampedArray([1, 2, 3, 255]),
+              }),
+            };
+          }
+        },
+      );
+      const fixture = imageExportFixture(async () => new Uint8Array([1, 2, 3]));
+      let registered = false;
+      fixture.core.registerAssetRgba = () => {
+        registered = true;
+      };
+      flushFrames(1);
+      const pending = fixture.engine
+        .getExportChannel()!
+        .exportNode(fixture.image.id, { format: 'png', scale: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fixture.snapshots).toEqual([]);
+      expect(registered).toBe(false);
+      finishDecode({ width: 1, height: 1, close() {} } as ImageBitmap);
+      expect((await pending).ok).toBe(true);
+      expect(registered).toBe(true);
+      expect(fixture.snapshots).toHaveLength(1);
+      fixture.engine.destroy();
+    });
+
     it('exposes a channel that forwards the interned id + encoded bytes to ExportChannel', async () => {
       const { core, calls, deltas } = exportRecordingCore(FAKE_PNG);
       const { engine, graph } = initExportEngine(core);
@@ -2952,6 +3652,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(channel).not.toBeNull();
 
       const pending = channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
       flushFrames(1); // the engine spends the export's step after the frame
       const result = await pending;
       expect(result.ok).toBe(true);
@@ -3083,6 +3784,7 @@ describe('RenderCoreCanvasEngine', () => {
 
       calls.length = 0;
       const pending = channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
       flushFrames(1);
       const result = await pending;
       expect(result.ok).toBe(true);
@@ -3101,13 +3803,14 @@ describe('RenderCoreCanvasEngine', () => {
     it('schedules one budgeted export step at a time until the job finishes', async () => {
       // The transport yields between steps instead of draining the whole export
       // synchronously and blocking the canvas.
-      const { core, counts } = exportRecordingCore(FAKE_PNG, 3);
+      const { core, counts, calls } = exportRecordingCore(FAKE_PNG, 3);
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
       const channel = engine.getExportChannel()!;
 
       const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
       expect(counts.steps).toBe(0); // nothing ran synchronously
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
 
       flushFrames(1);
       expect(counts.steps).toBe(1);
@@ -3125,12 +3828,13 @@ describe('RenderCoreCanvasEngine', () => {
       // 100 steps left: finishing them inline would block `destroy()` for the
       // rest of a bake the user is walking away from. Addressed cancellation
       // settles the caller instead of leaving a promise pending.
-      const { core, counts } = exportRecordingCore(FAKE_PNG, 100);
+      const { core, counts, calls } = exportRecordingCore(FAKE_PNG, 100);
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
       const channel = engine.getExportChannel()!;
 
       const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
       flushFrames(1); // one step in, 99 to go
       engine.destroy(); // the export scheduler is disposed
 
@@ -3160,6 +3864,7 @@ describe('RenderCoreCanvasEngine', () => {
         format: 'png',
       });
 
+      await vi.waitFor(() => expect(exportLifecycle.beginIds).toHaveLength(1));
       exportLifecycle.resetGeneration();
       engine.reapplyAfterRestore();
 
@@ -3174,6 +3879,7 @@ describe('RenderCoreCanvasEngine', () => {
         format: 'png',
       });
       oldChannel.dispose();
+      await vi.waitFor(() => expect(exportLifecycle.beginIds).toHaveLength(2));
       flushFrames(2);
 
       expect((await restoredExport).ok).toBe(true);
@@ -3184,7 +3890,7 @@ describe('RenderCoreCanvasEngine', () => {
     });
 
     it('settles an export step failure without disturbing later live frames', async () => {
-      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      const { core, counts, calls } = exportRecordingCore(FAKE_PNG);
       core.rasterExport!._export_step = () => {
         throw new Error('export step failed');
       };
@@ -3192,6 +3898,7 @@ describe('RenderCoreCanvasEngine', () => {
       const pending = engine
         .getExportChannel()!
         .exportNode(graph.getRootIds()[0]!, { scale: 1, format: 'png' });
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
       flushFrames(1);
       const result = await pending;
       expect(result.ok).toBe(false);

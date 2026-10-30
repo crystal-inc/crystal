@@ -20,7 +20,7 @@
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
   effectiveNodeCornerGeometry,
   type SelectionCornerGeometry,
@@ -34,7 +34,7 @@ export interface CollectCornerHandlesChromeInputs {
   /** Viewport scale — drives the ≥40px screen-size gate. */
   scale: number;
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
 }
 

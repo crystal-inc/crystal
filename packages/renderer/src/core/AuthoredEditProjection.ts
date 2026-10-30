@@ -6,7 +6,8 @@ interface ProjectionStore {
 }
 
 export interface AuthoredEditProjectionPublisher {
-  publish(snapshot: GesturePresence): void;
+  /** Keep evaluated geometry local; publish only the authored semantic source. */
+  publish(snapshot: GesturePresence, authoredSnapshot?: GesturePresence): void;
   clear(): void;
 }
 
@@ -41,11 +42,12 @@ export function subscribeActiveAuthoredEditProjection(
 function setActiveAuthoredEditProjection(
   presence: PresenceProvider,
   snapshot: GesturePresence | null,
+  authoredSnapshot: GesturePresence | null = snapshot,
 ): void {
   const store = storeFor(presence);
   if (store.snapshot === snapshot) return;
   store.snapshot = snapshot;
-  presence.publishLocalAuthoredEdit?.(snapshot);
+  presence.publishLocalAuthoredEdit?.(authoredSnapshot);
   for (const listener of [...store.listeners]) listener();
 }
 
@@ -59,13 +61,16 @@ export function createAuthoredEditProjectionPublisher(
   gestureId: string,
 ): AuthoredEditProjectionPublisher {
   return {
-    publish(snapshot) {
-      if (snapshot.gestureId !== gestureId) {
+    publish(snapshot, authoredSnapshot = snapshot) {
+      if (
+        snapshot.gestureId !== gestureId ||
+        authoredSnapshot.gestureId !== gestureId
+      ) {
         throw new Error(
           'Authored edit projection publisher received the wrong gesture',
         );
       }
-      setActiveAuthoredEditProjection(presence, snapshot);
+      setActiveAuthoredEditProjection(presence, snapshot, authoredSnapshot);
     },
     clear() {
       if (getActiveAuthoredEditProjection(presence)?.gestureId !== gestureId) {

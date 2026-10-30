@@ -1,6 +1,7 @@
 import { useOptionalCanvasPropertyEditBinding } from './CanvasPropertyEditScope';
 import { useOptionalCanvasSession } from './CanvasSessionContext';
-import { SceneLiveEditSession } from '@repo/renderer';
+import type { CanvasSession } from './canvasSession';
+import { SceneGeometryProjection, SceneLiveEditSession } from '@repo/renderer';
 import type { EditIntent } from '@repo/engine/operations';
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -57,6 +58,7 @@ const bindings = new WeakMap<PresenceProvider, LiveEditSessionBinding>();
 function scopedBinding(
   presence: PresenceProvider,
   doc: WorkspaceDoc | null,
+  getTextLayoutMetrics?: CanvasSession['getTextLayoutMetricsProvider'],
 ): LiveEditSessionBinding {
   const existing = bindings.get(presence);
   if (existing) return existing;
@@ -104,6 +106,9 @@ function scopedBinding(
       session = localScene
         ? new SceneLiveEditSession({
             state,
+            geometry: new SceneGeometryProjection({
+              getTextLayoutMetrics: getTextLayoutMetrics ?? (() => null),
+            }),
             preview: {
               kind: 'local-scene',
               scene: localScene.forOwner(activeOwner),
@@ -155,7 +160,11 @@ export function cancelCurrentLiveEditSession(
 export function useLiveEditSession(): LiveEditSessionBinding {
   const presence = useWorkspacePresence();
   const doc = useOptionalWorkspaceDoc() ?? getCurrentDoc();
-  return useOptionalCanvasPropertyEditBinding() ?? scopedBinding(presence, doc);
+  const canvas = useOptionalCanvasSession();
+  return (
+    useOptionalCanvasPropertyEditBinding() ??
+    scopedBinding(presence, doc, canvas?.getTextLayoutMetricsProvider)
+  );
 }
 
 export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {

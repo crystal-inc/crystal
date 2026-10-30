@@ -9,7 +9,7 @@ import type { WorldTransformCache } from '@repo/engine/geometry';
 import { getSelectionCapabilityVisibility } from '@repo/engine/nodes';
 import type { EditTargetContext } from '@repo/engine/nodes';
 import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import {
   resolveBoxLabelPlacement,
@@ -57,7 +57,7 @@ export interface CollectSelectionChromeInputs {
   contourCache?: HoverContourCache;
   dropTargetFrameId: string | null;
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
   editingNodeId?: string | null;
   hoveredId?: string | null;

@@ -1,3 +1,5 @@
+import { isInputOwnedEvent } from '@repo/shared';
+import { submitCanvasCommand } from '../interactions/submitCanvasCommand';
 import { resolveSelectionEditDecision } from '../selection/projectSceneSelection';
 /**
  * Handles global keyboard shortcuts while the canvas is active.
@@ -32,10 +34,9 @@ export class KeyboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.unsubscribe = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      // Form elements outside the canvas (property panel, modals, etc.) must
-      // not lose keystrokes to canvas shortcuts.
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Native inputs and rich text editors own their keys. Controls may also
+      // have consumed the event before it reaches the global canvas handler.
+      if (isInputOwnedEvent(e)) return;
 
       // Canvas-side text editing: defer the keystroke to PM (Enter splits
       // paragraphs, Backspace deletes chars, Mod+C/V handle text clipboard,
@@ -49,14 +50,11 @@ export class KeyboardHandler extends BaseInputHandler {
           : [shortcut.key];
         const matchedKey = matchShortcutKey(e, keys);
         if (matchedKey !== null && matchesModifiers(e, shortcut.modifiers)) {
-          if (shortcut.yieldsToFocusedControl && yieldsToFocusedControl(e)) {
-            return;
-          }
           if (shortcut.preventDefault !== false) {
             e.preventDefault();
           }
           const state = context.state.captureOperationState
-            ? context.state.captureOperationState()
+            ? context.state.captureOperationState({ snapshotSelection: true })
             : context.state;
           if (!state) return;
           const actionContext = { ...context, state };
@@ -80,13 +78,7 @@ export class KeyboardHandler extends BaseInputHandler {
           // so the shortcut never waits on itself.
           const result = shortcut.immediate
             ? run()
-            : (() => {
-                const generation = context.interactionTasks.capture();
-                return context.interactionTasks.awaitCurrentTasks().then(() => {
-                  if (!context.interactionTasks.isCurrent(generation)) return;
-                  return run();
-                });
-              })();
+            : submitCanvasCommand(context, state, run);
           if (result) {
             void context.interactionTasks
               .track(result)
@@ -103,10 +95,4 @@ export class KeyboardHandler extends BaseInputHandler {
   destroy(): void {
     this.unsubscribe?.();
   }
-}
-
-function yieldsToFocusedControl(e: KeyboardEvent): boolean {
-  if (e.defaultPrevented) return true;
-  const target = e.target as HTMLElement | null;
-  return target?.isContentEditable === true;
 }

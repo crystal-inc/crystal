@@ -83,10 +83,13 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
     for (const listener of [...this.invalidationListeners]) listener();
   }
 
-  override setLocalPresence(next: GesturePresence | null): void {
+  override setLocalPresence(
+    next: GesturePresence | null,
+    authoredSnapshot: GesturePresence | null = next,
+  ): void {
     if (this.disposed) return;
     super.setLocalPresence(next);
-    this.publishLocalAuthoredEdit(next);
+    this.publishLocalAuthoredEdit(authoredSnapshot);
   }
 
   publishLocalAuthoredEdit(next: GesturePresence | null): void {
@@ -864,6 +867,9 @@ export class WorkspaceCollaboration {
             ),
             cursor: samePage ? view.cursor : null,
             selectedNodeIds: samePage ? view.selectedNodeIds : [],
+            ...(selected
+              ? { previewRevision: JSON.stringify([selected.id, selected.seq]) }
+              : {}),
             ...projected,
           });
         }
@@ -898,6 +904,7 @@ export class WorkspaceCollaboration {
         ),
         cursor: null,
         selectedNodeIds: [],
+        previewRevision: JSON.stringify([selected.id, selected.seq]),
         ...this.decode(selected, pageId),
       });
     }

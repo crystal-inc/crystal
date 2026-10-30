@@ -4,7 +4,12 @@ import { useImagePlacementWorkflow } from '@/features/editor/core/hooks/useImage
 export function EditorImagePlacer() {
   const {
     state: { pendingDrop, isMain },
-    actions: { placeNode },
+    actions: {
+      placementPointerDown,
+      placementPointerMove,
+      placementPointerCancel,
+      placeNodeOnClick,
+    },
   } = useImagePlacementWorkflow();
   return (
     <>
@@ -15,7 +20,10 @@ export function EditorImagePlacer() {
             aria-label='Place image on canvas'
             className='absolute inset-0 z-40 bg-transparent'
             style={{ cursor: 'crosshair' }}
-            onClick={(e) => placeNode(e.clientX, e.clientY)}
+            onPointerDown={(event) => placementPointerDown(event.nativeEvent)}
+            onPointerMove={(event) => placementPointerMove(event.nativeEvent)}
+            onPointerCancel={placementPointerCancel}
+            onClick={(event) => placeNodeOnClick(event.nativeEvent)}
           />
           {isMain ? (
             <div className='fixed bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none'>

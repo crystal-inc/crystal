@@ -520,12 +520,11 @@ pub async fn resize_surface(
     state: State<'_, AppState>,
     width: i32,
     height: i32,
-) -> Result<(), String> {
+) -> Result<i32, String> {
     log_first_command("resize_surface");
     let host = clone_output_host(state.inner(), &request)?;
     tauri::async_runtime::spawn_blocking(move || {
         host.resize_surface(width, height)
-            .map(|_| ())
             .map_err(|_| "host dead".to_string())
     })
     .await
@@ -1290,7 +1289,6 @@ mod tests {
             .1
         );
     }
-
 
     #[test]
     fn generation_mismatch_never_finalizes_adapter_and_fresh_start_reconciles_idle_watchdog() {

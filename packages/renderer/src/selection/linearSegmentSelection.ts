@@ -14,7 +14,7 @@ import {
   resolveEffectiveWorldAffine,
   type EffectiveTransformFrame,
 } from '../core/effectiveTransform';
-import type { PresenceProvider } from '../core/PresenceProvider';
+import type { LocalPresenceReader } from '../core/PresenceProvider';
 
 export interface LinearSegmentSelection {
   readonly points: readonly [Point, Point];
@@ -50,7 +50,7 @@ export function linearSegmentSelection(
 export function readLinearSegmentSelection(inputs: {
   graph: SceneGraphLike;
   worldTransformCache: WorldTransformCache;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   nodeId: string;
   transformFrame?: EffectiveTransformFrame;
   resolved?: ResolvedSceneTarget;

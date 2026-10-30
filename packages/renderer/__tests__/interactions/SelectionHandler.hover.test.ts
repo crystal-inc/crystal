@@ -98,16 +98,23 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBeNull();
   });
 
+  // Product contract: selecting a root must leave its direct child available
+  // to the same hover and single click in both layout modes. Keep the assertions
+  // shared; an AL-only expected parent would hide a regression, not resolve it.
   it.each(
     [0, 1, 3].flatMap((sections) =>
-      (['none', 'root', 'other', 'nested'] as const).map((selection) => ({
-        sections,
-        selection,
-      })),
+      [false, true].flatMap((autoLayout) =>
+        (['none', 'root', 'other', 'nested'] as const).map((selection) => ({
+          sections,
+          selection,
+          layout: autoLayout ? 'Auto Layout' : 'ordinary',
+          autoLayout,
+        })),
+      ),
     ),
   )(
-    'keeps root children reachable with $selection selected under $sections Sections, without opening grandchildren',
-    async ({ sections, selection }) => {
+    'keeps $layout root children reachable with $selection selected under $sections Sections, without opening grandchildren',
+    async ({ sections, selection, autoLayout }) => {
       const graph = createStandaloneSceneGraph();
       let parentId: string | null = null;
       for (let level = 0; level < sections; level++) {
@@ -119,6 +126,14 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
       }
       const frame = createTestNode('frame', {
         transform: { x: 0, y: 0, width: 400, height: 400 },
+        ...(autoLayout
+          ? {
+              children: {
+                clipContent: false,
+                flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+              },
+            }
+          : {}),
       });
       const nested = createTestNode('frame', {
         transform: { x: 20, y: 20, width: 200, height: 200 },
@@ -148,7 +163,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
         // Ordinary pointing reaches only the root's direct child, even when
         // the nested frame is already selected or another branch is selected.
         handler.onPointerMove(move(70, 70), canvas);
-        expect(h.selection.hoveredId).toBe(nested.id);
+        expect.soft(h.selection.hoveredId).toBe(nested.id);
         handler.onPointerDown(down(70, 70), canvas);
         await handler.onPointerUp(up(70, 70), canvas);
         expect(h.selection.selectedIds).toEqual(new Set([nested.id]));
@@ -185,31 +200,44 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(child.id);
   });
 
-  it('selects an Auto Layout frame by clicking the empty body around its child', async () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createTestNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
-      children: {
-        clipContent: false,
-        flexLayout: { ...DEFAULT_FLEX_LAYOUT },
-      },
-    });
-    graph.addNode(frame);
-    graph.addNode(
-      createTestNode('rect', {
-        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-      }),
-      frame.id,
-    );
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
+  it.each(['none', 'root', 'other'] as const)(
+    'hovers and selects the empty Auto Layout body with %s selected',
+    async (selection) => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+        },
+      });
+      graph.addNode(frame);
+      graph.addNode(
+        createTestNode('rect', {
+          transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+        }),
+        frame.id,
+      );
+      const other = createTestNode('rect', {
+        transform: { x: 600, y: 0, width: 100, height: 100 },
+      });
+      graph.addNode(other);
+      const h = makeHarness(graph);
+      handler.init(h.ctx);
+      const canvas = makeCanvas();
+      const selected = { none: null, root: frame.id, other: other.id }[
+        selection
+      ];
+      if (selected !== null) h.selection.selectedIds.add(selected);
 
-    handler.onPointerDown(down(200, 200), canvas);
-    await handler.onPointerUp(up(200, 200), canvas);
+      handler.onPointerMove(move(200, 200), canvas);
+      expect(h.selection.hoveredId).toBe(frame.id);
+      handler.onPointerDown(down(200, 200), canvas);
+      await handler.onPointerUp(up(200, 200), canvas);
 
-    expect(h.selection.selectedIds).toEqual(new Set([frame.id]));
-  });
+      expect(h.selection.selectedIds).toEqual(new Set([frame.id]));
+    },
+  );
 
   it('sets hoveredId to the frame when hovering its name label (via hitTestLabel)', () => {
     const graph = createStandaloneSceneGraph();
@@ -236,7 +264,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(frame.id);
   });
 
-  it('hovers a section from anywhere on its body', () => {
+  it('hovers and selects an empty section body like an empty frame', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', {
       transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
@@ -247,10 +275,12 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    // A section's body is a selection surface, as its name tag is.
     handler.onPointerMove(move(150, 150), canvas);
-
     expect(h.selection.hoveredId).toBe(section.id);
+
+    handler.onPointerDown(down(150, 150), canvas);
+    handler.onPointerUp(up(150, 150), canvas);
+    expect(h.selection.selectedIds).toEqual(new Set([section.id]));
   });
 
   it('sets hoveredId to the section when hovering its name label', () => {
@@ -1018,7 +1048,8 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       localScene: h.ctx.localScene,
     });
     try {
-      handler.onPointerMove(move(80, 20), canvas);
+      // Stay off the 40px child's overlapping corner-radius targets.
+      handler.onPointerMove(move(80, 10), canvas);
       expect(h.selection.hoveredId).toBe(child.id);
       session.begin();
       session.preview([
@@ -1037,16 +1068,16 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
         h.ctx.localScene.getEffectiveNode(child.id)?.components.transform.x,
       ).toBe(120);
       expect(graph.getNode(child.id)?.components.transform.x).toBe(60);
-      handler.onPointerMove(move(80, 20), canvas);
+      handler.onPointerMove(move(80, 10), canvas);
       expect
         .soft(h.selection.hoveredId, 'vacated child footprint reveals AL frame')
         .toBe(frame.id);
-      handler.onPointerMove(move(140, 20), canvas);
+      handler.onPointerMove(move(140, 10), canvas);
       expect
         .soft(h.selection.hoveredId, 'drawn child footprint')
         .toBe(child.id);
       h.ctx.state.clearSelection();
-      handler.onPointerDown(down(140, 20), canvas);
+      handler.onPointerDown(down(140, 10), canvas);
       expect(h.selection.selectedIds).toEqual(new Set([child.id]));
     } finally {
       handler.destroy();
@@ -1086,7 +1117,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     try {
       handler.onPointerMove(move(80, 20), canvas);
       expect(h.selection.hoveredId).toBeNull();
-      handler.onPointerMove(move(380, 20), canvas);
+      handler.onPointerMove(move(380, 10), canvas);
       expect(h.selection.hoveredId).toBe(child.id);
       handler.onPointerMove(move(570, 20), canvas);
       expect(h.selection.hoveredId).toBeNull();
@@ -1126,10 +1157,11 @@ describe('SelectionHandler Auto Layout pointer', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
     handler.onPointerMove(move(120, 60), canvas);
-    const hovered = h.selection.hoveredId;
+    expect(h.selection.hoveredId).toBe(frame.id);
     repaint.mockClear();
     handler.onPointerMove(move(120, 5), canvas);
-    expect(h.selection.hoveredId).toBe(hovered);
+    // The padding control owns this point, so it must not advertise a body click.
+    expect(h.selection.hoveredId).toBeNull();
     expect(solve).toHaveBeenCalled();
     expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:top');
     expect(repaint).toHaveBeenCalled();

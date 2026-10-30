@@ -19,6 +19,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AiDeviceConnection } from '@/features/ai-agent/aiExecutionService';
 import { createAgentSessionService } from '@/features/agent/application/agentSessionService';
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
+import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
+import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
 import type { ApiClient } from '@/shared/api/client';
 
 const crystal: AgentSessionModelOption = {
@@ -137,6 +139,51 @@ describe('agent session service', () => {
     expect(service.drafts.get('doc', null).store.getState().text).toBe('');
     service.dispose();
     h.service.dispose();
+  });
+
+  it('previews a picked native file before any message registers it', async () => {
+    const file = {
+      deviceId: 'mac',
+      path: '/Users/test/Photo ć.png',
+      name: 'Photo ć.png',
+      mediaType: 'image/png',
+      modifiedAt: 1000,
+      byteLength: 100,
+      previewUrl: 'crystal-file://original',
+    };
+    let registered = false;
+    const localFile = vi.fn<
+      NonNullable<import('@/platform').LocalAiHost['localFile']>
+    >(async (request) => {
+      if (request.action === 'register') registered = true;
+      return registered ? file : null;
+    });
+    const { agent, service } = setup(connected, undefined, localFile);
+    const toFile = vi.fn(async (): Promise<File> => {
+      throw new Error('native previews must not copy the file into memory');
+    });
+    const source = await resolveAgentAttachmentPreview(
+      service,
+      { documentId: 'd1', sessionId: null },
+      attachmentFromPickedFile({
+        name: file.name,
+        localReference: {
+          name: file.name,
+          path: file.path,
+          previewUrl: 'asset://picked',
+        },
+        toFile,
+      }),
+    );
+    expect(source).toMatchObject({ kind: 'image', src: file.previewUrl });
+    expect(localFile).toHaveBeenCalledWith({
+      action: 'register',
+      path: file.path,
+    });
+    expect(toFile).not.toHaveBeenCalled();
+    expect(agent.createSession).not.toHaveBeenCalled();
+    expect(agent.sendMessage).not.toHaveBeenCalled();
+    service.dispose();
   });
 
   it('sends a native movie by original reference without reading or uploading it', async () => {

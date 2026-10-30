@@ -114,6 +114,7 @@ import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
  *                       |                     |   → i32: the frame's delta status, or a
  *                       |                     |   FRAME_ERROR code (terminal protocol skew)
  *   resizeSurface       | resize_surface      | { width, height } — DEVICE px (clientW/H × dpr)
+ *                       |                     |   → i32 resize status; 0 committed, nonzero retained old surface
  *                       |                     |   (RenderCoreCanvasEngine.applyDensity)
  *   setDebugTiles       | set_debug_tiles     | { on } — bool
  *   setPhantomCheck     | set_phantom_check   | { on } — bool
@@ -470,6 +471,14 @@ export function createTauriRenderCoreHost(
   );
   const exportTransport = new NativeExportTransport({
     orderedInvoke,
+    prepare: async () => {
+      await flushFrame();
+      if (dead) throw hostClosed;
+      if (sceneApplyStatus !== 0)
+        throw new Error(
+          `native export scene was rejected (${sceneApplyStatus})`,
+        );
+    },
     invoke,
     onHostDead: (reason) => latchDead(reason),
   });
@@ -586,7 +595,11 @@ export function createTauriRenderCoreHost(
    * (the engine's per-frame dedup makes this the steady state on a settled
    * canvas) sends nothing rather than an empty round-trip.
    */
-  function flushFrame(): void {
+  // Latest committed frame, including one already flushed by render(). Its
+  // decoder ACK is the scene-admission boundary, independent of presentation.
+  let frameApplied: Promise<number> = Promise.resolve(0);
+  let sceneApplyStatus = 0;
+  function flushFrame(): Promise<number> {
     const probe = activeLatencyProbe();
     probe?.setPresentedFrameSupported(activeTrace !== null);
     const visualIdentity =
@@ -597,7 +610,7 @@ export function createTauriRenderCoreHost(
       if (visualIdentity) {
         probe?.onCommit(visualIdentity, false);
       }
-      return;
+      return frameApplied;
     }
     const frameKey = frameRecords.every(
       (record) => record.tag === FRAME_RECORD.SET_VIEWPORT,
@@ -650,7 +663,7 @@ export function createTauriRenderCoreHost(
     frameRecords = [];
     bufferedTextChanges = false;
     pendingFrameDeltas = [];
-    void orderedInvoke(
+    frameApplied = orderedInvoke(
       'frame_commit',
       encoded.bytes,
       frameKey,
@@ -660,7 +673,7 @@ export function createTauriRenderCoreHost(
         const receiptAtMs = performance.now();
         if (!isHostAlive()) {
           for (const resolve of resolvers) resolve(0);
-          return;
+          return -100;
         }
         // Frame-decoder failures are terminal protocol skew/corruption, not delta
         // rejections. Resolving them as a delta status would make the engine
@@ -670,12 +683,12 @@ export function createTauriRenderCoreHost(
         if (status === null) {
           latchDead(`frame_commit: invalid frame reply ${String(r)}`);
           for (const resolve of resolvers) resolve(0);
-          return;
+          return -100;
         }
         if (FRAME_ERROR_STATUSES.has(status)) {
           latchDead(`frame_commit: frame protocol status ${status}`);
           for (const resolve of resolvers) resolve(0);
-          return;
+          return -100;
         }
         if (visualIdentity !== null && reply !== null) {
           if (reply.outcome === 'pending' && reply.ticket !== undefined) {
@@ -693,17 +706,21 @@ export function createTauriRenderCoreHost(
           ready = true;
           onReady?.();
         }
+        if (resolvers.length > 0) sceneApplyStatus = status;
         for (const resolve of resolvers) resolve(status);
+        return status;
       },
       (err) => {
         if (err === hostClosed) {
           for (const resolve of resolvers) resolve(0);
-          return;
+          return -100;
         }
         latchDead(`frame_commit: ${errMessage(err)}`);
         for (const resolve of resolvers) resolve(-100);
+        return -100;
       },
     );
+    return frameApplied;
   }
 
   const resourceBudget = createNativeResourceBudget(
@@ -811,8 +828,15 @@ export function createTauriRenderCoreHost(
     // ── out-of-band commands (NOT part of a frame) ───────────────────────────
     // The surface size is OS-driven since the full-window layer landed: it must
     // repaint DURING a window drag rather than wait for a TS frame.
-    resizeSurface(width, height): void {
-      fireVoid('resize_surface', { width, height });
+    resizeSurface(width, height): Promise<number> {
+      if (dead) return Promise.resolve(-100);
+      return orderedInvoke('resize_surface', { width, height }).then(
+        (status) => Number(status),
+        (error) => {
+          latchDead(`resize_surface: ${errMessage(error)}`);
+          return -100;
+        },
+      );
     },
     setDebugTiles(on): void {
       fireVoid('set_debug_tiles', { on });

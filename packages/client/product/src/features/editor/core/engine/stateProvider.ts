@@ -1,4 +1,5 @@
 import { readCanvasSelectionToken } from './canvasStyles';
+import { captureCanvasCommandSelection } from './captureCanvasCommandSelection';
 import {
   isWorkspaceEditable,
   getWorkspaceEditAuthority,
@@ -42,6 +43,7 @@ import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations
 import {
   runWorkspaceAction,
   runWorkspaceActionWithReceipt,
+  submitWorkspaceCommand,
 } from '@/features/editor/core/workspace/workspaceActions';
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
@@ -229,23 +231,31 @@ export function createStateProvider(
   const provider: AppCanvasStateProvider = {
     isEditable: () => isWorkspaceEditable(getDocument()),
     acceptsCommands: options.acceptsCommands,
-    captureOperationState: () => {
-      if (!binding) return provider;
-      if (!binding.isCurrent()) return null;
-      const page = binding.getPage();
-      const ownsPage = () => binding.isCurrent() && binding.getPage() === page;
+    captureOperationState: (options) => {
+      if (binding && !binding.isCurrent()) return null;
+      if (!binding && !options?.snapshotSelection) return provider;
+      const { doc, page } = captureScene();
+      const ownsPage = () => ownsView() && currentPage() === page;
+      const ownedState = ownCanvasViewState(state, ownsPage);
+
       return createStateProvider({
-        ...binding,
+        document: doc,
+        signal: binding?.signal ?? new AbortController().signal,
         getGraph: () => page.sceneGraph,
         getPage: () => page,
         isCurrent: ownsPage,
         state: {
-          ...ownCanvasViewState(state, ownsPage),
+          ...ownedState,
+          selection: options?.snapshotSelection
+            ? captureCanvasCommandSelection(state.selection, ownsPage)
+            : ownedState.selection,
           viewport: state.viewport,
           viewportSize: state.viewportSize,
         },
       });
     },
+    submitCommand: (command) =>
+      submitWorkspaceCommand(captureScene().doc, command),
 
     // Scene reads
     getScene: () => {

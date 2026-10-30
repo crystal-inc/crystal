@@ -136,9 +136,7 @@ describe('WorkspaceTopBar', () => {
 
     // The ui-kit's filled call to action is deliberately near-black.
     expect(action.classList.contains('bg-foreground')).toBe(true);
-    // The corner has to be a STYLE: `Button` hardcodes `rounded-md`, and
-    // ui-kit's `cn` is plain clsx with no tailwind-merge, so a competing class
-    // would leave BOTH in the attribute and let stylesheet order decide.
+    // The action applies the shared corner radius through its inline style.
     expect(action.style.borderRadius).toBe(`${APP_CORNER_RADIUS}px`);
     expect(action.classList.contains('rounded-[12px]')).toBe(false);
   });
