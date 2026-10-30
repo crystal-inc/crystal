@@ -2,7 +2,7 @@ import { createElement, createRef, useImperativeHandle, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { expect, it, vi } from 'vitest';
-import { page } from '@vitest/browser/context';
+import { page, userEvent } from '@vitest/browser/context';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
 import tailwindCss from 'tailwindcss/index.css?raw';
@@ -98,9 +98,39 @@ it.each([true, false])(
         await page.getByRole('button', { name: label, exact: true }).click();
         expect(document.activeElement).not.toBe(f.input);
         expect(sawFocus).toHaveBeenLastCalledWith(false);
+        await userEvent.keyboard('j');
+        expect(document.activeElement).not.toBe(f.input);
+        expect(
+          f.input instanceof HTMLTextAreaElement
+            ? f.input.value
+            : f.input.textContent,
+        ).toBe('Short message');
+        const selection = document.getSelection();
+        expect(
+          selection?.anchorNode
+            ? f.input.contains(selection.anchorNode)
+            : false,
+        ).toBe(false);
       }
+      // Also retire an old caret if focus was already released before the click.
+      await page.getByRole('textbox', { name: 'Ask AI' }).click();
+      f.input.blur();
+      await page.getByRole('button', { name: 'Canvas', exact: true }).click();
+      await userEvent.keyboard('j');
+      expect(document.activeElement).not.toBe(f.input);
+      expect(
+        f.input instanceof HTMLTextAreaElement
+          ? f.input.value
+          : f.input.textContent,
+      ).toBe('Short message');
       await page.getByRole('textbox', { name: 'Ask AI' }).click();
       expect(document.activeElement).toBe(f.input);
+      await userEvent.keyboard('j');
+      expect(
+        f.input instanceof HTMLTextAreaElement
+          ? f.input.value
+          : f.input.textContent,
+      ).toContain('j');
     } finally {
       f.dispose();
       outside.remove();
@@ -154,3 +184,35 @@ it.each(
     }
   },
 );
+
+it('leaves selections outside the composer owned by their original surface', async () => {
+  const f = await fixture(true, 'work-surface');
+  const text = document.createElement('p');
+  text.textContent = 'Selected transcript text';
+  text.style.userSelect = 'text';
+  text.style.setProperty('-webkit-user-select', 'text');
+  const panel = document.createElement('div');
+  panel.setAttribute('role', 'button');
+  panel.setAttribute('aria-label', 'Panel');
+  panel.style.cssText = 'width:100px;height:30px';
+  panel.addEventListener('pointerdown', (event) => event.preventDefault());
+  document.body.append(text, panel);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(document.getSelection()!.toString()).toBe(
+      'Selected transcript text',
+    );
+    await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    expect(document.getSelection()!.toString()).toBe(
+      'Selected transcript text',
+    );
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    f.dispose();
+    text.remove();
+    panel.remove();
+  }
+});
