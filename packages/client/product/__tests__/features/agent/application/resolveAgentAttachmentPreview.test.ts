@@ -26,7 +26,13 @@ describe('attachment preview ownership', () => {
       });
       const readLocalFile = vi.fn();
       const source = await resolveAgentAttachmentPreview(
-        { drafts, readAttachment, readLocalFile, openLocalFile: vi.fn() },
+        {
+          drafts,
+          readAttachment,
+          readLocalFile,
+          registerPickedFile: vi.fn(),
+          openLocalFile: vi.fn(),
+        },
         { documentId: 'doc', sessionId },
         attachment,
       );
@@ -53,7 +59,8 @@ describe('attachment preview ownership', () => {
       deviceId: 'this-device',
       modifiedAt: 0,
     };
-    const readLocalFile = vi.fn(async () => file);
+    const registerPickedFile = vi.fn(async () => file);
+    const readLocalFile = vi.fn(async () => null);
     const openLocalFile = vi.fn(async () => {});
     const readAttachment = vi.fn();
     const attachment = attachmentFromPickedFile({
@@ -62,7 +69,13 @@ describe('attachment preview ownership', () => {
       toFile: vi.fn(),
     });
     const source = await resolveAgentAttachmentPreview(
-      { drafts, readLocalFile, openLocalFile, readAttachment },
+      {
+        drafts,
+        readLocalFile,
+        registerPickedFile,
+        openLocalFile,
+        readAttachment,
+      },
       { documentId: 'doc', sessionId: null },
       attachment,
     );
@@ -76,7 +89,72 @@ describe('attachment preview ownership', () => {
       documentId: 'doc',
       reference: file,
     });
+    expect(registerPickedFile).toHaveBeenCalledWith({
+      documentId: 'doc',
+      path: file.path,
+    });
+    expect(readLocalFile).not.toHaveBeenCalled();
     expect(readAttachment).not.toHaveBeenCalled();
+    drafts.clear();
+  });
+
+  it('resolves historical paths without promoting them to picker grants', async () => {
+    const drafts = createAgentComposerDrafts();
+    const readLocalFile = vi.fn(async () => null);
+    const registerPickedFile = vi.fn();
+    expect(
+      await resolveAgentAttachmentPreview(
+        {
+          drafts,
+          readLocalFile,
+          registerPickedFile,
+          readAttachment: vi.fn(),
+          openLocalFile: vi.fn(),
+        },
+        { documentId: 'doc', sessionId: 'session' },
+        {
+          id: 'history',
+          kind: 'image',
+          name: 'photo.png',
+          path: '/photo.png',
+          previewUrl: 'asset://stale',
+        },
+      ),
+    ).toBeNull();
+    expect(readLocalFile).toHaveBeenCalledWith({
+      documentId: 'doc',
+      reference: { path: '/photo.png' },
+    });
+    expect(registerPickedFile).not.toHaveBeenCalled();
+    drafts.clear();
+  });
+
+  it('keeps a denied picker grant denied instead of falling back to a supplied preview URL', async () => {
+    const drafts = createAgentComposerDrafts();
+    const registerPickedFile = vi.fn(async () => {
+      throw new Error('LOCAL_AI_FILE_NOT_SELECTED');
+    });
+    await expect(
+      resolveAgentAttachmentPreview(
+        {
+          drafts,
+          registerPickedFile,
+          readLocalFile: vi.fn(),
+          readAttachment: vi.fn(),
+          openLocalFile: vi.fn(),
+        },
+        { documentId: 'doc', sessionId: null },
+        attachmentFromPickedFile({
+          name: 'photo.png',
+          localReference: {
+            name: 'photo.png',
+            path: '/photo.png',
+            previewUrl: 'asset://picked',
+          },
+          toFile: vi.fn(),
+        }),
+      ),
+    ).rejects.toThrow('LOCAL_AI_FILE_NOT_SELECTED');
     drafts.clear();
   });
 
@@ -91,6 +169,7 @@ describe('attachment preview ownership', () => {
       drafts,
       readAttachment,
       readLocalFile: vi.fn(),
+      registerPickedFile: vi.fn(),
       openLocalFile: vi.fn(),
     };
     const context = { documentId: 'doc', sessionId: 'session' };

@@ -6,7 +6,11 @@ import { filePreviewKind } from '@/shared/file-preview/filePreviewKind';
 export async function resolveAgentAttachmentPreview(
   service: Pick<
     AgentSessionService,
-    'drafts' | 'readAttachment' | 'readLocalFile' | 'openLocalFile'
+    | 'drafts'
+    | 'readAttachment'
+    | 'readLocalFile'
+    | 'openLocalFile'
+    | 'registerPickedFile'
   >,
   context: { readonly documentId: string; readonly sessionId: string | null },
   attachment: AiAttachmentRef,
@@ -34,10 +38,16 @@ export async function resolveAgentAttachmentPreview(
       ? { kind, src: `data:${file.mediaType};base64,${file.base64}` }
       : null;
   }
-  const file = await service.readLocalFile({
-    documentId: context.documentId,
-    reference: { path: attachment.path },
-  });
+  // Unsent picker files have not passed through sendMessage's registration yet.
+  const file = attachment.file
+    ? await service.registerPickedFile({
+        documentId: context.documentId,
+        path: attachment.path,
+      })
+    : await service.readLocalFile({
+        documentId: context.documentId,
+        reference: { path: attachment.path },
+      });
   if (!file) return null;
   const kind = filePreviewKind(file.name, file.mediaType, file.byteLength);
   const openExternal =
