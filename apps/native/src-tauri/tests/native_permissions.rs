@@ -37,6 +37,10 @@ fn trusted_product_can_boot_and_use_native_rendering_and_services() {
         "local_code_project",
         "local_ai_file",
         "local_ai_status",
+        "local_agent_rpc",
+        "local_agent_rpc_cancel",
+        "local_agent_document",
+        "local_agent_document_subscribe",
         "local_mcp_start",
         "detached_renderer_create_session",
         "plugin_artifact_store_read",
@@ -61,6 +65,8 @@ fn product_commands_remain_unavailable_to_remote_and_embedded_webviews() {
         "local_library_io",
         "local_code_project",
         "local_ai_file",
+        "local_agent_rpc",
+        "local_agent_document",
         "browser_screenshot",
     ] {
         assert!(

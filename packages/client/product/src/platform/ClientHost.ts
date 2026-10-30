@@ -33,9 +33,7 @@ export type ProviderPreparationProgress =
 
 export interface LocalAiHost {
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
-  localFile?(
-    request: import('@repo/api-contracts').LocalFileRequest,
-  ): Promise<
+  localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
     | (import('@repo/api-contracts').AgentLocalFile & {
         previewUrl: string;
         /** Desktop association lookup; absent on platforms without native file opening. */
@@ -484,6 +482,28 @@ export interface HapticsHost {
   perform(feedback: HapticFeedback): void;
 }
 
+/** An agent write into an open document, or word that one was lost and the document must be re-sent. */
+export type LocalAgentUpdate =
+  | { kind: 'update'; documentId: string; update: Uint8Array }
+  | { kind: 'resync'; documentId: string };
+
+/**
+ * The on-device design agent behind the local helper: its RPC contract and the editor's
+ * document replicas it writes into. Bind a principal before first use; binding again ends the
+ * previous principal's session.
+ */
+export interface LocalAgentHost {
+  bindPrincipal(principalId: string): Promise<void>;
+  /** Serves an agent RPC request (`…/rpc/<procedure>`); aborting its signal cancels it. */
+  fetch(request: Request): Promise<Response>;
+  openDocument(documentId: string, snapshot: Uint8Array): Promise<void>;
+  pushEditorUpdate(documentId: string, update: Uint8Array): Promise<void>;
+  closeDocument(documentId: string): Promise<void>;
+  subscribeAgentUpdates(
+    listener: (update: LocalAgentUpdate) => void,
+  ): () => void;
+}
+
 export interface CloseBarrierHandlers {
   beforeClose(): void;
   drain(): Promise<void>;
@@ -513,6 +533,8 @@ export interface ClientHost {
   colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */
   localAi?: LocalAiHost;
+  /** Only the macOS app runs the design agent on the device, through the same helper. */
+  localAgent?: LocalAgentHost;
   /** Local MCP started and owned by the desktop shell. */
   mcp?: {
     readonly relayOrigin: string;
