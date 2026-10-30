@@ -415,3 +415,59 @@ it('unbinding forgets the principal, so binding it again subscribes and resyncs 
   await vi.waitFor(() => expect(channels).toHaveLength(3));
   expect(listener).toHaveBeenCalledWith({ kind: 'resync', documentId: 'doc-1' });
 });
+
+it('helper error codes travel on the error, so callers can tell them apart', async () => {
+  const { host } = nativeBridge(() => ({ kind: 'error', code: 'TOO_LARGE' }));
+  await expect(
+    host.openDocument('doc-1', new Uint8Array([1])),
+  ).rejects.toMatchObject({ code: 'TOO_LARGE', message: 'LOCAL_AGENT_TOO_LARGE' });
+});
+
+it('syncDocument sends the editor state vector and answers the helper’s', async () => {
+  const replies: unknown[] = [
+    { kind: 'document-sync-result', stateVector: 'CQg=' },
+    { kind: 'error', code: 'NOT_OPEN' },
+  ];
+  const { host, invoke } = nativeBridge((command) =>
+    command === 'local_agent_document' ? replies.shift() : undefined,
+  );
+  await expect(
+    host.syncDocument('doc-1', new Uint8Array([1, 2])),
+  ).resolves.toEqual(new Uint8Array([9, 8]));
+  expect(invoke).toHaveBeenLastCalledWith('local_agent_document', {
+    frame: { kind: 'document-sync', documentId: 'doc-1', stateVector: 'AQI=' },
+  });
+  await expect(
+    host.syncDocument('doc-1', new Uint8Array([1, 2])),
+  ).rejects.toMatchObject({ code: 'NOT_OPEN' });
+});
+
+it('an editor update larger than one frame part is sent in ordered parts', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const { host } = nativeBridge((command, args) => {
+    if (command === 'local_agent_document') sent.push(args.frame as Record<string, unknown>);
+    return { kind: 'ok' };
+  });
+  const update = new Uint8Array(9 * 1024 * 1024).map((_, index) => index % 253);
+  await host.pushEditorUpdate('doc-1', update);
+  expect(sent).toHaveLength(2);
+  const parts = sent.map((frame) => frame.part as { id: string; index: number; count: number });
+  expect(parts.map(({ index, count }) => [index, count])).toEqual([[0, 2], [1, 2]]);
+  expect(parts[0]!.id).toBe(parts[1]!.id);
+  const joined = Buffer.concat(sent.map((frame) => Buffer.from(frame.update as string, 'base64')));
+  expect(joined.equals(Buffer.from(update))).toBe(true);
+});
+
+it('agent update parts are delivered once, reassembled', async () => {
+  const { host, channels } = nativeBridge();
+  const listener = vi.fn();
+  host.subscribeAgentUpdates(listener);
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'document-agent-update', documentId: 'doc-1', update: 'AQI=', part: { id: 'p', index: 0, count: 2 } },
+    { kind: 'document-agent-update', documentId: 'doc-1', update: 'Aw==', part: { id: 'p', index: 1, count: 2 } },
+  ]);
+  expect(listener.mock.calls).toEqual([
+    [{ kind: 'update', documentId: 'doc-1', update: new Uint8Array([1, 2, 3]) }],
+  ]);
+});

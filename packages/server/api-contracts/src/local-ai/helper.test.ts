@@ -10,6 +10,8 @@ import {
   base64DecodedBytes,
   exceedsLocalAgentLimit,
   localAiHelperFrameBytes,
+  localAgentUpdateParts,
+  createLocalAgentUpdateAssembler,
 } from './helper';
 
 it.each([
@@ -87,6 +89,11 @@ it.each([
   { kind: 'document-subscription-end' },
   { kind: 'document-resync-required', documentId: 'doc-1' },
   { kind: 'error', code: 'TOO_LARGE' },
+  { kind: 'error', code: 'NOT_OPEN' },
+  { kind: 'document-update', documentId: 'doc-1', update: b64(8), part: { id: 'u-1', index: 1, count: 3 } },
+  { kind: 'document-agent-update', documentId: 'doc-1', update: b64(8), part: { id: 'a-1', index: 0, count: 2 } },
+  { kind: 'document-sync', documentId: 'doc-1', stateVector: b64(12) },
+  { kind: 'document-sync-result', stateVector: b64(12) },
 ])('round-trips the local agent payload $kind', (payload) => {
   const frame = { version: 1, requestId: 'agent', sequence: 3, payload };
   const parsed = LocalAiHelperEnvelopeSchema.safeParse(frame);
@@ -104,6 +111,10 @@ it.each([
   { kind: 'document-close', documentId: '' },
   { kind: 'agent-rpc-chunk', data: b64(LOCAL_AGENT_LIMITS.chunkBytes + 1) },
   { kind: 'document-subscribe', extra: true },
+  { kind: 'document-update', documentId: 'doc-1', update: b64(8), part: { id: 'u', index: 3, count: 3 } },
+  { kind: 'document-update', documentId: 'doc-1', update: b64(8), part: { id: 'u', index: 0, count: 1 } },
+  { kind: 'document-sync', documentId: 'doc-1', stateVector: '' },
+  { kind: 'document-sync', documentId: 'doc-1', stateVector: b64(LOCAL_AGENT_LIMITS.stateVectorBytes + 3) },
 ])('rejects a malformed local agent payload %#', (payload) => {
   const frame = { version: 1, requestId: 'agent', sequence: 0, payload };
   expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(false);
@@ -133,4 +144,26 @@ it('admits document frames beyond the execution envelope so the helper can answe
   // Every other kind keeps the execution envelope.
   expect(localAiHelperFrameBytes('document-update')).toBe(LOCAL_AGENT_LIMITS.frameBytes);
   expect(localAiHelperFrameBytes('code-project')).toBe(LOCAL_AI_LIMITS.envelopeBytes);
+});
+
+it('splits an update into parts no larger than the part size, and reassembles them in order', () => {
+  const update = new Uint8Array(10).map((_, index) => index);
+  expect(localAgentUpdateParts(update, 4).map((part) => [...part])).toEqual([[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]);
+  expect(localAgentUpdateParts(update, 10)).toEqual([update]);
+  const assembler = createLocalAgentUpdateAssembler();
+  const parts = localAgentUpdateParts(update, 4);
+  expect(assembler.accept('d', { id: 'x', index: 0, count: 3 }, parts[0]!)).toBeNull();
+  expect(assembler.accept('d', { id: 'x', index: 1, count: 3 }, parts[1]!)).toBeNull();
+  expect([...assembler.accept('d', { id: 'x', index: 2, count: 3 }, parts[2]!)!]).toEqual([...update]);
+});
+
+it('drops a partial update another one supersedes, and refuses parts out of order', () => {
+  const assembler = createLocalAgentUpdateAssembler();
+  expect(assembler.accept('d', { id: 'old', index: 0, count: 2 }, new Uint8Array([1]))).toBeNull();
+  // A new update for the document replaces the unfinished one.
+  expect(assembler.accept('d', { id: 'new', index: 0, count: 2 }, new Uint8Array([2]))).toBeNull();
+  expect(() => assembler.accept('d', { id: 'old', index: 1, count: 2 }, new Uint8Array([3]))).toThrow('LOCAL_AGENT_UPDATE_PART_ORDER');
+  expect(() => assembler.accept('e', { id: 'z', index: 1, count: 2 }, new Uint8Array([3]))).toThrow('LOCAL_AGENT_UPDATE_PART_ORDER');
+  expect([...assembler.accept('d', { id: 'new', index: 1, count: 2 }, new Uint8Array([4]))!]).toEqual([2, 4]);
+  assembler.forget('d');
 });

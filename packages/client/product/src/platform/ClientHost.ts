@@ -494,8 +494,12 @@ export type LocalAgentUpdate =
  * another principal ends the previous one's session.
  *
  * Agent writes are never lost silently: a listener is sent `resync` for every document whose
- * writes it may have missed (none listening, or a subscription gap), and answers with a fresh
- * `openDocument`.
+ * writes it may have missed (none listening, or a subscription gap), and answers with
+ * `syncDocument` — a two-way catch-up that never replaces the helper's replica — falling back
+ * to `openDocument` only when the helper holds no replica (`code: 'NOT_OPEN'`).
+ *
+ * Failures reject with an `Error` whose `code` is the helper's (`TOO_LARGE`, `NOT_OPEN`,
+ * `UNAVAILABLE`, …).
  */
 export interface LocalAgentHost {
   /** `null` unbinds: the helper ends the session, and every document is resynced on the next bind. */
@@ -503,7 +507,14 @@ export interface LocalAgentHost {
   /** Serves an agent RPC request (`…/rpc/<procedure>`); aborting its signal cancels it. */
   fetch(request: Request): Promise<Response>;
   openDocument(documentId: string, snapshot: Uint8Array): Promise<void>;
+  /** Any size up to the document bound: the host parts what one frame cannot carry. */
   pushEditorUpdate(documentId: string, update: Uint8Array): Promise<void>;
+  /**
+   * Sends the editor's state vector; the helper streams what the editor lacks as agent
+   * updates and answers its own state vector, against which the editor pushes what the
+   * replica lacks. Rejects `NOT_OPEN` when the helper holds no replica of the document.
+   */
+  syncDocument(documentId: string, stateVector: Uint8Array): Promise<Uint8Array>;
   closeDocument(documentId: string): Promise<void>;
   subscribeAgentUpdates(
     listener: (update: LocalAgentUpdate) => void,
