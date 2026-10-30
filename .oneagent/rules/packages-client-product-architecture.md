@@ -122,6 +122,7 @@ interface ClientHost {
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier; // { kind: 'cookie' } | { kind: 'bearer', load/save/clearRefreshToken }
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
+  localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell supports isolated embedded browser sessions. */
@@ -133,12 +134,16 @@ A host is installed once, at startup, by its application. Product code reads
 capabilities off the host; it never asks _which_ platform it is running on.
 
 `features/ai-agent/aiExecutionService` owns model discovery and, on macOS, the
-device connection (`localAiConnection`). The selector groups models as **Na tym
-urządzeniu** (the user's own Codex or Claude Code, reached through the macOS
-helper) and **AI Crystal** (Vertex). Either way the turn runs in the server's
-agent; a device model is a text-only model the server drives through the helper's
-bounded turns. Web and iOS have no local executor and show a device-required
-diagnostic. Missing CLI, login, version or an offline device remain unavailable.
+device connection (`localAiConnection`). For a HOSTED document the selector
+groups models as **Na tym urządzeniu** (the user's own Codex or Claude Code,
+reached through the macOS helper) and **AI Crystal** (Vertex), and either way
+the turn runs in the server's agent; a device model is a text-only model the
+server drives through the helper's bounded turns. Web and iOS have no local
+executor and show a device-required diagnostic. Missing CLI, login, version or
+an offline device remain unavailable.
+
+A LOCAL document's agent runs on the device instead (see "The agent under the
+AI panel"), for Free and Pro alike, and only ever offers device models.
 
 `sessionCarrier` is how the signed-in session reaches the server. The browser
 host and `native:dev` (a document served over `http://`) use `cookie`: the
@@ -364,6 +369,39 @@ do ramki** opens the page holding the child's frame and focuses it through
 short notice. Replayed child events use `sessionPath` to join their parent card.
 
 Canvas autocomplete remains a separate Crystal-provided feature.
+
+### On the device, for local documents
+
+A local document's agent is not the server's: `ClientHost.localAgent` (macOS)
+runs the same agent loop inside the Local AI helper, over the user's own Claude
+Code or Codex, and nothing about the document reaches the server.
+
+- **Origin routing.** `createProductServices` routes every agent request by the
+  document's own origin (`getWorkspaceOriginKind`): local → the device agent's
+  client (`features/agent/local/localAgentClient`, the same `agent` contract
+  carried over the host), hosted → the server; a document whose origin is not
+  known yet is refused rather than guessed. Free has only the device agent;
+  Pro has both. The panel is offered by `useAgentPanelAvailable` (Pro, or a
+  host with an on-device agent).
+- **The helper principal lease.** The helper serves one principal per
+  process, shared with the Pro device connection, so binding is leased per
+  installed host (`helperPrincipalLease`): it is unbound only once no holder
+  remains. `leasedLocalAgentHost` binds before every helper request and, when
+  the helper answers unserved (a respawned helper lost its binding), binds
+  again and replays the request once if it changes nothing.
+- **Document mirrors.** `localAgentDocuments` mirrors a local document into the
+  helper only while the AI panel shows it (`useLocalAgentDocumentStatus`) or
+  once an agent request needed it (until it closes); opening a file costs the
+  helper nothing. `localAgentDocumentBridge` keeps the mirror in sync: editor
+  edits are merged (`Y.mergeUpdates`) into one push at a time, agent writes are
+  applied under an untracked origin (never on Cmd+Z; undo of agent work is the
+  turn's own), and any gap is closed by a two-way catch-up (`syncDocument`) that
+  never replaces the helper's replica. Requests that read or write the
+  document wait until its mirror is in sync.
+- **Failures** read as the panel's own copy: a helper that cannot take the
+  document shows "Local AI is currently unavailable.", one too large for it
+  "This file is too large for AI on this device." The composer offers no
+  attachments on a local document; the device agent takes none yet.
 
 ## Behind one auth boundary
 
