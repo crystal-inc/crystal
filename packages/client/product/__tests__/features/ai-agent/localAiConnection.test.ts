@@ -223,3 +223,50 @@ it('aborts a rejected connection handshake before another start can reuse the he
   expect(handshake.signal?.aborted).toBe(true);
   await connection.dispose();
 });
+
+it('disposes a live connection whose stream ignores the abort signal, and closes that stream', async () => {
+  // WebKit leaves a read on an aborted streaming response pending: the
+  // connection must stop on its own signal rather than wait for the transport.
+  const closeStream = vi.fn(async () => ({ done: true as const, value: undefined }));
+  let frames = 0;
+  const host = {
+    bindPrincipal: async () => undefined,
+    deviceId: async () => 'device',
+    publicKey: async () => 'key',
+    signDeviceChallenge: async () => 'signature',
+  } as unknown as LocalAiHost;
+  const session = {
+    getSnapshot: () => ({
+      status: 'authenticated',
+      principal: { userId: 'user', sessionId: 'session' },
+    }),
+  } as unknown as BrowserAuthSession;
+  const api = {
+    localAi: {
+      deviceChallenge: async () => ({ challengeId: 'challenge', bytes: 'bytes', expiresAtMs: 1 }),
+      connect: async () => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            frames++ === 0
+              ? Promise.resolve({
+                  done: false,
+                  value: { kind: 'connected', connectionId: 'connection', generation: 1 },
+                })
+              : new Promise(() => undefined),
+          return: closeStream,
+        }),
+      }),
+    },
+  } as unknown as ApiClient;
+  const connection = createLocalAiConnection({ host, session, api });
+  await connection.start();
+  await vi.waitFor(() => expect(frames).toBe(2));
+
+  await expect(
+    Promise.race([
+      connection.dispose().then(() => 'disposed'),
+      new Promise((resolve) => setTimeout(() => resolve('hung'), 200)),
+    ]),
+  ).resolves.toBe('disposed');
+  expect(closeStream).toHaveBeenCalledOnce();
+});
