@@ -7,89 +7,127 @@ import type { LocalAgentHost } from '@/platform';
  * origin of the document's undo, so agent writes never land on the user's undo stack;
  * the bridge also uses it to avoid echoing them back to the helper.
  */
-export const LOCAL_AGENT_ORIGIN = Object.freeze({ kind: 'local-agent' as const });
+export const LOCAL_AGENT_ORIGIN = { kind: 'local-agent' } as const;
 
-/** Consecutive failed (re)open attempts before the bridge stops and reports. */
-export const MAX_RESYNC_ATTEMPTS = 5;
-const RESYNC_BASE_DELAY_MS = 250;
-const RESYNC_MAX_DELAY_MS = 8_000;
+export type LocalAgentSyncStatus = 'in-sync' | 'recovering' | 'too-large';
+
+const RETRY_BASE_DELAY_MS = 250;
+const RETRY_MAX_DELAY_MS = 30_000;
+
+/**
+ * Every helper call for one document id, across all bridges ever attached to it. A new
+ * attach therefore opens only after the previous detach's close (and pending pushes).
+ */
+const documentTails = new Map<string, Promise<void>>();
+
+function enqueueForDocument(
+  documentId: string,
+  step: () => Promise<void>,
+): void {
+  const previous = documentTails.get(documentId) ?? Promise.resolve();
+  const next = previous.then(step, step).catch(() => {});
+  documentTails.set(documentId, next);
+  void next.then(() => {
+    if (documentTails.get(documentId) === next) documentTails.delete(documentId);
+  });
+}
+
+const isTooLarge = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { code?: unknown }).code === 'TOO_LARGE';
 
 /**
  * Keeps the editor's document and the helper's replica in sync while the document is open.
  *
- * Contract: every helper call for one document runs on one serial chain, so an editor
- * update is never sent ahead of an open/reopen that precedes it. Any failure (the helper
- * answers `UNAVAILABLE` / `TOO_LARGE`, a transport error, an agent update that does not
- * apply) schedules a reopen from a fresh snapshot with exponential backoff, at most
- * {@link MAX_RESYNC_ATTEMPTS} consecutive failures; the counter resets on any success.
- * After that the bridge reports once with `console.error` and stays idle until the
- * helper asks for a `resync`.
+ * Contract: helper calls for one document run serially. Any failure (`UNAVAILABLE`,
+ * transport error, an agent update that does not apply) puts the bridge out of sync:
+ * pushes pause (the reopen's fresh snapshot carries those edits) and exactly one reopen
+ * is retried with exponential backoff (250 ms doubling, capped at 30 s), counting only
+ * failed reopen attempts, until one succeeds or the bridge detaches. Any successful
+ * open/reopen, or a helper `resync`, resets the backoff. `TOO_LARGE` is terminal for the
+ * document: no retries, no pushes; reported through `onStatus`.
  */
 export function attachLocalAgentDocument(
   doc: WorkspaceDoc,
   host: LocalAgentHost,
+  options: { onStatus?: (status: LocalAgentSyncStatus) => void } = {},
 ): () => void {
   const documentId = doc.id;
   let detached = false;
-  let chain: Promise<void> = Promise.resolve();
-  let failures = 0;
+  let outOfSync = true; // until the first open succeeds
+  let terminal = false;
+  let attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let reopenQueued = false;
+  let status: LocalAgentSyncStatus | undefined;
 
-  const enqueue = (step: () => Promise<void>): void => {
-    chain = chain.then(step, step);
+  const report = (next: LocalAgentSyncStatus): void => {
+    if (status === next) return;
+    status = next;
+    options.onStatus?.(next);
   };
+
+  const enqueue = (step: () => Promise<void>): void =>
+    enqueueForDocument(documentId, step);
 
   const snapshot = (): Uint8Array => doc.captureSnapshot().update;
 
-  const reopen = async (): Promise<void> => {
-    reopenQueued = false;
-    if (detached) return;
-    try {
-      await host.closeDocument(documentId).catch(() => {});
-      if (detached) return;
-      await host.openDocument(documentId, snapshot());
-      failures = 0;
-    } catch (error) {
-      failed(error);
-    }
-  };
-
-  const queueReopen = (): void => {
-    if (detached || reopenQueued) return;
-    reopenQueued = true;
-    enqueue(reopen);
-  };
-
-  function failed(error: unknown): void {
-    if (detached) return;
-    failures += 1;
-    if (failures > MAX_RESYNC_ATTEMPTS) {
-      console.error(
-        `Local agent document ${documentId} is out of sync with the helper`,
-        error,
-      );
+  const fail = (error: unknown, failedReopen: boolean): void => {
+    if (detached || terminal) return;
+    if (isTooLarge(error)) {
+      terminal = true;
+      outOfSync = true;
+      if (retry !== undefined) clearTimeout(retry);
+      retry = undefined;
+      report('too-large');
       return;
     }
-    if (retry !== undefined) return;
+    outOfSync = true;
+    report('recovering');
+    if (failedReopen) attempts += 1;
+    if (retry !== undefined || reopenQueued) return;
     const delay = Math.min(
-      RESYNC_BASE_DELAY_MS * 2 ** (failures - 1),
-      RESYNC_MAX_DELAY_MS,
+      RETRY_BASE_DELAY_MS * 2 ** Math.max(attempts - 1, 0),
+      RETRY_MAX_DELAY_MS,
     );
     retry = setTimeout(() => {
       retry = undefined;
       queueReopen();
     }, delay);
+  };
+
+  const open = async (reopening: boolean): Promise<void> => {
+    reopenQueued = false;
+    if (detached || terminal) return;
+    outOfSync = true;
+    try {
+      if (reopening) await host.closeDocument(documentId).catch(() => {});
+      if (detached) return;
+      await host.openDocument(documentId, snapshot());
+      attempts = 0;
+      outOfSync = false;
+      report('in-sync');
+    } catch (error) {
+      fail(error, true);
+    }
+  };
+
+  function queueReopen(): void {
+    if (detached || terminal || reopenQueued) return;
+    reopenQueued = true;
+    outOfSync = true;
+    enqueue(() => open(true));
   }
 
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === LOCAL_AGENT_ORIGIN) return;
     enqueue(async () => {
-      if (detached || reopenQueued) return; // a pending reopen's snapshot carries it
+      if (detached || terminal || outOfSync) return; // a reopen snapshot carries it
       try {
         await host.pushEditorUpdate(documentId, update);
       } catch (error) {
-        failed(error);
+        fail(error, false);
       }
     });
   };
@@ -98,25 +136,21 @@ export function attachLocalAgentDocument(
   const unsubscribe = host.subscribeAgentUpdates((message) => {
     if (detached || message.documentId !== documentId) return;
     if (message.kind === 'resync') {
-      failures = 0;
+      if (terminal) return;
+      attempts = 0;
+      if (retry !== undefined) clearTimeout(retry);
+      retry = undefined;
       queueReopen();
       return;
     }
     try {
       Y.applyUpdate(doc.ydoc, message.update, LOCAL_AGENT_ORIGIN);
     } catch (error) {
-      failed(error);
+      fail(error, false);
     }
   });
 
-  enqueue(async () => {
-    if (detached) return;
-    try {
-      await host.openDocument(documentId, snapshot());
-    } catch (error) {
-      failed(error);
-    }
-  });
+  enqueue(() => open(false));
 
   return () => {
     if (detached) return;
