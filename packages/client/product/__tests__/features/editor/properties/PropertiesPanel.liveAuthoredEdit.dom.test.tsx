@@ -945,7 +945,7 @@ describe('PropertiesPanel — live authored edits', () => {
       ).toBe('true');
       expect(inputValue('Width')).toBe('100');
       expect(inputValue('Height')).toBe('100');
-      expect(screen.getByText('#AAAAAA')).toBeTruthy();
+      expect(screen.getByText('#FFFFFF')).toBeTruthy();
     });
     expect(graph.getNode('nested-section')?.parentId).toBeNull();
     expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);

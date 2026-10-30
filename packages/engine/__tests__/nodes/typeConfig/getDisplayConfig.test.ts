@@ -52,3 +52,14 @@ describe('getDisplayConfig.showsContainerLabel', () => {
     expect(getDisplayConfig(node).showsContainerLabel).toBe(false);
   });
 });
+
+describe('container label style', () => {
+  it('names a section in a pill and every other container in plain text', () => {
+    expect(
+      getDisplayConfig(createTestNode('section', {})).containerLabelStyle,
+    ).toBe('pill');
+    expect(
+      getDisplayConfig(createTestNode('frame', {})).containerLabelStyle,
+    ).toBe('text');
+  });
+});

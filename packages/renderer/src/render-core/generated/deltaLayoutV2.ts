@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 14;
+export const DELTA_V2_VERSION = 15;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -311,11 +311,17 @@ export const SNAP_AXES = {
   y: 1,
 } as const;
 
-// Where a chrome label sits along its edge, and which presentation it takes.
+// Where a chrome label sits along its edge.
 export const CHROME_LABEL_ALIGNS = {
   start: 0,
   center: 1,
   end: 2,
+} as const;
+
+// How a chrome label is drawn: plain glyphs, or glyphs inside a bordered pill.
+export const CHROME_LABEL_STYLES = {
+  plain: 0,
+  pill: 1,
 } as const;
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
@@ -368,7 +374,7 @@ export const CHROME_SNAP_CONTACT_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
 export const CHROME_FOCUS_DIM_RECORD_SIZE = 28;
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = 28;
-export const CHROME_LABEL_RECORD_SIZE = 44;
+export const CHROME_LABEL_RECORD_SIZE = 64;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 40;
 export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
@@ -468,10 +474,15 @@ export const CHROME_LABEL_OFFSETS = {
   color: 32,
   _pad0: 36,
   align: 37,
-  _pad1: 38,
+  style: 38,
   _pad: 39,
   textByteLen: 40,
   _pad2: 42,
+  pillBackground: 44,
+  pillBorder: 48,
+  pillPadXPx: 52,
+  pillPadYPx: 56,
+  pillRadiusPx: 60,
 } as const;
 
 export const CHROME_CURSOR_OFFSETS = {

@@ -105,3 +105,16 @@ it('offers behavior on any non-slice node, read-only on instance layers', () => 
     }).decision,
   ).toEqual({ enabled: true });
 });
+
+it('offers Clip content on a frame but not on a section, which never clips', () => {
+  const target = componentFieldTarget('children', ['clipContent']);
+  const availability = (type: 'frame' | 'section') => {
+    const node = createNode(type);
+    return resolvePropertyAvailability({
+      property: target,
+      targets: [{ node, target: nodeSceneTarget(node.id) }],
+    }).supported;
+  };
+  expect(availability('frame')).toBe(true);
+  expect(availability('section')).toBe(false);
+});

@@ -204,7 +204,7 @@ function CardSectionHeading({
         <ChevronDown
           aria-hidden='true'
           size={10}
-          className={`shrink-0 text-app-label-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
+          className={`shrink-0 text-app-label-muted transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
         />
       </button>
     </div>
@@ -802,6 +802,9 @@ function SidebarHomeViewContent() {
             // the floor, both fall to the pinned height — the column stops
             // holding room the reader has said they do not want.
             pinnedClaim={tokensClaim}
+            // Pinned from the panel on the left, it arrives from there: a short
+            // slide and fade, not a pop. Less motion asked for: the fade alone.
+            className='transition-[opacity,translate] duration-200 ease-[var(--motion-ease-out)] starting:-translate-x-2 starting:opacity-0 motion-reduce:starting:translate-x-0'
           >
             {/* The module owns its own box, so its height is set through the
              *  bounds it already takes: a pinned height is both, which is the

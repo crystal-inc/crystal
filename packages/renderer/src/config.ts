@@ -117,6 +117,28 @@ export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.9;
+/**
+ * The line box of the one typeface chrome labels use (Inter), in em: what
+ * render-core lays a label's glyphs in (`descent - ascent`). A pill is sized
+ * from it rather than from the canvas ink box, so the tag the producer
+ * hit-tests is the tag render-core paints.
+ */
+export const CONTAINER_LABEL_LINE_BOX_EM = 2478 / 2048;
+/** A section's name tag (Figma-style): inset around the glyphs and corner radius, CSS px. */
+export const SECTION_LABEL_PILL_PAD_X_PX = 8;
+export const SECTION_LABEL_PILL_PAD_Y_PX = 4;
+export const SECTION_LABEL_PILL_RADIUS_PX = 6;
+/** Tag fill / hairline (`0xRRGGBBAA`) and idle name ink (`0xRRGGBB`) per theme. */
+export const SECTION_LABEL_PILL_LIGHT = {
+  background: 0xffffffff,
+  border: 0x00000026,
+  ink: 0x1f1f1f,
+} as const;
+export const SECTION_LABEL_PILL_DARK = {
+  background: 0x2c2c2cff,
+  border: 0xffffff26,
+  ink: 0xebebeb,
+} as const;
 
 /**
  * How dark Focus mode makes everything outside the focused frame: the opacity

@@ -265,6 +265,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
       selectedIds: new Set<string>(),
       hoveredId: null,
       colors: LABEL_COLORS,
+      pill: { background: 0, border: 0, ink: 0 },
       measure: labelMeasure,
     });
     return { nodeId: node.id, label: label! };

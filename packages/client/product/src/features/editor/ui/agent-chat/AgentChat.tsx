@@ -696,7 +696,7 @@ function LookThumbnail({
       role='img'
       aria-label={alt}
       aria-busy='true'
-      className='inline-block h-24 w-32 animate-pulse rounded-[8px] bg-app-control-hover'
+      className='inline-block h-24 w-32 animate-pulse rounded-[8px] bg-app-control-hover motion-reduce:animate-none'
     />
   );
 }

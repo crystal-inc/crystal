@@ -6,7 +6,7 @@ import type {
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   WorkspacePreviewRuntimeContext,
   type WorkspacePreviewRuntime,
@@ -82,9 +82,12 @@ function createHarness(repository: WorkspacePreviewRepository) {
   };
 }
 
+beforeEach(() => {
+  useAppThemeStore.getState().setTheme('dark');
+});
+
 afterEach(() => {
   cleanup();
-  useAppThemeStore.getState().setTheme('dark');
   for (const queryClient of queryClients) queryClient.clear();
   queryClients.clear();
   vi.restoreAllMocks();

@@ -12,6 +12,10 @@ import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import {
   COMPONENT_LABEL_COLOR,
   COMPONENT_SELECTION_COLOR,
+  CONTAINER_LABEL_LINE_BOX_EM,
+  SECTION_LABEL_PILL_PAD_X_PX,
+  SECTION_LABEL_PILL_PAD_Y_PX,
+  SECTION_LABEL_PILL_RADIUS_PX,
 } from '../../../src/config';
 
 describe('truncateToWidth', () => {
@@ -408,12 +412,46 @@ function layoutInputs(
     selectedIds: new Set<string>(),
     hoveredId: null,
     colors: COLORS,
+    pill: PILL,
     measure: lmeasure,
     ...over,
   };
 }
 
+const PILL = { background: 0xffffffff, border: 0x00000026, ink: 0x1f1f1f };
+
 describe('layoutContainerLabels', () => {
+  it('names a section in a pill whose padded tag is its footprint', () => {
+    const section = {
+      ...lframe('s', 'Section 5', { x: 10, y: 20, width: 300, height: 200 }),
+      type: 'section' as BaseNode['type'],
+    };
+    const frame = lframe('f', 'Frame', { x: 400, y: 20, width: 300, height: 200 });
+    const out = layoutContainerLabels(
+      layoutInputs({ graph: lgraph({ s: section, f: frame }) }),
+    );
+    const name = out.find((label) => label.nodeId === 's')!;
+    expect(name.pill).toEqual({
+      background: PILL.background,
+      border: PILL.border,
+      padXPx: SECTION_LABEL_PILL_PAD_X_PX,
+      padYPx: SECTION_LABEL_PILL_PAD_Y_PX,
+      radiusPx: SECTION_LABEL_PILL_RADIUS_PX,
+    });
+    // An idle section name reads in the pill's ink, not the frame-label grey.
+    expect(name.color).toBe(PILL.ink);
+    const { aabb } = name.bounds;
+    expect(aabb.width).toBeCloseTo(
+      'Section 5'.length * 8 + 2 * SECTION_LABEL_PILL_PAD_X_PX,
+    );
+    expect(aabb.height).toBeCloseTo(
+      name.fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * SECTION_LABEL_PILL_PAD_Y_PX,
+    );
+    // The tag's near side sits the usual gap above the section's edge.
+    expect(aabb.y + aabb.height).toBeCloseTo(20 - 6);
+    expect(out.find((label) => label.nodeId === 'f')!.pill).toBeNull();
+  });
+
   it('lays out one label per eligible frame, anchored on the visual top edge', () => {
     const graph = lgraph({
       a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }),

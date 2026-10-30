@@ -236,7 +236,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(frame.id);
   });
 
-  it('keeps hoveredId null when hovering an empty section body', () => {
+  it('hovers a section from anywhere on its body', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', {
       transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
@@ -247,10 +247,10 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    // Empty section, cursor inside its body — sections are label-only.
+    // A section's body is a selection surface, as its name tag is.
     handler.onPointerMove(move(150, 150), canvas);
 
-    expect(h.selection.hoveredId).toBeNull();
+    expect(h.selection.hoveredId).toBe(section.id);
   });
 
   it('sets hoveredId to the section when hovering its name label', () => {

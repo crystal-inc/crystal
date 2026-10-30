@@ -524,6 +524,8 @@ export function useEditorTabActions() {
         } else placeBeside(dragged);
         return;
       }
+      // A dragged page lands where it is dropped: the page on screen moves to
+      // that half and the other half opens empty, to choose.
       if (dragged.id === active.id) {
         openSplit(active, side);
         return;

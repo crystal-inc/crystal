@@ -1259,6 +1259,7 @@ fn edge_label(
         color,
         align: ChromeLabelAlign::Start,
         text: text.to_string(),
+        pill: None,
     }
 }
 
