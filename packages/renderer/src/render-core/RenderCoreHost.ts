@@ -96,8 +96,13 @@ export interface RenderCoreHost {
    * only updates the cull math, leaving Skia drawing into the init-time-sized
    * target (content stops tracking the canvas). Optional — an older build / test
    * stub omits it, in which case the engine skips the re-wrap (a graceful degrade).
+   * A numeric result is 0 on success and nonzero on failure; IPC hosts can return
+   * a promise. A failed size remains eligible for a later observer retry.
    */
-  resizeSurface?(width: number, height: number): void;
+  resizeSurface?(
+    width: number,
+    height: number,
+  ): void | number | Promise<number>;
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay. Optional. */
   setDebugTiles?(on: boolean): void;
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */

@@ -14,6 +14,8 @@ export type NativeExportInvoke = (
 export interface NativeExportTransportOptions {
   /** Ordered with frame and resource mutations; used for short begins and direct PDF. */
   orderedInvoke: NativeExportInvoke;
+  /** Flush host-local scene buffers and require their successful application. */
+  prepare?(): Promise<void>;
   /** Independent Tauri dispatch lane used by wait and addressed cancellation. */
   invoke: NativeExportInvoke;
   /** Latches the owning native host when IPC reports that its render thread died. */
@@ -86,7 +88,11 @@ function remoteOutcome(value: unknown): TransportOutcome {
     case 'resourceLimit':
       return (outcome.limit === 'scene' || outcome.limit === 'bytes') &&
         typeof outcome.detail === 'string'
-        ? { kind: 'resource-limit', limit: outcome.limit, detail: outcome.detail }
+        ? {
+            kind: 'resource-limit',
+            limit: outcome.limit,
+            detail: outcome.detail,
+          }
         : {
             kind: 'failed',
             detail: 'native host returned a malformed resource-limit outcome',
@@ -122,7 +128,11 @@ function unframePdfExport(framed: Uint8Array): {
   readonly bytes: Uint8Array;
 } | null {
   if (framed.byteLength < 5) return null;
-  const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+  const view = new DataView(
+    framed.buffer,
+    framed.byteOffset,
+    framed.byteLength,
+  );
   const status = view.getUint8(0);
   const reportLen = view.getUint32(1, true);
   const bodyStart = 5 + reportLen;
@@ -136,6 +146,7 @@ function unframePdfExport(framed: Uint8Array): {
 
 export class NativeExportTransport implements ExportTransport {
   private readonly orderedInvoke: NativeExportInvoke;
+  private readonly prepare: (() => Promise<void>) | undefined;
   private readonly invoke: NativeExportInvoke;
   private readonly onHostDead: ((reason: string) => void) | undefined;
   private readonly pending = new Set<PendingExport>();
@@ -145,14 +156,15 @@ export class NativeExportTransport implements ExportTransport {
 
   constructor(options: NativeExportTransportOptions) {
     this.orderedInvoke = options.orderedInvoke;
+    this.prepare = options.prepare;
     this.invoke = options.invoke;
     this.onHostDead = options.onHostDead;
   }
 
-  submit(request: ExportRequest): ExportTicket {
+  submit(request: ExportRequest, validate?: () => void): ExportTicket {
     if (this.disposed)
       throw new Error('render-core export transport is disposed');
-    if (request.kind === 'pdf') return this.submitPdf(request);
+    if (request.kind === 'pdf') return this.submitPdf(request, validate);
 
     const localId = this.nextLocalId++;
     const pending: PendingExport = {
@@ -162,7 +174,7 @@ export class NativeExportTransport implements ExportTransport {
       remoteCleanup: null,
     };
     this.pending.add(pending);
-    const result = this.runRaster(request, pending).finally(() => {
+    const result = this.runRaster(request, pending, validate).finally(() => {
       pending.done = true;
       this.pending.delete(pending);
     });
@@ -182,8 +194,12 @@ export class NativeExportTransport implements ExportTransport {
   private async runRaster(
     request: Exclude<ExportRequest, { kind: 'pdf' }>,
     pending: PendingExport,
+    validate?: () => void,
   ): Promise<TransportOutcome> {
     try {
+      if (this.prepare) await this.prepare();
+      if (this.disposed || pending.cancelled) return { kind: 'cancelled' };
+      validate?.();
       const remote =
         request.kind === 'node'
           ? await this.orderedInvoke('begin_export_node', {
@@ -226,12 +242,20 @@ export class NativeExportTransport implements ExportTransport {
 
   private submitPdf(
     request: Extract<ExportRequest, { kind: 'pdf' }>,
+    validate?: () => void,
   ): ExportTicket {
     const id = this.nextLocalId++;
-    const result = this.orderedInvoke('export_node_pdf', {
-      id: request.nodeId,
-      contentsOnly: request.contentsOnly,
-    }).then<TransportOutcome, TransportOutcome>(
+    const begin = (): Promise<unknown> => {
+      if (this.disposed)
+        throw new Error('render-core export transport is disposed');
+      validate?.();
+      return this.orderedInvoke('export_node_pdf', {
+        id: request.nodeId,
+        contentsOnly: request.contentsOnly,
+      });
+    };
+    const started = this.prepare ? this.prepare().then(begin) : begin();
+    const result = started.then<TransportOutcome, TransportOutcome>(
       (value) => {
         const framed = bytesFrom(value);
         const unframed = framed ? unframePdfExport(framed) : null;
@@ -258,7 +282,8 @@ export class NativeExportTransport implements ExportTransport {
           ? { ...terminal.outcome, reportJson: unframed.reportJson }
           : {
               kind: 'failed',
-              detail: 'native host PDF export returned an unknown terminal status',
+              detail:
+                'native host PDF export returned an unknown terminal status',
             };
       },
       (error) => {

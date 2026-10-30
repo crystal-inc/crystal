@@ -28,6 +28,7 @@ import {
   createExportChannel,
   createRenderCoreExportChannel,
   type ExportChannel,
+  type ExportRegionOptions,
 } from './readback/ExportChannel';
 import type { RenderCoreHost } from './RenderCoreHost';
 import {
@@ -489,6 +490,7 @@ export class RenderCoreCanvasEngine {
     // notifications stay idempotent.
     let surfaceWidth: number | null = null;
     let surfaceHeight: number | null = null;
+    let surfaceResizeAttempt = 0;
 
     const syncSurfaceSize = (): void => {
       if (!this.canvas || this.destroyed) return;
@@ -504,9 +506,21 @@ export class RenderCoreCanvasEngine {
       // Re-wrap Skia's on-screen surface even when the DOM canvas was already
       // correctly sized. Native Metal starts at the whole-window size, whereas
       // this container can occupy only part of that window.
-      core.resizeSurface?.(w, h);
       surfaceWidth = w;
       surfaceHeight = h;
+      const attempt = ++surfaceResizeAttempt;
+      const acknowledge = (status: number | void): void => {
+        // Coalesced native requests can share a reply. Only the latest request
+        // can invalidate the remembered size; pending duplicates stay bounded.
+        if (attempt !== surfaceResizeAttempt || this.destroyed) return;
+        if (status !== undefined && status !== 0) {
+          surfaceWidth = null;
+          surfaceHeight = null;
+        }
+      };
+      const result = core.resizeSurface?.(w, h);
+      if (result instanceof Promise) void result.then(acknowledge);
+      else acknowledge(result);
     };
 
     // Keep the backing store in step with the container AND display density,
@@ -1229,6 +1243,58 @@ export class RenderCoreCanvasEngine {
     return this.context?.localScene ?? null;
   }
 
+  /** Prepare the live scene and its resources before render-core pins a snapshot. */
+  private async prepareExport(
+    signal: AbortSignal,
+    nodeId?: string,
+    region?: ExportRegionOptions,
+  ): Promise<() => void> {
+    const core = this.core;
+    const graph = this.context?.state.getGraph();
+    const page = this.context?.state.getActivePageId();
+    const live = () =>
+      !signal.aborted &&
+      !this.destroyed &&
+      !this.reloadRequired &&
+      !this.presentationResetting &&
+      core === this.core &&
+      graph === this.context?.state.getGraph() &&
+      page === this.context?.state.getActivePageId();
+    if (!live() || !(await this.settleToFullApplied()) || !live())
+      throw new Error('export scene unavailable or changed during preparation');
+
+    // Settling may publish derived state. The resource wait protects the scene
+    // it produced, including edits in the microtask immediately before submit.
+    const version = graph?.getVersion();
+    const resources = this.graphBinding.exportResourceGeneration();
+    let sceneChanged = false;
+    const unsubscribe = this.context?.localScene.subscribe(() => {
+      sceneChanged = true;
+    });
+    const cleanup = () => {
+      unsubscribe?.();
+      signal.removeEventListener('abort', cleanup);
+    };
+    signal.addEventListener('abort', cleanup, { once: true });
+    const current = () =>
+      live() &&
+      !sceneChanged &&
+      graph?.getVersion() === version &&
+      resources === this.graphBinding.exportResourceGeneration();
+    try {
+      await this.graphBinding.awaitPendingResourcePushes(nodeId, region);
+      if (!current())
+        throw new Error('export scene changed during resource preparation');
+      return () => {
+        if (!current())
+          throw new Error('export scene changed before admission');
+      };
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
+  }
+
   /**
    * The render-core RASTER-EXPORT channel (X2 → Phase-7 export layer E). Returns
    * a stable {@link ExportChannel} over THIS engine's wasm export exports, whose
@@ -1272,11 +1338,14 @@ export class RenderCoreCanvasEngine {
       this.exportChannel = createRenderCoreExportChannel(
         core.rasterExport,
         idResolver,
+        undefined,
+        (signal, nodeId, region) => this.prepareExport(signal, nodeId, region),
       );
     } else if (core.exportTransport) {
       this.exportChannel = createExportChannel(
         core.exportTransport,
         idResolver,
+        (signal, nodeId, region) => this.prepareExport(signal, nodeId, region),
       );
     }
     return this.exportChannel;

@@ -1,6 +1,7 @@
 import { CanvasAnimations } from '../animations/CanvasAnimations';
 import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
 import { screenToWorld } from '@repo/engine/geometry';
+import type { ExportRegionOptions } from '../readback/ExportChannel';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -98,6 +99,12 @@ export class RenderCoreGraphBinding {
   private disposeAssetPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
   private sourceGeneration: object = {};
+  private resourceGeneration: object = {};
+
+  /** Includes referenced component definitions that change outside the active graph. */
+  exportResourceGeneration(): object {
+    return this.resourceGeneration;
+  }
   private positionGeneration: object = {};
   private positionBaseline: {
     generation: object;
@@ -262,6 +269,7 @@ export class RenderCoreGraphBinding {
   private bindGraph(graph: SceneGraph): void {
     this.canvasAnimations.retireLeases();
     this.sourceGeneration = {};
+    this.resourceGeneration = {};
     this.reveals = [];
     this.invalidatePositionBaseline();
     this.serializer?.dispose();
@@ -278,7 +286,10 @@ export class RenderCoreGraphBinding {
             components: this.context.state.getComponentIndex(),
           }
         : undefined,
-      () => this.host.markDirty(),
+      () => {
+        this.resourceGeneration = {};
+        this.host.markDirty();
+      },
       this.assetRegistry,
       () => this.textLayoutMetrics,
     );
@@ -487,6 +498,7 @@ export class RenderCoreGraphBinding {
 
   armRestore(): void {
     this.sourceGeneration = {};
+    this.resourceGeneration = {};
     this.invalidatePositionBaseline();
     this.needsBulk = true;
     this.fontPushChannel.pushAll();
@@ -503,10 +515,27 @@ export class RenderCoreGraphBinding {
     this.assetPushChannel.releaseWaiters();
   }
 
-  async awaitPendingResourcePushes(): Promise<void> {
-    if (!(await this.serializer?.awaitReferencedAssets()))
-      throw new Error('PRESENTED_SCENE_ASSET_UNAVAILABLE');
-    await this.assetPushChannel.awaitPending();
+  async awaitPendingResourcePushes(
+    nodeId?: string,
+    region?: ExportRegionOptions,
+  ): Promise<void> {
+    const topLeft = region ? screenToWorld(0, 0, region.viewport) : undefined;
+    const crop =
+      region && topLeft
+        ? {
+            ...topLeft,
+            width: region.width / region.viewport.scale,
+            height: region.height / region.viewport.scale,
+          }
+        : undefined;
+    if (
+      !(await this.serializer?.awaitReferencedAssets(
+        (src) => this.assetPushChannel.ensurePushed(src),
+        nodeId,
+        crop,
+      ))
+    )
+      throw new Error('SCENE_ASSET_UNAVAILABLE');
   }
 
   async awaitPendingDeltaApplications(): Promise<void> {
