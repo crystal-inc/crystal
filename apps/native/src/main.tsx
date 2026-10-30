@@ -74,6 +74,7 @@ async function startNativeApp(): Promise<void> {
     enableBrowser: platform === 'macos',
     enableLocalLibrary: platform === 'macos',
     enableColorSampling: platform === 'macos',
+    enableHaptics: platform === 'macos',
     enableLocalAi,
   });
   if (enableLocalAi) {

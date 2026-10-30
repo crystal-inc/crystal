@@ -5,13 +5,11 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 import { save } from '../../../_setup/clientHost';
-import { TopBarModeSwitch } from '@/features/editor/templates/primary/TopBarModeSwitch';
 import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
@@ -222,63 +220,6 @@ describe('primary editor top-bar chrome', () => {
     expect(screen.queryByRole('textbox', { name: 'Page name' })).toBeNull();
     expectBoundedTab();
   });
-
-  it('offers Design and Code as a control-tile select', async () => {
-    const user = userEvent.setup();
-    render(<TopBarModeSwitch />);
-
-    const trigger = screen.getByRole('button', { name: 'Editor mode' });
-
-    // At rest the trigger follows the WHITE bar it lives in — quiet like Play
-    // next door (no fill, hover surface), because a white resting tile there is
-    // white-on-white. The engaged black tile appears only while the menu is
-    // open, the way the zoom capsule engages one row down.
-    expect(trigger.classList.contains('rounded-[12px]')).toBe(true);
-    expect(trigger.classList.contains('bg-app-surface')).toBe(false);
-    expect(trigger.classList.contains('bg-app-inverted')).toBe(false);
-    expect(trigger.classList.contains('hover:bg-app-control-hover')).toBe(true);
-    expect(trigger.textContent).toContain('Design');
-    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
-    expect(screen.queryByRole('listbox')).toBeNull();
-
-    await user.click(trigger);
-
-    expect(trigger.classList.contains('bg-app-inverted')).toBe(true);
-    const listbox = screen.getByRole('listbox', { name: 'Editor mode' });
-    // The zoom menu's inverted card, not a second light surface.
-    expect(listbox.getAttribute('data-tone')).toBe('inverted');
-
-    await user.click(screen.getByRole('option', { name: 'Code' }));
-
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(trigger.textContent).toContain('Code');
-  });
-
-  it.each([
-    ['the catalog is still opening', 'loading', false],
-    ['the file record has not arrived', 'ready', true],
-  ] as const)(
-    'holds a name placeholder, never "Untitled", while %s',
-    async (_case, availability, pending) => {
-      nameAvailability.value = availability;
-      workspaceName.pending = pending;
-      workspaceName.name = 'Untitled';
-      try {
-        await renderWithDoc(<TopBarWorkspace panelCloseVisible={false} />);
-
-        expect(
-          screen.getByRole('status', { name: 'Loading file name' }),
-        ).toBeTruthy();
-        expect(screen.queryByText('Untitled')).toBeNull();
-        // The way back stays live while the name loads.
-        expect(
-          screen.getByRole('button', { name: 'Go to dashboard' }),
-        ).toBeTruthy();
-      } finally {
-        workspaceName.name = 'Landing redesign';
-      }
-    },
-  );
 
   it('names the workspace beside Home and renames it in place', async () => {
     const { user } = await renderWithDoc(

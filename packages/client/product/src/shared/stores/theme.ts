@@ -31,8 +31,8 @@ const applyThemeClass = (theme: Theme) => {
 export const useAppThemeStore = create<AppThemeState>()(
   persist(
     (set, get) => ({
-      theme: 'dark',
-      preference: 'dark',
+      theme: resolveTheme('system'),
+      preference: 'system',
       setPreference: (preference) => {
         const theme = resolveTheme(preference);
         set({ preference, theme });

@@ -7,8 +7,10 @@ pub mod app_icon;
 pub mod app_updates;
 pub mod color_sampler;
 pub mod cursor;
+pub mod haptics;
 pub mod sandbox;
 pub mod toolbar_glass;
+pub mod traffic_lights;
 pub mod window_geometry;
 
 #[cfg(feature = "e2e-runtime")]

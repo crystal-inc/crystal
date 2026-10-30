@@ -54,6 +54,7 @@ describe('group parenting config', () => {
     expect(p.acceptsChildren).toBe(true);
     expect(p.unwrappable).toBe(true);
     expect(p.constrainsChildren).toBe(false);
+    expect(p.resizeScalesContents).toBe(true);
     expect(p.boxless).toBe(true);
     expect(p.autoFitsToChildren).toBe(true);
   });
@@ -71,9 +72,10 @@ describe('group parenting config', () => {
     expect(frame.autoFitsToChildren).toBe(false);
   });
 
-  it('leaves the generic defaults unchanged for section', () => {
+  it('keeps section children put: no constraints, no scaling on resize', () => {
     const section = getParentingConfigByType('section');
-    expect(section.constrainsChildren).toBe(true);
+    expect(section.constrainsChildren).toBe(false);
+    expect(section.resizeScalesContents).toBe(false);
     expect(section.boxless).toBe(false);
     expect(section.autoFitsToChildren).toBe(false);
   });

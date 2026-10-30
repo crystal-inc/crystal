@@ -5,6 +5,7 @@ export const DEV_TRACE_CHANNELS = Object.freeze([
   'atomic-context',
   'autocomplete',
   'bootstrap',
+  'canvas-output',
   'cleanup',
   'creation',
   'current-doc',

@@ -135,6 +135,46 @@ describe('Selection colors inspector', () => {
     await waitFor(() => expect(section()).toBeTruthy());
   });
 
+  it('is offered across layers that share a single colour', async () => {
+    const { doc } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const section = () =>
+      screen.queryByRole('button', { name: 'Selection colors' });
+
+    // A frame whose layers all paint red: the frame's own Fill row shows
+    // none of them, so this is the only place to change them together.
+    act(() => {
+      graph.addNode({
+        ...createTestNode('frame', { fills: { fills: [] } }),
+        id: 'mono',
+      });
+      for (const id of ['mono-a', 'mono-b'])
+        graph.addNode(
+          {
+            ...createTestNode('rect', { fills: { fills: [fill(red)] } }),
+            id,
+          },
+          'mono',
+        );
+      useSelectionStore.getState().setSelection([nodeSceneTarget('mono')]);
+    });
+    await waitFor(() => expect(section()).toBeTruthy());
+
+    // Two separate layers in the same colour span layers as well.
+    act(() =>
+      useSelectionStore
+        .getState()
+        .setSelection([nodeSceneTarget('second'), nodeSceneTarget('outside')]),
+    );
+    await waitFor(() => expect(section()).toBeTruthy());
+
+    // One lone layer in one colour still has nothing to add to its Fill row.
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('second')]),
+    );
+    await waitFor(() => expect(section()).toBeNull());
+  });
+
   it('keeps merged text outside an open color row editable as a separate remaining range', async () => {
     const { doc, user } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;

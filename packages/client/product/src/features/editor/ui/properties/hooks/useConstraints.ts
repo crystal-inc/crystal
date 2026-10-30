@@ -41,11 +41,10 @@ export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
   );
 
   // A node is constrainable only when EVERY selected node's parent is a
-  // resizable container that CONSTRAINS its children (frame /
-  // section at root excluded — a root node has no resizing parent to pin
-  // against). A group parent scales its children instead of pinning them
-  // (`constrainsChildren === false`), so a group's child shows no Constraints
-  // section.
+  // resizable container that CONSTRAINS its children (a frame; a root node has
+  // no resizing parent to pin against). A group scales its children and a
+  // section leaves them put (`constrainsChildren === false`), so their
+  // children show no Constraints section.
   const canConstrain =
     nodes.length > 0 &&
     nodes.every((n) => {
