@@ -399,3 +399,19 @@ it('a cancel is sent only once the request has reached the helper', async () => 
     ).toBe(true),
   );
 });
+
+it('unbinding forgets the principal, so binding it again subscribes and resyncs every document', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  const listener = vi.fn();
+  host.subscribeAgentUpdates(listener);
+  await host.bindPrincipal('user-1');
+  await vi.waitFor(() => expect(channels).toHaveLength(2));
+  await host.openDocument('doc-1', new Uint8Array([1])).catch(() => undefined);
+  await host.bindPrincipal(null);
+  expect(invoke).toHaveBeenCalledWith('local_ai_bind_principal', {
+    principalId: null,
+  });
+  await host.bindPrincipal('user-1');
+  await vi.waitFor(() => expect(channels).toHaveLength(3));
+  expect(listener).toHaveBeenCalledWith({ kind: 'resync', documentId: 'doc-1' });
+});

@@ -14,6 +14,9 @@ import {
   ProductAccessProvider,
   type ProductRuntimeContext,
 } from '@/features/product-access/ProductAccessProvider';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { fakeLocalAgentHost } from './_fakeLocalAgentHost';
 
@@ -133,4 +136,24 @@ it('a local document without the on-device agent offers no AI', async () => {
   expect(
     screen.getByRole('status').textContent,
   ).toBe('AI is not available here');
+});
+
+it('Pro lists only device models for a local document even before it is current', async () => {
+  bindWorkspaceDocumentRef(
+    await WorkspaceTesting.open({ workspaceId: localRef.workspaceId }),
+    localRef,
+  );
+  setCurrentDoc(null);
+  const fake = fakeLocalAgentHost('local-doc');
+  withLocalAgent(fake.host);
+  const network = vi.spyOn(globalThis, 'fetch');
+  const services = createProductServices({
+    context: pro,
+    session: signedInProductAuth().session,
+  });
+  owned.push(services);
+  renderPanel(pro, localRef, services);
+  await screen.findByText('Claude Code');
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(network).not.toHaveBeenCalled();
 });

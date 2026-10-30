@@ -145,6 +145,7 @@ export function createLocalAiConnection({
           if (boundUser !== userId) {
             releasePrincipal ??= principals?.hold(userId);
             await host.bindPrincipal(userId);
+            principals?.noteBound(userId);
             boundUser = userId;
           }
           if (disposed || !samePrincipal(userId, sessionId))

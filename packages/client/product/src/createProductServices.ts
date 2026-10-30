@@ -24,8 +24,7 @@ import type { ProductAuthService, ProductServices } from './composition';
 import type { ProductRuntimeContext } from './features/product-access/ProductAccessProvider';
 import { ProductCapabilityUnavailableError } from './features/product-access/useProductAccess';
 import { createWorkspaceDocumentService } from './features/workspace-runtime/workspaceDocumentService';
-import { getWorkspaceDocumentRef } from './features/workspace-runtime/workspaceDocumentReferences';
-import { getCurrentDoc } from './features/editor/core/engine/currentDoc';
+import { getWorkspaceOriginKind } from './features/workspace-runtime/workspaceDocumentReferences';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { createWorkspacePreviewSource } from './features/workspace-preview/generation/workspacePreviewSource';
 import {
@@ -37,7 +36,7 @@ import {
   type AgentRequestCapture,
 } from './features/agent/application/agentSessionService';
 import { createLocalAgentClient } from './features/agent/local/localAgentClient';
-import { createHelperPrincipalLease } from './features/agent/local/helperPrincipalLease';
+import { helperPrincipalLeaseFor } from './features/agent/local/helperPrincipalLease';
 import { createAccountApiClient } from './shared/api/client';
 import {
   type LocalLibraryIdentityStore,
@@ -58,6 +57,14 @@ import {
   openSceneMirrorStore,
   installSceneMirrorStore,
 } from './features/editor/core/render-mirror/sceneMirrorStore';
+/** An agent request named a document whose origin (local or hosted) is not known yet. */
+export class AgentDocumentOriginUnknownError extends Error {
+  readonly code = 'AGENT_DOCUMENT_ORIGIN_UNKNOWN';
+  constructor() {
+    super('The document is not open yet.');
+    this.name = 'AgentDocumentOriginUnknownError';
+  }
+}
 export const productAuth: ProductAuthService = {
   session: browserAuthSession,
   api: passwordAuthApi,
@@ -103,27 +110,21 @@ export function createProductServices(options: {
   // The on-device design agent (macOS): every local document's AI runs there, for Free
   // and Pro alike. The helper refuses agent work until this account is its principal,
   // and the Pro device connection must not unbind it while the agent is in use.
-  const localAgentHost = getClientHost().localAgent;
-  const principals = createHelperPrincipalLease(async () => {
-    await (options.localHost?.() ?? getClientHost().localAi)?.bindPrincipal(
-      null,
-    );
-  });
-  let localPrincipal: Promise<void> | undefined;
+  // The principal is process-wide, so its lease is the installed host's: a replaced
+  // services instance disposing late can never unbind the account that replaced it.
+  const clientHost = getClientHost();
+  const localAgentHost = clientHost.localAgent;
+  const principals = helperPrincipalLeaseFor(clientHost);
   let releaseLocalPrincipal: (() => Promise<void>) | undefined;
-  const bindLocalAgentPrincipal = () =>
-    (localPrincipal ??= (async () => {
-      assertActive();
-      releaseLocalPrincipal ??= principals.hold(accountId);
-      await localAgentHost!.bindPrincipal(accountId);
-    })().catch((error: unknown) => {
-      localPrincipal = undefined;
-      throw error;
-    }));
+  const bindLocalAgentPrincipal = async () => {
+    assertActive();
+    releaseLocalPrincipal ??= principals.hold(accountId);
+    // Rebinds whenever the helper was unbound or bound elsewhere since.
+    await principals.bindAgent(accountId);
+  };
   const releaseLocalAgent = async () => {
     const release = releaseLocalPrincipal;
     releaseLocalPrincipal = undefined;
-    localPrincipal = undefined;
     await release?.().catch(() => undefined);
   };
   const localAgent = localAgentHost && {
@@ -150,15 +151,6 @@ export function createProductServices(options: {
     }),
     signal: lifetime.signal,
     onDevice: true,
-  };
-  /** The current document is local, so its agent can only be the device's. */
-  const isLocalDocument = (documentId?: string) => {
-    const doc = getCurrentDoc();
-    return (
-      !!documentId &&
-      doc?.id === documentId &&
-      getWorkspaceDocumentRef(doc)?.origin.kind === 'local'
-    );
   };
   let currentDocumentSync: DocumentSyncRuntime | null = null;
   let stopDocumentSync: (() => void) | undefined;
@@ -389,12 +381,7 @@ export function createProductServices(options: {
     const agent = createAgentSessionService({
       captureRequest: (documentId) => {
         assertActive();
-        const doc = getCurrentDoc();
-        if (
-          documentId &&
-          doc?.id === documentId &&
-          getWorkspaceDocumentRef(doc)?.origin.kind !== 'local'
-        )
+        if (documentId && getWorkspaceOriginKind(documentId) === 'hosted')
           throw new ProductCapabilityUnavailableError();
         return localAgentRequest;
       },
@@ -426,9 +413,15 @@ export function createProductServices(options: {
     | undefined;
   const captureAgentRequest = (documentId?: string) => {
     assertFull();
-    if (isLocalDocument(documentId)) {
-      if (localAgentRequest) return localAgentRequest;
-      throw new ProductCapabilityUnavailableError();
+    if (documentId) {
+      // Route by the document's own origin, never by which document is current: a
+      // document not proven hosted must not fall through to the server.
+      const origin = getWorkspaceOriginKind(documentId);
+      if (origin === 'local') {
+        if (localAgentRequest) return localAgentRequest;
+        throw new ProductCapabilityUnavailableError();
+      }
+      if (origin !== 'hosted') throw new AgentDocumentOriginUnknownError();
     }
     try {
       agentOrigin?.scope.assertActive();

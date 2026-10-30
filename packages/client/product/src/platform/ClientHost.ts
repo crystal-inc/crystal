@@ -498,7 +498,8 @@ export type LocalAgentUpdate =
  * `openDocument`.
  */
 export interface LocalAgentHost {
-  bindPrincipal(principalId: string): Promise<void>;
+  /** `null` unbinds: the helper ends the session, and every document is resynced on the next bind. */
+  bindPrincipal(principalId: string | null): Promise<void>;
   /** Serves an agent RPC request (`…/rpc/<procedure>`); aborting its signal cancels it. */
   fetch(request: Request): Promise<Response>;
   openDocument(documentId: string, snapshot: Uint8Array): Promise<void>;
