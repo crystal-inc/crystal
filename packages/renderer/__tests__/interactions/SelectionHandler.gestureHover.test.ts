@@ -207,3 +207,115 @@ describe('scene hover while a selection gesture owns the pointer', () => {
     },
   );
 });
+
+describe('scene hover beneath idle selection controls', () => {
+  it.each(
+    (['resize', 'rotate', 'corner-radius', 'endpoint'] as const).flatMap(
+      (kind) => [1, 2].map((scale) => ({ kind, scale })),
+    ),
+  )(
+    'keeps the $kind control cursor without body hover at scale $scale',
+    async ({ kind, scale }) => {
+      const graph = createStandaloneSceneGraph();
+      const selected = createNode(kind === 'endpoint' ? 'line' : 'rect', {
+        transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+      });
+      const other = createNode('rect', {
+        transform: { x: 40, y: 40, width: 220, height: 220, rotation: 0 },
+      });
+      graph.addNode(selected);
+      graph.addNode(other);
+      const h = makeHarness(graph);
+      h.selection.selectedIds.add(selected.id);
+      h.ctx.state.getViewport = () => ({ x: 0, y: 0, scale });
+      const cursor = {
+        setHoverCursor: vi.fn(),
+        setTemporary: vi.fn(),
+        resetTemporary: vi.fn(),
+      };
+      const originalPlugin = h.ctx.getPlugin;
+      vi.spyOn(h.ctx, 'getPlugin').mockImplementation((name) =>
+        name === 'cursorManager' ? cursor : originalPlugin(name),
+      );
+      const handler = new SelectionHandler();
+      handler.init(h.ctx);
+      const canvas = makeCanvas();
+      const inputs = {
+        selectedIds: h.selection.selectedIds,
+        graph,
+        presence: h.ctx.presence,
+        worldTransformCache: h.ctx.worldTransformCache,
+        viewport: h.ctx.state.getViewport(),
+      };
+      const geometry = buildSelectionHitGeometry({
+        ...inputs,
+        editingNodeId: null,
+        hoveredId: null,
+      });
+      const radius = buildCornerRadiusHitHandles(inputs)[0];
+      const point =
+        kind === 'rotate'
+          ? rotationControlScreenPoint(geometry.corners[0]!)
+          : kind === 'corner-radius'
+            ? { x: radius!.screenX + 3, y: radius!.screenY }
+            : kind === 'endpoint'
+              ? {
+                  x: geometry.segment!.points[0].x - 3,
+                  y: geometry.segment!.points[0].y,
+                }
+              : { x: 200 * scale + 3, y: 150 * scale };
+      try {
+        handler.onPointerMove(move(250 * scale, 150 * scale), canvas);
+        expect(h.selection.hoveredId).toBe(other.id);
+        handler.onPointerMove(move(point.x, point.y), canvas);
+        expect.soft(h.selection.hoveredId).toBeNull();
+        expect(cursor.setHoverCursor.mock.lastCall?.[0]).toBeTruthy();
+        h.keydown(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }));
+        expect.soft(h.selection.hoveredId).toBeNull();
+        h.keyup(new KeyboardEvent('keyup', { key: 'Meta' }));
+        expect.soft(h.selection.hoveredId).toBeNull();
+        handler.onPointerDown(down(point.x, point.y), canvas);
+        await handler.onPointerUp(up(point.x, point.y), canvas);
+        expect(h.selection.selectedIds).toEqual(new Set([selected.id]));
+        expect.soft(h.selection.hoveredId).toBeNull();
+        handler.onPointerMove(move(250 * scale, 150 * scale), canvas);
+        expect(h.selection.hoveredId).toBe(other.id);
+      } finally {
+        handler.destroy();
+        graph.destroy();
+      }
+    },
+  );
+});
+
+it.each(['label', 'read-only'] as const)(
+  'preserves the %s body route at a resize target',
+  async (route) => {
+    const graph = createStandaloneSceneGraph();
+    const selected = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+    const other = createNode('rect', {
+      transform: { x: 40, y: 40, width: 220, height: 220, rotation: 0 },
+    });
+    graph.addNode(selected);
+    graph.addNode(other);
+    const h = makeHarness(graph);
+    h.selection.selectedIds.add(selected.id);
+    if (route === 'label') h.setLabelHit(other.id);
+    else h.ctx.state.isEditable = () => false;
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    try {
+      handler.onPointerMove(move(203, 150), canvas);
+      expect(h.selection.hoveredId).toBe(other.id);
+      handler.onPointerDown(down(203, 150), canvas);
+      await handler.onPointerUp(up(203, 150), canvas);
+      expect(h.selection.selectedIds).toEqual(new Set([other.id]));
+    } finally {
+      handler.destroy();
+      graph.destroy();
+    }
+  },
+);

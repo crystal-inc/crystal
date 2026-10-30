@@ -2399,9 +2399,9 @@ describe('SelectionHandler Auto Layout spacing', () => {
     const ops = drainInteractionOps();
     setInteractionCostRecording(false);
 
-    // The arbitration result is handed to the spacing gesture. Resolving it
-    // again inside the gesture used to add a fifth projected scene here.
-    expect(ops.effectiveSceneGraph ?? 0).toBe(4);
+    // The arbitration result is handed to the spacing gesture. Keep the old
+    // four-read ceiling: doing less work must not fail this regression check.
+    expect(ops.effectiveSceneGraph ?? 0).toBeLessThanOrEqual(4);
     expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
       'padding:left',
     );
@@ -3098,12 +3098,12 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(t.undo!.undoStack).toHaveLength(0);
     t.handler.destroy();
   });
-  it('keeps a child outside the negative-gap knob behind double-click entry', async () => {
+  it('selects a root AL child outside the negative-gap knob on one click', async () => {
     const t = spacing(-20);
+    // Root AL frames expose direct children, like ordinary root frames.
+    // Being inside the long gap band must not turn this into a spacing edit.
     await send(t, 'pointerdown', 480, 425);
-    await send(t, 'pointerup', 480, 425);
-    expect(t.selectedIds).toEqual(new Set(['f']));
-    await send(t, 'pointerdown', 480, 425);
+    expect(t.handler.autoLayoutPointer?.activeHit ?? null).toBeNull();
     await send(t, 'pointerup', 480, 425);
     expect(t.selectedIds).toEqual(new Set(['d']));
     expect(t.undo!.undoStack).toHaveLength(0);

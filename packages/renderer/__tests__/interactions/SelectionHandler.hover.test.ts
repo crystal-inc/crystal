@@ -1048,7 +1048,8 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       localScene: h.ctx.localScene,
     });
     try {
-      handler.onPointerMove(move(80, 20), canvas);
+      // Stay off the 40px child's overlapping corner-radius targets.
+      handler.onPointerMove(move(80, 10), canvas);
       expect(h.selection.hoveredId).toBe(child.id);
       session.begin();
       session.preview([
@@ -1067,16 +1068,16 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
         h.ctx.localScene.getEffectiveNode(child.id)?.components.transform.x,
       ).toBe(120);
       expect(graph.getNode(child.id)?.components.transform.x).toBe(60);
-      handler.onPointerMove(move(80, 20), canvas);
+      handler.onPointerMove(move(80, 10), canvas);
       expect
         .soft(h.selection.hoveredId, 'vacated child footprint reveals AL frame')
         .toBe(frame.id);
-      handler.onPointerMove(move(140, 20), canvas);
+      handler.onPointerMove(move(140, 10), canvas);
       expect
         .soft(h.selection.hoveredId, 'drawn child footprint')
         .toBe(child.id);
       h.ctx.state.clearSelection();
-      handler.onPointerDown(down(140, 20), canvas);
+      handler.onPointerDown(down(140, 10), canvas);
       expect(h.selection.selectedIds).toEqual(new Set([child.id]));
     } finally {
       handler.destroy();
@@ -1116,7 +1117,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     try {
       handler.onPointerMove(move(80, 20), canvas);
       expect(h.selection.hoveredId).toBeNull();
-      handler.onPointerMove(move(380, 20), canvas);
+      handler.onPointerMove(move(380, 10), canvas);
       expect(h.selection.hoveredId).toBe(child.id);
       handler.onPointerMove(move(570, 20), canvas);
       expect(h.selection.hoveredId).toBeNull();
@@ -1156,10 +1157,11 @@ describe('SelectionHandler Auto Layout pointer', () => {
     handler.init(h.ctx);
     const canvas = makeCanvas();
     handler.onPointerMove(move(120, 60), canvas);
-    const hovered = h.selection.hoveredId;
+    expect(h.selection.hoveredId).toBe(frame.id);
     repaint.mockClear();
     handler.onPointerMove(move(120, 5), canvas);
-    expect(h.selection.hoveredId).toBe(hovered);
+    // The padding control owns this point, so it must not advertise a body click.
+    expect(h.selection.hoveredId).toBeNull();
     expect(solve).toHaveBeenCalled();
     expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:top');
     expect(repaint).toHaveBeenCalled();

@@ -1338,6 +1338,23 @@ export class SelectionHandler extends BaseInputHandler {
       hitTestLabel(x: number, y: number): string | null;
     }>('containerLabels');
     const labelId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
+    // A control owns its full hit allowance, not only the painted handle.
+    // Reuse press arbitration so labels and overlapping AL bodies keep priority.
+    const spacing =
+      state.isEditable() && this.autoLayoutPointerRelevant
+        ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY })
+        : null;
+    if (
+      state.isEditable() &&
+      (spacing
+        ? spacing.winner !== 'body' && spacing.winner !== 'label'
+        : !labelId &&
+          (this.cornerInteraction.hitDistance(canvasX, canvasY) !== null ||
+            this.transformInteraction.hitDistance(canvasX, canvasY) !== null))
+    ) {
+      this.setHoverTarget(null);
+      return;
+    }
     if (labelId) {
       const target = nodeSceneTarget(labelId);
       const current = state.getSelection().hoveredTarget;
