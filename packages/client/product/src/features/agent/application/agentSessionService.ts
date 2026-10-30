@@ -58,6 +58,8 @@ export interface AgentSessionService {
   /** The models a new session for this document may pin (a local document: the device agent's). */
   listModels(documentId?: string): Promise<AgentModelCatalog>;
   listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
+  /** Whether a message for this document may carry attachments (the on-device agent takes none). */
+  attachmentsAvailable?(documentId: string): boolean;
   createSession(
     input: Readonly<{ documentId: string; model: AgentSessionModelOption }>,
   ): Promise<AgentSessionSummary>;
@@ -110,6 +112,8 @@ export interface AgentRequestCapture {
 const ON_DEVICE_GRANT = { deviceId: 'on-device', connectionId: 'on-device' };
 export interface AgentSessionServiceDependencies {
   captureRequest?(documentId?: string): AgentRequestCapture;
+  /** Whether this document's agent accepts attachments; absent: always. */
+  attachmentsAvailable?(documentId: string): boolean;
   readonly api: Pick<ApiClient, 'agent'>;
   connectDevice(): Promise<AiDeviceConnection>;
   discoverDeviceModels?(): Promise<readonly AgentAvailabilityDiagnostic[]>;
@@ -688,6 +692,8 @@ export function createAgentSessionService(
       }
     },
     listSessions,
+    attachmentsAvailable: (documentId) =>
+      deps.attachmentsAvailable?.(documentId) ?? true,
     createSession: (input) => createSession(input),
     sendMessage: (input) => sendMessage(input),
     readLocalFile: (input) => accessLocalFile(input, 'resolve'),

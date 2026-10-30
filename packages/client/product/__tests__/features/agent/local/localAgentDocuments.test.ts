@@ -1,0 +1,112 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import type { LocalAgentHost } from '@/platform';
+import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+
+function fakeHost() {
+  let replica: Y.Doc | null = null;
+  const host = {
+    bindPrincipal: vi.fn(async () => {}),
+    fetch: vi.fn(),
+    openDocument: vi.fn(async (_id: string, snapshot: Uint8Array) => {
+      replica = new Y.Doc();
+      Y.applyUpdate(replica, snapshot);
+    }),
+    pushEditorUpdate: vi.fn(async () => {}),
+    syncDocument: vi.fn(async (): Promise<Uint8Array> => {
+      if (!replica) throw Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), { code: 'NOT_OPEN' });
+      return Y.encodeStateVector(replica);
+    }),
+    closeDocument: vi.fn(async () => {
+      replica = null;
+    }),
+    subscribeAgentUpdates: vi.fn(() => () => undefined),
+  } satisfies LocalAgentHost;
+  return host;
+}
+
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+let doc: WorkspaceDoc;
+beforeEach(async () => {
+  doc = await WorkspaceTesting.open({ workspaceId: 'local-doc' });
+});
+
+it('opening a local document mirrors nothing into the helper', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  documents.register(doc, host);
+  await flush();
+  expect(host.syncDocument).not.toHaveBeenCalled();
+  expect(host.openDocument).not.toHaveBeenCalled();
+  expect(documents.status(doc.id)).toBe('detached');
+});
+
+it('the AI panel mirrors the document while it shows it, and stops after when nothing used the agent', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  documents.register(doc, host);
+  const statuses: string[] = [];
+  documents.subscribe(doc.id, () => statuses.push(documents.status(doc.id)));
+  const release = documents.hold(doc.id);
+  await flush();
+  expect(host.openDocument).toHaveBeenCalledTimes(1);
+  expect(documents.status(doc.id)).toBe('in-sync');
+  release();
+  await flush();
+  expect(host.closeDocument).toHaveBeenCalledWith(doc.id);
+  expect(statuses).toEqual(['opening', 'in-sync', 'detached']);
+});
+
+it('an agent request waits for the replica and keeps the document mirrored until it closes', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  const unregister = documents.register(doc, host);
+  const release = documents.hold(doc.id);
+  await expect(documents.whenReady(doc.id)).resolves.toBeUndefined();
+  release();
+  await flush();
+  expect(host.closeDocument).not.toHaveBeenCalled();
+  unregister();
+  await flush();
+  expect(host.closeDocument).toHaveBeenCalledWith(doc.id);
+  expect(documents.status(doc.id)).toBe('unavailable');
+});
+
+it('a request made right after the file opened waits for the first mirror instead of failing', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  let open!: () => void;
+  host.openDocument.mockImplementationOnce(
+    () => new Promise<void>((resolve) => (open = resolve)),
+  );
+  documents.register(doc, host);
+  let ready = false;
+  const waiting = documents.whenReady(doc.id).then(() => (ready = true));
+  await flush();
+  expect(documents.status(doc.id)).toBe('opening');
+  expect(ready).toBe(false);
+  open();
+  await waiting;
+  expect(ready).toBe(true);
+});
+
+it('refuses with the helper’s reason when the document cannot be mirrored', async () => {
+  const documents = createLocalAgentDocuments();
+  await expect(documents.whenReady('not-open')).rejects.toMatchObject({ code: 'NOT_OPEN' });
+  const tooLarge = fakeHost();
+  tooLarge.openDocument.mockRejectedValue(Object.assign(new Error('big'), { code: 'TOO_LARGE' }));
+  documents.register(doc, tooLarge);
+  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'TOO_LARGE' });
+  expect(documents.status(doc.id)).toBe('too-large');
+  const other = await WorkspaceTesting.open({ workspaceId: 'local-doc-2' });
+  const down = fakeHost();
+  down.syncDocument.mockRejectedValue(new Error('helper down'));
+  documents.register(other, down);
+  await expect(documents.whenReady(other.id)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  expect(documents.status(other.id)).toBe('recovering');
+});

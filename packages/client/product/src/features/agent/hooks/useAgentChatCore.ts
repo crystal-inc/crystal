@@ -46,6 +46,7 @@ import {
   useAgentTimeline,
   useAgentTimelineReplaying,
 } from './useAgentTimeline';
+import { useLocalAgentDocumentStatus } from './useLocalAgentDocumentStatus';
 
 export interface UseAgentChatInput {
   readonly documentId: string;
@@ -71,6 +72,10 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(input.documentId);
+  // Showing the panel is what mirrors a local document into the on-device agent.
+  const onDeviceStatus = useLocalAgentDocumentStatus(input.documentId);
+  const attachmentsAvailable =
+    service.attachmentsAvailable?.(input.documentId) ?? true;
   const snapshot = useAgentTimeline(input.sessionId, input.documentId);
   const replaying = useAgentTimelineReplaying(input.sessionId);
   const { activePageId } = usePages();
@@ -231,6 +236,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       imageAttachmentsInvisible:
         attachments.some((attachment) => attachment.kind === 'image') &&
         models.find((model) => model.id === selectedModelId)?.vision === false,
+      ...(onDeviceStatus === 'too-large'
+        ? { onDeviceDocument: 'too-large' as const }
+        : onDeviceStatus === 'recovering'
+          ? { onDeviceDocument: 'unavailable' as const }
+          : {}),
     }),
     ...(snapshot.connection === 'reconnecting'
       ? [AGENT_STREAM_RECONNECTING_NOTICE]
@@ -250,6 +260,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       sending,
       draft,
       attachments,
+      attachmentsAvailable,
       notices,
       title: session?.title ?? null,
       loading: replaying,

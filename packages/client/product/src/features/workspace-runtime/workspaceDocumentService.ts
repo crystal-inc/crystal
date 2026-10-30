@@ -31,7 +31,7 @@ import type {
   LocalLibraryHost,
   LocalLibraryHandle,
 } from '@/platform';
-import { attachLocalAgentDocument } from '@/features/agent/local/localAgentDocumentBridge';
+import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import {
   createDocumentLifecycle,
@@ -77,7 +77,7 @@ export async function getOwnedLocalDocuments(
 }
 interface Options {
   localLibrary?: LocalLibraryHost;
-  /** The on-device agent's host; present only on shells that run one. */
+  /** The on-device agent's host (leased to the account); present only on shells that run one. */
   localAgent?: LocalAgentHost;
   assertHosted?: () => void;
   getDefaultOrigin?: () => WorkspaceOrigin;
@@ -300,8 +300,10 @@ export function createWorkspaceDocumentService(
     if (!existing) bindWorkspaceEditAuthority(doc, authority);
     else resumeLocalWorkspaceEditAuthority(doc);
     bindReference(doc, ref);
+    // Offered to the on-device agent, which mirrors it into its helper only once the AI is
+    // used for it: opening a file costs the helper nothing.
     const detachAgent = options.localAgent
-      ? attachLocalAgentDocument(doc, options.localAgent)
+      ? localAgentDocuments.register(doc, options.localAgent)
       : undefined;
     return {
       doc,

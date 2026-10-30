@@ -121,3 +121,16 @@ it('a Pro device disconnect without another holder unbinds as before', async () 
   await connection.dispose();
   expect(unbinds()).toBeGreaterThan(0);
 });
+
+it('binds the agent again after its binding was invalidated (a restarted helper)', async () => {
+  const { lease, h } = leaseWithUnbind();
+  const release = lease.hold('user');
+  await lease.bindAgent('user');
+  lease.invalidateAgent('other');
+  await lease.bindAgent('user');
+  expect(h.agent.bindPrincipal.mock.calls).toEqual([['user']]);
+  lease.invalidateAgent('user');
+  await lease.bindAgent('user');
+  expect(h.agent.bindPrincipal.mock.calls).toEqual([['user'], ['user']]);
+  await release();
+});

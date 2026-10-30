@@ -11,20 +11,38 @@ import {
 
 type Listener = (update: LocalAgentUpdate) => void;
 
+/**
+ * A helper over a real Yjs replica: `syncDocument` answers NOT_OPEN until a replica is open,
+ * and otherwise streams what the editor lacks to the listener, as the helper does.
+ */
 function fakeHost() {
   let listener: Listener | undefined;
   const calls: string[] = [];
+  let replica: Y.Doc | null = null;
+  const notOpen = () => Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), { code: 'NOT_OPEN' });
   const host = {
     bindPrincipal: vi.fn(async () => {}),
     fetch: vi.fn(),
-    openDocument: vi.fn(async (id: string) => {
+    openDocument: vi.fn(async (id: string, snapshot: Uint8Array) => {
       calls.push(`open:${id}`);
+      replica = new Y.Doc();
+      Y.applyUpdate(replica, snapshot);
     }),
-    pushEditorUpdate: vi.fn(async (id: string) => {
+    pushEditorUpdate: vi.fn(async (id: string, update: Uint8Array) => {
       calls.push(`push:${id}`);
+      if (!replica) throw notOpen();
+      Y.applyUpdate(replica, update);
+    }),
+    syncDocument: vi.fn(async (id: string, stateVector: Uint8Array) => {
+      calls.push(`sync:${id}`);
+      if (!replica) throw notOpen();
+      const missing = Y.encodeStateAsUpdate(replica, stateVector);
+      if (missing.byteLength > 2) listener?.({ kind: 'update', documentId: id, update: missing });
+      return Y.encodeStateVector(replica);
     }),
     closeDocument: vi.fn(async (id: string) => {
       calls.push(`close:${id}`);
+      replica = null;
     }),
     subscribeAgentUpdates: vi.fn((l: Listener) => {
       listener = l;
@@ -38,6 +56,7 @@ function fakeHost() {
     calls,
     emit: (u: LocalAgentUpdate) => listener?.(u),
     listening: () => listener !== undefined,
+    replica: () => replica,
   };
 }
 
@@ -70,10 +89,11 @@ function agentUpdate(): Uint8Array {
   return captured;
 }
 
-it('opens the helper replica with the current snapshot', async () => {
+it('opens the helper replica with the current snapshot when the helper holds none', async () => {
   const f = fakeHost();
   attachLocalAgentDocument(doc, f.host);
   await flush();
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
   expect(f.host.openDocument).toHaveBeenCalledTimes(1);
   const [id, snapshot] = f.host.openDocument.mock.calls[0] as unknown as [
     string,
@@ -89,19 +109,10 @@ it('forwards a user edit once, after the open', async () => {
   const f = fakeHost();
   attachLocalAgentDocument(doc, f.host);
   await flush();
-  const produced: Uint8Array[] = [];
-  doc.ydoc.on('update', (u: Uint8Array) => produced.push(u));
   addRect(doc);
   await flush();
-  expect(produced.length).toBeGreaterThan(0);
-  expect(f.calls).toEqual([
-    `open:${doc.id}`,
-    ...produced.map(() => `push:${doc.id}`),
-  ]);
-  const sent = f.host.pushEditorUpdate.mock.calls.map(
-    (c) => (c as unknown as [string, Uint8Array])[1],
-  );
-  expect(sent).toEqual(produced);
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`, `push:${doc.id}`]);
+  expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
 });
 
 it('applies agent updates untracked and never echoes them back', async () => {
@@ -127,25 +138,34 @@ it('ignores updates for other documents', async () => {
   expect(f.host.closeDocument).not.toHaveBeenCalled();
 });
 
-it('resync closes then reopens with a fresh snapshot, keeping order with edits', async () => {
+it('a helper that still holds the replica is caught up, never replaced', async () => {
   const f = fakeHost();
   attachLocalAgentDocument(doc, f.host);
   await flush();
+  // A second bridge for the same document finds the replica still open (a close that never
+  // reached the helper): it syncs instead of replacing it.
+  f.calls.length = 0;
+  attachLocalAgentDocument(doc, f.host);
+  await flush();
+  expect(f.calls[0]).toBe(`sync:${doc.id}`);
+  expect(f.calls).not.toContain(`open:${doc.id}`);
+});
+
+it('resync catches up both ways: a lost agent write reaches the editor and editor edits reach the replica', async () => {
+  const f = fakeHost();
+  attachLocalAgentDocument(doc, f.host);
+  await flush();
+  // The agent wrote into the replica, but the write never reached the editor.
+  f.replica()!.getMap('agent-probe').set('lost', 'agent write');
   f.calls.length = 0;
   f.emit({ kind: 'resync', documentId: doc.id });
   addRect(doc); // produced while the resync is pending
   await flush();
-  expect(f.calls[0]).toBe(`close:${doc.id}`);
-  expect(f.calls[1]).toBe(`open:${doc.id}`);
-  const last = f.host.openDocument.mock.calls.at(-1) as unknown as [
-    string,
-    Uint8Array,
-  ];
-  const replica = new Y.Doc();
-  Y.applyUpdate(replica, last[1]);
-  // the edit is never sent before the reopen
-  expect(f.calls.indexOf(`push:${doc.id}`)).toBeGreaterThan(1);
-  expect(Y.encodeStateVector(replica)).toEqual(Y.encodeStateVector(doc.ydoc));
+  expect(f.calls).not.toContain(`open:${doc.id}`);
+  expect(f.calls).not.toContain(`close:${doc.id}`);
+  expect(f.calls[0]).toBe(`sync:${doc.id}`);
+  expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe('agent write');
+  expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
 });
 
 it('detach closes the document and unsubscribes', async () => {
@@ -172,29 +192,31 @@ it('a burst of failing pushes pauses pushes and keeps one pending reopen until t
     Object.assign(new Error('busy'), { code: 'UNAVAILABLE' }),
   );
   f.host.openDocument.mockClear();
-  f.host.openDocument.mockRejectedValue(new Error('down'));
+  f.host.syncDocument.mockClear();
+  f.host.syncDocument.mockRejectedValue(new Error('down'));
   for (let i = 0; i < 20; i++) addRect(doc);
   await vi.advanceTimersByTimeAsync(0);
   // only the first push reached the helper; the rest were paused
   expect(f.host.pushEditorUpdate.mock.calls.length).toBeLessThanOrEqual(1);
   expect(statuses.at(-1)).toBe('recovering');
-  // reopen retries are sequential with growing delay, never concurrent, never given up
+  // recovery retries are sequential with growing delay, never concurrent, never given up
   await vi.advanceTimersByTimeAsync(10 * 60_000);
-  const attempts = f.host.openDocument.mock.calls.length;
+  const attempts = f.host.syncDocument.mock.calls.length;
   expect(attempts).toBeGreaterThan(6);
   const pushes = f.host.pushEditorUpdate.mock.calls.length;
   addRect(doc);
   await vi.advanceTimersByTimeAsync(0);
   expect(f.host.pushEditorUpdate.mock.calls.length).toBe(pushes);
-  // helper becomes available
-  f.host.openDocument.mockResolvedValue(undefined);
+  // helper becomes available: the catch-up pushes what the replica lacks
+  f.host.syncDocument.mockResolvedValue(new Uint8Array([0]));
+  f.host.pushEditorUpdate.mockResolvedValue(undefined);
   await vi.advanceTimersByTimeAsync(31_000);
   expect(statuses.at(-1)).toBe('in-sync');
-  const opened = f.host.openDocument.mock.calls.length;
+  expect(f.host.openDocument).not.toHaveBeenCalled();
+  const synced = f.host.syncDocument.mock.calls.length;
   await vi.advanceTimersByTimeAsync(5 * 60_000);
-  expect(f.host.openDocument.mock.calls.length).toBe(opened);
+  expect(f.host.syncDocument.mock.calls.length).toBe(synced);
   // pushing resumes
-  f.host.pushEditorUpdate.mockResolvedValue(undefined);
   addRect(doc);
   await vi.advanceTimersByTimeAsync(0);
   expect(f.host.pushEditorUpdate.mock.calls.length).toBeGreaterThan(pushes);
@@ -217,16 +239,28 @@ it('TOO_LARGE is terminal: reported, no retries, no pushes', async () => {
   expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
 });
 
+it('a catch-up the helper refuses as TOO_LARGE is terminal too', async () => {
+  vi.useFakeTimers();
+  const f = fakeHost();
+  const statuses: string[] = [];
+  attachLocalAgentDocument(doc, f.host, { onStatus: (s) => statuses.push(s) });
+  await vi.advanceTimersByTimeAsync(0);
+  f.host.pushEditorUpdate.mockRejectedValue(
+    Object.assign(new Error('big'), { code: 'TOO_LARGE' }),
+  );
+  addRect(doc);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(statuses).toEqual(['in-sync', 'too-large']);
+});
+
 it('a new attach opens only after the previous detach closed', async () => {
   const f = fakeHost();
   let releaseClose!: () => void;
+  const close = f.host.closeDocument.getMockImplementation()!;
   f.host.closeDocument.mockImplementationOnce(
-    () =>
+    (id: string) =>
       new Promise<void>((resolve) => {
-        releaseClose = () => {
-          f.calls.push(`close:${doc.id}`);
-          resolve();
-        };
+        releaseClose = () => void close(id).then(resolve);
       }),
   );
   const detach = attachLocalAgentDocument(doc, f.host);
@@ -234,12 +268,40 @@ it('a new attach opens only after the previous detach closed', async () => {
   detach();
   attachLocalAgentDocument(doc, f.host);
   await flush();
-  expect(f.calls).toEqual([`open:${doc.id}`]);
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
   releaseClose();
   await flush();
-  expect(f.calls).toEqual([`open:${doc.id}`, `close:${doc.id}`, `open:${doc.id}`]);
+  expect(f.calls).toEqual([
+    `sync:${doc.id}`,
+    `open:${doc.id}`,
+    `close:${doc.id}`,
+    `sync:${doc.id}`,
+    `open:${doc.id}`,
+  ]);
 });
 
 it('exports the agent origin', () => {
   expect(LOCAL_AGENT_ORIGIN).toEqual({ kind: 'local-agent' });
+});
+
+it('edits made while a push is in flight are merged into one push', async () => {
+  const f = fakeHost();
+  attachLocalAgentDocument(doc, f.host);
+  await flush();
+  const push = f.host.pushEditorUpdate.getMockImplementation()!;
+  let release!: () => void;
+  f.host.pushEditorUpdate.mockImplementationOnce(
+    (id: string, update: Uint8Array) =>
+      new Promise<void>((resolve) => {
+        release = () => void push(id, update).then(resolve);
+      }),
+  );
+  addRect(doc);
+  await flush();
+  for (let i = 0; i < 10; i++) addRect(doc); // a drag's worth of edits behind it
+  await flush();
+  release();
+  await flush();
+  expect(f.host.pushEditorUpdate).toHaveBeenCalledTimes(2);
+  expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
 });

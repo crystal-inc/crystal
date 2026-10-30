@@ -19,6 +19,11 @@ export interface HelperPrincipalLease {
   bindAgent(principalId: string): Promise<void>;
   /** Another binder (the Pro device connection) bound the helper to `principalId`. */
   noteBound(principalId: string): void;
+  /**
+   * The helper refused a request unserved (it restarted and lost its binding): the next
+   * `bindAgent(principalId)` binds again instead of trusting the earlier bind.
+   */
+  invalidateAgent(principalId: string): void;
 }
 
 export interface HelperPrincipalHosts {
@@ -70,6 +75,9 @@ export function createHelperPrincipalLease(
     },
     noteBound(principalId) {
       if (agentBound !== principalId) agentBound = null;
+    },
+    invalidateAgent(principalId) {
+      if (agentBound === principalId) agentBound = null;
     },
   };
 }

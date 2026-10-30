@@ -220,6 +220,11 @@ const KNOWN_FAILURES: Readonly<Record<string, string>> = {
   LOCAL_AI_LOGIN_REQUIRED: 'Sign in again to use local AI.',
   LOCAL_AI_SESSION_CHANGED: 'The session changed during the response.',
   AI_EXECUTION_UNAVAILABLE: 'AI is not available in this editor.',
+  // The on-device agent (local documents), by the helper's own codes.
+  LOCAL_AGENT_UNAVAILABLE: AVAILABILITY_MESSAGES['agent.device-disconnected'],
+  LOCAL_AGENT_UNAUTHORIZED: AVAILABILITY_MESSAGES['agent.device-disconnected'],
+  LOCAL_AGENT_TOO_LARGE: 'This file is too large for AI on this device.',
+  LOCAL_AGENT_NOT_OPEN: 'Open this file again to use AI on it.',
   DOCUMENT_SYNC_PENDING: 'This document is still syncing. Please try again.',
   'Message was cancelled': 'Sending was cancelled.',
 };
@@ -273,6 +278,7 @@ export function composerNotices({
   submissionFailure,
   runInProgress = false,
   imageAttachmentsInvisible = false,
+  onDeviceDocument,
 }: Readonly<{
   catalog?: Parameters<typeof modelCatalogNotice>[0];
   selectedModel?: Readonly<{
@@ -282,8 +288,22 @@ export function composerNotices({
   submissionFailure?: string | null;
   runInProgress?: boolean;
   imageAttachmentsInvisible?: boolean;
+  /** Why the on-device agent cannot work on this (local) document right now. */
+  onDeviceDocument?: 'unavailable' | 'too-large';
 }>): readonly AiNotice[] {
   const notices: AiNotice[] = [];
+  if (onDeviceDocument === 'too-large')
+    notices.push({
+      id: 'on-device:too-large',
+      severity: 'error',
+      message: KNOWN_FAILURES.LOCAL_AGENT_TOO_LARGE!,
+    });
+  else if (onDeviceDocument === 'unavailable')
+    notices.push({
+      id: 'on-device:unavailable',
+      severity: 'warning',
+      message: KNOWN_FAILURES.LOCAL_AGENT_UNAVAILABLE!,
+    });
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
   if (catalogNotice) notices.push(catalogNotice);
   else if (selectedModel && !runInProgress) {
