@@ -31,6 +31,7 @@
     "./inputs/parseCssShorthand": "./src/inputs/parseCssShorthand.ts",
     "./inputs/SegmentedControl": "./src/inputs/SegmentedControl.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
+    "./feedback/haptics": "./src/feedback/haptics.ts",
     "./feedback/notify": "./src/feedback/notify.ts",
     "./feedback/Toaster": "./src/feedback/Toaster.tsx",
     "./feedback/InlineNotice": "./src/feedback/InlineNotice.tsx",

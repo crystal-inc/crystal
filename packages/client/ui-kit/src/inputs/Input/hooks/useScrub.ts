@@ -7,6 +7,12 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
+import { performHaptic } from '../../../feedback/haptics';
+import {
+  scrubHaptic,
+  SCRUB_TICK_INTERVAL_MS,
+  type ScrubHaptics,
+} from './scrubHaptics';
 
 interface UseScrubOptions {
   value: number;
@@ -24,6 +30,8 @@ interface UseScrubOptions {
    *  previews but should leave NO committed change — the write path reverts to
    *  the pre-scrub state here. */
   onScrubCancel?: () => void;
+  /** What the gesture feels like beyond its steps and range limits. */
+  haptics?: ScrubHaptics;
 }
 
 interface ScrubDraft {
@@ -40,6 +48,7 @@ export function useScrub({
   onScrubStart,
   onScrubEnd,
   onScrubCancel,
+  haptics,
 }: UseScrubOptions) {
   const [scrubbing, setScrubbing] = useState(false);
   const [draft, setDraft] = useState<ScrubDraft | null>(null);
@@ -51,6 +60,9 @@ export function useScrub({
   const scrubPointerId = useRef<number | null>(null);
   const lastClientX = useRef(0);
   const lockGranted = useRef(false);
+  const hapticShown = useRef(value);
+  const hapticLimited = useRef(false);
+  const lastTickAt = useRef(-Infinity);
   const controlledCaughtUp =
     draft !== null && !scrubbing && !Object.is(value, draft.controlledAtStart);
   if (controlledCaughtUp) {
@@ -76,6 +88,9 @@ export function useScrub({
       scrubPointerId.current = e.pointerId;
       lastClientX.current = e.clientX;
       lockGranted.current = false;
+      hapticShown.current = displayValue;
+      hapticLimited.current = false;
+      lastTickAt.current = -Infinity;
       cancelCallback.current = onScrubCancel;
       active.current = true;
       element.setPointerCapture?.(e.pointerId);
@@ -102,6 +117,29 @@ export function useScrub({
     [displayValue, value, onScrubStart, onScrubCancel],
   );
 
+  /** Ask for the feedback this movement earns; ticks are paced, stops are not. */
+  const feel = useCallback(
+    (shown: number, limited: boolean) => {
+      const feedback = scrubHaptic({
+        previous: hapticShown.current,
+        next: shown,
+        limited,
+        wasLimited: hapticLimited.current,
+        detentEvery: haptics?.detentEvery,
+      });
+      hapticShown.current = shown;
+      hapticLimited.current = limited;
+      if (feedback === null) return;
+      if (feedback === 'tick') {
+        const now = performance.now();
+        if (now - lastTickAt.current < SCRUB_TICK_INTERVAL_MS) return;
+        lastTickAt.current = now;
+      }
+      performHaptic(feedback);
+    },
+    [haptics?.detentEvery],
+  );
+
   const updateFromDistance = useCallback(
     (distance: number, shiftKey: boolean) => {
       if (!active.current) return;
@@ -109,13 +147,13 @@ export function useScrub({
       const multiplier = shiftKey ? 10 : 1;
       // Constrain the accumulator itself so reversing at a bound responds to
       // the very next movement. Keep sub-step motion until display rounding.
-      scrubValue.current = clamp(
-        scrubValue.current + distance * step * multiplier,
-      );
+      const unconstrained = scrubValue.current + distance * step * multiplier;
+      scrubValue.current = clamp(unconstrained);
       const next =
         precision === undefined
           ? scrubValue.current
           : Number(scrubValue.current.toFixed(precision));
+      feel(next, scrubValue.current !== unconstrained);
       // React batches continuous-event updates. Flush only this tiny input
       // subtree before the external preview path does renderer/IPC work, so the
       // user sees the value in the same movement frame.
@@ -127,7 +165,7 @@ export function useScrub({
       });
       onChange(next);
     },
-    [step, precision, onChange, clamp, value],
+    [step, precision, onChange, clamp, value, feel],
   );
 
   const handleLockedMove = useCallback(
