@@ -171,7 +171,7 @@ it('fits and zooms original media, controls real video playback, and keeps the o
           posterUrl:
             'data:image/svg+xml,' +
             encodeURIComponent(
-              '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="100%" height="100%" fill="red"/></svg>',
+              '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="100%" height="100%" fill="red"/></svg>',
             ),
           src: videoUrl,
           alt: 'Test clip',
@@ -213,6 +213,14 @@ it('fits and zooms original media, controls real video playback, and keeps the o
     await expect.poll(() => video.paused).toBe(true);
     await userEvent.click(video);
     await expect.poll(() => video.currentTime).toBeGreaterThan(0);
+    expect(video.getBoundingClientRect().width).toBeCloseTo(
+      videoBounds.width,
+      2,
+    );
+    expect(video.getBoundingClientRect().height).toBeCloseTo(
+      videoBounds.height,
+      2,
+    );
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     expect(video.paused).toBe(true);
     const slider = document.querySelector<HTMLInputElement>(
@@ -299,3 +307,96 @@ it('decodes the current first frame without a poster while staying paused at zer
     host.remove();
   }
 });
+
+it.each([
+  { width: 480, height: 270 },
+  { width: 90, height: 160 },
+])(
+  'keeps the fitted movie size before and after Play with a $width × $height poster',
+  async ({ width, height }) => {
+    await page.viewport(400, 300);
+    const sources: Record<string, string> = {
+      tailwindcss: tailwindCss,
+      './theme.css': themeCss,
+      './preflight.css': preflightCss,
+      './utilities.css': utilitiesCss,
+    };
+    const compiler = await compile(appCss, {
+      loadStylesheet: async (id) => ({
+        path: id,
+        base: '',
+        content: sources[id],
+      }),
+    });
+    const style = document.createElement('style');
+    document.head.append(style);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const buildStyles = () => {
+      style.textContent = compiler.build(
+        [...document.querySelectorAll('[class]')].flatMap((node) => [
+          ...node.classList,
+        ]),
+      );
+    };
+    try {
+      flushSync(() =>
+        root.render(
+          createElement(FilePreview, {
+            kind: 'video',
+            src: videoUrl,
+            alt: 'Poster dimensions',
+            posterUrl:
+              'data:image/svg+xml,' +
+              encodeURIComponent(
+                `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="red"/></svg>`,
+              ),
+          }),
+        ),
+      );
+      buildStyles();
+      await page
+        .getByRole('button', { name: 'Open video: Poster dimensions' })
+        .click();
+      buildStyles();
+      const video = document.querySelector<HTMLVideoElement>(
+        '[role="dialog"] video',
+      )!;
+      const viewport = document.querySelector<HTMLElement>(
+        '[aria-label="Video viewport"]',
+      )!;
+      await expect.poll(() => video.readyState).toBeGreaterThanOrEqual(2);
+      const bounds = () => video.getBoundingClientRect();
+      const assertFit = () => {
+        const scale = Math.min(
+          1,
+          viewport.clientWidth / video.videoWidth,
+          viewport.clientHeight / video.videoHeight,
+        );
+        expect(bounds().width).toBeCloseTo(video.videoWidth * scale, 1);
+        expect(bounds().height).toBeCloseTo(video.videoHeight * scale, 1);
+      };
+      assertFit();
+      const initial = bounds();
+      await page.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect.poll(() => video.currentTime).toBeGreaterThan(0);
+      expect(bounds().width).toBeCloseTo(initial.width, 2);
+      expect(bounds().height).toBeCloseTo(initial.height, 2);
+      await page.getByRole('button', { name: 'Pause', exact: true }).click();
+      await page.viewport(240, 220);
+      await expect.poll(() => bounds().height).toBeLessThan(initial.height);
+      assertFit();
+      await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+      await page
+        .getByRole('button', { name: 'Fit video', exact: true })
+        .click();
+      assertFit();
+    } finally {
+      flushSync(() => root.unmount());
+      host.remove();
+      style.remove();
+      await page.viewport(1280, 900);
+    }
+  },
+);

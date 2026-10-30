@@ -16,6 +16,7 @@ import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
 declare module '@vitest/browser/context' {
   interface BrowserCommands {
     selectChatReference(side: 'left' | 'right'): Promise<void>;
+    chatSelectionScreenshot(): Promise<string>;
     chatReferenceSnapshot(): ReturnType<
       typeof chatSelectionCommands.chatReferenceSnapshot
     >;
@@ -434,3 +435,121 @@ it('styles interface selection globally while preserving canvas text colours', a
     styles.style.remove();
   }
 });
+
+it.each(
+  ['light', 'dark'].flatMap((theme) =>
+    [true, false].map((editable) => ({ theme, editable })),
+  ),
+)(
+  'keeps unselected reference numbers visible when only the last attachment is selected ($theme, editable: $editable)',
+  async ({ theme, editable }) => {
+    const styles = await fixtureStyles();
+    const host = document.createElement('div');
+    host.setAttribute('data-selection-test', '');
+    host.className = theme === 'dark' ? 'dark' : '';
+    host.style.cssText =
+      'width:600px;padding:16px;background:var(--app-surface-bg);color:var(--foreground)';
+    document.body.append(host);
+    const root = createRoot(host);
+    const attachments = Array.from({ length: 8 }, (_, i) => ({
+      id: `file-${i}`,
+      name: `photo-${i}.png`,
+      kind: 'image' as const,
+    }));
+    function Composer() {
+      const [value, setValue] = useState(
+        attachments.map((file) => `[[attachment:${file.id}]]`).join(''),
+      );
+      return createElement(AiChatInput, {
+        id: 'many-references',
+        value,
+        onValueChange: setValue,
+        attachments,
+        onSubmit: () => {},
+        onAttachFiles: () => [],
+      });
+    }
+    const pixels = async (png: string, rect: DOMRect) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const hostBounds = host.getBoundingClientRect();
+      const scale = image.width / hostBounds.width;
+      return Array.from(
+        context.getImageData(
+          Math.ceil((rect.left - hostBounds.left) * scale),
+          Math.ceil((rect.top - hostBounds.top) * scale),
+          Math.floor(rect.width * scale) - 1,
+          Math.floor(rect.height * scale) - 1,
+        ).data,
+      );
+    };
+    try {
+      flushSync(() =>
+        root.render(
+          editable
+            ? createElement(Composer)
+            : createElement(
+                'p',
+                null,
+                ...attachments.map((attachment, i) =>
+                  createElement(AiInlineAttachment, {
+                    key: attachment.id,
+                    attachment,
+                    number: i + 1,
+                  }),
+                ),
+              ),
+        ),
+      );
+      styles.build(host);
+      const editor = host.querySelector<HTMLElement>('[role=textbox]');
+      editor?.focus();
+      // Place a real caret after all references, then select just the last atom.
+      const range = document.createRange();
+      range.selectNodeContents(host.querySelector('p')!);
+      range.collapse(false);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+      const first = host.querySelector<HTMLElement>(
+        '[aria-label="Preview photo-0.png"]',
+      )!;
+      const beforeColor = getComputedStyle(first).color;
+      const before = await commands.chatSelectionScreenshot();
+      const last = host
+        .querySelector('[aria-label="Preview photo-7.png"]')!
+        .closest('.chat-inline-node')!;
+      if (editable) await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+      else {
+        range.selectNodeContents(last);
+        document.getSelection()!.removeAllRanges();
+        document.getSelection()!.addRange(range);
+        document.dispatchEvent(new Event('selectionchange'));
+      }
+      await expect
+        .poll(() => last.hasAttribute('data-chat-inline-selected'))
+        .toBe(true);
+      expect(host.querySelectorAll('[data-chat-inline-selected]').length).toBe(
+        1,
+      );
+      expect(getComputedStyle(first).color).toBe(beforeColor);
+      const after = await commands.chatSelectionScreenshot();
+      const afterPixels = await pixels(after, first.getBoundingClientRect());
+      const beforePixels = await pixels(before, first.getBoundingClientRect());
+      expect(afterPixels.every((pixel, i) => pixel === beforePixels[i])).toBe(
+        true,
+      );
+    } finally {
+      document.getSelection()?.removeAllRanges();
+      flushSync(() => root.unmount());
+      host.remove();
+      styles.style.remove();
+    }
+  },
+);

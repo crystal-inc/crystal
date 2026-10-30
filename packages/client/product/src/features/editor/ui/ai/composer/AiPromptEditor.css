@@ -28,6 +28,9 @@
 
 .ai-prompt-editor .ProseMirror .chat-inline-node *::selection {
   background: transparent;
+  /* WebKit can paint ::selection inside other non-editable references.
+     The atomic selection owner sets the selected foreground on the button. */
+  color: inherit;
 }
 
 .ai-prompt-editor img.ProseMirror-separator {

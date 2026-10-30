@@ -116,6 +116,28 @@ export function MediaViewport({
     },
     [boundOffset],
   );
+  const fitVideo = useCallback(() => {
+    const element = media.current;
+    const bounds = viewport.current;
+    if (
+      !(element instanceof HTMLVideoElement) ||
+      !bounds ||
+      bounds.clientWidth <= 0 ||
+      bounds.clientHeight <= 0 ||
+      !element.videoWidth ||
+      !element.videoHeight
+    )
+      return;
+    // A poster has its own intrinsic size. Fit to the movie before Play so
+    // the first frame and playback occupy exactly the same box.
+    const scale = Math.min(
+      1,
+      bounds.clientWidth / element.videoWidth,
+      bounds.clientHeight / element.videoHeight,
+    );
+    element.style.width = `${element.videoWidth * scale}px`;
+    element.style.height = `${element.videoHeight * scale}px`;
+  }, []);
   const bindViewport = useCallback(
     (element: HTMLDivElement | null) => {
       viewport.current = element;
@@ -126,6 +148,7 @@ export function MediaViewport({
         zoomBy,
       });
       const observer = new ResizeObserver(() => {
+        fitVideo();
         setView((current) => {
           const offset = boundOffset(current.offset, current.scale);
           return offset.x === current.offset.x && offset.y === current.offset.y
@@ -142,7 +165,7 @@ export function MediaViewport({
         unbindInput();
       };
     },
-    [boundOffset, scrollBy, zoomBy, initialFocusRef],
+    [boundOffset, scrollBy, zoomBy, initialFocusRef, fitVideo],
   );
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointerId !== event.pointerId) return;
@@ -276,6 +299,8 @@ export function MediaViewport({
         ) : (
           <video
             ref={bindMedia}
+            onLoadedMetadata={fitVideo}
+            onResize={fitVideo}
             onClick={() => {
               if (!moved.current) void playback?.toggle();
             }}

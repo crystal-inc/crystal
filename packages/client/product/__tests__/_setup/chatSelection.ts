@@ -3,6 +3,10 @@ import type { BrowserCommand } from 'vitest/node';
 
 /** Drag into just the first pixels of a reference, rather than across its number. */
 export const chatSelectionCommands = {
+  chatSelectionScreenshot: (async ({ iframe }) =>
+    (await iframe.locator('[data-selection-test]').screenshot()).toString(
+      'base64',
+    )) satisfies BrowserCommand<[]>,
   chatReferenceSnapshot: (async ({ iframe }) => {
     const host = iframe.locator('[data-selection-test]');
     const geometry = await host.evaluate((element) => {
