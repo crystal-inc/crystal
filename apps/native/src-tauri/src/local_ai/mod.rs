@@ -24,6 +24,7 @@ pub async fn local_ai_bind_principal(files: State<'_, file_previews::FilePreview
     }
     files.bind(principal_id.as_deref());
     expect_kind(&state, json!({"kind":"bind-principal","principalId":principal_id}), "ok").await?;
+    state.note_principal(principal_id);
     Ok(())
 }
 
@@ -73,11 +74,17 @@ pub async fn local_agent_rpc_cancel(request_id: String, state: State<'_, LocalAi
     Ok(())
 }
 
+/// The frames the editor sends about its document replicas.
+fn is_document_frame(kind: Option<&str>) -> bool {
+    matches!(kind, Some("document-open" | "document-update" | "document-sync" | "document-close"))
+}
+
 /// Mirrors the editor's replica of a document into the helper. Answers the helper's own
-/// reply: `ok`, or `error` with its code (`UNAVAILABLE` when busy or superseded, `TOO_LARGE`).
+/// reply: `ok` (`document-sync-result` for a sync), or `error` with its code (`UNAVAILABLE`
+/// when busy or superseded, `TOO_LARGE`, `NOT_OPEN`).
 #[tauri::command]
 pub async fn local_agent_document(frame: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    if !matches!(frame["kind"].as_str(), Some("document-open" | "document-update" | "document-close")) {
+    if !is_document_frame(frame["kind"].as_str()) {
         return Err("LOCAL_AGENT_INVALID_REQUEST".into());
     }
     state.request_raw(frame).await
@@ -206,4 +213,18 @@ pub async fn local_ai_file(files: State<'_, file_previews::FilePreviewState>, ap
         app.opener().open_path(validated, None::<&str>).map_err(|_| "LOCAL_AI_FILE_OPEN")?;
     }
     Ok(json!({ "file": file, "token": token, "canOpenExternally": can_open_externally }))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn document_commands_carry_only_replica_frames() {
+        for kind in ["document-open", "document-update", "document-sync", "document-close"] {
+            assert!(super::is_document_frame(Some(kind)), "{kind}");
+        }
+        for kind in ["document-subscribe", "agent-rpc", "bind-principal"] {
+            assert!(!super::is_document_frame(Some(kind)), "{kind}");
+        }
+        assert!(!super::is_document_frame(None));
+    }
 }

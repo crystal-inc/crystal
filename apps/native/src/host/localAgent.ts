@@ -1,3 +1,9 @@
+import {
+  LOCAL_AGENT_LIMITS,
+  createLocalAgentUpdateAssembler,
+  localAgentUpdateParts,
+  type LocalAgentUpdatePart,
+} from '@repo/api-contracts/local-ai/helper';
 import type { LocalAgentHost, LocalAgentUpdate } from '@repo/product/platform';
 
 type NativeInvoke = (
@@ -21,8 +27,9 @@ const ENCODE_SLICE = 0x8000;
 const RESUBSCRIBE_MIN_MS = 1000;
 const RESUBSCRIBE_MAX_MS = 30_000;
 
-function agentError(code: string): Error {
-  return new Error(`LOCAL_AGENT_${code}`);
+/** A helper failure; `code` is the helper's own (`TOO_LARGE`, `NOT_OPEN`, `UNAVAILABLE`, …). */
+function agentError(code: string): Error & { code: string } {
+  return Object.assign(new Error(`LOCAL_AGENT_${code}`), { code });
 }
 
 function abortError(signal: AbortSignal): unknown {
@@ -95,6 +102,8 @@ function rpcPath(url: URL): string {
  * - One native document subscription is shared by every listener. Binding the bound principal
  *   again keeps the helper's session; binding another ends it, so `bindPrincipal` then opens a
  *   new subscription and resyncs every document while anyone listens.
+ * - A Yjs update too large for one frame travels in `part`s, both ways: editor updates are
+ *   split here, agent updates are reassembled here before any listener sees them.
  * - No agent write is lost silently. A write that arrives with no listener marks its document
  *   owed, and the next listener is told to resync it. When the subscription ends while anyone
  *   listens (the helper ended or failed it, or sent a bad frame) it is opened again and every
@@ -119,6 +128,8 @@ export function createNativeLocalAgentHost(
   let barren = 0;
   /** The principal this host last bound; binding it again keeps the helper's session. */
   let boundPrincipal: string | null = null;
+  /** Agent updates arriving in parts, per document, until their last part. */
+  const agentParts = createLocalAgentUpdateAssembler();
 
   const deliver = (update: LocalAgentUpdate) => {
     if (listeners.size === 0) {
@@ -137,9 +148,12 @@ export function createNativeLocalAgentHost(
     const token = {};
     subscription = token;
     let expected = 0;
+    // Parts of a subscription that ended never complete: what they carried is resynced.
+    agentParts.clear();
     const end = () => {
       if (subscription !== token) return;
       subscription = null;
+      agentParts.clear();
       if (listeners.size === 0) {
         for (const documentId of seen) owed.add(documentId);
         return;
@@ -170,10 +184,14 @@ export function createNativeLocalAgentHost(
       try {
         if (payload.kind === 'document-agent-update') {
           const documentId = stringField(payload, 'documentId');
-          const update = base64ToBytes(stringField(payload, 'update'));
+          const bytes = base64ToBytes(stringField(payload, 'update'));
           expected++;
           seen.add(documentId);
-          deliver({ kind: 'update', documentId, update });
+          const part = payload.part as LocalAgentUpdatePart | undefined;
+          const update = part
+            ? agentParts.accept(documentId, part, bytes)
+            : bytes;
+          if (update) deliver({ kind: 'update', documentId, update });
         } else if (payload.kind === 'document-resync-required') {
           const documentId = stringField(payload, 'documentId');
           expected++;
@@ -187,11 +205,14 @@ export function createNativeLocalAgentHost(
     invoke('local_agent_document_subscribe', { channel: events }).catch(end);
   }
 
-  async function documentFrame(frame: Record<string, unknown>) {
+  async function documentFrame(
+    frame: Record<string, unknown>,
+    answer = 'ok',
+  ): Promise<Payload> {
     const reply = (await invoke('local_agent_document', { frame })) as
       | Payload
       | undefined;
-    if (reply?.kind === 'ok') return;
+    if (reply?.kind === answer) return reply;
     throw agentError(
       reply?.kind === 'error' && typeof reply.code === 'string'
         ? reply.code
@@ -350,28 +371,50 @@ export function createNativeLocalAgentHost(
       });
     },
 
-    openDocument(documentId, snapshot) {
+    async openDocument(documentId, snapshot) {
       seen.add(documentId);
       owed.delete(documentId);
-      return documentFrame({
+      await documentFrame({
         kind: 'document-open',
         documentId,
         snapshot: bytesToBase64(snapshot),
       });
     },
 
-    pushEditorUpdate(documentId, update) {
-      return documentFrame({
-        kind: 'document-update',
-        documentId,
-        update: bytesToBase64(update),
-      });
+    async pushEditorUpdate(documentId, update) {
+      if (update.byteLength > LOCAL_AGENT_LIMITS.documentBytes)
+        throw agentError('TOO_LARGE');
+      const parts = localAgentUpdateParts(update);
+      const id = parts.length > 1 ? crypto.randomUUID() : undefined;
+      // In order, one at a time: the helper reassembles parts of one id in sequence.
+      for (const [index, part] of parts.entries())
+        await documentFrame({
+          kind: 'document-update',
+          documentId,
+          update: bytesToBase64(part),
+          ...(id ? { part: { id, index, count: parts.length } } : {}),
+        });
     },
 
-    closeDocument(documentId) {
+    async syncDocument(documentId, stateVector) {
+      seen.add(documentId);
+      owed.delete(documentId);
+      const reply = await documentFrame(
+        {
+          kind: 'document-sync',
+          documentId,
+          stateVector: bytesToBase64(stateVector),
+        },
+        'document-sync-result',
+      );
+      return base64ToBytes(stringField(reply, 'stateVector'));
+    },
+
+    async closeDocument(documentId) {
       seen.delete(documentId);
       owed.delete(documentId);
-      return documentFrame({ kind: 'document-close', documentId });
+      agentParts.forget(documentId);
+      await documentFrame({ kind: 'document-close', documentId });
     },
 
     subscribeAgentUpdates(listener) {

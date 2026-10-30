@@ -30,11 +30,15 @@ export * from './code-project';
  * travel as base64. A document snapshot or an agent RPC body may be far larger than the
  * execution envelope, so those two kinds get their own frame cap.
  */
-export const LOCAL_AGENT_LIMITS = Object.freeze({
-  /** A `document-open` snapshot or an `agent-rpc` request body. */
+export const LOCAL_AGENT_LIMITS = {
+  /** A `document-open` snapshot, an agent RPC request body, or one whole (reassembled) update. */
   documentBytes: 128 * 1024 * 1024,
-  /** A `document-update` / `document-agent-update` Yjs update. */
+  /** One `document-update` / `document-agent-update` frame's update (or part of one). */
   updateBytes: 16 * 1024 * 1024,
+  /** Senders split an update larger than this into `part`s of at most this size. */
+  updatePartBytes: 8 * 1024 * 1024,
+  /** A `document-sync` / `document-sync-result` Yjs state vector. */
+  stateVectorBytes: 1024 * 1024,
   /** One `agent-rpc-chunk` of a response body. */
   chunkBytes: 1024 * 1024,
   /**
@@ -43,7 +47,92 @@ export const LOCAL_AGENT_LIMITS = Object.freeze({
    */
   frameBytes: 192 * 1024 * 1024,
   headers: 64,
-});
+} as const;
+
+/** The most parts one update may be split into. */
+const MAX_UPDATE_PARTS = Math.ceil(
+  LOCAL_AGENT_LIMITS.documentBytes / LOCAL_AGENT_LIMITS.updatePartBytes,
+);
+
+/**
+ * One part of an update too large for one frame: parts of one `id` arrive in order, and the
+ * update is their concatenation. A Yjs update cannot be applied in pieces, so a receiver keeps
+ * the parts until the last one (`createLocalAgentUpdateAssembler`).
+ */
+const UpdatePartSchema = z
+  .object({
+    id: LocalAiIdSchema,
+    index: z.number().int().min(0),
+    count: z.number().int().min(2).max(MAX_UPDATE_PARTS),
+  })
+  .strict()
+  .refine((part) => part.index < part.count, 'Part index out of range');
+export type LocalAgentUpdatePart = z.infer<typeof UpdatePartSchema>;
+
+/** `update` cut into parts of at most `partBytes` (views, not copies); one part when it fits. */
+export function localAgentUpdateParts(
+  update: Uint8Array,
+  partBytes: number = LOCAL_AGENT_LIMITS.updatePartBytes,
+): Uint8Array[] {
+  if (update.byteLength <= partBytes) return [update];
+  const parts: Uint8Array[] = [];
+  for (let offset = 0; offset < update.byteLength; offset += partBytes)
+    parts.push(update.subarray(offset, offset + partBytes));
+  return parts;
+}
+
+/**
+ * Reassembles parted updates per document. A new update for a document replaces an unfinished
+ * one (its sender gave up on it); a part out of order throws `LOCAL_AGENT_UPDATE_PART_ORDER`.
+ * What is held is bounded by `documentBytes` per document; `forget` drops a document's.
+ */
+export function createLocalAgentUpdateAssembler() {
+  const pending = new Map<
+    string,
+    { id: string; count: number; parts: Uint8Array[]; bytes: number }
+  >();
+  return {
+    accept(
+      documentId: string,
+      part: LocalAgentUpdatePart,
+      bytes: Uint8Array,
+    ): Uint8Array | null {
+      let entry = pending.get(documentId);
+      if (part.index === 0) {
+        entry = { id: part.id, count: part.count, parts: [], bytes: 0 };
+        pending.set(documentId, entry);
+      }
+      // A late part of an update already superseded leaves the newer one alone.
+      if (!entry || entry.id !== part.id)
+        throw new Error('LOCAL_AGENT_UPDATE_PART_ORDER');
+      if (entry.count !== part.count || entry.parts.length !== part.index) {
+        pending.delete(documentId);
+        throw new Error('LOCAL_AGENT_UPDATE_PART_ORDER');
+      }
+      entry.bytes += bytes.byteLength;
+      if (entry.bytes > LOCAL_AGENT_LIMITS.documentBytes) {
+        pending.delete(documentId);
+        throw new Error('LOCAL_AGENT_UPDATE_TOO_LARGE');
+      }
+      entry.parts.push(bytes.slice());
+      if (entry.parts.length < entry.count) return null;
+      pending.delete(documentId);
+      const whole = new Uint8Array(entry.bytes);
+      let offset = 0;
+      for (const piece of entry.parts) {
+        whole.set(piece, offset);
+        offset += piece.byteLength;
+      }
+      return whole;
+    },
+    forget(documentId: string): void {
+      pending.delete(documentId);
+    },
+    clear(): void {
+      pending.clear();
+    },
+  };
+}
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -87,6 +176,8 @@ export function exceedsLocalAgentLimit(
     case 'document-update':
     case 'document-agent-update':
       return base64DecodedBytes(payload.update) > LOCAL_AGENT_LIMITS.updateBytes;
+    case 'document-sync':
+      return base64DecodedBytes(payload.stateVector) > LOCAL_AGENT_LIMITS.stateVectorBytes;
     default:
       return false;
   }
@@ -257,6 +348,25 @@ const ProviderControlEnvelopeSchema = z
             (value) => value.length > 0,
             'Update is empty',
           ),
+          part: UpdatePartSchema.optional(),
+        })
+        .strict(),
+      // Two-way catch-up of a replica that may have missed writes: the editor sends its state
+      // vector; the helper streams what the editor lacks as agent updates and answers its own.
+      z
+        .object({
+          kind: z.literal('document-sync'),
+          documentId: LocalAiIdSchema,
+          stateVector: base64(LOCAL_AGENT_LIMITS.stateVectorBytes).refine(
+            (value) => value.length > 0,
+            'State vector is empty',
+          ),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('document-sync-result'),
+          stateVector: base64(LOCAL_AGENT_LIMITS.stateVectorBytes),
         })
         .strict(),
       z
@@ -272,10 +382,11 @@ const ProviderControlEnvelopeSchema = z
           kind: z.literal('document-agent-update'),
           documentId: LocalAiIdSchema,
           update: base64(LOCAL_AGENT_LIMITS.frameBytes),
+          part: UpdatePartSchema.optional(),
         })
         .strict(),
       z.object({ kind: z.literal('document-subscription-end') }).strict(),
-      // An agent write for this document was lost (never sent); the editor re-sends document-open.
+      // An agent write for this document was lost (never sent); the editor answers document-sync.
       z
         .object({
           kind: z.literal('document-resync-required'),
