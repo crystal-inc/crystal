@@ -58,6 +58,39 @@ pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Ch
     state.execute(request_id, assignment, channel).await
 }
 
+/// One request to the on-device design agent's RPC contract. Every frame of the answer
+/// (`agent-rpc-head`, chunks, then `agent-rpc-end` or `error`) goes to `channel`.
+#[tauri::command]
+pub async fn local_agent_rpc(request: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    if request["kind"] != "agent-rpc" { return Err("LOCAL_AGENT_INVALID_REQUEST".into()); }
+    state.stream(request_id, request, channel).await
+}
+
+#[tauri::command]
+pub async fn local_agent_rpc_cancel(request_id: String, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
+    expect_kind(&state, json!({"kind":"agent-rpc-cancel","requestId":request_id}), "ok").await?;
+    Ok(())
+}
+
+/// Mirrors the editor's replica of a document into the helper. Answers the helper's own
+/// reply: `ok`, or `error` with its code (`UNAVAILABLE` when busy or superseded, `TOO_LARGE`).
+#[tauri::command]
+pub async fn local_agent_document(frame: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if !matches!(frame["kind"].as_str(), Some("document-open" | "document-update" | "document-close")) {
+        return Err("LOCAL_AGENT_INVALID_REQUEST".into());
+    }
+    state.request_raw(frame).await
+}
+
+/// The agent's writes into open documents, until `document-subscription-end` or `error`.
+/// A newer subscription replaces this one.
+#[tauri::command]
+pub async fn local_agent_document_subscribe(channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    let request_id = state.request_id();
+    state.stream(request_id, json!({"kind":"document-subscribe"}), channel).await
+}
+
 #[tauri::command]
 pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;

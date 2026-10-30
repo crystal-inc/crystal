@@ -23,6 +23,8 @@ export type {
   LocalFileDragEvent,
   LocalFileReference,
   LocalAiHost,
+  LocalAgentHost,
+  LocalAgentUpdate,
   ManagedProvider,
   ProviderPreparationProgress,
   NativeRenderCoreHost,
