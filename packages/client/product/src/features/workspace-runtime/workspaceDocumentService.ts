@@ -26,7 +26,12 @@ import {
   type WorkspaceOrigin,
 } from '@repo/workspace';
 import { flushPendingImports } from '@repo/workspace/operations';
-import type { LocalLibraryHost, LocalLibraryHandle } from '@/platform';
+import type {
+  LocalAgentHost,
+  LocalLibraryHost,
+  LocalLibraryHandle,
+} from '@/platform';
+import { attachLocalAgentDocument } from '@/features/agent/local/localAgentDocumentBridge';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import {
   createDocumentLifecycle,
@@ -72,6 +77,8 @@ export async function getOwnedLocalDocuments(
 }
 interface Options {
   localLibrary?: LocalLibraryHost;
+  /** The on-device agent's host; present only on shells that run one. */
+  localAgent?: LocalAgentHost;
   assertHosted?: () => void;
   getDefaultOrigin?: () => WorkspaceOrigin;
   session?: BrowserAuthSession;
@@ -293,6 +300,9 @@ export function createWorkspaceDocumentService(
     if (!existing) bindWorkspaceEditAuthority(doc, authority);
     else resumeLocalWorkspaceEditAuthority(doc);
     bindReference(doc, ref);
+    const detachAgent = options.localAgent
+      ? attachLocalAgentDocument(doc, options.localAgent)
+      : undefined;
     return {
       doc,
       ref,
@@ -301,6 +311,7 @@ export function createWorkspaceDocumentService(
       storage: local.storage,
       flush: () => local.flush(),
       async close() {
+        detachAgent?.();
         // Accepted actions drain before their shared resources and IO retire.
         await local.close();
         abandonOpening(openingKey);

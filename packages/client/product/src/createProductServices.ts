@@ -99,6 +99,7 @@ export function createProductServices(options: {
     session: context.kind === 'online' ? session : undefined,
     apiUrl: env.VITE_API_URL,
     localLibrary: localLibraryHost,
+    localAgent: getClientHost().localAgent,
     assertHosted: assertFull,
     ...(!full
       ? {

@@ -832,6 +832,7 @@ function MountedProduct({
         session: auth.session,
         apiUrl: env.VITE_API_URL,
         localLibrary: getClientHost().localLibrary,
+        localAgent: getClientHost().localAgent,
       }),
     [services.documents, auth.session],
   );
