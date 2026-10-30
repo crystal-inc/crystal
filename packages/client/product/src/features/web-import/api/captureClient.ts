@@ -13,22 +13,30 @@ import { apiClient } from '@/shared/api/client';
 import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
 
-/**
- * Capture a live URL as editable design layers and return the layer tree plus the
- * server's diagnostics (warnings + metrics). The caller threads the warnings to the UI; metrics are
- * observability-only. The original viewport defaults to1440x900 CSS pixels at the current display density.
- */
-export function renderWebLayers(
+/** The same format and display policy for scoped and default capture clients. */
+export function createWebLayersCaptureRequest(
   url: string,
   width = 1440,
   height = 900,
   pixelRatio = capturePixelRatio(globalThis.devicePixelRatio),
-): Promise<CaptureResult> {
-  return apiClient.capture.renderWebLayers({
+) {
+  return {
     url,
     viewport: { width, height, pixelRatio, fullHeight: true },
-    formatVersion: 2,
-  });
+    formatVersion: 2 as const,
+  };
+}
+
+/** Capture editable layers and diagnostics at 1440×900 CSS px and the current display density. */
+export function renderWebLayers(
+  url: string,
+  width?: number,
+  height?: number,
+  pixelRatio?: number,
+): Promise<CaptureResult> {
+  return apiClient.capture.renderWebLayers(
+    createWebLayersCaptureRequest(url, width, height, pixelRatio),
+  );
 }
 
 /**

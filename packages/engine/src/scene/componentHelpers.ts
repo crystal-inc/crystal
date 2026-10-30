@@ -136,16 +136,38 @@ export function deepCloneSubtree(
   rootId: string,
   mode: CloneMode,
 ): BaseNode[] {
-  const identity = createCloneIdentityContext(mode);
-  const cloned = cloneSubtreeWithIdentity(graph, rootId, identity);
-  if (cloned.length === 0) return [];
+  return deepCloneForest(graph, [rootId], mode)[0]!;
+}
 
-  const maps = collectDuplicateIdentityMaps(cloned, identity);
-  const clones = cloned.map(({ clone }) =>
-    rewriteDuplicateNodeReferences(clone, maps),
+/**
+ * Copy disjoint subtrees as one forest. References between copied roots follow
+ * their copies; references outside the forest stay put. Each result subtree
+ * retains its input order and has a detached root. Missing roots yield `[]`.
+ */
+export function deepCloneForest(
+  graph: SubtreeCloneGraph,
+  rootIds: readonly string[],
+  mode: CloneMode,
+): BaseNode[][] {
+  const identity = createCloneIdentityContext(mode);
+  const forest = rootIds.map((rootId) =>
+    cloneSubtreeWithIdentity(graph, rootId, identity),
   );
-  clones[0] = { ...clones[0]!, parentId: null };
-  return clones;
+  const sources = new Set<string>();
+  for (const subtree of forest)
+    for (const { sourceId } of subtree) {
+      if (sources.has(sourceId))
+        throw new Error('A clone forest must contain disjoint subtrees');
+      sources.add(sourceId);
+    }
+  const maps = collectDuplicateIdentityMaps(forest.flat(), identity);
+  return forest.map((subtree) => {
+    const clones = subtree.map(({ clone }) =>
+      rewriteDuplicateNodeReferences(clone, maps),
+    );
+    if (clones[0]) clones[0] = { ...clones[0], parentId: null };
+    return clones;
+  });
 }
 
 function componentLayerIdentityScope(

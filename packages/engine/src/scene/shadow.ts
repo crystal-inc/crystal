@@ -78,6 +78,7 @@ import {
   LAYOUT_GRID_ROW_PREFIX,
   LAYOUT_GRID_ORDER_PREFIX,
   INSTANCE_VARIANT_ID,
+  INSTANCE_INTERACTIVE_VARIANTS,
   INSTANCE_COMPONENT_SET_ID,
   TOKEN_THEME_OVERRIDES,
   PATH,
@@ -321,12 +322,9 @@ const COMPONENT_READERS: ComponentReaders = {
     yNode.has(ENDPOINTS_START) || yNode.has(ENDPOINTS_END)
       ? {
           start:
-            (yNode.get(
-              ENDPOINTS_START,
-            ) as EndpointComponent['start']) ?? 'none',
-          end:
-            (yNode.get(ENDPOINTS_END) as EndpointComponent['end']) ??
+            (yNode.get(ENDPOINTS_START) as EndpointComponent['start']) ??
             'none',
+          end: (yNode.get(ENDPOINTS_END) as EndpointComponent['end']) ?? 'none',
         }
       : ABSENT,
   image: (yNode) => {
@@ -412,6 +410,13 @@ const COMPONENT_READERS: ComponentReaders = {
       ? {
           componentSetId: yNode.get(INSTANCE_COMPONENT_SET_ID) as string,
           variantId: yNode.get(INSTANCE_VARIANT_ID) as string,
+          ...(yNode.has(INSTANCE_INTERACTIVE_VARIANTS)
+            ? {
+                interactiveVariants: yNode.get(
+                  INSTANCE_INTERACTIVE_VARIANTS,
+                ) as boolean,
+              }
+            : {}),
         }
       : ABSENT,
   instanceOverrides: (yNode) => {

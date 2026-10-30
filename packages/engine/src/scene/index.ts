@@ -168,6 +168,7 @@ export {
   isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
+  deepCloneForest,
   resolveComponentHitTarget,
   findEnclosingComponentSet,
   applyComponentSetWrap,

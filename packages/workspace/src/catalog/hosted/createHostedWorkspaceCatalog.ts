@@ -365,4 +365,3 @@ export async function createHostedWorkspaceCatalog(input: {
     throw error;
   }
 }
-

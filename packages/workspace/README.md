@@ -350,6 +350,61 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
+## Captured web behaviors
+
+Captured layout is verified against native geometry before being applied.
+`capturedVerticalFlow` represents unequal block/column margins and per-child
+centering with transparent Fill/Hug frames, so wrapping text moves following
+siblings. Container bounds are available during bottom-up verification; bounded
+intrinsic content columns shrink to available width. Center/end main-axis
+alignment retains its native policy instead of becoming permanent padding.
+Corresponding component frames are normalized together with the same wrapper
+paths, or retain their existing fallback together. This preserves selection and
+override addressing across imported scroll variants. These are native reflow
+rules; a single capture does not recover CSS expressions or media breakpoints.
+
+Painted image elements use one styled frame owner with a clean image/vector
+subtree, preserving the background beneath transparent pixels without applying
+opacity or effects twice. Generated pixel viewports stretch with their owner;
+decoded SVG descendants scale within that viewport. Source clipping is retained.
+The captured SVG view is preserved; responsive aspect-fit coupling after a change
+of aspect ratio remains a diagnosed native constraint limitation.
+
+`web-import/convertWebLayers.ts` converts captured layers to `SourceImportIR`
+for both dashboard and Insert imports. After assigning every node its final id,
+`applyCapturedBehaviors` resolves source identities into normal behavior entries:
+same-document anchors, conservative fixed/sticky header scroll behavior, and
+captured own-layer CSS hover/active/focus-visible endpoints. These travel with
+the document into the existing Focus Mode runtime. Measured text fragments do
+not duplicate their source element's interaction, and text coalescing preserves
+interaction-bearing elements and referenced targets.
+
+Native scroll owners retain their measured content space, nonzero/RTL offset,
+loop endpoints and observed controls. Pinned stories lower to one placed instance
+and editable component variants beside the website; only the website is a
+placement root. Focus switches the active variant, preserves the document's
+normal continuation and releases listeners on patch/disposal. Control lookup is
+scoped to the active occurrence, so inactive alternatives do not log missing
+controls and nested native arrows do not operate the containing story.
+
+Viewport pinning uses browser-native sticky positioning for fixed/sticky
+headers and pinned stories. The shared `capturedScrollPin` controller owns a
+transient sticky travel extent, preserving the layout writer's authored box;
+scroll handlers select variants and controls without translating the pinned
+body. Bounded ancestor geometry subscriptions keep both the pin and active
+scene current across live edits and reparenting. Disposal restores owned styles
+and releases those subscriptions. Generated scripts are document content, so
+converter updates apply to new imports rather than rewriting persisted scripts.
+
+Generated scripts resolve declared `nodeRefs` through frozen `crystal.refs`.
+Copy/Insert remaps those structural references with the complete forest,
+including sibling component definitions; opaque JS is never string-rewritten.
+Anchor targets follow source DOM order even when paint ordering differs.
+Activation scrolls the preview window to the document target. Imported scripts
+come from validated metadata; source handlers are never copied. Cross-page
+navigation, opaque controls, incomplete states and unsafe positioning retain
+located `Interaction` diagnostics.
+
 ## Ephemeral documents and resource registries
 
 `WorkspaceDoc.createEphemeral(opts)` creates an isolated document with no persistence and no pool membership. Calls using the same `workspaceId` still produce independent instances, and `destroy()` tears each one down immediately. Native-snapshot hydration uses this path so they never contend with the user's persisted document or attach IndexedDB.

@@ -14,6 +14,8 @@ import { nodeImageSources } from '@repo/engine/nodes';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
 import { loadHtmlImageSize } from '@/features/html-export/loadHtmlImageSize';
 import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
+import { createBrowserPreviewDocument } from '@/features/html-export/browserPreviewDocument';
+import { readBrowserPreviewTheme } from '@/features/html-export/browserPreviewTheme';
 
 export interface OpenNodesInBrowserInput {
   readonly nodeIds: readonly string[];
@@ -55,28 +57,31 @@ export async function openNodesInBrowser(
       );
     }
     const sizeRequests = new Set<string>();
-    const serialize = () => serializeNodesToHtml(graph, input.nodeIds, {
-      title: name,
-      layout: 'responsive',
-      resources: createHtmlExportResources(doc, {
-        maxResourceBytes: input.maxBytes,
-        images,
-        imageSizes,
-        onImageSizeRequested: (source) => sizeRequests.add(source),
-      }),
-      scene: svgExportSceneContext(doc, graph),
-      maxBytes: input.maxBytes,
-      behavior: {
-        host: 'standalone',
-        additionalRoots: collectNavigateClosure(graph, input.nodeIds),
-      },
-    });
+    const serialize = () =>
+      serializeNodesToHtml(graph, input.nodeIds, {
+        title: name,
+        layout: 'responsive',
+        resources: createHtmlExportResources(doc, {
+          maxResourceBytes: input.maxBytes,
+          images,
+          imageSizes,
+          onImageSizeRequested: (source) => sizeRequests.add(source),
+        }),
+        scene: svgExportSceneContext(doc, graph),
+        maxBytes: input.maxBytes,
+        behavior: {
+          host: 'standalone',
+          additionalRoots: collectNavigateClosure(graph, input.nodeIds),
+        },
+      });
     let result = serialize();
     if (result.ok && sizeRequests.size > 0) {
-      await Promise.all([...sizeRequests].map(async (source) => {
-        const size = await loadHtmlImageSize(doc, source, images.get(source));
-        if (size) imageSizes.set(source, size);
-      }));
+      await Promise.all(
+        [...sizeRequests].map(async (source) => {
+          const size = await loadHtmlImageSize(doc, source, images.get(source));
+          if (size) imageSizes.set(source, size);
+        }),
+      );
       result = serialize();
     }
     if (!result.ok) {
@@ -95,7 +100,17 @@ export async function openNodesInBrowser(
         },
       };
     }
-    if (!input.openPreview({ html: result.html, title: name }))
+    const preview = createBrowserPreviewDocument({
+      html: result.html,
+      title: name,
+      viewport: {
+        width: result.viewport.width,
+        height: Math.min(900, result.viewport.height),
+      },
+      theme: readBrowserPreviewTheme(),
+      maxBytes: input.maxBytes,
+    });
+    if (!input.openPreview({ html: preview, title: name }))
       throw new Error(
         'Could not open the built-in browser beside this canvas.',
       );

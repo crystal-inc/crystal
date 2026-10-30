@@ -10,6 +10,7 @@ import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
 import {
   deepCloneSubtree,
+  deepCloneForest,
   isInsideComponent,
   isValidInstanceParent,
   resolveChildrenIds,
@@ -19,6 +20,72 @@ let counter = 0;
 beforeEach(() => {
   counter = 0;
   setIdGenerator(() => `n${++counter}`);
+});
+
+describe('deepCloneForest', () => {
+  it('preserves cross-root component references and external references independently', () => {
+    const graph = createStandaloneSceneGraph();
+    const website = createNode('frame');
+    const family = createNode('frame', {
+      componentSet: { defaultVariantId: 'pending', variantAxes: [] },
+    });
+    const variant = createNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    graph.addNode(website);
+    graph.addNode(family);
+    graph.addNode(variant, family.id);
+    graph.updateComponent(family.id, 'componentSet', {
+      defaultVariantId: variant.id,
+      variantAxes: [],
+    });
+    const internal = createNode('frame', {
+      instance: { componentSetId: family.id, variantId: variant.id },
+    });
+    const external = createNode('frame', {
+      instance: {
+        componentSetId: 'external-set',
+        variantId: 'external-variant',
+      },
+    });
+    graph.addNode(internal, website.id);
+    graph.addNode(external, website.id);
+
+    const [siteNodes, definitionNodes] = deepCloneForest(
+      graph,
+      [website.id, family.id],
+      'independent',
+    );
+
+    const [siteCopy, internalCopy, externalCopy] = siteNodes!;
+    const [familyCopy, variantCopy] = definitionNodes!;
+    expect(internalCopy!.components.instance).toEqual({
+      componentSetId: familyCopy!.id,
+      variantId: variantCopy!.id,
+    });
+    expect(externalCopy!.components.instance).toEqual(
+      external.components.instance,
+    );
+    expect(internalCopy!.parentId).toBe(siteCopy!.id);
+    expect(variantCopy!.parentId).toBe(familyCopy!.id);
+    expect(familyCopy!.components.componentSet!.defaultVariantId).toBe(
+      variantCopy!.id,
+    );
+    expect(siteCopy!.parentId).toBeNull();
+    expect(familyCopy!.parentId).toBeNull();
+  });
+
+  it('rejects overlapping roots before a caller can materialize an ambiguous copy', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    const child = createNode('rect');
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    expect(() =>
+      deepCloneForest(graph, [parent.id, child.id], 'independent'),
+    ).toThrow('disjoint subtrees');
+    expect(deepCloneForest(graph, ['missing'], 'independent')).toEqual([[]]);
+  });
 });
 
 describe('resolveChildrenIds', () => {

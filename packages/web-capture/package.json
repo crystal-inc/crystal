@@ -21,6 +21,8 @@
     "@repo/api-contracts": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
+    "@repo/shared": "workspace:*",
+    "css-tree": "=3.2.1",
     "harfbuzzjs": "^1.2.0",
     "wawoff2": "2.0.1"
   },
@@ -28,6 +30,7 @@
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@types/css-tree": "2.3.11",
     "eslint": "catalog:eslint-9",
     "jsdom": "catalog:testing",
     "playwright": "1.60.0",

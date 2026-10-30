@@ -1,4 +1,5 @@
 import { readTwinBehaviorParams } from './behaviorEntry';
+import { readBehaviorNodeRefs } from '../../nodes/behavior';
 import { parseResponsiveDocument } from './parseResponsiveDocument';
 import type { TwinBehaviorEntry, TwinPatch } from './types';
 
@@ -156,7 +157,11 @@ function parseQuad(value: unknown): TwinOccurrenceQuad {
 }
 
 /** A bounded array, each element read by `item`. */
-function list<T>(value: unknown, max: number, item: (value: unknown) => T): T[] {
+function list<T>(
+  value: unknown,
+  max: number,
+  item: (value: unknown) => T,
+): T[] {
   if (!Array.isArray(value) || value.length > max) throw INVALID;
   return (value as unknown[]).map(item);
 }
@@ -298,10 +303,23 @@ function parseEntry(value: unknown): TwinBehaviorEntry {
   const nodeId = patchText(entry.nodeId);
   const js = patchText(entry.js);
   const enabled = flag(entry.enabled);
-  if (entry.params === undefined) return { entryId, nodeId, js, enabled };
-  const params = readTwinBehaviorParams(entry.params);
-  if (params === null) throw INVALID;
-  return { entryId, nodeId, js, enabled, params };
+  const params =
+    entry.params === undefined
+      ? undefined
+      : readTwinBehaviorParams(entry.params);
+  const nodeRefs =
+    entry.nodeRefs === undefined
+      ? undefined
+      : readBehaviorNodeRefs(entry.nodeRefs);
+  if (params === null || nodeRefs === null) throw INVALID;
+  return {
+    entryId,
+    nodeId,
+    js,
+    enabled,
+    ...(params === undefined ? {} : { params }),
+    ...(nodeRefs === undefined ? {} : { nodeRefs }),
+  };
 }
 
 function parsePatch(value: unknown): TwinPatch {

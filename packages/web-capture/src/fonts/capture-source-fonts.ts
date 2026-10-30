@@ -14,7 +14,11 @@ import {
   type FontWeightRange,
 } from './match-font-face';
 import { planAxisPins, readVariationAxes, type VariationAxis } from './sfnt';
-import { collectSourceFontFaces } from './source-font-faces';
+import {
+  collectSourceFontFaces,
+  MAX_SOURCE_FONT_FACES,
+  type SourceFontFace,
+} from './source-font-faces';
 
 /** One distinct typography the tree's text asks for, and the text nodes that ask for it. */
 interface FontUsage {
@@ -45,7 +49,10 @@ export async function captureSourceFonts(
   host: CaptureHost,
   tree: WebImportLayerTree,
   limits: CaptureLimits,
-  { signal }: { signal?: AbortSignal } = {},
+  {
+    signal,
+    faces: capturedFaces,
+  }: { signal?: AbortSignal; faces?: readonly SourceFontFace[] } = {},
 ) {
   const usages = new Map<string, FontUsage>();
   const stack: WebImportLayerNode[] = [tree.root];
@@ -73,21 +80,22 @@ export async function captureSourceFonts(
   const families = [
     ...new Set([...usages.values()].flatMap((usage) => usage.families)),
   ];
-  const faces = await collectSourceFontFaces(
-    host,
-    await host.readStyleSheets(),
-    families,
-    256,
-  ).catch((error: unknown) => {
-    if (
-      error instanceof Error &&
-      error.message.includes('CRYSTAL_CAPTURE_FONT_FACE_LIMIT')
-    )
-      throw new CaptureLimitError(
-        'source font face metadata exceeded the design budget',
-      );
-    throw error;
-  });
+  const faces = await (capturedFaces ??
+    collectSourceFontFaces(
+      host,
+      await host.readStyleSheets(),
+      families,
+      MAX_SOURCE_FONT_FACES,
+    ).catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        error.message.includes('CRYSTAL_CAPTURE_FONT_FACE_LIMIT')
+      )
+        throw new CaptureLimitError(
+          'source font face metadata exceeded the design budget',
+        );
+      throw error;
+    }));
   // Call-local memos, bounded by the faces and usages of this one capture.
   const sources = new Map<string, Promise<Uint8Array | null>>();
   const fonts: WebImportFontAsset[] = [];

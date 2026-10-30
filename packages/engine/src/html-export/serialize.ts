@@ -63,6 +63,9 @@ interface Occurrence {
   readonly node: BaseNode;
   readonly transform: Affine2D;
   readonly wrapper?: BaseNode;
+  readonly initialVariantId?: string;
+  readonly mutedBehavior?: boolean;
+  readonly variant?: { readonly id: string; readonly hidden: boolean };
   /**
    * The node whose behavior this occurrence runs when it is not `node`'s own:
    * the active variant of an instance occurrence that carries no behavior of
@@ -76,6 +79,7 @@ export type HtmlDocumentBuild =
   | {
       readonly ok: true;
       readonly parts: HtmlDocumentParts;
+      readonly viewport: { readonly width: number; readonly height: number };
       /** Every admitted behavior entry, disabled ones included; empty when behavior is off. */
       readonly entries: readonly TwinBehaviorEntry[];
       readonly warnings: readonly HtmlExportWarning[];
@@ -97,6 +101,7 @@ export function serializeNodesToHtml(
     ? {
         ok: true,
         html: assembleHtmlDocument(build.parts),
+        viewport: build.viewport,
         warnings: build.warnings,
       }
     : { ok: false, html: '', error: build.error, warnings: build.warnings };
@@ -319,36 +324,47 @@ export function buildHtmlDocument(
       width = maxX - minX;
       height = maxY - minY;
     }
+    let hasInteractiveVariants = false;
     const physical = (
       node: BaseNode,
       transform = nodeLocalAffine(node),
     ): Occurrence => {
       if (node.components.instance && node.components.appearance.visible) {
         const scene = options.scene;
-        const tree = scene
-          ? resolveInstanceTreeWithWalkControl(
-              {
-                graph,
-                pageId: scene.pageId,
-                components: scene.components,
-                instanceId: node.id,
-              },
-              {
-                visit: () => charge(1),
-                preflight: (pending) => {
-                  if (pending > maxNodes * 16 + 16 - work)
-                    throw new HtmlExportLimitError('scene');
+        const resolveVariant = (variantId?: string) =>
+          scene
+            ? resolveInstanceTreeWithWalkControl(
+                {
+                  graph,
+                  pageId: scene.pageId,
+                  components: scene.components,
+                  instanceId: node.id,
+                  ...(variantId === undefined
+                    ? {}
+                    : { projection: { rootVariantId: variantId } }),
                 },
-                allocate: charge,
-                cycle: () => {
-                  throw new Error(
-                    'HTML export component tree contains a cycle',
-                  );
+                {
+                  visit: () => charge(1),
+                  preflight: (pending) => {
+                    if (pending > maxNodes * 16 + 16 - work)
+                      throw new HtmlExportLimitError('scene');
+                  },
+                  allocate: charge,
+                  cycle: () => {
+                    throw new Error(
+                      'HTML export component tree contains a cycle',
+                    );
+                  },
                 },
-              },
-            )
-          : undefined;
-        if (tree?.root.activeVariant) {
+              )
+            : undefined;
+        const tree = resolveVariant();
+        const interactive =
+          node.components.instance.interactiveVariants === true;
+        const occurrenceOf = (
+          tree: NonNullable<ReturnType<typeof resolveVariant>>,
+          variantId?: string,
+        ): Occurrence | undefined => {
           const children = new Map<number, Occurrence[]>();
           const world = new Map<number, Affine2D>([
             [tree.root.key, tree.root.worldAffine],
@@ -364,7 +380,11 @@ export function buildHtmlDocument(
                 : world.get(target.parentKey);
             const variant = target.activeVariant;
             const occurrence: Occurrence = {
-              key: JSON.stringify([node.id, target.key]),
+              key: JSON.stringify(
+                variantId === undefined
+                  ? [node.id, target.key]
+                  : [node.id, variantId, target.key],
+              ),
               ...(variant &&
               target.node.components.behavior === undefined &&
               variant.components.behavior !== undefined
@@ -401,7 +421,90 @@ export function buildHtmlDocument(
               children.set(target.parentKey, siblings);
             }
           }
-          if (root) return root;
+          return root;
+        };
+        if (tree?.root.activeVariant) {
+          if (!interactive) {
+            const root = occurrenceOf(tree);
+            if (root) return root;
+          } else if (scene) {
+            const source = scene.components.resolveComponentSet({
+              pageId: scene.pageId,
+              nodeId: node.components.instance.componentSetId,
+            });
+            if (source) {
+              const initialId = tree.root.activeVariant.id;
+              const size = tree.root.node.components.transform;
+              const alternatives: Occurrence[] = [];
+              const ids = source.scene.getChildIds(source.node.id);
+              charge(ids.length);
+              for (const id of ids) {
+                const variant = scene.components.getVariant({
+                  pageId: source.address.pageId,
+                  componentSetId: source.address.nodeId,
+                  variantId: id,
+                });
+                if (!variant) continue;
+                const projected = id === initialId ? tree : resolveVariant(id);
+                if (!projected?.root.activeVariant) continue;
+                const root = occurrenceOf(projected, id);
+                if (!root) continue;
+                alternatives.push({
+                  ...root,
+                  node: {
+                    ...root.node,
+                    id,
+                    components: {
+                      ...root.node.components,
+                      transform: {
+                        ...root.node.components.transform,
+                        x: 0,
+                        y: 0,
+                        width: size.width,
+                        height: size.height,
+                        rotation: 0,
+                      },
+                      // The physical instance owns its behavior and outer appearance once.
+                      behavior: node.components.behavior
+                        ? undefined
+                        : root.node.components.behavior,
+                      constraints: {
+                        horizontal: 'stretch',
+                        vertical: 'stretch',
+                      },
+                    },
+                  },
+                  behaviorOwner: undefined,
+                  mutedBehavior: node.components.behavior !== undefined,
+                  wrapper: undefined,
+                  transform: IDENTITY_AFFINE,
+                  variant: { id, hidden: id !== initialId },
+                });
+              }
+              if (
+                alternatives.some((entry) => entry.variant?.id === initialId)
+              ) {
+                hasInteractiveVariants = true;
+                return {
+                  key: JSON.stringify([node.id, 0]),
+                  node: {
+                    ...resolveInstanceAppearanceWrapper(tree.root.node),
+                    components: {
+                      ...resolveInstanceAppearanceWrapper(tree.root.node)
+                        .components,
+                      children: { clipContent: false },
+                      layoutChild: node.components.layoutChild,
+                      constraints: node.components.constraints,
+                      behavior: node.components.behavior,
+                    },
+                  },
+                  transform,
+                  initialVariantId: initialId,
+                  children: () => alternatives,
+                };
+              }
+            }
+          }
         }
         warn(
           node.id,
@@ -490,7 +593,7 @@ export function buildHtmlDocument(
             ? occurrence.behaviorOwner
             : undefined;
         append(
-          `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}"${behaviorOwner ? ` ${BEHAVIOR_OWNER_ATTRIBUTE}="${escapeHtml(behaviorOwner.id)}"` : ''} data-crystal-name="${escapeHtml(node.name)}" data-crystal-key="${escapeHtml(occurrence.key)}" style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)}"><div class="crystal-body">${occurrence.wrapper ? '<div class="crystal-variant">' : ''}`,
+          `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}"${behaviorOwner ? ` ${BEHAVIOR_OWNER_ATTRIBUTE}="${escapeHtml(behaviorOwner.id)}"` : ''} data-crystal-name="${escapeHtml(node.name)}"${occurrence.mutedBehavior ? ' data-crystal-behavior-muted' : ''}${occurrence.initialVariantId ? ` data-crystal-initial-variant="${escapeHtml(occurrence.initialVariantId)}"` : ''}${occurrence.variant ? ` data-crystal-variant-id="${escapeHtml(occurrence.variant.id)}"${occurrence.variant.hidden ? ' hidden' : ''}` : ''} data-crystal-key="${escapeHtml(occurrence.key)}" style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)}"><div class="crystal-body">${occurrence.wrapper ? '<div class="crystal-variant">' : ''}`,
           tokens,
         );
         append(
@@ -519,12 +622,23 @@ export function buildHtmlDocument(
           );
         if (node.components.text)
           append(
-            emitHtmlText(node, (tuple) => useFont(node.id, tuple), { nextId, image: (source) => image(node.id, source), warn: warnNode, width: t.width, height: t.height, imageSize: options.resources?.imageSize }),
+            emitHtmlText(node, (tuple) => useFont(node.id, tuple), {
+              nextId,
+              image: (source) => image(node.id, source),
+              warn: warnNode,
+              width: t.width,
+              height: t.height,
+              imageSize: options.resources?.imageSize,
+            }),
             tokens,
           );
         append('<div class="crystal-children">', tokens);
         const behaviorHtml = behaviorOn
-          ? behavior.occurrenceHtml(node, behaviorOwner)
+          ? behavior.occurrenceHtml(
+              node,
+              behaviorOwner,
+              occurrence.mutedBehavior,
+            )
           : '';
         stack.push({
           occurrence,
@@ -569,7 +683,7 @@ export function buildHtmlDocument(
       return {
         rootKey: rootKeys[0]!,
         nodeId: page.nodeId,
-        mainStyle: `width:${reflows ? '100%' : `${number(page.width)}px`};height:${number(page.height)}px;overflow:${reflows ? 'visible' : 'hidden'}`,
+        mainStyle: `width:${reflows ? '100%' : `${number(page.width)}px`};height:${number(page.height)}px;overflow:${reflows ? 'visible' : 'clip'}`,
         bodyHtml: tokens.join(''),
         model,
         hidden: page.hidden,
@@ -605,13 +719,16 @@ export function buildHtmlDocument(
     const runtime =
       reflows ||
       twin ||
+      (behaviorOn && hasInteractiveVariants) ||
       (behaviorOn && behavior.hasScript()) ||
       pages.length > 1;
     if (
       twin ||
       (behaviorOn &&
         runtime &&
-        (behavior.entries.length > 0 || pages.length > 1))
+        (behavior.entries.length > 0 ||
+          pages.length > 1 ||
+          hasInteractiveVariants))
     )
       append(
         serializeBehaviorManifest({
@@ -649,6 +766,7 @@ export function buildHtmlDocument(
     return {
       ok: true,
       parts,
+      viewport: { width, height },
       entries: behaviorOn ? [...behavior.entries] : [],
       warnings,
     };

@@ -35,6 +35,16 @@ export interface CaptureHost {
    */
   captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
   /**
+   * Optional scoped raster transaction. Sequential grabs may leave one region isolated between
+   * calls, so switching regions never paints the complete page in between. The caller must
+   * dispose before measuring another page state; disposal restores every style and scroll,
+   * or hands the viewport to an explicitly planned next scene in the same page task.
+   * One session owns one original viewport: its host keeps the window size fixed and each grab
+   * restores that scroll. Its viewport record is invalidated on disposal, never shared with the
+   * next page/state/session. Calls are sequential; a caller must not resize or scroll in between.
+   */
+  createVisualRegionSession?(): VisualRegionSession;
+  /**
    * Response bytes the page already loaded (or the host can fetch for it), as a data URL.
    * Resolves `null` when unavailable — never rejects — and bounds its own work. Callers still
    * guard it with `maxEvaluateMs`, so a host that breaks the contract costs one missing asset.
@@ -66,6 +76,16 @@ export interface CaptureHost {
    * Omitted means `'normal'`: an engine nobody has measured is warned about rather than trusted.
    */
   readonly fontFaceAutoWeight?: 'font-range' | 'normal';
+}
+
+export interface VisualRegionSession {
+  capture(request: VisualRegionRequest): Promise<string | null>;
+  /**
+   * Restores the page even after a failed grab. An explicit next viewport is positioned while
+   * still isolated and kept after style restoration; absent, the original scroll is restored.
+   * Idempotent; no capture may follow disposal.
+   */
+  dispose(options?: { nextViewport?: { x: number; y: number } }): Promise<void>;
 }
 
 export interface VisualRegionRequest {

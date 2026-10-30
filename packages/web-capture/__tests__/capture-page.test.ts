@@ -4,7 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
+import type {
+  WebImportLayerNode,
+  WebImportLayerTree,
+} from '@repo/api-contracts';
 import {
   capturePage,
   preparePageCapture,
@@ -14,7 +17,10 @@ import {
   type CaptureHost,
   type CapturePageOptions,
 } from '../src';
-import { observeCaptureResources, type CaptureResources } from './_captureResources';
+import {
+  observeCaptureResources,
+  type CaptureResources,
+} from './_captureResources';
 import { closeBrowser, newPage } from './_chromium';
 import { playwrightTestHost } from './_playwrightHost';
 
@@ -28,7 +34,12 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
 };
-const V: CapturePageOptions['viewport'] = { width: 800, height: 600, pixelRatio: 1, fullHeight: true };
+const V: CapturePageOptions['viewport'] = {
+  width: 800,
+  height: 600,
+  pixelRatio: 1,
+  fullHeight: true,
+};
 
 let server: Server;
 let origin = '';
@@ -36,7 +47,9 @@ const opened: { page: Page; resources: CaptureResources }[] = [];
 
 beforeAll(async () => {
   server = createServer((request, response) => {
-    const path = normalize(decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname));
+    const path = normalize(
+      decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname),
+    );
     if (path === '/pixel.png') {
       response.writeHead(200, { 'content-type': 'image/png' });
       response.end(PNG);
@@ -44,7 +57,9 @@ beforeAll(async () => {
     }
     readFile(join(FIXTURES, path)).then(
       (body) => {
-        response.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' });
+        response.writeHead(200, {
+          'content-type': TYPES[extname(path)] ?? 'application/octet-stream',
+        });
         response.end(body);
       },
       () => {
@@ -70,20 +85,28 @@ afterAll(async () => {
 });
 
 /** A fresh load of a fixture, observed the way the server host observes its page. */
-async function open(fixture: string, overrides?: Partial<CaptureHost>): Promise<{ page: Page; host: CaptureHost }> {
+async function open(
+  fixture: string,
+  overrides?: Partial<CaptureHost>,
+): Promise<{ page: Page; host: CaptureHost }> {
   const page = await newPage({ width: V.width, height: V.height });
   const resources = await observeCaptureResources(page, DEFAULT_CAPTURE_LIMITS);
   opened.push({ page, resources });
-  await page.goto(`${origin}/pages/${fixture}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${origin}/pages/${fixture}`, {
+    waitUntil: 'domcontentloaded',
+  });
   return { page, host: playwrightTestHost(page, resources, overrides) };
 }
 
-function walk(tree: WebImportLayerTree): { node: WebImportLayerNode; x: number; y: number }[] {
+function walk(
+  tree: WebImportLayerTree,
+): { node: WebImportLayerNode; x: number; y: number }[] {
   const out: { node: WebImportLayerNode; x: number; y: number }[] = [];
   const visit = (node: WebImportLayerNode, x: number, y: number) => {
     const at = { x: x + node.rect.x, y: y + node.rect.y };
     out.push({ node, ...at });
-    if (node.kind === 'frame') for (const child of node.children) visit(child, at.x, at.y);
+    if (node.kind === 'frame')
+      for (const child of node.children) visit(child, at.x, at.y);
   };
   visit(tree.root, 0, 0);
   return out;
@@ -93,21 +116,55 @@ const textRuns = (tree: WebImportLayerTree) =>
   walk(tree).flatMap(({ node }) => (node.kind === 'text' ? [node.text] : []));
 
 describe('capturePage', () => {
+  it('retains local virtualized content without waiting for offscreen lazy images', async () => {
+    const { page, host } = await open('offscreen-lazy.html');
+    expect(
+      await page
+        .locator('img')
+        .evaluate((image: HTMLImageElement) => image.complete),
+    ).toBe(false);
+    const result = await capturePage(host, {
+      viewport: V,
+      limits: { maxEvaluateMs: 1_200, maxCaptureMs: 8_000 },
+    });
+    const texts = walk(result.layerTree)
+      .filter(({ node }) => node.kind === 'text')
+      .map(({ node }) => (node.kind === 'text' ? node.text.characters : ''));
+    expect(texts).toContain('Card 2');
+    expect(
+      result.warnings.filter((warning) =>
+        /readiness|prepare visual capture/i.test(warning.message),
+      ),
+    ).toEqual([]);
+    expect(
+      await page.evaluate(() => document.getElementById('cards')!.scrollLeft),
+    ).toBe(0);
+  });
   it('embeds the page webfont and rewrites fontFamily', async () => {
     const { host } = await open('webfont.html');
     const r = await capturePage(host, { viewport: V });
     expect(r.layerTree.fonts?.map((f) => f.family)).toContain('Satoshi');
     expect(r.layerTree.fonts?.[0]?.dataUrl).toMatch(/^data:font\/ttf;base64,/);
     expect(textRuns(r.layerTree).length).toBeGreaterThan(0);
-    expect(textRuns(r.layerTree).every((t) => !t.fontFamily.includes(','))).toBe(true);
-    expect(r.metrics).toMatchObject({ fonts: r.layerTree.fonts?.length, pageHeight: 600 });
+    expect(
+      textRuns(r.layerTree).every((t) => !t.fontFamily.includes(',')),
+    ).toBe(true);
+    expect(r.metrics).toMatchObject({
+      fonts: r.layerTree.fonts?.length,
+      pageHeight: 600,
+    });
   });
 
   it('loads lazy images through the full-height scroll pass', async () => {
     const { host } = await open('lazy.html');
     const r = await capturePage(host, { viewport: V });
-    const image = walk(r.layerTree).find(({ node }) => node.kind === 'image')?.node;
-    expect(image?.kind === 'image' && r.layerTree.assets.some((a) => a.id === image.assetId)).toBe(true);
+    const image = walk(r.layerTree).find(
+      ({ node }) => node.kind === 'image',
+    )?.node;
+    expect(
+      image?.kind === 'image' &&
+        r.layerTree.assets.some((a) => a.id === image.assetId),
+    ).toBe(true);
     expect(r.metrics.pageHeight).toBeGreaterThan(4000);
   });
 
@@ -116,24 +173,43 @@ describe('capturePage', () => {
     await page.evaluate(() => scrollTo(0, 600));
     const r = await capturePage(host, { viewport: V });
     const header = walk(r.layerTree).find(
-      ({ node }) => node.kind === 'text' && node.text.characters.includes('Fixed header'),
+      ({ node }) =>
+        node.kind === 'text' && node.text.characters.includes('Fixed header'),
     );
     expect(header).toBeDefined();
     expect(header!.y).toBeLessThan(50);
   });
 
-  it('captures scroll-region states', async () => {
+  it('retains a native scroll region without extending the document', async () => {
     const { host } = await open('scroll-region.html');
+    const height = await host.evaluate(
+      () => document.documentElement.scrollHeight,
+      undefined,
+    );
     const r = await capturePage(host, { viewport: V });
-    const states = walk(r.layerTree).filter(({ node }) => node.name.includes(' · scroll '));
-    expect(states.length).toBeGreaterThan(1);
+    const scrolls = walk(r.layerTree).filter(
+      ({ node }) => node.interaction?.scrollContainer,
+    );
+    expect(scrolls).toHaveLength(1);
+    expect(
+      scrolls[0]!.node.interaction!.scrollContainer!.stops.length,
+    ).toBeGreaterThan(1);
+    expect(r.layerTree.root.rect.height).toBe(height);
+    expect(
+      walk(r.layerTree).some(({ node }) => node.name.includes(' · scroll ')),
+    ).toBe(false);
   });
 
   it('captures only the element at root.path', async () => {
     const { host } = await open('webfont.html');
-    const r = await capturePage(host, { viewport: V, root: { path: 'main > section:nth-of-type(2)' } });
+    const r = await capturePage(host, {
+      viewport: V,
+      root: { path: 'main > section:nth-of-type(2)' },
+    });
     expect(r.layerTree.root.rect).toMatchObject({ width: 320, height: 140 });
-    const text = textRuns(r.layerTree).map((t) => t.characters).join(' ');
+    const text = textRuns(r.layerTree)
+      .map((t) => t.characters)
+      .join(' ');
     expect(text).toContain('The second section');
     expect(text).not.toContain('The third section');
   });
@@ -141,12 +217,18 @@ describe('capturePage', () => {
   it('captures the root only while it is still an element of the picked tag', async () => {
     const path = 'main > section:nth-of-type(2)';
     const same = await open('webfont.html');
-    const r = await capturePage(same.host, { viewport: V, root: { path, tag: 'section' } });
+    const r = await capturePage(same.host, {
+      viewport: V,
+      root: { path, tag: 'section' },
+    });
     expect(r.layerTree.root.rect).toMatchObject({ width: 320, height: 140 });
     // The path still matches an element, but not the kind the user picked: the page drifted.
     const drifted = await open('webfont.html');
     await expect(
-      capturePage(drifted.host, { viewport: V, root: { path, tag: 'article' } }),
+      capturePage(drifted.host, {
+        viewport: V,
+        root: { path, tag: 'article' },
+      }),
     ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
   });
 
@@ -164,16 +246,26 @@ describe('capturePage', () => {
 
     it('keeps a rounded pill with its fill and an unclipped shadow', async () => {
       const { host } = await open('element-root.html');
-      const r = await capturePage(host, { viewport: V, root: { path: 'nav > a', tag: 'a' } });
+      const r = await capturePage(host, {
+        viewport: V,
+        root: { path: 'nav > a', tag: 'a' },
+      });
       const root = r.layerTree.root;
       expect(root.kind).toBe('frame');
       expect(root.cornerRadius).toEqual([22, 22, 22, 22]);
       expect(root.fills).toEqual([
-        { type: 'solid', color: { r: 11 / 255, g: 11 / 255, b: 11 / 255, a: 1 } },
+        {
+          type: 'solid',
+          color: { r: 11 / 255, g: 11 / 255, b: 11 / 255, a: 1 },
+        },
       ]);
-      expect(root.effects).toEqual([expect.objectContaining({ type: 'drop-shadow' })]);
+      expect(root.effects).toEqual([
+        expect.objectContaining({ type: 'drop-shadow' }),
+      ]);
       expect(root.kind === 'frame' && root.clipsContent).toBe(false);
-      expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual(['Join the waitlist']);
+      expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual([
+        'Join the waitlist',
+      ]);
       expect(squareFilledFrames(r.layerTree)).toEqual([]);
     });
 
@@ -191,7 +283,10 @@ describe('capturePage', () => {
 
     it('gives an element that paints no box of its own a transparent, unclipped root', async () => {
       const { host } = await open('element-root.html');
-      const r = await capturePage(host, { viewport: V, root: { path: 'div', tag: 'div' } });
+      const r = await capturePage(host, {
+        viewport: V,
+        root: { path: 'div', tag: 'div' },
+      });
       const root = r.layerTree.root;
       expect(root.kind).toBe('frame');
       expect(root.fills).toEqual([]);
@@ -208,22 +303,36 @@ describe('capturePage', () => {
     const runs = textRuns(r.layerTree).filter((t) => t.characters.trim());
     // Every heading keeps the weight the page asked for, set in a real instance of the face:
     // Crystal cannot paint a synthesized bold, and the face's own wght axis covers 600.
-    const families = ['Declared 600', 'Ranged 600', 'Pinned 600', 'Unsynthesized 600'];
-    expect(new Set(runs.map((t) => `${t.fontFamily} ${t.fontWeight}`))).toEqual(new Set(families));
-    expect(new Set(r.layerTree.fonts?.map((f) => `${f.family} ${f.weight}`))).toEqual(
+    const families = [
+      'Declared 600',
+      'Ranged 600',
+      'Pinned 600',
+      'Unsynthesized 600',
+    ];
+    expect(new Set(runs.map((t) => `${t.fontFamily} ${t.fontWeight}`))).toEqual(
       new Set(families),
     );
+    expect(
+      new Set(r.layerTree.fonts?.map((f) => `${f.family} ${f.weight}`)),
+    ).toEqual(new Set(families));
     // Chromium reads an undeclared range from the font, so only the face pinned to 400 is faked;
     // the page forbids faking the other one.
-    const synthesized = r.warnings.filter((w) => w.message.includes('synthesize'));
+    const synthesized = r.warnings.filter((w) =>
+      w.message.includes('synthesize'),
+    );
     expect(synthesized).toHaveLength(1);
-    expect(synthesized[0]).toMatchObject({ code: 'STYLE_UNSUPPORTED', path: ['Pinned'] });
+    expect(synthesized[0]).toMatchObject({
+      code: 'STYLE_UNSUPPORTED',
+      path: ['Pinned'],
+    });
     expect(synthesized[0]!.message).toContain('up to weight 400');
     expect(synthesized[0]!.message).toContain('600');
   });
 
   it('warns about a face with no declared weight on an engine that fakes its bold', async () => {
-    const { host } = await open('synthetic-weight.html', { fontFaceAutoWeight: 'normal' });
+    const { host } = await open('synthetic-weight.html', {
+      fontFaceAutoWeight: 'normal',
+    });
     const r = await capturePage(host, { viewport: V });
     const paths = r.warnings
       .filter((w) => w.message.includes('synthesize'))
@@ -233,24 +342,29 @@ describe('capturePage', () => {
 
   it('throws CaptureRootNotFoundError for a missing path', async () => {
     const { host } = await open('webfont.html');
-    await expect(capturePage(host, { viewport: V, root: { path: 'main > aside' } })).rejects.toBeInstanceOf(
-      CaptureRootNotFoundError,
-    );
+    await expect(
+      capturePage(host, { viewport: V, root: { path: 'main > aside' } }),
+    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
   });
 
   it('throws for a complete short path whose element moved, even when it matches elsewhere', async () => {
     const { host } = await open('root-paths.html');
     // A path of fewer than six parts starts at <body>; `div > p` exists only under <main>.
-    await expect(capturePage(host, { viewport: V, root: { path: 'div > p' } })).rejects.toBeInstanceOf(
-      CaptureRootNotFoundError,
-    );
+    await expect(
+      capturePage(host, { viewport: V, root: { path: 'div > p' } }),
+    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
   });
 
   it('resolves a shortened six-part path only when exactly one element matches it', async () => {
     const deep = 'div > div > div > div > div > span';
     const unique = await open('root-paths.html');
-    const r = await capturePage(unique.host, { viewport: V, root: { path: deep } });
-    expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual(['Deep one']);
+    const r = await capturePage(unique.host, {
+      viewport: V,
+      root: { path: deep },
+    });
+    expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual([
+      'Deep one',
+    ]);
     expect(r.warnings.some((w) => w.code === 'PAGE_TRUNCATED')).toBe(false);
 
     const ambiguous = await open('root-paths.html');
@@ -258,9 +372,9 @@ describe('capturePage', () => {
       const article = document.querySelector('article')!;
       article.after(article.cloneNode(true));
     });
-    await expect(capturePage(ambiguous.host, { viewport: V, root: { path: deep } })).rejects.toBeInstanceOf(
-      CaptureRootNotFoundError,
-    );
+    await expect(
+      capturePage(ambiguous.host, { viewport: V, root: { path: deep } }),
+    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
   });
 
   it('never touches the page when the signal is already aborted', async () => {
@@ -274,23 +388,31 @@ describe('capturePage', () => {
       },
     };
     const reason = new Error('cancelled');
-    await expect(capturePage(counted, { viewport: V, signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+    await expect(
+      capturePage(counted, { viewport: V, signal: AbortSignal.abort(reason) }),
+    ).rejects.toBe(reason);
     expect(calls).toBe(0);
   });
 
   it('degrades a host whose readLoadedAsset rejects to a missing font with a warning', async () => {
     const { host } = await open('webfont.html', {
-      readLoadedAsset: () => Promise.reject(new Error('host broke its contract')),
+      readLoadedAsset: () =>
+        Promise.reject(new Error('host broke its contract')),
     });
     const r = await capturePage(host, { viewport: V });
     expect(r.layerTree.fonts).toBeUndefined();
-    expect(r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.path?.[0] === 'Satoshi')).toBe(true);
+    expect(
+      r.warnings.some(
+        (w) => w.code === 'EXTRACTOR_PARTIAL' && w.path?.[0] === 'Satoshi',
+      ),
+    ).toBe(true);
   });
 
   it('degrades the fonts step on its own timeout instead of failing the capture', async () => {
     const maxEvaluateMs = 1_500;
     const { host } = await open('webfont.html', {
-      readLoadedAsset: (_url, kind) => (kind === 'Font' ? new Promise<never>(() => {}) : Promise.resolve(null)),
+      readLoadedAsset: (_url, kind) =>
+        kind === 'Font' ? new Promise<never>(() => {}) : Promise.resolve(null),
     });
     let fontsStepStarted = 0;
     const timed: CaptureHost = {
@@ -300,18 +422,67 @@ describe('capturePage', () => {
         return host.readStyleSheets();
       },
     };
-    const r = await capturePage(timed, { viewport: V, limits: { maxEvaluateMs } });
+    const r = await capturePage(timed, {
+      viewport: V,
+      limits: { maxEvaluateMs },
+    });
     expect(Date.now() - fontsStepStarted).toBeLessThan(maxEvaluateMs + 1_000);
     expect(r.layerTree.fonts).toBeUndefined();
-    expect(textRuns(r.layerTree).every((t) => t.fontFamily.includes('Satoshi'))).toBe(true);
     expect(
-      r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.message.includes('Source font capture')),
+      textRuns(r.layerTree).every((t) => t.fontFamily.includes('Satoshi')),
+    ).toBe(true);
+    expect(
+      r.warnings.some(
+        (w) =>
+          w.code === 'EXTRACTOR_PARTIAL' &&
+          w.message.includes('Source font capture'),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps editable text when pre-raster font metadata times out without reading the page again', async () => {
+    const { host } = await open('webfont.html');
+    let metadataReads = 0;
+    const timed: CaptureHost = {
+      ...host,
+      evaluate: (fn, arg) => {
+        if (
+          arg &&
+          typeof arg === 'object' &&
+          'maxFaces' in arg &&
+          'families' in arg
+        ) {
+          metadataReads++;
+          return Promise.reject(
+            new CaptureTimeoutError('font metadata timed out'),
+          );
+        }
+        return host.evaluate(fn, arg);
+      },
+    };
+    const result = await capturePage(timed, { viewport: V });
+    expect(metadataReads).toBe(1);
+    expect(result.layerTree.fonts).toBeUndefined();
+    expect(
+      textRuns(result.layerTree).every((text) =>
+        text.fontFamily.includes('Satoshi'),
+      ),
+    ).toBe(true);
+    expect(
+      result.warnings.some(
+        (warning) =>
+          warning.code === 'EXTRACTOR_PARTIAL' &&
+          warning.message.includes('Source font metadata'),
+      ),
     ).toBe(true);
   });
 
   it('gives up preparing a page that never settles and still captures with a warning', async () => {
     const { host } = await open('never-settles.html');
-    const r = await capturePage(host, { viewport: V, limits: { maxCaptureMs: 15_000, maxEvaluateMs: 3_000 } });
+    const r = await capturePage(host, {
+      viewport: V,
+      limits: { maxCaptureMs: 15_000, maxEvaluateMs: 3_000 },
+    });
     expect(r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL')).toBe(true);
     expect(textRuns(r.layerTree).length).toBeGreaterThan(0);
   });
@@ -326,21 +497,34 @@ describe('capturePage', () => {
           ? new Promise<never>(() => {})
           : host.evaluate(fn, arg),
     };
-    const r = await capturePage(hung, { viewport: V, limits: { maxEvaluateMs: 1_000 } });
-    expect(r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.message.includes('"prepare visual capture"'))).toBe(
-      true,
-    );
+    const r = await capturePage(hung, {
+      viewport: V,
+      limits: { maxEvaluateMs: 1_000 },
+    });
+    expect(
+      r.warnings.some(
+        (w) =>
+          w.code === 'EXTRACTOR_PARTIAL' &&
+          w.message.includes('"prepare visual capture"'),
+      ),
+    ).toBe(true);
     expect(textRuns(r.layerTree).length).toBeGreaterThan(0);
     expect(r.metrics.pageHeight).toBe(600);
   });
 
   it('keeps the CSS family and warns when a font cannot be normalized', async () => {
-    const { host } = await open('webfont.html', { normalizeFont: async () => null });
+    const { host } = await open('webfont.html', {
+      normalizeFont: async () => null,
+    });
     const r = await capturePage(host, { viewport: V });
     expect(r.layerTree.fonts).toBeUndefined();
-    expect(textRuns(r.layerTree).some((t) => t.fontFamily.includes('Satoshi'))).toBe(true);
     expect(
-      r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.path?.[0] === 'Satoshi'),
+      textRuns(r.layerTree).some((t) => t.fontFamily.includes('Satoshi')),
+    ).toBe(true);
+    expect(
+      r.warnings.some(
+        (w) => w.code === 'EXTRACTOR_PARTIAL' && w.path?.[0] === 'Satoshi',
+      ),
     ).toBe(true);
   });
 });
@@ -354,8 +538,15 @@ describe('capturePage: font jobs', () => {
         return new Promise(() => {});
       },
     });
-    const r = await capturePage(host, { viewport: V, limits: { maxEvaluateMs: 2_000 } });
-    expect(r.warnings.some((w) => w.message.includes('Source font capture exceeded'))).toBe(true);
+    const r = await capturePage(host, {
+      viewport: V,
+      limits: { maxEvaluateMs: 2_000 },
+    });
+    expect(
+      r.warnings.some((w) =>
+        w.message.includes('Source font capture exceeded'),
+      ),
+    ).toBe(true);
     expect(signals.length).toBeGreaterThan(0);
     expect(signals.every((signal) => signal?.aborted)).toBe(true);
   });
@@ -365,18 +556,30 @@ describe('preparePageCapture', () => {
   const PILL = { path: 'nav > a', tag: 'a' };
   const CARD = { path: 'section > article', tag: 'article' };
   /** A capture's answer without its wall-clock time. */
-  const answer = ({ layerTree, warnings, metrics }: Awaited<ReturnType<typeof capturePage>>) => ({
+  const answer = ({
+    layerTree,
+    warnings,
+    metrics,
+  }: Awaited<ReturnType<typeof capturePage>>) => ({
     layerTree,
     warnings,
     metrics: { ...metrics, elapsedMs: 0 },
   });
   const fresh = async (root: { path: string; tag: string }) =>
-    answer(await capturePage((await open('element-root.html')).host, { viewport: V, root }));
+    answer(
+      await capturePage((await open('element-root.html')).host, {
+        viewport: V,
+        root,
+      }),
+    );
 
   it('captures each root as a fresh element capture of the same page does, as often as asked', async () => {
-    const prepared = await preparePageCapture((await open('element-root.html')).host, {
-      viewport: V,
-    });
+    const prepared = await preparePageCapture(
+      (await open('element-root.html')).host,
+      {
+        viewport: V,
+      },
+    );
     const pill = answer(await prepared.captureRoot(PILL));
     const card = answer(await prepared.captureRoot(CARD));
     const pillAgain = answer(await prepared.captureRoot(PILL));
@@ -386,9 +589,12 @@ describe('preparePageCapture', () => {
   });
 
   it('runs roots asked for at once one after another, each answering its own', async () => {
-    const prepared = await preparePageCapture((await open('element-root.html')).host, {
-      viewport: V,
-    });
+    const prepared = await preparePageCapture(
+      (await open('element-root.html')).host,
+      {
+        viewport: V,
+      },
+    );
     const [pill, card] = await Promise.all([
       prepared.captureRoot(PILL),
       prepared.captureRoot(CARD),
@@ -398,23 +604,31 @@ describe('preparePageCapture', () => {
   });
 
   it('refuses a root the page does not have and keeps capturing the next one', async () => {
-    const prepared = await preparePageCapture((await open('element-root.html')).host, {
-      viewport: V,
-    });
-    await expect(prepared.captureRoot({ path: 'aside', tag: 'aside' })).rejects.toBeInstanceOf(
-      CaptureRootNotFoundError,
+    const prepared = await preparePageCapture(
+      (await open('element-root.html')).host,
+      {
+        viewport: V,
+      },
     );
+    await expect(
+      prepared.captureRoot({ path: 'aside', tag: 'aside' }),
+    ).rejects.toBeInstanceOf(CaptureRootNotFoundError);
     expect(answer(await prepared.captureRoot(PILL))).toEqual(await fresh(PILL));
   });
 
   it('ends one root with its own signal, leaving the prepared page usable', async () => {
-    const prepared = await preparePageCapture((await open('element-root.html')).host, {
-      viewport: V,
-    });
+    const prepared = await preparePageCapture(
+      (await open('element-root.html')).host,
+      {
+        viewport: V,
+      },
+    );
     const controller = new AbortController();
     const reason = new Error('the user moved on');
     controller.abort(reason);
-    await expect(prepared.captureRoot(PILL, { signal: controller.signal })).rejects.toBe(reason);
+    await expect(
+      prepared.captureRoot(PILL, { signal: controller.signal }),
+    ).rejects.toBe(reason);
     expect(answer(await prepared.captureRoot(PILL))).toEqual(await fresh(PILL));
   });
 
@@ -422,7 +636,11 @@ describe('preparePageCapture', () => {
    * A host whose first region grab is held until the test lets it go, recording the page-state
    * steps each root issues — so the order roots touch the shared page is observable.
    */
-  async function heldGrabHost(): Promise<{ host: CaptureHost; events: string[]; letGo: () => void }> {
+  async function heldGrabHost(): Promise<{
+    host: CaptureHost;
+    events: string[];
+    letGo: () => void;
+  }> {
     const { host } = await open('region-root.html');
     const events: string[] = [];
     let held = true;
@@ -434,7 +652,11 @@ describe('preparePageCapture', () => {
       host: {
         ...host,
         evaluate: (fn, arg) => {
-          if (fn.name === 'resolveCaptureRoot' || fn.name === 'releaseCaptureState') events.push(fn.name);
+          if (
+            fn.name === 'resolveCaptureRoot' ||
+            fn.name === 'releaseCaptureState'
+          )
+            events.push(fn.name);
           return host.evaluate(fn, arg);
         },
         captureVisualRegion: async () => {
@@ -450,13 +672,20 @@ describe('preparePageCapture', () => {
   }
   const BADGE = { path: 'section', tag: 'section' };
   /** Consecutive repeats collapsed: a root releases its snapshot state and its root key. */
-  const runs = (events: string[]) => events.filter((event, i) => event !== events[i - 1]);
-  const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const runs = (events: string[]) =>
+    events.filter((event, i) => event !== events[i - 1]);
+  const settle = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
 
   it('starts the next root only once a root abandoned at its deadline has released the page', async () => {
     const { host, events, letGo } = await heldGrabHost();
-    const prepared = await preparePageCapture(host, { viewport: V, limits: { maxCaptureMs: 3_000 } });
-    await expect(prepared.captureRoot(BADGE)).rejects.toBeInstanceOf(CaptureTimeoutError);
+    const prepared = await preparePageCapture(host, {
+      viewport: V,
+      limits: { maxCaptureMs: 3_000 },
+    });
+    await expect(prepared.captureRoot(BADGE)).rejects.toBeInstanceOf(
+      CaptureTimeoutError,
+    );
     const next = prepared.captureRoot(BADGE);
     await settle(200);
     // The abandoned root still holds the page: the next one has not touched it.

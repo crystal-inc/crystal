@@ -349,6 +349,8 @@ export interface ComponentLayerComponent {
 export interface InstanceComponent {
   componentSetId: string;
   variantId: string;
+  /** Retain this family’s variants for transient local HTML presentation. */
+  interactiveVariants?: boolean;
 }
 
 // --- Component properties ---

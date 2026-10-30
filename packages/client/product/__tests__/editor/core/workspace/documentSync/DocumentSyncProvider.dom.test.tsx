@@ -206,6 +206,78 @@ async function fixture({
   };
 }
 
+it('retrying this workspace cannot attribute another workspace unreadable blob to its status', async () => {
+  const f = await fixture();
+  const foreign = await f.outbox.freezeSeed({
+    accountId: 'account-a',
+    workspaceId: 'foreign-unreadable',
+    bytes: new Uint8Array([1]),
+  });
+  const failure = new DOMException(
+    'The object can not be found here.',
+    'NotFoundError',
+  );
+  const get = f.outbox.get.bind(f.outbox);
+  vi.spyOn(f.outbox, 'get').mockImplementation((id) =>
+    id === foreign.operationId ? Promise.reject(failure) : get(id),
+  );
+  const view = render(<f.App />);
+  try {
+    await screen.findByLabelText('Editor titlebar');
+    await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+    const runtime = f.createDocumentSync.mock.results[0]!.value;
+    await act(async () => {
+      await expect(runtime.retryWorkspace!(f.doc.id)).resolves.toBeUndefined();
+    });
+    expect(runtime.getStatus!(f.doc.id)).toEqual({
+      status: 'synced',
+      error: null,
+    });
+    await expect(runtime.waitForReady(f.doc.id)).resolves.toBeUndefined();
+    expect(await f.outbox.listEntries('account-a')).toMatchObject([
+      { workspaceId: 'foreign-unreadable', operationId: foreign.operationId },
+    ]);
+  } finally {
+    view.unmount();
+  }
+});
+
+it('retrying an own unreadable seed keeps its error visible and its bytes retained', async () => {
+  const f = await fixture();
+  const own = await f.outbox.freezeSeed({
+    accountId: 'account-a',
+    workspaceId: f.doc.id,
+    bytes: new Uint8Array([1]),
+  });
+  const failure = new DOMException(
+    'The object can not be found here.',
+    'NotFoundError',
+  );
+  const get = f.outbox.get.bind(f.outbox);
+  vi.spyOn(f.outbox, 'get').mockImplementation((id) =>
+    id === own.operationId ? Promise.reject(failure) : get(id),
+  );
+  const view = render(<f.App />);
+  try {
+    await screen.findByLabelText('Editor titlebar');
+    const runtime = f.createDocumentSync.mock.results[0]!.value;
+    await act(async () => {
+      await expect(runtime.retryWorkspace!(f.doc.id)).rejects.toBe(failure);
+    });
+    expect(runtime.getStatus!(f.doc.id)).toEqual({
+      status: 'unsynced',
+      error: failure.message,
+    });
+    expect(f.start).not.toHaveBeenCalled();
+    expect(await f.outbox.listEntries('account-a')).toMatchObject([
+      { workspaceId: f.doc.id, operationId: own.operationId },
+    ]);
+    expect(await get(own.operationId)).toMatchObject(own);
+  } finally {
+    view.unmount();
+  }
+});
+
 it.each(['live', 'restored'] as const)(
   'keeps one %s update identity across route remount and releases outgoing readiness after its receipt',
   async (mode) => {
