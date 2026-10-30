@@ -209,3 +209,16 @@ describe('captured intent', () => {
     expect(stillCurrent()).toBe(false);
   });
 });
+
+describe('move', () => {
+  it('moves a tab before another, or after every tab with no target', () => {
+    const { controller, one, two, browser } = setup();
+    const ids = () => controller.getSnapshot().tabs.map((tab) => tab.id);
+
+    controller.move(browser.id, one.id);
+    expect(ids()).toEqual([browser.id, one.id, two.id]);
+
+    controller.move(browser.id, null);
+    expect(ids()).toEqual([one.id, two.id, browser.id]);
+  });
+});

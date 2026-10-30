@@ -77,6 +77,8 @@ export function projectLabelBoxes(inputs: ProjectLabelBoxesInputs): ProjectedNod
       ordinary: { idle: 0, active: 0 },
       component: { idle: 0, active: 0 },
     },
+    // Geometry only: a tag's padding counts, its colours do not.
+    pill: { background: 0, border: 0, ink: 0 },
     measure,
   });
 

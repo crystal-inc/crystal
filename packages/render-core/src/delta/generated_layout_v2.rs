@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 14;
+pub const DELTA_V2_VERSION: u16 = 15;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -255,6 +255,10 @@ pub const CHROME_LABEL_ALIGN_START: u8 = 0;
 pub const CHROME_LABEL_ALIGN_CENTER: u8 = 1;
 pub const CHROME_LABEL_ALIGN_END: u8 = 2;
 
+// How a chrome label is drawn: plain glyphs, or glyphs inside a bordered pill.
+pub const CHROME_LABEL_STYLE_PLAIN: u8 = 0;
+pub const CHROME_LABEL_STYLE_PILL: u8 = 1;
+
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), an optional focus-dim record
@@ -297,7 +301,7 @@ pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
 pub const CHROME_FOCUS_DIM_RECORD_SIZE: usize = 28;
 pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = 28;
-pub const CHROME_LABEL_RECORD_SIZE: usize = 44;
+pub const CHROME_LABEL_RECORD_SIZE: usize = 64;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 40;
 pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = 28;
@@ -381,10 +385,15 @@ pub const CHROME_LABEL_OFFSET_FONTSIZEPX: usize = 28;
 pub const CHROME_LABEL_OFFSET_COLOR: usize = 32;
 pub const CHROME_LABEL_OFFSET__PAD0: usize = 36;
 pub const CHROME_LABEL_OFFSET_ALIGN: usize = 37;
-pub const CHROME_LABEL_OFFSET__PAD1: usize = 38;
+pub const CHROME_LABEL_OFFSET_STYLE: usize = 38;
 pub const CHROME_LABEL_OFFSET__PAD: usize = 39;
 pub const CHROME_LABEL_OFFSET_TEXTBYTELEN: usize = 40;
 pub const CHROME_LABEL_OFFSET__PAD2: usize = 42;
+pub const CHROME_LABEL_OFFSET_PILLBACKGROUND: usize = 44;
+pub const CHROME_LABEL_OFFSET_PILLBORDER: usize = 48;
+pub const CHROME_LABEL_OFFSET_PILLPADXPX: usize = 52;
+pub const CHROME_LABEL_OFFSET_PILLPADYPX: usize = 56;
+pub const CHROME_LABEL_OFFSET_PILLRADIUSPX: usize = 60;
 
 pub const CHROME_CURSOR_OFFSET_X: usize = 0;
 pub const CHROME_CURSOR_OFFSET_Y: usize = 4;
@@ -510,7 +519,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 14);
+        assert_eq!(DELTA_V2_VERSION, 15);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -584,7 +593,7 @@ mod tests {
         assert_eq!(CHROME_SNAP_CONTACT_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
-        assert_eq!(CHROME_LABEL_RECORD_SIZE, 44);
+        assert_eq!(CHROME_LABEL_RECORD_SIZE, 64);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 40);
         assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
@@ -648,6 +657,8 @@ mod tests {
         assert_eq!(CHROME_LABEL_ALIGN_START, 0);
         assert_eq!(CHROME_LABEL_ALIGN_CENTER, 1);
         assert_eq!(CHROME_LABEL_ALIGN_END, 2);
+        assert_eq!(CHROME_LABEL_STYLE_PLAIN, 0);
+        assert_eq!(CHROME_LABEL_STYLE_PILL, 1);
         assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
         assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
         assert_eq!(CHROME_THEME_LIGHT, 0);

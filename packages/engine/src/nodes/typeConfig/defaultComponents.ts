@@ -274,22 +274,10 @@ export const SECTION_DEFAULTS =
   defineNodeDefaultsWithoutCreationContent<'section'>({
     name: 'Section',
     createComponents: () => ({
+      // A white organizing area with no outline, as in Figma: its edge is the
+      // fill against the canvas, and its name sits in a tag above it.
       fills: {
-        fills: [makeFill({ r: 0.667, g: 0.667, b: 0.667, a: 1 })],
-      },
-      strokes: {
-        strokes: [
-          {
-            paint: {
-              type: 'solid',
-              color: { r: 1, g: 1, b: 1, a: 1 },
-            },
-            weight: uniformValue(1),
-            opacity: 0.1,
-            position: 'inside',
-            visible: true,
-          },
-        ],
+        fills: [makeWhiteFill()],
       },
       children: { clipContent: false },
     }),

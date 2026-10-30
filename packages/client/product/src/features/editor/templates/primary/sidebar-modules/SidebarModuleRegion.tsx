@@ -89,6 +89,8 @@ interface SidebarModuleRegionProps {
    * than taking it from the card, which shrinks along with the region.
    */
   pinnedClaim?: number;
+  /** Extra classes for the module's box, e.g. how it enters the column. */
+  className?: string;
 }
 
 /**
@@ -117,6 +119,7 @@ export function SidebarModuleRegion({
   shrink,
   shrinkPastContent = false,
   pinnedClaim,
+  className,
 }: SidebarModuleRegionProps) {
   const pinned = module.height !== null;
 
@@ -124,6 +127,7 @@ export function SidebarModuleRegion({
     <Panel.Provider {...module.panel}>
       <Panel.Region
         elementRef={module.regionRef}
+        className={className}
         style={{
           height: undefined,
           width: width.state.size,

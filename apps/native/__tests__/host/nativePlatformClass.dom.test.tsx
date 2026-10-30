@@ -4,6 +4,12 @@ const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));
+const stopTracking = vi.fn();
+const trackWindowControlsVisibility = vi.fn(() => stopTracking);
+vi.mock('../../src/host/windowControlsVisibility', () => ({
+  trackWindowControlsVisibility: (document: Document) =>
+    trackWindowControlsVisibility(document),
+}));
 
 const { applyNativePlatformClass } =
   await import('../../src/host/nativePlatformClass');
@@ -11,6 +17,8 @@ const { applyNativePlatformClass } =
 afterEach(() => {
   document.documentElement.className = '';
   invoke.mockReset();
+  stopTracking.mockReset();
+  trackWindowControlsVisibility.mockClear();
 });
 
 describe('applyNativePlatformClass', () => {
@@ -25,10 +33,13 @@ describe('applyNativePlatformClass', () => {
     );
     expect(invoke).toHaveBeenCalledWith('host_platform');
 
+    expect(trackWindowControlsVisibility).toHaveBeenCalledWith(document);
+
     cleanup();
     expect(document.documentElement.classList.contains('native-macos')).toBe(
       false,
     );
+    expect(stopTracking).toHaveBeenCalledTimes(1);
   });
 
   it('leaves iOS unstyled — it has no titlebar to clear', async () => {
@@ -38,6 +49,7 @@ describe('applyNativePlatformClass', () => {
     await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
 
     expect(document.documentElement.className).toBe('');
+    expect(trackWindowControlsVisibility).not.toHaveBeenCalled();
   });
 
   it('stays neutral when there is no shell to ask', async () => {
