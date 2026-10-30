@@ -28,7 +28,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -65,6 +64,8 @@ import { mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import { resolveInstanceTree, componentLayerId } from '@repo/engine/scene';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
+import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 const documents: WorkspaceDoc[] = [];
 const originalAdapter = axios.defaults.adapter;
@@ -298,6 +299,134 @@ async function copyCanvas(
   if (!clipboard) throw new Error('User copy did not supply clipboard data');
   return clipboard;
 }
+
+it.each(['text', 'image'] as const)(
+  'routes external %s paste once to the focused chat or canvas',
+  async (kind) => {
+    const doc = await openDoc(`external-paste-routing-${kind}`);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    // ProseMirror scrolls its caret after paste; jsdom has no Range geometry.
+    const createRange = document.createRange.bind(document);
+    vi.spyOn(document, 'createRange').mockImplementation(() => {
+      const range = createRange();
+      Object.defineProperties(range, {
+        getClientRects: { value: () => [new DOMRect()] },
+        getBoundingClientRect: { value: () => new DOMRect() },
+      });
+      return range;
+    });
+    const attached = vi.fn();
+    const changed = vi.fn();
+    function Composer() {
+      const [value, setValue] = useState('');
+      const [attachments, setAttachments] = useState<
+        readonly AiAttachmentRef[]
+      >([]);
+      return (
+        <AiChatInput
+          id='paste-routing-composer'
+          value={value}
+          onValueChange={(text) => {
+            changed(text);
+            setValue(text);
+          }}
+          attachments={attachments}
+          onDraftAttachmentsChange={setAttachments}
+          onAttachFiles={(files) => {
+            attached(files);
+            return files.map(
+              (file): AiAttachmentRef => ({
+                id: 'pasted-image',
+                kind: 'image',
+                name: file.name,
+                file,
+              }),
+            );
+          }}
+          onSubmit={() => {}}
+        />
+      );
+    }
+    const user = userEvent.setup();
+    render(
+      <>
+        <input
+          aria-label='External clipboard source'
+          defaultValue='External paste'
+        />
+        <DocumentEditor doc={doc}>
+          <Composer />
+        </DocumentEditor>
+      </>,
+    );
+    await screen.findByText(`Ready ${doc.id}`);
+    await user.click(
+      screen.getByRole('textbox', { name: 'External clipboard source' }),
+    );
+    await user.keyboard('{Control>}a{/Control}');
+    let clipboard = await user.copy();
+    if (!clipboard) throw new Error('Copy did not provide clipboard data');
+    let bytes: Uint8Array<ArrayBuffer> | undefined;
+    if (kind === 'image') {
+      bytes = new Uint8Array(
+        await readFile(resolve(process.cwd(), 'src/assets/img/bg.png')),
+      );
+      const header = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      // jsdom has no bitmap decoder. The real file, document staging and node creation remain in use.
+      vi.stubGlobal('createImageBitmap', async () => ({
+        width: header.getUint32(16),
+        height: header.getUint32(20),
+        close() {},
+      }));
+      clipboard.items.clear();
+      const file = new File([bytes], 'bg.png', { type: 'image/png' });
+      clipboard.items.add(file);
+      // user-event keeps its FileList empty after items.add; browsers expose that file in both collections.
+      clipboard = new Proxy(clipboard, {
+        get: (target, key, receiver) =>
+          key === 'files' ? [file] : Reflect.get(target, key, receiver),
+      });
+    }
+    const composer = screen.getByRole('textbox', { name: 'Ask AI' });
+    composer.focus();
+    await user.paste(clipboard);
+    await waitFor(() =>
+      expect(changed).toHaveBeenCalledExactlyOnceWith(
+        kind === 'text' ? 'External paste' : '[[attachment:pasted-image]]',
+      ),
+    );
+    expect(graph.getAllNodes().size).toBe(0);
+    expect(attached).toHaveBeenCalledTimes(kind === 'image' ? 1 : 0);
+    if (kind === 'image') {
+      expect(attached.mock.lastCall![0]).toHaveLength(1);
+      expect(await attached.mock.lastCall![0][0].toFile()).toBe(
+        clipboard.files[0],
+      );
+    }
+    const chatContent = composer.textContent;
+    await user.click(document.querySelector('canvas')!);
+    await user.paste(clipboard);
+    await waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
+    const node = graph.getNode(graph.getRootIds()[0]!)!;
+    expect(node.type).toBe(kind === 'text' ? 'text' : 'image');
+    if (kind === 'text') {
+      expect(node.components.text!.doc.toString()).toContain('External paste');
+    } else {
+      expect(doc.getImage(computeImageHash(bytes!))).toEqual(bytes);
+    }
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(attached).toHaveBeenCalledTimes(kind === 'image' ? 1 : 0);
+    expect(composer.textContent).toBe(chatContent);
+    // One undo removes the complete canvas delivery and leaves the chat draft alone.
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(0));
+    expect(composer.textContent).toBe(chatContent);
+  },
+);
 
 it('preserves authored root and descendant names through real Cut then Paste when the source names are free', async () => {
   const doc = await openDoc('cut-paste-authored-names');
@@ -2837,7 +2966,11 @@ it('preserves a live runtime-only font used only by an off-Page instance when fo
 });
 
 async function closeSideView(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Side views' }));
-  const menu = screen.getByRole('dialog', { name: 'Side views' });
-  await user.click(within(menu).getByRole('button', { name: /^Close / }));
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: screen.getByRole('tab', { selected: true }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Close right view' }),
+  );
 }
