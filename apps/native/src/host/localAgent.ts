@@ -202,6 +202,14 @@ export function createNativeLocalAgentHost(
   return {
     async bindPrincipal(principalId) {
       await invoke('local_ai_bind_principal', { principalId });
+      if (principalId === null) {
+        // Unbound: the helper ended the session, its replicas and the subscription. Every
+        // document is owed a resync once a principal is bound again.
+        boundPrincipal = null;
+        subscription = null;
+        for (const documentId of seen) owed.add(documentId);
+        return;
+      }
       if (principalId === boundPrincipal) {
         // The helper kept the session; only a subscription that ended needs opening.
         if (listeners.size > 0 && subscription === null) subscribe();

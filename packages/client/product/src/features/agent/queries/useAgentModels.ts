@@ -15,7 +15,7 @@ export function useAgentModels() {
     binding?.ref.origin.kind === 'local' ? binding.ref.workspaceId : undefined;
   return useQuery({
     enabled: service !== null,
-    queryKey: agentQueryKeys.models(localDocumentId ? 'device' : 'hosted'),
+    queryKey: agentQueryKeys.models(localDocumentId),
     queryFn: () => {
       if (!service) throw new ProductCapabilityUnavailableError();
       return service.listModels(localDocumentId);

@@ -1,21 +1,54 @@
+import type { ClientHost, LocalAgentHost, LocalAiHost } from '@/platform';
+
 /**
- * The local AI helper serves one principal at a time, and two paths need it bound: the
+ * The local AI helper serves one principal per PROCESS, and two paths need it bound: the
  * Pro device connection (`localAiConnection`) and the on-device design agent. Unbinding
- * the principal ends the helper's session for BOTH, so neither path unbinds while the
- * other still holds it: each holds the lease while it needs the principal, and the
- * helper is unbound only when the last holder releases.
+ * ends the helper's session for both, and a product-services instance is replaced on an
+ * account or edition change while the old one is still disposing. So the lease is
+ * host-scoped (one per installed `ClientHost`, `helperPrincipalLeaseFor`): every holder,
+ * of every services instance, holds it while it needs the principal, and the helper is
+ * unbound only once no holder remains — through every host present, so the
+ * on-device agent host knows it was unbound and rebinds (and resyncs) on next use.
  */
 export interface HelperPrincipalLease {
-  /** Mark `principalId` as in use until the returned release runs (idempotent). */
+  /** Mark the principal as in use until the returned release runs (idempotent). */
   hold(principalId: string): () => Promise<void>;
   /** No holder remains, so unbinding would retire nobody's session. */
   idle(): boolean;
+  /** Bind the on-device agent host to `principalId` unless it already is. Serialized with unbinds. */
+  bindAgent(principalId: string): Promise<void>;
+  /** Another binder (the Pro device connection) bound the helper to `principalId`. */
+  noteBound(principalId: string): void;
+}
+
+export interface HelperPrincipalHosts {
+  readonly agent?: Pick<LocalAgentHost, 'bindPrincipal'>;
+  readonly ai?: Pick<LocalAiHost, 'bindPrincipal'>;
 }
 
 export function createHelperPrincipalLease(
-  unbind: () => Promise<void>,
+  hosts: HelperPrincipalHosts,
 ): HelperPrincipalLease {
   const holds = new Set<symbol>();
+  /** The principal the on-device agent host was last bound to through this lease. */
+  let agentBound: string | null = null;
+  /** Binds and unbinds run in order, so a late unbind can never follow a newer bind. */
+  let queue: Promise<void> = Promise.resolve();
+  const enqueue = (step: () => Promise<void>): Promise<void> => {
+    const next = queue.then(step);
+    queue = next.catch(() => undefined);
+    return next;
+  };
+  const unbind = () =>
+    enqueue(async () => {
+      // A holder that arrived since the last release binds its own principal.
+      if (holds.size > 0) return;
+      agentBound = null;
+      await Promise.allSettled([
+        hosts.agent?.bindPrincipal(null),
+        hosts.ai?.bindPrincipal(null),
+      ]);
+    });
   return {
     hold() {
       const token = Symbol('helper-principal-hold');
@@ -26,5 +59,34 @@ export function createHelperPrincipalLease(
       };
     },
     idle: () => holds.size === 0,
+    bindAgent(principalId) {
+      const agent = hosts.agent;
+      if (!agent) return Promise.reject(new Error('LOCAL_AGENT_UNAVAILABLE'));
+      return enqueue(async () => {
+        if (agentBound === principalId) return;
+        await agent.bindPrincipal(principalId);
+        agentBound = principalId;
+      });
+    },
+    noteBound(principalId) {
+      if (agentBound !== principalId) agentBound = null;
+    },
   };
+}
+
+const leases = new WeakMap<object, HelperPrincipalLease>();
+
+/** The one lease of this installed host (process). */
+export function helperPrincipalLeaseFor(
+  host: Pick<ClientHost, 'localAgent' | 'localAi'>,
+): HelperPrincipalLease {
+  let lease = leases.get(host);
+  if (!lease) {
+    lease = createHelperPrincipalLease({
+      agent: host.localAgent,
+      ai: host.localAi,
+    });
+    leases.set(host, lease);
+  }
+  return lease;
 }

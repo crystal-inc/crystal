@@ -36,7 +36,7 @@ export function fakeLocalAgentHost(documentId: string) {
     sendMessage: { turnId: 'turn-1' },
   };
   const host = {
-    bindPrincipal: vi.fn(async (id: string) => {
+    bindPrincipal: vi.fn(async (id: string | null) => {
       order.push(`bind:${id}`);
       principal = id;
     }),

@@ -17,9 +17,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function withHost(localAgent: platform.LocalAgentHost | undefined) {
+function withHost(
+  localAgent: platform.LocalAgentHost | undefined,
+  localAi?: Pick<platform.LocalAiHost, 'bindPrincipal'>,
+) {
   vi.spyOn(platform, 'getClientHost').mockReturnValue({
     localAgent,
+    localAi,
   } as unknown as platform.ClientHost);
 }
 
@@ -118,4 +122,57 @@ it('Pro keeps refusing a local document when the device has no agent', async () 
   await expect(services.agent!.listSessions(doc.id)).rejects.toBeInstanceOf(
     ProductCapabilityUnavailableError,
   );
+});
+
+it('Pro routes by the document origin, not by the current document', async () => {
+  const local = await openDoc('local');
+  setCurrentDoc(null);
+  const fake = fakeLocalAgentHost(local.id);
+  withHost(fake.host);
+  const network = vi.spyOn(globalThis, 'fetch');
+  const services = createProductServices({
+    context: proContext,
+    session: signedInProductAuth().session,
+  });
+  owned.push(services);
+  expect((await services.agent!.listModels(local.id)).models).toEqual([
+    DEVICE_MODEL,
+  ]);
+  await services.agent!.listSessions(local.id);
+  await expect(
+    services.agent!.listSessions('never-opened'),
+  ).rejects.toMatchObject({ code: 'AGENT_DOCUMENT_ORIGIN_UNKNOWN' });
+  expect(fake.order).toEqual(['bind:test-user', 'rpc:listModels', 'rpc:listSessions']);
+  expect(network).not.toHaveBeenCalled();
+});
+
+it('a replaced services instance disposing late never leaves the helper unbound', async () => {
+  const doc = await openDoc('local');
+  const fake = fakeLocalAgentHost(doc.id);
+  const unbinds = () =>
+    fake.order.filter((step) => step === 'bind:null' || step === 'ai:null');
+  withHost(fake.host, {
+    bindPrincipal: async (id) => {
+      fake.order.push(`ai:${id}`);
+    },
+  });
+  const old = createProductServices({ context: freeContext });
+  await old.agent!.listModels(doc.id);
+  const next = createProductServices({ context: freeContext });
+  owned.push(next);
+  await next.agent!.listModels(doc.id);
+  await old.dispose?.();
+  expect(unbinds()).toEqual([]);
+  await next.agent!.listModels(doc.id);
+  expect(fake.order.filter((step) => step.startsWith('bind:'))).toEqual([
+    'bind:test-user',
+  ]);
+  // Once every instance is gone the helper is unbound, and a new one binds again.
+  await next.dispose?.();
+  owned.length = 0;
+  expect(unbinds()).toEqual(['bind:null', 'ai:null']);
+  const later = createProductServices({ context: freeContext });
+  owned.push(later);
+  await later.agent!.listModels(doc.id);
+  expect(fake.order.at(-2)).toBe('bind:test-user');
 });

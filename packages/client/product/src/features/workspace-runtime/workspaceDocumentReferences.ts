@@ -19,12 +19,26 @@ export function getWorkspaceDocumentRef(doc: object): WorkspaceRef | undefined {
   return references.get(doc);
 }
 
+/**
+ * Which store each document id opened in this process lives in. A workspace id never
+ * changes origin, so this index stays true after its document closes; it grows by one
+ * short string per document opened. It lets a caller holding only an id (the agent
+ * service) route by the document's own origin rather than by which document is current.
+ */
+const originKinds = new Map<string, WorkspaceRef['origin']['kind']>();
+export function getWorkspaceOriginKind(
+  workspaceId: string,
+): WorkspaceRef['origin']['kind'] | undefined {
+  return originKinds.get(workspaceId);
+}
+
 export function bindWorkspaceDocumentRef(
   doc: WorkspaceDoc,
   ref: WorkspaceRef,
   reader?: ImageReader,
 ): void {
   references.set(doc, ref);
+  originKinds.set(ref.workspaceId, ref.origin.kind);
   if (reader) {
     const source = new WeakRef(doc);
     imageReaders.set(doc, async (key) => {
