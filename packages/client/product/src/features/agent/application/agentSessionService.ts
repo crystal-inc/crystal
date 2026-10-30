@@ -55,7 +55,8 @@ export interface AgentSessionService {
   captureLaunch(documentId: string): AgentChatLaunch;
   /** Capture a foreground document reader before subscribing to existing history. */
   openReader?(documentId: string, sessionId: string): void;
-  listModels(): Promise<AgentModelCatalog>;
+  /** The models a new session for this document may pin (a local document: the device agent's). */
+  listModels(documentId?: string): Promise<AgentModelCatalog>;
   listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
   createSession(
     input: Readonly<{ documentId: string; model: AgentSessionModelOption }>,
@@ -97,7 +98,16 @@ export interface AgentRequestCapture {
   readonly api: Pick<ApiClient, 'agent'>;
   getAuthorization(): Promise<RequestAuthorization>;
   readonly signal?: AbortSignal;
+  /**
+   * The agent runs on this device (a local document): its own models, no device
+   * connection to establish or rebind, and no uploads. Its lifetime is the product's,
+   * so switching between it and a hosted origin retires neither.
+   */
+  readonly onDevice?: true;
 }
+
+/** The device agent ignores the device grant; the contract still requires one. */
+const ON_DEVICE_GRANT = { deviceId: 'on-device', connectionId: 'on-device' };
 export interface AgentSessionServiceDependencies {
   captureRequest?(documentId?: string): AgentRequestCapture;
   readonly api: Pick<ApiClient, 'agent'>;
@@ -168,7 +178,7 @@ export function createAgentSessionService(
       doc && doc.id === documentId ? getWorkspaceEditAuthority(doc) : undefined;
     if (authority) mutationGuards.set(request, authority.assertCanEdit);
     request.signal?.throwIfAborted();
-    if (request.signal !== activeSignal) {
+    if (!request.onDevice && request.signal !== activeSignal) {
       activeSignal?.removeEventListener('abort', retireOwner);
       if (activeSignal) drafts.clear();
       clearCaptured();
@@ -314,7 +324,8 @@ export function createAgentSessionService(
   const unsubscribeDevice = deps.subscribeDeviceConnected?.((device) => {
     connectedDevice = device;
     for (const [sessionId, location] of sessionLocations)
-      if (location === 'device') rebindWhenConnected(sessionId, device);
+      if (location === 'device' && !sessionRequests.get(sessionId)?.onDevice)
+        rebindWhenConnected(sessionId, device);
   });
   const timelines = createAgentTimelineRegistry({
     open: (sessionId) => {
@@ -357,7 +368,12 @@ export function createAgentSessionService(
   ): Promise<AgentSessionSummary> => {
     assertMutation(request);
     let created: AgentSessionSummary;
-    if (model.executionLocation === 'crystal')
+    if (request.onDevice)
+      created = await request.api.agent.createSession({
+        documentId,
+        model: { kind: 'device', offeringId: model.id, device: ON_DEVICE_GRANT },
+      });
+    else if (model.executionLocation === 'crystal')
       created = await request.api.agent.createSession({
         documentId,
         model: { kind: 'crystal', modelId: model.id },
@@ -399,6 +415,11 @@ export function createAgentSessionService(
     request = capture(documentId),
   ) => {
     assertMutation(request);
+    if (
+      request.onDevice &&
+      (attachments.length > 0 || existingAttachmentIds.length > 0)
+    )
+      throw new Error('AGENT_ATTACHMENTS_UNAVAILABLE');
     let complete!: (success: boolean) => void;
     const settled = new Promise<boolean>((resolve) => {
       complete = resolve;
@@ -430,7 +451,7 @@ export function createAgentSessionService(
           );
       }
       let deviceId: string | undefined;
-      if (sessionLocations.get(sessionId) === 'device') {
+      if (!request.onDevice && sessionLocations.get(sessionId) === 'device') {
         const device = await deps.connectDevice();
         if (device.kind === 'unavailable')
           throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
@@ -563,6 +584,7 @@ export function createAgentSessionService(
     action: 'resolve' | 'open',
   ) => {
     const request = capture(documentId);
+    if (request.onDevice) return null;
     const device = await deps.connectDevice();
     request.signal?.throwIfAborted();
     if (device.kind !== 'connected') return null;
@@ -584,10 +606,15 @@ export function createAgentSessionService(
       if (!sessionRequests.has(session.sessionId))
         sessionRequests.set(session.sessionId, request);
       sessionLocations.set(session.sessionId, session.model.executionLocation);
-      if (session.model.executionLocation === 'device' && connectedDevice)
+      if (
+        !request.onDevice &&
+        session.model.executionLocation === 'device' &&
+        connectedDevice
+      )
         rebindWhenConnected(session.sessionId, connectedDevice);
     }
     if (
+      !request.onDevice &&
       sessions.some(
         (session) => session.model.executionLocation === 'device',
       ) &&
@@ -629,8 +656,13 @@ export function createAgentSessionService(
       readerRequests.set(sessionId, request);
       timelines.reset(sessionId);
     },
-    async listModels() {
-      const request = capture();
+    async listModels(documentId) {
+      const request = capture(documentId);
+      if (request.onDevice)
+        return {
+          models: (await request.api.agent.listModels({})).models,
+          diagnostics: [],
+        };
       const device = await deps.connectDevice();
       if (device.kind === 'unavailable')
         return crystalOnly(device.diagnostic, request);
