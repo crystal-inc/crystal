@@ -143,6 +143,10 @@ export class CompactPersistence {
   private doc: CompactDocument | null = null;
   private unsubscribe: (() => void) | null = null;
   private logEntries: number;
+  // Snapshot coverage plus the log's contiguous prefix. The document's head
+  // is only the maximum observed sequence: a local ACK can overtake replay.
+  private contiguousSeq: number;
+  private readonly sequencesAhead = new Set<number>();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingWrites = new Set<Promise<void>>();
   private compacting: Promise<void> | null = null;
@@ -150,10 +154,28 @@ export class CompactPersistence {
   /** The first write failure; reported once, and by {@link flush}. */
   private failure: unknown = null;
 
-  private constructor(db: IDBDatabase, release: () => void, logEntries: number) {
+  private constructor(
+    db: IDBDatabase,
+    release: () => void,
+    snapshotHead: number,
+    log: readonly { readonly seq: number }[],
+  ) {
     this.db = db;
     this.releaseDatabase = release;
-    this.logEntries = logEntries;
+    this.logEntries = log.length;
+    this.contiguousSeq = snapshotHead;
+    for (const { seq } of log) this.observeSequence(seq);
+  }
+
+  /** Retain only out-of-order rows until their preceding rows arrive. */
+  private observeSequence(seq: number): void {
+    if (seq <= this.contiguousSeq) return;
+    if (seq !== this.contiguousSeq + 1) {
+      this.sequencesAhead.add(seq);
+      return;
+    }
+    this.contiguousSeq = seq;
+    while (this.sequencesAhead.delete(this.contiguousSeq + 1)) this.contiguousSeq += 1;
   }
 
   /**
@@ -199,7 +221,7 @@ export class CompactPersistence {
       .filter((entry) => entry.seq > (committed?.headSeq ?? 0))
       .sort((a, b) => a.seq - b.seq);
     return {
-      persistence: new CompactPersistence(db, release, log.length),
+      persistence: new CompactPersistence(db, release, committed?.headSeq ?? 0, log),
       stored: {
         snapshot: committed?.snapshot ?? null,
         revision: committed?.revision ?? null,
@@ -268,6 +290,10 @@ export class CompactPersistence {
     tx.objectStore(STATE).put(value, COMMITTED);
     tx.objectStore(LOG).delete(IDBKeyRange.upperBound(headSeq));
     this.track(done(tx));
+    this.contiguousSeq = Math.max(this.contiguousSeq, headSeq);
+    for (const seq of this.sequencesAhead)
+      if (seq <= this.contiguousSeq) this.sequencesAhead.delete(seq);
+    while (this.sequencesAhead.delete(this.contiguousSeq + 1)) this.contiguousSeq += 1;
   }
 
   /** Start recording `doc`'s ledger. */
@@ -288,6 +314,7 @@ export class CompactPersistence {
       tx.objectStore(STATE).put(event.batches.map((batch) => ({ ...batch, ops: [...batch.ops] })), PENDING);
     } else {
       tx.objectStore(LOG).put(event.batch, event.seq);
+      this.observeSequence(event.seq);
       this.logEntries += 1;
       this.scheduleCompaction();
     }
@@ -325,6 +352,9 @@ export class CompactPersistence {
     if (this.compacting) return this.compacting;
     const doc = this.doc;
     if (!doc || this.destroyed) return Promise.resolve();
+    // A snapshot cannot claim rows that are still missing. Keep the old
+    // snapshot and complete WAL; arrival of the missing row schedules again.
+    if (this.contiguousSeq < doc.committed.headSeq) return Promise.resolve();
     if (this.idleTimer !== null) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
