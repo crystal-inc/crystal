@@ -31,6 +31,7 @@ export function focusOverlayRect(input: {
   readonly frameWorld: { x: number; y: number; rotation: number };
   readonly frameSize: { width: number; height: number };
   readonly device: FocusDevice;
+  readonly customWidth?: number | null;
   readonly viewport: ViewportState;
   readonly origin: { x: number; y: number };
 }): FocusOverlayRect {
@@ -39,7 +40,8 @@ export function focusOverlayRect(input: {
   return {
     left: frameWorld.x * viewport.scale + viewport.x - origin.x,
     top: frameWorld.y * viewport.scale + viewport.y - origin.y,
-    width: followsFrame ? frameSize.width : device.width!,
+    width:
+      input.customWidth ?? (followsFrame ? frameSize.width : device.width!),
     height: followsFrame ? frameSize.height : device.height!,
     scale: viewport.scale,
     rotation: frameWorld.rotation,

@@ -86,6 +86,19 @@ A large page streams in (`delta/sceneStream.ts`). Over a committed scene of more
 
 Wire constants live in `render-core/generated/deltaLayoutV2.ts` and must remain aligned with the Rust reader. Apply failures follow the recovery policy in `deltaApplyRecovery.ts`: recoverable mirror drift requests a fresh bulk; wire-version or magic mismatches stop further pushes and notify the host that a consistent bundle is required.
 
+## Canvas clipboard
+
+Clipboard capture and paste clone all copied subtrees as one forest, preserving
+references between roots through the engine's canonical identity rewriter.
+Capture normalizes the selection to unique top-level roots before classifying
+standalone variants; ordinary variant-as-instance and external references retain
+their existing semantics. Browser-imported supporting component definitions may
+declare `companionOfRootId`: their earlier primary root owns the placement delta,
+so definitions remain beside the website when paste centers it in the viewport.
+They participate in atomic insertion, geometry and cleanup while only primary
+roots are returned for selection. Invalid companion ordering/source space is
+rejected before mutation. Resources stay document-owned in the transfer port.
+
 ## Editor chrome
 
 `ChromeProducer` builds a flat, binary chrome state from engine context and transient gesture state. Dedicated collectors cover:

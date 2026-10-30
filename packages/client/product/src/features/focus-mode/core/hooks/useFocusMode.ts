@@ -12,11 +12,24 @@ import {
 export function useFocusMode(): FocusModeState & FocusModeActions {
   const frameId = useFocusModeStore((state) => state.frameId);
   const device = useFocusModeStore((state) => state.device);
+  const customWidth = useFocusModeStore((state) => state.customWidth);
   const history = useFocusModeStore((state) => state.history);
   const enter = useFocusModeStore((state) => state.enter);
   const exit = useFocusModeStore((state) => state.exit);
   const navigate = useFocusModeStore((state) => state.navigate);
   const back = useFocusModeStore((state) => state.back);
   const setDevice = useFocusModeStore((state) => state.setDevice);
-  return { frameId, device, history, enter, exit, navigate, back, setDevice };
+  const setCustomWidth = useFocusModeStore((state) => state.setCustomWidth);
+  return {
+    frameId,
+    device,
+    customWidth,
+    history,
+    enter,
+    exit,
+    navigate,
+    back,
+    setDevice,
+    setCustomWidth,
+  };
 }

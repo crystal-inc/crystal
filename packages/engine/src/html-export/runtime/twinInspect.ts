@@ -112,6 +112,7 @@ function occurrenceOf(
   element: Element,
   style: (el: Element) => Pick<CSSStyleDeclaration, 'transform'>,
 ): TwinOccurrenceQuad | null {
+  if (element.closest('[data-crystal-variant-id][hidden]')) return null;
   const key = element.getAttribute('data-crystal-key') ?? '';
   const nodeId = element.getAttribute('data-crystal-id') ?? '';
   if (

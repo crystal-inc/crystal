@@ -274,7 +274,7 @@ const COMPONENT_FIELD_KEYS: Record<
   componentSet: new Set(['defaultVariantId', 'variantAxes']),
   componentVariant: new Set(['coordinates']),
   componentLayer: new Set(['id']),
-  instance: new Set(['componentSetId', 'variantId']),
+  instance: new Set(['componentSetId', 'variantId', 'interactiveVariants']),
   instanceOverrides: new Set(['properties']),
   componentPropertyDefs: new Set(['definitions']),
   componentPropertyRefs: new Set(['visible', 'characters', 'mainComponent']),
@@ -1200,6 +1200,11 @@ function validateComponentPayload(
     case 'instance':
       assertNonEmptyString(value.componentSetId, `${label}.componentSetId`);
       assertNonEmptyString(value.variantId, `${label}.variantId`);
+      if (value.interactiveVariants !== undefined)
+        assertBoolean(
+          value.interactiveVariants,
+          `${label}.interactiveVariants`,
+        );
       return;
     case 'instanceOverrides':
       assertArray(value.properties, `${label}.properties`);

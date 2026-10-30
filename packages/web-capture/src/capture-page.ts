@@ -18,7 +18,11 @@ import type {
 import { extractPageLayers } from './extract-page-layers';
 import { captureSourceFonts } from './fonts/capture-source-fonts';
 import { releaseCaptureState } from './in-page/release-state';
-import { captureEditableScrollStates } from './pipeline/editable-scroll-states';
+import {
+  captureEditableScrollStates,
+  planEditableScrollStates,
+  type EditableScrollPlan,
+} from './pipeline/editable-scroll-states';
 import { assertCapturePixelBudget } from './pipeline/pixel-budget';
 import { preparePageForCapture } from './pipeline/prepare-page';
 import { resolveCaptureRoot } from './pipeline/resolve-root';
@@ -26,13 +30,13 @@ import { resolveCaptureRoot } from './pipeline/resolve-root';
 /**
  * The one capture step sequence, for any host: pixel budget → start from the top → prepare the
  * page (fonts, images, stability, the full-height lazy-content pass, animations settled) →
- * resolve the element root → extract the layer tree → unfold scroll states → embed the page's
+ * resolve the element root → extract the layer tree → collect local scroll components → embed the page's
  * own fonts. Everything runs under ONE `maxCaptureMs` deadline that `options.signal` can also
  * end; the abandoned work is the host's to tear down with its page.
  *
  * Launching, navigating, screenshots and network policy stay with the host.
  *
- * An element capture (`options.root`) prepares the whole page the same way but does not unfold
+ * An element capture (`options.root`) prepares the whole page the same way but does not sample
  * scroll states: those are composed into the page's own sections, which an element capture
  * does not have.
  *
@@ -45,15 +49,20 @@ export async function capturePage(
 ): Promise<CaptureResult> {
   const startedAt = Date.now();
   const limits = resolveLimits(options);
-  return underDeadline(limits, options.signal, options.log, async (deadline) => {
-    const preparation = await prepare(host, options.viewport, limits);
-    return captureContent(host, preparation, options.root, {
-      limits,
-      startedAt,
-      deadline,
-      ...(options.log ? { log: options.log } : {}),
-    });
-  });
+  return underDeadline(
+    limits,
+    options.signal,
+    options.log,
+    async (deadline) => {
+      const preparation = await prepare(host, options.viewport, limits);
+      return captureContent(host, preparation, options.root, {
+        limits,
+        startedAt,
+        deadline,
+        ...(options.log ? { log: options.log } : {}),
+      });
+    },
+  );
 }
 
 /**
@@ -139,7 +148,10 @@ function resolveLimits(options: {
   viewport: CapturePageOptions['viewport'];
   limits?: Partial<CaptureLimits>;
 }): CaptureLimits {
-  const limits: CaptureLimits = { ...DEFAULT_CAPTURE_LIMITS, ...options.limits };
+  const limits: CaptureLimits = {
+    ...DEFAULT_CAPTURE_LIMITS,
+    ...options.limits,
+  };
   const { viewport } = options;
   assertCapturePixelBudget(
     viewport.width,
@@ -214,6 +226,7 @@ async function captureContent(
   // or signal, and the capture ending (a job started ahead that the font step never consumed)
   // each stop the jobs that have not started and tell the host about the running ones.
   const fontJobs = new AbortController();
+  let scrollPlan: EditableScrollPlan | undefined;
   const stopFonts = (): void => fontJobs.abort(deadline.reason);
   deadline.addEventListener('abort', stopFonts, { once: true });
   try {
@@ -237,15 +250,31 @@ async function captureContent(
       ...(rootKey ? { rootKey } : { pageHeight }),
       ...(log ? { log } : {}),
     };
-    let extraction = await extractPageLayers(host, deps);
     if (viewport.fullHeight && !rootKey)
-      extraction = await captureEditableScrollStates(host, extraction, deps);
+      scrollPlan = await planEditableScrollStates(host, deps);
+    let extraction = await extractPageLayers(host, {
+      ...deps,
+      ...(scrollPlan ? { identityKey: `${scrollPlan.key}_identity` } : {}),
+      ...(scrollPlan?.nextViewport
+        ? { nextViewport: scrollPlan.nextViewport }
+        : {}),
+    });
+    if (scrollPlan)
+      extraction = await captureEditableScrollStates(
+        host,
+        extraction,
+        deps,
+        scrollPlan,
+      );
     const { layerTree, warnings: normalizeWarnings } = extraction;
     // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
     // step, the tree keeps its CSS families and the capture says so.
     const sourceFonts = await step(
       'capture exact source fonts',
-      captureSourceFonts(host, layerTree, limits, { signal: fontJobs.signal }),
+      captureSourceFonts(host, layerTree, limits, {
+        signal: fontJobs.signal,
+        faces: extraction.sourceFontFaces ?? [],
+      }),
     ).catch((error: unknown) => {
       if (!(error instanceof CaptureTimeoutError)) throw error;
       fontJobs.abort(error);
@@ -275,6 +304,7 @@ async function captureContent(
   } finally {
     deadline.removeEventListener('abort', stopFonts);
     fontJobs.abort();
+    await scrollPlan?.dispose();
     if (rootKey)
       await step(
         'release the capture root',

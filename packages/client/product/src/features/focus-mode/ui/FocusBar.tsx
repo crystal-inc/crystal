@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { AlertTriangle, X } from '@repo/ui-kit/icons';
+import { Input } from '@repo/ui-kit/inputs/Input';
+import { MAX_FOCUS_WIDTH } from '../core/focusWidth';
 import { FOCUS_DEVICES, isFocusDeviceId } from '../core/focusDevices';
 import { isFocusGlobalKey } from '../core/hooks/useFocusKeyboardGuard';
 import { useFocusOverlayContext } from './FocusOverlayContext';
@@ -47,14 +49,41 @@ function DevicePicker() {
   return (
     <Select
       aria-label='Device'
-      value={state.device}
+      value={state.customWidth === null ? state.device : 'custom'}
       onChange={(value) => {
         if (isFocusDeviceId(value)) actions.setDevice(value);
       }}
-      options={DEVICE_OPTIONS}
+      options={
+        state.customWidth === null
+          ? DEVICE_OPTIONS
+          : [...DEVICE_OPTIONS, { value: 'custom', label: 'Custom' }]
+      }
       menuMinWidth={180}
       className='!h-6 w-40'
     />
+  );
+}
+
+function Width() {
+  const { state, actions } = useFocusOverlayContext();
+  const inputId = useId();
+  if (!state.rect) return null;
+  return (
+    <Input.Provider
+      value={state.rect.width}
+      onChange={actions.setCustomWidth}
+      min={1}
+      max={MAX_FOCUS_WIDTH}
+      precision={0}
+    >
+      <Input.Root variant='inline' className='!h-6 w-24 !px-1.5'>
+        <label htmlFor={inputId} className='text-foreground-muted'>
+          W
+        </label>
+        <Input.Value id={inputId} aria-label='Preview width' />
+        <Input.Suffix>px</Input.Suffix>
+      </Input.Root>
+    </Input.Provider>
   );
 }
 
@@ -111,4 +140,11 @@ function Close() {
   );
 }
 
-export const FocusBar = { Root, Title, DevicePicker, Approximations, Close };
+export const FocusBar = {
+  Root,
+  Title,
+  DevicePicker,
+  Width,
+  Approximations,
+  Close,
+};

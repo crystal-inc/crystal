@@ -29,7 +29,13 @@ import {
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { behaviorSpec } from './behaviorAttr';
 import { canonicalString } from './canonical';
-import { BLEND_MODE_NAMES, effectError, fillError, listError, strokeError } from './paintShape';
+import {
+  BLEND_MODE_NAMES,
+  effectError,
+  fillError,
+  listError,
+  strokeError,
+} from './paintShape';
 import { canonicalNumber, canonicalizeValue } from './numbers';
 import { NODE_TAGS } from './tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
@@ -52,7 +58,9 @@ export interface AttrDiagnostic {
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Draft = Mutable<NodeComponents>;
 
-export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents> {
+export interface AttrSpec<
+  K extends keyof NodeComponents = keyof NodeComponents,
+> {
   readonly attr: string;
   readonly component: K;
   /** Printed even when equal to the type default. */
@@ -95,17 +103,25 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
-  write(value: CrystalAttrValue, draft: Draft, attrs: CrystalAttrs): string | undefined;
+  write(
+    value: CrystalAttrValue,
+    draft: Draft,
+    attrs: CrystalAttrs,
+  ): string | undefined;
 }
 
 // ── value codecs ────────────────────────────────────────────────
 
-const isNum = (v: CrystalAttrValue): v is number => typeof v === 'number' && Number.isFinite(v);
+const isNum = (v: CrystalAttrValue): v is number =>
+  typeof v === 'number' && Number.isFinite(v);
 const isStr = (v: CrystalAttrValue): v is string => typeof v === 'string';
 const isBool = (v: CrystalAttrValue): v is boolean => typeof v === 'boolean';
-const isObj = (v: CrystalAttrValue): v is { readonly [key: string]: CrystalAttrValue } =>
+const isObj = (
+  v: CrystalAttrValue,
+): v is { readonly [key: string]: CrystalAttrValue } =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
-const isArr = (v: CrystalAttrValue): v is readonly CrystalAttrValue[] => Array.isArray(v);
+const isArr = (v: CrystalAttrValue): v is readonly CrystalAttrValue[] =>
+  Array.isArray(v);
 const oneOf =
   <T extends string>(values: readonly T[]) =>
   (v: CrystalAttrValue): v is T =>
@@ -122,7 +138,10 @@ function ensure<K extends keyof NodeComponents>(
 }
 
 /** A single field of one component with a predicate-validated primitive/JSON value. */
-function field<K extends keyof NodeComponents, F extends keyof NonNullable<NodeComponents[K]>>(
+function field<
+  K extends keyof NodeComponents,
+  F extends keyof NonNullable<NodeComponents[K]>,
+>(
   attr: string,
   component: K,
   fieldName: F,
@@ -137,13 +156,18 @@ function field<K extends keyof NodeComponents, F extends keyof NonNullable<NodeC
     read(components) {
       const comp = components[component];
       if (comp === undefined) return undefined;
-      const value = (comp as NonNullable<NodeComponents[K]>)[fieldName] as unknown;
+      const value = (comp as NonNullable<NodeComponents[K]>)[
+        fieldName
+      ] as unknown;
       if (value === undefined || options.omitWhen?.(value)) return undefined;
       return value as CrystalAttrValue;
     },
     write(value, draft) {
-      if (!guard(value)) return `${attr}: unexpected value ${JSON.stringify(value)}`;
-      (ensure(draft, component, seed) as unknown as Record<string, unknown>)[fieldName as string] = value;
+      if (!guard(value))
+        return `${attr}: unexpected value ${JSON.stringify(value)}`;
+      (ensure(draft, component, seed) as unknown as Record<string, unknown>)[
+        fieldName as string
+      ] = value;
       return undefined;
     },
   };
@@ -170,7 +194,8 @@ function nestedField<K extends keyof NodeComponents>(
       return get(comp as NonNullable<NodeComponents[K]>);
     },
     write(value, draft) {
-      if (!guard(value)) return `${attr}: unexpected value ${JSON.stringify(value)}`;
+      if (!guard(value))
+        return `${attr}: unexpected value ${JSON.stringify(value)}`;
       set(ensure(draft, component, seed), value);
       return undefined;
     },
@@ -211,8 +236,19 @@ const seeds = {
   strokes: () => ({ strokes: [] }),
   cornerRadius: () => ({ cornerRadius: uniformValue(0) }),
   cornerSmoothing: () => ({ cornerSmoothing: 0 }),
-  transform: (): TransformComponent => ({ x: 0, y: 0, width: 100, height: 100, rotation: 0 }),
-  appearance: () => ({ opacity: 1, visible: true, locked: false, blendMode: 'normal' as const }),
+  transform: (): TransformComponent => ({
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    rotation: 0,
+  }),
+  appearance: () => ({
+    opacity: 1,
+    visible: true,
+    locked: false,
+    blendMode: 'normal' as const,
+  }),
 };
 
 // ── fill / stroke shorthand ─────────────────────────────────────
@@ -236,16 +272,34 @@ function printedItems<T extends { readonly referenceId?: string }>(
     const [keyKind, id] = key.split(':');
     if (keyKind === kind && id) bound.add(id);
   }
-  if (items.every((item) => item.referenceId === undefined || bound.has(item.referenceId))) return items;
+  if (
+    items.every(
+      (item) => item.referenceId === undefined || bound.has(item.referenceId),
+    )
+  )
+    return items;
   return items.map((item) => {
-    if (item.referenceId === undefined || bound.has(item.referenceId)) return item;
+    if (item.referenceId === undefined || bound.has(item.referenceId))
+      return item;
     const { referenceId: _referenceId, ...rest } = item;
     return rest as unknown as T;
   });
 }
 
-function isPlainSolid(item: { paint: { type: string; color?: { a: number } }; opacity: number; visible: boolean; blendMode?: string; referenceId?: string }): boolean {
-  return item.paint.type === 'solid' && item.opacity === 1 && item.visible && item.blendMode === undefined && item.referenceId === undefined;
+function isPlainSolid(item: {
+  paint: { type: string; color?: { a: number } };
+  opacity: number;
+  visible: boolean;
+  blendMode?: string;
+  referenceId?: string;
+}): boolean {
+  return (
+    item.paint.type === 'solid' &&
+    item.opacity === 1 &&
+    item.visible &&
+    item.blendMode === undefined &&
+    item.referenceId === undefined
+  );
 }
 
 function hexOf(color: { r: number; g: number; b: number; a: number }): string {
@@ -260,8 +314,18 @@ function hexOf(color: { r: number; g: number; b: number; a: number }): string {
  * is about to print IS what the round-trip check must run on, or the decision
  * and the printed value can disagree.
  */
-function canonicalColor(color: { r: number; g: number; b: number; a: number }): { r: number; g: number; b: number; a: number } {
-  return { r: canonicalNumber(color.r), g: canonicalNumber(color.g), b: canonicalNumber(color.b), a: canonicalNumber(color.a) };
+function canonicalColor(color: {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}): { r: number; g: number; b: number; a: number } {
+  return {
+    r: canonicalNumber(color.r),
+    g: canonicalNumber(color.g),
+    b: canonicalNumber(color.b),
+    a: canonicalNumber(color.a),
+  };
 }
 
 /**
@@ -281,9 +345,19 @@ function canonicalColor(color: { r: number; g: number; b: number; a: number }): 
  * `0.2`) both answer yes to immediately, while a genuinely lossy value
  * (`a: 0.5` — `127.5` has no exact byte) still correctly answers no.
  */
-function hexRoundTrips(color: { r: number; g: number; b: number; a: number }): boolean {
+function hexRoundTrips(color: {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}): boolean {
   const back = canonicalColor(hexToRgba(hexOf(color)));
-  return back.r === color.r && back.g === color.g && back.b === color.b && back.a === color.a;
+  return (
+    back.r === color.r &&
+    back.g === color.g &&
+    back.b === color.b &&
+    back.a === color.a
+  );
 }
 
 const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -298,7 +372,9 @@ export function fillsToAttrValue(fills: readonly Fill[]): CrystalAttrValue {
   return fills as unknown as CrystalAttrValue;
 }
 
-export function fillsFromAttrValue(value: CrystalAttrValue): { fills: Fill[]; error?: never } | { error: string; fills?: never } {
+export function fillsFromAttrValue(
+  value: CrystalAttrValue,
+): { fills: Fill[]; error?: never } | { error: string; fills?: never } {
   if (isStr(value)) {
     if (!HEX.test(value)) return { error: `fill: not a hex color: ${value}` };
     return { fills: [solidFill(hexToRgba(value))] };
@@ -316,7 +392,9 @@ const fillSpec: AttrSpec<'fills'> = {
   alwaysPrint: true,
   read(components) {
     const stored = components.fills?.fills;
-    return stored === undefined ? undefined : fillsToAttrValue(printedItems(components, 'fill', stored));
+    return stored === undefined
+      ? undefined
+      : fillsToAttrValue(printedItems(components, 'fill', stored));
   },
   write(value, draft) {
     const parsed = fillsFromAttrValue(value);
@@ -358,8 +436,15 @@ const strokeSpec: AttrSpec<'strokes'> = {
       // An invalid companion reports under its OWN name (see `strokeCompanion`); the
       // shorthand itself still builds, with that companion's default in its place.
       const width = isStrokeWidth(attrs.strokeWidth) ? attrs.strokeWidth : 1;
-      const align = isStrokeAlign(attrs.strokeAlign) ? attrs.strokeAlign : 'center';
-      const stroke: Stroke = { ...createDefaultStroke(), paint: { type: 'solid', color: hexToRgba(value) }, weight: uniformValue(width), position: align };
+      const align = isStrokeAlign(attrs.strokeAlign)
+        ? attrs.strokeAlign
+        : 'center';
+      const stroke: Stroke = {
+        ...createDefaultStroke(),
+        paint: { type: 'solid', color: hexToRgba(value) },
+        weight: uniformValue(width),
+        position: align,
+      };
       draft.strokes = { strokes: [stroke] };
       return undefined;
     }
@@ -373,8 +458,12 @@ const strokeSpec: AttrSpec<'strokes'> = {
   },
 };
 
-const isStrokeWidth = (v: CrystalAttrValue | undefined): v is number => v !== undefined && isNum(v) && v >= 0;
-const isStrokeAlign = (v: CrystalAttrValue | undefined): v is Stroke['position'] => v !== undefined && oneOf(['inside', 'outside', 'center'] as const)(v);
+const isStrokeWidth = (v: CrystalAttrValue | undefined): v is number =>
+  v !== undefined && isNum(v) && v >= 0;
+const isStrokeAlign = (
+  v: CrystalAttrValue | undefined,
+): v is Stroke['position'] =>
+  v !== undefined && oneOf(['inside', 'outside', 'center'] as const)(v);
 
 /**
  * Companion of `stroke`: printed only for the shorthand form, consumed by `stroke`'s write.
@@ -396,12 +485,19 @@ function strokeCompanion(
       const stored = components.strokes?.strokes;
       const strokes = stored && printedItems(components, 'stroke', stored);
       const only = strokes?.length === 1 ? strokes[0]! : null;
-      if (!only || only.paint.type !== 'solid' || !isPlainStroke(only) || !hexRoundTrips(canonicalColor(only.paint.color))) return undefined;
+      if (
+        !only ||
+        only.paint.type !== 'solid' ||
+        !isPlainStroke(only) ||
+        !hexRoundTrips(canonicalColor(only.paint.color))
+      )
+        return undefined;
       const value = pick(only);
       return value === defaultValue ? undefined : value;
     },
     write(value, _draft, attrs) {
-      if (typeof attrs.stroke !== 'string') return `${attr}: requires stroke="#hex"`;
+      if (typeof attrs.stroke !== 'string')
+        return `${attr}: requires stroke="#hex"`;
       return valid(value) ? undefined : `${attr}: expected ${expected}`;
     },
   };
@@ -424,9 +520,25 @@ const radiusSpec: AttrSpec<'cornerRadius'> = {
       draft.cornerRadius = { cornerRadius: uniformValue(value) };
       return undefined;
     }
-    if (isArr(value) && value.length === 4 && value.every((v) => isNum(v) && v >= 0)) {
-      const [topLeft, topRight, bottomRight, bottomLeft] = value as [number, number, number, number];
-      draft.cornerRadius = { cornerRadius: perCornerValue({ topLeft, topRight, bottomRight, bottomLeft }) };
+    if (
+      isArr(value) &&
+      value.length === 4 &&
+      value.every((v) => isNum(v) && v >= 0)
+    ) {
+      const [topLeft, topRight, bottomRight, bottomLeft] = value as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      draft.cornerRadius = {
+        cornerRadius: perCornerValue({
+          topLeft,
+          topRight,
+          bottomRight,
+          bottomLeft,
+        }),
+      };
       return undefined;
     }
     return 'radius: expected a non-negative number or [tl, tr, br, bl]';
@@ -464,8 +576,10 @@ const layoutSpec: AttrSpec<'children'> = {
     return layout.direction === 'horizontal' ? 'row' : 'column';
   },
   write(value, draft, attrs) {
-    if (!oneOf(['row', 'column'] as const)(value)) return 'layout: expected "row" or "column"';
-    const direction: FlexDirection = value === 'row' ? 'horizontal' : 'vertical';
+    if (!oneOf(['row', 'column'] as const)(value))
+      return 'layout: expected "row" or "column"';
+    const direction: FlexDirection =
+      value === 'row' ? 'horizontal' : 'vertical';
     const cross = crossOf(direction);
 
     // Each companion validates its OWN value and reports under its own name (see
@@ -473,24 +587,56 @@ const layoutSpec: AttrSpec<'children'> = {
     // bad `gap` never costs the node its `layout` too.
     const pick = <T extends CrystalAttrValue>(attr: string, fallback: T): T => {
       const raw = attrs[attr];
-      return raw !== undefined && LAYOUT_COMPANION_GUARDS[attr]!(raw) ? (raw as T) : fallback;
+      return raw !== undefined && LAYOUT_COMPANION_GUARDS[attr]!(raw)
+        ? (raw as T)
+        : fallback;
     };
-    const padding = pick<CrystalAttrValue>('padding', DEFAULT_FLEX_LAYOUT.padding.top);
-    const sides: [number, number, number, number] = isNum(padding) ? [padding, padding, padding, padding] : (padding as [number, number, number, number]);
-    const justify = pick<FlexLayout['alignment']['horizontal']>('justify', DEFAULT_FLEX_LAYOUT.alignment[direction]);
-    const align = pick<FlexLayout['alignment']['horizontal']>('align', DEFAULT_FLEX_LAYOUT.alignment[cross]);
-    const distribute = pick<FlexLayout['distribution']['mode']>('distribute', DEFAULT_FLEX_LAYOUT.distribution.mode);
+    const padding = pick<CrystalAttrValue>(
+      'padding',
+      DEFAULT_FLEX_LAYOUT.padding.top,
+    );
+    const sides: [number, number, number, number] = isNum(padding)
+      ? [padding, padding, padding, padding]
+      : (padding as [number, number, number, number]);
+    const justify = pick<FlexLayout['alignment']['horizontal']>(
+      'justify',
+      DEFAULT_FLEX_LAYOUT.alignment[direction],
+    );
+    const align = pick<FlexLayout['alignment']['horizontal']>(
+      'align',
+      DEFAULT_FLEX_LAYOUT.alignment[cross],
+    );
+    const distribute = pick<FlexLayout['distribution']['mode']>(
+      'distribute',
+      DEFAULT_FLEX_LAYOUT.distribution.mode,
+    );
     const gap = pick<number>('gap', DEFAULT_FLEX_LAYOUT.distribution.gap);
     const reverseZ = pick<boolean>('reverseZ', false);
-    const wSizing = pick<FlexLayout['sizing']['horizontal']>('wSizing', DEFAULT_FLEX_LAYOUT.sizing.horizontal);
-    const hSizing = pick<FlexLayout['sizing']['vertical']>('hSizing', DEFAULT_FLEX_LAYOUT.sizing.vertical);
+    const wSizing = pick<FlexLayout['sizing']['horizontal']>(
+      'wSizing',
+      DEFAULT_FLEX_LAYOUT.sizing.horizontal,
+    );
+    const hSizing = pick<FlexLayout['sizing']['vertical']>(
+      'hSizing',
+      DEFAULT_FLEX_LAYOUT.sizing.vertical,
+    );
     const wrap = pick<boolean>('wrap', DEFAULT_FLEX_LAYOUT.wrap);
-    const wrapAlign = pick<FlexLayout['counterAxis']['mode']>('wrapAlign', DEFAULT_FLEX_LAYOUT.counterAxis.mode);
+    const wrapAlign = pick<FlexLayout['counterAxis']['mode']>(
+      'wrapAlign',
+      DEFAULT_FLEX_LAYOUT.counterAxis.mode,
+    );
     const wrapGapRaw = attrs.wrapGap;
-    const wrapGap = wrapGapRaw !== undefined && isNum(wrapGapRaw) ? wrapGapRaw : undefined;
-    const strokeInLayout = pick<boolean>('strokeInLayout', DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout);
+    const wrapGap =
+      wrapGapRaw !== undefined && isNum(wrapGapRaw) ? wrapGapRaw : undefined;
+    const strokeInLayout = pick<boolean>(
+      'strokeInLayout',
+      DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout,
+    );
 
-    const alignment: FlexLayout['alignment'] = { horizontal: 'start', vertical: 'start' };
+    const alignment: FlexLayout['alignment'] = {
+      horizontal: 'start',
+      vertical: 'start',
+    };
     alignment[direction] = justify;
     alignment[cross] = align;
 
@@ -502,9 +648,17 @@ const layoutSpec: AttrSpec<'children'> = {
       alignment,
       distribution: { mode: distribute, gap },
       wrap,
-      counterAxis: wrapGap === undefined ? { mode: wrapAlign } : { mode: wrapAlign, gap: wrapGap },
+      counterAxis:
+        wrapGap === undefined
+          ? { mode: wrapAlign }
+          : { mode: wrapAlign, gap: wrapGap },
       stacking: reverseZ ? 'first-on-top' : 'last-on-top',
-      padding: { top: sides[0], right: sides[1], bottom: sides[2], left: sides[3] },
+      padding: {
+        top: sides[0],
+        right: sides[1],
+        bottom: sides[2],
+        left: sides[3],
+      },
       strokesIncludedInLayout: strokeInLayout,
     };
     return undefined;
@@ -512,7 +666,9 @@ const layoutSpec: AttrSpec<'children'> = {
 };
 
 /** What each `layout` companion accepts — its own write reports anything else under its own name. */
-const LAYOUT_COMPANION_GUARDS: Readonly<Record<string, (v: CrystalAttrValue) => boolean>> = {
+const LAYOUT_COMPANION_GUARDS: Readonly<
+  Record<string, (v: CrystalAttrValue) => boolean>
+> = {
   justify: oneOf(ALIGNMENTS),
   align: oneOf(ALIGNMENTS),
   distribute: oneOf(DISTRIBUTIONS),
@@ -528,7 +684,10 @@ const LAYOUT_COMPANION_GUARDS: Readonly<Record<string, (v: CrystalAttrValue) => 
 };
 
 /** Companion of `layout`: printed when the layout exists and the value differs from the layout default. */
-function layoutCompanion(attr: string, pick: (layout: FlexLayout) => CrystalAttrValue | undefined): AttrSpec<'children'> {
+function layoutCompanion(
+  attr: string,
+  pick: (layout: FlexLayout) => CrystalAttrValue | undefined,
+): AttrSpec<'children'> {
   return {
     attr,
     component: 'children',
@@ -538,34 +697,64 @@ function layoutCompanion(attr: string, pick: (layout: FlexLayout) => CrystalAttr
       return layout ? pick(layout) : undefined;
     },
     write(value, _draft, attrs) {
-      if (attrs.layout === undefined) return `${attr}: requires layout="row" or "column"`;
-      return LAYOUT_COMPANION_GUARDS[attr]!(value) ? undefined : `${attr}: unexpected value ${JSON.stringify(value)}`;
+      if (attrs.layout === undefined)
+        return `${attr}: requires layout="row" or "column"`;
+      return LAYOUT_COMPANION_GUARDS[attr]!(value)
+        ? undefined
+        : `${attr}: unexpected value ${JSON.stringify(value)}`;
     },
   };
 }
 
-const justifyCompanion = layoutCompanion('justify', (l) => (l.alignment[l.direction] === 'start' ? undefined : l.alignment[l.direction]));
+const justifyCompanion = layoutCompanion('justify', (l) =>
+  l.alignment[l.direction] === 'start' ? undefined : l.alignment[l.direction],
+);
 const alignCompanion = layoutCompanion('align', (l) => {
   const cross = l.alignment[crossOf(l.direction)];
   return cross === 'start' ? undefined : cross;
 });
-const distributeCompanion = layoutCompanion('distribute', (l) => (l.distribution.mode === 'packed' ? undefined : l.distribution.mode));
-const gapCompanion = layoutCompanion('gap', (l) => (l.distribution.gap === DEFAULT_FLEX_LAYOUT.distribution.gap ? undefined : l.distribution.gap));
+const distributeCompanion = layoutCompanion('distribute', (l) =>
+  l.distribution.mode === 'packed' ? undefined : l.distribution.mode,
+);
+const gapCompanion = layoutCompanion('gap', (l) =>
+  l.distribution.gap === DEFAULT_FLEX_LAYOUT.distribution.gap
+    ? undefined
+    : l.distribution.gap,
+);
 const paddingCompanion = layoutCompanion('padding', (l) => {
   const { top: t, right: r, bottom: b, left: lft } = l.padding;
   const d = DEFAULT_FLEX_LAYOUT.padding;
-  if (t === d.top && r === d.right && b === d.bottom && lft === d.left) return undefined;
+  if (t === d.top && r === d.right && b === d.bottom && lft === d.left)
+    return undefined;
   if (t === r && r === b && b === lft) return t;
   return [t, r, b, lft];
 });
-const wSizingCompanion = layoutCompanion('wSizing', (l) => (l.sizing.horizontal === DEFAULT_FLEX_LAYOUT.sizing.horizontal ? undefined : l.sizing.horizontal));
-const hSizingCompanion = layoutCompanion('hSizing', (l) => (l.sizing.vertical === DEFAULT_FLEX_LAYOUT.sizing.vertical ? undefined : l.sizing.vertical));
-const reverseZCompanion = layoutCompanion('reverseZ', (l) => (l.stacking === 'first-on-top' ? true : undefined));
-const wrapCompanion = layoutCompanion('wrap', (l) => (l.wrap ? true : undefined));
-const wrapAlignCompanion = layoutCompanion('wrapAlign', (l) => (l.counterAxis.mode === DEFAULT_FLEX_LAYOUT.counterAxis.mode ? undefined : l.counterAxis.mode));
+const wSizingCompanion = layoutCompanion('wSizing', (l) =>
+  l.sizing.horizontal === DEFAULT_FLEX_LAYOUT.sizing.horizontal
+    ? undefined
+    : l.sizing.horizontal,
+);
+const hSizingCompanion = layoutCompanion('hSizing', (l) =>
+  l.sizing.vertical === DEFAULT_FLEX_LAYOUT.sizing.vertical
+    ? undefined
+    : l.sizing.vertical,
+);
+const reverseZCompanion = layoutCompanion('reverseZ', (l) =>
+  l.stacking === 'first-on-top' ? true : undefined,
+);
+const wrapCompanion = layoutCompanion('wrap', (l) =>
+  l.wrap ? true : undefined,
+);
+const wrapAlignCompanion = layoutCompanion('wrapAlign', (l) =>
+  l.counterAxis.mode === DEFAULT_FLEX_LAYOUT.counterAxis.mode
+    ? undefined
+    : l.counterAxis.mode,
+);
 const wrapGapCompanion = layoutCompanion('wrapGap', (l) => l.counterAxis.gap);
 const strokeInLayoutCompanion = layoutCompanion('strokeInLayout', (l) =>
-  l.strokesIncludedInLayout === DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout ? undefined : l.strokesIncludedInLayout,
+  l.strokesIncludedInLayout === DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout
+    ? undefined
+    : l.strokesIncludedInLayout,
 );
 
 // ── auto-layout item placement (`layoutChild`) ──────────────────
@@ -584,7 +773,10 @@ const absoluteSpec = nestedField<'layoutChild'>(
 const sizeWSpec = nestedField<'layoutChild'>(
   'sizeW',
   'layoutChild',
-  (c) => (c.sizing.horizontal === DEFAULT_FLEX_ITEM_LAYOUT.sizing.horizontal ? undefined : c.sizing.horizontal),
+  (c) =>
+    c.sizing.horizontal === DEFAULT_FLEX_ITEM_LAYOUT.sizing.horizontal
+      ? undefined
+      : c.sizing.horizontal,
   (c, v) => {
     c.sizing.horizontal = v as FlexItemLayout['sizing']['horizontal'];
   },
@@ -595,7 +787,10 @@ const sizeWSpec = nestedField<'layoutChild'>(
 const sizeHSpec = nestedField<'layoutChild'>(
   'sizeH',
   'layoutChild',
-  (c) => (c.sizing.vertical === DEFAULT_FLEX_ITEM_LAYOUT.sizing.vertical ? undefined : c.sizing.vertical),
+  (c) =>
+    c.sizing.vertical === DEFAULT_FLEX_ITEM_LAYOUT.sizing.vertical
+      ? undefined
+      : c.sizing.vertical,
   (c, v) => {
     c.sizing.vertical = v as FlexItemLayout['sizing']['vertical'];
   },
@@ -649,8 +844,12 @@ const maxHSpec = nestedField<'layoutChild'>(
 
 // ── the table ───────────────────────────────────────────────────
 
-const tf = (attr: string, fieldName: keyof TransformComponent, guard: (v: CrystalAttrValue) => boolean, options?: { alwaysPrint?: boolean; omitWhen?: (v: unknown) => boolean }) =>
-  field(attr, 'transform', fieldName, guard, seeds.transform, options);
+const tf = (
+  attr: string,
+  fieldName: keyof TransformComponent,
+  guard: (v: CrystalAttrValue) => boolean,
+  options?: { alwaysPrint?: boolean; omitWhen?: (v: unknown) => boolean },
+) => field(attr, 'transform', fieldName, guard, seeds.transform, options);
 
 export const ATTR_SPECS = [
   // identity is handled by the caller; `name` is the first attribute
@@ -661,31 +860,72 @@ export const ATTR_SPECS = [
   tf('rotation', 'rotation', isNum),
   tf('skew', 'skew', isNum, { omitWhen: (v) => v === 0 }),
   tf('flipH', 'flipHorizontal', isBool, { omitWhen: (v) => v === false }),
-  field('opacity', 'appearance', 'opacity', (v) => isNum(v) && v >= 0 && v <= 1, seeds.appearance),
+  field(
+    'opacity',
+    'appearance',
+    'opacity',
+    (v) => isNum(v) && v >= 0 && v <= 1,
+    seeds.appearance,
+  ),
   field('visible', 'appearance', 'visible', isBool, seeds.appearance),
   field('locked', 'appearance', 'locked', isBool, seeds.appearance),
-  field('blend', 'appearance', 'blendMode', oneOf(BLEND_MODE_NAMES), seeds.appearance),
+  field(
+    'blend',
+    'appearance',
+    'blendMode',
+    oneOf(BLEND_MODE_NAMES),
+    seeds.appearance,
+  ),
   fillSpec,
   strokeSpec,
-  strokeCompanion('strokeWidth', (s) => (s.weight.kind === 'uniform' ? s.weight.value : 1), 1, isStrokeWidth, 'a non-negative number'),
-  strokeCompanion('strokeAlign', (s) => s.position, 'center', isStrokeAlign, 'inside | outside | center'),
+  strokeCompanion(
+    'strokeWidth',
+    (s) => (s.weight.kind === 'uniform' ? s.weight.value : 1),
+    1,
+    isStrokeWidth,
+    'a non-negative number',
+  ),
+  strokeCompanion(
+    'strokeAlign',
+    (s) => s.position,
+    'center',
+    isStrokeAlign,
+    'inside | outside | center',
+  ),
   {
     attr: 'effects',
     component: 'effects',
     read: (components) => {
       const stored = components.effects?.effects;
-      return stored && (printedItems(components, 'effect', stored) as unknown as CrystalAttrValue);
+      return (
+        stored &&
+        (printedItems(
+          components,
+          'effect',
+          stored,
+        ) as unknown as CrystalAttrValue)
+      );
     },
     write(value, draft) {
       if (!isArr(value)) return 'effects: expected an array of effects';
       const error = listError(value, 'effects', effectError);
       if (error) return error;
-      draft.effects = { effects: value as unknown as NonNullable<NodeComponents['effects']>['effects'] };
+      draft.effects = {
+        effects: value as unknown as NonNullable<
+          NodeComponents['effects']
+        >['effects'],
+      };
       return undefined;
     },
   } satisfies AttrSpec<'effects'>,
   radiusSpec,
-  field('smoothing', 'cornerSmoothing', 'cornerSmoothing', (v) => isNum(v) && v >= 0 && v <= 1, seeds.cornerSmoothing),
+  field(
+    'smoothing',
+    'cornerSmoothing',
+    'cornerSmoothing',
+    (v) => isNum(v) && v >= 0 && v <= 1,
+    seeds.cornerSmoothing,
+  ),
   field('clip', 'children', 'clipContent', isBool, seeds.children),
   layoutSpec,
   justifyCompanion,
@@ -707,57 +947,212 @@ export const ATTR_SPECS = [
   maxWSpec,
   minHSpec,
   maxHSpec,
-  field('hConstraint', 'constraints', 'horizontal', oneOf(['min', 'max', 'center', 'stretch', 'scale'] as const), seeds.constraints),
-  field('vConstraint', 'constraints', 'vertical', oneOf(['min', 'max', 'center', 'stretch', 'scale'] as const), seeds.constraints),
-  field('grids', 'layoutGrids', 'grids', (v) => isArr(v) && v.every(isObj), seeds.layoutGrids),
-  field('autoResize', 'text', 'autoResize', oneOf(['fixed', 'auto-height', 'auto-width', 'auto-both'] as const), textSeed),
-  field('vAlign', 'text', 'verticalAlign', oneOf(['top', 'middle', 'bottom'] as const), textSeed),
-  field('truncate', 'text', 'textTruncation', oneOf(['none', 'ending'] as const), textSeed),
-  field('maxLines', 'text', 'maxLines', (v) => v === null || (isNum(v) && v >= 1), textSeed),
-  field('leadingTrim', 'text', 'leadingTrim', oneOf(['none', 'cap-height'] as const), textSeed),
+  field(
+    'hConstraint',
+    'constraints',
+    'horizontal',
+    oneOf(['min', 'max', 'center', 'stretch', 'scale'] as const),
+    seeds.constraints,
+  ),
+  field(
+    'vConstraint',
+    'constraints',
+    'vertical',
+    oneOf(['min', 'max', 'center', 'stretch', 'scale'] as const),
+    seeds.constraints,
+  ),
+  field(
+    'grids',
+    'layoutGrids',
+    'grids',
+    (v) => isArr(v) && v.every(isObj),
+    seeds.layoutGrids,
+  ),
+  field(
+    'autoResize',
+    'text',
+    'autoResize',
+    oneOf(['fixed', 'auto-height', 'auto-width', 'auto-both'] as const),
+    textSeed,
+  ),
+  field(
+    'vAlign',
+    'text',
+    'verticalAlign',
+    oneOf(['top', 'middle', 'bottom'] as const),
+    textSeed,
+  ),
+  field(
+    'truncate',
+    'text',
+    'textTruncation',
+    oneOf(['none', 'ending'] as const),
+    textSeed,
+  ),
+  field(
+    'maxLines',
+    'text',
+    'maxLines',
+    (v) => v === null || (isNum(v) && v >= 1),
+    textSeed,
+  ),
+  field(
+    'leadingTrim',
+    'text',
+    'leadingTrim',
+    oneOf(['none', 'cap-height'] as const),
+    textSeed,
+  ),
   field('hangingPunct', 'text', 'hangingPunctuation', isBool, textSeed),
   field('hangingList', 'text', 'hangingList', isBool, textSeed),
-  field('points', 'points', 'points', (v) => isArr(v) && v.every((p) => isArr(p) && p.length === 2 && p.every(isNum)), seeds.points),
-  field('startHead', 'endpoints', 'start', oneOf(ENDPOINT_STYLES), seeds.endpoints),
+  field(
+    'points',
+    'points',
+    'points',
+    (v) =>
+      isArr(v) && v.every((p) => isArr(p) && p.length === 2 && p.every(isNum)),
+    seeds.points,
+  ),
+  field(
+    'startHead',
+    'endpoints',
+    'start',
+    oneOf(ENDPOINT_STYLES),
+    seeds.endpoints,
+  ),
   field('endHead', 'endpoints', 'end', oneOf(ENDPOINT_STYLES), seeds.endpoints),
   field('src', 'image', 'src', isStr, seeds.image),
-  field('fit', 'image', 'fit', oneOf(['fill', 'contain', 'cover', 'crop', 'tile'] as const), seeds.image),
+  field(
+    'fit',
+    'image',
+    'fit',
+    oneOf(['fill', 'contain', 'cover', 'crop', 'tile'] as const),
+    seeds.image,
+  ),
   field('adjustments', 'image', 'adjustments', isObj, seeds.image),
-  field('crop', 'image', 'cropTransform', (v) => isArr(v) && v.length === 6 && v.every(isNum), seeds.image),
-  field('tileScale', 'image', 'tileScale', (v) => isNum(v) && v > 0, seeds.image),
-  field('subPaths', 'path', 'subPaths', (v) => isArr(v) && v.every(isObj), seeds.path),
-  field('fillRule', 'path', 'fillRule', oneOf(['nonzero', 'evenodd'] as const), seeds.path),
-  field('sides', 'radialShape', 'pointCount', (v) => isNum(v) && Number.isInteger(v) && v >= 3 && v <= 60, seeds.radialShape),
-  field('innerRatio', 'radialShape', 'innerRatio', (v) => isNum(v) && v >= 0 && v <= 1, seeds.radialShape),
-  field('exports', 'exportSettings', 'settings', (v) => isArr(v) && v.every(isObj), seeds.exportSettings),
-  field('defaultVariant', 'componentSet', 'defaultVariantId', isStr, seeds.componentSet),
-  field('axes', 'componentSet', 'variantAxes', (v) => isArr(v) && v.every(isObj), seeds.componentSet),
-  field('variant', 'componentVariant', 'coordinates', isObj, seeds.componentVariant),
+  field(
+    'crop',
+    'image',
+    'cropTransform',
+    (v) => isArr(v) && v.length === 6 && v.every(isNum),
+    seeds.image,
+  ),
+  field(
+    'tileScale',
+    'image',
+    'tileScale',
+    (v) => isNum(v) && v > 0,
+    seeds.image,
+  ),
+  field(
+    'subPaths',
+    'path',
+    'subPaths',
+    (v) => isArr(v) && v.every(isObj),
+    seeds.path,
+  ),
+  field(
+    'fillRule',
+    'path',
+    'fillRule',
+    oneOf(['nonzero', 'evenodd'] as const),
+    seeds.path,
+  ),
+  field(
+    'sides',
+    'radialShape',
+    'pointCount',
+    (v) => isNum(v) && Number.isInteger(v) && v >= 3 && v <= 60,
+    seeds.radialShape,
+  ),
+  field(
+    'innerRatio',
+    'radialShape',
+    'innerRatio',
+    (v) => isNum(v) && v >= 0 && v <= 1,
+    seeds.radialShape,
+  ),
+  field(
+    'exports',
+    'exportSettings',
+    'settings',
+    (v) => isArr(v) && v.every(isObj),
+    seeds.exportSettings,
+  ),
+  field(
+    'defaultVariant',
+    'componentSet',
+    'defaultVariantId',
+    isStr,
+    seeds.componentSet,
+  ),
+  field(
+    'axes',
+    'componentSet',
+    'variantAxes',
+    (v) => isArr(v) && v.every(isObj),
+    seeds.componentSet,
+  ),
+  field(
+    'variant',
+    'componentVariant',
+    'coordinates',
+    isObj,
+    seeds.componentVariant,
+  ),
   {
     attr: 'layer',
     component: 'componentLayer',
     read: (components) => components.componentLayer?.id,
     write(value, draft) {
-      if (!isStr(value) || value === '') return 'layer: expected a non-empty string';
+      if (!isStr(value) || value === '')
+        return 'layer: expected a non-empty string';
       draft.componentLayer = { id: componentLayerId(value) };
       return undefined;
     },
   } satisfies AttrSpec<'componentLayer'>,
   field('of', 'instance', 'variantId', isStr, seeds.instance),
   field('ofSet', 'instance', 'componentSetId', isStr, seeds.instance),
-  field('overrides', 'instanceOverrides', 'properties', (v) => isArr(v) && v.every(isObj), seeds.instanceOverrides),
-  field('propDefs', 'componentPropertyDefs', 'definitions', (v) => isArr(v) && v.every(isObj), seeds.componentPropertyDefs),
+  field(
+    'interactiveVariants',
+    'instance',
+    'interactiveVariants',
+    isBool,
+    seeds.instance,
+  ),
+  field(
+    'overrides',
+    'instanceOverrides',
+    'properties',
+    (v) => isArr(v) && v.every(isObj),
+    seeds.instanceOverrides,
+  ),
+  field(
+    'propDefs',
+    'componentPropertyDefs',
+    'definitions',
+    (v) => isArr(v) && v.every(isObj),
+    seeds.componentPropertyDefs,
+  ),
   {
     attr: 'propRefs',
     component: 'componentPropertyRefs',
-    read: (components) => components.componentPropertyRefs as CrystalAttrValue | undefined,
+    read: (components) =>
+      components.componentPropertyRefs as CrystalAttrValue | undefined,
     write(value, draft) {
       if (!isObj(value)) return 'propRefs: expected an object';
-      draft.componentPropertyRefs = value as NodeComponents['componentPropertyRefs'];
+      draft.componentPropertyRefs =
+        value as NodeComponents['componentPropertyRefs'];
       return undefined;
     },
   } satisfies AttrSpec<'componentPropertyRefs'>,
-  field('props', 'componentProperties', 'values', isObj, seeds.componentProperties),
+  field(
+    'props',
+    'componentProperties',
+    'values',
+    isObj,
+    seeds.componentProperties,
+  ),
   field('bind', 'valueSources', 'sources', isObj, seeds.valueSources),
   behaviorSpec,
   field('themes', 'themeOverrides', 'overrides', isObj, seeds.themeOverrides),
@@ -768,31 +1163,52 @@ function textSeed(): never {
   throw new Error('text attributes are only valid on Text nodes');
 }
 
-export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]));
+export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(
+  ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]),
+);
 
 /**
  * Summary attribute names printed on collapsed lines; parsing accepts and ignores them.
  * A summary name must never shadow a real attribute, or parsing would discard that attribute.
  */
-export const SUMMARY_ATTRS: ReadonlySet<string> = summaryAttrs(ATTR_SPECS as readonly AttrSpec[], ATTR_BY_NAME);
+export const SUMMARY_ATTRS: ReadonlySet<string> = summaryAttrs(
+  ATTR_SPECS as readonly AttrSpec[],
+  ATTR_BY_NAME,
+);
 
 /** The `collapsedSummary` names of `specs`; throws when one collides with a key of `attrByName`. */
-export function summaryAttrs(specs: readonly AttrSpec[], attrByName: ReadonlyMap<string, AttrSpec>): ReadonlySet<string> {
-  const names = specs.flatMap((spec) => (spec.collapsedSummary ? [spec.collapsedSummary.attr] : []));
-  for (const name of names) if (attrByName.has(name)) throw new Error(`collapsed summary "${name}" collides with an attribute name`);
+export function summaryAttrs(
+  specs: readonly AttrSpec[],
+  attrByName: ReadonlyMap<string, AttrSpec>,
+): ReadonlySet<string> {
+  const names = specs.flatMap((spec) =>
+    spec.collapsedSummary ? [spec.collapsedSummary.attr] : [],
+  );
+  for (const name of names)
+    if (attrByName.has(name))
+      throw new Error(
+        `collapsed summary "${name}" collides with an attribute name`,
+      );
   return new Set(names);
 }
 
 /** Specs with an `absentWhen` normalization. */
-export const ABSENT_WHEN_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).absentWhen !== undefined) as readonly AttrSpec[];
+export const ABSENT_WHEN_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
+  (spec) => (spec as AttrSpec).absentWhen !== undefined,
+) as readonly AttrSpec[];
 
 /** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
-export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
+export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
+  (spec) => (spec as AttrSpec).repair !== undefined,
+) as readonly AttrSpec[];
 
 // ── defaults ────────────────────────────────────────────────────
 
 /** Finite node/instance default catalogue, valid for the process lifetime. */
-const defaultsByType = new Map<NodeType | 'instance', ReadonlyMap<string, string>>();
+const defaultsByType = new Map<
+  NodeType | 'instance',
+  ReadonlyMap<string, string>
+>();
 
 function createAttrNode(type: NodeType, instance: boolean) {
   const base = createNode(type);
@@ -806,7 +1222,10 @@ function createAttrNode(type: NodeType, instance: boolean) {
 }
 
 /** Canonical JSON of every creation default, keyed by attr name. */
-function typeDefaults(type: NodeType, instance: boolean): ReadonlyMap<string, string> {
+function typeDefaults(
+  type: NodeType,
+  instance: boolean,
+): ReadonlyMap<string, string> {
   const key = type === 'frame' && instance ? 'instance' : type;
   let cached = defaultsByType.get(key);
   if (cached) return cached;
@@ -814,25 +1233,36 @@ function typeDefaults(type: NodeType, instance: boolean): ReadonlyMap<string, st
   cached = new Map(
     ATTR_SPECS.flatMap((spec) => {
       const value = (spec as AttrSpec).read(fresh);
-      return value === undefined ? [] : [[spec.attr, canonicalString(canonicalizeValue(value))] as const];
+      return value === undefined
+        ? []
+        : [[spec.attr, canonicalString(canonicalizeValue(value))] as const];
     }),
   );
   defaultsByType.set(key, cached);
   return cached;
 }
 
-export function attrsFromComponents(type: NodeType, name: string, components: NodeComponents): CrystalAttrs {
+export function attrsFromComponents(
+  type: NodeType,
+  name: string,
+  components: NodeComponents,
+): CrystalAttrs {
   const defaults = typeDefaults(type, components.instance !== undefined);
   const out: Record<string, CrystalAttrValue> = { name };
 
   // Pass 1: read every spec once (in table order) and note whether each one's
   // value equals the type default on its own.
-  const entries: { spec: AttrSpec; value: CrystalAttrValue; nonDefault: boolean }[] = [];
+  const entries: {
+    spec: AttrSpec;
+    value: CrystalAttrValue;
+    nonDefault: boolean;
+  }[] = [];
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const raw = spec.read(components);
     if (raw === undefined) continue;
     const value = canonicalizeValue(raw);
-    const nonDefault = !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalString(value);
+    const nonDefault =
+      !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalString(value);
     entries.push({ spec, value, nonDefault });
   }
 
@@ -863,7 +1293,10 @@ export function componentsFromAttrs(
   text: CrystalTextDoc | null,
 ): { components: NodeComponents; name: string; diagnostics: AttrDiagnostic[] } {
   const diagnostics: AttrDiagnostic[] = [];
-  const base = createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  const base = createAttrNode(
+    type,
+    attrs.of !== undefined || attrs.ofSet !== undefined,
+  );
   const draft = base.components as Draft;
   if (type === 'text' && text !== null && draft.text) {
     draft.text.doc = createStandaloneTextFragment(text);
@@ -871,7 +1304,10 @@ export function componentsFromAttrs(
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const value = attrs[spec.attr];
     if (value === undefined) continue;
-    if (SUPPORT_CHECKED.has(spec.component) && !canNodeTypeCarryComponent(type, spec.component)) {
+    if (
+      SUPPORT_CHECKED.has(spec.component) &&
+      !canNodeTypeCarryComponent(type, spec.component)
+    ) {
       const message =
         spec.component === 'text'
           ? `${spec.attr}: only valid on Text nodes`
@@ -880,11 +1316,20 @@ export function componentsFromAttrs(
       continue;
     }
     const error = spec.write(value, draft, attrs);
-    if (error) diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: error });
+    if (error)
+      diagnostics.push({
+        code: 'invalid-attr',
+        attr: spec.attr,
+        message: error,
+      });
   }
   for (const key of Object.keys(attrs)) {
     if (key !== 'name' && !ATTR_BY_NAME.has(key) && !SUMMARY_ATTRS.has(key)) {
-      diagnostics.push({ code: 'unknown-attr', attr: key, message: `unknown attribute "${key}"` });
+      diagnostics.push({
+        code: 'unknown-attr',
+        attr: key,
+        message: `unknown attribute "${key}"`,
+      });
     }
   }
   const name = typeof attrs.name === 'string' ? attrs.name : base.name;

@@ -6,12 +6,28 @@ import {
   type WebImportLayerNode,
   type WebImportLayerTree,
 } from '@repo/api-contracts';
-import { CaptureLimitError, type CaptureHost } from './capture-host';
+import {
+  CaptureLimitError,
+  CaptureTimeoutError,
+  type CaptureHost,
+  type VisualRegionRequest,
+  type VisualRegionSession,
+} from './capture-host';
 import { withinMs } from './capture-deadline';
 import { captureDomSnapshot, type DomLayer } from './dom-snapshot';
-import { fetchAssetInPage } from './in-page/fetch-asset';
+import { captureCssStates } from './capture-css-states';
+import {
+  collectSourceFontFaces,
+  MAX_SOURCE_FONT_FACES,
+  type SourceFontFace,
+} from './fonts/source-font-faces';
+import {
+  createCaptureImageReader,
+  type CaptureImageReader,
+} from './resources/image-resource-reader';
 import { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 import { releaseCaptureState } from './in-page/release-state';
+import { scrollCaptureViewport } from './in-page/scroll-viewport';
 import {
   parseBackground,
   parseBoxShadows,
@@ -28,6 +44,8 @@ export interface PageLayerExtractionV1 {
   readonly nodeCount: number;
   /** Image layers and image fills left without pixels after every fallback. */
   readonly missingImages: number;
+  /** Source metadata read before raster isolation; font embedding needs no later DOM read. */
+  sourceFontFaces?: SourceFontFace[];
 }
 
 export interface ExtractPageLayersDeps {
@@ -35,6 +53,7 @@ export interface ExtractPageLayersDeps {
   readonly pageHeight?: number;
   /** `globalThis` key holding the element to capture; absent = the whole document body. */
   readonly rootKey?: string;
+  readonly identityKey?: string;
   readonly log?: (event: string, details: Record<string, unknown>) => void;
   /**
    * The one viewport the caller keeps of this extraction, in the root's own space: a scroll
@@ -43,6 +62,10 @@ export interface ExtractPageLayersDeps {
    * then not photographed or read, since its node is about to be dropped. Absent, everything is.
    */
   readonly viewport?: { x: number; y: number; width: number; height: number };
+  /** Native scroll owners keep their complete editable content, including offscreen assets. */
+  readonly retainSourceSubtrees?: readonly number[];
+  /** Caller-owned next scene; move there while the final raster is still isolated. */
+  readonly nextViewport?: { x: number; y: number };
 }
 
 export function dataUrlPayloadBytes(url: string): number {
@@ -54,6 +77,55 @@ export function dataUrlPayloadBytes(url: string): number {
     : payload;
 }
 
+/** Explicit CSS pixels may stretch an image independently on both axes. */
+function pixelBackgroundCrop(
+  size: string,
+  box: { width: number; height: number },
+  scale: number,
+  x: string,
+  y: string,
+): [number, number, number, number, number, number] | null {
+  const dimensions = size.trim().split(/\s+/);
+  if (
+    dimensions.length !== 2 ||
+    dimensions.some((value) => !/^(?:\d+(?:\.\d+)?|\.\d+)px$/.test(value))
+  )
+    return null;
+  const width = Number.parseFloat(dimensions[0]!) * scale;
+  const height = Number.parseFloat(dimensions[1]!) * scale;
+  const position = (value: string, remaining: number): number => {
+    if (value === 'center') return remaining / 2;
+    if (value === 'left' || value === 'top') return 0;
+    if (value === 'right' || value === 'bottom') return remaining;
+    if (/^-?[\d.]+%$/.test(value))
+      return (remaining * Number.parseFloat(value)) / 100;
+    if (/^-?[\d.]+px$/.test(value)) return Number.parseFloat(value) * scale;
+    return NaN;
+  };
+  const left = position(x, box.width - width);
+  const top = position(y, box.height - height);
+  if (
+    ![width, height, left, top].every(Number.isFinite) ||
+    width <= 0 ||
+    height <= 0 ||
+    left > 0 ||
+    top > 0 ||
+    left + width < box.width ||
+    top + height < box.height
+  )
+    // Native crop clamps to the source image. A gap or repeated image instead
+    // needs the background-only raster, or clamping would stretch its pixels.
+    return null;
+  return [
+    box.width / width,
+    0,
+    left === 0 ? 0 : -left / width,
+    0,
+    box.height / height,
+    top === 0 ? 0 : -top / height,
+  ];
+}
+
 /** Loaded page -> rendered DOM -> editable source tree. Bounds remain in the browser's CSS pixels. */
 export async function extractPageLayers(
   host: CaptureHost,
@@ -63,6 +135,15 @@ export async function extractPageLayers(
   const step = <T>(label: string, work: Promise<T>) =>
     withinMs(work, limits.maxEvaluateMs, label);
   const stateKey = host.newStateKey();
+  let imageReader: CaptureImageReader | undefined;
+  let visualRegions: VisualRegionSession | undefined;
+  let completed = false;
+  const captureRegion = (request: VisualRegionRequest) => {
+    visualRegions ??= host.createVisualRegionSession?.();
+    return visualRegions
+      ? visualRegions.capture(request)
+      : host.captureVisualRegion(request);
+  };
   try {
     const snapshot = await step(
       'measure rendered DOM',
@@ -73,6 +154,8 @@ export async function extractPageLayers(
         maxHeight: deps.pageHeight ?? limits.maxPageHeight,
         stateKey,
         ...(deps.rootKey ? { rootKey: deps.rootKey } : {}),
+        ...(deps.identityKey ? { identityKey: deps.identityKey } : {}),
+        ...(deps.viewport ? { viewport: deps.viewport } : {}),
       }),
     ).catch((error: unknown) => {
       if (
@@ -100,6 +183,134 @@ export async function extractPageLayers(
       if (warnings.length < 100)
         warnings.push({ code, severity: 'warning', message, path: [name] });
     };
+    const sourceStyleSheets = await step(
+      'read source stylesheets',
+      host.readStyleSheets(),
+    ).catch((error: unknown) => {
+      if (!(error instanceof CaptureTimeoutError)) throw error;
+      warn(
+        'EXTRACTOR_PARTIAL',
+        'Source stylesheet metadata exceeded its time budget',
+        'CSS interactions and fonts',
+      );
+      return [];
+    });
+    const fontFamilies = [
+      ...new Set(
+        snapshot.layers.flatMap(
+          (layer) =>
+            layer.text?.fontFamily
+              .split(',')
+              .map((family) => family.trim().replace(/^["']|["']$/g, '')) ?? [],
+        ),
+      ),
+    ];
+    const sourceFontFaces = fontFamilies.length
+      ? await step(
+          'capture source font metadata',
+          collectSourceFontFaces(
+            host,
+            sourceStyleSheets,
+            fontFamilies,
+            MAX_SOURCE_FONT_FACES,
+          ),
+        ).catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            error.message.includes('CRYSTAL_CAPTURE_FONT_FACE_LIMIT')
+          )
+            throw new CaptureLimitError(
+              'source font face metadata exceeded the design budget',
+            );
+          if (error instanceof CaptureTimeoutError) {
+            warn(
+              'EXTRACTOR_PARTIAL',
+              'Source font metadata exceeded its time budget; editable text keeps its CSS font families',
+              'Source fonts',
+            );
+            return [];
+          }
+          throw error;
+        })
+      : [];
+    // Unfolded viewport scenes preserve their sampled pose. Discover declarative
+    // interaction endpoints once on the original page, within a separate work cap.
+    if (!deps.viewport) {
+      const maxCssBytes = Math.min(
+        limits.maxSingleResourceBytes,
+        limits.maxNetworkBytes,
+        1_000_000,
+      );
+      let cssBytes = 0;
+      let cssBudgetExceeded = false;
+      const cssStyleSheets = sourceStyleSheets.filter((sheet) => {
+        // UTF-8 is never shorter than this UTF-16 code-unit count. Refuse large
+        // bodies before allocating an encoded copy or serializing across a bridge.
+        if (sheet.text.length + sheet.url.length > maxCssBytes - cssBytes) {
+          cssBudgetExceeded = true;
+          return false;
+        }
+        const bytes =
+          new TextEncoder().encode(sheet.text).byteLength +
+          new TextEncoder().encode(sheet.url).byteLength;
+        if (bytes > maxCssBytes - cssBytes) {
+          cssBudgetExceeded = true;
+          return false;
+        }
+        cssBytes += bytes;
+        return true;
+      });
+      if (cssBudgetExceeded)
+        warn(
+          'EXTRACTOR_PARTIAL',
+          'Source CSS interaction stylesheet bodies exceeded the capture byte budget',
+          'CSS interactions',
+        );
+      const css = await step(
+        'capture explicit CSS states',
+        host.evaluate(captureCssStates, {
+          stateKey,
+          styleSheets: cssStyleSheets,
+          maxCssBytes,
+          maxRules: 2000,
+          maxScannedRules: 32_000,
+          maxSelectors: 1000,
+          maxSamples: Math.min(128, Math.floor(limits.maxSnapshotBytes / 2048)),
+          maxMs: Math.min(500, limits.maxEvaluateMs / 20),
+        }),
+      );
+      for (const captured of css.layers) {
+        const layer = snapshot.layers[captured.index];
+        if (!layer) continue;
+        const states = captured.states.map(({ backgroundColor, ...state }) => {
+          if (backgroundColor && layer.rasterReason) {
+            captured.unsupported.push(
+              'CSS state background color could not be applied to rasterized content',
+            );
+            return state;
+          }
+          const color = backgroundColor ? parseColor(backgroundColor) : null;
+          if (backgroundColor && !color)
+            captured.unsupported.push(
+              'CSS state color format was not captured',
+            );
+          return { ...state, ...(color ? { backgroundColor: color } : {}) };
+        });
+        layer.interaction = {
+          ...layer.interaction,
+          ...(states.length ? { states } : {}),
+          ...(captured.focusable ? { focusable: true } : {}),
+          unsupported: [
+            ...new Set([
+              ...(layer.interaction?.unsupported ?? []),
+              ...captured.unsupported,
+            ]),
+          ].slice(0, 8),
+        };
+      }
+      for (const warning of css.warnings)
+        warn('EXTRACTOR_PARTIAL', warning, 'CSS interactions');
+    }
     const assets: WebImportAsset[] = [];
     const rasterizedSvg = new Map<string, string | null>(); // call-local, one raster per source and output size
     const imageSizes = new Map<string, { width: number; height: number }>();
@@ -122,6 +333,21 @@ export async function extractPageLayers(
       assets.push({ id: handle, dataUrl: src });
       return handle;
     };
+    // Look ahead only for the complete extraction. Viewport captures decide visibility
+    // through the converted ancestry before reading a leaf, so they keep demand-only reads.
+    const readImages = createCaptureImageReader(
+      host,
+      limits,
+      deps.viewport
+        ? []
+        : snapshot.layers.flatMap((layer) =>
+            layer.kind === 'image' && !layer.rasterReason && layer.src
+              ? [layer.src]
+              : [],
+          ),
+      () => assetBytes < limits.maxTotalAssetBytes,
+    );
+    imageReader = readImages;
     let missingImages = 0;
     const unavailableWarned = new Set<string>(); // call-local; once per source URL
     const warnImageUnavailable = (url: string): void => {
@@ -139,21 +365,7 @@ export async function extractPageLayers(
       let src: string | null = null;
       if (url.startsWith('data:')) src = url;
       else if (assetBytes < limits.maxTotalAssetBytes)
-        src =
-          (await withinMs(
-            host.readLoadedAsset(url, 'Image'),
-            limits.maxEvaluateMs,
-            'read loaded image',
-          ).catch(() => null)) ??
-          (await withinMs(
-            host.evaluate(fetchAssetInPage, {
-              url,
-              cap: limits.maxSingleResourceBytes,
-              timeout: limits.maxEvaluateMs,
-            }),
-            limits.maxEvaluateMs,
-            'inline image',
-          ).catch(() => null));
+        src = await readImages.read(url);
       const id = src ? keepAsset(url, src) : null;
       byUrl.set(url, id);
       return id;
@@ -219,9 +431,11 @@ export async function extractPageLayers(
     const kept = (
       parent: WebImportLayerNode,
       leaf: Pick<WebImportLayerNode, 'rect' | 'rotation' | 'effects'>,
+      retained = false,
     ): boolean => {
       const world = viewport && worlds.get(parent);
       return (
+        retained ||
         !viewport ||
         !world ||
         paintsInViewport(leaf, world, viewport.width, viewport.height)
@@ -232,6 +446,8 @@ export async function extractPageLayers(
       WebImportLayerNode,
       { z: number; positioned: boolean; index: number }
     >();
+    const retainedKeys = new Set(deps.retainSourceSubtrees ?? []);
+    const retainedLayers = new Set<number>();
     for (let index = 0; index < snapshot.layers.length; index++) {
       const layer = snapshot.layers[index]!;
       if (skipped.has(layer.parent)) {
@@ -243,6 +459,11 @@ export async function extractPageLayers(
         skipped.add(index);
         continue;
       }
+      const retained =
+        retainedLayers.has(layer.parent) ||
+        (layer.interaction?.sourceKey !== undefined &&
+          retainedKeys.has(layer.interaction.sourceKey));
+      if (retained) retainedLayers.add(index);
       const parentRect = snapshot.layers[layer.parent]?.rect ?? root.rect;
       const rect = layer.transform ?? {
         ...layer.rect,
@@ -255,6 +476,27 @@ export async function extractPageLayers(
         rect.width,
         rect.height,
       );
+      const positionsX = splitCssList(layer.backgroundPositionX ?? '0%');
+      const positionsY = splitCssList(layer.backgroundPositionY ?? '0%');
+      for (const background of paints.imageLayers) {
+        if (['auto', 'auto auto', 'cover', 'contain'].includes(background.size))
+          continue;
+        const crop = pixelBackgroundCrop(
+          background.size,
+          rect,
+          layer.paintScale ?? 1,
+          positionsX[background.index % positionsX.length] ?? '0%',
+          positionsY[background.index % positionsY.length] ?? '0%',
+        );
+        if (crop) {
+          background.fill.scaleMode = 'crop';
+          background.fill.cropTransform = crop;
+        } else {
+          paints.unsupported.push(
+            `Background image size or position: ${background.size}`,
+          );
+        }
+      }
       const color = parseColor(layer.backgroundColor);
       const fills: WebImportLayerNode['fills'] = [
         ...(color && color.a > 0 ? [{ type: 'solid' as const, color }] : []),
@@ -283,6 +525,7 @@ export async function extractPageLayers(
       }
       const base = {
         name: layer.name,
+        ...(layer.interaction ? { interaction: layer.interaction } : {}),
         ...(layer.layout ? { layout: layer.layout } : {}),
         ...(layer.flow ? { flow: layer.flow } : {}),
         ...(layer.textFlow && !layer.rasterReason
@@ -302,10 +545,10 @@ export async function extractPageLayers(
         let assetId = `missing:${index}`;
         if (
           assetBytes < limits.maxTotalAssetBytes &&
-          kept(parent, { rect, rotation: base.rotation, effects: [] })
+          kept(parent, { rect, rotation: base.rotation, effects: [] }, retained)
         ) {
           try {
-            const src = await host.captureVisualRegion({
+            const src = await captureRegion({
               stateKey,
               index,
               layer,
@@ -375,7 +618,7 @@ export async function extractPageLayers(
         node = { ...base, kind: 'svg', svg: layer.svg ?? '' };
       else if (layer.kind === 'image') {
         // An image the caller's viewport drops is never read; nothing of it reaches the tree.
-        const read = kept(parent, base);
+        const read = kept(parent, base, retained);
         const asset = layer.src && read ? await loadAsset(layer.src) : null;
         if (!asset && read) {
           missingImages += 1;
@@ -406,11 +649,11 @@ export async function extractPageLayers(
         let assetId: string | null = null;
         if (
           assetBytes < limits.maxTotalAssetBytes &&
-          // A frame can outlive the viewport through its children, its paint with it.
-          (node.kind === 'frame' || kept(parent, node))
+          // Keep the frame and visible descendants; only its own paint needs a raster.
+          kept(parent, node, retained)
         ) {
           try {
-            const src = await host.captureVisualRegion({
+            const src = await captureRegion({
               stateKey,
               index,
               layer,
@@ -541,8 +784,10 @@ export async function extractPageLayers(
           return category(x) - category(y) || x.z - y.z || x.index - y.index;
         });
     const picked =
-      snapshot.rootLayer === null ? undefined : converted.get(snapshot.rootLayer);
-    return {
+      snapshot.rootLayer === null
+        ? undefined
+        : converted.get(snapshot.rootLayer);
+    const result: PageLayerExtractionV1 = {
       layerTree: {
         root: picked ? elementRoot(picked, root, snapshot.truncated) : root,
         assets,
@@ -550,14 +795,28 @@ export async function extractPageLayers(
       warnings,
       nodeCount: picked ? outputNodes - 1 : outputNodes,
       missingImages,
+      sourceFontFaces,
     };
+    completed = true;
+    return result;
   } finally {
+    imageReader?.dispose();
     await step(
       'release DOM capture',
       host.evaluate(releaseCaptureState, stateKey),
-    ).catch(
-      () => undefined,
-    );
+    ).catch(() => undefined);
+    // The saved style map owns its element references. Release the snapshot while still isolated,
+    // then restore as the final page task, so cleanup cannot trigger a full-page canvas readback.
+    const nextViewport = completed ? deps.nextViewport : undefined;
+    if (visualRegions)
+      await visualRegions
+        .dispose(nextViewport ? { nextViewport } : undefined)
+        .catch(() => undefined);
+    else if (nextViewport)
+      await step(
+        'position next capture viewport',
+        host.evaluate(scrollCaptureViewport, nextViewport),
+      );
   }
 }
 
@@ -596,13 +855,25 @@ function clipInOwnBox(
   box: WebImportLayerNode['rect'],
   content: WebImportLayerNode['rect'],
 ): Extract<WebImportLayerNode, { kind: 'frame' }> {
-  const { name, layout, flow, textFlow, rotation, opacity, cornerRadius, fills, effects, strokes } =
-    node;
+  const {
+    name,
+    layout,
+    flow,
+    textFlow,
+    interaction,
+    rotation,
+    opacity,
+    cornerRadius,
+    fills,
+    effects,
+    strokes,
+  } = node;
   return {
     name,
     ...(layout ? { layout } : {}),
     ...(flow ? { flow } : {}),
     ...(textFlow ? { textFlow } : {}),
+    ...(interaction ? { interaction } : {}),
     rect: box,
     ...(rotation === undefined ? {} : { rotation }),
     opacity,
@@ -615,6 +886,7 @@ function clipInOwnBox(
     children: [
       {
         ...node,
+        interaction: undefined,
         rect: content,
         rotation: 0,
         opacity: 1,

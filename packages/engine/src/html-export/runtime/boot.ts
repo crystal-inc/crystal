@@ -6,6 +6,7 @@ import {
 import type { ResponsiveDocument } from '../responsiveModel';
 import type { TwinBehaviorEntry } from '../twin/types';
 import { readTwinBehaviorParams } from '../twin/behaviorEntry';
+import { readBehaviorNodeRefs } from '../../nodes/behavior';
 import { createBehaviorRuntime, type BehaviorRuntime } from './behaviorRuntime';
 import {
   createStandaloneHostAdapter,
@@ -57,19 +58,22 @@ function manifestEntries(value: unknown): TwinBehaviorEntry[] | null {
   const entries: TwinBehaviorEntry[] = [];
   for (const item of raw as unknown[]) {
     if (typeof item !== 'object' || item === null) continue;
-    const { entryId, nodeId, js, enabled, params } = item as Record<
+    const { entryId, nodeId, js, enabled, params, nodeRefs } = item as Record<
       string,
       unknown
     >;
-    // Params that are present but malformed drop the entry like any other field.
+    // Present malformed params or references drop the entry like any other field.
     const values =
       params === undefined ? undefined : readTwinBehaviorParams(params);
+    const refs =
+      nodeRefs === undefined ? undefined : readBehaviorNodeRefs(nodeRefs);
     if (
       typeof entryId === 'string' &&
       typeof nodeId === 'string' &&
       typeof js === 'string' &&
       typeof enabled === 'boolean' &&
-      values !== null
+      values !== null &&
+      refs !== null
     )
       entries.push({
         entryId,
@@ -77,6 +81,7 @@ function manifestEntries(value: unknown): TwinBehaviorEntry[] | null {
         js,
         enabled,
         ...(values === undefined ? {} : { params: values }),
+        ...(refs === undefined ? {} : { nodeRefs: refs }),
       });
   }
   return entries;

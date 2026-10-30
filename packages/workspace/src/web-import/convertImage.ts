@@ -1,4 +1,36 @@
-import type { WebImportAsset } from '@repo/api-contracts';
+import type { WebImportAsset, WebImportLayerNode } from '@repo/api-contracts';
+
+/** Images paint CSS backgrounds beneath their pixels; native image nodes need a painted owner. */
+export function wrapPaintedImage(
+  layer: Extract<WebImportLayerNode, { kind: 'image' }>,
+): WebImportLayerNode {
+  const { assetId, imageFit, ...owner } = layer;
+  return {
+    ...owner,
+    kind: 'frame',
+    children: [
+      {
+        kind: 'image',
+        name: `${layer.name} pixels`,
+        assetId,
+        ...(imageFit ? { imageFit } : {}),
+        rect: {
+          x: 0,
+          y: 0,
+          width: layer.rect.width,
+          height: layer.rect.height,
+        },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        flow: {
+          participation: 'absolute',
+          sizing: { horizontal: 'fill', vertical: 'fill' },
+        },
+      },
+    ],
+  };
+}
 
 /**
  * Upper bound on a single imported image asset, measured against its data-URL

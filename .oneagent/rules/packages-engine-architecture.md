@@ -257,7 +257,7 @@ maxSize)` handles async image creation.
 ### Behavior
 
 `behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries — each a
-`BehaviorEntry { id, kind, title, enabled, description?, params?, css?, js?, html?, navigate? }` that an
+`BehaviorEntry { id, kind, title, enabled, description?, params?, nodeRefs?, css?, js?, html?, navigate? }` that an
 agent authors and the HTML twin renders. It is pure data: the canvas never
 executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
 `inertContainer`, parenting, hit-test or hover effect). Every node type may carry it except
@@ -270,6 +270,13 @@ cap holds for one writer only: concurrent peers each adding entries under it
 can merge into a node with more than 32 rows. Reads do not cap; HTML export
 emits the first 32 and warns `behavior-limit-exceeded`.
 `createBehaviorEntry` mints an entry with a fresh id.
+
+`nodeRefs` declares structural node references by a safe named alias (at most
+160 aliases, each up to32 characters, nonempty node IDs up to256). Strict
+boundaries reject malformed records, accessors and symbols. Clone owns a new
+record, and duplicate/clipboard reference rewriting follows copied targets
+across the whole forest while external targets stay unchanged. JavaScript,
+CSS and HTML remain opaque; IDs embedded in code are never rewritten.
 
 An entry may also carry a plain-language `description` (trimmed, 1..500
 characters, `MAX_BEHAVIOR_DESCRIPTION_LENGTH`) and up to 8 agent-authored
@@ -306,6 +313,9 @@ their ids. The property target is `componentFieldTarget('behavior', ['entries'])
 behind the `'behavior'` edit capability, which is read-only on instance layers.
 `navigate.frameId` is a SOFT reference: nothing removes or rewrites it when the
 target frame goes away, so a reader must tolerate a missing frame.
+
+`deepCloneForest` shares one identity and reference map across disjoint copied
+subtrees; `deepCloneSubtree` is the one-root case. Each returned root is detached.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
 corner operations are owned by `@repo/shared`; the engine stores the value and
@@ -1572,7 +1582,6 @@ A body VALUE no graph owns — a clone being materialized, a LocalScene overlay 
 - History: `crdt/yjsHistory.ts` reports a carrier append as a `text` step whose `TextChange` is in the body document's own clock space; `YjsHistoryTarget.revertText` / `textChangeIsLive` act on the body through the store.
 - Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic — the first entry is written under a client id derived from the node id — so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
 
-
 **Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Marks carry `{ value, tokenRef }`. The `fills` mark overrides the node's Fill for a text range; its bindings live in `valueSources`.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
@@ -1604,6 +1613,9 @@ Resources are injected readers that may return only `data:` URLs, the document
 CSP is `default-src 'none'` (inline scripts only when a runtime or behavior is
 present), and `maxBytes` / `maxNodes` fail the whole export with a
 `resource-limit` error rather than truncate it.
+The successful result also carries the normalized initial page `viewport`
+(local root size for one root, affine bounds for multiple roots after removing
+nested selections), so presentation hosts use the export's own geometry.
 
 **Markup splits geometry from look.** Every occurrence is a `.crystal-node`
 (`data-crystal-id`, `data-crystal-name`, `data-crystal-key`, and
@@ -1623,6 +1635,10 @@ contract behavior code is written against:
 
 `.crystal-children` ignores the pointer (`pointer-events:none`), so anything
 clickable inside a behavior `html` wrapper needs `pointer-events:auto`.
+Native frame clipping and bounded export viewports use `overflow:clip`: they
+crop paint without introducing an implicit CSS scrollport that captures a
+descendant's sticky positioning. Explicit imported scroll owners establish
+their own scrolling behavior.
 Opacity, radius, effects and blend live as rules keyed by occurrence key in
 `<style data-crystal-look>`, so a colour edit rewrites a rule rather than an
 element.
@@ -1674,6 +1690,14 @@ instance with that instance's body as `el`, and `crystal.el(V)` from inside an
 instance resolves to that instance's own root. Layers inside a variant need
 none of this: they keep their source id in every instance.
 
+An instance may opt into `interactiveVariants`. Its HTML retains all family
+variants under one stable placement, showing only its authored initial variant.
+Alternative occurrence keys include the variant ID; ordinary instances retain
+their existing keys and one-variant output. `crystal.setVariant(instanceId,
+variantId)` switches only the transient presentation of that retained instance,
+with inactive behavior cleanup and active-only inspection; invalid/ambiguous
+targets return false. It does not change authored scene data.
+
 **Keyframes.** A browser drops an `@keyframes` nested in a style rule, so each
 `@keyframes` (or vendor-prefixed `@-webkit-keyframes`) block at the TOP LEVEL of
 an entry's `css` is hoisted out of the scope rule to the top of the behavior
@@ -1712,6 +1736,9 @@ message)` go to the host adapter, which decides what they mean.
 `crystal.params` is the calling entry's own `{ key: number | string | boolean }`
 values, a frozen copy (empty on the unbound `window.crystal`), so CSS reads a
 param as `var(--lift)` and script as `crystal.params.lift`.
+`crystal.refs` likewise exposes a frozen copy of the calling entry's `nodeRefs`
+(empty when unbound). Reference changes participate in manifest/patch equality
+and clean up and rebind the changed entry.
 
 **What behavior code cannot reach.** The CSP's `default-src 'none'` refuses
 `fetch`, XHR, WebSocket, EventSource and every remote resource, and the runtime
@@ -1736,8 +1763,9 @@ entries, transitively, skipping missing targets, slices and anything already
 inside an included frame, bounded by `maxNodes` visited.
 
 **The live twin.** `serializeTwin(graph, rootId, { viewport, … })` forces the
-responsive layout and the twin host, renders the frame alone, sizes `<main>` to
-the viewport, and returns the document plus the `TwinPatch` (`bodyHtml`,
+responsive layout and the twin host, renders the frame alone, keeps `<main>`
+fluid to the host viewport with the supplied minimum height, and returns the
+document plus the `TwinPatch` (`bodyHtml`,
 `lookCss`, `behaviorCss`, `model`, `entries`) read from the same build — so
 applying a fresh patch to a document of the same state changes nothing. A twin
 always carries its runtime and a manifest, even with behavior off, so it can
