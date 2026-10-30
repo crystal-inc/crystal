@@ -18,7 +18,7 @@ import {
 } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   resolveEffectiveWorldAffine,
@@ -29,7 +29,7 @@ export interface CollectPathEditChromeInputs {
   /** The node currently being path-edited, or null when not editing. */
   editingPathId: string | null;
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
 }
 

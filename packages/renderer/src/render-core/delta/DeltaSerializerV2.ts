@@ -7,7 +7,10 @@ import {
   type ResolvedComponentSet,
   type SceneGraph,
 } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import { getExportConfig, type BaseNode } from '@repo/engine/nodes';
+import { getNodeRotatedVisualBounds, type Bounds } from '@repo/engine/geometry';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import { regionExportRoots } from './exportResourceScope';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import { OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
 import {
@@ -482,8 +485,72 @@ export class DeltaSerializerV2 {
     return this.registry.referencesAsset(src);
   }
 
-  async awaitReferencedAssets(): Promise<boolean> {
-    return this.registry.awaitReferencedAssets();
+  async awaitReferencedAssets(
+    ensureReady?: (src: string) => Promise<boolean>,
+    nodeId?: string,
+    region?: Bounds,
+  ): Promise<boolean> {
+    const node =
+      nodeId === undefined
+        ? undefined
+        : this.localScene.getEffectiveNode(nodeId);
+    const graph = effectiveSceneGraph(this.graph, this.localScene);
+    const crop =
+      region ??
+      (node && getExportConfig(node).framing === 'document-region'
+        ? getNodeRotatedVisualBounds(graph, node.id)
+        : undefined);
+    const nodeIds = crop
+      ? new Set(
+          regionExportRoots(graph, crop).flatMap((root) => [
+            ...this.exportResourceNodes(root),
+          ]),
+        )
+      : nodeId === undefined
+        ? undefined
+        : this.exportResourceNodes(nodeId);
+    return this.registry.awaitReferencedAssets(ensureReady, nodeIds);
+  }
+
+  /** Follow the emitted subtree and selected instance sources in the same wire namespace. */
+  private exportResourceNodes(nodeId: string): ReadonlySet<string> {
+    const ids = new Set<string>();
+    const pending: {
+      id: string;
+      pageId: string;
+      scene: Pick<SceneGraph, 'getNode'>;
+    }[] = [
+      {
+        id: nodeId,
+        pageId: this.instanceResolution?.pageId ?? '',
+        scene: this.graph,
+      },
+    ];
+    while (pending.length > 0) {
+      const { id, pageId, scene } = pending.pop()!;
+      if (ids.has(id)) continue;
+      ids.add(id);
+      for (const child of this.registry.childOrder.get(id) ?? [])
+        pending.push({ id: child, pageId, scene });
+      const node =
+        scene === this.graph
+          ? this.localScene.getEffectiveNode(id)
+          : scene.getNode(id);
+      const resolution = this.instanceResolution;
+      if (!node || !resolution) continue;
+      const dependency = resolveInstanceWireDependency(
+        pageId,
+        resolution.components,
+        node,
+      );
+      if (dependency)
+        pending.push({
+          id: dependency.variant.id,
+          pageId: dependency.source.address.pageId,
+          scene: dependency.source.scene,
+        });
+    }
+    return ids;
   }
 
   resolveAssetId(src: string): number {

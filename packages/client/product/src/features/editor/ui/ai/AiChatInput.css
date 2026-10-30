@@ -1,0 +1,7 @@
+/* Both composer implementations grow from the same baseline and scroll at the same cap. */
+.ai-chat-input-text {
+  flex: none;
+  min-height: 34px;
+  max-height: 150px;
+  overflow-y: auto;
+}

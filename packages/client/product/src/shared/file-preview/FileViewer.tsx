@@ -22,7 +22,6 @@ export function FileViewer({
   onError?(error?: unknown): void;
 }) {
   const initialFocusRef = useRef<HTMLDivElement>(null);
-  const media = kind === 'image' || kind === 'video';
   return (
     <Dialog
       open
@@ -32,7 +31,7 @@ export function FileViewer({
       closeOnOutsideClick
       initialFocus={kind === 'video' ? initialFocusRef : undefined}
       backdropClassName='bg-black/80 cursor-default'
-      className={`file-viewer${media ? '' : ' file-viewer--document'}`}
+      className='file-viewer'
     >
       {kind === 'image' || kind === 'video' ? (
         <MediaViewport

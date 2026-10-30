@@ -142,7 +142,10 @@ export default defineConfig({
     rolldownOptions: { output: { codeSplitting: false } },
   },
   optimizeDeps: {
-    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle],
+    // Product owns these dependencies; apps only depend on the product package.
+    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
+      (dependency) => `@repo/product > ${dependency}`,
+    ),
     // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the
     // module into Vite's cache without moving that binary.
     exclude: ['harfbuzzjs', ...documentPreviewDependencies],

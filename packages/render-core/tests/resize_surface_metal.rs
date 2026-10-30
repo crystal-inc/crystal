@@ -76,7 +76,16 @@ fn offscreen(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -178,7 +187,10 @@ fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
     render_at(&mut state, 512, 512);
     let red_before = state.screen_pixel(80, 80);
     let blue_before = state.screen_pixel(80, 760);
-    assert!(is_red(red_before), "red rect visible before resize, got {red_before:?}");
+    assert!(
+        is_red(red_before),
+        "red rect visible before resize, got {red_before:?}"
+    );
     assert!(
         !is_blue(blue_before),
         "blue rect is off the 512-tall surface before resize, got {blue_before:?}"
@@ -208,4 +220,82 @@ fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
     eprintln!(
         "{{\"event\":\"resize_surface\",\"red_before\":{red_before:?},\"blue_before\":{blue_before:?},\"red_after\":{red_after:?},\"blue_after\":{blue_after:?}}}"
     );
+}
+
+#[test]
+fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
+    use objc2_core_foundation::CGSize;
+    use objc2_quartz_core::CAMetalLayer;
+    use render_core::native_api::FrameTarget;
+    use render_core::platform::metal::{
+        layer_surface_resize, make_context, offscreen_surface, LayerTarget, SendLayer,
+    };
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    let Some(mut metal) = make_context() else {
+        eprintln!("no system-default Metal device — skipping resize recovery");
+        return;
+    };
+    let screen = offscreen_surface(&mut metal.skia, 64, 48).unwrap();
+    let mut state = RenderState::new(
+        metal.skia.clone(),
+        screen,
+        Viewport {
+            surface_w: 64.0,
+            surface_h: 48.0,
+            ..Viewport::default()
+        },
+    );
+    let layer = CAMetalLayer::new();
+    layer.setDevice(Some(&metal.device));
+    layer.setDrawableSize(CGSize::new(64.0, 48.0));
+    let fail = Rc::new(Cell::new(true));
+    let allocation_fails = fail.clone();
+    let mut resize = layer_surface_resize(
+        layer.clone(),
+        Box::new(move |ctx, w, h| {
+            if allocation_fails.get() {
+                None
+            } else {
+                offscreen_surface(ctx, w, h)
+            }
+        }),
+    );
+    assert!(!state.resize_screen(80.0, 60.0, |ctx| resize(ctx, 80, 60)));
+    assert_eq!(state.screen_size(), (64, 48));
+    assert_eq!(
+        layer.drawableSize(),
+        CGSize::new(64.0, 48.0),
+        "failed allocation must not publish desired dimensions"
+    );
+
+    // AppKit can change drawable dimensions independently through layer bounds.
+    // The frame owner must reconcile that drift with the retained screen too.
+    layer.setDrawableSize(CGSize::new(80.0, 60.0));
+    // SAFETY: layer and target remain on this test thread, with render-role use.
+    let mut target = LayerTarget::new(
+        unsafe { SendLayer::new_unchecked(layer.clone()) },
+        metal.queue,
+    );
+    let acquired = target.begin_frame(&mut metal.skia, &mut state);
+    assert_eq!(
+        layer.drawableSize(),
+        CGSize::new(64.0, 48.0),
+        "frame acquisition must restore committed size after bounds drift"
+    );
+    assert!(acquired, "old output must acquire a drawable after failed resize and bounds drift");
+    target.end_frame(&mut metal.skia);
+
+    fail.set(false);
+    assert!(
+        state.resize_screen(80.0, 60.0, |ctx| resize(ctx, 80, 60)),
+        "same desired size can succeed after transient failure"
+    );
+    assert_eq!(state.screen_size(), (80, 60));
+    assert_eq!(layer.drawableSize(), CGSize::new(80.0, 60.0));
+    let acquired = target.begin_frame(&mut metal.skia, &mut state);
+    assert_eq!(state.screen_size(), (80, 60));
+    assert!(acquired, "successful retry must acquire the new-size drawable");
+    target.end_frame(&mut metal.skia);
 }

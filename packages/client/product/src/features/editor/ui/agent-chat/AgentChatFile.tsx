@@ -1,4 +1,5 @@
 import { filePreviewKind } from '@/shared/file-preview/filePreviewKind';
+import { ChatClipboardAttachment } from '../ai/clipboard/ChatClipboardAttachment';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
 import { useState } from 'react';
 import type { AgentLocalFile } from '@repo/api-contracts';
@@ -36,15 +37,30 @@ export function AgentChatFile({
   const kind = filePreviewKind(file.name, file.mediaType, file.byteLength);
   if (!failed && kind)
     return (
-      <FilePreview
-        kind={kind}
-        src={file.previewUrl}
-        posterUrl={file.posterUrl}
-        alt={alt ?? file.name}
-        className={kind === 'image' || kind === 'video' ? className : undefined}
-        onError={() => void failedPreview()}
-        onPosterError={() => void failedPreview('poster')}
-      />
+      <ChatClipboardAttachment
+        attachment={{
+          id: `${file.deviceId}:${file.path}`,
+          name: file.name,
+          kind: kind === 'image' ? 'image' : 'file',
+          previewUrl: file.previewUrl,
+        }}
+        resolvePreview={async () => {
+          const current = await refresh();
+          return current ? { kind, src: current.previewUrl } : null;
+        }}
+      >
+        <FilePreview
+          kind={kind}
+          src={file.previewUrl}
+          posterUrl={file.posterUrl}
+          alt={alt ?? file.name}
+          className={
+            kind === 'image' || kind === 'video' ? className : undefined
+          }
+          onError={() => void failedPreview()}
+          onPosterError={() => void failedPreview('poster')}
+        />
+      </ChatClipboardAttachment>
     );
   if (!failed && file.mediaType.startsWith('audio/'))
     return (

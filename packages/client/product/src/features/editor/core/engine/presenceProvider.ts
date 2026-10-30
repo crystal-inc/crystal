@@ -16,7 +16,8 @@ export function getCurrentPresence() {
 /** Non-React operations resolve the current owner at invocation; engines and hooks capture their view. */
 export const presenceProvider: PresenceProvider = {
   getLocalPresence: () => getCurrentPresence().getLocalPresence(),
-  setLocalPresence: (state) => getCurrentPresence().setLocalPresence(state),
+  setLocalPresence: (state, authoredSnapshot) =>
+    getCurrentPresence().setLocalPresence(state, authoredSnapshot),
   getRemotePresences: () => getCurrentPresence().getRemotePresences(),
   subscribe: (listener) => getCurrentPresence().subscribe(listener),
   setLocalKey: (key, value) => getCurrentPresence().setLocalKey(key, value),

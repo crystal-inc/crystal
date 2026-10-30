@@ -19,6 +19,7 @@ import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { neighborPageId } from '../operations/pages/neighborPageId';
 import { useCanvasPageStore, useCanvasPorts } from './useCanvasState';
+import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 
 interface PageInfo {
   id: string;
@@ -37,6 +38,7 @@ function pageInfo(p: WorkspacePage): PageInfo {
 /** Actions only — stable refs, no re-renders on page changes. */
 export function usePageActions() {
   const ports = useCanvasPorts();
+  const captureNavigation = useEditorNavigationIntent();
   const doc = useWorkspaceDoc();
   const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
@@ -46,6 +48,7 @@ export function usePageActions() {
    */
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
+      const stillCurrent = captureNavigation();
       const activeId = ports.page.getState().activePageId;
       const id = await runWorkspaceAction(doc, 'Add page', () => {
         const added = doc.addPage(name ?? nextPageName(doc.getPages()));
@@ -60,10 +63,10 @@ export function usePageActions() {
         }
         return added;
       });
-      setActivePageId(id);
+      if (stillCurrent()) setActivePageId(id);
       return id;
     },
-    [doc, setActivePageId, ports],
+    [doc, setActivePageId, ports, captureNavigation],
   );
 
   /**
@@ -119,13 +122,14 @@ export function usePageActions() {
 
   const duplicatePage = useCallback(
     async (id: string): Promise<string> => {
+      const stillCurrent = captureNavigation();
       const newId = await runWorkspaceAction(doc, 'Duplicate page', () =>
         doc.duplicatePage(id),
       );
-      setActivePageId(newId);
+      if (stillCurrent()) setActivePageId(newId);
       return newId;
     },
-    [doc, setActivePageId],
+    [doc, setActivePageId, captureNavigation],
   );
 
   const setActivePage = useCallback(

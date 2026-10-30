@@ -14,6 +14,7 @@ import type { CanvasInteraction } from '../CanvasInteraction';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { isKey } from '../../shortcuts/matching';
+import { SceneGeometryProjection } from '../../systems/SceneGeometryProjection';
 
 const HIT_RADIUS_PX = 8;
 const DOUBLE_CLICK_THRESHOLD = 300;
@@ -80,6 +81,10 @@ export class PathEditInteraction implements CanvasInteraction {
     this.dragWorldToLocal = worldToLocal;
     this.gesture = new SceneLiveEditSession({
       state: this.context.state,
+      geometry: new SceneGeometryProjection({
+        getTextLayoutMetrics: () =>
+          this.context.getTextLayoutMetricsProvider?.() ?? null,
+      }),
       preview: {
         kind: 'local-scene',
         presence: this.context.presence,

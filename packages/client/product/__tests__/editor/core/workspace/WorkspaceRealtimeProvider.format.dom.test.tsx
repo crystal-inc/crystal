@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   COMPACT_REALTIME_CLOSE_CODE,
@@ -7,6 +7,8 @@ import {
 import { WorkspaceDoc } from '@repo/workspace';
 import {
   WorkspaceRealtimeProvider,
+  WorkspaceRealtimeScope,
+  createDocumentLifecycle,
   type WorkspaceRealtimeOpenDocument,
   type WorkspaceRealtimeProviderClientFactory,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -83,6 +85,100 @@ function renderEditor(
 }
 
 describe('WorkspaceRealtimeProvider follows the server document format', () => {
+  it('cancels a retired acquisition before invoking its factory', async () => {
+    const lifecycle = createDocumentLifecycle();
+    const key = crypto.randomUUID();
+    let started = false;
+    const opening = lifecycle.open(key, async () => {
+      started = true;
+      throw new Error('Retired acquisition started.');
+    });
+    const retirement = lifecycle.drain(key, opening);
+    await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
+    await retirement;
+    expect(started).toBe(false);
+  });
+
+  it.each(['hello', 'reconnect'] as const)(
+    'cancels a cold compact %s only after the last borrower leaves and opens the next document',
+    async (phase) => {
+      const { server } = await serverWithWorkspace();
+      server.hello = vi.fn(); // Transport admits no snapshot for this cold device.
+      rememberDocumentFormat(DOC, 'compact');
+      const sockets: FakeSocket[] = [];
+      const cancelReconnect = vi.fn();
+      const scheduleReconnect = vi.fn(() => cancelReconnect);
+      const configuration = {
+        cacheKey: crypto.randomUUID(),
+        openDocument: (input: Parameters<WorkspaceRealtimeOpenDocument>[0]) =>
+          WorkspaceDoc.createEphemeral(input),
+        endpoint: ENDPOINT,
+        webSocketProtocols: ['crystal-workspace-v3', 'proof'] as const,
+        fetchDocument: server.fetch,
+        compactClientOptions: {
+          webSocketFactory: () => {
+            const socket = new FakeSocket(server);
+            sockets.push(socket);
+            return socket;
+          },
+          reconnectBackoff: {
+            schedule: scheduleReconnect,
+            reset: () => undefined,
+          },
+        },
+        createClient: () => ({
+          start: async () => undefined,
+          dispose: async () => undefined,
+          retryConnection: async () => undefined,
+        }),
+      };
+      function Views({ borrowers }: { borrowers: number }) {
+        return (
+          <WorkspaceRealtimeScope configuration={configuration}>
+            {borrowers > 0 ? (
+              <>
+                <WorkspaceRealtimeProvider {...configuration} documentId={DOC}>
+                  <Probe />
+                </WorkspaceRealtimeProvider>
+                {borrowers > 1 && (
+                  <WorkspaceRealtimeProvider
+                    {...configuration}
+                    documentId={DOC}
+                  >
+                    <Probe />
+                  </WorkspaceRealtimeProvider>
+                )}
+              </>
+            ) : (
+              <WorkspaceRealtimeProvider
+                {...configuration}
+                documentId='healthy-next'
+              >
+                <Probe />
+              </WorkspaceRealtimeProvider>
+            )}
+          </WorkspaceRealtimeScope>
+        );
+      }
+      const view = render(<Views borrowers={2} />);
+      await waitFor(() => expect(server.hello).toHaveBeenCalledOnce());
+      expect(sockets).toHaveLength(1);
+      view.rerender(<Views borrowers={1} />);
+      await act(async () => {});
+      expect(sockets[0]!.readyState).toBe(1);
+      if (phase === 'reconnect') {
+        sockets[0]!.close(1006);
+        await waitFor(() => expect(scheduleReconnect).toHaveBeenCalledOnce());
+      }
+      view.rerender(<Views borrowers={0} />);
+      await waitFor(() => expect(sockets[0]!.readyState).toBe(3));
+      await screen.findByText('yjs document');
+      if (phase === 'reconnect') expect(cancelReconnect).toHaveBeenCalledOnce();
+      expect(sockets).toHaveLength(1);
+      expect(server.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it('scopes remembered protocol hints by the logical origin when document ids coincide', async () => {
     const { server } = await serverWithWorkspace();
     const key = 'hosted-origin-a';

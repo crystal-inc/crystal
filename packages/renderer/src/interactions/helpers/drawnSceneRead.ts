@@ -1,6 +1,5 @@
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
-import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
+import { visibleSceneRead } from '../../rendering/helpers/visibleSceneRead';
 import type { RendererSceneRead } from '../../selection/projectSceneSelection';
 
 /**
@@ -19,14 +18,5 @@ import type { RendererSceneRead } from '../../selection/projectSceneSelection';
 export function drawnSceneRead(
   context: SharedEngineContext,
 ): RendererSceneRead {
-  return {
-    pageId: context.state.getActivePageId(),
-    graph: presenceSceneGraph(
-      effectiveSceneGraph(context.state.getGraph(), context.localScene),
-      context.worldTransformCache,
-      context.presence.getLocalPresence(),
-      context.state.getGraph(),
-    ),
-    components: context.state.getComponentIndex(),
-  };
+  return visibleSceneRead(context);
 }

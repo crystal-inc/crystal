@@ -36,7 +36,7 @@ import type {
   GesturePresence,
   GestureKind,
   NodeComponentOverride,
-  PresenceProvider,
+  LocalPresenceReader,
 } from './PresenceProvider';
 
 export interface EffectiveWorldTransform {
@@ -400,7 +400,7 @@ function cornersFromProjection(
 export function getEffectiveWorldCorners(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
-  presence: PresenceProvider,
+  presence: LocalPresenceReader,
   nodeId: string,
   frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): readonly [Point, Point, Point, Point] | null {
@@ -456,7 +456,7 @@ export function getEffectiveWorldCorners(
 export function getEffectiveWorldTransform(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
-  presence: PresenceProvider,
+  presence: LocalPresenceReader,
   nodeId: string,
   frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): EffectiveWorldTransform {
@@ -514,7 +514,7 @@ export function getEffectiveWorldTransform(
  */
 export function getEffectiveLocalSize(
   graph: SceneGraphLike,
-  presence: PresenceProvider,
+  presence: LocalPresenceReader,
   nodeId: string,
   frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): EffectiveLocalSize | null {

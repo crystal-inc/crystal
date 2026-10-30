@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createSwitchComponentIntent,
+  createSetPropertyIntent,
   EditIntentRejectedError,
   planEditIntents,
   type EditIntent,
@@ -8,11 +9,13 @@ import {
 import {
   componentLayerId,
   LocalScene,
+  nodeSceneTarget,
   type ComponentIndexReader,
 } from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
   createTestNode,
+  createTestComponentIndex,
 } from '@repo/engine/testing';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { SceneLiveEditSession } from '../../src/interactions/SceneLiveEditSession';
@@ -24,6 +27,69 @@ import type {
 import { getActiveAuthoredEditProjection } from '../../src/core/AuthoredEditProjection';
 
 describe('SceneLiveEditSession', () => {
+  it('derives geometry by default instead of requiring every producer to opt in', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = {
+      ...createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'horizontal',
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            distribution: { mode: 'packed', gap: 0 },
+          },
+        },
+      }),
+      id: 'parent',
+    };
+    const child = {
+      ...createTestNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+      }),
+      id: 'child',
+    };
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const scene = new LocalScene(graph);
+    const edit = new SceneLiveEditSession({
+      state: {
+        isEditable: () => true,
+        getGraph: () => graph,
+        getActivePageId: () => 'page',
+        getComponentIndex: () => createTestComponentIndex(graph, 'page'),
+        commitEditIntents: async () => {},
+      },
+      preview: {
+        kind: 'local-scene',
+        scene: scene.forOwner(Symbol('producer')),
+      },
+    });
+    try {
+      edit.begin();
+      edit.preview([
+        createSetPropertyIntent(
+          nodeSceneTarget(child.id),
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          150,
+        ),
+      ]);
+      expect(
+        scene.getEffectiveNode(parent.id)?.components.transform.width,
+      ).toBe(150);
+      expect(graph.getNode(parent.id)?.components.transform.width).toBe(100);
+    } finally {
+      edit.cancel();
+      graph.destroy();
+    }
+  });
+
   it('commits semantic edits when no visual preview surface is available', async () => {
     const fixture = setup();
     const session = new SceneLiveEditSession({

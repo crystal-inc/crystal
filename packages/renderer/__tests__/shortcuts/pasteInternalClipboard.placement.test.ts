@@ -95,6 +95,20 @@ function frame(
 }
 
 describe('pasteInternalClipboard placement', () => {
+  it('preserves sibling stacking order when copied nodes were selected in reverse', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('a', 0, 0, 100));
+    graph.addNode(rect('b', 150, 0, 60));
+    captureInternalClipboard(graph, ['b', 'a']);
+    const copies = new Set(paste({ selectedIds: ['b', 'a'] }));
+    expect(
+      graph
+        .getChildIds(null)
+        .filter((id) => copies.has(id))
+        .map((id) => graph.getNode(id)!.components.transform.width),
+    ).toEqual([100, 60]);
+  });
+
   it('pastes into a selected auto layout frame as the last item of its flow', () => {
     const { graph, undo, paste } = setup();
     graph.addNode(rect('src', 0, 0));

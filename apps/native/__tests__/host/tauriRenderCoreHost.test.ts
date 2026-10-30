@@ -587,7 +587,20 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     expect(make(invoke).isContextLost()).toBe(false);
   });
 
-  it('resizeSurface fires resize_surface fire-and-forget', () => {
+  it('preserves recoverable resize status and permits retry at the same size', async () => {
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockResolvedValueOnce(3)
+      .mockResolvedValueOnce(0);
+    const onHostDead = vi.fn();
+    const host = make(invoke, onHostDead);
+    expect(await host.resizeSurface!(800, 600)).toBe(3);
+    expect(onHostDead).not.toHaveBeenCalled();
+    expect(await host.resizeSurface!(800, 600)).toBe(0);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('resizeSurface dispatches resize_surface immediately', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
     host.resizeSurface!(800, 600);
@@ -991,6 +1004,165 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
 });
 
 describe('createTauriRenderCoreHost — addressed native export', () => {
+  it.each(['node', 'region', 'pdf'] as const)(
+    'flushes buffered scene deltas and waits for their ACK before %s export',
+    async (kind) => {
+      let releaseFrame!: (value: unknown) => void;
+      const frame = new Promise((resolve) => {
+        releaseFrame = resolve;
+      });
+      const reached: string[] = [];
+      const invoke = vi.fn<TauriInvoke>((command) => {
+        reached.push(command);
+        if (command === 'frame_commit') return frame;
+        if (command === 'export_node_pdf')
+          return Promise.resolve(Uint8Array.from([3, 0, 0, 0, 0, 7]));
+        if (command.startsWith('begin_export_')) return Promise.resolve(41);
+        if (command === 'await_export')
+          return Promise.resolve({ kind: 'completed', bytes: [7] });
+        return Promise.resolve(undefined);
+      });
+      const host = make(invoke);
+      const applied = host.applyDeltas(new Uint8Array([1]).buffer);
+      const ticket = host.exportTransport!.submit(
+        kind === 'pdf'
+          ? { kind, nodeId: 9, contentsOnly: true }
+          : kind === 'node'
+            ? {
+                kind,
+                nodeId: 9,
+                scale: 1,
+                format: 0,
+                quality: 90,
+                contentsOnly: true,
+              }
+            : {
+                kind,
+                viewportX: 0,
+                viewportY: 0,
+                scale: 1,
+                width: 10,
+                height: 10,
+                dpr: 1,
+                background: 0,
+              },
+      );
+      await flush();
+      expect(reached).toEqual(['frame_commit']);
+      releaseFrame(0);
+      await expect(applied).resolves.toBe(0);
+      await expect(ticket.result).resolves.toMatchObject({ kind: 'completed' });
+      expect(reached[1]).toBe(
+        kind === 'pdf' ? 'export_node_pdf' : `begin_export_${kind}`,
+      );
+      host.teardown();
+    },
+  );
+
+  it.each(['cancel', 'dispose'] as const)(
+    'does not begin an export after %s while its scene ACK is outstanding',
+    async (action) => {
+      let release!: (status: number) => void;
+      const frame = new Promise<number>((resolve) => {
+        release = resolve;
+      });
+      const reached: string[] = [];
+      const invoke = vi.fn<TauriInvoke>((command) => {
+        reached.push(command);
+        if (command === 'frame_commit') return frame;
+        if (command === 'begin_export_node') return Promise.resolve(41);
+        return Promise.resolve({ kind: 'completed', bytes: [7] });
+      });
+      const host = make(invoke);
+      host.applyDeltas(new Uint8Array([1]).buffer);
+      const ticket = host.exportTransport!.submit({
+        kind: 'node',
+        nodeId: 9,
+        scale: 1,
+        format: 0,
+        quality: 90,
+        contentsOnly: true,
+      });
+      if (action === 'cancel') ticket.cancel();
+      else host.exportTransport!.dispose();
+      release(0);
+      await ticket.result;
+      expect(reached).toEqual(['frame_commit']);
+      host.teardown();
+    },
+  );
+
+  it('does not pin an export from a rejected buffered scene', async () => {
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      reached.push(command);
+      if (command === 'frame_commit') return Promise.resolve(-2);
+      if (command === 'begin_export_node') return Promise.resolve(41);
+      return Promise.resolve({ kind: 'completed', bytes: [7] });
+    });
+    const host = make(invoke);
+    const applied = host.applyDeltas(new Uint8Array([1]).buffer);
+    const ticket = host.exportTransport!.submit({
+      kind: 'node',
+      nodeId: 9,
+      scale: 1,
+      format: 0,
+      quality: 90,
+      contentsOnly: true,
+    });
+    await expect(ticket.result).resolves.toMatchObject({ kind: 'failed' });
+    await expect(applied).resolves.toBe(-2);
+    expect(reached).toEqual(['frame_commit']);
+    host.teardown();
+  });
+
+  it('retains scene rejection through state-only frames and permits an acknowledged replacement scene', async () => {
+    let rejectDelta = true;
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((command, args) => {
+      reached.push(command);
+      if (command === 'frame_commit') {
+        const hasDelta = decodeFrame(args).some(
+          (record) => record.tag === FRAME_RECORD.APPLY_DELTAS,
+        );
+        return Promise.resolve(hasDelta && rejectDelta ? -2 : 0);
+      }
+      if (command === 'begin_export_node') return Promise.resolve(41);
+      return Promise.resolve({ kind: 'completed', bytes: [7] });
+    });
+    const host = make(invoke);
+    const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.render(0, 16);
+    await expect(delta).resolves.toBe(-2);
+    host.setViewport(0, 0, 1, 100, 100, 1);
+    host.render(1, 16);
+    const request = {
+      kind: 'node' as const,
+      nodeId: 9,
+      scale: 1,
+      format: 0,
+      quality: 90,
+      contentsOnly: true,
+    };
+    await expect(
+      host.exportTransport!.submit(request).result,
+    ).resolves.toMatchObject({ kind: 'failed' });
+    expect(reached).toEqual(['frame_commit', 'frame_commit']);
+    rejectDelta = false;
+    host.applyDeltas(new Uint8Array([2]).buffer);
+    await expect(
+      host.exportTransport!.submit(request).result,
+    ).resolves.toMatchObject({ kind: 'completed' });
+    expect(reached).toEqual([
+      'frame_commit',
+      'frame_commit',
+      'frame_commit',
+      'begin_export_node',
+      'await_export',
+    ]);
+    host.teardown();
+  });
+
   it('keeps direct PDF behind an unresolved ordered scene mutation', async () => {
     let releaseFrame!: (value: unknown) => void;
     const frame = new Promise((resolve) => {
@@ -1557,7 +1729,8 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
           italic: false,
         });
       else if (barrier === 'asset') host.registerAsset(1, new Uint8Array([2]));
-      else if (barrier === 'animation') host.registerAnimationClip(1, new Uint8Array([2]));
+      else if (barrier === 'animation')
+        host.registerAnimationClip(1, new Uint8Array([2]));
       else void host.samplePixel(1, 2);
       if (['delta', 'chrome', 'modifier', 'clean'].includes(barrier))
         host.render(0, 16);
@@ -1867,30 +2040,42 @@ it('does not enqueue an obsolete hidden-cache discard after returning while nati
   host.teardown();
 });
 
-
 describe('animation resource ordering', () => {
   it('waits for registration acknowledgment before the dependent frame', async () => {
     let acknowledge!: () => void;
     const calls: string[] = [];
     const invoke: TauriInvoke = async (command) => {
       calls.push(command);
-      if (command === 'register_animation_clip') await new Promise<void>(resolve => { acknowledge = resolve; });
+      if (command === 'register_animation_clip')
+        await new Promise<void>((resolve) => {
+          acknowledge = resolve;
+        });
       return 0 as never;
     };
     const host = make(invoke);
     host.registerAnimationClip(9, new Uint8Array([1, 2]));
-    host.setChrome(new Uint8Array([3])); host.render(0, 16);
-    await flush(); expect(calls).toEqual(['register_animation_clip']);
-    acknowledge(); await flush();
-    expect(calls.indexOf('frame_commit')).toBeGreaterThan(calls.indexOf('register_animation_clip'));
+    host.setChrome(new Uint8Array([3]));
+    host.render(0, 16);
+    await flush();
+    expect(calls).toEqual(['register_animation_clip']);
+    acknowledge();
+    await flush();
+    expect(calls.indexOf('frame_commit')).toBeGreaterThan(
+      calls.indexOf('register_animation_clip'),
+    );
     host.teardown();
   });
   it('latches host death from animation registration and suppresses later frames', async () => {
     const dead = vi.fn();
-    const invoke = vi.fn(async () => { throw new Error('render host is dead'); });
+    const invoke = vi.fn(async () => {
+      throw new Error('render host is dead');
+    });
     const host = make(invoke, dead);
-    host.registerAnimationClip(9, new Uint8Array([1])); await flush();
-    host.setChrome(new Uint8Array([3])); host.render(0, 16); await flush();
+    host.registerAnimationClip(9, new Uint8Array([1]));
+    await flush();
+    host.setChrome(new Uint8Array([3]));
+    host.render(0, 16);
+    await flush();
     expect(dead).toHaveBeenCalledTimes(1);
     expect(invoke.mock.calls).toHaveLength(1);
     host.teardown();

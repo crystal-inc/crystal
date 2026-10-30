@@ -15,7 +15,7 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
     MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue, MTLCreateSystemDefaultDevice,
-    MTLDevice, MTLDrawable,
+    MTLDevice, MTLDrawable, MTLTexture,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
@@ -85,6 +85,22 @@ pub fn offscreen_surface(
         false,
         None,
     )
+}
+
+/// Build the resize factory for a visible layer. The screen allocation and
+/// drawable dimensions belong to the same render-thread resize transaction.
+pub fn layer_surface_resize(
+    layer: Retained<CAMetalLayer>,
+    mut build: crate::native_api::ResizeFn,
+) -> crate::native_api::ResizeFn {
+    Box::new(move |ctx, width, height| {
+        let surface = build(ctx, width, height)?;
+        layer.setDrawableSize(objc2_core_foundation::CGSize::new(
+            width as f64,
+            height as f64,
+        ));
+        Some(surface)
+    })
 }
 
 /// `make_context()` + `offscreen_surface()` — the offscreen `(context, surface)`
@@ -512,9 +528,10 @@ unsafe impl Send for SendLayer {}
 /// closure (it calls `setDrawableSize` synchronously with rebuilding the screen
 /// surface to the same size).
 ///
-/// The layer itself is NOT render-thread-exclusive: it re-derives `drawableSize`
-/// from main-thread-owned `bounds`. `begin_frame` therefore cannot assume the
-/// drawable matches the screen surface, and refuses to present one that does not.
+/// The layer itself is NOT render-thread-exclusive: main-thread-owned bounds can
+/// change `drawableSize` independently. `begin_frame` reconciles it with the
+/// committed screen size before acquisition. A failed screen allocation therefore
+/// keeps the previous output usable, including after independent bounds changes.
 pub struct LayerTarget {
     layer: SendLayer,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -590,17 +607,23 @@ impl crate::native_api::FrameTarget for LayerTarget {
             // SAFETY: `begin_frame` runs only on the render thread and restricts
             // raw access to drawable acquisition/metadata, the audited render
             // role of this handle.
-            let Some(drawable) = unsafe { self.layer.as_raw_unchecked() }.nextDrawable() else {
+            let layer = unsafe { self.layer.as_raw_unchecked() };
+            let (width, height) = state.screen_size();
+            let committed = objc2_core_foundation::CGSize::new(width as f64, height as f64);
+            if layer.drawableSize() != committed {
+                layer.setDrawableSize(committed);
+            }
+            let Some(drawable) = layer.nextDrawable() else {
                 // Pool momentarily exhausted — skip the frame. `nextDrawable`
                 // usually BLOCKS (swapchain backpressure), so this is rare.
                 return false;
             };
             #[cfg(debug_assertions)]
             self.debug_assert_device_parity();
-            // SAFETY: same short render-role access as above; the previous raw
-            // borrow ended before the mutable debug-latch update.
-            let size = unsafe { self.layer.as_raw_unchecked() }.drawableSize();
-            let (w, h) = (size.width as i32, size.height as i32);
+            // Bounds can change again during acquisition. The acquired texture,
+            // not mutable layer metadata, determines the surface we can wrap.
+            let texture = drawable.texture();
+            let (w, h) = (texture.width() as i32, texture.height() as i32);
             // Never present a drawable nothing will draw into. `swap_screen` is
             // same-size only: on a mismatch it keeps the OLD screen surface, the
             // frame renders into that, and `end_frame` would present this

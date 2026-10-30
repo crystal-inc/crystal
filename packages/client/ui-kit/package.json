@@ -68,7 +68,7 @@
     "@floating-ui/react": "^0.27.19",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
-    "clsx": "^2.1.1",
+    "cn": "0.5.0",
     "framer-motion": "^12.42.0",
     "iconoir-react": "catalog:",
     "react": "catalog:react-19",

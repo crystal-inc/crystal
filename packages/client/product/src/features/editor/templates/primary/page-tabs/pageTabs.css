@@ -73,7 +73,32 @@
   margin-inline-end: -5px;
 }
 
+/* One tab-local rule switches both icons; no ancestor group or DOM-content
+   selector is needed to discover work that React already knows about. */
+.page-tab {
+  --page-tab-work-display: flex;
+  --page-tab-control-display: none;
+}
+
+.page-tab[data-idle-menu='true']:not([data-working='true']) {
+  --page-tab-control-display: flex;
+}
+
+.page-tab[data-has-control='true']:is(
+    :hover,
+    :focus-within,
+    [data-menu-open='true']
+  ) {
+  --page-tab-work-display: none;
+  --page-tab-control-display: flex;
+}
+
+.page-tab-work-indicator {
+  display: var(--page-tab-work-display);
+}
+
 .page-tab-close {
+  display: var(--page-tab-control-display);
   --page-tab-close-surface: var(--page-tab-hover-bg);
 }
 

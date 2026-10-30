@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useImperativeHandle,
   useRef,
   type KeyboardEvent,
@@ -6,6 +7,9 @@ import {
   type Ref,
 } from 'react';
 import type { ResolveAttachmentPreview } from './AiAttachmentTrigger';
+import { AiPromptTextarea } from './composer/AiPromptTextarea';
+import { bindComposerFocus } from './composer/bindComposerFocus';
+import './AiChatInput.css';
 import type { PickedFile } from '@/platform';
 import {
   AiPromptEditor,
@@ -104,6 +108,11 @@ export function AiChatInput({
   placeholder = 'What would you like to create?',
 }: AiChatInputProps) {
   const localEditorRef = useRef<AiPromptEditorHandle>(null);
+  const bindComposer = useCallback(
+    (element: HTMLElement | null) =>
+      element ? bindComposerFocus(element) : undefined,
+    [],
+  );
   useImperativeHandle(
     editorRef,
     () => ({
@@ -116,6 +125,7 @@ export function AiChatInput({
     [],
   );
   const lastEscapeAtRef = useRef<number | null>(null);
+  const inputPlaceholder = attachments.length ? '' : placeholder;
   const hasContent = Boolean(value.trim()) || attachments.length > 0;
   const primaryAction = hasContent ? 'send' : action;
   const actionLabel = primaryAction === 'stop' ? 'Stop generation' : 'Send';
@@ -195,7 +205,7 @@ export function AiChatInput({
           inputRef={localEditorRef}
           autoFocus={autoFocus}
           disabled={inputDisabled}
-          placeholder={placeholder}
+          placeholder={inputPlaceholder}
           descriptionId={descriptionId}
           onKeyDown={onKeyDown}
           onBlur={() => {
@@ -203,20 +213,20 @@ export function AiChatInput({
           }}
         />
       ) : (
-        <textarea
-          ref={inputRef}
+        <AiPromptTextarea
+          inputRef={inputRef}
           autoFocus={autoFocus}
           disabled={inputDisabled}
           aria-label='Ask AI'
           aria-describedby={descriptionId}
-          placeholder={placeholder}
+          placeholder={inputPlaceholder}
           value={value}
           onChange={(event) => onValueChange(event.currentTarget.value)}
           onBlur={() => {
             lastEscapeAtRef.current = null;
           }}
           onKeyDown={onKeyDown}
-          className='min-h-0 flex-1 w-full resize-none bg-transparent text-title leading-6 text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
+          className='ai-chat-input-text w-full resize-none bg-transparent text-title leading-6 text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
         />
       )}
     </div>
@@ -287,18 +297,19 @@ export function AiChatInput({
       </button>
     </div>
   );
-  const fieldHeight = attachments.length > 0 ? 'h-[192px]' : 'h-24';
+  const fieldHeight = attachments.length > 0 ? 'min-h-[192px]' : 'min-h-24';
 
   if (surface === 'work-surface') {
     return (
       <section
+        ref={bindComposer}
         id={id}
         aria-label='AI prompt'
         className='relative z-30 flex w-full flex-col'
         style={WORK_SURFACE_TRAY_STYLE}
       >
         <div
-          className='flex h-24 flex-col gap-2 p-3'
+          className='flex min-h-24 flex-col gap-2 p-3'
           style={WORK_SURFACE_CARD_STYLE}
         >
           {field}
@@ -356,6 +367,7 @@ export function AiChatInput({
 
   return (
     <FloatingContainer
+      elementRef={bindComposer}
       as='section'
       id={id}
       aria-label='AI prompt'

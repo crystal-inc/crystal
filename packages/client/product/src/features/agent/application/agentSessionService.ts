@@ -72,6 +72,10 @@ export interface AgentSessionService {
       fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
     }>,
   ): Promise<Readonly<{ turnId: string }>>;
+  /** Registers only files selected through the native picker; the host verifies the picker grant. */
+  registerPickedFile(
+    input: Readonly<{ documentId: string; path: string }>,
+  ): ReturnType<typeof resolveLocalAgentFile>;
   readLocalFile(
     input: Readonly<{ documentId: string; reference: AgentFileReference }>,
   ): ReturnType<typeof resolveLocalAgentFile>;
@@ -560,18 +564,22 @@ export function createAgentSessionService(
       documentId,
       reference,
     }: { documentId: string; reference: AgentFileReference },
-    action: 'resolve' | 'open',
+    action: 'resolve' | 'open' | 'register',
   ) => {
     const request = capture(documentId);
     const device = await deps.connectDevice();
     request.signal?.throwIfAborted();
     if (device.kind !== 'connected') return null;
-    const file = await resolveLocalAgentFile(
-      { deviceId: async () => device.deviceId, localFile: deps.localFiles?.() },
-      documentId,
-      reference,
-      action,
-    );
+    const localFile = deps.localFiles?.();
+    const file =
+      action === 'register'
+        ? ((await localFile?.({ action, path: reference.path })) ?? null)
+        : await resolveLocalAgentFile(
+            { deviceId: async () => device.deviceId, localFile },
+            documentId,
+            reference,
+            action,
+          );
     request.signal?.throwIfAborted();
     return file;
   };
@@ -658,6 +666,8 @@ export function createAgentSessionService(
     listSessions,
     createSession: (input) => createSession(input),
     sendMessage: (input) => sendMessage(input),
+    registerPickedFile: ({ documentId, path }) =>
+      accessLocalFile({ documentId, reference: { path } }, 'register'),
     readLocalFile: (input) => accessLocalFile(input, 'resolve'),
     openLocalFile: async (input) => {
       await accessLocalFile(input, 'open');

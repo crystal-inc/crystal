@@ -14,7 +14,7 @@ import {
 } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
@@ -42,7 +42,7 @@ const UNIT_BOX: TransformComponent = {
 function orientationFromCorners(
   graph: SceneGraphLike,
   cache: WorldTransformCache,
-  presence: PresenceProvider,
+  presence: LocalPresenceReader,
   nodeId: string,
   frame: EffectiveTransformFrame,
   corners: readonly [Point, Point, Point, Point],
@@ -88,7 +88,7 @@ function orientationFromCorners(
 export function effectiveWorldBoxProjection(
   graph: SceneGraphLike,
   cache: WorldTransformCache,
-  presence: PresenceProvider,
+  presence: LocalPresenceReader,
   nodeId: string,
   frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): EffectiveWorldBoxProjection | null {
@@ -163,15 +163,12 @@ export function effectiveWorldBoxProjection(
 export function effectiveWorldBox(
   graph: SceneGraphLike,
   cache: WorldTransformCache,
-  presence: PresenceProvider,
+  presence: LocalPresenceReader,
   nodeId: string,
   frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): ChromeWorldBox | null {
-  return effectiveWorldBoxProjection(
-    graph,
-    cache,
-    presence,
-    nodeId,
-    frame,
-  )?.box ?? null;
+  return (
+    effectiveWorldBoxProjection(graph, cache, presence, nodeId, frame)?.box ??
+    null
+  );
 }

@@ -1,8 +1,7 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import { hasMod } from '@repo/shared';
+import { hasMod, isInputOwnedEvent } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { useCallback, useRef } from 'react';
-import { isTypingInInput } from '@/shared/utils/keyboard';
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 
@@ -10,7 +9,7 @@ import { awaitWorkspaceActionsIdle } from './workspaceActions';
  * Installs Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z / Ctrl+Y global listeners that call
  * `doc.undo.undo()` / `doc.undo.redo()`. Mount ONCE at the editor root.
  *
- * Skips every editable surface via the canonical `isTypingInInput` helper:
+ * Skips every editable surface via the shared `isInputOwnedEvent` rule:
  * INPUT/TEXTAREA/SELECT plus any `contentEditable`. Inside the canvas PM
  * text editor (a contentEditable), Cmd+Z is rebound via the PM keymap
  * (text-editor/keymap.ts) so workspace undo still fires — the keymap path
@@ -53,7 +52,7 @@ export function useUndoKeyboard(
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
-        if (e.defaultPrevented || isTypingInInput(e.target)) return;
+        if (isInputOwnedEvent(e)) return;
         if (!hasMod(e)) return;
         if (e.key === 'z' && !e.shiftKey) {
           e.preventDefault();

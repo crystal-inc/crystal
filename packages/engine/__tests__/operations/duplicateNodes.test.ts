@@ -113,6 +113,56 @@ function maxCornerDistance(
 }
 
 describe('prepareDuplicateForest + materialize — clone content and geometry', () => {
+  it('copies sibling stacking order independently of selection order, keeping source/result associations', () => {
+    const graph = createStandaloneSceneGraph();
+    const first = createNode('rect', { transform: { width: 100, height: 20 } });
+    const second = createNode('rect', { transform: { width: 60, height: 20 } });
+    graph.addNode(first);
+    graph.addNode(second);
+    const prepared = prepareOrThrow(graph, [second.id, first.id]);
+    expect(prepared.roots.map((root) => root.sourceId)).toEqual([
+      second.id,
+      first.id,
+    ]);
+    const copyIds = new Set(prepared.roots.map((root) => root.resultId));
+    const { localScene, overlay } = overlayOver(graph);
+    try {
+      expect(
+        prepared.project(overlay, NO_PLACEMENT, {
+          lastSiblingIndex: (parentId) =>
+            localScene.getEffectiveChildEntries(parentId).at(-1)?.index ?? null,
+        }).ok,
+      ).toBe(true);
+      expect(
+        localScene
+          .getEffectiveChildIds(null)
+          .filter((id) => copyIds.has(id))
+          .map(
+            (id) => localScene.getEffectiveNode(id)!.components.transform.width,
+          ),
+      ).toEqual([100, 60]);
+      expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+      expect(
+        graph
+          .getChildIds(null)
+          .filter((id) => copyIds.has(id))
+          .map((id) => graph.getNode(id)!.components.transform.width),
+      ).toEqual([100, 60]);
+      expect(
+        prepared.roots.map(
+          (root) => graph.getNode(root.resultId)!.components.transform.width,
+        ),
+      ).toEqual([60, 100]);
+      expect(graph.getChildIds(null).filter((id) => !copyIds.has(id))).toEqual([
+        first.id,
+        second.id,
+      ]);
+    } finally {
+      localScene.clearAll();
+      graph.destroy();
+    }
+  });
+
   it('numbers effective instance labels without changing the source or an earlier duplicate preview', () => {
     const { graph, externalInstance } = componentFamilyWithInstance();
     graph.updateNode(externalInstance.id, { name: 'Instance A' });
@@ -1350,12 +1400,14 @@ describe('prepareDuplicateForest', () => {
       (id) => !before.has(id),
     );
     expect([...nodeIds].sort()).toEqual([...written].sort());
-    // Roots in request order, each immediately followed by its own subtree.
+    // Insertion follows source sibling order, each root followed by its subtree.
+    // The returned root/source associations still follow the reverse request.
+    expect(nodeIds).toEqual(written);
     expect(nodeIds).toEqual([
-      materialized.rootIds[0],
-      graph.getChildIds(materialized.rootIds[0]!)[0],
       materialized.rootIds[1],
       graph.getChildIds(materialized.rootIds[1]!)[0],
+      materialized.rootIds[0],
+      graph.getChildIds(materialized.rootIds[0]!)[0],
     ]);
     // A parent is always named before any of its children.
     for (const [index, id] of nodeIds.entries()) {

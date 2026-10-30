@@ -15,6 +15,8 @@ interface ProviderProps {
   max?: number;
   step?: number;
   precision?: number;
+  /** Absolute Shift-scrub grid; defaults to ten ordinary steps. */
+  shiftSnapStep?: number;
   readOnly?: boolean;
   /**
    * Selection has divergent values — the input renders empty with a "Mixed"
@@ -50,6 +52,7 @@ export function Provider({
   max,
   step = 1,
   precision = 0,
+  shiftSnapStep,
   readOnly = false,
   mixed = false,
   mixedDetails,
@@ -91,6 +94,7 @@ export function Provider({
     clamp: constrain,
     step,
     precision,
+    shiftSnapStep,
     onScrubStart: handleScrubStart,
     onScrubEnd,
     onScrubCancel,

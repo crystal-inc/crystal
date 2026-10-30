@@ -109,7 +109,9 @@ export interface ParentingConfig {
    *  - 'body': cursor anywhere over the node triggers hover (leaves, instances).
    *  - 'label-only': only the name label triggers hover; body is "see-through" for
    *    hover (no type declares it today; a component marker can force it).
-   *  - 'body-when-empty': body when no children, label-only with children (frames).
+   *  - 'body-when-empty': body when empty; populated frames at the selection-scope
+   *    root use labels (Auto Layout frames also offer their body); nested frames
+   *    offer their body. Sections always use 'body'.
    *  Variants and instances are resolved separately by `getHoverBehavior` and
    *  always behave as `'body'` regardless of this field. */
   hoverBehavior: 'body' | 'label-only' | 'body-when-empty';

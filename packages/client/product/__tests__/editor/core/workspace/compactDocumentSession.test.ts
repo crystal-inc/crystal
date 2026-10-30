@@ -78,6 +78,90 @@ const snapshotFetches = (server: FakeServer) =>
   server.fetch.mock.calls.filter(([url]) => String(url).includes('/snapshot')).length;
 
 describe('compact document session', () => {
+  it('hands over a hydrated document before acquisition cancellation can strand it', async () => {
+    const { server } = await serverWithWorkspace();
+    const controller = new AbortController();
+    let releaseDocument!: (doc: WorkspaceDoc) => void;
+    const opening = new Promise<WorkspaceDoc>((resolve) => {
+      releaseDocument = resolve;
+    });
+    let hydrated: WorkspaceDoc | undefined;
+    const session = await openCompactDocumentSession({
+      documentId: DOC,
+      cacheKey: crypto.randomUUID(),
+      signal: controller.signal,
+      endpoint: ENDPOINT,
+      webSocketProtocols: ['crystal-workspace-v3', 'proof'],
+      fetch: server.fetch,
+      head: createWorkspaceHeadController(DOC),
+      openDocument: (input) => {
+        void WorkspaceDoc.createEphemeral(input).then((doc) => {
+          hydrated = doc;
+        });
+        return opening;
+      },
+      onFormatMismatch: () => undefined,
+      onReplace: () => undefined,
+      clientOptions: { webSocketFactory: () => new FakeSocket(server) },
+    });
+    sessions.push(session);
+    await until(() => hydrated !== undefined);
+    documents.push(hydrated!);
+    releaseDocument(hydrated!);
+    queueMicrotask(() => controller.abort());
+    await expect(session.document).resolves.toBe(hydrated);
+    await session.dispose();
+    expect(hydrated!.ydoc.isDestroyed).toBe(false);
+  });
+
+  it('keeps retirement pending until an aborted hydration destroys its late document', async () => {
+    const { server } = await serverWithWorkspace();
+    const controller = new AbortController();
+    let releaseHydration!: () => void;
+    const hydration = new Promise<void>((resolve) => {
+      releaseHydration = resolve;
+    });
+    let lateDocument: WorkspaceDoc | undefined;
+    const session = await openCompactDocumentSession({
+      documentId: DOC,
+      cacheKey: crypto.randomUUID(),
+      signal: controller.signal,
+      endpoint: ENDPOINT,
+      webSocketProtocols: ['crystal-workspace-v3', 'proof'],
+      fetch: server.fetch,
+      head: createWorkspaceHeadController(DOC),
+      openDocument: async (input) => {
+        const doc = await WorkspaceDoc.createEphemeral(input);
+        lateDocument = doc;
+        await hydration;
+        return doc;
+      },
+      onFormatMismatch: () => undefined,
+      onReplace: () => undefined,
+      clientOptions: { webSocketFactory: () => new FakeSocket(server) },
+    });
+    sessions.push(session);
+    try {
+      await until(() => lateDocument !== undefined);
+      controller.abort();
+      await expect(session.document).rejects.toMatchObject({
+        name: 'AbortError',
+      });
+      expect(server.sockets.size).toBe(0);
+      let retired = false;
+      const retirement = session.dispose().then(() => {
+        retired = true;
+      });
+      await flush();
+      expect(retired).toBe(false);
+      releaseHydration();
+      await retirement;
+      expect(lateDocument!.ydoc.isDestroyed).toBe(true);
+    } finally {
+      releaseHydration();
+    }
+  });
+
   it('opens a document this device never held from the server snapshot, resources included, never seeding', async () => {
     const { server, pageId } = await serverWithWorkspace();
     const cacheKey = crypto.randomUUID();

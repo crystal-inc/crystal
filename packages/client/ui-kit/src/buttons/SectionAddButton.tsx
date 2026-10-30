@@ -45,7 +45,7 @@ export function SectionAddButton({
       title={label}
       className={cn(
         SECTION_HEADER_ACTION_CLASS,
-        disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
+        disabled && 'opacity-40 hover:bg-transparent',
         className,
       )}
     >

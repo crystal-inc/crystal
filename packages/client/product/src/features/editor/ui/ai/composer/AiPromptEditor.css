@@ -4,19 +4,33 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ai-prompt-editor .ProseMirror p { margin: 0; }
+.ai-prompt-editor .ProseMirror p {
+  margin: 0;
+}
 .ai-prompt-editor .ProseMirror:has(> p:only-child > br:only-child)::before {
   content: attr(data-placeholder);
   color: color-mix(in srgb, var(--foreground) 40%, transparent);
   position: absolute;
   pointer-events: none;
 }
-.ai-prompt-editor [contenteditable=false] { user-select: all; }
-.ai-prompt-editor .ProseMirror-selectednode { outline: 1px solid var(--app-label-faint); }
+.ai-prompt-editor [contenteditable='false'] {
+  user-select: text;
+}
+.ai-prompt-editor .ProseMirror-selectednode {
+  outline: 1px solid var(--app-label-faint);
+}
 
 .ai-prompt-editor .ProseMirror::selection,
 .ai-prompt-editor .ProseMirror *::selection {
-  background: var(--selection);
+  background: var(--text-selection-background);
+  color: var(--text-selection-foreground);
+}
+
+.ai-prompt-editor .ProseMirror .chat-inline-node *::selection {
+  background: transparent;
+  /* WebKit can paint ::selection inside other non-editable references.
+     The atomic selection owner sets the selected foreground on the button. */
+  color: inherit;
 }
 
 .ai-prompt-editor img.ProseMirror-separator {

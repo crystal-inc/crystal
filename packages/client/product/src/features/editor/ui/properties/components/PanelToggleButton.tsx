@@ -52,7 +52,7 @@ export function PanelToggleButton({
           (tone === 'component'
             ? COMPONENT_TOGGLE_ACTIVE_CLASS
             : PANEL_TOGGLE_ACTIVE_CLASS),
-        disabled && 'cursor-not-allowed opacity-50',
+        disabled && 'opacity-50',
         className,
       )}
     >

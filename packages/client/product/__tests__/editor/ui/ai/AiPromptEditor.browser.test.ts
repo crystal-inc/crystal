@@ -195,6 +195,8 @@ it('keeps paste references at the caret, supports undo, and floats previews with
       .poll(() => document.querySelector('img[alt="reference.png"]'))
       .toBeNull();
     await userEvent.hover(trayButton);
+    expect(document.querySelector('img[alt="reference.png"]')).toBeNull();
+    await userEvent.click(trayButton);
     await expect
       .poll(
         () =>
@@ -205,7 +207,7 @@ it('keeps paste references at the caret, supports undo, and floats previews with
       .toBeCloseTo(173, 0);
     expect(host.getBoundingClientRect().toJSON()).toEqual(before);
     await page.screenshot({
-      path: '/private/tmp/crystal-attachments-c-tray-hover.png',
+      path: '/private/tmp/crystal-attachments-c-tray-click.png',
     });
     const imagePreview = page.getByRole('button', {
       name: 'Open image: reference.png',
@@ -295,7 +297,6 @@ it.each([
           kind: 'image',
           previewUrl: src,
         },
-        mode: 'inline',
         children: 'Image',
       };
       flushSync(() => root.render(createElement(AiAttachmentTrigger, props)));
@@ -388,6 +389,9 @@ it.each(['text', 'xlsx'] as const)(
       await page
         .getByRole('list', { name: 'Attached files' })
         .getByRole('button', { name: `Preview ${name}` })
+        .click();
+      await page
+        .getByRole('button', { name: `Open document: ${name}` })
         .click();
       await expect.poll(contentVisible, { timeout: 10000 }).toBe(true);
       expect(client.getQueryData(['file-preview-bytes', src])).toBeInstanceOf(

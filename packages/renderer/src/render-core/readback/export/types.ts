@@ -71,6 +71,13 @@ export interface ExportRegionOptions {
   signal?: AbortSignal;
 }
 
+/** Async shared readiness, followed by a synchronous identity check at admission. */
+export type ExportPreparation = (
+  signal: AbortSignal,
+  nodeId?: string,
+  region?: ExportRegionOptions,
+) => Promise<void | (() => void)>;
+
 export interface ExportChannel {
   exportNode(nodeId: string, opts: ExportNodeOptions): Promise<ExportResult>;
   exportRegion(opts: ExportRegionOptions): Promise<ExportResult>;

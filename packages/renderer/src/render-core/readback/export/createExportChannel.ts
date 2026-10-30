@@ -23,38 +23,61 @@ import {
   type ExportChannel,
   type ExportNodeIdResolver,
   type ExportNodeOptions,
+  type ExportPreparation,
   type ExportRegionOptions,
   type ResolvedExportNode,
 } from './types';
 
-function outcomeError(outcome: Exclude<TransportOutcome, { kind: 'completed' }>): ExportResult {
-  const report = outcome.reportJson === undefined
-    ? EMPTY_REPORT
-    : decodePdfExportReport(outcome.reportJson);
+function outcomeError(
+  outcome: Exclude<TransportOutcome, { kind: 'completed' }>,
+): ExportResult {
+  const report =
+    outcome.reportJson === undefined
+      ? EMPTY_REPORT
+      : decodePdfExportReport(outcome.reportJson);
   switch (outcome.kind) {
     case 'cancelled':
       return exportError({ kind: 'cancelled' }, report);
     case 'failed':
       return exportError({ kind: 'failed', detail: outcome.detail }, report);
     case 'resource-limit':
-      return exportError({ kind: 'resource-limit', limit: outcome.limit, detail: outcome.detail }, report);
+      return exportError(
+        {
+          kind: 'resource-limit',
+          limit: outcome.limit,
+          detail: outcome.detail,
+        },
+        report,
+      );
     case 'rejected':
-      return exportError({ kind: 'failed', detail: 'render-core rejected the export request' }, report);
+      return exportError(
+        { kind: 'failed', detail: 'render-core rejected the export request' },
+        report,
+      );
   }
 }
 
 function failedSubmission(error: unknown): ExportResult {
   const detail = error instanceof Error ? error.message : String(error);
-  return exportError({ kind: 'failed', detail: `render-core export submission failed: ${detail}` }, EMPTY_REPORT);
+  return exportError(
+    {
+      kind: 'failed',
+      detail: `render-core export submission failed: ${detail}`,
+    },
+    EMPTY_REPORT,
+  );
 }
 
 function runTicket(
-  ticket: ExportTicket,
+  start: (signal: AbortSignal) => ExportTicket | Promise<ExportTicket>,
+  lifetime: AbortSignal,
   signal: AbortSignal | undefined,
   maxMs: number | undefined,
   complete: (bytes: Uint8Array, report: ExportReport) => ExportResult,
 ): Promise<ExportResult> {
   return new Promise((resolve) => {
+    const preparation = new AbortController();
+    let ticket: ExportTicket | undefined;
     let settled = false;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -62,16 +85,19 @@ function runTicket(
     const cleanup = (): void => {
       if (timer !== undefined) clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
+      lifetime.removeEventListener('abort', onAbort);
     };
     const finish = (result: ExportResult): void => {
       if (settled) return;
       settled = true;
+      preparation.abort();
       cleanup();
       resolve(result);
     };
     const cancel = (result: ExportResult): void => {
       if (settled) return;
-      if (!cancelled) {
+      preparation.abort();
+      if (ticket && !cancelled) {
         cancelled = true;
         try {
           ticket.cancel();
@@ -82,43 +108,77 @@ function runTicket(
       }
       finish(result);
     };
-    const onAbort = (): void => cancel(exportError({ kind: 'cancelled' }, EMPTY_REPORT));
+    const onAbort = (): void =>
+      cancel(exportError({ kind: 'cancelled' }, EMPTY_REPORT));
 
     signal?.addEventListener('abort', onAbort, { once: true });
-    if (signal?.aborted) onAbort();
+    lifetime.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted || lifetime.aborted) onAbort();
     if (!settled && maxMs !== undefined) {
       timer = setTimeout(
-        () => cancel(exportError({
-          kind: 'resource-limit',
-          limit: 'time',
-          detail: `exceeded maxMs ${maxMs}`,
-        }, EMPTY_REPORT)),
+        () =>
+          cancel(
+            exportError(
+              {
+                kind: 'resource-limit',
+                limit: 'time',
+                detail: `exceeded maxMs ${maxMs}`,
+              },
+              EMPTY_REPORT,
+            ),
+          ),
         maxMs,
       );
     }
 
-    ticket.result.then(
-      (outcome) =>
-        finish(
-          outcome.kind === 'completed'
-            ? complete(
-                outcome.bytes,
-                // The renderer's own record of what the conversion cost. Empty
-                // for the raster formats, which lose nothing in conversion.
-                outcome.reportJson === undefined
-                  ? EMPTY_REPORT
-                  : decodePdfExportReport(outcome.reportJson),
-              )
-            : outcomeError(outcome),
-        ),
-      (error) => finish(failedSubmission(error)),
-    );
+    const accept = (accepted: ExportTicket): void => {
+      ticket = accepted;
+      if (settled) {
+        try {
+          ticket.cancel();
+        } catch {
+          /* Best-effort late cancellation. */
+        }
+        void ticket.result.catch(() => undefined);
+        return;
+      }
+      ticket.result.then(
+        (outcome) =>
+          finish(
+            outcome.kind === 'completed'
+              ? complete(
+                  outcome.bytes,
+                  outcome.reportJson === undefined
+                    ? EMPTY_REPORT
+                    : decodePdfExportReport(outcome.reportJson),
+                )
+              : outcomeError(outcome),
+          ),
+        (error) => finish(failedSubmission(error)),
+      );
+    };
+    if (settled) return;
+    try {
+      const started = start(preparation.signal);
+      if (started instanceof Promise) {
+        void started.then(accept, (error) => finish(failedSubmission(error)));
+      } else accept(started);
+    } catch (error) {
+      finish(failedSubmission(error));
+    }
   });
 }
 
-function nodeRequest(source: ResolvedExportNode, opts: ExportNodeOptions): ExportRequest {
+function nodeRequest(
+  source: ResolvedExportNode,
+  opts: ExportNodeOptions,
+): ExportRequest {
   if (opts.format === 'pdf') {
-    return { kind: 'pdf', nodeId: source.id, contentsOnly: opts.contentsOnly ?? true };
+    return {
+      kind: 'pdf',
+      nodeId: source.id,
+      contentsOnly: opts.contentsOnly ?? true,
+    };
   }
   return {
     kind: 'node',
@@ -146,47 +206,93 @@ function regionRequest(opts: ExportRegionOptions): ExportRequest {
 export function createExportChannel(
   transport: ExportTransport,
   idResolver: ExportNodeIdResolver,
+  prepare?: ExportPreparation,
 ): ExportChannel {
+  const lifetime = new AbortController();
+  const submit = (
+    request: ExportRequest,
+    signal: AbortSignal,
+    validate?: () => void,
+  ): ExportTicket => {
+    if (signal.aborted || lifetime.signal.aborted)
+      throw new Error('export admission cancelled');
+    return transport.submit(request, validate);
+  };
   return {
     async exportNode(nodeId, opts) {
       const preflight = precheck(nodeId, opts, idResolver);
       if ('block' in preflight) return preflight.block;
-      let ticket: ExportTicket;
-      try {
-        ticket = transport.submit(nodeRequest(preflight.source, opts));
-      } catch (error) {
-        return failedSubmission(error);
-      }
       const signal = opts.format === 'pdf' ? undefined : opts.signal;
       const maxMs = opts.format === 'pdf' ? undefined : opts.limits?.maxMs;
-      return runTicket(ticket, signal, maxMs, (bytes, report) =>
-        finishNodeExport(
-          nodeId,
-          preflight.source,
-          idResolver,
-          bytes,
-          planFrom(opts),
-          opts.limits?.maxBytes,
-          report,
-        ),
+      return runTicket(
+        (admissionSignal) => {
+          let validate: (() => void) | undefined;
+          const admit = (): ExportTicket => {
+            if (admissionSignal.aborted)
+              throw new Error('export admission cancelled');
+            const current = idResolver(nodeId);
+            if (
+              current?.id !== preflight.source.id ||
+              !Object.is(current.generation, preflight.source.generation)
+            )
+              throw new Error('export source changed during preparation');
+            return submit(
+              nodeRequest(preflight.source, opts),
+              admissionSignal,
+              validate,
+            );
+          };
+          return prepare
+            ? prepare(admissionSignal, nodeId).then((prepared) => {
+                validate = prepared ?? undefined;
+                validate?.();
+                return admit();
+              })
+            : admit();
+        },
+        lifetime.signal,
+        signal,
+        maxMs,
+        (bytes, report) =>
+          finishNodeExport(
+            nodeId,
+            preflight.source,
+            idResolver,
+            bytes,
+            planFrom(opts),
+            opts.limits?.maxBytes,
+            report,
+          ),
       );
     },
 
     async exportRegion(opts) {
       const blocked = regionPrecheck(opts);
       if (blocked) return blocked;
-      let ticket: ExportTicket;
-      try {
-        ticket = transport.submit(regionRequest(opts));
-      } catch (error) {
-        return failedSubmission(error);
-      }
-      return runTicket(ticket, opts.signal, opts.limits?.maxMs, (bytes) =>
-        regionByteBudgetBlock(regionPlan(opts), bytes.length) ?? exportOk(bytes, EMPTY_REPORT),
+      return runTicket(
+        (signal) => {
+          let validate: (() => void) | undefined;
+          const admit = () => submit(regionRequest(opts), signal, validate);
+          return prepare
+            ? prepare(signal, undefined, opts).then((prepared) => {
+                validate = prepared ?? undefined;
+                validate?.();
+                return admit();
+              })
+            : admit();
+        },
+        lifetime.signal,
+        opts.signal,
+        opts.limits?.maxMs,
+        (bytes) =>
+          regionByteBudgetBlock(regionPlan(opts), bytes.length) ??
+          exportOk(bytes, EMPTY_REPORT),
       );
     },
 
     dispose() {
+      if (lifetime.signal.aborted) return;
+      lifetime.abort();
       transport.dispose();
     },
   };

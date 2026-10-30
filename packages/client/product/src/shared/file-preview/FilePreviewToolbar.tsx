@@ -23,6 +23,7 @@ export function FilePreviewToolbar({
 }) {
   return (
     <div
+      data-preview-content
       role='toolbar'
       aria-label={`${kind} preview controls`}
       style={PANEL_SURFACE_STYLE}

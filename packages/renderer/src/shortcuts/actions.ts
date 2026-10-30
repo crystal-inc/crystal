@@ -19,6 +19,7 @@ import {
 import {
   deepCloneForest,
   filterToTopLevel,
+  orderedSiblingNodes,
   nodeSceneTarget,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -148,10 +149,14 @@ export function captureInternalClipboard(
   ) => unknown,
 ): void {
   const sourceNodeIds = new Map<string, string>();
-  const sources = filterToTopLevel(graph, ids).flatMap(
-    (id): ({ item: InternalClipboardItem } | { source: BaseNode })[] => {
-      const source = graph.getNode(id);
-      if (!source) return [];
+  const roots = orderedSiblingNodes(
+    graph,
+    filterToTopLevel(graph, ids)
+      .map((id) => graph.getNode(id))
+      .filter((node): node is BaseNode => node !== undefined),
+  );
+  const sources = roots.flatMap(
+    (source): ({ item: InternalClipboardItem } | { source: BaseNode })[] => {
       if (hasComponent(source, 'componentVariant')) {
         const parent = graph.getParent(source.id);
         if (parent && hasComponent(parent, 'componentSet')) {

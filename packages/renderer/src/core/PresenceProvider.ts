@@ -129,9 +129,14 @@ export interface RemoteCollaborator extends LocalViewState {
   readonly name: string;
   /** Straight packed 0xRRGGBBAA. */
   readonly color: number;
+  /** Existing protocol source-frame identity; stable across cursor-only decoding. */
+  readonly previewRevision?: string;
   readonly gesture?: GesturePresence;
   readonly scenePreview?: AuthoredScenePreview;
 }
+
+/** Geometry can read the local pose without receiving a writable awareness owner. */
+export type LocalPresenceReader = Pick<PresenceProvider, 'getLocalPresence'>;
 
 export interface PresenceProvider {
   /** The view owner cancels active authored work on page/connection disposal. */
@@ -145,8 +150,11 @@ export interface PresenceProvider {
   publishLocalDocumentPreview?(preview: AuthoredDocumentPreview | null): void;
   /** Read the local client's in-flight gesture, if any. */
   getLocalPresence(): GesturePresence | null;
-  /** Write or clear the local client's in-flight gesture. */
-  setLocalPresence(next: GesturePresence | null): void;
+  /** Local evaluated pose and its shareable semantic source may differ. */
+  setLocalPresence(
+    next: GesturePresence | null,
+    authoredSnapshot?: GesturePresence | null,
+  ): void;
   /** Numeric remote gesture compatibility snapshot for dirty tracking. */
   getRemotePresences(): ReadonlyMap<number, GesturePresence>;
   /** Subscribe to any local OR remote presence change. */
