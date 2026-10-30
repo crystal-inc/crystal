@@ -35,7 +35,12 @@ import {
   createAgentSessionService,
   type AgentRequestCapture,
 } from './features/agent/application/agentSessionService';
-import { createLocalAgentClient } from './features/agent/local/localAgentClient';
+import {
+  createLocalAgentClient,
+  localAgentProcedure,
+} from './features/agent/local/localAgentClient';
+import { createLeasedLocalAgentHost } from './features/agent/local/leasedLocalAgentHost';
+import { localAgentDocuments } from './features/agent/local/localAgentDocuments';
 import { helperPrincipalLeaseFor } from './features/agent/local/helperPrincipalLease';
 import { createAccountApiClient } from './shared/api/client';
 import {
@@ -58,6 +63,13 @@ import {
   installSceneMirrorStore,
 } from './features/editor/core/render-mirror/sceneMirrorStore';
 /** An agent request named a document whose origin (local or hosted) is not known yet. */
+/** Agent procedures that read or write their document, so need its replica in the helper. */
+const LOCAL_AGENT_DOCUMENT_PROCEDURES: ReadonlySet<string> = new Set([
+  'createSession',
+  'listSessions',
+  'sendMessage',
+  'events',
+]);
 export class AgentDocumentOriginUnknownError extends Error {
   readonly code = 'AGENT_DOCUMENT_ORIGIN_UNKNOWN';
   constructor() {
@@ -115,43 +127,45 @@ export function createProductServices(options: {
   const clientHost = getClientHost();
   const localAgentHost = clientHost.localAgent;
   const principals = helperPrincipalLeaseFor(clientHost);
-  let releaseLocalPrincipal: (() => Promise<void>) | undefined;
-  const bindLocalAgentPrincipal = async () => {
-    assertActive();
-    releaseLocalPrincipal ??= principals.hold(accountId);
-    // Rebinds whenever the helper was unbound or bound elsewhere since.
-    await principals.bindAgent(accountId);
-  };
+  const leasedLocalAgent =
+    localAgentHost &&
+    createLeasedLocalAgentHost({
+      host: localAgentHost,
+      lease: principals,
+      principalId: accountId,
+      assertActive,
+    });
+  const localAgent = leasedLocalAgent?.host;
   const releaseLocalAgent = async () => {
-    const release = releaseLocalPrincipal;
-    releaseLocalPrincipal = undefined;
-    await release?.().catch(() => undefined);
+    await leasedLocalAgent?.release();
   };
-  const localAgent = localAgentHost && {
-    ...localAgentHost,
-    fetch: async (request: Request) => {
-      await bindLocalAgentPrincipal();
-      return localAgentHost.fetch(request);
-    },
-    openDocument: async (documentId: string, snapshot: Uint8Array) => {
-      await bindLocalAgentPrincipal();
-      return localAgentHost.openDocument(documentId, snapshot);
-    },
-    pushEditorUpdate: async (documentId: string, update: Uint8Array) => {
-      await bindLocalAgentPrincipal();
-      return localAgentHost.pushEditorUpdate(documentId, update);
-    },
-  };
-  const localAgentRequest: AgentRequestCapture | undefined = localAgent && {
-    api: { agent: createLocalAgentClient(localAgent).agent },
-    getAuthorization: async () => ({
-      credential: '',
-      credentials: 'omit',
-      headers: {},
-    }),
-    signal: lifetime.signal,
-    onDevice: true,
-  };
+  /**
+   * A request for one document on the device agent. A procedure that reads or writes the
+   * document waits until its replica is mirrored into the helper (and keeps it mirrored),
+   * so it never reaches the helper first and fails as an unknown document.
+   */
+  const localAgentRequestFor = (
+    documentId: string | undefined,
+  ): AgentRequestCapture | undefined =>
+    localAgent && {
+      api: {
+        agent: createLocalAgentClient(localAgent, async (request) => {
+          if (
+            documentId &&
+            LOCAL_AGENT_DOCUMENT_PROCEDURES.has(localAgentProcedure(request))
+          )
+            await localAgentDocuments.whenReady(documentId, request.signal);
+        }).agent,
+      },
+      getAuthorization: async () => ({
+        credential: '',
+        credentials: 'omit',
+        headers: {},
+      }),
+      signal: lifetime.signal,
+      onDevice: true,
+    };
+  const localAgentRequest = localAgentRequestFor(undefined);
   let currentDocumentSync: DocumentSyncRuntime | null = null;
   let stopDocumentSync: (() => void) | undefined;
   const documents = createWorkspaceDocumentService({
@@ -159,8 +173,6 @@ export function createProductServices(options: {
     session: context.kind === 'online' ? session : undefined,
     apiUrl: env.VITE_API_URL,
     localLibrary: localLibraryHost,
-    // TODO(local-agent): surface the bridge's 'too-large' status in the AI panel
-    // ("This file is too large for AI on this device").
     localAgent,
     assertHosted: assertFull,
     ...(!full
@@ -383,9 +395,11 @@ export function createProductServices(options: {
         assertActive();
         if (documentId && getWorkspaceOriginKind(documentId) === 'hosted')
           throw new ProductCapabilityUnavailableError();
-        return localAgentRequest;
+        return localAgentRequestFor(documentId)!;
       },
       api: localAgentRequest.api,
+      // Every document here is local, and the on-device agent takes no attachments.
+      attachmentsAvailable: () => false,
       connectDevice: async () => ({
         kind: 'unavailable',
         diagnostic: LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
@@ -418,7 +432,8 @@ export function createProductServices(options: {
       // document not proven hosted must not fall through to the server.
       const origin = getWorkspaceOriginKind(documentId);
       if (origin === 'local') {
-        if (localAgentRequest) return localAgentRequest;
+        const request = localAgentRequestFor(documentId);
+        if (request) return request;
         throw new ProductCapabilityUnavailableError();
       }
       if (origin !== 'hosted') throw new AgentDocumentOriginUnknownError();
@@ -465,6 +480,8 @@ export function createProductServices(options: {
   });
   const agent = createAgentSessionService({
     captureRequest: captureAgentRequest,
+    attachmentsAvailable: (documentId) =>
+      getWorkspaceOriginKind(documentId) !== 'local',
     localFiles: () => options.localHost?.()?.localFile,
     api,
     connectDevice: () => {

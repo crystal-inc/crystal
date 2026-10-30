@@ -8,10 +8,17 @@ import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspace
 import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
 import type { ProductServices } from '@/composition';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { DEVICE_MODEL, fakeLocalAgentHost } from './_fakeLocalAgentHost';
+
+/** Documents offered to the on-device agent, as the document service does on open. */
+const offered: (() => void)[] = [];
+const offer = (doc: WorkspaceDoc, host: platform.LocalAgentHost) =>
+  offered.push(localAgentDocuments.register(doc, host));
 
 const owned: ProductServices[] = [];
 afterEach(async () => {
+  for (const release of offered.splice(0)) release();
   await Promise.allSettled(owned.splice(0).map((s) => s.dispose?.()));
   setCurrentDoc(null);
   vi.restoreAllMocks();
@@ -64,6 +71,7 @@ it('Free runs the agent of a local document on the device: binds the account, ne
   const doc = await openDoc('local');
   const fake = fakeLocalAgentHost(doc.id);
   withHost(fake.host);
+  offer(doc, fake.host);
   const network = vi.spyOn(globalThis, 'fetch');
   const services = createProductServices({ context: freeContext });
   owned.push(services);
@@ -80,6 +88,9 @@ it('Free runs the agent of a local document on the device: binds the account, ne
   });
   expect(fake.order[0]).toBe('bind:test-user');
   expect(fake.order).toContain('rpc:sendMessage');
+  // The document was mirrored only when the agent first needed it, before that request.
+  expect(fake.order.indexOf('open')).toBeGreaterThan(fake.order.indexOf('rpc:listModels'));
+  expect(fake.order.indexOf('open')).toBeLessThan(fake.order.indexOf('rpc:createSession'));
   expect(fake.host.bindPrincipal).toHaveBeenCalledTimes(1);
   expect(network).not.toHaveBeenCalled();
 });
@@ -129,6 +140,7 @@ it('Pro routes by the document origin, not by the current document', async () =>
   setCurrentDoc(null);
   const fake = fakeLocalAgentHost(local.id);
   withHost(fake.host);
+  offer(local, fake.host);
   const network = vi.spyOn(globalThis, 'fetch');
   const services = createProductServices({
     context: proContext,
@@ -142,7 +154,7 @@ it('Pro routes by the document origin, not by the current document', async () =>
   await expect(
     services.agent!.listSessions('never-opened'),
   ).rejects.toMatchObject({ code: 'AGENT_DOCUMENT_ORIGIN_UNKNOWN' });
-  expect(fake.order).toEqual(['bind:test-user', 'rpc:listModels', 'rpc:listSessions']);
+  expect(fake.order).toEqual(['bind:test-user', 'rpc:listModels', 'sync', 'open', 'rpc:listSessions']);
   expect(network).not.toHaveBeenCalled();
 });
 

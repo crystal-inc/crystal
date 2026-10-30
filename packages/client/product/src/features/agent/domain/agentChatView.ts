@@ -115,6 +115,8 @@ export interface AgentChatState {
   readonly sending: boolean;
   readonly draft: string;
   readonly attachments: readonly AiAttachmentRef[];
+  /** Whether the composer offers attachments (absent: it does). The on-device agent takes none. */
+  readonly attachmentsAvailable?: boolean;
   readonly notices: readonly AiNotice[];
   readonly title: string | null;
   /** The session's history is still being replayed; its turns are not shown yet. */

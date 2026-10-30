@@ -21,6 +21,7 @@ export const DEVICE_MODEL: AgentSessionModelOption = {
 export function fakeLocalAgentHost(documentId: string) {
   const order: string[] = [];
   let principal: string | null = null;
+  let opened = false;
   const summary: AgentSessionSummary = {
     sessionId: 'local-session',
     documentId,
@@ -54,9 +55,18 @@ export function fakeLocalAgentHost(documentId: string) {
     }),
     openDocument: vi.fn(async () => {
       order.push('open');
+      opened = true;
     }),
     pushEditorUpdate: vi.fn(async () => {}),
-    closeDocument: vi.fn(async () => {}),
+    syncDocument: vi.fn(async (): Promise<Uint8Array> => {
+      order.push('sync');
+      if (!opened)
+        throw Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), { code: 'NOT_OPEN' });
+      return new Uint8Array([0]);
+    }),
+    closeDocument: vi.fn(async () => {
+      opened = false;
+    }),
     subscribeAgentUpdates: vi.fn(() => () => undefined),
   } satisfies LocalAgentHost;
   return { host, order };

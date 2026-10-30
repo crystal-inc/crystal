@@ -32,21 +32,31 @@ function enqueueForDocument(
   });
 }
 
-const isTooLarge = (error: unknown): boolean =>
-  typeof error === 'object' &&
-  error !== null &&
-  (error as { code?: unknown }).code === 'TOO_LARGE';
+const errorCode = (error: unknown): unknown =>
+  typeof error === 'object' && error !== null
+    ? (error as { code?: unknown }).code
+    : undefined;
+const isTooLarge = (error: unknown): boolean => errorCode(error) === 'TOO_LARGE';
+
+/** A Yjs update that carries nothing: the helper is not behind. */
+const EMPTY_UPDATE_BYTES = 2;
 
 /**
- * Keeps the editor's document and the helper's replica in sync while the document is open.
+ * Keeps the editor's document and the helper's replica in sync while attached.
+ *
+ * Getting in sync is a CATCH-UP, never a replacement: the editor sends its state vector
+ * (`syncDocument`), the helper streams what the editor lacks (agent writes it missed) and
+ * answers its own, and the editor pushes what the replica lacks. Only a helper that holds no
+ * replica (`NOT_OPEN`: first attach, or a respawned helper) is sent a snapshot. So no agent
+ * write the helper still holds is ever discarded.
  *
  * Contract: helper calls for one document run serially. Any failure (`UNAVAILABLE`,
  * transport error, an agent update that does not apply) puts the bridge out of sync:
- * pushes pause (the reopen's fresh snapshot carries those edits) and exactly one reopen
- * is retried with exponential backoff (250 ms doubling, capped at 30 s), counting only
- * failed reopen attempts, until one succeeds or the bridge detaches. Any successful
- * open/reopen, or a helper `resync`, resets the backoff. `TOO_LARGE` is terminal for the
- * document: no retries, no pushes; reported through `onStatus`.
+ * pushes pause (the catch-up carries those edits) and exactly one catch-up is retried with
+ * exponential backoff (250 ms doubling, capped at 30 s), counting only failed attempts,
+ * until one succeeds or the bridge detaches. A successful catch-up, or a helper `resync`,
+ * resets the backoff. `TOO_LARGE` is terminal for the document: no retries, no pushes;
+ * reported through `onStatus`.
  */
 export function attachLocalAgentDocument(
   doc: WorkspaceDoc,
@@ -97,14 +107,28 @@ export function attachLocalAgentDocument(
     }, delay);
   };
 
-  const open = async (reopening: boolean): Promise<void> => {
+  const catchUp = async (): Promise<void> => {
     reopenQueued = false;
     if (detached || terminal) return;
     outOfSync = true;
     try {
-      if (reopening) await host.closeDocument(documentId).catch(() => {});
+      let helperState: Uint8Array | null;
+      try {
+        helperState = await host.syncDocument(
+          documentId,
+          Y.encodeStateVector(doc.ydoc),
+        );
+      } catch (error) {
+        if (errorCode(error) !== 'NOT_OPEN') throw error;
+        helperState = null;
+      }
       if (detached) return;
-      await host.openDocument(documentId, snapshot());
+      if (helperState === null) await host.openDocument(documentId, snapshot());
+      else {
+        const missing = Y.encodeStateAsUpdate(doc.ydoc, helperState);
+        if (missing.byteLength > EMPTY_UPDATE_BYTES)
+          await host.pushEditorUpdate(documentId, missing);
+      }
       attempts = 0;
       outOfSync = false;
       report('in-sync');
@@ -117,15 +141,24 @@ export function attachLocalAgentDocument(
     if (detached || terminal || reopenQueued) return;
     reopenQueued = true;
     outOfSync = true;
-    enqueue(() => open(true));
+    enqueue(catchUp);
   }
 
+  /** Editor edits not yet pushed; merged into one push, so a drag sends one update, not one per frame. */
+  let unpushed: Uint8Array[] = [];
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === LOCAL_AGENT_ORIGIN) return;
+    unpushed.push(update);
+    if (unpushed.length > 1) return; // a push step is already queued for these
     enqueue(async () => {
-      if (detached || terminal || outOfSync) return; // a reopen snapshot carries it
+      const updates = unpushed;
+      unpushed = [];
+      if (detached || terminal || outOfSync) return; // the catch-up carries them
       try {
-        await host.pushEditorUpdate(documentId, update);
+        await host.pushEditorUpdate(
+          documentId,
+          updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
+        );
       } catch (error) {
         fail(error, false);
       }
@@ -150,7 +183,7 @@ export function attachLocalAgentDocument(
     }
   });
 
-  enqueue(() => open(false));
+  enqueue(catchUp);
 
   return () => {
     if (detached) return;

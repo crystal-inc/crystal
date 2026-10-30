@@ -1,0 +1,116 @@
+import { useRef, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { LocalAgentHost } from '@/platform';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { useAgentChat } from '@/features/agent/hooks/useAgentChat';
+import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { AgentChat } from '@/features/editor/ui/agent-chat';
+import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
+import { createFakeAgentSessionService } from '../_fakeAgentSessionService';
+
+vi.mock('@/features/editor/core/hooks', () => ({
+  usePages: () => ({ activePageId: 'page-1' }),
+  useSelectedIds: () => [],
+  useSceneGraph: () => null,
+  useSelectionActions: () => ({ setSelection: vi.fn() }),
+}));
+vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
+  useWorkspaceDoc: () => ({ getPages: () => [] }),
+  useOptionalWorkspaceDocumentBinding: () => null,
+}));
+
+beforeAll(() => {
+  if (!document.elementFromPoint) document.elementFromPoint = () => null;
+  Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null });
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+});
+
+const releases: (() => void)[] = [];
+afterEach(() => {
+  cleanup();
+  for (const release of releases.splice(0)) release();
+});
+
+function helper(fail?: { sync?: Error; open?: Error }): LocalAgentHost {
+  let open = false;
+  return {
+    bindPrincipal: vi.fn(async () => {}),
+    fetch: vi.fn(),
+    openDocument: vi.fn(async () => {
+      if (fail?.open) throw fail.open;
+      open = true;
+    }),
+    pushEditorUpdate: vi.fn(async () => {}),
+    syncDocument: vi.fn(async () => {
+      if (fail?.sync) throw fail.sync;
+      if (!open) throw Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), { code: 'NOT_OPEN' });
+      return new Uint8Array([0]);
+    }),
+    closeDocument: vi.fn(async () => {}),
+    subscribeAgentUpdates: vi.fn(() => () => undefined),
+  };
+}
+
+function Panel({ documentId }: { documentId: string }) {
+  const chat = useAgentChat({
+    documentId,
+    sessionId: null,
+    draftModelId: null,
+    onOpenSession: () => {},
+    onNewChat: () => {},
+  });
+  const composerRef = useRef<AiPromptEditorHandle>(null);
+  return (
+    <AgentChat.Provider
+      value={{ ...chat, meta: { ...chat.meta, renderLookImage: () => null } }}
+      composerRef={composerRef}
+    >
+      <AgentChat.Composer />
+    </AgentChat.Provider>
+  );
+}
+
+async function renderPanel(options: { host: LocalAgentHost; attachments: boolean }) {
+  const doc = await WorkspaceTesting.open({ workspaceId: `local-${crypto.randomUUID()}` });
+  releases.push(localAgentDocuments.register(doc, options.host));
+  const fake = createFakeAgentSessionService();
+  const service = { ...fake.service, attachmentsAvailable: () => options.attachments };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <AgentSessionProvider service={service}>{children}</AgentSessionProvider>
+    </QueryClientProvider>
+  );
+  render(<Panel documentId={doc.id} />, { wrapper });
+  return { doc, fake };
+}
+
+it('a helper that cannot take the document shows the on-device unavailable copy', async () => {
+  const host = helper({ sync: Object.assign(new Error('LOCAL_AGENT_UNAVAILABLE'), { code: 'UNAVAILABLE' }) });
+  await renderPanel({ host, attachments: false });
+  expect(await screen.findByText('Local AI is currently unavailable.')).toBeTruthy();
+  // Showing the panel is what mirrored the document into the helper.
+  expect(host.syncDocument).toHaveBeenCalled();
+});
+
+it('a document too large for the helper says so', async () => {
+  const host = helper({ open: Object.assign(new Error('LOCAL_AGENT_TOO_LARGE'), { code: 'TOO_LARGE' }) });
+  await renderPanel({ host, attachments: false });
+  expect(await screen.findByText('This file is too large for AI on this device.')).toBeTruthy();
+});
+
+it('the composer offers no attachments on a local document', async () => {
+  await renderPanel({ host: helper(), attachments: false });
+  expect(await screen.findByRole('region', { name: 'AI prompt' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Add images or files|Add attachments/ })).toBeNull();
+  expect(screen.queryByText('Local AI is currently unavailable.')).toBeNull();
+});
+
+it('the composer keeps offering attachments where the agent takes them', async () => {
+  await renderPanel({ host: helper(), attachments: true });
+  expect(await screen.findByRole('region', { name: 'AI prompt' })).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: /Add images or files|Add attachments/ }).length).toBeGreaterThan(0);
+});

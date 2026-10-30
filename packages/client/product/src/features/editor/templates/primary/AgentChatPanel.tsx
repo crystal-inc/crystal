@@ -148,6 +148,8 @@ export function AgentChatPanel(input: UseAgentChatInput) {
     void fileHost
       .subscribeLocalFileDrag((event) => {
         if (!active) return;
+        // The on-device agent takes no attachments, so a drop is not offered.
+        if (service.attachmentsAvailable?.(input.documentId) === false) return;
         if (event.type === 'leave') {
           setDropActive(false);
           return;

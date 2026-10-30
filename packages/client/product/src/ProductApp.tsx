@@ -831,8 +831,8 @@ function MountedProduct({
       createWorkspaceDocumentService({
         session: auth.session,
         apiUrl: env.VITE_API_URL,
+        // No on-device agent here: only the account's services lease its principal.
         localLibrary: getClientHost().localLibrary,
-        localAgent: getClientHost().localAgent,
       }),
     [services.documents, auth.session],
   );
