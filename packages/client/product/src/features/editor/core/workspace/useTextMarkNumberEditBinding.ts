@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { SceneGeometryProjection } from '@repo/renderer';
 import type { BindingTarget } from '@repo/engine/tokens';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
 import type { TextEditScope } from '@/features/editor/core/text/editScope';
@@ -144,6 +145,14 @@ export function useTextMarkNumberEditBinding(
       pageId: activePageId,
       localScene,
       presence: runtime.session?.presence,
+      ...(runtime.session
+        ? {
+            geometry: new SceneGeometryProjection({
+              getTextLayoutMetrics:
+                runtime.session.getTextLayoutMetricsProvider,
+            }),
+          }
+        : {}),
       captureSelection: scene?.captureSelection,
       topLevel: true,
     });

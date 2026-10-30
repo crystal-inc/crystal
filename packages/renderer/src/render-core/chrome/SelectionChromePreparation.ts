@@ -11,7 +11,6 @@ import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 // Exact preparation of selected geometry and its interaction policy.
 // Hover, destination and transient gesture channels remain outside this cache.
 import { createCacheScope } from '@repo/shared';
-import { WorldTransformCache } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   type ComponentIndexReader,
@@ -20,8 +19,10 @@ import {
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
-import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
+import {
+  visibleSceneRead,
+  EVALUATED_SCENE_PRESENCE,
+} from '../../rendering/helpers/visibleSceneRead';
 import {
   hoveredNodeId,
   projectSelectedTargets,
@@ -29,6 +30,7 @@ import {
   selectedNodeIds,
   type RendererSceneSelection,
   type SelectedTargetProjection,
+  type RendererSceneRead,
 } from '../../selection/projectSceneSelection';
 import {
   SELECTION_VISIBILITY_BY_GESTURE,
@@ -83,7 +85,7 @@ function same(a: Key, b: Key): boolean {
 export interface PreparedSelectionChrome {
   readonly selectedIds: ReadonlySet<string>;
   readonly projection: SelectedTargetProjection | null;
-  readonly resolvedGraph: SceneGraphLike;
+  readonly sceneRead: RendererSceneRead;
   readonly visibility: SelectionVisibility | undefined;
   readonly selectionChrome: CollectedSelectionChrome | null;
 }
@@ -291,10 +293,11 @@ export class SelectionChromePreparation {
       canCarryGeometryPolicy(seed, key, ctx.state, revision)
     ) {
       const summary = { ...seed.summary, box: candidate.box };
+      const sceneRead = visibleSceneRead(ctx, presence);
       const value: PreparedSelectionChrome = {
         selectedIds: selectedNodeIds(selection),
         projection: null,
-        resolvedGraph: effectiveSceneGraph(graph, key.localScene),
+        sceneRead,
         visibility: undefined,
         selectionChrome: collectAggregateSelectionChromeFromSummary(
           summary,
@@ -314,7 +317,8 @@ export class SelectionChromePreparation {
       return value;
     }
 
-    const resolvedGraph = effectiveSceneGraph(graph, ctx.localScene);
+    const sceneRead = visibleSceneRead(ctx, presence);
+    const resolvedGraph = sceneRead.graph;
     const moveActive = presence?.kind === 'drag';
     const selectedIds = moveActive ? EMPTY_IDS : selectedNodeIds(selection);
     const visibility =
@@ -323,25 +327,14 @@ export class SelectionChromePreparation {
         : SELECTION_VISIBILITY_BY_GESTURE[presence.kind];
     const projection = moveActive
       ? null
-      : projectSelectedTargets(selection, {
-          pageId: key.page,
-          graph: presenceSceneGraph(
-            resolvedGraph,
-            ctx.worldTransformCache,
-            presence,
-            graph,
-          ),
-          components,
-        });
+      : projectSelectedTargets(selection, sceneRead);
     const resolvedTargets = projection?.resolvedInstances ?? [];
     const resolvedRoots =
       resolvedTargets.length === 0
         ? EMPTY_ROOTS
         : resolvedInstanceRootTargets(resolvedTargets);
     const useLocalGeometry = presence === null && !ctx.localScene.isEmpty();
-    const transformCache = useLocalGeometry
-      ? new WorldTransformCache()
-      : ctx.worldTransformCache;
+    const transformCache = ctx.worldTransformCache;
     const summaryRevision =
       presence === null && !useLocalGeometry
         ? SceneGraph.readNativeRevision(graph)
@@ -377,8 +370,8 @@ export class SelectionChromePreparation {
             selectedIds,
             viewportScale: key.scale,
             dropTargetFrameId: null,
-            graph: useLocalGeometry ? resolvedGraph : graph,
-            presence: ctx.presence,
+            graph: resolvedGraph,
+            presence: EVALUATED_SCENE_PRESENCE,
             worldTransformCache: transformCache,
             editingNodeId: key.editing,
             hoveredId: key.soleHovered,
@@ -388,7 +381,7 @@ export class SelectionChromePreparation {
             resolvedNodeTargets: resolvedRoots,
             visibility,
             contourCache: this.contourCache,
-            transformFrame: createEffectiveTransformFrame(presence),
+            transformFrame: createEffectiveTransformFrame(null),
             captureWorldSummary: summaryEligible
               ? (value) => {
                   summaryCapture.current = value;
@@ -418,7 +411,7 @@ export class SelectionChromePreparation {
     const value: PreparedSelectionChrome = {
       selectedIds,
       projection,
-      resolvedGraph,
+      sceneRead,
       visibility,
       selectionChrome,
     };

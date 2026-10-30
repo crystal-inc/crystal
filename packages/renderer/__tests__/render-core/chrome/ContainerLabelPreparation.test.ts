@@ -22,6 +22,11 @@ import {
   effectiveSceneGraph,
 } from '../../../src/rendering/helpers/effectiveSceneGraph';
 import { collectContainerLabelsChrome } from '../../../src/render-core/chrome/collectContainerLabelsChrome';
+import type { Point } from '@repo/engine/geometry';
+import type {
+  BoxLabelPlacement,
+  BoxLabelBounds,
+} from '../../../src/rendering/helpers/boxLabelPlacement';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import { emptyComponentIndex } from '../../_sceneSelection';
 import { dragPresenceMany, boxGesturePresence } from '../../_gesturePresence';
@@ -36,6 +41,34 @@ import { assertChromeCleanup } from './_chromeCleanupAssertions';
 // Unused context channels are intentionally absent in this owner-only fixture.
 function partialMock<T>(value: Partial<T>): T {
   return value as T;
+}
+
+// Equivalent canonical affine compositions can differ below a billionth of a
+// world unit. Keep label identity/order/policy exact and tolerate only geometry.
+function closePoint(point: Point) {
+  return { x: expect.closeTo(point.x, 9), y: expect.closeTo(point.y, 9) };
+}
+function closePlacement(placement: BoxLabelPlacement) {
+  return {
+    ...placement,
+    anchor: closePoint(placement.anchor),
+    tangent: closePoint(placement.tangent),
+    normal: closePoint(placement.normal),
+    edgeLength: expect.closeTo(placement.edgeLength, 9),
+    angleRad: expect.closeTo(placement.angleRad, 9),
+  };
+}
+function closeBounds(bounds: BoxLabelBounds) {
+  return {
+    ...bounds,
+    quad: bounds.quad.map(closePoint),
+    aabb: {
+      x: expect.closeTo(bounds.aabb.x, 9),
+      y: expect.closeTo(bounds.aabb.y, 9),
+      width: expect.closeTo(bounds.aabb.width, 9),
+      height: expect.closeTo(bounds.aabb.height, 9),
+    },
+  };
 }
 
 function fixture() {
@@ -112,7 +145,13 @@ function fixture() {
   function equalOracle() {
     const actual = owner.read(),
       expected = oracle();
-    expect(actual.labels).toEqual(expected.labels);
+    expect(actual.labels).toEqual(
+      expected.labels.map((label) => ({
+        ...label,
+        area: expect.closeTo(label.area, 9),
+        placement: closePlacement(label.placement),
+      })),
+    );
     const layout = {
       presence: ctx.presence,
       worldTransformCache: ctx.worldTransformCache,
@@ -137,7 +176,11 @@ function fixture() {
       layoutPreparedContainerLabels(expected.labels, {
         ...layout,
         graph: expected.graph,
-      }),
+      }).map((label) => ({
+        ...label,
+        placement: closePlacement(label.placement),
+        bounds: closeBounds(label.bounds),
+      })),
     );
     return actual;
   }

@@ -66,16 +66,16 @@ export function resolveClickTarget(
     const parent = graph.getNode(parentId);
     if (!parent) return null;
 
-    // Ordinary root workspaces keep their direct children reachable; nested
-    // containers retain their entry scope. Sections and inert wrappers pass through.
+    // Root workspaces expose direct children regardless of layout. Auto Layout
+    // keeps body hits for its background; that does not close its child scope.
+    // Nested containers retain their entry scope; organizational wrappers pass through.
     const parentParenting = getParentingConfig(parent);
     const parentSelected = selectedIds.has(parentId);
     const parentIsRootContainer = isRootSelectionContainer(graph, parent);
     const parentIsWorkspace =
       parentIsRootContainer &&
       parentParenting.hoverBehavior === 'body-when-empty' &&
-      !isInertContainer(parent) &&
-      getHoverBehavior(graph, parent) === 'label-only';
+      !isInertContainer(parent);
     const parentIsTopLevelContainer =
       parentIsRootContainer &&
       (parentIsWorkspace ||

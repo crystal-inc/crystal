@@ -7,6 +7,7 @@ import {
   resolveLayoutSnapshotFromSource,
 } from '../readback/activeTextLayoutSource';
 import { RemoteCursorInterpolator } from '../../core/RemoteCursorInterpolator';
+import { EVALUATED_SCENE_PRESENCE } from '../../rendering/helpers/visibleSceneRead';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import {
   createEffectiveTransformFrame,
@@ -382,7 +383,7 @@ export class ChromeProducer {
     const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
     const preparedSelection = this.selectionPreparation.read();
-    const resolvedGraph = preparedSelection.resolvedGraph;
+    const resolvedGraph = preparedSelection.sceneRead.graph;
     const presence = ctx.presence;
     const wtc = ctx.worldTransformCache;
     const viewport = ctx.state.getViewport();
@@ -426,19 +427,11 @@ export class ChromeProducer {
     const { selectedIds, visibility: selectionVisibility } = preparedSelection;
     const resolvedTargets =
       preparedSelection.projection?.resolvedInstances ?? [];
-    const sceneRead = {
-      pageId: ctx.state.getActivePageId(),
-      graph: resolvedGraph,
-      components: ctx.state.getComponentIndex(),
-    };
-
-    // Semantic layout previews live in LocalScene without Presence. Presence
-    // gestures still need the committed graph as their transform-decoding base.
-    const useLocalGeometry = local === null && !ctx.localScene.isEmpty();
-    // Overlay views share the document version, not its cached transforms.
-    const chromeTransformCache = useLocalGeometry
-      ? new WorldTransformCache()
-      : wtc;
+    const sceneRead = preparedSelection.sceneRead;
+    // Source overlays and decoded local gestures now share the same evaluated
+    // graph. Geometry collectors must not apply Presence to that graph again.
+    // WorldTransformCache already keys by view identity as well as version.
+    const chromeTransformCache = wtc;
 
     // Focus mode's clear region: one node read per frame, the same cost class
     // as hover, so it is not cached. Same geometry inputs as hover. While a
@@ -447,10 +440,7 @@ export class ChromeProducer {
     // frame, and the drop-target destination that travels in the same array —
     // no drag runs in Focus mode) and no hover chrome. A focus id naming a
     // missing node resolves to null and changes nothing.
-    const focus = this.resolveFocus(
-      useLocalGeometry ? resolvedGraph : graph,
-      chromeTransformCache,
-    );
+    const focus = this.resolveFocus(resolvedGraph, chromeTransformCache);
     const focused = focus !== null;
 
     // The destination is transient and independent of the held geometry. A
@@ -464,8 +454,8 @@ export class ChromeProducer {
             selectedIds: new Set<string>(),
             viewportScale: viewport.scale,
             dropTargetFrameId,
-            graph: useLocalGeometry ? resolvedGraph : graph,
-            presence,
+            graph: resolvedGraph,
+            presence: EVALUATED_SCENE_PRESENCE,
             worldTransformCache: chromeTransformCache,
           });
     const heldSelection = focused ? null : preparedSelection.selectionChrome;
@@ -513,8 +503,8 @@ export class ChromeProducer {
             contourCache: this.contourCache,
             hoveredId,
             tool: activeTool,
-            graph: useLocalGeometry ? resolvedGraph : graph,
-            presence,
+            graph: resolvedGraph,
+            presence: EVALUATED_SCENE_PRESENCE,
             worldTransformCache: chromeTransformCache,
           });
 
@@ -551,8 +541,8 @@ export class ChromeProducer {
               selectedIds,
               transformActive,
               scale: viewport.scale,
-              graph: useLocalGeometry ? resolvedGraph : graph,
-              presence,
+              graph: resolvedGraph,
+              presence: EVALUATED_SCENE_PRESENCE,
               worldTransformCache: chromeTransformCache,
             })
           : null;
@@ -564,7 +554,7 @@ export class ChromeProducer {
       : collectPathEditChrome({
           editingPathId,
           graph: resolvedGraph,
-          presence,
+          presence: EVALUATED_SCENE_PRESENCE,
           worldTransformCache: wtc,
         });
 
@@ -591,7 +581,11 @@ export class ChromeProducer {
     }
     if (rebuildGrids) {
       this.cachedGrids = collectLayoutGridsChrome(
-        { graph, presence, worldTransformCache: wtc },
+        {
+          graph: resolvedGraph,
+          presence: EVALUATED_SCENE_PRESENCE,
+          worldTransformCache: chromeTransformCache,
+        },
         { includeSourceSummary: true },
       );
     }
@@ -611,9 +605,10 @@ export class ChromeProducer {
     }
     if (rebuildComponentSetOutlines) {
       this.cachedComponentSetOutlines = collectComponentSetOutlinesChrome({
-        graph,
+        graph: resolvedGraph,
         presence,
-        worldTransformCache: wtc,
+        transformFrame: createEffectiveTransformFrame(null),
+        worldTransformCache: chromeTransformCache,
       });
     }
     const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
@@ -690,6 +685,7 @@ export class ChromeProducer {
     // every build, including creation tools with no selection spacing pointer.
     const autoLayout = collectAutoLayoutCanvasChrome({
       context: ctx,
+      sceneRead,
       activeHit: spacingPointer?.activeHit,
       hoverHit:
         visualTarget === undefined ? spacingPointer?.target : visualTarget,
@@ -723,15 +719,13 @@ export class ChromeProducer {
       ...this.remoteCursors.tick(performance.now()).values(),
     ];
     this.pendingRemoteTextLayouts.clear();
-    const remoteFrame = createEffectiveTransformFrame(
-      presence.getLocalPresence(),
-    );
+    const remoteFrame = createEffectiveTransformFrame(null);
     const remoteSelections = collaborators.flatMap((peer) =>
       peer.selectedNodeIds.flatMap((id) => {
         const box = effectiveWorldBox(
           resolvedGraph,
           wtc,
-          presence,
+          EVALUATED_SCENE_PRESENCE,
           id,
           remoteFrame,
         );
@@ -740,7 +734,7 @@ export class ChromeProducer {
           const corners = getEffectiveWorldCorners(
             resolvedGraph,
             wtc,
-            presence,
+            EVALUATED_SCENE_PRESENCE,
             id,
             remoteFrame,
           );
@@ -836,17 +830,18 @@ export class ChromeProducer {
   /**
    * The resolved Focus mode frame, or null when focus is off or names a node
    * that is not there. Shared by `build` and the label hit test so a hidden
-   * label is never clickable. Defaults to the committed geometry; `build`
-   * passes the LocalScene-resolved graph it draws with.
+   * label is never clickable. Both build and direct label queries consume
+   * the same evaluated selection scene.
    */
   private resolveFocus(
-    graph: CollectContainerLabelsChromeInputs['graph'] = this.context.state.getGraph(),
+    graph: CollectContainerLabelsChromeInputs['graph'] = this.selectionPreparation.read()
+      .sceneRead.graph,
     worldTransformCache: WorldTransformCache = this.context.worldTransformCache,
   ): FocusDimChrome | null {
     return collectFocusDimChrome({
       focusFrameId: this.context.state.getFocusFrameId?.() ?? null,
       graph,
-      presence: this.context.presence,
+      presence: EVALUATED_SCENE_PRESENCE,
       worldTransformCache,
     });
   }

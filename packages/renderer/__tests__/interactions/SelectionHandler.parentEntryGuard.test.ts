@@ -628,11 +628,19 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
-  it('reaches a full-size child directly when its ordinary root frame is already selected', async () => {
-    const s = setup(['frame']);
-    await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['full']));
-  });
+  it.each([false, true])(
+    'reaches a full-size child of a selected root (Auto Layout: %s)',
+    async (autoLayout) => {
+      const s = setup(['frame']);
+      if (autoLayout) {
+        s.graph.updateComponent('frame', 'children', {
+          flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+        });
+      }
+      await click(s, PRESS.full);
+      expect(s.selectedIds).toEqual(new Set(['full']));
+    },
+  );
 
   it('enters the child when the second press nudged too little to be a drag', async () => {
     // At 2000%, a 10px nudge is half a world unit — under the per-axis world
@@ -669,12 +677,33 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     expect(s.selectedIds).toEqual(new Set(['small']));
   });
 
-  it('reaches another root frame child from a multi-selection', async () => {
-    const s = setup(['small', 'loose']);
+  // IMPORTANT: unrelated selection must not change hover or single-click
+  // entry. Keep the same expected target for empty, single and multi-selection.
+  it.each(
+    [[], ['loose'], ['small', 'loose']].map((selected) => ({ selected })),
+  )(
+    'keeps coincident parent entry independent of unrelated selection $selected',
+    async ({ selected }) => {
+      const s = setup(selected);
+      s.handler.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: PRESS.full.x,
+          clientY: PRESS.full.y,
+        }),
+        s.canvas,
+      );
+      expect
+        .soft(s.state.setHovered)
+        .toHaveBeenLastCalledWith(nodeSceneTarget('frame'));
+      await click(s, PRESS.full);
+      expect(s.selectedIds).toEqual(new Set(['frame']));
+    },
+  );
 
-    await click(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['full']));
+  it('keeps an entered sibling reachable in a mixed selection', async () => {
+    const s = setup(['front', 'loose']);
+    await click(s, PRESS.back);
+    expect(s.selectedIds).toEqual(new Set(['back']));
   });
 });
 
@@ -1067,14 +1096,14 @@ describe('SelectionHandler — a guarded press that never completes as a click',
 });
 
 describe('SelectionHandler — the deferred selection-box click obeys the guard', () => {
-  it('reaches another root frame child through an overlapping selection box', async () => {
-    // The selection box covers the hit. Its deferred release must resolve to
-    // the same root child as an ordinary press, despite the unrelated selection.
+  it('keeps initial parent entry through an unrelated overlapping selection box', async () => {
+    // The unrelated selection box covers the hit. Its deferred release must
+    // retain the same initial parent entry as a press without selection.
     const s = setup(['loose', 'group']);
 
     await click(s, PRESS.full);
 
-    expect(s.selectedIds).toEqual(new Set(['full']));
+    expect(s.selectedIds).toEqual(new Set(['frame']));
   });
 
   it('enters the child on a second click settled through the same box', async () => {
@@ -1094,6 +1123,25 @@ describe('SelectionHandler — the deferred selection-box click obeys the guard'
 });
 
 describe('SelectionHandler — the guard reaches logical instance layers', () => {
+  it('keeps unrelated logical selection from opening a concrete root', async () => {
+    const s = setup();
+    await click(s, PRESS.instanceCover);
+    await click(s, PRESS.instanceBadge);
+    expect(s.selectedTargets).toEqual([instanceLayer('badge')]);
+
+    await click(s, PRESS.full);
+    expect(s.selectedTargets).toEqual([nodeSceneTarget('frame')]);
+  });
+
+  it.each(['loose', 'badge'])(
+    'keeps selection outside the placed instance from opening it (%s)',
+    async (selected) => {
+      const s = setup([selected]);
+      await click(s, PRESS.instanceCover);
+      expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
+    },
+  );
+
   it('selects the instance root on the first click over a covering layer', async () => {
     const s = setup();
 

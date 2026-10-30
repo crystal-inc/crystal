@@ -212,7 +212,7 @@ export function filterMappedSceneTargetsToTopLevel(
 }
 
 /** Shared ancestry for concrete nodes and exact paths within an instance. */
-function sceneTargetParent(
+export function sceneTargetParent(
   graph: SceneGraphLike,
   target: SceneTarget,
 ): SceneTarget | null {

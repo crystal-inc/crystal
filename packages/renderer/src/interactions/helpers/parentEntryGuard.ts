@@ -15,6 +15,7 @@ import {
 } from '@repo/engine/nodes';
 import {
   sceneTargetKey,
+  sceneTargetParent,
   type SceneTargetKey,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
@@ -52,23 +53,48 @@ export type GuardedBodySceneRead = Omit<
 >;
 
 /**
- * Canvas pointing uses hierarchy scope once any target is selected. Initial
- * pointing retains the coincident-box guard; marquee keeps its separate rule.
- * Both hover and presses consume this policy so their answers cannot diverge.
+ * Entered parents expose coincident children; unrelated selection leaves their
+ * initial entry guard intact. Hover and presses share this policy, while
+ * marquee keeps its separate rule.
  */
 export function resolvePointingBodyTarget(
   hit: ClickTarget<SceneTarget>,
   read: GuardedBodySceneRead,
-  selectedKeys: Pick<ReadonlySet<SceneTargetKey>, 'has' | 'size'>,
+  selectedTargets: ReadonlyMap<SceneTargetKey, SceneTarget>,
 ): GuardedBodyTarget {
+  const guarded = resolveGuardedBodyTarget(hit.target, read, selectedTargets);
   const initial =
-    selectedKeys.size === 0
-      ? resolveGuardedBodyTarget(hit.target, read, selectedKeys)
-      : { target: hit.target, guardedChild: null };
+    guarded.guardedChild !== null &&
+    hasSelectionWithin(guarded.target, read, selectedTargets)
+      ? { target: hit.target, guardedChild: null }
+      : guarded;
   return {
     target: initial.target,
     guardedChild: initial.guardedChild ?? hit.childEntry,
   };
+}
+
+/** Only walk selected ancestry when the hit actually needs coincident entry. */
+function hasSelectionWithin(
+  parent: SceneTarget,
+  read: GuardedBodySceneRead,
+  selectedTargets: ReadonlyMap<SceneTargetKey, SceneTarget>,
+): boolean {
+  if (selectedTargets.size === 0) return false;
+  const parentKey = sceneTargetKey(parent);
+  if (selectedTargets.has(parentKey)) return true;
+  const visited = new Set<SceneTargetKey>();
+  for (const selected of selectedTargets.values()) {
+    let current: SceneTarget | null = selected;
+    while (current !== null) {
+      const key = sceneTargetKey(current);
+      if (key === parentKey) return true;
+      if (visited.has(key)) break;
+      visited.add(key);
+      current = sceneTargetParent(read.graph, current);
+    }
+  }
+  return false;
 }
 
 function transformBoxOf(resolved: ResolvedSceneTarget): TransformBox {

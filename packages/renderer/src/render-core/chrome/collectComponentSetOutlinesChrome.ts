@@ -9,7 +9,7 @@ import {
 } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import { hasMultipleVariants, type SceneGraphLike } from '@repo/engine/scene';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
@@ -24,22 +24,23 @@ export function collectComponentSetOutlinesChrome({
   graph,
   presence,
   worldTransformCache,
+  transformFrame: preparedFrame,
 }: {
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
+  transformFrame?: ReturnType<typeof createEffectiveTransformFrame>;
 }): FlatChromeRect[] {
   const outlines: FlatChromeRect[] = [];
-  const transformFrame = createEffectiveTransformFrame(
-    presence.getLocalPresence(),
-  );
+  const localPresence = presence.getLocalPresence();
+  const transformFrame =
+    preparedFrame ?? createEffectiveTransformFrame(localPresence);
   for (const node of graph.getAllNodes().values()) {
     if (!hasComponent(node, 'componentSet')) continue;
     const children = graph.getChildren(node.id);
     if (!hasMultipleVariants(node.id, () => children)) continue;
     const childTransformIsLive = children.some(
-      ({ id }) =>
-        transformFrame.presence?.overrides.get(id)?.transform !== undefined,
+      ({ id }) => localPresence?.overrides.get(id)?.transform !== undefined,
     );
     let corners: readonly Point[] | null;
     if (childTransformIsLive) {
@@ -67,15 +68,16 @@ export function collectComponentSetOutlinesChrome({
           components: { ...child.components, transform },
         });
       }
-      const projection = local && !hasInvalidChild
-        ? projectAutoFitContainer(
-            {
-              ...node,
-              components: { ...node.components, transform: local },
-            },
-            effectiveChildren,
-          )
-        : null;
+      const projection =
+        local && !hasInvalidChild
+          ? projectAutoFitContainer(
+              {
+                ...node,
+                components: { ...node.components, transform: local },
+              },
+              effectiveChildren,
+            )
+          : null;
       if (projection) {
         const parentWorld = node.parentId
           ? resolveEffectiveWorldAffine(

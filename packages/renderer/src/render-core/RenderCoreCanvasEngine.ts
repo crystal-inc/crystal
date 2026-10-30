@@ -1,3 +1,4 @@
+import { SceneGeometryProjection } from '../systems/SceneGeometryProjection';
 import { RemoteSceneProjection } from '../core/RemoteSceneProjection';
 import { autoLayoutCanvasPreviewStore } from '../systems/AutoLayoutCanvasPreviewStore';
 import type { AutoLayoutSizingPreviewPort } from '../systems/autoLayoutSizingPreview';
@@ -649,6 +650,9 @@ export class RenderCoreCanvasEngine {
         for (const id of ids) this.dirtyTracker?.markNode(id);
         signal('presence');
       },
+      new SceneGeometryProjection({
+        getTextLayoutMetrics: () => this.getTextLayoutMetricsProvider(),
+      }),
     );
     this.dirtyTracker.markAll('init');
     this.frameDriver.signalStateChange('init');
@@ -1386,6 +1390,8 @@ export class RenderCoreCanvasEngine {
     source: WakeSource = 'unattributed',
   ): void {
     if (!this.dirtyTracker || nodeIds.length === 0) return;
+    if (source === 'fonts')
+      this.remoteSceneProjection?.refreshGeometry(nodeIds);
     for (const nodeId of nodeIds) this.dirtyTracker.markNode(nodeId);
     this.frameDriver.signalStateChange(source);
   }

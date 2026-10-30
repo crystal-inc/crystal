@@ -64,7 +64,10 @@ export class LinearSegmentEndpointInteraction {
     if (!node || !isLinearSegmentNode(node)) return false;
     const gesture = new SceneLiveEditSession({
       state: this.context.state,
-      geometry: new SceneGeometryProjection(),
+      geometry: new SceneGeometryProjection({
+        getTextLayoutMetrics: () =>
+          this.context.getTextLayoutMetricsProvider?.() ?? null,
+      }),
       preview: {
         kind: 'presence',
         presence: this.context.presence,

@@ -250,6 +250,8 @@ export {
   SceneGeometrySystem,
   LayoutLiveEditSession,
   materializeSceneGeometry,
+  projectEditGeometry,
+  assertEditGeometryAdmissible,
   type GeometryProjectionDiagnostic,
   type GeometryProjectionOptions,
   type GeometryProjectionResult,
@@ -259,6 +261,7 @@ export {
   type GeometryStageContext,
   type SceneGeometryPlan,
 } from './systems/SceneGeometryProjection';
+export { observeEditGeometryChanges } from './systems/sceneGeometry/editGeometryInputs';
 export {
   SpatialIndexSystem,
   reconcileSpatialIndex,

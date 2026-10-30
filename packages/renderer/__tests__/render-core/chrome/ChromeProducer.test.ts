@@ -1,5 +1,12 @@
 import * as scopeBoxesModule from '../../../src/rendering/helpers/selectionScopeBoxes';
-import { LayoutLiveEditSession } from '../../../src/systems/SceneGeometryProjection';
+import {
+  LayoutLiveEditSession,
+  materializeSceneGeometry,
+} from '../../../src/systems/SceneGeometryProjection';
+import { SceneLiveEditSession } from '../../../src/interactions/SceneLiveEditSession';
+import { getActiveAuthoredEditProjection } from '../../../src/core/AuthoredEditProjection';
+import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
+import { DecodedPoolV2, applyDeltaV2ToPool } from '../delta/_deltaDecodeV2';
 import { autoLayoutCanvasPreviewStore } from '../../../src/systems/AutoLayoutCanvasPreviewStore';
 import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
@@ -4052,4 +4059,252 @@ describe('ChromeProducer — focus dim', () => {
       invalidate.mockRestore();
     }
   });
+});
+
+describe('ChromeProducer — one visible scene for body-aligned chrome', () => {
+  it.each(['cancel', 'commit'] as const)(
+    'follows LocalScene wrapper and grid previews before %s',
+    (ending) => {
+      const graph = createStandaloneSceneGraph();
+      const set = createTestNode('frame', {
+        transform: { x: 500, y: 0, width: 200, height: 100 },
+        componentSet: { defaultVariantId: 'preview-first', variantAxes: [] },
+      });
+      graph.addNode(set);
+      for (const id of ['preview-first', 'preview-second']) {
+        const variant = {
+          ...createTestNode('frame', {
+            componentVariant: { coordinates: {} },
+          }),
+          id,
+        };
+        graph.addNode(variant, set.id);
+      }
+      const gridFrame = createTestNode('frame', {
+        transform: { x: 0, y: 200, width: 100, height: 100 },
+        layoutGrids: {
+          grids: [
+            {
+              pattern: 'columns',
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.2 },
+              count: 1,
+              size: 0,
+              gutter: 0,
+              margin: 0,
+              alignment: 'stretch',
+            },
+          ],
+        },
+      });
+      graph.addNode(gridFrame);
+      const context = makeContext({}, { graph });
+      const producer = new ChromeProducer(context);
+      const owner = context.localScene.forOwner(Symbol('geometry-preview'));
+      const initial = producer.build();
+      owner.overrideNode(set.id, { transform: { x: 700, width: 300 } });
+      owner.overrideNode(gridFrame.id, {
+        transform: { x: 50, width: 160, height: 300 },
+      });
+      const live = producer.build();
+      expect
+        .soft(live.componentSetOutlines)
+        .toEqual([{ x: 700, y: 0, w: 300, h: 100 }]);
+      expect
+        .soft(live.layoutGrids)
+        .toMatchObject([{ x: 50, y: 200, w: 160, h: 300 }]);
+      expect(graph.getNode(set.id)!.components.transform.x).toBe(500);
+      if (ending === 'commit') {
+        graph.updateComponent(set.id, 'transform', { x: 700, width: 300 });
+        graph.updateComponent(gridFrame.id, 'transform', {
+          x: 50,
+          width: 160,
+          height: 300,
+        });
+      }
+      owner.clear();
+      const final = producer.build();
+      expect(final.componentSetOutlines).toEqual(
+        (ending === 'commit' ? live : initial).componentSetOutlines,
+      );
+      expect(final.layoutGrids).toEqual(
+        (ending === 'commit' ? live : initial).layoutGrids,
+      );
+      producer.dispose();
+      graph.destroy();
+    },
+  );
+
+  it.each(['LocalScene', 'Presence'] as const)(
+    'pairs %s source previews with the instance reader for selection and labels',
+    (channel) => {
+      const graph = createStandaloneSceneGraph();
+      const set = createTestNode('frame', {
+        componentSet: { defaultVariantId: 'preview-variant', variantAxes: [] },
+      });
+      const variant = {
+        ...createTestNode('frame', {
+          transform: { width: 100, height: 60 },
+          componentVariant: { coordinates: {} },
+        }),
+        id: 'preview-variant',
+      };
+      const instance = createTestNode('frame', {
+        transform: { x: 500, width: 100, height: 60 },
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+      });
+      graph.addNode(set);
+      graph.addNode(variant, set.id);
+      graph.addNode(instance);
+      const opts: ContextOptions = {
+        graph,
+        componentIndex: {
+          ...createTestComponentIndex(graph, 'page'),
+          ...{ subscribeComponentIndex: () => () => {} },
+        },
+        selectedIds: new Set([instance.id]),
+      };
+      const context = makeContext({}, opts);
+      const producer = new ChromeProducer(context);
+      expect(
+        producer.build().selection.find((box) => box.isPrimary)?.bbox.w,
+      ).toBe(100);
+      const owner = context.localScene.forOwner(Symbol('source-preview'));
+      if (channel === 'LocalScene') {
+        owner.overrideNode(variant.id, { transform: { width: 330 } });
+      } else {
+        opts.localPresence = boxGesturePresence('resize', variant.id, {
+          ...variant.components.transform,
+          width: 330,
+        });
+      }
+      expect(
+        producer.build().selection.find((box) => box.isPrimary)?.bbox.w,
+      ).toBe(330);
+      expect(
+        producer.readContainerLabel(instance.id)?.worldPlacement.edgeLength,
+      ).toBe(330);
+      owner.clear();
+      opts.localPresence = null;
+      expect(
+        producer.build().selection.find((box) => box.isPrimary)?.bbox.w,
+      ).toBe(100);
+      expect(
+        producer.readContainerLabel(instance.id)?.worldPlacement.edgeLength,
+      ).toBe(100);
+      producer.dispose();
+      graph.destroy();
+    },
+  );
+});
+
+it('publishes source-leaf reflow to the variant and matches instance body, selection and name before release', () => {
+  const graph = createStandaloneSceneGraph();
+  const set = createTestNode('frame', {
+    componentSet: { defaultVariantId: 'leaf-reflow-variant', variantAxes: [] },
+  });
+  const variant = {
+    ...createTestNode('frame', {
+      transform: { x: 20, y: 20, width: 100, height: 60 },
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          distribution: { mode: 'packed', gap: 0 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    }),
+    id: 'leaf-reflow-variant',
+  };
+  const leaf = createTestNode('rect', {
+    transform: { width: 100, height: 60 },
+    componentLayer: { id: componentLayerId('leaf-reflow-content') },
+    layoutChild: {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    },
+  });
+  const instance = createTestNode('frame', {
+    transform: { x: 500, width: 100, height: 60 },
+    instance: { componentSetId: set.id, variantId: variant.id },
+    instanceOverrides: { properties: [] },
+  });
+  graph.addNode(set);
+  graph.addNode(variant, set.id);
+  graph.addNode(leaf, variant.id);
+  graph.addNode(instance);
+  materializeSceneGeometry(graph, [set.id, variant.id]);
+  const components = {
+    ...createTestComponentIndex(graph, 'page'),
+    ...{ subscribeComponentIndex: () => () => {} },
+  };
+  const context = makeContext(
+    {},
+    {
+      graph,
+      componentIndex: components,
+      selectedIds: new Set([instance.id]),
+    },
+  );
+  context.state.isEditable = () => true;
+  const producer = new ChromeProducer(context);
+  const wire = new DeltaSerializerV2(graph, context.localScene, {
+    pageId: 'page',
+    components,
+  });
+  const pool = new DecodedPoolV2();
+  const session = new SceneLiveEditSession({
+    state: context.state,
+    preview: {
+      kind: 'local-scene',
+      scene: context.localScene.forOwner(Symbol('source-leaf-reflow')),
+      presence: context.presence,
+      publishAuthoredEdit: true,
+    },
+  });
+  const assertPresentation = (width: number) => {
+    applyDeltaV2ToPool(pool, wire.serializeBulk());
+    expect(pool.get(wire.internedId(instance.id)!)?.w).toBe(width);
+    expect(
+      producer.build().selection.find((box) => box.isPrimary)?.bbox.w,
+    ).toBe(width);
+    expect(
+      producer.readContainerLabel(instance.id)?.worldPlacement.edgeLength,
+    ).toBe(width);
+  };
+  try {
+    assertPresentation(100);
+    session.begin();
+    session.preview([
+      createSetPropertyIntent(
+        nodeSceneTarget(leaf.id),
+        componentFieldTarget('transform', ['width'] as const),
+        330,
+      ),
+    ]);
+    expect(
+      context.localScene.getEffectiveNode(variant.id)?.components.transform
+        .width,
+    ).toBe(330);
+    expect(
+      getActiveAuthoredEditProjection(context.presence)?.overrides.get(
+        variant.id,
+      )?.transform?.width,
+    ).toBe(330);
+    expect(graph.getNode(leaf.id)?.components.transform.width).toBe(100);
+    expect(graph.getNode(variant.id)?.components.transform.width).toBe(100);
+    assertPresentation(330);
+    session.cancel();
+    assertPresentation(100);
+  } finally {
+    session.cancel();
+    producer.dispose();
+    wire.dispose();
+    graph.destroy();
+  }
 });

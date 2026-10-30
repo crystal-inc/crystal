@@ -18,6 +18,7 @@ import {
 } from '@repo/engine/paths';
 import {
   deepCloneSubtree,
+  orderedSiblingNodes,
   nodeSceneTarget,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -112,7 +113,10 @@ export function publishInternalClipboard(
 }
 
 export function captureInternalClipboard(
-  graph: Pick<SceneGraphLike, 'getNode' | 'getParent' | 'getDescendants'>,
+  graph: Pick<
+    SceneGraphLike,
+    'getNode' | 'getParent' | 'getDescendants' | 'getChildIds'
+  >,
   ids: readonly string[],
   captureTransfer?: (
     items: readonly InternalClipboardItem[],
@@ -120,9 +124,14 @@ export function captureInternalClipboard(
   ) => unknown,
 ): void {
   const sourceNodeIds = new Map<string, string>();
-  const items = ids.flatMap((id): InternalClipboardItem[] => {
-    const source = graph.getNode(id);
-    if (!source) return [];
+  const sources = orderedSiblingNodes(
+    graph,
+    ids
+      .map((id) => graph.getNode(id))
+      .filter((node): node is BaseNode => node !== undefined),
+  );
+  const items = sources.flatMap((source): InternalClipboardItem[] => {
+    const id = source.id;
     if (hasComponent(source, 'componentVariant')) {
       const parent = graph.getParent(source.id);
       if (parent && hasComponent(parent, 'componentSet')) {

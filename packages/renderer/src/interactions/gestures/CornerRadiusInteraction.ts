@@ -26,6 +26,7 @@ import {
   buildResolvedCornerRadiusHitHandles,
 } from '../helpers/selectionHitGeometry';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
+import { SceneGeometryProjection } from '../../systems/SceneGeometryProjection';
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import { SELECTION_CONTROL_PROPERTIES } from '../../selection/selectionAffordances';
@@ -190,6 +191,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     const gesture = new SceneLiveEditSession({
       state: this.context.state,
+      geometry: new SceneGeometryProjection({
+        getTextLayoutMetrics: () =>
+          this.context.getTextLayoutMetricsProvider?.() ?? null,
+      }),
       preview:
         target.kind === 'node' && resolved.rootInstance === undefined
           ? {

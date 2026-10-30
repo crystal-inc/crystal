@@ -864,3 +864,67 @@ it.each(['source lock', 'effective lock override'] as const)(
     expect(resolveAutoLayoutCanvasState(f.ctx, pointer)).toBeNull();
   },
 );
+
+it.each(['local-transform', 'rotate', 'resize', 'scale'] as const)(
+  'keeps the passive parent context on settled geometry during %s',
+  (kind) => {
+    const f = fixture();
+    const child = f.children[0]!;
+    f.ctx.state.select([{ kind: 'node', nodeId: child.id }]);
+    const owner = f.ctx.localScene.forOwner(Symbol('derived-layout'));
+    owner.overrideNode(f.frame.id, { transform: { height: 200 } });
+    f.setPresence({
+      gestureId: 'box-preview',
+      kind,
+      nodeIds: [child.id],
+      overrides: new Map([
+        [
+          child.id,
+          { transform: { ...child.components.transform, rotation: 90 } },
+        ],
+      ]),
+    });
+    const chrome = collectAutoLayoutCanvasChrome({
+      context: f.ctx,
+      pointer: null,
+    });
+    expect(chrome.marks).toMatchObject([
+      {
+        kind: 'content-dash',
+        points: [
+          { x: 0, y: 0 },
+          { x: 240, y: 0 },
+          { x: 240, y: 200 },
+          { x: 0, y: 200 },
+        ],
+      },
+    ]);
+    expect(chrome.marks.every((mark) => mark.kind === 'content-dash')).toBe(
+      true,
+    );
+    owner.clear();
+    f.graph.destroy();
+  },
+);
+
+it('keeps passive move context only while the logical parent is unchanged', () => {
+  const f = fixture();
+  const child = f.children[0]!;
+  f.ctx.state.select([{ kind: 'node', nodeId: child.id }]);
+  f.setPresence(dragPresence(f.graph, child.id, 30, 20));
+  expect(
+    collectAutoLayoutCanvasChrome({ context: f.ctx, pointer: null }).marks,
+  ).toMatchObject([{ kind: 'content-dash' }]);
+  const destination = createTestNode('frame', {
+    transform: { x: 500, width: 200, height: 200 },
+    children: { clipContent: false, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
+  });
+  f.graph.addNode(destination);
+  const owner = f.ctx.localScene.forOwner(Symbol('move-destination'));
+  owner.reparent(child.id, destination.id);
+  expect(
+    collectAutoLayoutCanvasChrome({ context: f.ctx, pointer: null }).marks,
+  ).toEqual([]);
+  owner.clear();
+  f.graph.destroy();
+});

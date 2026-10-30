@@ -40,6 +40,7 @@ import { formatFieldNumber } from '@/features/editor/core/values/resolve/format'
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
+import { propertyScrubSnapStep } from '@/features/editor/ui/properties/inputs/propertyScrubSnapStep';
 import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 const PROPERTY_RESIZE_CURSOR = resizeCursorValue(0);
@@ -487,6 +488,7 @@ export function SourceablePropertyInput({
         max={max}
         step={step}
         precision={precision}
+        shiftSnapStep={propertyScrubSnapStep(target, step)}
         mixed={mixed}
       >
         <Input.Root variant={variant} className={cn('group/field', className)}>
