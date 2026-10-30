@@ -211,14 +211,21 @@ describe('scene hover while a selection gesture owns the pointer', () => {
 describe('scene hover beneath idle selection controls', () => {
   it.each(
     (['resize', 'rotate', 'corner-radius', 'endpoint'] as const).flatMap(
-      (kind) => [1, 2].map((scale) => ({ kind, scale })),
+      (kind) =>
+        [1, 2].flatMap((scale) =>
+          [
+            { rotation: 0, skew: 0 },
+            { rotation: 37, skew: 0 },
+            { rotation: 37, skew: 18 },
+          ].map((pose) => ({ kind, scale, ...pose })),
+        ),
     ),
   )(
-    'keeps the $kind control cursor without body hover at scale $scale',
-    async ({ kind, scale }) => {
+    'keeps the $kind cursor without body hover at scale $scale, rotation $rotation, skew $skew',
+    async ({ kind, scale, rotation, skew }) => {
       const graph = createStandaloneSceneGraph();
       const selected = createNode(kind === 'endpoint' ? 'line' : 'rect', {
-        transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+        transform: { x: 100, y: 100, width: 100, height: 100, rotation, skew },
       });
       const other = createNode('rect', {
         transform: { x: 40, y: 40, width: 220, height: 220, rotation: 0 },
@@ -253,6 +260,7 @@ describe('scene hover beneath idle selection controls', () => {
         hoveredId: null,
       });
       const radius = buildCornerRadiusHitHandles(inputs)[0];
+      const edge = geometry.handles.find((handle) => handle.position === 'e');
       const point =
         kind === 'rotate'
           ? rotationControlScreenPoint(geometry.corners[0]!)
@@ -263,7 +271,7 @@ describe('scene hover beneath idle selection controls', () => {
                   x: geometry.segment!.points[0].x - 3,
                   y: geometry.segment!.points[0].y,
                 }
-              : { x: 200 * scale + 3, y: 150 * scale };
+              : { x: edge!.screenX + 3, y: edge!.screenY };
       try {
         handler.onPointerMove(move(250 * scale, 150 * scale), canvas);
         expect(h.selection.hoveredId).toBe(other.id);
@@ -319,3 +327,53 @@ it.each(['label', 'read-only'] as const)(
     }
   },
 );
+
+it('keeps idle control hover on the shared summary path for a large multiselection', () => {
+  const reads: number[] = [];
+  for (const count of [2, 100]) {
+    const graph = createStandaloneSceneGraph();
+    const ids = new Set<string>();
+    for (let index = 0; index < count; index++) {
+      const node = createNode('rect', {
+        transform: {
+          x: index * 20,
+          y: 0,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+      });
+      graph.addNode(node);
+      ids.add(node.id);
+    }
+    const width = (count - 1) * 20 + 100;
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 0, y: 0, width: width + 100, height: 200, rotation: 0 },
+      }),
+    );
+    const h = makeHarness(graph);
+    h.selection.selectedIds = ids;
+    // The production Chrome owner supplies this current, fixed-size summary.
+    h.ctx.readSelectionWorldSummary = () => ({
+      box: { x: 0, y: 0, width, height: 100, rotation: 0, skew: 0 },
+      resize: { enabled: true, visible: true, handleMask: 255 },
+      rotation: { enabled: true, visible: true },
+    });
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const nodeRead = vi.spyOn(graph, 'getNode');
+    try {
+      handler.onPointerMove(move(width + 3, 50), makeCanvas());
+      expect(h.selection.hoveredId).toBeNull();
+      reads.push(nodeRead.mock.calls.length);
+    } finally {
+      nodeRead.mockRestore();
+      handler.destroy();
+      graph.destroy();
+    }
+  }
+  // The new suppression gate must not rebuild every member's geometry when
+  // cursor hit testing already has the canonical aggregate summary.
+  expect(reads[1]!).toBeLessThanOrEqual(reads[0]! + 4);
+});

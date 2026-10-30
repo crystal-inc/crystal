@@ -499,3 +499,24 @@ describe('line endpoint cursor', () => {
     },
   );
 });
+
+it('shares current summary geometry with control arbitration and distinguishes empty from unavailable', () => {
+  const { ctx, interaction } = setup([
+    { id: 'a', x: 100, y: 50, width: 100, height: 80 },
+  ]);
+  try {
+    ctx.readSelectionWorldSummary = () => undefined;
+    expect(interaction.hitDistance(200, 90)).toBe(0);
+    ctx.readSelectionWorldSummary = () => null;
+    expect(interaction.hitDistance(200, 90)).toBeNull();
+    ctx.readSelectionWorldSummary = () => ({
+      box: { x: 300, y: 100, width: 100, height: 80, rotation: 0, skew: 0 },
+      resize: { enabled: true, visible: true, handleMask: 255 },
+      rotation: { enabled: true, visible: true },
+    });
+    expect(interaction.hitDistance(200, 90)).toBeNull();
+    expect(interaction.hitDistance(403, 140)).toBe(3);
+  } finally {
+    interaction.destroy();
+  }
+});
