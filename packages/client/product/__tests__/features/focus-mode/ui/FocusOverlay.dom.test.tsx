@@ -49,39 +49,56 @@ afterEach(() => {
 async function renderFocus({
   enterFrom = ['f'],
   device,
-}: { enterFrom?: string[]; device?: FocusDeviceId } = {}) {
-  const result = await renderWithDoc(<FocusOverlay />, {
-    setup: (doc) => {
-      const graph = doc.getPages()[0]!.sceneGraph;
-      attachSceneGraph(graph);
-      graph.addNode({
-        ...createTestNode('frame', {
-          transform: { x: 0, y: 0, width: 800, height: 600 },
-        }),
-        id: 'f',
-        name: 'Landing',
-      });
-      graph.addNode(
-        {
-          ...createTestNode('rect', {
-            transform: { x: 10, y: 10, width: 100, height: 50 },
+  rotation = 0,
+  shortcuts = false,
+}: {
+  enterFrom?: string[];
+  device?: FocusDeviceId;
+  rotation?: number;
+  shortcuts?: boolean;
+} = {}) {
+  function EditorShortcuts() {
+    useToolShortcuts();
+    return null;
+  }
+  const result = await renderWithDoc(
+    <>
+      {shortcuts ? <EditorShortcuts /> : null}
+      <FocusOverlay />
+    </>,
+    {
+      setup: (doc) => {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        graph.addNode({
+          ...createTestNode('frame', {
+            transform: { x: 0, y: 0, width: 800, height: 600, rotation },
           }),
-          id: 'f-child',
-          name: 'Hero',
-        },
-        'f',
-      );
-      graph.addNode({
-        ...createTestNode('frame', {
-          transform: { x: 1000, y: 0, width: 400, height: 300 },
-        }),
-        id: 'g',
-        name: 'Pricing',
-      });
-      if (device)
-        useCanvasPreferencesStore.getState().setFocusDevice(doc.id, device);
+          id: 'f',
+          name: 'Landing',
+        });
+        graph.addNode(
+          {
+            ...createTestNode('rect', {
+              transform: { x: 10, y: 10, width: 100, height: 50 },
+            }),
+            id: 'f-child',
+            name: 'Hero',
+          },
+          'f',
+        );
+        graph.addNode({
+          ...createTestNode('frame', {
+            transform: { x: 1000, y: 0, width: 400, height: 300 },
+          }),
+          id: 'g',
+          name: 'Pricing',
+        });
+        if (device)
+          useCanvasPreferencesStore.getState().setFocusDevice(doc.id, device);
+      },
     },
-  });
+  );
   act(() => {
     useSelectionStore.getState().setSelection(enterFrom.map(nodeSceneTarget));
     expect(openSelectionInFocus()).toBe(true);
@@ -167,6 +184,76 @@ it('selecting a device reloads the twin at that size and remembers it', async ()
     'iphone-15-pro',
   );
 });
+
+it('changes preview width without changing the authored frame or replacing its live iframe', async () => {
+  const { user, doc } = await renderFocus({ device: 'iphone-15-pro' });
+  const frame = twin();
+  const source = frame.getAttribute('srcdoc');
+  const graph = doc.getPages()[0]!.sceneGraph;
+  const before = structuredClone([...graph.getAllNodes().values()]);
+  const input = screen.getByRole('textbox', { name: 'Preview width' });
+  await user.dblClick(input);
+  await user.clear(screen.getByRole('textbox', { name: 'Preview width' }));
+  await user.type(
+    screen.getByRole('textbox', { name: 'Preview width' }),
+    '800{Enter}',
+  );
+  expect(twin()).toBe(frame);
+  expect(frame.getAttribute('srcdoc')).toBe(source);
+  expect(frame.style.width).toBe('800px');
+  expect(frame.style.height).toBe('852px');
+  expect([...graph.getAllNodes().values()]).toEqual(before);
+  expect(useCanvasPreferencesStore.getState().focusDevices[doc.id]).toBe(
+    'iphone-15-pro',
+  );
+  expect(
+    screen.getByRole('combobox', { name: 'Device' }).textContent,
+  ).toContain('Custom');
+  await user.click(screen.getByRole('combobox', { name: 'Device' }));
+  await user.click(screen.getByRole('option', { name: 'Full frame' }));
+  expect(twin().style.width).toBe('800px');
+  expect(twin().style.height).toBe('600px');
+  expect(useFocusModeStore.getState().customWidth).toBeNull();
+});
+
+it('keeps editor tools unchanged when keys are pressed on the preview resize handle', async () => {
+  const { user } = await renderFocus({ shortcuts: true });
+  act(() => useToolStore.getState().setTool('move'));
+  screen.getByRole('separator', { name: 'Resize preview width' }).focus();
+  await user.keyboard('r');
+  expect(useToolStore.getState().activeTool).toBe('move');
+  await user.keyboard('f');
+  expect(useToolStore.getState().activeTool).toBe('move');
+  expect(twin()).toBeTruthy();
+});
+
+it.each([
+  { rotation: 0, from: { x: 1600, y: 200 }, to: { x: 1400, y: 200 } },
+  { rotation: 90, from: { x: 200, y: 1600 }, to: { x: 200, y: 1400 } },
+])(
+  'resizes at zoom and rotation $rotation and cancels without exiting Focus',
+  async ({ rotation, from, to }) => {
+    const { user } = await renderFocus({ rotation });
+    act(() => useViewportStore.getState().setViewport({ scale: 2 }));
+    const frame = twin();
+    const handle = screen.getByRole('separator', {
+      name: 'Resize preview width',
+    });
+    await user.pointer([
+      { target: handle, coords: from, keys: '[MouseLeft>]' },
+      { target: handle, coords: to },
+    ]);
+    expect(frame.style.width).toBe('700px');
+    expect(twin()).toBe(frame);
+    await user.keyboard('{Escape}');
+    expect(twin()).toBe(frame);
+    expect(frame.style.width).toBe('800px');
+    expect(useFocusModeStore.getState().customWidth).toBeNull();
+    await user.pointer({ keys: '[/MouseLeft]', target: handle });
+    await user.keyboard('{ArrowLeft}');
+    expect(frame.style.width).toBe('799px');
+  },
+);
 
 it.each<[string, (user: UserEvent) => Promise<void>]>([
   [
@@ -448,7 +535,11 @@ describe('navigating the canvas over the twin', () => {
     await renderFocus();
     fromTwin({ type: 'crystal:pan', dx: 15, dy: -6 });
     fromTwin({ type: 'crystal:pan', dx: 5, dy: 1 });
-    expect(useViewportStore.getState()).toMatchObject({ x: 20, y: -5, scale: 1 });
+    expect(useViewportStore.getState()).toMatchObject({
+      x: 20,
+      y: -5,
+      scale: 1,
+    });
   });
 });
 
@@ -558,8 +649,14 @@ describe('inspect mode', () => {
     });
   const geometry = {
     type: 'crystal:inspect-geometry',
-    hover: { key: 'f-child', nodeId: 'f-child', quad: [10, 10, 110, 10, 110, 60, 10, 60] },
-    selection: [{ key: 'f', nodeId: 'f', quad: [0, 0, 800, 0, 800, 600, 0, 600] }],
+    hover: {
+      key: 'f-child',
+      nodeId: 'f-child',
+      quad: [10, 10, 110, 10, 110, 60, 10, 60],
+    },
+    selection: [
+      { key: 'f', nodeId: 'f', quad: [0, 0, 800, 0, 800, 600, 0, 600] },
+    ],
   };
 
   it('while Ctrl is held, draws the hover and selection outlines over the twin in the canvas colours', async () => {
@@ -576,7 +673,9 @@ describe('inspect mode', () => {
     expect(hover.getAttribute('stroke')).toBe('var(--selection)');
     expect(hover.getAttribute('stroke-width')).toBe('1.5');
     const selection = screen.getByLabelText('Selection outline');
-    expect(selection.getAttribute('points')).toBe('30,-20 1630,-20 1630,1180 30,1180');
+    expect(selection.getAttribute('points')).toBe(
+      '30,-20 1630,-20 1630,1180 30,1180',
+    );
     expect(selection.getAttribute('stroke-width')).toBe('1');
     await user.keyboard('{/Control}');
     expect(screen.queryByLabelText('Inspect outlines')).toBeNull();

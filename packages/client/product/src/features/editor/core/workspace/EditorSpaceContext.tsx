@@ -270,6 +270,10 @@ function useOwnedEditorSpace(
     new Map(),
   );
   const [workArea, setWorkArea] = useState(EMPTY_AREA);
+  /** While a view is dragged over an unsplit work area: the side it would open on. */
+  const [splitDropPreview, setSplitDropPreview] = useState<SplitSide | null>(
+    null,
+  );
   const [anchorSource, setAnchorSource] =
     useState<EditorSpaceAnchorSource | null>(null);
   const anchorSourceRef = useRef<EditorSpaceAnchorSource | null>(null);
@@ -297,9 +301,7 @@ function useOwnedEditorSpace(
   };
   const currentMainAnchor = () => {
     const tab = currentTab();
-    return tab
-      ? mainViewAnchor(tab)
-      : (anchorSourceRef.current?.get() ?? null);
+    return tab ? mainViewAnchor(tab) : (anchorSourceRef.current?.get() ?? null);
   };
   const anchorFor = (paneId: string) =>
     paneId === 'main' ? currentMainAnchor() : currentAnchor();
@@ -713,6 +715,8 @@ function useOwnedEditorSpace(
     workArea,
     publishWorkArea,
     publishOutlet,
+    splitDropPreview: sidePaneShown ? null : splitDropPreview,
+    previewSplitDrop: setSplitDropPreview,
   };
 }
 const Context = createContext<ReturnType<typeof useOwnedEditorSpace> | null>(

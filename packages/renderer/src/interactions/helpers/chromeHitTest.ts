@@ -423,8 +423,8 @@ export function hitTestCornerHandles(
 // ── Container labels ─────────────────────────────────────────────────────────
 //
 // Clicking a container's name label always selects that container, regardless of
-// drill scope, including populated sections and ordinary root frames whose
-// bodies are label-only. The hit test runs against each label's ORIENTED SCREEN
+// drill scope (the only way to select a top-level frame with children, whose
+// body is label-only). The hit test runs against each label's ORIENTED SCREEN
 // QUAD — the very quad `boxLabelBounds` derived from the placement render-core
 // paints into, so what is clickable is what is drawn even when the frame is
 // turned. The gesture layer can pick a label independently from painting. Pure:

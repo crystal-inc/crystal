@@ -12,3 +12,12 @@ export { useDraggable } from './react/useDraggable';
 
 export { ListReorderController, type ReorderDropIntent } from './core/ListReorderController';
 export { useListReorderDrag, type UseListReorderDragOptions } from './react/useListReorderDrag';
+
+export {
+  StripReorderSession,
+  stripDropIndex,
+  stripOffsets,
+  type StripReorderSessionOptions,
+  type StripReorderState,
+  type StripSlot,
+} from './core/stripReorder';

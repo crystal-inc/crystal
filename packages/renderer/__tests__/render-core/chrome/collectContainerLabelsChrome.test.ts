@@ -9,6 +9,8 @@ import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
+  SECTION_LABEL_PILL_DARK,
+  SECTION_LABEL_PILL_LIGHT,
   CONTAINER_LABEL_GAP_PX,
   CONTAINER_LABEL_HOVER_ALPHA,
   COMPONENT_LABEL_COLOR,
@@ -271,8 +273,11 @@ describe('collectContainerLabelsChrome', () => {
     expect(selectedIds).toEqual(new Set(['section']));
     selectedIds.clear();
     const idle = collectContainerLabelsChrome(inputs({ graph, selectedIds }));
+    // An idle section's name reads in its tag's ink; the frames' in label grey.
+    const idleColor = (name: string) =>
+      name === 'Section' ? SECTION_LABEL_PILL_LIGHT.ink : CONTAINER_LABEL_COLOR_LIGHT;
     expect(idle.every((label) => label.color ===
-      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
+      ((idleColor(label.text) << 8) | 0xff) >>> 0,
     )).toBe(true);
     selectedIds.add('frame-b');
     const childOnly = collectContainerLabelsChrome(inputs({ graph, selectedIds }));
@@ -281,7 +286,7 @@ describe('collectContainerLabelsChrome', () => {
     );
     for (const name of ['Section', 'Frame A']) {
       expect(childOnly.find((label) => label.text === name)?.color).toBe(
-        ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
+        ((idleColor(name) << 8) | 0xff) >>> 0,
       );
     }
   });
@@ -425,5 +430,28 @@ describe('collectContainerLabelsChrome', () => {
     const texts = labels.map((l) => l.text);
     expect(texts).toContain('Big frame');
     expect(texts).not.toContain('Small');
+  });
+});
+
+describe('section name tag on the wire', () => {
+  it('carries the theme tag for a section and none for a frame', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('section', {
+      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
+    }), id: 'section', name: 'Section' });
+    graph.addNode({ ...createNode('frame', {
+      transform: { x: 700, y: 0, width: 150, height: 100, rotation: 0 },
+    }), id: 'frame', name: 'Frame' });
+    for (const [theme, tag] of [
+      ['light', SECTION_LABEL_PILL_LIGHT],
+      ['dark', SECTION_LABEL_PILL_DARK],
+    ] as const) {
+      const labels = collectContainerLabelsChrome(inputs({ graph, theme }));
+      expect(labels.find((label) => label.text === 'Section')?.pill).toMatchObject({
+        background: tag.background,
+        border: tag.border,
+      });
+      expect(labels.find((label) => label.text === 'Frame')?.pill).toBeUndefined();
+    }
   });
 });

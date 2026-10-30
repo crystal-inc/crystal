@@ -17,7 +17,8 @@ import {
   normalizeSubPaths,
 } from '@repo/engine/paths';
 import {
-  deepCloneSubtree,
+  deepCloneForest,
+  filterToTopLevel,
   orderedSiblingNodes,
   nodeSceneTarget,
   type SceneGraphLike,
@@ -69,6 +70,8 @@ export type InternalClipboardItem =
       readonly destinationParentId: string | null;
       readonly rootId: string;
       readonly nodes: readonly BaseNode[];
+      /** Imported supporting definitions move with this earlier root and stay unselected. */
+      readonly companionOfRootId?: string;
       /** Exact derived occurrence geometry, owned by these snapshot node IDs. */
       readonly materializedGeometryNodeIds?: readonly string[];
     }
@@ -106,17 +109,39 @@ export function publishInternalClipboard(
   items: readonly InternalClipboardItem[],
   transfer?: unknown,
 ): void {
+  validateClipboardCompanions(items);
   for (const item of items)
     if (item.kind === 'subtree' && item.nodes[0]?.id !== item.rootId)
       throw new Error('A clipboard subtree must start with its root node');
   internalClipboard = { items, transfer };
 }
 
+function validateClipboardCompanions(
+  items: readonly InternalClipboardItem[],
+): void {
+  const prior = new Map<
+    string,
+    Extract<InternalClipboardItem, { kind: 'subtree' }>
+  >();
+  for (const item of items) {
+    if (item.kind !== 'subtree') continue;
+    if (item.companionOfRootId !== undefined) {
+      const owner = prior.get(item.companionOfRootId);
+      if (
+        !owner ||
+        owner.companionOfRootId !== undefined ||
+        owner.destinationParentId !== item.destinationParentId
+      )
+        throw new Error(
+          'A clipboard companion must follow its primary root in the same source space',
+        );
+    }
+    prior.set(item.rootId, item);
+  }
+}
+
 export function captureInternalClipboard(
-  graph: Pick<
-    SceneGraphLike,
-    'getNode' | 'getParent' | 'getDescendants' | 'getChildIds'
-  >,
+  graph: SceneGraphLike,
   ids: readonly string[],
   captureTransfer?: (
     items: readonly InternalClipboardItem[],
@@ -124,41 +149,55 @@ export function captureInternalClipboard(
   ) => unknown,
 ): void {
   const sourceNodeIds = new Map<string, string>();
-  const sources = orderedSiblingNodes(
+  const roots = orderedSiblingNodes(
     graph,
-    ids
+    filterToTopLevel(graph, ids)
       .map((id) => graph.getNode(id))
       .filter((node): node is BaseNode => node !== undefined),
   );
-  const items = sources.flatMap((source): InternalClipboardItem[] => {
-    const id = source.id;
-    if (hasComponent(source, 'componentVariant')) {
-      const parent = graph.getParent(source.id);
-      if (parent && hasComponent(parent, 'componentSet')) {
-        return [
-          {
-            kind: 'variant',
-            componentSetId: parent.id,
-            variantId: source.id,
-          },
-        ];
+  const sources = roots.flatMap(
+    (source): ({ item: InternalClipboardItem } | { source: BaseNode })[] => {
+      if (hasComponent(source, 'componentVariant')) {
+        const parent = graph.getParent(source.id);
+        if (parent && hasComponent(parent, 'componentSet')) {
+          return [
+            {
+              item: {
+                kind: 'variant',
+                componentSetId: parent.id,
+                variantId: source.id,
+              } satisfies InternalClipboardItem,
+            },
+          ];
+        }
       }
-    }
-    const originals = [source, ...graph.getDescendants(id)];
-    const nodes = deepCloneSubtree(graph, id, 'independent');
-    if (nodes.length === 0) return [];
+      return [{ source }];
+    },
+  );
+  const subtrees = sources.flatMap((source) =>
+    'source' in source ? [source.source] : [],
+  );
+  const forest = deepCloneForest(
+    graph,
+    subtrees.map((source) => source.id),
+    'independent',
+  );
+  let subtreeIndex = 0;
+  const items = sources.map((entry): InternalClipboardItem => {
+    if ('item' in entry) return entry.item;
+    const source = entry.source;
+    const originals = [source, ...graph.getDescendants(source.id)];
+    const nodes = forest[subtreeIndex++]!;
     nodes.forEach((node, index) =>
       sourceNodeIds.set(node.id, originals[index]!.id),
     );
-    return [
-      {
-        kind: 'subtree',
-        sourceId: source.id,
-        destinationParentId: source.parentId,
-        rootId: nodes[0]!.id,
-        nodes,
-      },
-    ];
+    return {
+      kind: 'subtree',
+      sourceId: source.id,
+      destinationParentId: source.parentId,
+      rootId: nodes[0]!.id,
+      nodes,
+    };
   });
   // Publish only after all capture work succeeded; a failed copy keeps the prior buffer.
   const transfer = captureTransfer?.(items, sourceNodeIds);
@@ -342,10 +381,11 @@ export async function handleBooleanOp(
  * INTO one selected container, directly AFTER a selected layer, or back where
  * its source sat — see `resolvePasteTarget` / `planPasteDestination`. Every
  * destination passes `canAcceptChildInGraph` before it is written. Returns the
- * ids of the new top-level nodes so the caller can update selection.
+ * ids of the new primary roots so the caller can update selection. Imported
+ * companion definitions are placed with their primary root and stay unselected.
  *
  * Lives here (not inline in `ClipboardHandler`) because it leans on
- * engine APIs (`deepCloneSubtree`, `hasComponent`, `prepareSiblingAbsorption`,
+ * engine APIs (`deepCloneForest`, `hasComponent`, `prepareSiblingAbsorption`,
  * `createInstance`) that the interaction layer otherwise stays clear of.
  */
 export function pasteInternalClipboard(
@@ -354,6 +394,7 @@ export function pasteInternalClipboard(
   paste: PasteContext = { selectedIds: [] },
 ): string[] {
   if (items.length === 0) return [];
+  validateClipboardCompanions(items);
   const graph = context.state.getGraph();
   const sourceIds = new Set(
     items.flatMap((item) =>
@@ -372,6 +413,26 @@ export function pasteInternalClipboard(
   // not just the top-level roots. Without this, an empty text node nested
   // inside a pasted frame would persist past the paste action.
   const allCloneIds: string[] = [];
+  const selectedCloneIds = new Set<string>();
+  const placedRoots = new Map<string, { source: BaseNode; clone: BaseNode }>();
+  const subtrees = items.filter((item) => item.kind === 'subtree');
+  const snapshotById = new Map(
+    subtrees.flatMap((item) =>
+      item.nodes.map((node) => [node.id, node] as const),
+    ),
+  );
+  const subtreeByRoot = new Map(
+    subtrees.map((item) => [item.rootId, item.nodes]),
+  );
+  const forest = deepCloneForest(
+    {
+      getNode: (id) => snapshotById.get(id),
+      getDescendants: (id) => subtreeByRoot.get(id)?.slice(1) ?? [],
+    },
+    subtrees.map((item) => item.rootId),
+    'independent',
+  );
+  let subtreeIndex = 0;
 
   withNumberedNodeNames((assignName) => {
     for (const item of items) {
@@ -390,16 +451,7 @@ export function pasteInternalClipboard(
         continue;
       }
 
-      const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
-      const clones = deepCloneSubtree(
-        {
-          getNode: (id) => snapshotById.get(id),
-          getDescendants: (rootId) =>
-            rootId === item.rootId ? item.nodes.slice(1) : [],
-        },
-        item.rootId,
-        'independent',
-      );
+      const clones = forest[subtreeIndex++]!;
       if (clones.length === 0) continue;
       for (const clone of clones) assignName(graph, clone);
 
@@ -419,7 +471,7 @@ export function pasteInternalClipboard(
         else context.state.addNode(node, parentId, siblingIndex);
       };
 
-      const destination = planPasteDestination(
+      let destination = planPasteDestination(
         graph,
         clones[0]!,
         item.destinationParentId,
@@ -427,13 +479,43 @@ export function pasteInternalClipboard(
         previousRootId,
         paste.viewport,
       );
+      if (item.companionOfRootId !== undefined) {
+        const owner = placedRoots.get(item.companionOfRootId)!;
+        const parentId = owner.clone.parentId;
+        const parent = parentId === null ? undefined : graph.getNode(parentId);
+        if (
+          parentId !== null &&
+          (!parent || !canAcceptChildInGraph(graph, parent, clones[0]!))
+        )
+          throw new Error(
+            'Clipboard companion has an invalid destination parent',
+          );
+        const original = item.nodes[0]!.components.transform;
+        const primaryOriginal = owner.source.components.transform;
+        const primaryPlaced = owner.clone.components.transform;
+        destination = {
+          kind: 'original',
+          parentId,
+          index: undefined,
+          position: {
+            x: primaryPlaced.x + original.x - primaryOriginal.x,
+            y: primaryPlaced.y + original.y - primaryOriginal.y,
+          },
+        };
+      }
       clones[0]!.components.transform = {
         ...clones[0]!.components.transform,
         ...destination.position,
       };
       addClone(0, destination.parentId, destination.index);
+      placedRoots.set(item.rootId, {
+        source: item.nodes[0]!,
+        clone: graph.getNode(clones[0]!.id)!,
+      });
       if (destination.kind === 'after') previousRootId = clones[0]!.id;
       newIds.push(clones[0]!.id);
+      if (item.companionOfRootId === undefined)
+        selectedCloneIds.add(clones[0]!.id);
       allCloneIds.push(clones[0]!.id);
       absorbSiblingsExceptPasted(
         context.state.getGraph(),
@@ -472,7 +554,7 @@ export function pasteInternalClipboard(
     // islands are one replayable receipt rather than a later render side effect.
     materializeEngineGeometry(context, updatedGraph, survivingIds);
   }
-  return survivingIds;
+  return survivingIds.filter((id) => selectedCloneIds.has(id));
 }
 
 /**

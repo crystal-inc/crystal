@@ -882,13 +882,12 @@ export class TransformInteraction implements CanvasInteraction {
       );
     } else {
       mode = 'resize';
-      // A single constraint-less container (group) SCALES its contents on a
-      // plain box-drag: it has no per-child constraints, so a "resize" of its
-      // box means "scale the whole subtree". Data-driven: reads the flag, never
-      // `node.type ===`.
+      // A single container whose resize means "scale the whole subtree" (a
+      // group) SCALES its contents on a plain box-drag. Data-driven: reads the
+      // flag, never `node.type ===`.
       if (mode === 'resize' && isSingleElementSelection(resolved)) {
         const only = graph.getNode(resolved[0]!.members[0]!.id);
-        if (only && !getParentingConfig(only).constrainsChildren)
+        if (only && getParentingConfig(only).resizeScalesContents)
           mode = 'scale';
       }
       handle = hit.position;

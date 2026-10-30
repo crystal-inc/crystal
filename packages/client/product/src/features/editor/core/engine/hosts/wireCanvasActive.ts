@@ -1,3 +1,4 @@
+import { devTrace } from '@repo/shared';
 import type { NativeRenderCoreHost } from '@/platform';
 
 const owners = new Set<object>();
@@ -20,6 +21,7 @@ export function wireCanvasActive(
     const next = visibility?.isVisible() ?? true;
     if (active === next) return;
     active = next;
+    devTrace('canvas-output.active', () => ({ outputId, active: next }));
     if (next) owners.add(owner);
     else owners.delete(owner);
     host.setCanvasActive(next);

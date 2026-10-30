@@ -19,14 +19,21 @@ export function createImportedClipboardSnapshot(ir: SourceImportIR): {
   const page = ir.pages[0];
   if (!page || ir.pages.length !== 1)
     throw new Error('A copied capture has exactly one page');
-  const items: InternalClipboardItem[] = page.nodes
-    .filter((node) => node.parentId === null)
-    .map((root) => ({
+  const roots = page.nodes.filter((node) => node.parentId === null);
+  const primaryRoots = roots.filter((node) => page.rootIds.includes(node.id));
+  const definitions = roots.filter((node) => !page.rootIds.includes(node.id));
+  const primary = primaryRoots[0];
+  const items: InternalClipboardItem[] = [...primaryRoots, ...definitions].map(
+    (root) => ({
       kind: 'subtree',
       destinationParentId: null,
       rootId: root.id,
       nodes: subtreeOf(page.nodes, root.id),
-    }));
+      ...(primary && !page.rootIds.includes(root.id)
+        ? { companionOfRootId: primary.id }
+        : {}),
+    }),
+  );
   const transfer = createForeignClipboardSnapshot(items, {
     images: [...ir.assets].map(([id, bytes]) => ({ id, bytes })),
     fonts: ir.fonts ?? [],

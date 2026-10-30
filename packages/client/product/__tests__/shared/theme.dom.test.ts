@@ -24,6 +24,20 @@ async function loadTheme(dark = false) {
 }
 
 describe('App theme preference', () => {
+  it.each([
+    [false, 'light'],
+    [true, 'dark'],
+  ] as const)(
+    'starts on System and follows a %s OS dark mode when nothing was saved',
+    async (dark, theme) => {
+      const { store } = await loadTheme(dark);
+      expect(store.getState().preference).toBe('system');
+      expect(store.getState().theme).toBe(theme);
+      expect(document.documentElement.classList.contains('dark')).toBe(dark);
+    },
+  );
+
+
   it('follows system changes only while System is selected', async () => {
     const { store, change } = await loadTheme();
     store.getState().setPreference('system');

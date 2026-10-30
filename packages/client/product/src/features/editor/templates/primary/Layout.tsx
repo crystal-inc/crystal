@@ -136,10 +136,6 @@ const UNMEASURED_PANE_INSETS = {
 };
 const EMPTY_AGENT_DIAGNOSTICS = [] as const;
 
-interface AppShellPanelEnterStyle extends CSSProperties {
-  '--app-shell-panel-entry-width': string;
-}
-
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
 export function PrimaryLayout({
@@ -362,10 +358,6 @@ function PrimaryEditorBody({
     activePage?.emptyCanvasIntroPending === true &&
     rootIds.length === 0;
   const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
-  const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
-    width: workSpacePanel.state.size,
-    '--app-shell-panel-entry-width': '0px',
-  };
 
   return (
     <AppShell.Provider
@@ -447,12 +439,12 @@ function PrimaryEditorBody({
                   >
                     {workSpace.open ? (
                       <div
-                        className='app-shell-panel-enter pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
+                        className='pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
                         data-editor-work-space-titlebar
-                        style={workSpaceTitlebarEnterStyle}
+                        style={{ width: workSpacePanel.state.size }}
                       >
                         <div
-                          className='flex h-full min-w-0 items-center gap-1.5'
+                          className='app-shell-panel-content-enter flex h-full min-w-0 items-center gap-1.5'
                           style={{
                             width: workSpacePanel.state.size,
                             paddingLeft: TRAFFIC_LIGHT_RESERVE,
@@ -551,38 +543,46 @@ function PrimaryEditorBody({
                         aria-label={chatView ? 'AI chat' : 'Tokens'}
                         variant='flush'
                       >
-                        {chatView ? (
-                          <AgentChatPanel
-                            key={
-                              chatView.kind === 'chat'
-                                ? chatView.sessionId
-                                : `new-chat:${chatView.error ?? ''}`
-                            }
-                            documentId={workSpace.documentId}
-                            sessionId={
-                              chatView.kind === 'chat'
-                                ? chatView.sessionId
-                                : null
-                            }
-                            draftModelId={
-                              chatView.kind === 'new-chat'
-                                ? chatView.modelId
-                                : null
-                            }
-                            {...(chatView.kind === 'new-chat' &&
-                            chatView.draft !== undefined
-                              ? { initialDraft: chatView.draft }
-                              : {})}
-                            {...(chatView.kind === 'new-chat' &&
-                            chatView.error !== undefined
-                              ? { initialError: chatView.error }
-                              : {})}
-                            onOpenSession={workSpace.openSession}
-                            onNewChat={workSpace.newChat}
-                          />
-                        ) : (
-                          <WorkSpaceTokens />
-                        )}
+                        {/* Switching between the chat and the Tokens fades the
+                            new view in; changing session within the chat does
+                            not, so this is keyed by the view, not the session. */}
+                        <div
+                          key={chatView ? 'chat' : 'tokens'}
+                          className='flex min-h-0 min-w-0 flex-1 flex-col transition-opacity duration-[120ms] ease-[var(--motion-ease-out)] starting:opacity-0'
+                        >
+                          {chatView ? (
+                            <AgentChatPanel
+                              key={
+                                chatView.kind === 'chat'
+                                  ? chatView.sessionId
+                                  : `new-chat:${chatView.error ?? ''}`
+                              }
+                              documentId={workSpace.documentId}
+                              sessionId={
+                                chatView.kind === 'chat'
+                                  ? chatView.sessionId
+                                  : null
+                              }
+                              draftModelId={
+                                chatView.kind === 'new-chat'
+                                  ? chatView.modelId
+                                  : null
+                              }
+                              {...(chatView.kind === 'new-chat' &&
+                              chatView.draft !== undefined
+                                ? { initialDraft: chatView.draft }
+                                : {})}
+                              {...(chatView.kind === 'new-chat' &&
+                              chatView.error !== undefined
+                                ? { initialError: chatView.error }
+                                : {})}
+                              onOpenSession={workSpace.openSession}
+                              onNewChat={workSpace.newChat}
+                            />
+                          ) : (
+                            <WorkSpaceTokens />
+                          )}
+                        </div>
                       </AppShell.WorkSpace>
                     </Panel.Provider>
                     <PageTabConnectedWorkSurfaceFrame

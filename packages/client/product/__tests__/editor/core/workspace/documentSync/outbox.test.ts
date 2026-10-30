@@ -90,90 +90,6 @@ it('recovers exact bytes and ordering after interruption between durable reserva
   expect(await reopened.listEntries('a')).toHaveLength(2);
 });
 
-it('stores immutable binary handles so transfer metadata does not serialize the full byte array', async () => {
-  const indexedDB = new IDBFactory();
-  const name = 'blob-outbox';
-  const outbox = new DocumentSyncOutbox({ indexedDB, name });
-  const frozen = await outbox.freezeSeed({
-    accountId: 'a',
-    workspaceId: 'w',
-    bytes: new Uint8Array([1, 2, 3]),
-  });
-  const db = await new Promise<IDBDatabase>((resolve) => {
-    const request = indexedDB.open(name);
-    request.onsuccess = () => resolve(request.result);
-  });
-  const readStored = () =>
-    new Promise<{ bytes: Blob; identity: string }>((resolve) => {
-      const request = db
-        .transaction('operations')
-        .objectStore('operations')
-        .get(frozen.operationId);
-      request.onsuccess = () => resolve(request.result);
-    });
-  try {
-    expect((await readStored()).bytes).toBeInstanceOf(Blob);
-    frozen.bytes.fill(9);
-    const transferring = await outbox.setTransfer(frozen.operationId, {
-      uploadId: 'ticket',
-      uploadUrl: '/rpc/uploads/ticket',
-      state: 'transferring',
-    });
-    transferring.bytes.fill(8);
-    expect((await readStored()).bytes).toBeInstanceOf(Blob);
-    expect((await outbox.get(frozen.operationId))?.bytes).toEqual(
-      new Uint8Array([1, 2, 3]),
-    );
-    // Older installations may still have a typed-array record. Keep it readable.
-    const stored = await readStored();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction('operations', 'readwrite');
-      tx.objectStore('operations').put({
-        ...transferring,
-        identity: stored.identity,
-        bytes: new Uint8Array([1, 2, 3]),
-      });
-      tx.oncomplete = () => resolve();
-    });
-    expect((await outbox.get(frozen.operationId))?.bytes).toEqual(
-      new Uint8Array([1, 2, 3]),
-    );
-    expect((await outbox.list('a'))[0]?.bytes).toEqual(
-      new Uint8Array([1, 2, 3]),
-    );
-  } finally {
-    db.close();
-  }
-});
-
-it('reopens a stored blob after a transient WebKit NotFoundError', async () => {
-  const indexedDB = new IDBFactory();
-  const open = vi.spyOn(indexedDB, 'open');
-  const outbox = new DocumentSyncOutbox({ indexedDB });
-  const frozen = await outbox.freezeSeed({
-    accountId: 'a',
-    workspaceId: 'w',
-    bytes: new Uint8Array([1, 2, 3]),
-  });
-  const read = Blob.prototype.arrayBuffer;
-  const failed = vi
-    .spyOn(Blob.prototype, 'arrayBuffer')
-    .mockRejectedValueOnce(
-      new DOMException('The object can not be found here.', 'NotFoundError'),
-    )
-    .mockImplementation(function (this: Blob) {
-      return read.call(this);
-    });
-  try {
-    expect((await outbox.get(frozen.operationId))?.bytes).toEqual(frozen.bytes);
-    expect(failed).toHaveBeenCalledTimes(2);
-    expect(open).toHaveBeenCalledTimes(2);
-  } finally {
-    failed.mockRestore();
-    open.mockRestore();
-  }
-});
-
 it('freezes a seed once and survives restart without sharing mutable byte arrays', async () => {
   const indexedDB = new IDBFactory();
   const outbox = new DocumentSyncOutbox({ indexedDB });
@@ -348,155 +264,15 @@ it('R171 origin-less local metadata stays origin-less and seed identity never ad
   expect(await outbox.get(original.operationId)).toEqual(stored);
 });
 
-it.each(['seed', 'update'] as const)(
-  'preserves immutable %s identity and atomic order when WebKit rejects Blob storage asynchronously',
-  async (kind) => {
-    const indexedDB = new IDBFactory();
-    const outbox = new DocumentSyncOutbox({ indexedDB });
-    await outbox.hasSeed('a', 'w');
-    const opened = indexedDB.open('crystal-document-sync-outbox', 2);
-    const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      opened.onsuccess = () => resolve(opened.result);
-      opened.onerror = () => reject(opened.error);
-    });
-    // A real unique-index request failure gives the native error event timing;
-    // only its browser error is substituted with the observed WebKit rejection.
-    await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction('operations', 'readwrite');
-      transaction
-        .objectStore('operations')
-        .add({ operationId: 'fixture-clash', identity: 'reject-blob' });
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error);
-    });
-    database.close();
-    const source = new Uint8Array([1, 2, 3]);
-    let attemptedId: string | undefined;
-    const originalAdd = IDBObjectStore.prototype.add;
-    const add = vi
-      .spyOn(IDBObjectStore.prototype, 'add')
-      .mockImplementation(function (
-        this: IDBObjectStore,
-        value: unknown,
-        key?: IDBValidKey,
-      ) {
-        if (
-          this.name === 'operations' &&
-          value &&
-          typeof value === 'object' &&
-          'bytes' in value &&
-          value.bytes instanceof Blob
-        ) {
-          attemptedId =
-            'operationId' in value ? String(value.operationId) : undefined;
-          const request = originalAdd.call(
-            this,
-            { ...value, identity: 'reject-blob' },
-            key,
-          );
-          request.addEventListener(
-            'error',
-            () => {
-              Object.defineProperty(request, 'error', {
-                get: () =>
-                  new DOMException(
-                    'Error preparing Blob/File data to be stored in object store',
-                    'UnknownError',
-                  ),
-              });
-            },
-            { once: true },
-          );
-          source.fill(9);
-          return request;
-        }
-        return originalAdd.call(this, value, key);
-      });
-    try {
-      const input = { accountId: 'a', workspaceId: 'w', bytes: source };
-      const frozen =
-        kind === 'seed'
-          ? await outbox.freezeSeed(input)
-          : await outbox.freezeUpdate({
-              ...input,
-              generation: 1,
-              updateId: 'first',
-            });
-      expect(frozen.operationId).toBe(attemptedId);
-      expect(frozen.bytes).toEqual(new Uint8Array([1, 2, 3]));
-      expect(frozen.byteLength).toBe(3);
-      expect(frozen.sha256).toMatch(/^[0-9a-f]{64}$/);
-      const reopened = new DocumentSyncOutbox({ indexedDB });
-      const recovered = await reopened.list('a');
-      expect(recovered).toHaveLength(1);
-      // Persisted records also carry their internal unique-index identity.
-      expect(recovered[0]).toMatchObject(frozen);
-      const entries = await reopened.listEntries('a');
-      expect(entries).toHaveLength(1);
-      expect(entries[0]!.sequence).toBe(1);
-      const duplicate =
-        kind === 'seed'
-          ? await reopened.freezeSeed(input)
-          : await reopened.freezeUpdate({
-              ...input,
-              generation: 1,
-              updateId: 'first',
-              bytes: new Uint8Array([1, 2, 3]),
-            });
-      expect(duplicate).toMatchObject(frozen);
-      if (kind === 'update')
-        await expect(
-          reopened.freezeUpdate({ ...input, generation: 1, updateId: 'first' }),
-        ).rejects.toThrow('cannot be reused');
-    } finally {
-      add.mockRestore();
-    }
-  },
-);
-
-it('recovers a synchronous Blob DataCloneError without leaving a duplicate schedule entry', async () => {
-  const indexedDB = new IDBFactory();
-  const outbox = new DocumentSyncOutbox({ indexedDB });
-  const original = IDBObjectStore.prototype.add;
-  const add = vi
-    .spyOn(IDBObjectStore.prototype, 'add')
-    .mockImplementation(function (
-      this: IDBObjectStore,
-      value: unknown,
-      key?: IDBValidKey,
-    ) {
-      if (
-        this.name === 'operations' &&
-        value &&
-        typeof value === 'object' &&
-        'bytes' in value &&
-        value.bytes instanceof Blob
-      )
-        throw new DOMException('Blob cannot be cloned', 'DataCloneError');
-      return original.call(this, value, key);
-    });
-  try {
-    const frozen = await outbox.freezeSeed({
-      accountId: 'a',
-      workspaceId: 'w',
-      bytes: new Uint8Array([4, 5]),
-    });
-    expect(frozen.bytes).toEqual(new Uint8Array([4, 5]));
-    expect(await outbox.listEntries('a')).toHaveLength(1);
-  } finally {
-    add.mockRestore();
-  }
-});
-
 it.each([
   { name: 'QuotaExceededError', message: 'The storage quota is full' },
   { name: 'UnknownError', message: 'The database is unavailable' },
 ])(
-  'does not retry unrelated $name as a binary compatibility failure',
+  'retains no partial operation when raw payload storage fails with $name',
   async ({ name, message }) => {
     const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
     const original = IDBObjectStore.prototype.add;
-    let byteArrayAttempts = 0;
+    let payloadAttempts = 0;
     const error = new DOMException(message, name);
     const add = vi
       .spyOn(IDBObjectStore.prototype, 'add')
@@ -506,13 +282,13 @@ it.each([
         key?: IDBValidKey,
       ) {
         if (
-          this.name === 'operations' &&
+          this.name === 'payloads' &&
           value &&
           typeof value === 'object' &&
           'bytes' in value
         ) {
-          if (value.bytes instanceof Blob) throw error;
-          byteArrayAttempts++;
+          payloadAttempts++;
+          throw error;
         }
         return original.call(this, value, key);
       });
@@ -524,83 +300,13 @@ it.each([
           bytes: new Uint8Array([4, 5]),
         }),
       ).rejects.toBe(error);
-      expect(byteArrayAttempts).toBe(0);
+      expect(payloadAttempts).toBe(1);
       expect(await outbox.listEntries('a')).toEqual([]);
     } finally {
       add.mockRestore();
     }
   },
 );
-
-it('retains concurrent reservation order across outbox instances during Blob compatibility conversion', async () => {
-  const indexedDB = new IDBFactory();
-  const firstOutbox = new DocumentSyncOutbox({ indexedDB });
-  const secondOutbox = new DocumentSyncOutbox({ indexedDB });
-  await Promise.all([
-    firstOutbox.hasUpdate('a', 'w'),
-    secondOutbox.hasUpdate('a', 'w'),
-  ]);
-  const originalAdd = IDBObjectStore.prototype.add;
-  const add = vi
-    .spyOn(IDBObjectStore.prototype, 'add')
-    .mockImplementation(function (
-      this: IDBObjectStore,
-      value: unknown,
-      key?: IDBValidKey,
-    ) {
-      if (
-        this.name === 'operations' &&
-        value &&
-        typeof value === 'object' &&
-        'bytes' in value &&
-        value.bytes instanceof Blob
-      )
-        throw new DOMException('Blob cannot be cloned', 'DataCloneError');
-      return originalAdd.call(this, value, key);
-    });
-  let release!: () => void;
-  let announce!: () => void;
-  const blocked = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const converting = new Promise<void>((resolve) => {
-    announce = resolve;
-  });
-  const read = Blob.prototype.arrayBuffer;
-  const reading = vi
-    .spyOn(Blob.prototype, 'arrayBuffer')
-    .mockImplementationOnce(async function (this: Blob) {
-      announce();
-      await blocked;
-      return read.call(this);
-    });
-  const input = {
-    accountId: 'a',
-    workspaceId: 'w',
-    generation: 1,
-    bytes: new Uint8Array([1]),
-  };
-  try {
-    const first = firstOutbox.freezeUpdate({ ...input, updateId: 'first' });
-    await converting;
-    const second = secondOutbox.freezeUpdate({ ...input, updateId: 'second' });
-    // Give B a chance to finish before releasing A's conversion. The final
-    // durable order is the assertion; this timeout only releases the barrier.
-    await Promise.race([
-      second,
-      new Promise((resolve) => setTimeout(resolve, 25)),
-    ]);
-    release();
-    await Promise.all([first, second]);
-    expect(
-      (await firstOutbox.list('a')).map((record) => record.updateId),
-    ).toEqual(['first', 'second']);
-  } finally {
-    release();
-    reading.mockRestore();
-    add.mockRestore();
-  }
-});
 
 it('reports pending work for a workspace across accounts until it is removed', async () => {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });

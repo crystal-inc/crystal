@@ -218,6 +218,7 @@ function makeStateProvider(initial: SceneGraph): {
   const subs = new Set<() => void>();
   let viewport = { x: 0, y: 0, scale: 1 };
   const provider = {
+    isEditable: () => true,
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),

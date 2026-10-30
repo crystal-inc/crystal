@@ -9,7 +9,11 @@ import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { usePageActions } from '@/features/editor/core/hooks/usePage';
 import { useEditorTabShortcuts } from '@/features/editor/core/hooks/useEditorTabShortcuts';
-import { useEditorTabDrag } from '@/features/editor/core/hooks/useEditorTabDrag';
+import {
+  EDITOR_TAB_SLOT_CLASS_NAME,
+  useEditorTabDrag,
+} from '@/features/editor/core/hooks/useEditorTabDrag';
+import { DetachedTabChip } from './page-tabs/DetachedTabChip';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
@@ -47,7 +51,7 @@ export function TopBarPages() {
   const identity = useWorkspaceViewIdentity();
   const agentRuns = useAgentCanvasRuns(doc);
   const workingPageIds = new Set(agentRuns.flatMap((run) => run.pageIds));
-  const { stripRef, zone, onDragStart, onDragEnd, consumedByDrag } =
+  const { stripRef, zone, detached, onDragStart, onDragEnd, consumedByDrag } =
     useEditorTabDrag();
   const [editing, setEditing] = useState<string | null>(null);
   const { pages, spaces, orderedTabs, shortcutNumbers } = projectTabStrip(
@@ -163,7 +167,7 @@ export function TopBarPages() {
         <ContextMenu.Trigger
           // The active tab's shoulders reach 12px past its edges; the margin
           // keeps the titles and controls beside it clear of them.
-          className={`h-full ${active ? 'mx-2' : ''} ${resource.kind === 'split' ? (active ? 'w-max min-w-[94px] max-w-[260px] flex-[0_1_auto]' : 'w-max min-w-0 max-w-[260px] flex-[0_1_auto]') : active || editing === tab.id ? PAGE_TAB_WIDTH_CLASS_NAME : PAGE_TAB_INACTIVE_WIDTH_CLASS_NAME}`}
+          className={`${EDITOR_TAB_SLOT_CLASS_NAME} h-full ${active ? 'mx-2' : ''} ${resource.kind === 'split' ? (active ? 'w-max min-w-[94px] max-w-[260px] flex-[0_1_auto]' : 'w-max min-w-0 max-w-[260px] flex-[0_1_auto]') : active || editing === tab.id ? PAGE_TAB_WIDTH_CLASS_NAME : PAGE_TAB_INACTIVE_WIDTH_CLASS_NAME}`}
         >
           <PageTab
             id={tab.id}
@@ -309,6 +313,7 @@ export function TopBarPages() {
           <AddSpaceButton />
         </DragProvider>
       </div>
+      {detached ? <DetachedTabChip tab={detached} /> : null}
     </div>
   );
 }

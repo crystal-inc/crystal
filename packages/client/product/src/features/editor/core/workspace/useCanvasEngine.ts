@@ -1,3 +1,4 @@
+import { devTrace } from '@repo/shared';
 import { createSharedResourceBudget } from '@repo/renderer';
 import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudget';
 /**
@@ -47,6 +48,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
+import { observeOpeningPlacement } from '@/features/editor/core/workspace/observeOpeningPlacement';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
 import {
   loadRenderCore,
@@ -678,6 +680,26 @@ export function useCanvasEngine(
               openingRect.y !== rect.y ||
               openingRect.width !== rect.width ||
               openingRect.height !== rect.height);
+          devTrace('canvas-output.rect', () => ({
+            outputId:
+              host.outputId ?? session?.descriptor.viewId ?? 'main-canvas',
+            rect: {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            },
+            opening: openingRect
+              ? {
+                  x: openingRect.x,
+                  y: openingRect.y,
+                  width: openingRect.width,
+                  height: openingRect.height,
+                }
+              : null,
+            clipped: !!clipped,
+            main: !!main,
+          }));
           host.setCanvasRect?.({
             x: rect.x,
             y: rect.y,
@@ -704,6 +726,9 @@ export function useCanvasEngine(
           opening ?? container!,
           publishRect,
         );
+        const stopPlacement = opening
+          ? observeOpeningPlacement(opening, publishRect)
+          : undefined;
         publishRect();
         const releaseActive = wireCanvasActive(
           host,
@@ -712,6 +737,7 @@ export function useCanvasEngine(
         );
         nativeCanvasActiveDispose = () => {
           geometryWatcher.destroy();
+          stopPlacement?.();
           releaseActive?.();
         };
         if (import.meta.env.DEV && ownsMain()) {

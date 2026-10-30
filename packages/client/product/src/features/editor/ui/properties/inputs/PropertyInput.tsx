@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Input } from '@repo/ui-kit/inputs/Input';
+import { Input, type ScrubHaptics } from '@repo/ui-kit/inputs/Input';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { resizeCursorValue } from '@repo/renderer/cursors';
 import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
@@ -31,6 +31,8 @@ interface PropertyInputProps {
   max?: number;
   step?: number;
   precision?: number;
+  /** What scrubbing feels like on haptic hardware, e.g. detents at 45°. */
+  haptics?: ScrubHaptics;
   readOnly?: boolean;
   variant?: 'default' | 'inline';
   className?: string;
@@ -69,6 +71,7 @@ export function PropertyInput({
   max,
   step,
   precision,
+  haptics,
   readOnly,
   variant,
   className,
@@ -171,6 +174,7 @@ export function PropertyInput({
       step={step}
       precision={precision}
       shiftSnapStep={propertyScrubSnapStep(target, step)}
+      haptics={haptics}
       readOnly={readOnly}
       mixed={mixed}
       mixedDetails={mixedDetails}
@@ -220,6 +224,7 @@ export function PropertyInput({
       max={max}
       step={step}
       precision={precision}
+      haptics={haptics}
       mixed={mixed}
       className={className}
       variant={variant}

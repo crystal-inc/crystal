@@ -500,13 +500,18 @@ export function createEditorTabs(
           true,
         );
     },
-    move(id: string, beforeId: string) {
+    /** Move a tab before `beforeId`, or after every tab when it is `null`. */
+    move(id: string, beforeId: string | null) {
       if (id === beforeId) return;
       const tab = snapshot.tabs.find((tab) => tab.id === id);
-      if (!tab || !snapshot.tabs.some((tab) => tab.id === beforeId)) return;
+      if (!tab) return;
+      if (beforeId !== null && !snapshot.tabs.some((tab) => tab.id === beforeId))
+        return;
       const tabs = snapshot.tabs.filter((tab) => tab.id !== id);
       tabs.splice(
-        tabs.findIndex((tab) => tab.id === beforeId),
+        beforeId === null
+          ? tabs.length
+          : tabs.findIndex((tab) => tab.id === beforeId),
         0,
         tab,
       );

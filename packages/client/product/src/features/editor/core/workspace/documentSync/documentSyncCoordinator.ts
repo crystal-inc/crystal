@@ -68,13 +68,17 @@ type Dependencies = {
   onBlocked?(record: OutboxRecord, error: unknown): void;
   onReceipt?(record: OutboxRecord, receipt: DocumentSyncReceipt): void;
 };
+type DrainOutcome = ReadonlyMap<
+  string,
+  { workspaceId: string; error: unknown }
+>;
 
 /** One application-lifetime runner. enqueue resolves only after local durability. */
 export class DocumentSyncCoordinator {
   private active: {
     accountId: string;
     controller: AbortController;
-    promise: Promise<void>;
+    promise: Promise<DrainOutcome>;
   } | null = null;
   private readonly dependencies: Dependencies;
   private readonly realtime = new Map<
@@ -377,13 +381,19 @@ export class DocumentSyncCoordinator {
    * session or left in the outbox by an earlier one — is on the server. An
    * update sent after this cannot name bytes the server lacks.
    */
-  async whenImagesPublished(accountId: string, workspaceId: string): Promise<void> {
+  async whenImagesPublished(
+    accountId: string,
+    workspaceId: string,
+  ): Promise<void> {
     const lane = this.workspaceKey(accountId, workspaceId);
     const waiting = [...(this.unpublishedImages.get(lane) ?? [])];
-    const stored = (await this.dependencies.outbox.listEntries(accountId)).filter(
+    const stored = (
+      await this.dependencies.outbox.listEntries(accountId)
+    ).filter(
       (entry) => entry.kind === 'image' && entry.workspaceId === workspaceId,
     );
-    for (const entry of stored) waiting.push(this.trackImage(accountId, workspaceId, entry.operationId));
+    for (const entry of stored)
+      waiting.push(this.trackImage(accountId, workspaceId, entry.operationId));
     if (waiting.length) void this.resume(accountId).catch(() => undefined);
     await Promise.all(waiting);
   }
@@ -479,17 +489,27 @@ export class DocumentSyncCoordinator {
     }
     // A retained catch-up still drains first and retires what it covers.
     this.recovering.delete(this.workspaceKey(accountId, workspaceId));
-    await this.resume(accountId);
+    const blocked = await this.resumeWithOutcome(accountId);
+    for (const failure of blocked.values()) {
+      if (failure.workspaceId === workspaceId) throw failure.error;
+    }
   }
 
   resume(accountId: string): Promise<void> {
+    return this.resumeWithOutcome(accountId).then((blocked) => {
+      // Account-wide callers still learn about every unsuccessful drain.
+      if (blocked.size) throw blocked.values().next().value!.error;
+    });
+  }
+
+  private resumeWithOutcome(accountId: string): Promise<DrainOutcome> {
     if (this.dependencies.getAccountId() !== accountId)
       return Promise.reject(
         new Error('Sign in to the account that owns this upload.'),
       );
     if (this.active) {
       if (this.active.accountId === accountId) return this.active.promise;
-      return this.stop().then(() => this.resume(accountId));
+      return this.stop().then(() => this.resumeWithOutcome(accountId));
     }
     const controller = new AbortController();
     const promise = this.drain(accountId, controller.signal).finally(() => {
@@ -505,10 +525,16 @@ export class DocumentSyncCoordinator {
     await active?.promise.catch(() => undefined);
   }
 
-  private async drain(accountId: string, signal: AbortSignal): Promise<void> {
+  private async drain(
+    accountId: string,
+    signal: AbortSignal,
+  ): Promise<DrainOutcome> {
     const { outbox, transport } = this.dependencies;
     const renewed = new Set<string>();
-    const blockedDocuments = new Map<string, unknown>();
+    const blockedDocuments = new Map<
+      string,
+      { workspaceId: string; error: unknown }
+    >();
     const assertAccount = () => {
       signal.throwIfAborted();
       if (this.dependencies.getAccountId() !== accountId)
@@ -541,12 +567,20 @@ export class DocumentSyncCoordinator {
             ? undefined
             : metadata.get(entry.operationId)?.origin,
         );
+      const blockDocument = (
+        entry: { workspaceId: string; operationId: string },
+        error: unknown,
+      ) =>
+        blockedDocuments.set(lane(entry), {
+          workspaceId: entry.workspaceId,
+          error,
+        });
       const legacyUpdates = new Set<string>();
       for (const entry of records) {
         if (entry.kind !== 'update' || !entry.legacy) continue;
         if (legacyUpdates.has(entry.workspaceId))
-          blockedDocuments.set(
-            lane(entry),
+          blockDocument(
+            entry,
             Object.assign(
               new Error(
                 'Pending updates from an older app have unknown order. This document needs recovery; its local bytes are preserved.',
@@ -598,9 +632,9 @@ export class DocumentSyncCoordinator {
         return true;
       });
       if (!entry) {
-        // Report the retained failure only after unrelated documents have drained.
-        if (blockedDocuments.size) throw blockedDocuments.values().next().value;
-        return;
+        // Keep every failed workspace, so an explicit retry cannot mistake the
+        // first unrelated failure for its own outcome or hide a later own failure.
+        return blockedDocuments;
       }
       let record: OutboxRecord | null;
       try {
@@ -610,7 +644,7 @@ export class DocumentSyncCoordinator {
         // Keep that operation for a later retry, but let unrelated documents
         // reach the server instead of stalling the entire account behind it.
         if (!isLocalBlobReadFailure(error)) throw error;
-        blockedDocuments.set(lane(entry), error);
+        blockDocument(entry, error);
         continue;
       }
       if (!record) continue;
@@ -638,11 +672,15 @@ export class DocumentSyncCoordinator {
             this.imageSettlers.get(record.operationId)?.settle();
             continue;
           }
-          record = await outbox.setTransfer(record.operationId, {
-            uploadUrl: ticket.url,
-            uploadId: ticket.uploadId,
-            state: 'transferring',
-          });
+          record = await outbox.setTransfer(
+            record.operationId,
+            {
+              uploadUrl: ticket.url,
+              uploadId: ticket.uploadId,
+              state: 'transferring',
+            },
+            record,
+          );
         }
         let payload: unknown;
         try {
@@ -656,11 +694,15 @@ export class DocumentSyncCoordinator {
                 throw new Error(
                   'The upload ticket does not match the pending bytes.',
                 );
-              record = await outbox.setTransfer(record.operationId, {
-                uploadUrl: record.uploadUrl,
-                uploadId: uploaded.uploadId,
-                state: 'committing',
-              });
+              record = await outbox.setTransfer(
+                record.operationId,
+                {
+                  uploadUrl: record.uploadUrl,
+                  uploadId: uploaded.uploadId,
+                  state: 'committing',
+                },
+                record,
+              );
             } catch (error) {
               if (!hasStatus(error, 403)) throw error;
               // HEAD has no error body. The authenticated commit resolves a lost
@@ -693,11 +735,15 @@ export class DocumentSyncCoordinator {
             this.imageSettlers.get(record.operationId)?.settle();
             continue;
           }
-          await outbox.setTransfer(record.operationId, {
-            uploadUrl: ticket.url,
-            uploadId: ticket.uploadId,
-            state: 'transferring',
-          });
+          await outbox.setTransfer(
+            record.operationId,
+            {
+              uploadUrl: ticket.url,
+              uploadId: ticket.uploadId,
+              state: 'transferring',
+            },
+            record,
+          );
           continue;
         }
         assertAccount();
@@ -705,7 +751,9 @@ export class DocumentSyncCoordinator {
         if (record.kind === 'image') {
           receipt = imageReceipt.parse(payload);
           if (receipt.key !== record.updateId)
-            throw new Error('The image receipt does not match the pending image.');
+            throw new Error(
+              'The image receipt does not match the pending image.',
+            );
         } else if (record.kind === 'seed') {
           receipt = seedReceipt.parse(payload);
           if (
@@ -743,7 +791,7 @@ export class DocumentSyncCoordinator {
           : error;
         // Retain the failed operation and every later operation for this document.
         // A future explicit drain may retry it; this pass must not spin on it.
-        blockedDocuments.set(lane(record), failure);
+        blockDocument(record, failure);
         this.dependencies.onBlocked?.(record, failure);
       }
     }
@@ -865,7 +913,12 @@ export function createDocumentSyncHttp(input: {
     },
     commit(record, signal) {
       if (record.kind === 'image')
-        return request(record, 'images/commit', { uploadId: record.uploadId }, signal);
+        return request(
+          record,
+          'images/commit',
+          { uploadId: record.uploadId },
+          signal,
+        );
       return request(
         record,
         record.kind === 'seed' ? 'seed/commit' : 'updates/commit',

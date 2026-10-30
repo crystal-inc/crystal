@@ -6,7 +6,7 @@ import {
 import { join } from 'node:path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import type { ProvisionedMacosAppSigning } from './credentialSigning';
+import type { ProvisionedMacosAppSigning } from './credentialSigning.ts';
 import type { NativeProcessStep } from './native.ts';
 import { refreshLocalAiManifest } from './localAi.ts';
 

@@ -159,11 +159,17 @@ export function PageTab({
   const content = !editing ? (
     <span
       className={cn(
-        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center [--editor-tab-label-fade-width:12px] text-label font-[420] leading-[1.25]',
+        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center [--editor-tab-label-fade-width:12px] text-label font-[420] leading-[1.25] transition-[padding] duration-75',
         // An inactive tab has no surface, so only its title's position shows:
         // 4px before it, 6px to its trailing control, which ends flush with
         // the tab (pr-[5px] offsets the control's own 5px overhang).
-        active || connected ? 'gap-0.5 px-3.5' : 'gap-1.5 pr-[5px] pl-1',
+        active || connected
+          ? 'gap-0.5 px-3.5'
+          : shortcutHint
+            ? // Holding ⌘ widens the tab so its ⌘N reads as its own, clear
+              // of the next title, rather than hanging between the two.
+              'gap-1.5 pr-[13px] pl-1'
+            : 'gap-1.5 pr-[5px] pl-1',
         active
           ? 'text-foreground'
           : 'text-app-label-muted group-hover:text-foreground',
@@ -209,7 +215,7 @@ export function PageTab({
       className={cn(
         'page-tab group relative flex h-full w-full min-w-0 items-center',
         connected && 'z-10',
-        isDragging && 'opacity-40',
+        menuOpen && 'page-tab-menu-open',
       )}
       style={wrapperStyle}
     >
@@ -246,8 +252,12 @@ export function PageTab({
             <span
               aria-hidden='true'
               className={cn(
-                'invisible flex whitespace-nowrap',
-                active || connected ? 'pr-[36px] pl-3.5' : 'pr-[26px] pl-1',
+                'invisible flex whitespace-nowrap transition-[padding] duration-75',
+                active || connected
+                  ? 'pr-[36px] pl-3.5'
+                  : shortcutHint
+                    ? 'pr-[34px] pl-1'
+                    : 'pr-[26px] pl-1',
               )}
             >
               {segments ? <SplitSegments segments={segments} /> : name}

@@ -471,11 +471,16 @@ export { BEHAVIOR_OWNER_ATTRIBUTE };
  * The selector of one owner's behavior scope: its own bodies, plus — when any
  * occurrence inherits its behavior — every body naming it as the owner.
  */
-function behaviorScopeSelector(ownerId: string, inherited: boolean): string {
+function behaviorScopeSelector(
+  ownerId: string,
+  inherited: boolean,
+  hasMuted = false,
+): string {
   const id = cssString(ownerId);
-  const own = `[data-crystal-id=${id}]>.crystal-body`;
+  const enabled = hasMuted ? ':not([data-crystal-behavior-muted])' : '';
+  const own = `[data-crystal-id=${id}]${enabled}>.crystal-body`;
   return inherited
-    ? `${own},[${BEHAVIOR_OWNER_ATTRIBUTE}=${id}]>.crystal-body`
+    ? `${own},[${BEHAVIOR_OWNER_ATTRIBUTE}=${id}]${enabled}>.crystal-body`
     : own;
 }
 
@@ -483,9 +488,10 @@ function scopedRules(
   ownerId: string,
   prepared: PreparedBehaviorCss,
   inherited: boolean,
+  hasMuted = false,
 ): string {
   return styleText(
-    `${prepared.keyframes.join('')}${behaviorScopeSelector(ownerId, inherited)}{${prepared.declarations}}`,
+    `${prepared.keyframes.join('')}${behaviorScopeSelector(ownerId, inherited, hasMuted)}{${prepared.declarations}}`,
   );
 }
 
@@ -665,9 +671,10 @@ export interface BehaviorCollector {
    * occurrence runs when that is not the occurrence's own node — an instance
    * root inheriting its variant's entries; the occurrence must then carry
    * `BEHAVIOR_OWNER_ATTRIBUTE` naming it. The owner's entries are admitted on
-   * first sight, whichever occurrence that is.
+   * first sight, whichever occurrence that is. `muted` keeps an inherited
+   * root behavior overridden by the physical instance out of that scope.
    */
-  occurrenceHtml(node: BaseNode, owner?: BaseNode): string;
+  occurrenceHtml(node: BaseNode, owner?: BaseNode, muted?: boolean): string;
   /**
    * Every behavior CSS rule, in admission order. Call once every occurrence
    * has been visited: whether an owner's scope includes inheriting
@@ -699,6 +706,7 @@ export function createBehaviorCollector(
   }> = [];
   /** Owners some occurrence inherits behavior from. */
   const inherited = new Set<string>();
+  const muted = new Set<string>();
   let script = false;
   const admit = (node: BaseNode): readonly EmittedBehavior[] => {
     const cached = byNode.get(node.id);
@@ -720,6 +728,9 @@ export function createBehaviorCollector(
         nodeId: node.id,
         js: entry.js ?? '',
         enabled: entry.enabled,
+        ...(entry.nodeRefs === undefined
+          ? {}
+          : { nodeRefs: { ...entry.nodeRefs } }),
         ...(entry.params && entry.params.length > 0
           ? { params: behaviorParamValues(entry.params) }
           : {}),
@@ -764,7 +775,11 @@ export function createBehaviorCollector(
     return emitted;
   };
   return {
-    occurrenceHtml(node, owner) {
+    occurrenceHtml(node, owner, suppressed) {
+      if (suppressed) {
+        muted.add(node.id);
+        return '';
+      }
       const source = owner ?? node;
       if (!source.components.behavior) return '';
       if (source.id !== node.id) inherited.add(source.id);
@@ -776,7 +791,7 @@ export function createBehaviorCollector(
     },
     rules: () =>
       scoped.map(({ ownerId, css }) =>
-        scopedRules(ownerId, css, inherited.has(ownerId)),
+        scopedRules(ownerId, css, inherited.has(ownerId), muted.has(ownerId)),
       ),
     entries,
     hasScript: () => script,

@@ -256,6 +256,7 @@ export const NODE_PROPERTY_SCHEMA = {
   instance: fields<InstanceComponent>()({
     componentSetId: property(['component-swap']),
     variantId: property(['component-property']),
+    interactiveVariants: internal(),
   }),
   instanceOverrides: fields<InstanceOverridesComponent>()({
     properties: internal(),

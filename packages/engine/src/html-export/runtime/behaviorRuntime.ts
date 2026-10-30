@@ -1,6 +1,6 @@
 import { sameTwinBehaviorEntry } from '../twin/behaviorEntry';
 import type { TwinBehaviorEntry } from '../twin/types';
-import { buildBodyIndex, type BodyIndex } from './bodyIndex';
+import { buildBodyIndex, instanceScopeOf, type BodyIndex } from './bodyIndex';
 import { compileEntryWithScript } from './compileEntry';
 import { createCrystalApi } from './crystalApi';
 import { installEntryScope, type EntryBinding } from './entryScope';
@@ -21,7 +21,7 @@ export interface BehaviorRuntimeOptions {
 }
 
 export interface BehaviorRuntime {
-  /** Diff by entryId on (js, nodeId, enabled, params); unchanged entries are untouched. */
+  /** Diff by entryId on code, target, enabled, params and refs; unchanged entries are untouched. */
   setEntries(entries: readonly TwinBehaviorEntry[]): void;
   /** After the DOM changed: release lost bindings, run new targets. */
   reconcileTargets(): void;
@@ -80,8 +80,20 @@ export function createBehaviorRuntime(
   let disposed = false;
 
   const nodeOf = (entryId: string) => entries.get(entryId)?.entry.nodeId ?? '';
-  const api = (caller?: EntryBinding, params?: TwinBehaviorEntry['params']) =>
-    createCrystalApi({ index: () => index, host, nodeOf, caller, params });
+  const api = (
+    caller?: EntryBinding,
+    params?: TwinBehaviorEntry['params'],
+    nodeRefs?: TwinBehaviorEntry['nodeRefs'],
+  ) =>
+    createCrystalApi({
+      index: () => index,
+      host,
+      nodeOf,
+      caller,
+      params,
+      nodeRefs,
+      setVariant,
+    });
   const reporter = api();
   const report = (entryId: string, message: string) =>
     reporter.report(entryId, message);
@@ -106,17 +118,22 @@ export function createBehaviorRuntime(
     state.missingReported = false;
     stats.runs++;
     const entryRun = state.compiled.run;
-    const crystal = api(binding, state.entry.params);
+    const crystal = api(binding, state.entry.params, state.entry.nodeRefs);
     try {
       const result = scope.run(binding, () => entryRun(element, crystal));
       if (typeof result === 'function') bound.cleanup = result;
     } catch (error) {
       report(binding.entryId, `threw: ${errorMessage(error)}`);
+    } finally {
+      // Switching during the run can release this binding before its cleanup
+      // is returned, or before it registers its last scoped listeners.
+      if (state.bindings.get(element) !== bound) clean(state, bound);
     }
   }
 
   function clean(state: EntryState, bound: Bound): void {
-    state.bindings.delete(bound.binding.element);
+    if (state.bindings.get(bound.binding.element) === bound)
+      state.bindings.delete(bound.binding.element);
     const cleanup = bound.cleanup;
     if (cleanup) {
       stats.cleanups++;
@@ -155,8 +172,84 @@ export function createBehaviorRuntime(
 
   function runTargets(state: EntryState): void {
     if (!active(state)) return;
-    for (const body of index.bodies(state.entry.nodeId))
-      if (!state.bindings.has(body)) run(state, body);
+    const targetIndex = index;
+    for (const body of targetIndex.behaviorBodies(state.entry.nodeId))
+      if (
+        !state.bindings.has(body) &&
+        (index === targetIndex ||
+          index.behaviorBodies(state.entry.nodeId).includes(body))
+      )
+        run(state, body);
+  }
+
+  function setVariant(
+    instanceId: string,
+    variantId: string,
+    caller?: EntryBinding,
+  ): boolean {
+    if (
+      disposed ||
+      typeof instanceId !== 'string' ||
+      typeof variantId !== 'string'
+    )
+      return false;
+    const candidates = index
+      .bodies(instanceId)
+      .filter((body) =>
+        body.parentElement?.hasAttribute('data-crystal-initial-variant'),
+      );
+    const scopeId = caller
+      ? instanceScopeOf(index.keyOf(caller.element))
+      : null;
+    const owner =
+      (caller && candidates.find((body) => body.contains(caller.element))) ||
+      (scopeId !== null &&
+        candidates.find(
+          (body) => instanceScopeOf(index.keyOf(body)) === scopeId,
+        )) ||
+      (candidates.length === 1 ? candidates[0] : undefined);
+    if (!owner) return false;
+    const container = [...owner.children].find((child) =>
+      child.classList.contains('crystal-children'),
+    );
+    const variants = container
+      ? [...container.children].filter((child): child is HTMLElement =>
+          child.hasAttribute('data-crystal-variant-id'),
+        )
+      : [];
+    if (
+      !variants.some(
+        (variant) =>
+          variant.getAttribute('data-crystal-variant-id') === variantId,
+      )
+    )
+      return false;
+    if (
+      variants.every(
+        (variant) =>
+          variant.hidden ===
+          (variant.getAttribute('data-crystal-variant-id') !== variantId),
+      )
+    )
+      return true;
+    for (const variant of variants)
+      variant.hidden =
+        variant.getAttribute('data-crystal-variant-id') !== variantId;
+    reconcileTargets();
+    return true;
+  }
+
+  function reconcileTargets(): void {
+    if (disposed) return;
+    index = buildBodyIndex(root);
+    for (const state of entries.values()) {
+      const targets = new Set(
+        active(state) ? index.behaviorBodies(state.entry.nodeId) : [],
+      );
+      for (const bound of [...state.bindings.values()])
+        if (!targets.has(bound.binding.element)) clean(state, bound);
+      runTargets(state);
+    }
   }
 
   return {
@@ -198,7 +291,12 @@ export function createBehaviorRuntime(
       }
       for (const state of entries.values()) {
         const { entry } = state;
-        if (!active(state) || state.bindings.size > 0 || state.missingReported)
+        if (
+          !active(state) ||
+          state.bindings.size > 0 ||
+          state.missingReported ||
+          index.hasOccurrences(entry.nodeId)
+        )
           continue;
         state.missingReported = true;
         report(
@@ -207,18 +305,7 @@ export function createBehaviorRuntime(
         );
       }
     },
-    reconcileTargets() {
-      if (disposed) return;
-      index = buildBodyIndex(root);
-      for (const state of entries.values()) {
-        const targets = new Set(
-          active(state) ? index.bodies(state.entry.nodeId) : [],
-        );
-        for (const bound of [...state.bindings.values()])
-          if (!targets.has(bound.binding.element)) clean(state, bound);
-        runTargets(state);
-      }
-    },
+    reconcileTargets,
     releaseWithin(removed) {
       if (disposed) return;
       for (const state of entries.values())

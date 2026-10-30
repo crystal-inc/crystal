@@ -243,35 +243,29 @@
   }
 }
 
-@keyframes app-shell-panel-enter {
-  from {
-    width: var(--app-shell-panel-entry-width);
-  }
-}
-
-.app-shell-panel-enter {
-  animation: app-shell-panel-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-@keyframes agent-context-bar-enter {
+/* A side panel opens at its full width at once — animating the width would
+   resize the canvas beside it (and its native output) on every frame — and
+   only what it holds eases in from the edge it opens on. */
+@keyframes app-shell-panel-content-enter {
   from {
     opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: translateX(-8px);
   }
 }
 
-.agent-context-bar-enter {
-  animation: agent-context-bar-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
+@keyframes app-shell-panel-content-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.app-shell-panel-content-enter {
+  animation: app-shell-panel-content-enter 160ms var(--motion-ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-shell-panel-enter,
-  .agent-context-bar-enter {
-    animation: none;
+  .app-shell-panel-content-enter {
+    animation-name: app-shell-panel-content-fade;
   }
 }
 
@@ -348,6 +342,12 @@
   display: block;
 }
 
+/* The host marks the window's own controls off screen (macOS full screen):
+   the titlebar stops reserving their width. See `TITLEBAR_LEADING_OFFSET`. */
+:root.window-controls-hidden {
+  --window-controls-reserve: 0px;
+}
+
 .window-drag-region-content
   :is(a, button, input, select, textarea, [role='button']) {
   pointer-events: auto;
@@ -375,6 +375,9 @@
 }
 
 :root {
+  /* Motion: a strong ease-out for anything entering or responding to the
+     pointer. Shared so UI motion settles on one curve, not hand-typed variants. */
+  --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: light;
   /* Safe-area insets (iOS notch / status bar / home indicator), exposed as
      tokens so floating chrome can clear them under `viewport-fit=cover`. On

@@ -224,7 +224,6 @@ export function compileE2EOrchestrationPlan(
           // Editor routes always acquire authenticated server documents. The
           // fixture catalog and document connection must use that same authority,
           // regardless of which specs select this artifact.
-          VITE_HOSTED_WORKSPACE_CATALOG: 'true',
           VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
           ...(options.target === 'macos' &&
           plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
@@ -247,7 +246,6 @@ export function compileE2EOrchestrationPlan(
               cwd: repoRoot,
               env: {
                 VITE_API_URL: resolveE2EApiServer(env).origin,
-                VITE_HOSTED_WORKSPACE_CATALOG: 'true',
                 VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
               },
             },

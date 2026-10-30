@@ -5,7 +5,10 @@ import {
 } from '../../tokens/binding/textFillSources';
 import { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './schema';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
-import { canNodeTypeCarryComponent } from '../typeConfig/accessors';
+import {
+  canNodeTypeCarryComponent,
+  getParentingConfigByType,
+} from '../typeConfig/accessors';
 import { collectionItemIndexByIdentity } from '../../scene/collectionItemIdentity';
 import type { ListKind } from '../text/markOps';
 import { editDetachedTextBody, textBodyRevision } from '../text/textBody';
@@ -688,6 +691,11 @@ function isSupported(
   if (definition.kind === 'internal' || definition.kind === 'nested') {
     return false;
   }
+  if (
+    definition.capabilities.includes('clip-content') &&
+    !getParentingConfigByType(context.node.type).clipsContent
+  )
+    return false;
 
   const component = propertyComponent(property);
   if (component === null) return true;

@@ -95,13 +95,17 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
     for (const layout of ['snapshot', 'responsive'] as const) {
       const html = ok(serializeNodesToHtml(graph, [root.id], { layout })).html;
       const outer = html.match(
-        new RegExp(`<div class="crystal-node" data-crystal-id="${rect.id}"[^>]*>`),
+        new RegExp(
+          `<div class="crystal-node" data-crystal-id="${rect.id}"[^>]*>`,
+        ),
       )![0];
       expect(outer).toContain(`data-crystal-key="${rect.id}"`);
       expect(outer).toMatch(
         /style="width:100px;height:100px;transform:matrix\([^)]*\)"/,
       );
-      expect(outer).not.toMatch(/opacity|border-radius|box-shadow|filter|mix-blend/);
+      expect(outer).not.toMatch(
+        /opacity|border-radius|box-shadow|filter|mix-blend/,
+      );
       expect(html).toContain(`${outer}<div class="crystal-body">`);
     }
   });
@@ -118,7 +122,7 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
       `[data-crystal-key="${rect.id}"]{mix-blend-mode:multiply;}`,
     );
     expect(look).toContain(
-      `[data-crystal-key="${root.id}"]>.crystal-body>.crystal-children{overflow:hidden;border-radius:var(--crystal-radius,0)}`,
+      `[data-crystal-key="${root.id}"]>.crystal-body>.crystal-children{overflow:clip;border-radius:var(--crystal-radius,0)}`,
     );
     expect(html.indexOf('<style data-crystal-look>')).toBeGreaterThan(
       html.indexOf('<style>'),

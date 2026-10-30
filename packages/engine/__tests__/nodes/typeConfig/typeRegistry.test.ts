@@ -123,7 +123,9 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     expect(NODE_TYPE_DEFINITIONS.group.autoLayout.hostConversionTarget).toBe(
       'frame',
     );
-    expect(NODE_TYPE_DEFINITIONS.frame.autoLayout.hostConversionTarget).toBeNull();
+    expect(
+      NODE_TYPE_DEFINITIONS.frame.autoLayout.hostConversionTarget,
+    ).toBeNull();
   });
 
   it('slice has full outline-only + root-only + no auto-layout participation', () => {
@@ -245,10 +247,8 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     );
   });
 
-  it('section uses body-when-empty hover behavior', () => {
-    expect(NODE_TYPE_DEFINITIONS.section.parenting.hoverBehavior).toBe(
-      'body-when-empty',
-    );
+  it('section is selectable by its body, like a leaf', () => {
+    expect(NODE_TYPE_DEFINITIONS.section.parenting.hoverBehavior).toBe('body');
   });
 
   it('non-container types default to body hover behavior', () => {

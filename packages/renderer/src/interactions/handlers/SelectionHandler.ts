@@ -730,8 +730,8 @@ export class SelectionHandler extends BaseInputHandler {
     const editingState = this.context.state.getEditingState();
 
     // 1. Label hit (screen-space) — clicking a container's name label always
-    //    selects that container, regardless of drill scope. Populated sections and
-    //    ordinary top-level frames with children have label-only bodies;
+    //    selects that container, regardless of drill scope. Ordinary
+    //    top-level frames with children have label-only bodies; sections and
     //    Auto Layout frames also offer their body as a selection surface.
     const labels = this.context.getPlugin<{
       hitTestLabel(x: number, y: number): string | null;
@@ -812,7 +812,7 @@ export class SelectionHandler extends BaseInputHandler {
 
     // 3. Label hit short-circuits drill: clicking a container's name label
     //    selects that container directly. The only way to select a top-level
-    //    frame or a section is via its label (their bodies are label-only).
+    //    frame with children is via its label (its body is label-only).
     //    Shift-label-click defers to pointerup for the toggle path.
     if (labelHitId) {
       const labelTarget = nodeSceneTarget(labelHitId);

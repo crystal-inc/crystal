@@ -15,6 +15,28 @@ export interface LocalAiConnection {
   current(): ConnectionBinding | null;
 }
 
+const STREAM_END: IteratorResult<unknown> = { done: true, value: undefined };
+
+/**
+ * The end of a connection's stream, reached when its request aborts. Aborting
+ * the request is not enough on its own: WebKit leaves a read on an aborted
+ * streaming response pending, so a connection that waited for the transport
+ * to end its stream could never finish disposing.
+ */
+function streamEnd(
+  iterator: AsyncIterator<unknown>,
+  signal: AbortSignal,
+): Promise<IteratorResult<unknown>> {
+  return new Promise((resolve) => {
+    const stop = () => {
+      void iterator.return?.().catch(() => undefined);
+      resolve(STREAM_END);
+    };
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
 /** Owns one authenticated device connection and its publication receipts. */
 export function createLocalAiConnection({
   host,
@@ -139,7 +161,9 @@ export function createLocalAiConnection({
             { signal: abort.signal },
           );
           const iterator = stream[Symbol.asyncIterator]();
-          const first = await iterator.next();
+          const ended = streamEnd(iterator, abort.signal);
+          const nextFrame = () => Promise.race([iterator.next(), ended]);
+          const first = await nextFrame();
           const connected = first.done
             ? null
             : LocalAiDeviceFrameSchema.parse(first.value);
@@ -155,9 +179,9 @@ export function createLocalAiConnection({
           processing = (async () => {
             try {
               while (!abort.signal.aborted) {
-                const nextFrame = await iterator.next();
-                if (nextFrame.done) break;
-                const frame = LocalAiDeviceFrameSchema.parse(nextFrame.value);
+                const next = await nextFrame();
+                if (next.done) break;
+                const frame = LocalAiDeviceFrameSchema.parse(next.value);
                 if (frame.kind === 'assignment') {
                   void executeAssignment(
                     frame.assignment,

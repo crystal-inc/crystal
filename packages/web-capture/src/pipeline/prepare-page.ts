@@ -1,12 +1,12 @@
-import type { CaptureWarning } from '@repo/api-contracts'
-import { CaptureTimeoutError, type CaptureHost } from '../capture-host'
-import type { CaptureLimits } from '../capture-limits'
-import { withinMs } from '../capture-deadline'
+import type { CaptureWarning } from '@repo/api-contracts';
+import { CaptureTimeoutError, type CaptureHost } from '../capture-host';
+import type { CaptureLimits } from '../capture-limits';
+import { withinMs } from '../capture-deadline';
 
 /** The share of `maxEvaluateMs` the in-page readiness wait may spend. */
-const READINESS_SHARE = 0.75
+const READINESS_SHARE = 0.75;
 /** The longest the in-page readiness wait runs, whatever the step allows. */
-const MAX_READINESS_MS = 8_000
+const MAX_READINESS_MS = 8_000;
 
 /**
  * Visual readiness is bounded independently of analytics/streaming network connections.
@@ -24,12 +24,12 @@ export async function preparePageForCapture(
   const budgetMs = Math.min(
     MAX_READINESS_MS,
     Math.max(1, Math.floor(limits.maxEvaluateMs * READINESS_SHARE)),
-  )
-  let result: { height: number; ready: boolean }
+  );
+  let result: { height: number; ready: boolean };
   try {
-    result = await prepare(host, fullHeight, limits, budgetMs)
+    result = await prepare(host, fullHeight, limits, budgetMs);
   } catch (error) {
-    if (!(error instanceof CaptureTimeoutError)) throw error
+    if (!(error instanceof CaptureTimeoutError)) throw error;
     return {
       height: await pageHeight(host, limits),
       warnings: [
@@ -40,7 +40,7 @@ export async function preparePageForCapture(
             'The "prepare visual capture" step exceeded its deadline; the page was captured as it stood, so some fonts, images or lazy content may be missing',
         },
       ],
-    }
+    };
   }
   const warnings: CaptureWarning[] = result.ready
     ? []
@@ -51,12 +51,15 @@ export async function preparePageForCapture(
           message:
             'Visual readiness budget elapsed; some fonts, images or dynamic content may still be loading',
         },
-      ]
-  return { height: result.height, warnings }
+      ];
+  return { height: result.height, warnings };
 }
 
 /** The document's height without waiting on anything; 0 when even that cannot be read in time. */
-async function pageHeight(host: CaptureHost, limits: CaptureLimits): Promise<number> {
+async function pageHeight(
+  host: CaptureHost,
+  limits: CaptureLimits,
+): Promise<number> {
   try {
     return await withinMs(
       host.evaluate(
@@ -70,10 +73,10 @@ async function pageHeight(host: CaptureHost, limits: CaptureLimits): Promise<num
       ),
       limits.maxEvaluateMs,
       'read page height',
-    )
+    );
   } catch (error) {
-    if (error instanceof CaptureTimeoutError) return 0
-    throw error
+    if (error instanceof CaptureTimeoutError) return 0;
+    throw error;
   }
 }
 
@@ -87,19 +90,21 @@ function prepare(
     host.evaluate(
       async ({ fullHeight, maxHeight, budgetMs }) => {
         const started = performance.now(),
-          deadline = started + budgetMs
-        const original = { x: scrollX, y: scrollY }
+          deadline = started + budgetMs;
+        const original = { x: scrollX, y: scrollY };
         const height = () =>
           Math.max(
             innerHeight,
             document.documentElement.scrollHeight,
             document.body?.scrollHeight ?? 0,
-          )
-        const remaining = () => Math.max(0, deadline - performance.now())
+          );
+        const remaining = () => Math.max(0, deadline - performance.now());
         const frame = () =>
-          new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          );
         const bounded = async (work: Promise<unknown>): Promise<boolean> => {
-          let timer: ReturnType<typeof setTimeout> | undefined
+          let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             return await Promise.race([
               work.then(
@@ -107,109 +112,111 @@ function prepare(
                 () => true,
               ),
               new Promise<boolean>((resolve) => {
-                timer = setTimeout(() => resolve(false), remaining())
+                timer = setTimeout(() => resolve(false), remaining());
               }),
-            ])
+            ]);
           } finally {
-            clearTimeout(timer)
+            clearTimeout(timer);
           }
-        }
+        };
         const imagesReady = () =>
           Promise.all(
             Array.from(document.images ?? [])
               .filter((image) => {
-                const r = image.getBoundingClientRect()
+                const r = image.getBoundingClientRect();
                 return (
                   r.bottom >= 0 &&
                   r.top <= innerHeight &&
+                  r.right > 0 &&
+                  r.left < innerWidth &&
                   r.width > 0 &&
                   r.height > 0
-                )
+                );
               })
               .map((image) => image.decode().catch(() => {})),
-          )
+          );
         const stable = async () => {
           let changed = performance.now(),
-            previous = ''
+            previous = '';
           const observer = new MutationObserver(() => {
-            changed = performance.now()
-          })
+            changed = performance.now();
+          });
           observer.observe(document.documentElement, {
             childList: true,
             subtree: true,
             characterData: true,
-          })
+          });
           try {
             while (remaining() > 0) {
-              const key = `${height()}:${(document.images?.length ?? 0)}:${document.body?.getBoundingClientRect().width}`
+              const key = `${height()}:${document.images?.length ?? 0}:${document.body?.getBoundingClientRect().width}`;
               if (key !== previous) {
-                previous = key
-                changed = performance.now()
+                previous = key;
+                changed = performance.now();
               }
               if (
                 document.fonts.status === 'loaded' &&
                 performance.now() - changed >= 200
               )
-                return true
+                return true;
               await new Promise<void>((resolve) =>
                 setTimeout(resolve, Math.min(50, remaining())),
-              )
+              );
             }
-            return false
+            return false;
           } finally {
-            observer.disconnect()
+            observer.disconnect();
           }
-        }
-        let ready = true
+        };
+        let ready = true;
         try {
-          ready = (await bounded(document.fonts.ready)) && ready
-          ready = (await bounded(imagesReady())) && ready
-          ready = (await stable()) && ready
+          ready = (await bounded(document.fonts.ready)) && ready;
+          ready = (await bounded(imagesReady())) && ready;
+          ready = (await stable()) && ready;
           if (fullHeight) {
             // Never resize the viewport: vh units, sticky headers and breakpoints keep their source layout.
-            const stride = Math.max(1, Math.floor(innerHeight * 0.8))
+            const stride = Math.max(1, Math.floor(innerHeight * 0.8));
             for (
               let y = 0;
               y < Math.min(height(), maxHeight) && remaining() > 0;
               y += stride
             ) {
-              scrollTo({ top: y, left: 0, behavior: 'instant' })
-              await bounded(frame().then(frame)) // IntersectionObserver sees each viewport before advancing.
-              ready = (await bounded(imagesReady())) && ready
+              scrollTo({ top: y, left: 0, behavior: 'instant' });
+              await bounded(frame().then(frame)); // IntersectionObserver sees each viewport before advancing.
+              ready = (await bounded(imagesReady())) && ready;
             }
           }
-          scrollTo({ top: original.y, left: original.x, behavior: 'instant' })
-          await bounded(frame().then(frame))
-          ready = (await bounded(document.fonts.ready)) && ready
-          ready = (await stable()) && ready
+          scrollTo({ top: original.y, left: original.x, behavior: 'instant' });
+          await bounded(frame().then(frame));
+          ready = (await bounded(document.fonts.ready)) && ready;
+          ready = (await stable()) && ready;
           // Finish finite entrance animations. Freeze perpetual motion at its current visible state.
           for (const animation of document.getAnimations()) {
             // Scroll/view timelines must keep responding to the viewport's actual scroll position.
-            if (animation.timeline && 'axis' in animation.timeline) continue
+            if (animation.timeline && 'axis' in animation.timeline) continue;
             try {
               if (
                 Number.isFinite(
                   Number(animation.effect?.getComputedTiming().endTime),
                 )
               )
-                animation.finish()
-              else animation.pause()
+                animation.finish();
+              else animation.pause();
             } catch {
-              animation.pause()
+              animation.pause();
             }
           }
-          const style = document.createElement('style')
+          const style = document.createElement('style');
           style.textContent =
-            '*,*::before,*::after{transition:none!important;scroll-behavior:auto!important;caret-color:transparent!important}'
-          document.head.append(style)
-          return { height: height(), ready: ready && remaining() > 0 }
+            '*,*::before,*::after{transition:none!important;scroll-behavior:auto!important;caret-color:transparent!important}';
+          document.head.append(style);
+          return { height: height(), ready: ready && remaining() > 0 };
         } finally {
-          scrollTo({ top: original.y, left: original.x, behavior: 'instant' })
+          scrollTo({ top: original.y, left: original.x, behavior: 'instant' });
         }
       },
       { fullHeight, maxHeight: limits.maxPageHeight, budgetMs },
     ),
     limits.maxEvaluateMs,
     'prepare visual capture',
-  )
+  );
 }

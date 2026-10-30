@@ -1,25 +1,26 @@
-// jsdom does not implement the browser's Web Locks API. Model its shared named ownership at I/O.
-const owners = new Map<string, Promise<unknown>>();
+import { createTestWebLocks } from '@repo/workspace/testing';
+
+// jsdom has no Web Locks. Reuse the workspace's shared/exclusive lease model
+// and admit both browser overloads (auth uses two arguments, persistence three).
+const locks = createTestWebLocks();
+type Operation<T> = (
+  lock: { name: string; mode: 'shared' | 'exclusive' } | null,
+) => T | PromiseLike<T>;
 Object.defineProperty(navigator, 'locks', {
   configurable: true,
   value: {
     request<T>(
       name: string,
-      optionsOrOperation: LockOptions | (() => Promise<T>),
-      callback?: () => Promise<T>,
+      optionsOrOperation:
+        | { mode?: 'shared' | 'exclusive'; ifAvailable?: boolean }
+        | Operation<T>,
+      operation?: Operation<T>,
     ): Promise<T> {
-      const operation =
-        typeof optionsOrOperation === 'function'
-          ? optionsOrOperation
-          : callback;
-      if (!operation) throw new TypeError('Web Locks callback is required.');
-      const next = (owners.get(name) ?? Promise.resolve()).then(operation);
-      const settled = next.catch(() => undefined);
-      owners.set(name, settled);
-      void settled.then(() => {
-        if (owners.get(name) === settled) owners.delete(name);
-      });
-      return next;
+      if (typeof optionsOrOperation === 'function')
+        return locks.request(name, {}, optionsOrOperation);
+      if (!operation)
+        return Promise.reject(new TypeError('Missing Web Locks callback'));
+      return locks.request(name, optionsOrOperation, operation);
     },
   },
 });

@@ -4,6 +4,9 @@ export interface CapturePinnedRange {
   start: number;
   end: number;
   activeEnd: number;
+  ownerSourceKey?: number;
+  rootKey?: string;
+  top?: number;
 }
 
 export interface CaptureScrollRegion {
@@ -27,6 +30,23 @@ export function discoverCaptureScrollRegions(
 ) {
   return host.evaluate(
     ({ stateKey, maxNodes }) => {
+      const state = globalThis as unknown as Record<string, unknown>;
+      const identity = {
+        ids: new WeakMap<Element, number>(),
+        next: 0,
+        retained: new WeakSet<Element>(),
+      };
+      state[`${stateKey}_identity`] = identity;
+      const keyOf = (el: Element) => {
+        let key = identity.ids.get(el);
+        if (key === undefined) {
+          key = identity.next++;
+          identity.ids.set(el, key);
+        }
+        return key;
+      };
+      const componentRoots: string[] = [];
+      state[`${stateKey}_componentRoots`] = componentRoots;
       const entries: {
         el: HTMLElement;
         left: number;
@@ -35,6 +55,7 @@ export function discoverCaptureScrollRegions(
       }[] = [];
       const regions: CaptureScrollRegion[] = [];
       const pinned: CapturePinnedRange[] = [];
+      const roots = new Set<Document | ShadowRoot>([document]);
       const findPinnedRange = (el: HTMLElement) => {
         const cs = getComputedStyle(el);
         if (
@@ -96,7 +117,22 @@ export function discoverCaptureScrollRegions(
           }
           next = next.nextElementSibling;
         }
-        if (end > start) pinned.push({ start, end, activeEnd });
+        // A following overlapping section can end the reserved story before
+        // the source sticky release. Keep that unsupported overlap static;
+        // publishing a shortened scene would place its active range outside it.
+        if (end > activeEnd) {
+          const rootKey = `${stateKey}_component_${componentRoots.length}`;
+          componentRoots.push(rootKey);
+          state[rootKey] = el;
+          pinned.push({
+            start,
+            end,
+            activeEnd,
+            ownerSourceKey: keyOf(el),
+            rootKey,
+            top: parseFloat(cs.top) || 0,
+          });
+        }
       };
       const add = (el: HTMLElement, isDocument: boolean) => {
         const cs = getComputedStyle(el),
@@ -171,6 +207,7 @@ export function discoverCaptureScrollRegions(
         }
         if (getComputedStyle(el).display === 'none') continue;
         if (el.shadowRoot) {
+          roots.add(el.shadowRoot);
           const policy = (globalThis as unknown as Record<string, unknown>)[
             `${stateKey}_policy`
           ] as
@@ -192,6 +229,8 @@ export function discoverCaptureScrollRegions(
         }
       }
       (globalThis as unknown as Record<string, unknown>)[stateKey] = entries;
+      (globalThis as unknown as Record<string, unknown>)[`${stateKey}_roots`] =
+        [...roots];
       const documentRegion = regions.find((region) => region.document);
       if (documentRegion) {
         // Nested pinned containers belong to the same story, not extra columns.
@@ -261,13 +300,26 @@ export function restoreCaptureScrollRegions(
         | { el: HTMLElement; left: number; top: number }[]
         | undefined;
       for (const entry of entries ?? []) {
-        entry.el.scrollTo({
-          left: entry.left,
-          top: entry.top,
-          behavior: 'instant',
-        });
+        if (
+          entry.el.scrollLeft !== entry.left ||
+          entry.el.scrollTop !== entry.top
+        )
+          entry.el.scrollTo({
+            left: entry.left,
+            top: entry.top,
+            behavior: 'instant',
+          });
       }
-      if (!keepRegistry) delete state[stateKey];
+      if (!keepRegistry) {
+        delete state[stateKey];
+        delete state[`${stateKey}_roots`];
+        delete state[`${stateKey}_identity`];
+        for (const root of (state[`${stateKey}_componentRoots`] as
+          | string[]
+          | undefined) ?? [])
+          delete state[root];
+        delete state[`${stateKey}_componentRoots`];
+      }
     },
     { stateKey, keepRegistry },
   );

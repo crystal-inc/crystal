@@ -80,6 +80,55 @@ const captured = (layerTree: unknown = TREE): BrowserCaptureResult => ({
 });
 
 describe('captureFromBrowser', () => {
+  it('renames the declared website root and keeps component library names', async () => {
+    const layerTree = {
+      ...TREE,
+      root: {
+        ...TREE.root,
+        children: [
+          {
+            ...TREE.root,
+            name: 'Pinned story',
+            rect: { x: 0, y: 0, width: 120, height: 40 },
+            interaction: {
+              sourceKey: 1,
+              scrollScene: {
+                start: 0,
+                activeEnd: 100,
+                end: 200,
+                top: 0,
+                initialIndex: 0,
+                states: [{ sourceKey: 2, from: 0 }],
+                controls: [],
+              },
+            },
+            children: [
+              {
+                ...TREE.root,
+                name: 'First scene',
+                interaction: { sourceKey: 2 },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const out = await captureFromBrowser(
+      host(captured(layerTree)),
+      state(),
+      'page',
+      PANE,
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) throw new Error(out.message);
+    const page = out.ir.pages[0]!;
+    expect(
+      page.nodes.find((node) => page.rootIds.includes(node.id))?.name,
+    ).toBe(state().title);
+    expect(page.nodes.find((node) => node.components.componentSet)?.name).toBe(
+      'Pinned story scenes',
+    );
+  });
   it('loads the whole page at the insert viewport and the pane density', async () => {
     const h = host(captured());
     const out = await captureFromBrowser(h, state(), 'page', PANE);

@@ -12,13 +12,17 @@ import type { SelectionColor } from './collectSelectionColors';
  * its own Fill and Stroke sections, and listing them again only repeats them.
  * What such a layer CAN still have is a colour no other row edits — a text run
  * coloured differently from the rest — and then the section stays.
+ *
+ * Across layers one colour is enough: a frame's own Fill row shows none of the
+ * colours its layers paint, so this section is the only place to change them
+ * together.
  */
 export function offersSelectionColors(
   targets: readonly { readonly target: SceneTarget; readonly node: BaseNode }[],
   graph: SceneGraphLike,
   colors: readonly SelectionColor[],
 ): boolean {
-  if (colors.length < 2) return false;
+  if (colors.length === 0) return false;
   if (targets.length !== 1) return targets.length > 1;
   const { target, node } = targets[0]!;
   const holdsLayers =
@@ -30,8 +34,11 @@ export function offersSelectionColors(
         hasComponent(node, 'children'));
   return (
     holdsLayers ||
-    colors.some((color) =>
-      color.occurrences.some((occurrence) => occurrence.kind !== 'collection'),
-    )
+    (colors.length > 1 &&
+      colors.some((color) =>
+        color.occurrences.some(
+          (occurrence) => occurrence.kind !== 'collection',
+        ),
+      ))
   );
 }

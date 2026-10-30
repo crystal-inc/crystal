@@ -143,6 +143,28 @@ export function workSurfacePanes(
   };
 }
 
+/**
+ * The panes while a view is dragged over one side of an unsplit work area:
+ * exactly the split dropping it opens. The new view's pane is `placeholder`,
+ * empty until the drop, and Main has already moved aside to its share.
+ */
+export function splitDropPreviewPanes(
+  workWidth: number,
+  workHeight: number,
+  layout: EditorPaneLayout | undefined,
+  inset: number,
+  placeholder: MainPaneSide,
+): WorkSurfacePanes {
+  return workSurfacePanes(
+    workWidth,
+    workHeight,
+    layout,
+    'split',
+    inset,
+    placeholder === 'left' ? 'right' : 'left',
+  );
+}
+
 /** A box's distances from each edge of the work area. */
 export interface PaneInsets {
   readonly top: number;

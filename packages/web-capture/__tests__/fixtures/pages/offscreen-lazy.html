@@ -1,0 +1,17 @@
+<!doctype html>
+<style>
+body { margin: 0; }
+#cards { width: 200px; height: 80px; overflow: auto; }
+#track { width: 600px; height: 60px; }
+#label { position: sticky; left: 0; }
+/* Like a carousel's still-unloaded slides: vertically visible, far outside the viewport. */
+img { position: fixed; left: 100000px; top: 10px; width: 32px; height: 32px; }
+</style>
+<div id="cards"><div id="track"><span id="label">Card 0</span></div></div>
+<img loading="lazy" src="/never-loaded.png" alt="Offscreen slide">
+<script>
+const cards = document.getElementById('cards');
+cards.addEventListener('scroll', () => {
+  document.getElementById('label').textContent = `Card ${Math.floor(cards.scrollLeft / 200)}`;
+});
+</script>

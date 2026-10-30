@@ -35,12 +35,20 @@ export interface ParentingConfig {
    *  Frames: true (default). Sections: false. */
   scalesDescendants: boolean;
   /** When this container resizes, do its children reflow per their own
-   *  constraints (`true`) or scale rigidly with the container (`false`)?
-   *  Frame / section: true (children honour their constraints). Group: false
-   *  (a group is constraint-less — its children move/scale with it as one).
-   *  Read by SceneGeometryProjection and TransformInteraction;
+   *  constraints? Frame: true. Group and section: false — a group's children
+   *  scale with it (see `resizeScalesContents`), a section's stay where they
+   *  are. Read by SceneGeometryProjection and TransformInteraction;
    *  the engine only owns the field + default. Default: true. */
   constrainsChildren: boolean;
+  /** Can this container clip its children to its box? Frame / group: true
+   *  (designer's choice, the Clip content toggle). Section: false — an
+   *  organizing area never hides what sits in it, so the toggle is not offered.
+   *  Default: true. */
+  clipsContent: boolean;
+  /** Does dragging a handle of this container alone SCALE its whole subtree
+   *  instead of resizing its box? Group: true — it has no box of its own to
+   *  resize. Frame / section: false. Default: false. */
+  resizeScalesContents: boolean;
   /** This container has NO paintable box: no fills, strokes, clip, or corner
    *  radius. It may still carry effects / opacity / blend (whole-subtree
    *  treatments). Group: true. Frame / section: false — they own a box the
@@ -100,9 +108,10 @@ export interface ParentingConfig {
   /** Where hover highlight applies on this type.
    *  - 'body': cursor anywhere over the node triggers hover (leaves, instances).
    *  - 'label-only': only the name label triggers hover; body is "see-through" for
-   *    hover.
-   *  - 'body-when-empty': body when empty; populated frames/sections at the
-   *    selection-scope root use labels (Auto Layout frames also offer their body).
+   *    hover (no type declares it today; a component marker can force it).
+   *  - 'body-when-empty': body when empty; populated frames at the selection-scope
+   *    root use labels (Auto Layout frames also offer their body); nested frames
+   *    offer their body. Sections always use 'body'.
    *  Variants and instances are resolved separately by `getHoverBehavior` and
    *  always behave as `'body'` regardless of this field. */
   hoverBehavior: 'body' | 'label-only' | 'body-when-empty';
@@ -284,6 +293,12 @@ export interface CleanupConfig {
 export interface DisplayConfig {
   /** Screen-pixel font size used by the renderer's container-label plugin. */
   containerLabelFontSizePx: number;
+  /**
+   * How the container name is drawn: `'text'` — plain glyphs (frames);
+   * `'pill'` — the name in a bordered tag (sections, as in Figma), so an
+   * organizing area reads differently from a frame. Default: `'text'`.
+   */
+  containerLabelStyle: 'text' | 'pill';
   /**
    * When true, this type's children skip the screen-space container label
    * even if they'd otherwise be eligible. Standard nesting convention:

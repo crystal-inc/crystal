@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import type { MacosAppSigning } from './macosSigning';
+import type { MacosAppSigning } from './macosSigning.ts';
 
 const profileSchema = z.object({
   path: z.string(),
@@ -52,7 +52,8 @@ export function authorizeCredentialSigning(
       profile.applicationIdentifier,
     );
   if (!appId) reject('invalid profile application identifier');
-  const [, prefix, pattern] = appId!;
+  const prefix = appId![1]!;
+  const pattern = appId![2]!;
   const authorized =
     pattern === '*' ||
     (pattern.endsWith('.*')
@@ -81,7 +82,7 @@ export function authorizeCredentialSigning(
           certificate.sha1 === fingerprint &&
           certificate.teamIdentifier === profile.teamIdentifier,
       ) &&
-      name.startsWith(identityPrefix) &&
+      name?.startsWith(identityPrefix) &&
       (!request.identity ||
         request.identity === fingerprint ||
         request.identity === name),
@@ -92,7 +93,7 @@ export function authorizeCredentialSigning(
     );
   return {
     kind: request.kind,
-    identity: identities[0][1],
+    identity: identities[0]![1]!,
     credentials: {
       profilePath: profile.path,
       // The application identifier itself is the private default access group.
@@ -189,5 +190,5 @@ export function resolveCredentialSigning(
     throw new Error(
       'Set APPLE_PROVISIONING_PROFILE to one valid macOS profile authorizing this Crystal bundle and signing identity',
     );
-  return candidates[0];
+  return candidates[0]!;
 }

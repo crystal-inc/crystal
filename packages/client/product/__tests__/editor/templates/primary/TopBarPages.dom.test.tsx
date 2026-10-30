@@ -2,7 +2,6 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
-import { subscribeTabPalette } from '@/features/editor/core/editor-tabs/tabPalette';
 import { renderTopBar, strip, openDocumentPages } from './_topBarPagesHarness';
 
 const bridge = vi.hoisted(() => ({ connected: true }));
@@ -27,17 +26,21 @@ afterEach(() => {
 });
 
 describe('persistent view tabs', () => {
-  it('opens the tab palette from the single plus control without creating a page', async () => {
+  it('creates the next document page and activates it from New page', async () => {
     const { user, doc } = await renderTopBar();
-    const requested = vi.fn();
-    const release = subscribeTabPalette(requested);
-    try {
-      await user.click(screen.getByRole('button', { name: 'New page' }));
-      expect(requested).toHaveBeenCalledExactlyOnceWith('main');
-      expect(doc.getPages()).toHaveLength(1);
-    } finally {
-      release();
-    }
+    await user.click(screen.getByRole('button', { name: 'New page' }));
+    await waitFor(() =>
+      expect(doc.getPages().map((page) => page.name)).toEqual([
+        'Page 1',
+        'Page 2',
+      ]),
+    );
+    expect(
+      await within(strip()).findByRole('tab', {
+        name: 'Page 2',
+        selected: true,
+      }),
+    ).toBeTruthy();
   });
 
   it('connects only the active tab to the work surface', async () => {
@@ -90,7 +93,7 @@ describe('persistent view tabs', () => {
     expect(screen.queryByRole('button', { name: 'Design' })).toBeNull();
   });
 
-  it('groups tabs by workspace once a second workspace is open', async () => {
+  it('keeps foreign pages in Spaces and the current document pages in the strip', async () => {
     const { tabs, doc } = await renderTopBar();
     act(() => {
       tabs().updateWorkspace(doc.id, doc.getPages(), 'Current');
@@ -100,19 +103,19 @@ describe('persistent view tabs', () => {
         'Other',
       );
     });
+    expect(within(strip()).getByRole('tab', { name: 'Page 1' })).toBeTruthy();
     expect(
-      within(screen.getByRole('group', { name: 'Current' })).getByRole('tab', {
-        name: 'Page 1',
+      within(screen.getByRole('group', { name: 'Spaces' })).getByRole('tab', {
+        name: 'Other / Other page',
       }),
     ).toBeTruthy();
     expect(
-      within(screen.getByRole('group', { name: 'Other' })).getByRole('tab', {
-        name: 'Other page',
-      }),
-    ).toBeTruthy();
+      within(strip()).queryByRole('group', { name: 'Current' }),
+    ).toBeNull();
+    expect(within(strip()).queryByRole('group', { name: 'Other' })).toBeNull();
   });
 
-  it('closes a workspace group while retaining its document pages', async () => {
+  it('closes a foreign page space while retaining the current document pages', async () => {
     const { user, tabs, doc } = await renderTopBar();
     act(() => {
       tabs().updateWorkspace(doc.id, doc.getPages(), 'Current');
@@ -122,9 +125,11 @@ describe('persistent view tabs', () => {
         'Other',
       );
     });
-    await user.click(screen.getByRole('button', { name: 'Close Other tabs' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close Other / Other page' }),
+    );
     expect(
-      within(strip()).queryByRole('tab', { name: 'Other page' }),
+      within(strip()).queryByRole('tab', { name: 'Other / Other page' }),
     ).toBeNull();
     expect(within(strip()).queryByRole('group')).toBeNull();
     expect(doc.getPages()).toHaveLength(1);

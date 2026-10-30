@@ -15,3 +15,4 @@ export const Input = {
 } as const;
 
 export { useInputContext } from './context';
+export type { ScrubHaptics } from './hooks/scrubHaptics';

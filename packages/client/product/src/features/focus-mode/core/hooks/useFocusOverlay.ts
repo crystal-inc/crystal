@@ -102,6 +102,7 @@ export interface FocusOverlayModel {
     readonly bar: FocusBarPlacement | null;
     readonly positioning: 'absolute' | 'fixed';
     readonly device: FocusDeviceId;
+    readonly customWidth: number | null;
     readonly report: FocusTwinReport;
     /** Inspect mode's outlines; `null` while the select modifier is up. */
     readonly inspect: FocusInspectOverlay | null;
@@ -115,6 +116,7 @@ export interface FocusOverlayModel {
   readonly actions: {
     exit(): void;
     setDevice(device: FocusDeviceId): void;
+    setCustomWidth(width: number | null): void;
     selectNode(nodeId: string): void;
     viewport(): ViewportState;
     setViewport(next: Partial<ViewportState>): void;
@@ -179,6 +181,7 @@ function computeRect(
   device: FocusDeviceId,
   viewport: ViewportState,
   origin: Point,
+  customWidth: number | null,
 ): FocusOverlayRect | null {
   const reader = effectiveExportReader(doc, graph);
   const node = reader.getNode(frameId);
@@ -200,6 +203,7 @@ function computeRect(
       height: node.components.transform.height,
     },
     device: focusDevice(device),
+    customWidth,
     viewport,
     origin,
   });
@@ -248,7 +252,15 @@ function liveRect(
   return {
     origin,
     rect: graph
-      ? computeRect(doc, graph, frameId, device, { x, y, scale }, origin)
+      ? computeRect(
+          doc,
+          graph,
+          frameId,
+          device,
+          { x, y, scale },
+          origin,
+          useFocusModeStore.getState().customWidth,
+        )
       : null,
   };
 }
@@ -294,7 +306,8 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
   const graph = useSceneGraph();
   const pageId = useScenePageId();
   const presence = useWorkspacePresence();
-  const { device, exit, setDevice } = useFocusMode();
+  const { device, customWidth, exit, setDevice, setCustomWidth } =
+    useFocusMode();
   const report = useFocusTwinReport();
   const { setSelection } = useSelectionActions();
   // Re-render on the frame's committed and previewed (effective) changes.
@@ -317,7 +330,15 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
 
   const origin = containingOrigin(hasSession, originX, originY);
   const rect = graph
-    ? computeRect(doc, graph, frameId, device, { x, y, scale }, origin)
+    ? computeRect(
+        doc,
+        graph,
+        frameId,
+        device,
+        { x, y, scale },
+        origin,
+        customWidth,
+      )
     : null;
   const bar = rect
     ? barPlacement(
@@ -395,6 +416,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
     () => ({
       exit,
       setDevice,
+      setCustomWidth,
       selectNode: (nodeId) => setSelection([nodeSceneTarget(nodeId)]),
       viewport: () => {
         const state = ports.viewport.getState();
@@ -416,7 +438,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
         );
       },
     }),
-    [exit, setDevice, setSelection, ports],
+    [exit, setDevice, setCustomWidth, setSelection, ports],
   );
 
   return {
@@ -427,6 +449,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
       bar,
       positioning: hasSession ? 'absolute' : 'fixed',
       device,
+      customWidth,
       report,
       inspect:
         inspectView && rect ? inspectOverlay(inspectView, rect, origin) : null,

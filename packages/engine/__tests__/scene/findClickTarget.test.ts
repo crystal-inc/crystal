@@ -69,16 +69,31 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, frame.id, new Set())).toBe(frame.id);
   });
 
-  it('selects an empty section body and passes through after adding children', () => {
+  it('selects a section by its body', () => {
     const graph = createStandaloneSceneGraph();
     const sec = createNode('section', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     graph.addNode(sec);
     expect(findClickTarget(graph, sec.id, new Set())).toBe(sec.id);
-    graph.addNode(createNode('rect'), sec.id);
-    expect(findClickTarget(graph, sec.id, new Set())).toBeNull();
-    expect(findClickTarget(graph, sec.id, new Set([sec.id]))).toBeNull();
+  });
+
+  it('selects a section by its body while its content stays directly reachable', () => {
+    const graph = createStandaloneSceneGraph();
+    const sec = createNode('section');
+    const loose = createNode('rect');
+    const frame = createNode('frame');
+    const rect = createNode('rect');
+    graph.addNode(sec);
+    graph.addNode(loose, sec.id);
+    graph.addNode(frame, sec.id);
+    graph.addNode(rect, frame.id);
+    expect(findClickTarget(graph, sec.id, new Set())).toBe(sec.id);
+    expect(findClickTarget(graph, loose.id, new Set())).toBe(loose.id);
+    expect(findClickTarget(graph, rect.id, new Set())).toBe(rect.id);
+    // Selecting the section does not close its content behind it.
+    expect(findClickTarget(graph, loose.id, new Set([sec.id]))).toBe(loose.id);
+    expect(findClickTarget(graph, rect.id, new Set([sec.id]))).toBe(rect.id);
   });
 
   it('returns the nested frame body when nothing is selected (top-level open)', () => {
@@ -185,7 +200,7 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, b.id, new Set([c.id]))).toBe(b.id);
   });
 
-  it('selects an empty nested section even when its outer section is selected', () => {
+  it('section nested in section: the inner body selects the inner section', () => {
     const graph = createStandaloneSceneGraph();
     const outer = createNode('section', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -198,11 +213,19 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, inner.id, new Set([outer.id]))).toBe(
       inner.id,
     );
-    graph.addNode(createNode('rect'), inner.id);
-    expect(findClickTarget(graph, inner.id, new Set([outer.id]))).toBeNull();
+    expect(findClickTarget(graph, inner.id, new Set())).toBe(inner.id);
+    const child = createNode('rect');
+    graph.addNode(child, inner.id);
+    expect(findClickTarget(graph, inner.id, new Set([outer.id]))).toBe(
+      inner.id,
+    );
+    expect(findClickTarget(graph, inner.id, new Set())).toBe(inner.id);
+    expect(findClickTarget(graph, child.id, new Set([outer.id]))).toBe(
+      child.id,
+    );
   });
 
-  it('keeps root sections pass-through when a different branch is selected', () => {
+  it('keeps root section content reachable when a different branch is selected', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section');
     const frame = createNode('frame');
@@ -215,9 +238,9 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, child.id, new Set([elsewhere.id]))).toBe(
       child.id,
     );
-    expect(
-      findClickTarget(graph, section.id, new Set([elsewhere.id])),
-    ).toBeNull();
+    expect(findClickTarget(graph, section.id, new Set([elsewhere.id]))).toBe(
+      section.id,
+    );
   });
 
   it('non-frame top-level node (top-level rect) is body-selectable', () => {

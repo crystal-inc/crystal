@@ -27,7 +27,9 @@ describe('one empty-canvas pointerdown', () => {
     handler.onPointerDown(down(700, 500), makeCanvas());
     const ops = drainInteractionOps();
 
-    expect(ops.effectiveSceneGraph ?? 0).toBe(1);
+    expect(ops.effectiveSceneGraph ?? 0).toBeLessThanOrEqual(1);
+    expect(ops.hitTestGrab).toBe(1);
+    expect(harness.selection.selectedIds.size).toBe(0);
     handler.destroy();
   });
 });

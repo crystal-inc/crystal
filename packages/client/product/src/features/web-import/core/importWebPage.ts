@@ -14,7 +14,10 @@ import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
-import { renderWebLayers } from '@/features/web-import/api/captureClient';
+import {
+  createWebLayersCaptureRequest,
+  renderWebLayers,
+} from '@/features/web-import/api/captureClient';
 import {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
@@ -83,10 +86,9 @@ export async function importWebPage(
           return createHostedCatalogApi(
             deps.hosted!.runtime.scope,
             deps.hosted!.origin,
-          ).capture.renderWebLayers(
-            { url, viewport: { width: 1440, fullHeight: true } },
-            { signal: deps.hosted!.runtime.scope.signal },
-          );
+          ).capture.renderWebLayers(createWebLayersCaptureRequest(url), {
+            signal: deps.hosted!.runtime.scope.signal,
+          });
         }
       : renderWebLayers);
   const target = normalizeImportUrl(url);

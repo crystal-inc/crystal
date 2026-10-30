@@ -53,7 +53,13 @@ export function getParentingConfig(node: BaseNode): ParentingConfig {
   if (!config.constrainsChildren) return config;
   for (const key of COMPONENTS_WITHOUT_CHILD_CONSTRAINTS) {
     if (hasComponent(node, key))
-      return { ...config, constrainsChildren: false };
+      // A constraint-less marker (a component set) keeps scaling on resize,
+      // as it did when that was implied by `constrainsChildren: false`.
+      return {
+        ...config,
+        constrainsChildren: false,
+        resizeScalesContents: true,
+      };
   }
   return config;
 }
@@ -250,7 +256,7 @@ export function getSelectionScopeParentId(
  * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
  *     - `'label-only'`  → always label.
- *     - `'body-when-empty'` (frames and sections):
+ *     - `'body-when-empty'` (frames):
  *         - no children          → body (empty container, leaf-like).
  *         - root + children + Auto Layout → body (the frame's spacing
  *           remains a surface for hover and selection).

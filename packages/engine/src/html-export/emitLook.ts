@@ -48,7 +48,7 @@ export function lookRules(
     );
   if (node.components.children?.clipContent)
     rules.push(
-      `${wrapper ? variant : body}>.crystal-children{overflow:hidden;border-radius:var(--crystal-radius,${radius})}`,
+      `${wrapper ? variant : body}>.crystal-children{overflow:clip;border-radius:var(--crystal-radius,${radius})}`,
     );
   return rules.join('');
 }

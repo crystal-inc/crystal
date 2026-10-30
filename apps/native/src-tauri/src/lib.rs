@@ -572,12 +572,17 @@ pub fn run() {
                     }
                 }
             }
-            app.get_webview_window("main").expect("main window").show()?;
+            let main = app.get_webview_window("main").expect("main window");
+            main.show()?;
+            #[cfg(target_os = "macos")]
+            platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
         })
         .on_window_event(|_window, _event| {
             #[cfg(target_os = "macos")]
             platform::macos::window_geometry::on_window_event(_window, _event);
+            #[cfg(target_os = "macos")]
+            platform::macos::traffic_lights::on_window_event(_window, _event);
             #[cfg(target_os = "macos")]
             if _window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
@@ -719,6 +724,8 @@ pub fn run() {
             commands::host_platform,
             #[cfg(target_os = "macos")]
             platform::macos::color_sampler::sample_screen_color,
+            #[cfg(target_os = "macos")]
+            platform::macos::haptics::perform_haptic,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::restore_canvas_cursor,
             #[cfg(target_os = "macos")]
