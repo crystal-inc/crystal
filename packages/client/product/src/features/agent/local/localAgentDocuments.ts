@@ -1,3 +1,4 @@
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
 import {
@@ -25,6 +26,9 @@ export type LocalAgentDocumentStatus =
 type Registered = {
   readonly doc: WorkspaceDoc;
   readonly host: LocalAgentHost;
+  readonly accountId: string;
+  readonly libraryId: string;
+  readonly lifetime: AbortController;
   detach?: () => Promise<void>;
   closing?: Promise<void>;
   holds: number;
@@ -71,13 +75,21 @@ export function createLocalAgentDocuments(
     const host = entry.host;
     const held = editorRequests.get(host);
     if (held) held.documents += 1;
-    else editorRequests.set(host, {
-      documents: 1,
-      release: host.handleEditorRequests(handler((documentId) => {
-        const current = registered.get(documentId);
-        return current?.host === host && hasEditor(current) ? current.doc : undefined;
-      })),
-    });
+    else
+      editorRequests.set(host, {
+        documents: 1,
+        release: host.handleEditorRequests((request, signal) => {
+          const entry = registered.get(request.documentId);
+          if (!entry || entry.libraryId !== request.libraryId)
+            return Promise.reject(localAgentError('NOT_OPEN'));
+          return handler((documentId) => {
+            const current = registered.get(documentId);
+            return current?.host === host && hasEditor(current)
+              ? current.doc
+              : undefined;
+          })(request, AbortSignal.any([signal, entry.lifetime.signal]));
+        }),
+      });
     entry.releaseRequests = () => {
       entry.releaseRequests = undefined;
       const held = editorRequests.get(host);
@@ -110,8 +122,12 @@ export function createLocalAgentDocuments(
       if (entry.detach) return;
       setStatus(entry, 'opening');
       const release = attachLocalAgentDocument(entry.doc, entry.host, {
+        libraryId: entry.libraryId,
         onStatus: (status) => {
-          if (registered.get(entry.doc.id) === entry && entry.detach === release)
+          if (
+            registered.get(entry.doc.id) === entry &&
+            entry.detach === release
+          )
             setStatus(entry, status);
         },
       });
@@ -122,6 +138,7 @@ export function createLocalAgentDocuments(
     }
   };
   const close = (entry: Registered): Promise<void> => {
+    entry.lifetime.abort();
     if (registered.get(entry.doc.id) === entry) {
       registered.delete(entry.doc.id);
       entry.pinned = false;
@@ -173,7 +190,19 @@ export function createLocalAgentDocuments(
     /** Register a resource; release waits for final helper delivery before local IO closes. */
     register(doc: WorkspaceDoc, host: LocalAgentHost): () => Promise<void> {
       if (retiredHosts.has(host)) return () => Promise.resolve();
-      const entry: Registered = { doc, host, status: 'detached', holds: 0, pinned: false };
+      const ref = getWorkspaceDocumentRef(doc);
+      if (ref?.origin.kind !== 'local' || ref.workspaceId !== doc.id)
+        return () => Promise.resolve();
+      const entry: Registered = {
+        doc,
+        host,
+        accountId: ref.origin.accountId,
+        libraryId: ref.origin.libraryId,
+        lifetime: new AbortController(),
+        status: 'detached',
+        holds: 0,
+        pinned: false,
+      };
       const replaced = registered.get(doc.id);
       if (replaced) void close(replaced);
       registered.set(doc.id, entry);
@@ -184,13 +213,40 @@ export function createLocalAgentDocuments(
 
     async closeForHost(host: LocalAgentHost): Promise<void> {
       retiredHosts.add(host);
-      await Promise.all([...new Set([...registered.values(), ...retiring])].filter((entry) => entry.host === host).map(close));
+      await Promise.all(
+        [...new Set([...registered.values(), ...retiring])]
+          .filter((entry) => entry.host === host)
+          .map(close),
+      );
+    },
+
+    /** Capture exact registration ownership before any asynchronous operation. */
+    capture(documentId: string, accountId: string, libraryId?: string) {
+      const entry = registered.get(documentId);
+      if (
+        !entry ||
+        entry.accountId !== accountId ||
+        (libraryId !== undefined && entry.libraryId !== libraryId)
+      )
+        throw localAgentError('NOT_OPEN');
+      return {
+        libraryId: entry.libraryId,
+        signal: entry.lifetime.signal,
+        assertActive() {
+          if (
+            entry.lifetime.signal.aborted ||
+            registered.get(documentId) !== entry
+          )
+            throw localAgentError('NOT_OPEN');
+        },
+      };
     },
 
     /** A panel hold belongs to the registration generation it was acquired from. */
-    hold(documentId: string): () => void {
+    hold(documentId: string, libraryId?: string): () => void {
       const entry = registered.get(documentId);
-      if (!entry) return () => {};
+      if (!entry || (libraryId !== undefined && entry.libraryId !== libraryId))
+        return () => {};
       entry.holds++;
       reconcile(entry);
       let released = false;
@@ -202,8 +258,11 @@ export function createLocalAgentDocuments(
       };
     },
 
-    status(documentId: string): LocalAgentDocumentStatus {
-      return registered.get(documentId)?.status ?? 'unavailable';
+    status(documentId: string, libraryId?: string): LocalAgentDocumentStatus {
+      const entry = registered.get(documentId);
+      return entry && (libraryId === undefined || entry.libraryId === libraryId)
+        ? entry.status
+        : 'unavailable';
     },
 
     subscribe,
@@ -236,8 +295,13 @@ export function createLocalAgentDocuments(
           );
         const check = () => {
           const entry = registered.get(documentId);
-          if (entry !== requested || !hasEditor(entry)) return settle(localAgentError('NOT_OPEN'));
-          if (entry.status === 'in-sync') return settle();
+          if (entry !== requested || !hasEditor(entry))
+            return settle(localAgentError('NOT_OPEN'));
+          if (
+            entry.status === 'in-sync' ||
+            entry.status === 'legacy-history-retained'
+          )
+            return settle();
           if (entry.status === 'too-large')
             return settle(localAgentError('TOO_LARGE'));
           if (entry.status === 'recovering')
@@ -254,7 +318,8 @@ export function createLocalAgentDocuments(
 
 export type LocalAgentDocuments = ReturnType<typeof createLocalAgentDocuments>;
 
-/** The process's open local documents (their ids are unique across accounts and libraries). */
-export const localAgentDocuments: LocalAgentDocuments = createLocalAgentDocuments({
-  editorRequestHandler: createLocalAgentEditorRequestHandler,
-});
+/** The active editor registration per UI document ID; replacements retire their exact library lifetime. */
+export const localAgentDocuments: LocalAgentDocuments =
+  createLocalAgentDocuments({
+    editorRequestHandler: createLocalAgentEditorRequestHandler,
+  });

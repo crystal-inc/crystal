@@ -1,3 +1,4 @@
+import { bindLocalAgentTestDocument } from './_localAgentDocument';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -37,7 +38,7 @@ const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve()
 it('a background resource and AI panel do not authorize headless work', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   const { host } = fakeLocalAgentHost(doc.id);
-  cleanups.push(localAgentDocuments.register(doc, host));
+  cleanups.push(localAgentDocuments.register(bindLocalAgentTestDocument(doc), host));
   cleanups.push(localAgentDocuments.hold(doc.id));
   await expect(localAgentDocuments.whenReady(doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
   expect(host.openDocument).not.toHaveBeenCalled();
@@ -51,7 +52,7 @@ it('two actual canvas sessions keep work available until the last owning signal 
   // Views may exist before their background resource registers.
   const canvas = createMainCanvasSession(doc, first.signal);
   createMainCanvasSession(doc, second.signal);
-  cleanups.push(localAgentDocuments.register(doc, host));
+  cleanups.push(localAgentDocuments.register(bindLocalAgentTestDocument(doc), host));
   const hidePanel = localAgentDocuments.hold(doc.id);
   await localAgentDocuments.whenReady(doc.id);
   hidePanel();
@@ -78,7 +79,7 @@ it('an already aborted view signal retains no editor', async () => {
   const { host } = fakeLocalAgentHost(doc.id);
   const signal = AbortSignal.abort();
   createMainCanvasSession(doc, signal);
-  cleanups.push(localAgentDocuments.register(doc, host));
+  cleanups.push(localAgentDocuments.register(bindLocalAgentTestDocument(doc), host));
   await expect(localAgentDocuments.whenReady(doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
 });
 
@@ -88,7 +89,7 @@ it('an old host release cannot close or mutate a replacement document generation
   const oldView = new AbortController(), nextView = new AbortController();
   cleanups.push(() => oldView.abort(), () => nextView.abort());
   localAgentDocuments.retainEditor(doc, oldView.signal);
-  const oldRelease = localAgentDocuments.register(doc, old.host);
+  const oldRelease = localAgentDocuments.register(bindLocalAgentTestDocument(doc), old.host);
   const oldHold = localAgentDocuments.hold(doc.id);
   await localAgentDocuments.whenReady(doc.id);
   let acknowledge!: () => void;
@@ -98,7 +99,7 @@ it('an old host release cannot close or mutate a replacement document generation
   const replacement = await WorkspaceTesting.open({ workspaceId: doc.id });
   expect(replacement).not.toBe(doc);
   localAgentDocuments.retainEditor(replacement, nextView.signal);
-  cleanups.push(localAgentDocuments.register(replacement, next.host));
+  cleanups.push(localAgentDocuments.register(bindLocalAgentTestDocument(replacement), next.host));
   const nextHold = localAgentDocuments.hold(replacement.id);
   cleanups.push(nextHold);
   oldHold(); oldView.abort();
@@ -135,7 +136,7 @@ it('the resource persists final accepted agent bytes before flushing and closing
   let acknowledge!: () => void;
   fake.host.closeDocument.mockImplementationOnce(async () => {
     await new Promise<void>((resolve) => { acknowledge = resolve; });
-    deliver?.({ kind: 'update', documentId: opened.doc.id, update });
+    deliver?.({ kind: 'update', libraryId: library.ref.origin.libraryId, documentId: opened.doc.id, update });
   });
   const closing = opened.close();
   await flush();

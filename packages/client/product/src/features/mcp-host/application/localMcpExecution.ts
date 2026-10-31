@@ -41,16 +41,26 @@ export function createLocalMcpExecution(input: {
       const body = DesignToolRequestSchema.parse(await request.clone().json());
       if (body.documentId !== input.scope.documentId)
         throw new Error('Local MCP document changed.');
-      const signal = AbortSignal.any([request.signal, lifetime.signal]);
+      const captured = input.documents.capture(
+        body.documentId,
+        input.scope.userId,
+        input.scope.libraryId,
+      );
+      const signal = AbortSignal.any([
+        request.signal,
+        lifetime.signal,
+        captured.signal,
+      ]);
       signal.throwIfAborted();
       if (body.action !== 'release')
         await input.documents.whenReady(body.documentId, signal);
       assertActive();
+      captured.assertActive();
       signal.throwIfAborted();
       if (body.action !== 'release') connections.add(body.connectionId);
-      const response = await leased.host.fetch(
-        new Request(request, { signal }),
-      );
+      const scoped = new Request(request, { signal });
+      scoped.headers.set('x-crystal-local-library', input.scope.libraryId);
+      const response = await leased.host.fetch(scoped);
       if (body.action === 'release' && response.ok)
         connections.delete(body.connectionId);
       return response;
@@ -68,7 +78,10 @@ export function createLocalMcpExecution(input: {
             const response = await input.host.fetch(
               new Request(endpoint, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: {
+                  'content-type': 'application/json',
+                  'x-crystal-local-library': input.scope.libraryId,
+                },
                 body: JSON.stringify({
                   action: 'release',
                   documentId: input.scope.documentId,

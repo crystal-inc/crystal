@@ -1,3 +1,4 @@
+import { useAgentDocumentKey } from './useAgentDocumentKey';
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useRef, useState } from 'react';
@@ -82,8 +83,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const selectedIds = useSelectedIds();
   const graph = useSceneGraph();
   const { setSelection } = useSelectionActions();
+  const documentKey = useAgentDocumentKey(input.documentId);
   const composer = service.drafts.get(
-    input.documentId,
+    documentKey,
     input.sessionId,
     input.initialDraft,
   );
@@ -236,11 +238,13 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       imageAttachmentsInvisible:
         attachments.some((attachment) => attachment.kind === 'image') &&
         models.find((model) => model.id === selectedModelId)?.vision === false,
-      ...(onDeviceStatus === 'too-large'
-        ? { onDeviceDocument: 'too-large' as const }
-        : onDeviceStatus === 'recovering'
-          ? { onDeviceDocument: 'unavailable' as const }
-          : {}),
+      ...(onDeviceStatus === 'legacy-history-retained'
+        ? { onDeviceDocument: 'legacy-history-retained' as const }
+        : onDeviceStatus === 'too-large'
+          ? { onDeviceDocument: 'too-large' as const }
+          : onDeviceStatus === 'recovering'
+            ? { onDeviceDocument: 'unavailable' as const }
+            : {}),
     }),
     ...(snapshot.connection === 'reconnecting'
       ? [AGENT_STREAM_RECONNECTING_NOTICE]

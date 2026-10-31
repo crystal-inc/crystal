@@ -118,9 +118,11 @@ fn editor_response_payload(request_token: String, result: Value, error: Value) -
 }
 
 #[tauri::command]
-pub async fn local_agent_editor_response(webview: tauri::Webview, request_token: String, result: Value, error: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_agent_editor_response(webview: tauri::Webview, request_token: String, library_id: Option<String>, result: Value, error: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
-    expect_kind(&state, editor_response_payload(request_token, result, error)?, "ok").await?;
+    let mut payload = editor_response_payload(request_token, result, error)?;
+    if let Some(id) = library_id { payload["libraryId"] = json!(id); }
+    expect_kind(&state, payload, "ok").await?;
     Ok(())
 }
 

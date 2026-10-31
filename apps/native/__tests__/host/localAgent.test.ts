@@ -888,3 +888,138 @@ it('closes pending editor work as soon as its document closes', async () => {
   expect(signal?.aborted).toBe(true);
   await closing;
 });
+
+it('preserves library identity for same-ID multipart delivery and cancels editor work only in its owning library', async () => {
+  const { host, invoke, channels } = nativeBridge((command) =>
+    command === 'local_agent_document' ? { kind: 'ok' } : undefined,
+  );
+  const listener = vi.fn();
+  host.subscribeAgentUpdates(listener);
+  const pending = new Map<string, { signal: AbortSignal; finish(): void }>();
+  host.handleEditorRequests(
+    (request, signal) =>
+      new Promise((resolve) => {
+        pending.set(request.libraryId!, {
+          signal,
+          finish: () => resolve(GEOMETRY_RESULT),
+        });
+      }),
+  );
+  frames(channels[0]!, 'subscription', [
+    {
+      kind: 'document-agent-update',
+      libraryId: 'original',
+      documentId: 'doc-1',
+      update: 'AQ==',
+      part: { id: 'same-part', index: 0, count: 2 },
+    },
+    {
+      kind: 'document-agent-update',
+      libraryId: 'restored',
+      documentId: 'doc-1',
+      update: 'Aw==',
+      part: { id: 'same-part', index: 0, count: 2 },
+    },
+    {
+      kind: 'document-agent-update',
+      libraryId: 'original',
+      documentId: 'doc-1',
+      update: 'Ag==',
+      part: { id: 'same-part', index: 1, count: 2 },
+    },
+    {
+      kind: 'document-agent-update',
+      libraryId: 'restored',
+      documentId: 'doc-1',
+      update: 'BA==',
+      part: { id: 'same-part', index: 1, count: 2 },
+    },
+    {
+      kind: 'editor-request',
+      libraryId: 'original',
+      requestToken: 'original-token',
+      request: GEOMETRY_REQUEST,
+    },
+    {
+      kind: 'editor-request',
+      libraryId: 'restored',
+      requestToken: 'restored-token',
+      request: GEOMETRY_REQUEST,
+    },
+    {
+      kind: 'editor-request-cancel',
+      libraryId: 'original',
+      requestToken: 'restored-token',
+    },
+  ]);
+  expect(listener.mock.calls).toEqual([
+    [
+      {
+        kind: 'update',
+        libraryId: 'original',
+        documentId: 'doc-1',
+        update: new Uint8Array([1, 2]),
+      },
+    ],
+    [
+      {
+        kind: 'update',
+        libraryId: 'restored',
+        documentId: 'doc-1',
+        update: new Uint8Array([3, 4]),
+      },
+    ],
+  ]);
+  await host.closeDocument('doc-1', 'original');
+  expect(pending.get('original')?.signal.aborted).toBe(true);
+  expect(pending.get('restored')?.signal.aborted).toBe(false);
+  pending.get('original')!.finish();
+  pending.get('restored')!.finish();
+  await vi.waitFor(() =>
+    expect(editorResponses(invoke)).toEqual([
+      {
+        requestToken: 'restored-token',
+        libraryId: 'restored',
+        result: GEOMETRY_RESULT,
+        error: null,
+      },
+    ]),
+  );
+});
+
+it('carries captured library scope on session-only RPC and legacy-history diagnostics', async () => {
+  const { host, invoke, channels } = nativeBridge((command) =>
+    command === 'local_agent_document'
+      ? { kind: 'ok', legacyHistoryRetained: true }
+      : undefined,
+  );
+  const listener = vi.fn();
+  host.subscribeAgentUpdates(listener);
+  await host.openDocument('doc', new Uint8Array([0]), 'restored');
+  expect(listener).toHaveBeenCalledWith({
+    kind: 'legacy-history-retained',
+    documentId: 'doc',
+    libraryId: 'restored',
+  });
+  const pending = host.fetch(
+    new Request('http://local-agent/rpc/agent/events', {
+      method: 'POST',
+      headers: { 'x-crystal-local-library': 'restored' },
+      body: '{"json":{"sessionId":"session"}}',
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(
+      invoke.mock.calls.some(([command]) => command === 'local_agent_rpc'),
+    ).toBe(true),
+  );
+  const args = invoke.mock.calls.find(
+    ([command]) => command === 'local_agent_rpc',
+  )![1]!;
+  expect(args.request).toMatchObject({ libraryId: 'restored' });
+  frames(channels[1]!, args.requestId as string, [
+    { kind: 'agent-rpc-head', status: 204, headers: {} },
+    { kind: 'agent-rpc-end' },
+  ]);
+  expect((await pending).status).toBe(204);
+});

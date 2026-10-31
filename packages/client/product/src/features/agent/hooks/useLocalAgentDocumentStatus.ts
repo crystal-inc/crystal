@@ -1,3 +1,4 @@
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useCallback, useSyncExternalStore } from 'react';
 import {
   localAgentDocuments,
@@ -13,18 +14,23 @@ import {
 export function useLocalAgentDocumentStatus(
   documentId: string,
 ): LocalAgentDocumentStatus {
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const libraryId =
+    binding?.ref.origin.kind === 'local'
+      ? binding.ref.origin.libraryId
+      : undefined;
   const subscribe = useCallback(
     (listener: () => void) => {
-      const release = localAgentDocuments.hold(documentId);
+      const release = localAgentDocuments.hold(documentId, libraryId);
       const unsubscribe = localAgentDocuments.subscribe(documentId, listener);
       return () => {
         unsubscribe();
         release();
       };
     },
-    [documentId],
+    [documentId, libraryId],
   );
   return useSyncExternalStore(subscribe, () =>
-    localAgentDocuments.status(documentId),
+    localAgentDocuments.status(documentId, libraryId),
   );
 }

@@ -1,3 +1,4 @@
+import { bindLocalAgentTestDocument } from './_localAgentDocument';
 import { transferableAbortController } from 'node:util';
 import { useRef, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -49,7 +50,7 @@ it.each(['free', 'pro'] as const)('%s local composer stores picked PNG, pasted t
   const files = [{ name: 'picked.png', mediaType: 'image/png', toFile: async () => new File([png], 'picked.png', { type: 'image/png' }) }];
   const view = new AbortController();
   localAgentDocuments.retainEditor(doc, view.signal);
-  releases.push(() => view.abort(), localAgentDocuments.register(doc, fake.host));
+  releases.push(() => view.abort(), localAgentDocuments.register(bindLocalAgentTestDocument(doc), fake.host));
   pickFiles.mockResolvedValue({ status: 'selected', files: [files[0]!] });
   const original = platform.getClientHost();
   vi.spyOn(platform, 'getClientHost').mockReturnValue({ ...original, localAgent: fake.host, files: { ...original.files, pickFiles: vi.fn(async () => ({ status: 'selected' as const, files: [files[0]!] as [platform.PickedFile] })) } });

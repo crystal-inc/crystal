@@ -171,6 +171,23 @@ export function createProductServices(options: {
       lease: principals,
       principalId: accountId,
       assertActive,
+      documentSignal(request) {
+        try {
+          if (!request.libraryId) throw new Error('Missing library');
+          const captured = localAgentDocuments.capture(
+            request.documentId,
+            accountId,
+            request.libraryId,
+          );
+          captured.assertActive();
+          return captured.signal;
+        } catch {
+          throw new LocalAgentEditorRequestError(
+            'unavailable',
+            'The local document is no longer open in this library.',
+          );
+        }
+      },
       imageSearch: createLocalImageSearchBridge({
         api: createAccountApiClient({
           session,
@@ -238,15 +255,50 @@ export function createProductServices(options: {
    */
   const localAgentRequestFor = (
     documentId: string | undefined,
-  ): AgentRequestCapture | undefined =>
-    localAgent && {
+    libraryId?: string,
+  ): AgentRequestCapture | undefined => {
+    if (!localAgent) return undefined;
+    let captured: ReturnType<typeof localAgentDocuments.capture> | undefined;
+    if (documentId) {
+      try {
+        captured = localAgentDocuments.capture(
+          documentId,
+          accountId,
+          libraryId,
+        );
+      } catch {
+        /* Metadata discovery is account-scoped, even before a document opens. */
+      }
+    }
+    const signal = captured
+      ? AbortSignal.any([lifetime.signal, captured.signal])
+      : lifetime.signal;
+    const scoped = {
+      async fetch(request: Request) {
+        assertActive();
+        captured?.assertActive();
+        const next = new Request(request, {
+          signal: AbortSignal.any([request.signal, signal]),
+        });
+        if (localAgentProcedure(request) !== 'listModels') {
+          if (!captured) throw new ProductCapabilityUnavailableError();
+          next.headers.set('x-crystal-local-library', captured.libraryId);
+        }
+        return localAgent.fetch(next);
+      },
+    };
+    return {
       api: {
-        agent: createLocalAgentClient(localAgent, async (request) => {
+        agent: createLocalAgentClient(scoped, async (request) => {
+          captured?.assertActive();
+          if (localAgentProcedure(request) !== 'listModels' && !captured)
+            throw new ProductCapabilityUnavailableError();
           if (
             documentId &&
             LOCAL_AGENT_DOCUMENT_PROCEDURES.has(localAgentProcedure(request))
           )
-            await localAgentDocuments.whenReady(documentId, request.signal);
+            await localAgentDocuments.whenReady(documentId, signal);
+          captured?.assertActive();
         }).agent,
       },
       getAuthorization: async () => ({
@@ -254,11 +306,12 @@ export function createProductServices(options: {
         credentials: 'omit',
         headers: {},
       }),
-      signal: lifetime.signal,
+      signal,
       onDevice: true,
-      upload: createLocalAgentUpload(localAgent),
+      upload: createLocalAgentUpload(scoped),
       uploadBaseUrl: 'http://local-agent',
     };
+  };
   const localAgentRequest = localAgentRequestFor(undefined);
   let currentDocumentSync: DocumentSyncRuntime | null = null;
   let stopDocumentSync: (() => void) | undefined;
@@ -485,11 +538,11 @@ export function createProductServices(options: {
     // Free: the agent exists only on this device, for local documents. Nothing here
     // reaches the hosted API; attachments use the helper transport.
     const agent = createAgentSessionService({
-      captureRequest: (documentId) => {
+      captureRequest: (documentId, libraryId) => {
         assertActive();
         if (documentId && getWorkspaceOriginKind(documentId) === 'hosted')
           throw new ProductCapabilityUnavailableError();
-        return localAgentRequestFor(documentId)!;
+        return localAgentRequestFor(documentId, libraryId)!;
       },
       api: localAgentRequest.api,
       localDevice,
@@ -520,14 +573,14 @@ export function createProductServices(options: {
   let agentOrigin:
     | { scope: HostedCatalogScope; signal: AbortSignal }
     | undefined;
-  const captureAgentRequest = (documentId?: string) => {
+  const captureAgentRequest = (documentId?: string, libraryId?: string) => {
     assertFull();
     if (documentId) {
       // Route by the document's own origin, never by which document is current: a
       // document not proven hosted must not fall through to the server.
       const origin = getWorkspaceOriginKind(documentId);
       if (origin === 'local') {
-        const request = localAgentRequestFor(documentId);
+        const request = localAgentRequestFor(documentId, libraryId);
         if (request) return request;
         throw new ProductCapabilityUnavailableError();
       }
