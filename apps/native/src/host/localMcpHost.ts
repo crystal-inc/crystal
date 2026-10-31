@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { ClientHost } from '@repo/product/platform';
 import { localMcpHostAuthorizationSchema } from '@repo/api-contracts/mcp-host/authority';
 
@@ -29,4 +30,39 @@ export function createNativeLocalMcpHost(
       return result;
     },
   };
+}
+
+const nativeMcpConnectionSchema = z.object({
+  origin: z.string(),
+  clients: z.array(z.object({ client: z.string(), status: z.string() })),
+});
+
+/** Device preparation and the native relay share the admitted product lifetime. */
+export async function startNativeMcpHost(input: {
+  invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
+  apiOrigin: string;
+  hostOrigin: string;
+  webOrigin?: string;
+}): Promise<ClientHost['mcp']> {
+  const { invoke, ...parameters } = input;
+  try {
+    const result = nativeMcpConnectionSchema.parse(
+      await invoke('local_mcp_start', parameters),
+    );
+    for (const client of result.clients) {
+      if (client.status === 'failed' || client.status === 'conflict')
+        console.warn(
+          `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
+        );
+    }
+    return createNativeLocalMcpHost(invoke, result.origin, async () => {
+      const current = nativeMcpConnectionSchema.parse(
+        await invoke('local_mcp_start', parameters),
+      );
+      return current.origin;
+    });
+  } catch (error: unknown) {
+    console.warn('[crystal-native] Local MCP unavailable', error);
+    return undefined;
+  }
 }

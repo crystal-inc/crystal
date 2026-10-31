@@ -554,8 +554,10 @@ export interface CloseBarrierHandlers {
 
 export interface ClientHost {
   registerCloseBarrier?(handlers: CloseBarrierHandlers): Promise<() => void>;
-  /** Acquire full-only native integrations after product access is verified. */
-  startFullServices?(signal: AbortSignal): Promise<() => void | Promise<void>>;
+  /** Acquire native device integrations after product access is verified. */
+  startDeviceServices?(
+    signal: AbortSignal,
+  ): Promise<() => void | Promise<void>>;
   /** Present only when the host owns a durable local file library. */
   localLibrary?: LocalLibraryHost;
   localLibraryIdentity?: LocalLibraryIdentityStore;

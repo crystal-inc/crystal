@@ -8,7 +8,10 @@ import {
   useProductRuntimeContext,
   type ProductRuntimeContext,
 } from '@/features/product-access/ProductAccessProvider';
-import { useProductCapability, useDeviceAgentAvailable } from '@/features/product-access/useProductAccess';
+import {
+  useProductCapability,
+  useDeviceAgentAvailable,
+} from '@/features/product-access/useProductAccess';
 import { FullAccessRequired } from '@/features/product-access/ProductCapabilityBoundary';
 import { createAcquisitionContext } from '@/shared/acquisition/createAcquisitionContext';
 import { useRetireProductQueries } from '@/features/auth/queries/useRetireProductQueries';
@@ -410,7 +413,8 @@ function ProductEditorLifetime({
   const cloud = useProductCapability('cloud-projects');
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
-  const cacheOwner = cloud && session.status === 'authenticated'
+  const cacheOwner =
+    cloud && session.status === 'authenticated'
       ? {
           endpoint: new URL(env.VITE_API_URL).href,
           accountId: session.principal.userId,
@@ -769,32 +773,33 @@ function ProductServiceAcquisition({
     <productServices.Provider
       acquire={async (signal) => {
         signal.throwIfAborted();
-        const stopFull = full
-          ? await getClientHost().startFullServices?.(signal)
-          : undefined;
+        const stopDeviceServices =
+          await getClientHost().startDeviceServices?.(signal);
         let services: ProductServices;
         try {
           signal.throwIfAborted();
           services = composition.createServices(context);
         } catch (error) {
-          stopFull?.();
+          stopDeviceServices?.();
           throw error;
         }
         return {
           value: services,
           release: () => {
-            const stoppingFull = Promise.resolve(stopFull?.());
+            const stoppingDeviceServices = Promise.resolve(
+              stopDeviceServices?.(),
+            );
             retireQueries();
             if (transitions)
               transitions.retain(
                 async () => {
-                  await stoppingFull;
+                  await stoppingDeviceServices;
                   await services.dispose?.();
                 },
                 () => services.exportRecovery?.() ?? Promise.resolve(),
               );
             else
-              void stoppingFull
+              void stoppingDeviceServices
                 .then(() => services.dispose?.())
                 .catch(() => {});
           },
@@ -854,7 +859,7 @@ function MountedProduct({
         {/* Pro's agent serves hosted and local documents; Free's only local ones. */}
         <AgentSessionProvider service={services.agent}>
           <ProductEditorLifetime auth={auth} documents={documents}>
-            {full && services.agent ? <AgentDiscoveryStartup /> : null}
+            {services.agent ? <AgentDiscoveryStartup /> : null}
             <WorkspaceCatalogProvider service={services.workspaceCatalog}>
               <WorkspacePreviewRuntimeProvider
                 service={services.workspacePreview}
