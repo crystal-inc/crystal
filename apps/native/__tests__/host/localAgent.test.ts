@@ -660,3 +660,27 @@ it('a frame of an unknown kind still ends the subscription', async () => {
     ).toHaveLength(2),
   );
 });
+
+it('a result for another op than the request posts failed', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  host.handleEditorRequests(async () => ({
+    op: 'render',
+    ok: false,
+    reason: 'busy',
+    detail: 'wrong op',
+  }));
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-9', request: GEOMETRY_REQUEST },
+  ]);
+  await vi.waitFor(() =>
+    expect(editorResponses(invoke)).toEqual([
+      {
+        requestToken: 't-9',
+        result: null,
+        error: { code: 'failed', detail: expect.any(String) },
+      },
+    ]),
+  );
+});

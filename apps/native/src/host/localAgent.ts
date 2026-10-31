@@ -197,9 +197,10 @@ export function createNativeLocalAgentHost(
         const result = await handler(parsed.data, signal);
         // The helper refuses a malformed answer whole: say so here instead.
         const valid =
-          result.op === 'geometry'
+          result.op === parsed.data.op &&
+          (result.op === 'geometry'
             ? LocalAgentGeometryResultSchema.safeParse(result).success
-            : LocalAgentRenderResultSchema.safeParse(result).success;
+            : LocalAgentRenderResultSchema.safeParse(result).success);
         answerEditorRequest(
           requestToken,
           valid
