@@ -1,3 +1,4 @@
+import { bindLocalAgentTestDocument } from '../agent/local/_localAgentDocument';
 import * as Y from 'yjs';
 import { transferableAbortController } from 'node:util';
 import { beforeEach } from 'vitest';
@@ -318,7 +319,10 @@ it.each([free, pro])(
       authorizer: true,
     });
     const editor = new AbortController();
-    const unregister = localAgentDocuments.register(doc, fake.host);
+    const unregister = localAgentDocuments.register(
+      bindLocalAgentTestDocument(doc),
+      fake.host,
+    );
     localAgentDocuments.retainEditor(doc, editor.signal);
     fake.host.fetch.mockResolvedValue(
       Response.json({ content: [{ type: 'text', text: 'local' }] }),
@@ -386,7 +390,10 @@ it('local MCP never falls back to hosted execution after an uncertain write', as
     authorizer: true,
   });
   const editor = new AbortController();
-  const unregister = localAgentDocuments.register(doc, fake.host);
+  const unregister = localAgentDocuments.register(
+    bindLocalAgentTestDocument(doc),
+    fake.host,
+  );
   localAgentDocuments.retainEditor(doc, editor.signal);
   const replica = await WorkspaceDoc.createEphemeral({
     workspaceId: doc.id,
@@ -416,6 +423,7 @@ it('local MCP never falls back to hosted execution after an uncertain write', as
         throw Object.assign(new Error('not open'), { code: 'NOT_OPEN' });
       emit?.({
         kind: 'update',
+        libraryId: 'library',
         documentId: doc.id,
         update: Y.encodeStateAsUpdate(replica.ydoc, stateVector),
       });
@@ -424,7 +432,7 @@ it('local MCP never falls back to hosted execution after an uncertain write', as
   );
   const localFetch = fake.host.fetch.mockImplementationOnce(async () => {
     replica.addPage('landed', { id: 'landed' });
-    emit?.({ kind: 'resync', documentId: doc.id });
+    emit?.({ kind: 'resync', libraryId: 'library', documentId: doc.id });
     throw new TypeError('native transport lost after write');
   });
   const networkFetch = vi.mocked(globalThis.fetch);
@@ -487,7 +495,10 @@ it.each([
         authorizer: true,
       });
     const editor = new AbortController();
-    const unregister = localAgentDocuments.register(doc, fake.host);
+    const unregister = localAgentDocuments.register(
+      bindLocalAgentTestDocument(doc),
+      fake.host,
+    );
     localAgentDocuments.retainEditor(doc, editor.signal);
     let nativeSignal: AbortSignal | undefined;
     fake.host.fetch.mockImplementation(async (request) => {

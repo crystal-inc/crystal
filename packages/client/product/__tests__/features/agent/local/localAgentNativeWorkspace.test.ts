@@ -91,6 +91,7 @@ it.each(['free', 'pro'] as const)(
       const signal = new AbortController().signal;
       const browser = {
         op: 'browser' as const,
+        libraryId: library.ref.origin.libraryId,
         documentId: opened.doc.id,
         input: { action: 'list' as const },
         operationId: 'operation',
@@ -112,7 +113,12 @@ it.each(['free', 'pro'] as const)(
       };
       await expect(
         handler(
-          { op: 'project-preview', documentId: opened.doc.id, project },
+          {
+            op: 'project-preview',
+            libraryId: library.ref.origin.libraryId,
+            documentId: opened.doc.id,
+            project,
+          },
           signal,
         ),
       ).resolves.toEqual({ op: 'project-preview', opened: true });
@@ -177,3 +183,84 @@ it.each(['free', 'pro'] as const)(
     }
   },
 );
+
+it('library replacement aborts original pending browser work while preserving raw native document identity', async () => {
+  const original = localLibraryFixture('original');
+  const restored = localLibraryFixture('restored');
+  const raw = fakeLocalAgentHost(original.ref.workspaceId).host;
+  let handler!: Parameters<LocalAgentHost['handleEditorRequests']>[0];
+  const agent: LocalAgentHost = {
+    ...raw,
+    handleEditorRequests(next) {
+      handler = next;
+      return () => {};
+    },
+  };
+  const ai = createNativeLocalAiHost(
+    async () => null,
+    (onmessage) => ({ onmessage }),
+  );
+  let finish!: () => void;
+  const execute = vi.fn(
+    async () =>
+      new Promise<{ result: { views: never[] } }>((resolve) => {
+        finish = () => resolve({ result: { views: [] } });
+      }),
+  );
+  ai.registerBrowserWorkspace!(original.ref.workspaceId, 'test-user', execute);
+  const uninstall = installClientHost({
+    localAgent: agent,
+    localAi: ai,
+  } as ClientHost);
+  const libraryHost = {
+    ...original.host,
+    open: (accountId: string, libraryId: string) =>
+      (libraryId === 'restored' ? restored.host : original.host).open(
+        accountId,
+        libraryId,
+      ),
+  };
+  const services = createProductServices({
+    context: {
+      kind: 'local-library',
+      accountId: 'test-user',
+      libraryId: 'original',
+    },
+    localLibraryHost: libraryHost,
+  });
+  const canvas = new AbortController();
+  try {
+    const first = await services.documents!.open(original.ref, canvas.signal);
+    localAgentDocuments.retainEditor(first.doc, canvas.signal);
+    await localAgentDocuments.whenReady(first.doc.id);
+    const browser = {
+      op: 'browser' as const,
+      libraryId: 'original',
+      documentId: first.doc.id,
+      input: { action: 'list' as const },
+      operationId: 'before-restore',
+    };
+    const pending = handler(browser, canvas.signal);
+    const rejected = expect(pending).rejects.toThrow();
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    const second = await services.documents!.open(restored.ref, canvas.signal);
+    localAgentDocuments.retainEditor(second.doc, canvas.signal);
+    await rejected;
+    finish();
+    await localAgentDocuments.whenReady(second.doc.id);
+    await expect(handler(browser, canvas.signal)).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(raw.openDocument.mock.calls.at(-1)).toEqual([
+      first.doc.id,
+      expect.any(Uint8Array),
+      'restored',
+    ]);
+    expect(first.doc.id).toBe(second.doc.id);
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    canvas.abort();
+    await services.dispose?.();
+    uninstall();
+  }
+});

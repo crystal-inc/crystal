@@ -506,8 +506,14 @@ export interface HapticsHost {
 
 /** An agent write into an open document, or word that one was lost and the document must be re-sent. */
 export type LocalAgentUpdate =
-  | { kind: 'update'; documentId: string; update: Uint8Array }
-  | { kind: 'resync'; documentId: string };
+  | { kind: 'legacy-history-retained'; documentId: string; libraryId?: string }
+  | {
+      kind: 'update';
+      documentId: string;
+      libraryId?: string;
+      update: Uint8Array;
+    }
+  | { kind: 'resync'; documentId: string; libraryId?: string };
 
 /**
  * The on-device design agent behind the local helper: its RPC contract and the editor's
@@ -528,9 +534,17 @@ export interface LocalAgentHost {
   bindPrincipal(principalId: string | null): Promise<void>;
   /** Serves an agent RPC request (`…/rpc/<procedure>`); aborting its signal cancels it. */
   fetch(request: Request): Promise<Response>;
-  openDocument(documentId: string, snapshot: Uint8Array): Promise<void>;
+  openDocument(
+    documentId: string,
+    snapshot: Uint8Array,
+    libraryId?: string,
+  ): Promise<void>;
   /** Any size up to the document bound: the host parts what one frame cannot carry. */
-  pushEditorUpdate(documentId: string, update: Uint8Array): Promise<void>;
+  pushEditorUpdate(
+    documentId: string,
+    update: Uint8Array,
+    libraryId?: string,
+  ): Promise<void>;
   /**
    * Sends the editor's state vector; the helper streams what the editor lacks as agent
    * updates and answers its own state vector, against which the editor pushes what the
@@ -539,8 +553,9 @@ export interface LocalAgentHost {
   syncDocument(
     documentId: string,
     stateVector: Uint8Array,
+    libraryId?: string,
   ): Promise<Uint8Array>;
-  closeDocument(documentId: string): Promise<void>;
+  closeDocument(documentId: string, libraryId?: string): Promise<void>;
   subscribeAgentUpdates(
     listener: (update: LocalAgentUpdate) => void,
   ): () => void;

@@ -1,3 +1,4 @@
+import { bindLocalAgentTestDocument } from './_localAgentDocument';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -48,7 +49,7 @@ it('opening a local document mirrors nothing into the helper', async () => {
   const documents = createLocalAgentDocuments();
   const host = fakeHost();
   retain(documents, doc);
-  documents.register(doc, host);
+  documents.register(bindLocalAgentTestDocument(doc), host);
   await flush();
   expect(host.syncDocument).not.toHaveBeenCalled();
   expect(host.openDocument).not.toHaveBeenCalled();
@@ -59,7 +60,7 @@ it('the AI panel mirrors the document while it shows it, and stops after when no
   const documents = createLocalAgentDocuments();
   const host = fakeHost();
   retain(documents, doc);
-  documents.register(doc, host);
+  documents.register(bindLocalAgentTestDocument(doc), host);
   const statuses: string[] = [];
   documents.subscribe(doc.id, () => statuses.push(documents.status(doc.id)));
   const release = documents.hold(doc.id);
@@ -68,7 +69,7 @@ it('the AI panel mirrors the document while it shows it, and stops after when no
   expect(documents.status(doc.id)).toBe('in-sync');
   release();
   await flush();
-  expect(host.closeDocument).toHaveBeenCalledWith(doc.id);
+  expect(host.closeDocument).toHaveBeenCalledWith(doc.id, 'library');
   expect(statuses).toEqual(['opening', 'in-sync', 'detached']);
 });
 
@@ -76,7 +77,7 @@ it('an agent request waits for the replica and keeps the document mirrored until
   const documents = createLocalAgentDocuments();
   const host = fakeHost();
   retain(documents, doc);
-  const unregister = documents.register(doc, host);
+  const unregister = documents.register(bindLocalAgentTestDocument(doc), host);
   const release = documents.hold(doc.id);
   await expect(documents.whenReady(doc.id)).resolves.toBeUndefined();
   release();
@@ -84,7 +85,7 @@ it('an agent request waits for the replica and keeps the document mirrored until
   expect(host.closeDocument).not.toHaveBeenCalled();
   unregister();
   await flush();
-  expect(host.closeDocument).toHaveBeenCalledWith(doc.id);
+  expect(host.closeDocument).toHaveBeenCalledWith(doc.id, 'library');
   expect(documents.status(doc.id)).toBe('unavailable');
 });
 
@@ -96,7 +97,7 @@ it('a request made right after the file opened waits for the first mirror instea
     () => new Promise<void>((resolve) => (open = resolve)),
   );
   retain(documents, doc);
-  documents.register(doc, host);
+  documents.register(bindLocalAgentTestDocument(doc), host);
   let ready = false;
   const waiting = documents.whenReady(doc.id).then(() => (ready = true));
   await flush();
@@ -113,14 +114,14 @@ it('refuses with the helper’s reason when the document cannot be mirrored', as
   const tooLarge = fakeHost();
   tooLarge.openDocument.mockRejectedValue(Object.assign(new Error('big'), { code: 'TOO_LARGE' }));
   retain(documents, doc);
-  documents.register(doc, tooLarge);
+  documents.register(bindLocalAgentTestDocument(doc), tooLarge);
   await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'TOO_LARGE' });
   expect(documents.status(doc.id)).toBe('too-large');
   const other = await WorkspaceTesting.open({ workspaceId: 'local-doc-2' });
   const down = fakeHost();
   down.syncDocument.mockRejectedValue(new Error('helper down'));
   retain(documents, other);
-  documents.register(other, down);
+  documents.register(bindLocalAgentTestDocument(other), down);
   await expect(documents.whenReady(other.id)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
   expect(documents.status(other.id)).toBe('recovering');
 });
@@ -140,14 +141,14 @@ it('answers the agent’s editor requests once per host while any of its documen
 
   retain(documents, doc);
   retain(documents, second);
-  const closeFirst = documents.register(doc, host);
-  const closeSecond = documents.register(second, host);
+  const closeFirst = documents.register(bindLocalAgentTestDocument(doc), host);
+  const closeSecond = documents.register(bindLocalAgentTestDocument(second), host);
   expect(host.handleEditorRequests).toHaveBeenCalledTimes(1);
 
   const [handler] = host.handleEditorRequests.mock.calls[0] as unknown as [
-    (request: { documentId: string }, signal: AbortSignal) => Promise<unknown>,
+    (request: { documentId: string; libraryId: string }, signal: AbortSignal) => Promise<unknown>,
   ];
-  await handler({ documentId: second.id }, new AbortController().signal);
+  await handler({ documentId: second.id, libraryId: 'library' }, new AbortController().signal);
   expect(handlers).toEqual([second.id]);
 
   closeFirst();
@@ -160,7 +161,7 @@ it('host teardown waits for an already retiring generation and rejects late reso
   const documents = createLocalAgentDocuments();
   const host = fakeHost();
   retain(documents, doc);
-  const release = documents.register(doc, host);
+  const release = documents.register(bindLocalAgentTestDocument(doc), host);
   await documents.whenReady(doc.id);
   let acknowledge!: () => void;
   host.closeDocument.mockImplementationOnce(() => new Promise<void>((resolve) => { acknowledge = resolve; }));
@@ -172,6 +173,18 @@ it('host teardown waits for an already retiring generation and rejects late reso
   expect(drained).toBe(false);
   acknowledge();
   await Promise.all([retiring, closingHost]);
-  await documents.register(doc, host)();
+  await documents.register(bindLocalAgentTestDocument(doc), host)();
   await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
+});
+
+it('does not infer a library for an unproven document origin', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  retain(documents, doc);
+  const release = documents.register(doc, host);
+  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
+  expect(() => documents.capture(doc.id, 'owner')).toThrow('LOCAL_AGENT_NOT_OPEN');
+  expect(host.openDocument).not.toHaveBeenCalled();
+  expect(host.handleEditorRequests).not.toHaveBeenCalled();
+  await release();
 });

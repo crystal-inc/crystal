@@ -1,3 +1,4 @@
+import { bindLocalAgentTestDocument } from './_localAgentDocument';
 import { useRef, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -80,7 +81,7 @@ async function renderPanel(options: { host: LocalAgentHost; attachments: boolean
   const doc = await WorkspaceTesting.open({ workspaceId: `local-${crypto.randomUUID()}` });
   const view = new AbortController();
   localAgentDocuments.retainEditor(doc, view.signal);
-  releases.push(() => view.abort(), localAgentDocuments.register(doc, options.host));
+  releases.push(() => view.abort(), localAgentDocuments.register(bindLocalAgentTestDocument(doc), options.host));
   const fake = createFakeAgentSessionService();
   if (options.interrupted) {
     fake.setSessions([{
@@ -144,4 +145,21 @@ it('reopening an interrupted turn shows its failure and Try again starts a new t
   const result = await vi.mocked(fake.service.sendMessage).mock.results[0]!.value;
   expect(result.turnId).not.toBe('old-turn');
   expect(vi.mocked(fake.service.sendMessage).mock.calls[0]![0]).toMatchObject({ sessionId: 'interrupted-session', text: 'Make a card' });
+});
+
+
+it('retained legacy history is explained without blocking new library chat', async () => {
+  const host = helper();
+  let listener: Parameters<LocalAgentHost['subscribeAgentUpdates']>[0] | undefined;
+  host.subscribeAgentUpdates = (next) => { listener = next; return () => { listener = undefined; }; };
+  const open = host.openDocument;
+  host.openDocument = async (documentId, snapshot, libraryId) => {
+    await open(documentId, snapshot, libraryId);
+    listener?.({ kind: 'legacy-history-retained', documentId, libraryId });
+  };
+  const { doc } = await renderPanel({ host, attachments: true });
+  expect(await screen.findByText(/Earlier on-device AI history is preserved on this Mac/)).toBeTruthy();
+  await expect(localAgentDocuments.whenReady(doc.id)).resolves.toBeUndefined();
+  expect(screen.queryByText('Local AI is currently unavailable.')).toBeNull();
+  expect(screen.getAllByRole('button', { name: /Add images or files|Add attachments/ }).length).toBeGreaterThan(0);
 });

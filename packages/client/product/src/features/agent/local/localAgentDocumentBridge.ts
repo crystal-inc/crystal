@@ -9,7 +9,11 @@ import type { LocalAgentHost } from '@/platform';
  */
 export const LOCAL_AGENT_ORIGIN = { kind: 'local-agent' } as const;
 
-export type LocalAgentSyncStatus = 'in-sync' | 'recovering' | 'too-large';
+export type LocalAgentSyncStatus =
+  | 'in-sync'
+  | 'recovering'
+  | 'too-large'
+  | 'legacy-history-retained';
 
 const RETRY_BASE_DELAY_MS = 250;
 const RETRY_MAX_DELAY_MS = 30_000;
@@ -28,7 +32,8 @@ function enqueueForDocument(
   const next = previous.then(step, step).catch(() => {});
   documentTails.set(documentId, next);
   void next.then(() => {
-    if (documentTails.get(documentId) === next) documentTails.delete(documentId);
+    if (documentTails.get(documentId) === next)
+      documentTails.delete(documentId);
   });
   return next;
 }
@@ -37,7 +42,8 @@ const errorCode = (error: unknown): unknown =>
   typeof error === 'object' && error !== null
     ? (error as { code?: unknown }).code
     : undefined;
-const isTooLarge = (error: unknown): boolean => errorCode(error) === 'TOO_LARGE';
+const isTooLarge = (error: unknown): boolean =>
+  errorCode(error) === 'TOO_LARGE';
 
 /** A Yjs update that carries nothing: the helper is not behind. */
 const EMPTY_UPDATE_BYTES = 2;
@@ -62,7 +68,10 @@ const EMPTY_UPDATE_BYTES = 2;
 export function attachLocalAgentDocument(
   doc: WorkspaceDoc,
   host: LocalAgentHost,
-  options: { onStatus?: (status: LocalAgentSyncStatus) => void } = {},
+  options: {
+    libraryId?: string;
+    onStatus?: (status: LocalAgentSyncStatus) => void;
+  } = {},
 ): () => Promise<void> {
   const documentId = doc.id;
   let detached = false;
@@ -74,6 +83,7 @@ export function attachLocalAgentDocument(
   let attempts = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let reopenQueued = false;
+  let legacyHistoryRetained = false;
   let status: LocalAgentSyncStatus | undefined;
 
   const report = (next: LocalAgentSyncStatus): void => {
@@ -83,7 +93,7 @@ export function attachLocalAgentDocument(
   };
 
   const enqueue = (step: () => Promise<void>): Promise<void> =>
-    enqueueForDocument(documentId, step);
+    enqueueForDocument(JSON.stringify([options.libraryId, documentId]), step);
 
   const snapshot = (): Uint8Array => doc.captureSnapshot().update;
 
@@ -121,21 +131,23 @@ export function attachLocalAgentDocument(
         helperState = await host.syncDocument(
           documentId,
           Y.encodeStateVector(doc.ydoc),
+          options.libraryId,
         );
       } catch (error) {
         if (errorCode(error) !== 'NOT_OPEN') throw error;
         helperState = null;
       }
       if (detached) return;
-      if (helperState === null) await host.openDocument(documentId, snapshot());
+      if (helperState === null)
+        await host.openDocument(documentId, snapshot(), options.libraryId);
       else {
         const missing = Y.encodeStateAsUpdate(doc.ydoc, helperState);
         if (missing.byteLength > EMPTY_UPDATE_BYTES)
-          await host.pushEditorUpdate(documentId, missing);
+          await host.pushEditorUpdate(documentId, missing, options.libraryId);
       }
       attempts = 0;
       outOfSync = false;
-      report('in-sync');
+      report(legacyHistoryRetained ? 'legacy-history-retained' : 'in-sync');
     } catch (error) {
       fail(error, true);
     }
@@ -162,6 +174,7 @@ export function attachLocalAgentDocument(
         await host.pushEditorUpdate(
           documentId,
           updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
+          options.libraryId,
         );
       } catch (error) {
         fail(error, false);
@@ -170,22 +183,33 @@ export function attachLocalAgentDocument(
   };
   doc.ydoc.on('update', onUpdate);
 
-  const listen = () => host.subscribeAgentUpdates((message) => {
-    if (closed || message.documentId !== documentId) return;
-    if (message.kind === 'resync') {
-      if (detached || terminal) return;
-      attempts = 0;
-      if (retry !== undefined) clearTimeout(retry);
-      retry = undefined;
-      queueReopen();
-      return;
-    }
-    try {
-      Y.applyUpdate(doc.ydoc, message.update, LOCAL_AGENT_ORIGIN);
-    } catch (error) {
-      fail(error, false);
-    }
-  });
+  const listen = () =>
+    host.subscribeAgentUpdates((message) => {
+      if (
+        closed ||
+        message.documentId !== documentId ||
+        message.libraryId !== options.libraryId
+      )
+        return;
+      if (message.kind === 'legacy-history-retained') {
+        legacyHistoryRetained = true;
+        if (status === 'in-sync') report('legacy-history-retained');
+        return;
+      }
+      if (message.kind === 'resync') {
+        if (detached || terminal) return;
+        attempts = 0;
+        if (retry !== undefined) clearTimeout(retry);
+        retry = undefined;
+        queueReopen();
+        return;
+      }
+      try {
+        Y.applyUpdate(doc.ydoc, message.update, LOCAL_AGENT_ORIGIN);
+      } catch (error) {
+        fail(error, false);
+      }
+    });
 
   void enqueue(async () => {
     if (detached) return;
@@ -200,7 +224,7 @@ export function attachLocalAgentDocument(
     if (retry !== undefined) clearTimeout(retry);
     closing = enqueue(async () => {
       try {
-        await host.closeDocument(documentId);
+        await host.closeDocument(documentId, options.libraryId);
       } catch {
         // A crashed helper recovers accepted writes from its durable journal next open.
       } finally {

@@ -1,3 +1,4 @@
+import { useAgentDocumentKey } from '../hooks/useAgentDocumentKey';
 import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
 import { useQuery } from '@tanstack/react-query';
 import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
@@ -13,9 +14,10 @@ export function useAgentModels() {
   const binding = useOptionalWorkspaceDocumentBinding();
   const localDocumentId =
     binding?.ref.origin.kind === 'local' ? binding.ref.workspaceId : undefined;
+  const documentKey = useAgentDocumentKey(localDocumentId ?? '');
   return useQuery({
     enabled: service !== null,
-    queryKey: agentQueryKeys.models(localDocumentId),
+    queryKey: agentQueryKeys.models(localDocumentId ? documentKey : undefined),
     queryFn: () => {
       if (!service) throw new ProductCapabilityUnavailableError();
       return service.listModels(localDocumentId);

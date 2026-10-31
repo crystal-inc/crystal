@@ -132,7 +132,7 @@ it('creates and drives an on-device session without connecting or rebinding a de
   h.service.dispose();
 });
 
-it('refuses attachments on device, where uploads are unavailable', async () => {
+it('rejects unreadable local attachments before sending a device message', async () => {
   const h = setup();
   await h.service.createSession({ documentId: 'local-doc', model: deviceModel });
   await expect(
@@ -145,7 +145,7 @@ it('refuses attachments on device, where uploads are unavailable', async () => {
         { id: 'a', name: 'x.png', kind: 'file', url: 'https://x' } as never,
       ],
     }),
-  ).rejects.toThrow('AGENT_ATTACHMENTS_UNAVAILABLE');
+  ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
   expect(h.local.sendMessage).not.toHaveBeenCalled();
   h.service.dispose();
 });

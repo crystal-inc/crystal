@@ -289,7 +289,7 @@ export function composerNotices({
   runInProgress?: boolean;
   imageAttachmentsInvisible?: boolean;
   /** Why the on-device agent cannot work on this (local) document right now. */
-  onDeviceDocument?: 'unavailable' | 'too-large';
+  onDeviceDocument?: 'unavailable' | 'too-large' | 'legacy-history-retained';
 }>): readonly AiNotice[] {
   const notices: AiNotice[] = [];
   if (onDeviceDocument === 'too-large')
@@ -303,6 +303,13 @@ export function composerNotices({
       id: 'on-device:unavailable',
       severity: 'warning',
       message: KNOWN_FAILURES.LOCAL_AGENT_UNAVAILABLE!,
+    });
+  if (onDeviceDocument === 'legacy-history-retained')
+    notices.push({
+      id: 'on-device:legacy-history-retained',
+      severity: 'warning',
+      message:
+        'Earlier on-device AI history is preserved on this Mac, but its library cannot be verified. This library starts separate AI history; earlier sessions, undo, and attachments have not been imported.',
     });
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
   if (catalogNotice) notices.push(catalogNotice);

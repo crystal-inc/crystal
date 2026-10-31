@@ -141,6 +141,8 @@ export function createNativeLocalAgentHost(
     setTimeout(run, delayMs);
   },
 ): LocalAgentHost {
+  const documentKey = (documentId: string, libraryId?: string) =>
+    JSON.stringify([libraryId ?? null, documentId]);
   const listeners = new Set<(update: LocalAgentUpdate) => void>();
   /** The live subscription's token; a frame of any other is from one that was replaced. */
   let subscription: object | null = null;
@@ -163,7 +165,11 @@ export function createNativeLocalAgentHost(
   /** Owned in-flight requests only; completed and cancelled tokens retain no state. */
   const editorWork = new Map<
     string,
-    { documentId: string; controller: AbortController }
+    {
+      documentId: string;
+      libraryId: string | undefined;
+      controller: AbortController;
+    }
   >();
   const cancelEditorDocument = (documentId: string) => {
     for (const work of editorWork.values())
@@ -188,6 +194,7 @@ export function createNativeLocalAgentHost(
    */
   const answerEditorRequest = (
     requestToken: string,
+    libraryId: string | undefined,
     op: LocalAgentEditorRequest['op'] | null,
     answer:
       | { result: LocalAgentEditorResult }
@@ -195,6 +202,7 @@ export function createNativeLocalAgentHost(
   ) => {
     void invoke('local_agent_editor_response', {
       requestToken,
+      ...(libraryId ? { libraryId } : {}),
       result: 'result' in answer ? answer.result : null,
       error: 'error' in answer ? answer.error : null,
     }).catch((error: unknown) =>
@@ -210,31 +218,37 @@ export function createNativeLocalAgentHost(
   const serveEditorRequest = (
     requestToken: string,
     raw: unknown,
+    libraryId: string | undefined,
     signal: AbortSignal,
   ) => {
-    const parsed = LocalAgentEditorRequestSchema.safeParse(raw);
+    const parsed = LocalAgentEditorRequestSchema.safeParse(
+      typeof raw === 'object' && raw !== null
+        ? { ...raw, ...(libraryId ? { libraryId } : {}) }
+        : raw,
+    );
     if (!parsed.success)
-      return answerEditorRequest(requestToken, null, {
+      return answerEditorRequest(requestToken, libraryId, null, {
         error: { code: 'failed', detail: 'invalid editor request' },
       });
     const handler = editorHandler;
     const op = parsed.data.op;
     if (!handler)
-      return answerEditorRequest(requestToken, op, {
+      return answerEditorRequest(requestToken, libraryId, op, {
         error: {
           code: 'unavailable',
           detail: 'the editor is not answering agent requests',
         },
       });
     if (editorWork.has(requestToken) || editorWork.size >= 8)
-      return answerEditorRequest(requestToken, op, {
+      return answerEditorRequest(requestToken, libraryId, op, {
         error: {
           code: op === 'capture-page' ? 'capture-busy' : 'failed',
           detail: 'too many editor requests or a duplicate token',
         },
       });
     const work = {
-      documentId: parsed.data.documentId,
+      documentId: documentKey(parsed.data.documentId, libraryId),
+      libraryId,
       controller: new AbortController(),
     };
     editorWork.set(requestToken, work);
@@ -255,6 +269,7 @@ export function createNativeLocalAgentHost(
           LocalAgentEditorResultSchema.safeParse(result).success;
         answerEditorRequest(
           requestToken,
+          libraryId,
           op,
           valid
             ? { result }
@@ -262,7 +277,7 @@ export function createNativeLocalAgentHost(
         );
       } catch (error) {
         if (bounded.aborted) return;
-        answerEditorRequest(requestToken, op, {
+        answerEditorRequest(requestToken, libraryId, op, {
           error: {
             // A handler refuses with a specific code through the typed error; anything else failed.
             code:
@@ -281,15 +296,24 @@ export function createNativeLocalAgentHost(
 
   const deliver = (update: LocalAgentUpdate) => {
     if (listeners.size === 0) {
-      owed.add(update.documentId);
+      owed.add(documentKey(update.documentId, update.libraryId));
       return;
     }
     for (const listener of listeners) listener(update);
   };
 
   const resync = (documentIds: Iterable<string>) => {
-    for (const documentId of [...documentIds])
-      deliver({ kind: 'resync', documentId });
+    for (const key of [...documentIds]) {
+      const [libraryId, documentId] = JSON.parse(key) as [
+        string | null,
+        string,
+      ];
+      deliver({
+        kind: 'resync',
+        documentId,
+        ...(libraryId ? { libraryId } : {}),
+      });
+    }
   };
 
   function subscribe() {
@@ -335,31 +359,50 @@ export function createNativeLocalAgentHost(
       try {
         if (payload.kind === 'document-agent-update') {
           const documentId = stringField(payload, 'documentId');
+          const libraryId =
+            typeof payload.libraryId === 'string'
+              ? payload.libraryId
+              : undefined;
+          const key = documentKey(documentId, libraryId);
           const bytes = base64ToBytes(stringField(payload, 'update'));
           expected++;
-          seen.add(documentId);
+          seen.add(key);
           const part = payload.part as LocalAgentUpdatePart | undefined;
-          const update = part
-            ? agentParts.accept(documentId, part, bytes)
-            : bytes;
-          if (update) deliver({ kind: 'update', documentId, update });
+          const update = part ? agentParts.accept(key, part, bytes) : bytes;
+          if (update)
+            deliver({
+              kind: 'update',
+              documentId,
+              update,
+              ...(libraryId ? { libraryId } : {}),
+            });
         } else if (payload.kind === 'document-resync-required') {
           const documentId = stringField(payload, 'documentId');
+          const libraryId =
+            typeof payload.libraryId === 'string'
+              ? payload.libraryId
+              : undefined;
+          const key = documentKey(documentId, libraryId);
           expected++;
-          seen.add(documentId);
-          deliver({ kind: 'resync', documentId });
+          seen.add(key);
+          deliver({
+            kind: 'resync',
+            documentId,
+            ...(libraryId ? { libraryId } : {}),
+          });
         } else if (payload.kind === 'editor-request-cancel') {
           const requestToken = stringField(payload, 'requestToken');
           if (
             requestToken.length === 0 ||
             requestToken.length > 512 ||
-            Object.keys(payload).length !== 2
+            Object.keys(payload).length !==
+              (payload.libraryId === undefined ? 2 : 3)
           )
             throw agentError('INVALID_FRAME');
           expected++;
-          editorWork
-            .get(requestToken)
-            ?.controller.abort(
+          const work = editorWork.get(requestToken);
+          if (work?.libraryId === payload.libraryId)
+            work?.controller.abort(
               new DOMException('The agent request ended', 'AbortError'),
             );
         } else if (payload.kind === 'editor-request') {
@@ -367,7 +410,14 @@ export function createNativeLocalAgentHost(
           if (requestToken.length === 0 || requestToken.length > 512)
             throw agentError('INVALID_FRAME');
           expected++;
-          serveEditorRequest(requestToken, payload.request, requests.signal);
+          serveEditorRequest(
+            requestToken,
+            payload.request,
+            typeof payload.libraryId === 'string'
+              ? payload.libraryId
+              : undefined,
+            requests.signal,
+          );
         } else end();
       } catch {
         end();
@@ -537,6 +587,9 @@ export function createNativeLocalAgentHost(
             path: rpcPath(new URL(request.url)),
             headers,
             body,
+            ...(request.headers.get('x-crystal-local-library')
+              ? { libraryId: request.headers.get('x-crystal-local-library') }
+              : {}),
           },
           requestId,
           channel: events,
@@ -545,19 +598,27 @@ export function createNativeLocalAgentHost(
       });
     },
 
-    async openDocument(documentId, snapshot) {
-      cancelEditorDocument(documentId);
-      documentOwners.set(documentId, {});
-      seen.add(documentId);
-      owed.delete(documentId);
-      await documentFrame({
+    async openDocument(documentId, snapshot, libraryId) {
+      const key = documentKey(documentId, libraryId);
+      cancelEditorDocument(key);
+      documentOwners.set(key, {});
+      seen.add(key);
+      owed.delete(key);
+      const reply = await documentFrame({
         kind: 'document-open',
         documentId,
+        ...(libraryId ? { libraryId } : {}),
         snapshot: bytesToBase64(snapshot),
       });
+      if (reply.legacyHistoryRetained)
+        deliver({
+          kind: 'legacy-history-retained',
+          documentId,
+          ...(libraryId ? { libraryId } : {}),
+        });
     },
 
-    async pushEditorUpdate(documentId, update) {
+    async pushEditorUpdate(documentId, update, libraryId) {
       if (update.byteLength > LOCAL_AGENT_LIMITS.documentBytes)
         throw agentError('TOO_LARGE');
       const parts = localAgentUpdateParts(update);
@@ -567,43 +628,57 @@ export function createNativeLocalAgentHost(
         await documentFrame({
           kind: 'document-update',
           documentId,
+          ...(libraryId ? { libraryId } : {}),
           update: bytesToBase64(part),
           ...(id ? { part: { id, index, count: parts.length } } : {}),
         });
     },
 
-    async syncDocument(documentId, stateVector) {
-      documentOwners.set(documentId, {});
-      seen.add(documentId);
-      owed.delete(documentId);
+    async syncDocument(documentId, stateVector, libraryId) {
+      const key = documentKey(documentId, libraryId);
+      documentOwners.set(key, {});
+      seen.add(key);
+      owed.delete(key);
       const reply = await documentFrame(
         {
           kind: 'document-sync',
           documentId,
+          ...(libraryId ? { libraryId } : {}),
           stateVector: bytesToBase64(stateVector),
         },
         'document-sync-result',
       );
+      if (reply.legacyHistoryRetained)
+        deliver({
+          kind: 'legacy-history-retained',
+          documentId,
+          ...(libraryId ? { libraryId } : {}),
+        });
       return base64ToBytes(stringField(reply, 'stateVector'));
     },
 
-    async closeDocument(documentId) {
-      cancelEditorDocument(documentId);
-      const owner = documentOwners.get(documentId);
+    async closeDocument(documentId, libraryId) {
+      const key = documentKey(documentId, libraryId);
+      cancelEditorDocument(key);
+      const owner = documentOwners.get(key);
       const principal = principalGeneration;
       try {
         // Accepted multipart publication precedes the ACK; keep its prefix and resync
         // ownership alive until that delivery drains, including while close is pending.
-        await documentFrame({ kind: 'document-close', documentId });
+        await documentFrame({
+          kind: 'document-close',
+          documentId,
+          ...(libraryId ? { libraryId } : {}),
+        });
       } finally {
         if (
           principal === principalGeneration &&
-          documentOwners.get(documentId) === owner
+          documentOwners.get(key) === owner
         ) {
-          documentOwners.delete(documentId);
-          seen.delete(documentId);
-          owed.delete(documentId);
-          agentParts.forget(documentId);
+          documentOwners.delete(key);
+          seen.delete(key);
+          owed.delete(key);
+          agentParts.forget(key);
         }
       }
     },
@@ -616,10 +691,19 @@ export function createNativeLocalAgentHost(
         owed.clear();
         // After the caller holds its unsubscribe, as a write would arrive.
         queueMicrotask(() => {
-          for (const documentId of missed)
+          for (const key of missed) {
+            const [libraryId, documentId] = JSON.parse(key) as [
+              string | null,
+              string,
+            ];
             if (listeners.has(listener))
-              listener({ kind: 'resync', documentId });
-            else owed.add(documentId);
+              listener({
+                kind: 'resync',
+                documentId,
+                ...(libraryId ? { libraryId } : {}),
+              });
+            else owed.add(key);
+          }
         });
       }
       return () => {

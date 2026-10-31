@@ -1,3 +1,4 @@
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import {
   createAgentComposerDrafts,
   type AgentComposerDrafts,
@@ -54,10 +55,13 @@ export interface AgentSessionService {
   /** One original document/request acquisition for session creation and its first send. */
   captureLaunch(documentId: string): AgentChatLaunch;
   /** Capture a foreground document reader before subscribing to existing history. */
-  openReader?(documentId: string, sessionId: string): void;
+  openReader?(documentId: string, sessionId: string, libraryId?: string): void;
   /** The models a new session for this document may pin (a local document: the device agent's). */
   listModels(documentId?: string): Promise<AgentModelCatalog>;
-  listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
+  listSessions(
+    documentId: string,
+    libraryId?: string,
+  ): Promise<readonly AgentSessionSummary[]>;
   /** Whether a message for this document may carry attachments (the on-device agent takes none). */
   attachmentsAvailable?(documentId: string): boolean;
   createSession(
@@ -113,7 +117,7 @@ export interface AgentRequestCapture {
 /** The device agent ignores the device grant; the contract still requires one. */
 const ON_DEVICE_GRANT = { deviceId: 'on-device', connectionId: 'on-device' };
 export interface AgentSessionServiceDependencies {
-  captureRequest?(documentId?: string): AgentRequestCapture;
+  captureRequest?(documentId?: string, libraryId?: string): AgentRequestCapture;
   /** Whether this document's agent accepts attachments; absent: always. */
   attachmentsAvailable?(documentId: string): boolean;
   readonly api: Pick<ApiClient, 'agent'>;
@@ -128,7 +132,9 @@ export interface AgentSessionServiceDependencies {
   getAuthorization(): Promise<RequestAuthorization>;
   readonly upload?: typeof uploadStagedBytes;
   localFiles?(): import('@/platform').LocalAiHost['localFile'];
-  localDevice?(): Pick<import('@/platform').LocalAiHost, 'localFile' | 'deviceId'> | undefined;
+  localDevice?():
+    | Pick<import('@/platform').LocalAiHost, 'localFile' | 'deviceId'>
+    | undefined;
   readonly graceMs?: number;
   readonly reconnectDelaysMs?: readonly number[];
   readonly rebindRetryDelayMs?: number;
@@ -176,8 +182,19 @@ export function createAgentSessionService(
     drafts.clear();
     clearCaptured();
   };
-  const capture = (documentId?: string): AgentRequestCapture => {
-    const source = deps.captureRequest?.(documentId) ?? deps;
+  const capture = (
+    documentId?: string,
+    libraryId?: string,
+  ): AgentRequestCapture => {
+    const activeDoc = getCurrentDoc();
+    const ref =
+      activeDoc && activeDoc.id === documentId
+        ? getWorkspaceDocumentRef(activeDoc)
+        : undefined;
+    const provenLibrary =
+      libraryId ??
+      (ref?.origin.kind === 'local' ? ref.origin.libraryId : undefined);
+    const source = deps.captureRequest?.(documentId, provenLibrary) ?? deps;
     const request: AgentRequestCapture = {
       ...source,
       getAuthorization: () => source.getAuthorization(),
@@ -227,6 +244,7 @@ export function createAgentSessionService(
     request: AgentRequestCapture,
     signal: AbortSignal,
   ) => {
+    if (turnRequests.get(turnId)?.signal?.aborted) turnRequests.delete(turnId);
     if (turnRequests.has(turnId) || turnRecoveries.has(turnId)) return;
     const sends = [...(pendingSends.get(sessionId) ?? [])];
     if (!sends.length && !unresolvedSessions.has(sessionId)) {
@@ -380,7 +398,11 @@ export function createAgentSessionService(
     if (request.onDevice)
       created = await request.api.agent.createSession({
         documentId,
-        model: { kind: 'device', offeringId: model.id, device: ON_DEVICE_GRANT },
+        model: {
+          kind: 'device',
+          offeringId: model.id,
+          device: ON_DEVICE_GRANT,
+        },
       });
     else if (model.executionLocation === 'crystal')
       created = await request.api.agent.createSession({
@@ -433,7 +455,10 @@ export function createAgentSessionService(
     pendingSends.set(sessionId, group);
     let successful = false;
     try {
-      if (!sessionRequests.has(sessionId))
+      if (
+        !sessionRequests.has(sessionId) ||
+        sessionRequests.get(sessionId)?.signal?.aborted
+      )
         sessionRequests.set(sessionId, request);
       readerRequests.set(sessionId, request);
       const current = timelines.getSnapshot(sessionId);
@@ -511,8 +536,12 @@ export function createAgentSessionService(
                 gateway: request.api.agent,
                 baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
                 getAuthorization: request.getAuthorization,
-                ...((request.upload ?? deps.upload) ? { upload: request.upload ?? deps.upload } : {}),
-                signal: request.signal ? AbortSignal.any([request.signal, serviceLifetime.signal]) : serviceLifetime.signal,
+                ...((request.upload ?? deps.upload)
+                  ? { upload: request.upload ?? deps.upload }
+                  : {}),
+                signal: request.signal
+                  ? AbortSignal.any([request.signal, serviceLifetime.signal])
+                  : serviceLifetime.signal,
                 assertActive: () => assertMutation(request),
               });
       const fileMentions: import('@repo/api-contracts').AgentFileMention[] =
@@ -594,20 +623,25 @@ export function createAgentSessionService(
       const host = deps.localDevice?.();
       if (!host?.localFile) return null;
       const localFile = host.localFile.bind(host);
-      const file = await resolveLocalAgentFile({
-        deviceId: async () => {
-          assertMutation(request);
-          const id = await host.deviceId();
-          assertMutation(request);
-          return id;
+      const file = await resolveLocalAgentFile(
+        {
+          deviceId: async () => {
+            assertMutation(request);
+            const id = await host.deviceId();
+            assertMutation(request);
+            return id;
+          },
+          localFile: async (input) => {
+            assertMutation(request);
+            const resolved = await localFile(input);
+            assertMutation(request);
+            return resolved;
+          },
         },
-        localFile: async (input) => {
-          assertMutation(request);
-          const resolved = await localFile(input);
-          assertMutation(request);
-          return resolved;
-        },
-      }, documentId, reference, action);
+        documentId,
+        reference,
+        action,
+      );
       assertMutation(request);
       return file;
     }
@@ -624,12 +658,16 @@ export function createAgentSessionService(
     return file;
   };
 
-  const listSessions = async (documentId: string) => {
-    const request = capture(documentId);
+  const listSessions = async (documentId: string, libraryId?: string) => {
+    const request = capture(documentId, libraryId);
     const sessions = (await request.api.agent.listSessions({ documentId }))
       .sessions;
+    request.signal?.throwIfAborted();
     for (const session of sessions) {
-      if (!sessionRequests.has(session.sessionId))
+      if (
+        !sessionRequests.has(session.sessionId) ||
+        sessionRequests.get(session.sessionId)?.signal?.aborted
+      )
         sessionRequests.set(session.sessionId, request);
       sessionLocations.set(session.sessionId, session.model.executionLocation);
       if (
@@ -672,12 +710,15 @@ export function createAgentSessionService(
         },
       };
     },
-    openReader(documentId, sessionId) {
-      const request = capture(documentId);
+    openReader(documentId, sessionId, libraryId) {
+      const request = capture(documentId, libraryId);
       unresolvedSessions.delete(sessionId);
       for (const [turnId, recovery] of turnRecoveries)
         if (recovery.sessionId === sessionId) turnRecoveries.delete(turnId);
-      if (!sessionRequests.has(sessionId))
+      if (
+        !sessionRequests.has(sessionId) ||
+        sessionRequests.get(sessionId)?.signal?.aborted
+      )
         sessionRequests.set(sessionId, request);
       readerRequests.set(sessionId, request);
       timelines.reset(sessionId);
@@ -731,7 +772,8 @@ export function createAgentSessionService(
       for (const turnId of result.turnIds)
         if (
           !disposed &&
-          !turnRequests.has(turnId) &&
+          (!turnRequests.has(turnId) ||
+            turnRequests.get(turnId)?.signal?.aborted) &&
           !turnRecoveries.has(turnId) &&
           !pendingSends.get(sessionId)?.size &&
           !unresolvedSessions.has(sessionId)

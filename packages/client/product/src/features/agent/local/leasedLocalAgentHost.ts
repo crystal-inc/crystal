@@ -42,6 +42,7 @@ export function createLeasedLocalAgentHost(input: {
   lease: HelperPrincipalLease;
   principalId: string;
   assertActive(): void;
+  documentSignal?(request: LocalAgentEditorRequest): AbortSignal;
   browser?(
     request: Extract<LocalAgentEditorRequest, { op: 'browser' }>,
     signal: AbortSignal,
@@ -96,17 +97,21 @@ export function createLeasedLocalAgentHost(input: {
         }, replayable);
       },
       // Replica operations are idempotent (Yjs updates and state vectors), so all replay.
-      openDocument: (documentId, snapshot) =>
-        run(() => host.openDocument(documentId, snapshot), true),
-      pushEditorUpdate: (documentId, update) =>
-        run(() => host.pushEditorUpdate(documentId, update), true),
-      syncDocument: (documentId, stateVector) =>
-        run(() => host.syncDocument(documentId, stateVector), true),
-      closeDocument: (documentId) => host.closeDocument(documentId),
+      openDocument: (documentId, snapshot, libraryId) =>
+        run(() => host.openDocument(documentId, snapshot, libraryId), true),
+      pushEditorUpdate: (documentId, update, libraryId) =>
+        run(() => host.pushEditorUpdate(documentId, update, libraryId), true),
+      syncDocument: (documentId, stateVector, libraryId) =>
+        run(() => host.syncDocument(documentId, stateVector, libraryId), true),
+      closeDocument: (documentId, libraryId) =>
+        host.closeDocument(documentId, libraryId),
       subscribeAgentUpdates: (listener) => host.subscribeAgentUpdates(listener),
       handleEditorRequests: (handler) =>
-        host.handleEditorRequests((request, signal) => {
+        host.handleEditorRequests(async (request, signal) => {
           input.assertActive();
+          if (input.documentSignal)
+            signal = AbortSignal.any([signal, input.documentSignal(request)]);
+          signal.throwIfAborted();
           if (request.op === 'image-search' && input.imageSearch)
             return input.imageSearch(request, signal);
           if (request.op === 'browser' && input.browser)

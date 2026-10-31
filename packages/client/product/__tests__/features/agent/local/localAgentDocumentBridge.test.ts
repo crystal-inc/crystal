@@ -175,7 +175,7 @@ it('detach closes the document and unsubscribes', async () => {
   await flush();
   detach();
   await flush();
-  expect(f.host.closeDocument).toHaveBeenCalledWith(doc.id);
+  expect(f.host.closeDocument).toHaveBeenCalledWith(doc.id, undefined);
   expect(f.listening()).toBe(false);
   f.calls.length = 0;
   addRect(doc);

@@ -310,6 +310,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
     .object({
       op: z.literal('image-search'),
       documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
       query: z.string().trim().min(1).max(120),
     })
     .strict(),
@@ -317,6 +318,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
     .object({
       op: z.literal('browser'),
       documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
       input: BrowserCallSchema.shape.input,
       operationId: BrowserCallSchema.shape.operationId,
     })
@@ -325,6 +327,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
     .object({
       op: z.literal('project-preview'),
       documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
       project: z.custom<CodeProject>(
         (value) => CodeProjectSchema.safeParse(value).success,
       ),
@@ -334,6 +337,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
     .object({
       op: z.literal('capture-page'),
       documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
       url: z.string().min(1).max(8192),
     })
     .strict(),
@@ -341,6 +345,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
     .object({
       op: z.literal('geometry'),
       documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
       crystal: z.string().max(LOCAL_AGENT_LIMITS.documentBytes),
       rootIds: z.array(EditorIdSchema).max(2000),
     })
@@ -350,6 +355,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
       op: z.literal('render'),
       images: RenderImagesSchema.optional(),
       documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
       crystal: z.string().max(LOCAL_AGENT_LIMITS.documentBytes),
       pageId: EditorIdSchema.optional(),
       rootIds: z.array(EditorIdSchema).max(2000),
@@ -652,6 +658,7 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('agent-rpc'),
+          libraryId: LocalAiIdSchema.optional(),
           method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
           // Appended to the helper's `/rpc` prefix; may carry a query (oRPC GET input).
           path: z
@@ -692,6 +699,7 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-open'),
           documentId: LocalAiIdSchema,
+          libraryId: LocalAiIdSchema.optional(),
           snapshot: base64(LOCAL_AGENT_LIMITS.frameBytes).refine(
             (value) => value.length > 0,
             'Snapshot is empty',
@@ -702,6 +710,7 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-update'),
           documentId: LocalAiIdSchema,
+          libraryId: LocalAiIdSchema.optional(),
           // Encoded bound is the frame cap; the decoded limit answers TOO_LARGE.
           update: base64(LOCAL_AGENT_LIMITS.frameBytes).refine(
             (value) => value.length > 0,
@@ -716,6 +725,7 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-sync'),
           documentId: LocalAiIdSchema,
+          libraryId: LocalAiIdSchema.optional(),
           stateVector: base64(LOCAL_AGENT_LIMITS.stateVectorBytes).refine(
             (value) => value.length > 0,
             'State vector is empty',
@@ -725,6 +735,7 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('document-sync-result'),
+          legacyHistoryRetained: z.literal(true).optional(),
           stateVector: base64(LOCAL_AGENT_LIMITS.stateVectorBytes),
         })
         .strict(),
@@ -732,6 +743,7 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-close'),
           documentId: LocalAiIdSchema,
+          libraryId: LocalAiIdSchema.optional(),
         })
         .strict(),
       // Long-lived: agent writes stream back until the helper retires or a new subscriber replaces it.
@@ -740,6 +752,7 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-agent-update'),
           documentId: LocalAiIdSchema,
+          libraryId: LocalAiIdSchema.optional(),
           update: base64(LOCAL_AGENT_LIMITS.frameBytes),
           part: UpdatePartSchema.optional(),
         })
@@ -749,12 +762,14 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('editor-request-cancel'),
+          libraryId: LocalAiIdSchema.optional(),
           requestToken: LocalAiIdSchema,
         })
         .strict(),
       z
         .object({
           kind: z.literal('editor-request'),
+          libraryId: LocalAiIdSchema.optional(),
           requestToken: LocalAiIdSchema,
           request: LocalAgentEditorRequestSchema,
         })
@@ -762,6 +777,7 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('editor-response'),
+          libraryId: LocalAiIdSchema.optional(),
           requestToken: LocalAiIdSchema,
           result: LocalAgentEditorResultSchema.nullable(),
           error: LocalAgentEditorErrorSchema.nullable(),
@@ -772,6 +788,7 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('document-resync-required'),
           documentId: LocalAiIdSchema,
+          libraryId: LocalAiIdSchema.optional(),
         })
         .strict(),
     ]),

@@ -513,7 +513,7 @@ export const LocalAiEnvelopeSchema = z
           error: z.literal('UNAVAILABLE').optional(),
         })
         .strict(),
-      z.object({ kind: z.literal('ok') }).strict(),
+      z.object({ kind: z.literal('ok'), legacyHistoryRetained: z.literal(true).optional() }).strict(),
       z
         .object({
           kind: z.literal('error'),
