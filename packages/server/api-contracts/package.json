@@ -11,6 +11,7 @@
     "./specialized-work/transport": "./src/specialized-work/transport.js",
     "./local-ai/helper": "./src/local-ai/helper.ts",
     "./mcp-host/authority": "./src/mcp-host/authority.ts",
+    "./mcp-host/design-tools": "./src/mcp-host/design-tools.ts",
     "./mcp-host/relay": "./src/mcp-host/relay.ts",
     "./mcp-host/tool-activity": "./src/mcp-host/toolActivity.ts",
     "./product-access": "./src/product-access/types.ts"
