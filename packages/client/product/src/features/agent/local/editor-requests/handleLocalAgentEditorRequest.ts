@@ -1,7 +1,8 @@
-import type {
-  LocalAgentEditorRequest,
-  LocalAgentGeometryResult,
-  LocalAgentRenderResult,
+import {
+  LOCAL_AGENT_EDITOR_TIMEOUTS,
+  type LocalAgentEditorRequest,
+  type LocalAgentGeometryResult,
+  type LocalAgentRenderResult,
 } from '@repo/api-contracts/local-ai/helper';
 import { createSceneRasterizer, type SceneRasterizerV1 } from '@repo/renderer';
 import {
@@ -11,7 +12,10 @@ import {
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getClientHost, LocalAgentEditorRequestError } from '@/platform';
 import { getWorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import { editorFontResourceSource, type FontResourceSource } from './localEditorFonts';
+import {
+  editorFontResourceSource,
+  type FontResourceSource,
+} from './localEditorFonts';
 import { measureLocalGeometry } from './measureLocalGeometry';
 import { renderLocalLook } from './renderLocalLook';
 
@@ -33,8 +37,52 @@ export interface LocalAgentEditorRequestDeps {
  * Answers one thing the on-device agent asks of the editor. The request names an open local
  * document (an unknown one is `unavailable`), but what is measured or drawn is the design text
  * the request carries; the document only serves its images.
+ *
+ * The work stops when `signal` aborts (the subscription ended) or once the helper's own budget
+ * for the op has passed: the helper answers the agent `timeout` then and ignores a late answer,
+ * so going on would only hold the shared renderer. Past the budget this rejects `timeout`.
  */
 export async function handleLocalAgentEditorRequest(
+  request: LocalAgentEditorRequest,
+  signal: AbortSignal,
+  deps: LocalAgentEditorRequestDeps,
+): Promise<LocalAgentGeometryResult | LocalAgentRenderResult> {
+  const budgetMs =
+    request.op === 'geometry'
+      ? LOCAL_AGENT_EDITOR_TIMEOUTS.geometryMs
+      : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () =>
+      deadline.abort(
+        new LocalAgentEditorRequestError(
+          'timeout',
+          `the editor did not answer within ${budgetMs} ms`,
+        ),
+      ),
+    budgetMs,
+  );
+  const bounded = AbortSignal.any([signal, deadline.signal]);
+  try {
+    return await untilAborted(answer(request, bounded, deps), bounded);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `work`, or the signal's reason once it aborts, whichever comes first. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+async function answer(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
@@ -75,5 +123,6 @@ export function createLocalAgentEditorRequestHandler(
       (rasterizer ??= createSceneRasterizer(getClientHost().detachedRenderer)),
     fonts: editorFontResourceSource,
   };
-  return (request, signal) => handleLocalAgentEditorRequest(request, signal, deps);
+  return (request, signal) =>
+    handleLocalAgentEditorRequest(request, signal, deps);
 }
