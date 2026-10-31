@@ -18,6 +18,10 @@ import { editorWorkSurfacePanes } from '@/features/editor/core/workspace/useWork
 import { SplitPaneTile } from './SplitPaneTile';
 import { createPortal } from 'react-dom';
 import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
+import { useEditorMode } from '@/features/editor/core/code-mode/CodeModeContext';
+import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
+import { MainCanvasOpening } from './MainCanvasOpening';
+import { CodeModeStartingProject } from './CodeModeStartingProject';
 
 /**
  * The window-pinned surface behind the Main opening, offset back by the
@@ -50,40 +54,54 @@ function canvasSurfaceStyle(
  */
 export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
+  const code = useEditorMode() === 'code';
+  const browserCutout = usePipCutoutRef();
+  const trayCutout = usePipCutoutRef();
   const tileSlots = useSplitPaneTileSlots();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
-  const mainContent = editor?.mainContent;
+  const mainContent = code
+    ? editor?.presentation?.content
+    : editor?.mainContent;
   const publishOutlet = editor?.publishOutlet;
   const outlet = useCallback(
     (element: HTMLDivElement | null) => publishOutlet?.('side', element),
     [publishOutlet],
   );
   const mainOutlet = useCallback(
-    (element: HTMLDivElement | null) => publishOutlet?.('main', element),
-    [publishOutlet],
+    (element: HTMLDivElement | null) => {
+      const releaseCutout = browserCutout(element);
+      const target = code ? 'presentation' : 'main';
+      publishOutlet?.(target, element);
+      return () => {
+        releaseCutout?.();
+        publishOutlet?.(target, null);
+      };
+    },
+    [publishOutlet, browserCutout, code],
   );
   const rect =
     visible.width > 0
       ? visible
       : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  const { side: presentation, panes } = editor
-    ? editorWorkSurfacePanes(
-        editor,
-        rect.width,
-        rect.height,
-        WORK_SURFACE_PANE_INSET,
-      )
-    : {
-        side: 'none' as const,
-        panes: workSurfacePanes(
+  const { side: presentation, panes } =
+    editor && !code
+      ? editorWorkSurfacePanes(
+          editor,
           rect.width,
           rect.height,
-          undefined,
-          'none',
           WORK_SURFACE_PANE_INSET,
-        ),
-      };
+        )
+      : {
+          side: 'none' as const,
+          panes: workSurfacePanes(
+            rect.width,
+            rect.height,
+            undefined,
+            'none',
+            WORK_SURFACE_PANE_INSET,
+          ),
+        };
   const resize = useCanvasSplitResize(panes.contentWidth);
   const hidden = !panes.mainVisible;
   const mainLeft = rect.x + panes.main.left;
@@ -98,7 +116,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
   // pane out of it and casts no pane shadow.
   const pickerShown =
     !side || side.adapter.descriptor.resource.kind === 'tools';
-  const mainIsCanvas = panes.mainVisible && !mainContent;
+  const mainIsCanvas = !code && panes.mainVisible && !mainContent;
   const sideIsCanvas = !!side?.adapter.canvasSession;
   const leftCanvas =
     presentation === 'split' && mainIsCanvas && sideIsCanvas && panes.side
@@ -113,39 +131,49 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
 
   return (
     <>
+      <MainCanvasOpening
+        hidden={hidden || !!mainContent}
+        designRect={{
+          x: mainLeft,
+          y: mainTop,
+          width: panes.main.width,
+          height: panes.main.height,
+        }}
+      >
+        {(floating, opening) => (
+          <div
+            data-canvas-surface='window'
+            className='absolute left-0 top-0 h-screen w-screen'
+            inert={!!mainContent || floating}
+            aria-hidden={!!mainContent || floating || undefined}
+            style={{
+              ...canvasSurfaceStyle(
+                floating ? 0 : mainLeft,
+                floating ? 0 : mainTop,
+                {
+                  left: 0,
+                  top: 0,
+                  width: opening.width,
+                  height: opening.height,
+                },
+              ),
+              visibility: mainContent && !floating ? 'hidden' : undefined,
+            }}
+          >
+            {main}
+          </div>
+        )}
+      </MainCanvasOpening>
       <div
-        role='region'
-        aria-label='Main canvas pane'
-        aria-hidden={hidden || undefined}
-        inert={hidden}
-        data-canvas-opening
-        className='absolute z-0 overflow-clip'
+        ref={mainOutlet}
+        className='absolute z-0 overflow-hidden'
         style={{
           ...place(panes.main),
+          pointerEvents: mainContent || code ? 'auto' : 'none',
           visibility: hidden ? 'hidden' : undefined,
         }}
       >
-        {/* The pane is only an opening over the same full-window surface used
-            beneath Tokens. Resizing it never allocates a new Main drawable:
-            the surface is offset back by the opening's own origin, so it stays
-            pinned to the window wherever the opening moves. */}
-        <div
-          data-canvas-surface='window'
-          className='absolute left-0 top-0 h-screen w-screen'
-          inert={!!mainContent}
-          aria-hidden={!!mainContent || undefined}
-          style={{
-            ...canvasSurfaceStyle(mainLeft, mainTop, panes.main),
-            visibility: mainContent ? 'hidden' : undefined,
-          }}
-        >
-          {main}
-        </div>
-        <div
-          ref={mainOutlet}
-          className='absolute inset-0 overflow-hidden'
-          style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
-        />
+        {code && !mainContent ? <CodeModeStartingProject /> : null}
       </div>
       {panes.side && editor ? (
         <div
@@ -180,6 +208,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
           this rounds the panes'. Pointer-transparent — the margins are
           nobody's canvas. */}
       <div
+        ref={trayCutout}
         aria-hidden='true'
         data-pane-tray=''
         className='pointer-events-none absolute z-0'

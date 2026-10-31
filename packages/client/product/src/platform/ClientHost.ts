@@ -33,9 +33,7 @@ export type ProviderPreparationProgress =
 
 export interface LocalAiHost {
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
-  localFile?(
-    request: import('@repo/api-contracts').LocalFileRequest,
-  ): Promise<
+  localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
     | (import('@repo/api-contracts').AgentLocalFile & {
         previewUrl: string;
         /** Desktop association lookup; absent on platforms without native file opening. */
@@ -62,7 +60,7 @@ export interface LocalAiHost {
     input: import('@repo/api-contracts').CodeProjectLocalInput,
     operationId: string,
     signal?: AbortSignal,
-  ): Promise<import('@repo/api-contracts').CodeProjectResult>;
+  ): Promise<import('@repo/api-contracts').CodeProjectLocalResult>;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
 

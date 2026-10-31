@@ -255,6 +255,33 @@ describe('native browser session', () => {
     ]);
     expect(session.getSnapshot().url).toBe('http://localhost:5173/editor');
   });
+  it('rejects unconfirmed native closure and retries it while keeping the session terminal', async () => {
+    const failed = deferred();
+    let attempts = 0;
+    const native = transport(
+      vi.fn(async (command: string) => {
+        if (command === 'browser_close' && ++attempts === 1)
+          await failed.promise;
+        return undefined;
+      }),
+    );
+    const session = native.host.create({ id: 'retry-close' });
+    await session.readiness;
+    const closing = session.close();
+    expect(session.close()).toBe(closing);
+    const rejected = expect(closing).rejects.toThrow('Native guest still open');
+    failed.reject(new Error('Native guest still open'));
+    await rejected;
+    expect(session.getSnapshot().error).toBe('Native guest still open');
+    await session.navigate('http://localhost:5173/after-close');
+    expect(
+      native.invoke.mock.calls.some(([name]) => name === 'browser_navigate'),
+    ).toBe(false);
+    await session.close();
+    await session.close();
+    expect(attempts).toBe(2);
+  });
+
   it('closing during creation cancels queued navigation and cleans up only after native creation settles', async () => {
     const creating = deferred();
     const invoke = vi.fn(

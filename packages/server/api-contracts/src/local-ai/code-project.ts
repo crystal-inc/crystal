@@ -49,6 +49,12 @@ export type CodeProjectInput = z.infer<typeof CodeProjectInputSchema>;
 export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({ action: z.literal('list'), allWorkspaces: z.literal(true) }),
   CodeProjectInputSchema,
+  z.strictObject({ action: z.literal('reserve'), leaseId: z.string().uuid() }),
+  z.strictObject({
+    action: z.literal('release'),
+    leaseId: z.string().uuid(),
+    projectId: z.string().min(1).max(200).optional(),
+  }),
   z.strictObject({
     action: z.literal('start_preview'),
     projectId: z.string().min(1).max(200),
@@ -84,6 +90,20 @@ export const CodeProjectResultSchema = z.union([
   }),
 ]);
 export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
+/** Reservation controls stay local; agent tool results retain their public schema. */
+export const CodeProjectLocalResultSchema = z.union([
+  CodeProjectResultSchema,
+  z.strictObject({
+    reservation: z.strictObject({
+      project: CodeProjectSchema.nullable(),
+      leaseId: z.string().uuid().nullable(),
+    }),
+  }),
+  z.strictObject({ released: z.boolean(), retained: z.boolean() }),
+]);
+export type CodeProjectLocalResult = z.infer<
+  typeof CodeProjectLocalResultSchema
+>;
 export const CODE_PROJECT_DESCRIPTION =
   'Create, attach, list or inspect local projects. Create defaults to React + TypeScript + Vite with npm; template="empty" creates an empty directory. Attach preserves existing files. Work in the returned absolute directory. set_preview_command saves the startup command; open_preview starts the preview when needed and returns its process and URL. After restarting it yourself, register the new process and URL with register_preview_process.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(

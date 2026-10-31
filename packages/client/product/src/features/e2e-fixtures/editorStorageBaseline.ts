@@ -18,6 +18,9 @@ export function resetE2EEditorStorageBaseline(): void {
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorWidth);
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorCollapsed);
   editorStorage.remove(EDITOR_STORAGE_KEYS.workSpaceWidth);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.workSpaceCollapsed);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.codeWorkSpaceWidth);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.codeWorkSpaceCollapsed);
   editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarCollapsed);
   editorStorage.set(
     EDITOR_STORAGE_KEYS.canvasPreferences,

@@ -162,8 +162,14 @@ pub enum BrowserOcclusionKind {
     Backdrop,
 }
 
+#[derive(Clone, Deserialize)]
+pub struct BrowserOverlayShadow {
+    pub blur: f64,
+    pub color: [f64; 4],
+}
+
 /// Trusted product overlays, in window CSS pixels.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct BrowserOcclusion {
     #[serde(default = "overlay_is_interactive")]
     pub interactive: bool,
@@ -176,6 +182,8 @@ pub struct BrowserOcclusion {
     pub width: f64,
     pub height: f64,
     pub radius: f64,
+    #[serde(default)]
+    pub shadows: Vec<BrowserOverlayShadow>,
 }
 
 fn overlay_is_interactive() -> bool {

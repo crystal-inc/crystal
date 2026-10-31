@@ -1,3 +1,6 @@
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
@@ -17,6 +20,29 @@ const pageView = vi.hoisted(() => ({
   },
 }));
 const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
+const canvasSpace = vi.hoisted(() => ({
+  current: null as ReturnType<
+    typeof import('@/features/editor/core/workspace/EditorSpaceContext').useEditorSpace
+  >,
+}));
+vi.mock(
+  '@/features/editor/core/workspace/EditorSpaceContext',
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import('@/features/editor/core/workspace/EditorSpaceContext')
+      >();
+    return {
+      ...original,
+      useEditorSpace: () => {
+        const value = original.useEditorSpace();
+        if (value) canvasSpace.current = value;
+        return value;
+      },
+    };
+  },
+);
+
 const navigation = vi.hoisted(() => ({
   navigate: vi.fn(),
   back: vi.fn(),
@@ -71,6 +97,19 @@ vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
     ...navigation,
   }),
 }));
+// The canvas renderer is replaced below; keep its real state ports available to the mode switch.
+vi.mock(
+  '@/features/editor/core/workspace/CanvasSessionContext',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/CanvasSessionContext')
+    >()),
+    useCanvasSession: () => ({
+      document: { id: 'workspace-1' },
+      binding: { state: mainCanvasViewState, isCurrent: () => true },
+    }),
+  }),
+);
 vi.mock('@/features/editor/ui/editor', async () => {
   const { EditorContent } =
     await import('@/features/editor/ui/editor/components/Content');
@@ -146,9 +185,115 @@ afterEach(() => {
   useViewportStore.getState().resetViewport();
   pageView.current.pages[0]!.emptyCanvasIntroPending = false;
   sceneRootIds.current = [];
+  mainCanvasViewState.selection.getState().clearSelection();
+  canvasSpace.current = null;
 });
 
 describe('editor work space', () => {
+  it('remembers separate Design and Code chat widths and collapsed states across switches and remounts', async () => {
+    const mounted = await renderEditor();
+    const { user } = mounted;
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    const width = () =>
+      within(screen.getByRole('region', { name: 'AI chat' }))
+        .getByRole('separator')
+        .getAttribute('aria-valuenow');
+    const resize = async (keys: string) => {
+      const handle = within(
+        screen.getByRole('region', { name: 'AI chat' }),
+      ).getByRole('separator');
+      handle.focus();
+      await user.keyboard(keys);
+    };
+    await resize('[ArrowRight]');
+    expect(width()).toBe('428');
+    await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(width()).toBe('560');
+    await resize('[ArrowRight][ArrowRight]');
+    expect(width()).toBe('576');
+    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Design' }));
+    expect(width()).toBe('428');
+    await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open chat' }));
+    expect(width()).toBe('576');
+    await user.click(screen.getByRole('button', { name: 'Design' }));
+    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
+    mounted.unmount();
+    const next = await renderEditor();
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    await next.user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(width()).toBe('576');
+    await next.user.click(screen.getByRole('button', { name: 'Design' }));
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    await next.user.click(screen.getByRole('button', { name: 'New task' }));
+    expect(width()).toBe('428');
+  });
+
+  it('preserves Design selection and saved maximize state when the mode switch enters and exits Code', async () => {
+    const { user } = await renderWithProductData(
+      <EditorSpaceProvider>
+        <PrimaryLayout workspaceId='workspace-1' />
+      </EditorSpaceProvider>,
+      {
+        workspaceId: 'workspace-1',
+        agentService: createFakeAgentSessionService().service,
+      },
+    );
+    const selection = mainCanvasViewState.selection;
+    act(() => {
+      selection.getState().select(nodeSceneTarget('selected-design-node'));
+      canvasSpace.current!.layoutOwner.maximize('main');
+    });
+    const designSelection = selection.getState().selection;
+    const designLayout = canvasSpace.current!.layoutOwner.getSnapshot();
+    expect(designSelection.targets.size).toBe(1);
+    expect(designLayout.maximizedPaneId).toBe('main');
+    await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(selection.getState().selection).toBe(designSelection);
+    expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
+    await user.click(screen.getByRole('button', { name: 'Design' }));
+    expect(selection.getState().selection).toBe(designSelection);
+    expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
+  });
+
+  it('opens a new task on entering Code with no conversation selected, without closing its panel again', async () => {
+    const { user, fake } = await renderEditor();
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('Project previews are available in the desktop app.'),
+    ).toBeTruthy();
+  });
+
+  it('reopens the selected chat when entering Code instead of replacing it with a new task', async () => {
+    const { user, fake } = await renderEditor();
+    await user.click(
+      screen.getByRole('button', { name: 'Send canvas prompt' }),
+    );
+    await waitFor(() =>
+      expect(fake.service.createSession).toHaveBeenCalledOnce(),
+    );
+    await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalled());
+    const submittedSession = vi.mocked(fake.service.sendMessage).mock
+      .calls[0]![0].sessionId;
+    const subscriptions = vi.spyOn(fake.service.timelines, 'subscribe');
+    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
+    subscriptions.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    expect(subscriptions).toHaveBeenCalledWith(
+      submittedSession,
+      expect.any(Function),
+    );
+    expect(fake.service.createSession).toHaveBeenCalledOnce();
+  });
+
   it('opens Tokens in the work row under its titlebar and closes it', async () => {
     const { user } = await renderEditor();
     await user.click(screen.getByRole('button', { name: 'Tokens' }));

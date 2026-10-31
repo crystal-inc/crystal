@@ -1,5 +1,6 @@
 import type {
   AutoLayoutSizingPreviewPort,
+  CanvasPointing,
   ContainerLabelSource,
   SceneRevealPort,
   CanvasAnimationPort,
@@ -13,6 +14,7 @@ export interface CanvasEyedropperPort {
 
 export interface CanvasEngineResetPort {
   readonly id: string;
+  readonly pointing?: CanvasPointing;
   readonly sceneReveal?: SceneRevealPort;
   readonly canvasAnimations?: CanvasAnimationPort;
   readonly containerLabels?: ContainerLabelSource;

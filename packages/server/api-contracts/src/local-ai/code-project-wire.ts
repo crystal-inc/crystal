@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   CodeProjectInputSchema,
   CodeProjectResultSchema,
+  CodeProjectLocalResultSchema,
+  type CodeProjectLocalResult,
   type CodeProjectInput,
   type CodeProjectResult,
 } from './code-project';
@@ -17,3 +19,8 @@ export const CodeProjectCallSchema = z
 export const CodeProjectWireResultSchema = z.custom<CodeProjectResult>(
   (value) => CodeProjectResultSchema.safeParse(value).success,
 );
+
+export const CodeProjectLocalWireResultSchema =
+  z.custom<CodeProjectLocalResult>(
+    (value) => CodeProjectLocalResultSchema.safeParse(value).success,
+  );

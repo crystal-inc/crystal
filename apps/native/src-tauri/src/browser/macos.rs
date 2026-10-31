@@ -740,6 +740,11 @@ pub fn update_view_with_occlusions(
                 || clip.width < 0.
                 || clip.height < 0.
                 || clip.radius < 0.
+                || clip.shadows.len() > 4
+                || clip.shadows.iter().any(|shadow| {
+                    !shadow.blur.is_finite() || shadow.blur < 0. || shadow.blur > 128.
+                        || shadow.color.iter().any(|n| !n.is_finite() || *n < 0. || *n > 1.)
+                })
                 || clip
                     .color
                     .iter()
@@ -845,7 +850,7 @@ fn cut_out_overlays(
                 width: clip.width,
                 height: clip.height,
                 radius,
-                ..*clip
+                ..clip.clone()
             });
         }
 
@@ -885,6 +890,27 @@ fn cut_out_overlays(
                 backdrops.push(shade);
             }
             continue;
+        }
+        // The container mask below removes the shadow caster itself, leaving
+        // only its falloff above the live page outside the transparent opening.
+        for shadow in &clip.shadows {
+            let path = CGMutablePath::new();
+            unsafe {
+                CGMutablePath::add_rounded_rect(Some(&path), std::ptr::null(), hole, radius, radius);
+            }
+            let shade = CAShapeLayer::layer();
+            shade.setFrame(bounds);
+            shade.setPath(Some(&path));
+            let [r, g, b, a] = shadow.color;
+            let color = CGColor::new_srgb(r, g, b, 1.);
+            shade.setShadowColor(Some(&color));
+            shade.setShadowOpacity(a as f32);
+            shade.setShadowRadius(shadow.blur / 2.);
+            shade.setShadowOffset(CGSize::new(0., 0.));
+            shade.setShadowPath(Some(&path));
+            shade.setZPosition(1_000_000.);
+            layer.addSublayer(&shade);
+            backdrops.push(shade);
         }
         let path = CGMutablePath::new();
         unsafe {

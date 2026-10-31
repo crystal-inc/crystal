@@ -3,7 +3,7 @@ import { RemoteSceneProjection } from '../core/RemoteSceneProjection';
 import { autoLayoutCanvasPreviewStore } from '../systems/AutoLayoutCanvasPreviewStore';
 import type { AutoLayoutSizingPreviewPort } from '../systems/autoLayoutSizingPreview';
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
-import type { CanvasStateProvider } from '../types';
+import type { CanvasPointing, CanvasStateProvider } from '../types';
 import type {
   SharedEngineContext,
   EnginePlugin,
@@ -208,6 +208,26 @@ const SETTLE_MAX_FRAMES = 240;
  * the WebGL surface.
  */
 export class RenderCoreCanvasEngine {
+  readonly pointing: CanvasPointing = {
+    resolveTarget: (point, primary) =>
+      this.destroyed || this.presentationResetting
+        ? null
+        : (this.context
+            ?.getPlugin<CanvasPointing>('selection')
+            ?.resolveTarget(point, primary) ?? null),
+    resolveClickTarget: (point, primary, additive) =>
+      this.destroyed || this.presentationResetting
+        ? null
+        : (this.context
+            ?.getPlugin<CanvasPointing>('selection')
+            ?.resolveClickTarget(point, primary, additive) ?? null),
+    cancelClickSequence: () => {
+      this.context
+        ?.getPlugin<CanvasPointing>('selection')
+        ?.cancelClickSequence();
+    },
+  };
+
   get canvasAnimations() {
     return this.graphBinding.canvasAnimations;
   }

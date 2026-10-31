@@ -1,3 +1,5 @@
+import { useCodeModeOwner } from '../code-mode/CodeModeContext';
+import { codeModeCanvasVisibility } from '../code-mode/codeModeCanvas';
 import { devTrace } from '@repo/shared';
 import { createSharedResourceBudget } from '@repo/renderer';
 import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudget';
@@ -90,6 +92,7 @@ import { workspaceViewIdentity } from './workspaceViewIdentity';
  */
 interface LiveEngine {
   readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
+  readonly pointing?: RenderCoreCanvasEngine['pointing'];
   readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
   readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
@@ -121,6 +124,7 @@ export function useCanvasEngine(
   session?: CanvasSession,
 ): void {
   const editorSpace = useEditorSpace();
+  const codeMode = useCodeModeOwner();
   const layoutOwner = editorSpace?.layoutOwner;
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
@@ -135,16 +139,11 @@ export function useCanvasEngine(
     const resourceBudgets =
       editorSpace?.resourceBudgets ?? createSharedResourceBudget();
     const budgetVisibility = layoutOwner
-      ? {
-          isVisible: () => {
-            const maximized = layoutOwner.getSnapshot().maximizedPaneId;
-            return (
-              maximized === null ||
-              maximized === (session?.descriptor.paneId ?? 'main')
-            );
-          },
-          subscribe: layoutOwner.subscribe,
-        }
+      ? codeModeCanvasVisibility(
+          layoutOwner,
+          session?.descriptor.paneId ?? 'main',
+          codeMode,
+        )
       : undefined;
     let releaseResourceBudget: (() => void) | null = null;
     const attachResourceBudget = (
@@ -220,6 +219,10 @@ export function useCanvasEngine(
       if (!entry || !canPublish()) return;
       publishOrigin();
     });
+    // Moving a PiP changes its coordinate origin without resizing the window-sized surface.
+    const stopOriginPlacement = opening
+      ? observeOpeningPlacement(opening, publishOrigin)
+      : undefined;
 
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
@@ -425,6 +428,7 @@ export function useCanvasEngine(
         id: `canvas-engine-${nextCanvasEngineId++}`,
         autoLayoutPreview: live.autoLayoutPreview,
         containerLabels: live.containerLabels,
+        pointing: live.pointing,
         sceneReveal: live.sceneReveal,
         canvasAnimations: live.canvasAnimations,
         eyedropper:
@@ -770,6 +774,7 @@ export function useCanvasEngine(
       releaseStyleReadiness = null;
       detachAccessibility();
       resizeObserver.disconnect();
+      stopOriginPlacement?.();
       teardownCurrentEngine();
       if (!editorSpace) resourceBudgets.dispose();
     };

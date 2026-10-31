@@ -8,6 +8,7 @@ export { nodeUsesComponentAccent } from './rendering/helpers/componentAccent';
 // Types
 export type {
   CanvasStateProvider,
+  CanvasPointing,
   SelectionInteractionCompletion,
   DirtyFlags,
   InteractionMode,

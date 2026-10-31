@@ -525,8 +525,9 @@ export class ChromeProducer {
     // This is only the half that short-circuits. A resize / rotate / scale hides
     // the knobs too, further down the chain through `transformActive`, which the
     // concrete collector also reads for itself.
+    const readOnly = !ctx.state.isEditable();
     const cornerHandlesHiddenOutright =
-      focused || selectionVisibility?.cornerRadius === false;
+      readOnly || focused || selectionVisibility?.cornerRadius === false;
     const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&
@@ -549,14 +550,15 @@ export class ChromeProducer {
 
     // Focus mode hides the path-edit overlay with the rest of the editing
     // chrome, through the same `focused` gate.
-    const pathEditVertices = focused
-      ? []
-      : collectPathEditChrome({
-          editingPathId,
-          graph: resolvedGraph,
-          presence: EVALUATED_SCENE_PRESENCE,
-          worldTransformCache: wtc,
-        });
+    const pathEditVertices =
+      readOnly || focused
+        ? []
+        : collectPathEditChrome({
+            editingPathId,
+            graph: resolvedGraph,
+            presence: EVALUATED_SCENE_PRESENCE,
+            worldTransformCache: wtc,
+          });
 
     // Layout-grid overlay bands (L2b) — the SECOND O(scene) collector (#6). EVERY
     // frame-with-grids in the scene, not just the selection (the reference tool
@@ -646,7 +648,7 @@ export class ChromeProducer {
     if (dirty !== undefined && (dirty.tokens || dirty.nodes.size > 0)) {
       this.labelPreparation.invalidate();
     }
-    const labelSource = ctx.lodFlags.showContainerLabels
+    const labelSource = this.containerLabelsVisible()
       ? this.labelPreparation.read()
       : null;
     const scaleChanged = viewport.scale !== this.lastScale;
@@ -686,6 +688,7 @@ export class ChromeProducer {
     const autoLayout = collectAutoLayoutCanvasChrome({
       context: ctx,
       sceneRead,
+      readOnly,
       activeHit: spacingPointer?.activeHit,
       hoverHit:
         visualTarget === undefined ? spacingPointer?.target : visualTarget,
@@ -821,7 +824,10 @@ export class ChromeProducer {
       selectedIds,
       hoveredId,
       theme,
-      lodFlags: ctx.lodFlags,
+      lodFlags: {
+        ...ctx.lodFlags,
+        showContainerLabels: this.containerLabelsVisible(),
+      },
       measure: this.measure,
       focusFrameId,
     };
@@ -846,6 +852,14 @@ export class ChromeProducer {
     });
   }
 
+  private containerLabelsVisible(): boolean {
+    return (
+      !this.disposed &&
+      (this.context.state.getContainerLabelVisibility?.() === 'visible' ||
+        this.context.lodFlags.showContainerLabels)
+    );
+  }
+
   /**
    * Screen-space hit test for click-to-select on a container's NAME label — the
    * render-core provider behind `getPlugin('containerLabels')` that
@@ -858,7 +872,7 @@ export class ChromeProducer {
    * Returns the node id under the point, or null.
    */
   private labelHitQuads(): LabelHitInfo[] {
-    if (!this.context.lodFlags.showContainerLabels) return [];
+    if (!this.containerLabelsVisible()) return [];
     const source = this.labelPreparation.read();
     const laid = laidOutContainerLabels(
       this.labelInputs(source?.graph),
@@ -875,8 +889,7 @@ export class ChromeProducer {
   }
 
   readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
-    if (this.disposed || !this.context.lodFlags.showContainerLabels)
-      return null;
+    if (!this.containerLabelsVisible()) return null;
     const label = this.laidOutLabels.current.find(
       (item) => item.nodeId === nodeId,
     );
