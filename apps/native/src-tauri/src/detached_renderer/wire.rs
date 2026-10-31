@@ -333,7 +333,11 @@ mod tests {
                     "accepted": [0.000_001, 8],
                     "rejected": [-1, 0, 8.000_001]
                 },
-                "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] }
+                "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] },
+                "viewportWorldDimension": {
+                    "accepted": [0.000_001, 1_048_576],
+                    "rejected": [0, 1_048_577]
+                }
             })
         );
         assert_eq!(

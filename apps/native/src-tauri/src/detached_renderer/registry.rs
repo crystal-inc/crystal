@@ -7,6 +7,11 @@ use render_core::native_api::{
 };
 
 pub(crate) const MAX_DETACHED_RENDER_SESSIONS: usize = 4;
+/// A viewport's WORLD size, which is not a surface: the surface it is drawn on
+/// is `ceil(world * scale)` device pixels, held to the surface limits by
+/// `validate_resize`. A tall page is drawn at a smaller scale, not refused.
+/// Mirrors `viewportWorldDimension` in the shared wire fixture.
+const MAX_VIEWPORT_WORLD_DIMENSION: f32 = 1_048_576.0;
 pub(crate) const SESSION_CAP: &str = "detached-renderer: session-cap";
 pub(crate) const SHUTDOWN: &str = "detached-renderer: shutdown";
 pub(crate) const UNKNOWN_SESSION: &str = "detached-renderer: unknown-session";
@@ -1333,8 +1338,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
             || x != 0.0
             || y != 0.0
             || !(0.0 < scale && scale <= 8.0)
-            || !(0.0 < width && width <= 8_192.0)
-            || !(0.0 < height && height <= 8_192.0)
+            || !(0.0 < width && width <= MAX_VIEWPORT_WORLD_DIMENSION)
+            || !(0.0 < height && height <= MAX_VIEWPORT_WORLD_DIMENSION)
             || dpr != 1.0
         {
             return Err(INVALID_PAYLOAD.to_owned());
