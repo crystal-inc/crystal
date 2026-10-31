@@ -64,7 +64,7 @@ pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Ch
 #[tauri::command]
 pub async fn local_agent_rpc(request: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     if request["kind"] != "agent-rpc" { return Err("LOCAL_AGENT_INVALID_REQUEST".into()); }
-    state.stream(request_id, request, channel).await
+    state.agent_rpc(request_id, request, channel).await
 }
 
 #[tauri::command]
