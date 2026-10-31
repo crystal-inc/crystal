@@ -56,28 +56,37 @@ export async function uploadAgentAttachments(input: Readonly<{
   baseUrl: string;
   getAuthorization(): Promise<RequestAuthorization>;
   signal?: AbortSignal;
+  assertActive?(): void;
   upload?: typeof uploadStagedBytes;
 }>): Promise<readonly string[]> {
   const upload = input.upload ?? uploadStagedBytes;
   const ids: string[] = [];
+  const assertActive = () => { input.signal?.throwIfAborted(); input.assertActive?.(); };
   for (const attachment of input.attachments) {
-    input.signal?.throwIfAborted();
+    assertActive();
     if (attachment.kind === 'link') {
       if (!attachment.url) throw new AttachmentUploadError('unreadable', attachment.name);
-      ids.push((await input.gateway.attachUrl({ sessionId: input.sessionId, url: attachment.url })).attachmentId);
+      const attached = await input.gateway.attachUrl({ sessionId: input.sessionId, url: attachment.url });
+      assertActive();
+      ids.push(attached.attachmentId);
       continue;
     }
     if (!attachment.file) throw new AttachmentUploadError('unreadable', attachment.name);
     let file: File;
     try { file = await attachment.file.toFile(); }
     catch (cause) { throw new AttachmentUploadError('unreadable', attachment.name, { cause }); }
+    assertActive();
     const mediaType = attachmentMediaType(attachment.name, file.type || attachment.file.mediaType);
     if (!mediaType) throw new AttachmentUploadError('unsupported', attachment.name);
     if (file.size === 0) throw new AttachmentUploadError('unreadable', attachment.name);
     if (file.size > AGENT_ATTACHMENT_MAX_BYTES) throw new AttachmentUploadError('too-large', attachment.name);
     const bytes = new Uint8Array(await file.arrayBuffer());
+    assertActive();
+    const sha256 = await sha256Async(bytes);
+    assertActive();
     const name = attachment.name.slice(0, 255);
-    const grant = await input.gateway.prepareAttachmentUpload({ sessionId: input.sessionId, name, mediaType, byteLength: bytes.byteLength, sha256: await sha256Async(bytes) });
+    const grant = await input.gateway.prepareAttachmentUpload({ sessionId: input.sessionId, name, mediaType, byteLength: bytes.byteLength, sha256 });
+    assertActive();
     await upload({
       url: new URL(grant.uploadUrl, input.baseUrl).href,
       bytes,
@@ -86,7 +95,10 @@ export async function uploadAgentAttachments(input: Readonly<{
       getAuthorization: input.getAuthorization,
       ...(input.signal ? { signal: input.signal } : {}),
     });
-    ids.push((await input.gateway.completeAttachmentUpload({ sessionId: input.sessionId, uploadId: grant.uploadId, name, mediaType })).attachmentId);
+    assertActive();
+    const completed = await input.gateway.completeAttachmentUpload({ sessionId: input.sessionId, uploadId: grant.uploadId, name, mediaType });
+    assertActive();
+    ids.push(completed.attachmentId);
   }
   return ids;
 }

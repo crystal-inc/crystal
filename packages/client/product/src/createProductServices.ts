@@ -1,3 +1,4 @@
+import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentBytes';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
 import { getClientHost } from './platform';
@@ -165,6 +166,8 @@ export function createProductServices(options: {
       }),
       signal: lifetime.signal,
       onDevice: true,
+      upload: createLocalAgentUpload(localAgent),
+      uploadBaseUrl: 'http://local-agent',
     };
   const localAgentRequest = localAgentRequestFor(undefined);
   let currentDocumentSync: DocumentSyncRuntime | null = null;
@@ -390,7 +393,7 @@ export function createProductServices(options: {
   if (!full) {
     if (!localAgentRequest) return common;
     // Free: the agent exists only on this device, for local documents. Nothing here
-    // reaches the hosted API: no device connection, no uploads.
+    // reaches the hosted API; attachments use the helper transport.
     const agent = createAgentSessionService({
       captureRequest: (documentId) => {
         assertActive();
@@ -399,8 +402,7 @@ export function createProductServices(options: {
         return localAgentRequestFor(documentId)!;
       },
       api: localAgentRequest.api,
-      // Every document here is local, and the on-device agent takes no attachments.
-      attachmentsAvailable: () => false,
+      attachmentsAvailable: () => true,
       connectDevice: async () => ({
         kind: 'unavailable',
         diagnostic: LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
@@ -483,7 +485,7 @@ export function createProductServices(options: {
   const agent = createAgentSessionService({
     captureRequest: captureAgentRequest,
     attachmentsAvailable: (documentId) =>
-      getWorkspaceOriginKind(documentId) !== 'local',
+      getWorkspaceOriginKind(documentId) !== 'local' || !!localAgent,
     localFiles: () => options.localHost?.()?.localFile,
     api,
     connectDevice: () => {
