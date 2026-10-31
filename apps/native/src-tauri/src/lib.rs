@@ -775,6 +775,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_mcp::local_mcp_start,
             #[cfg(target_os = "macos")]
+            local_mcp::local_mcp_authorize_host,
+            #[cfg(target_os = "macos")]
             local_mcp::local_mcp_stop,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,

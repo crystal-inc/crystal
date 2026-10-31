@@ -1,3 +1,8 @@
+import type {
+  McpHostBinding,
+  LocalMcpHostScope,
+  LocalMcpHostAuthorization,
+} from '@repo/api-contracts/mcp-host/authority';
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { HapticFeedback } from '@repo/ui-kit/feedback/haptics';
 import type { LocalLibraryHost } from './localLibrary';
@@ -519,7 +524,10 @@ export interface LocalAgentHost {
    * updates and answers its own state vector, against which the editor pushes what the
    * replica lacks. Rejects `NOT_OPEN` when the helper holds no replica of the document.
    */
-  syncDocument(documentId: string, stateVector: Uint8Array): Promise<Uint8Array>;
+  syncDocument(
+    documentId: string,
+    stateVector: Uint8Array,
+  ): Promise<Uint8Array>;
   closeDocument(documentId: string): Promise<void>;
   subscribeAgentUpdates(
     listener: (update: LocalAgentUpdate) => void,
@@ -574,6 +582,11 @@ export interface ClientHost {
   mcp?: {
     readonly relayOrigin: string;
     resolveRelayOrigin?(): Promise<string>;
+    authorizeLocalHost?(
+      binding: McpHostBinding,
+      scope: LocalMcpHostScope,
+      expiresAt: number,
+    ): Promise<LocalMcpHostAuthorization>;
   };
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;

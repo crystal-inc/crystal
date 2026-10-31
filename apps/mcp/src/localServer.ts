@@ -20,6 +20,7 @@ export async function startLocalServer(options: {
     origin: () => origin,
     allowedOrigins: () => options.hostOrigins,
     verify: createHostAuthority(() => options.apiOrigin),
+    localCredential: options.credential,
   });
   const clientToken = options.credential
     ? relayClientToken(options.credential, bridge.relayId)
