@@ -235,6 +235,16 @@ export const CrystalLocalBoxWireSchema = z
   .strict();
 export type CrystalLocalBoxWire = z.infer<typeof CrystalLocalBoxWireSchema>;
 
+/**
+ * How long the helper waits for the editor's answer to one `editor-request`. The editor holds
+ * itself to the same budget, so work the helper has given up on stops instead of holding the
+ * editor's shared renderer.
+ */
+export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
+  geometryMs: 20_000,
+  renderMs: 60_000,
+} as const;
+
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
   z

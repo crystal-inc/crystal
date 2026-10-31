@@ -1,8 +1,14 @@
-import { expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LOCAL_AGENT_EDITOR_TIMEOUTS } from '@repo/api-contracts/local-ai/helper';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { LocalAgentEditorRequestError } from '@/platform';
 import { handleLocalAgentEditorRequest } from '@/features/agent/local/editor-requests/handleLocalAgentEditorRequest';
-import { crystalPage, fakeRasterizer, fixedGlyphProvider, noFonts } from './_fixtures';
+import {
+  crystalPage,
+  fakeRasterizer,
+  fixedGlyphProvider,
+  noFonts,
+} from './_fixtures';
 
 const GEOMETRY = {
   op: 'geometry' as const,
@@ -36,4 +42,122 @@ it('routes a request for an open document by its op', async () => {
     deps((id) => (id === 'doc' ? doc : undefined)),
   );
   expect(result.op).toBe('geometry');
+});
+
+const RENDER = {
+  op: 'render' as const,
+  documentId: 'doc',
+  crystal: crystalPage(
+    `    <Rect id="a" x={0} y={0} w={10} h={10} fill="#ff0000" />`,
+  ),
+  rootIds: ['a'],
+  maxEdgePx: 64,
+  maxScale: 2,
+  background: '#ffffff',
+};
+
+/** A rasterizer that works until it is told to stop: it settles only on abort. */
+function hangingRasterizer() {
+  const seen: AbortSignal[] = [];
+  const rasterizer = {
+    rasterize: (request: { signal?: AbortSignal }) =>
+      new Promise<never>((_resolve, reject) => {
+        const signal = request.signal!;
+        seen.push(signal);
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      }),
+  };
+  return { rasterizer: rasterizer as never, seen };
+}
+
+describe("the helper's per-op budget", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a look still working after the helper gave up stops and frees the renderer', async () => {
+    vi.useFakeTimers();
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    const { rasterizer, seen } = hangingRasterizer();
+    let settled: unknown;
+    const pending = handleLocalAgentEditorRequest(
+      RENDER,
+      new AbortController().signal,
+      {
+        ...deps((id) => (id === 'doc' ? doc : undefined)),
+        rasterizer: () => rasterizer,
+      },
+    ).then(
+      (value) => (settled = { value }),
+      (error: unknown) => (settled = { error }),
+    );
+    await vi.advanceTimersByTimeAsync(LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs - 1);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.aborted).toBe(false);
+    expect(settled).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(seen[0]!.aborted).toBe(true);
+    expect(settled).toBeDefined();
+    const outcome = settled as { value?: unknown; error?: unknown };
+    if ('error' in outcome)
+      expect(outcome.error).toMatchObject({ code: 'timeout' });
+    else
+      expect(outcome.value).toMatchObject({
+        op: 'render',
+        ok: false,
+        reason: 'timeout',
+      });
+  });
+
+  it('geometry still waiting on fonts after the helper gave up answers timeout', async () => {
+    vi.useFakeTimers();
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    let fontSignal: AbortSignal | undefined;
+    const withText = {
+      ...GEOMETRY,
+      crystal: crystalPage(
+        `    <Text id="t" x={0} y={0} w={300} h={40} autoResize="auto-width">Hello</Text>`,
+      ),
+      rootIds: ['t'],
+    };
+    const pending = handleLocalAgentEditorRequest(
+      withText,
+      new AbortController().signal,
+      {
+        ...deps((id) => (id === 'doc' ? doc : undefined)),
+        fonts: {
+          ...noFonts,
+          ensureResident: (_graph, signal) => {
+            fontSignal = signal;
+            return new Promise<void>(() => {});
+          },
+        },
+      },
+    );
+    const outcome = pending.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(
+      LOCAL_AGENT_EDITOR_TIMEOUTS.geometryMs - 1,
+    );
+    expect(fontSignal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(outcome).resolves.toMatchObject({ code: 'timeout' });
+    expect(fontSignal?.aborted).toBe(true);
+  });
+
+  it('the subscription ending still aborts the work at once', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    const { rasterizer, seen } = hangingRasterizer();
+    const subscription = new AbortController();
+    const pending = handleLocalAgentEditorRequest(RENDER, subscription.signal, {
+      ...deps((id) => (id === 'doc' ? doc : undefined)),
+      rasterizer: () => rasterizer,
+    }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    subscription.abort(new DOMException('gone', 'AbortError'));
+    await pending;
+    expect(seen[0]!.aborted).toBe(true);
+  });
 });
