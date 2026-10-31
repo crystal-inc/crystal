@@ -72,7 +72,7 @@ it.each(['free', 'pro'] as const)('%s local composer stores picked PNG, pasted t
   const services = createProductServices(edition === 'free' ? { context: { kind: 'local-library', accountId: 'test-user', libraryId: 'library' } } : { context: { kind: 'online', access: { schemaVersion: 1, userId: 'test-user', edition: 'pro', revision: '1' } }, session: signedInProductAuth().session });
   releases.push(() => services.dispose?.());
   const agent = services.agent!;
-  expect(agent.attachmentsAvailable(documentId)).toBe(true);
+  expect(agent.attachmentsAvailable?.(documentId)).toBe(true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); releases.push(() => client.clear());
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><AgentSessionProvider service={agent}><WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: documentId, origin: { kind: 'local', accountId: 'test-user', libraryId: 'library' } } }}>{children}</WorkspaceDocumentBindingProvider></AgentSessionProvider></QueryClientProvider>;
   render(<Panel documentId={documentId} />, { wrapper });
@@ -91,7 +91,7 @@ it.each(['free', 'pro'] as const)('%s local composer stores picked PNG, pasted t
   await waitFor(() => expect(calls.some((path) => path.endsWith('/sendMessage'))).toBe(true));
   expect(sentIds).toEqual(['stored-1', 'stored-2', 'stored-url']);
   expect(uploaded.map((bytes) => [...bytes])).toEqual([[...png], [...new TextEncoder().encode('pasted text')]]);
-  agent.openReader(documentId, 'local-session');
+  agent.openReader?.(documentId, 'local-session');
   expect(await agent.readAttachment({ sessionId: 'local-session', attachmentId: 'stored-1' })).toMatchObject({ mediaType: 'image/png', base64: btoa(String.fromCharCode(...png)) });
   expect(network).not.toHaveBeenCalled();
 });
