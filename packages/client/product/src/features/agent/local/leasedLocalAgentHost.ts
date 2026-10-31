@@ -1,3 +1,7 @@
+import type {
+  LocalAgentEditorRequest,
+  LocalAgentEditorResult,
+} from '@repo/api-contracts/local-ai/helper';
 import type { LocalAgentHost } from '@/platform';
 import type { HelperPrincipalLease } from './helperPrincipalLease';
 import { localAgentProcedure } from './localAgentClient';
@@ -37,6 +41,14 @@ export function createLeasedLocalAgentHost(input: {
   lease: HelperPrincipalLease;
   principalId: string;
   assertActive(): void;
+  browser?(
+    request: Extract<LocalAgentEditorRequest, { op: 'browser' }>,
+    signal: AbortSignal,
+  ): Promise<LocalAgentEditorResult>;
+  projectPreview?(
+    request: Extract<LocalAgentEditorRequest, { op: 'project-preview' }>,
+    signal: AbortSignal,
+  ): Promise<LocalAgentEditorResult>;
 }): { host: LocalAgentHost; release(): Promise<void> } {
   const { host, lease, principalId } = input;
   let releasePrincipal: (() => Promise<void>) | undefined;
@@ -45,6 +57,7 @@ export function createLeasedLocalAgentHost(input: {
     releasePrincipal ??= lease.hold(principalId);
     // Rebinds whenever the helper was unbound or bound elsewhere since.
     await lease.bindAgent(principalId);
+    input.assertActive();
   };
   const run = async <T>(
     operation: () => Promise<T>,
@@ -65,7 +78,9 @@ export function createLeasedLocalAgentHost(input: {
     host: {
       bindPrincipal: (principal) => host.bindPrincipal(principal),
       async fetch(request) {
-        const replayable = REPLAYABLE_PROCEDURES.has(localAgentProcedure(request));
+        const replayable = REPLAYABLE_PROCEDURES.has(
+          localAgentProcedure(request),
+        );
         // A body can be read once: keep a copy for the replay.
         const spare = replayable ? request.clone() : undefined;
         let first = true;
@@ -84,7 +99,15 @@ export function createLeasedLocalAgentHost(input: {
         run(() => host.syncDocument(documentId, stateVector), true),
       closeDocument: (documentId) => host.closeDocument(documentId),
       subscribeAgentUpdates: (listener) => host.subscribeAgentUpdates(listener),
-      handleEditorRequests: (handler) => host.handleEditorRequests(handler),
+      handleEditorRequests: (handler) =>
+        host.handleEditorRequests((request, signal) => {
+          input.assertActive();
+          if (request.op === 'browser' && input.browser)
+            return input.browser(request, signal);
+          if (request.op === 'project-preview' && input.projectPreview)
+            return input.projectPreview(request, signal);
+          return handler(request, signal);
+        }),
     },
     async release() {
       const release = releasePrincipal;

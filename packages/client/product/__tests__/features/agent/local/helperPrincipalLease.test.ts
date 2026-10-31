@@ -3,6 +3,8 @@ import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
 import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
+import { createNativeLocalAiHost } from '../../../../../../../apps/native/src/host/localAiHost';
+import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { createLocalAiConnection } from '@/features/ai-agent/localAiConnection';
 
 function hosts() {
@@ -42,7 +44,11 @@ it('binds the agent once, and again after an unbind or a different principal', a
   await release();
   const again = lease.hold('user');
   await lease.bindAgent('user');
-  expect(h.agent.bindPrincipal.mock.calls).toEqual([['user'], [null], ['user']]);
+  expect(h.agent.bindPrincipal.mock.calls).toEqual([
+    ['user'],
+    [null],
+    ['user'],
+  ]);
   lease.noteBound('other');
   await lease.bindAgent('user');
   expect(h.agent.bindPrincipal).toHaveBeenLastCalledWith('user');
@@ -59,6 +65,7 @@ it('a release racing a new holder never unbinds after that holder bound', async 
   await lease.bindAgent('b');
   await releasing;
   expect(h.agent.bindPrincipal).toHaveBeenLastCalledWith('b');
+  expect(h.ai.bindPrincipal).toHaveBeenLastCalledWith('b');
   expect(lease.idle()).toBe(false);
 });
 
@@ -85,7 +92,11 @@ function proConnection(lease: ReturnType<typeof createHelperPrincipalLease>) {
       }),
       connect: async (_input: unknown, options: { signal: AbortSignal }) =>
         (async function* () {
-          yield { kind: 'connected', connectionId: 'connection', generation: 1 };
+          yield {
+            kind: 'connected',
+            connectionId: 'connection',
+            generation: 1,
+          };
           await new Promise<void>((resolve) =>
             options.signal.addEventListener('abort', () => resolve(), {
               once: true,
@@ -96,7 +107,12 @@ function proConnection(lease: ReturnType<typeof createHelperPrincipalLease>) {
   } as unknown as ApiClient;
   return {
     bindPrincipal,
-    connection: createLocalAiConnection({ host, session, api, principals: lease }),
+    connection: createLocalAiConnection({
+      host,
+      session,
+      api,
+      principals: lease,
+    }),
   };
 }
 
@@ -133,4 +149,90 @@ it('binds the agent again after its binding was invalidated (a restarted helper)
   await lease.bindAgent('user');
   expect(h.agent.bindPrincipal.mock.calls).toEqual([['user'], ['user']]);
   await release();
+});
+
+it('binds both native identities for a Free local browser call', async () => {
+  const bindCalls: string[] = [];
+  const serverFetch = vi.spyOn(globalThis, 'fetch');
+  try {
+    const ai = createNativeLocalAiHost(
+      async (command, args) => {
+        if (command === 'local_ai_bind_principal')
+          bindCalls.push(`ai:${args?.principalId}`);
+        else throw new Error(`unexpected native command: ${command}`);
+        return null;
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    ai.registerBrowserWorkspace!(
+      'doc',
+      'owner',
+      createBrowserToolExecution({
+        workspaceId: 'doc',
+        editor: {
+          getPanes: () => [],
+          getAnchor: () => 'page:doc:main',
+          open() {},
+          show() {},
+          select() {},
+        },
+        create: () => null,
+        assertAccess() {},
+      }),
+    );
+    const lease = createHelperPrincipalLease({
+      ai,
+      agent: {
+        bindPrincipal: async (id) => {
+          bindCalls.push(`agent:${id}`);
+        },
+      },
+    });
+    lease.hold('owner');
+    await lease.bindAgent('owner');
+    await expect(
+      ai.executeBrowserWorkspace!('doc', 'owner', { action: 'list' }, 'op'),
+    ).resolves.toEqual({ result: { views: [] } });
+    expect(bindCalls).toEqual(['ai:owner', 'agent:owner']);
+    expect(serverFetch).not.toHaveBeenCalled();
+  } finally {
+    serverFetch.mockRestore();
+  }
+});
+it('rolls back a partial native bind and retries both identities', async () => {
+  const h = hosts();
+  h.agent.bindPrincipal.mockRejectedValueOnce(new Error('failed'));
+  const lease = createHelperPrincipalLease(h);
+  lease.hold('owner');
+  await expect(lease.bindAgent('owner')).rejects.toThrow('failed');
+  expect(h.ai.bindPrincipal).toHaveBeenLastCalledWith(null);
+  await lease.bindAgent('owner');
+  expect(h.ai.bindPrincipal.mock.calls).toEqual([['owner'], [null], ['owner']]);
+});
+
+it('completes partial-bind rollback before the next account binds', async () => {
+  const h = hosts();
+  let fail!: (error: Error) => void;
+  h.agent.bindPrincipal.mockImplementationOnce(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        fail = reject;
+      }),
+  );
+  const lease = createHelperPrincipalLease(h);
+  const old = lease.hold('old');
+  const binding = lease.bindAgent('old');
+  const rejected = expect(binding).rejects.toThrow('failed');
+  await vi.waitFor(() =>
+    expect(h.agent.bindPrincipal).toHaveBeenCalledWith('old'),
+  );
+  lease.hold('new');
+  const next = lease.bindAgent('new');
+  const releasing = old();
+  fail(new Error('failed'));
+  await rejected;
+  await next;
+  await releasing;
+  expect(h.agent.bindPrincipal).toHaveBeenLastCalledWith('new');
+  expect(h.ai.bindPrincipal).toHaveBeenLastCalledWith('new');
 });

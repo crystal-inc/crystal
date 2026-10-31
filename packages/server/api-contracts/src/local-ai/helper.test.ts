@@ -6,6 +6,8 @@ import {
 } from './execution';
 import {
   LOCAL_AGENT_LIMITS,
+  LocalAgentEditorRequestSchema,
+  LocalAgentEditorResultSchema,
   LocalAiHelperEnvelopeSchema,
   base64DecodedBytes,
   exceedsLocalAgentLimit,
@@ -340,4 +342,67 @@ it('keeps cancellation frames strict and confined to helper transport', () => {
 
 it('carries a capture result through the editor-response envelope', () => {
   expect(LocalAiHelperEnvelopeSchema.safeParse({ version: 1, requestId: 'sub', sequence: 0, payload: { kind: 'editor-response', requestToken: 'capture-token', result: { op: 'capture-page', crystal: '<Crystal />', screenshot: { mediaType: 'image/png', base64: 'aGVsbG8=' }, warnings: [] }, error: null } }).success).toBe(true);
+});
+
+it('validates local browser and project preview editor requests and results strictly', () => {
+  const browser = {
+    op: 'browser',
+    documentId: 'doc',
+    input: { action: 'open', url: 'https://example.com' },
+    operationId: 'op',
+  };
+  expect(LocalAgentEditorRequestSchema.safeParse(browser).success).toBe(true);
+  expect(
+    LocalAgentEditorRequestSchema.safeParse({ ...browser, operationId: '' })
+      .success,
+  ).toBe(false);
+  expect(
+    LocalAgentEditorRequestSchema.safeParse({
+      ...browser,
+      input: { action: 'exec' },
+    }).success,
+  ).toBe(false);
+  expect(
+    LocalAgentEditorResultSchema.safeParse({
+      op: 'browser',
+      execution: { result: { views: [] } },
+    }).success,
+  ).toBe(true);
+  expect(
+    LocalAgentEditorResultSchema.safeParse({ op: 'browser', execution: {} })
+      .success,
+  ).toBe(false);
+  const project = {
+    id: 'p',
+    name: 'Preview',
+    directory: '/tmp/project',
+    status: 'ready',
+    workspaceId: 'doc',
+  };
+  expect(
+    LocalAgentEditorRequestSchema.safeParse({
+      op: 'project-preview',
+      documentId: 'doc',
+      project,
+    }).success,
+  ).toBe(true);
+  expect(
+    LocalAgentEditorRequestSchema.safeParse({
+      op: 'project-preview',
+      documentId: 'doc',
+      project: { ...project, invalid: true },
+    }).success,
+  ).toBe(false);
+  expect(
+    LocalAgentEditorResultSchema.safeParse({
+      op: 'project-preview',
+      opened: true,
+    }).success,
+  ).toBe(true);
+  expect(
+    LocalAgentEditorResultSchema.safeParse({
+      op: 'project-preview',
+      opened: false,
+    }).success,
+  ).toBe(false);
 });

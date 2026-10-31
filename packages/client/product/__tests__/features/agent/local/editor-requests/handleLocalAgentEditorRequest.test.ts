@@ -173,3 +173,35 @@ it('an unknown capture document is unavailable before native capture starts', as
   ).rejects.toMatchObject({ code: 'unavailable' });
   expect(capturePage).not.toHaveBeenCalled();
 });
+
+it.each(['browser', 'project-preview'] as const)(
+  'a bare editor handler refuses %s without a native bridge',
+  async (op) => {
+    const request =
+      op === 'browser'
+        ? {
+            op,
+            documentId: 'doc',
+            input: { action: 'list' as const },
+            operationId: 'operation',
+          }
+        : {
+            op,
+            documentId: 'doc',
+            project: {
+              id: 'p',
+              name: 'Preview',
+              directory: '/tmp/p',
+              status: 'ready' as const,
+              workspaceId: 'doc',
+            },
+          };
+    await expect(
+      handleLocalAgentEditorRequest(
+        request,
+        new AbortController().signal,
+        deps(() => undefined),
+      ),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+  },
+);

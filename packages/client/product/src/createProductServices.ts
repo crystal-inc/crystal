@@ -1,7 +1,7 @@
 import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentBytes';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
-import { getClientHost } from './platform';
+import { getClientHost, LocalAgentEditorRequestError } from './platform';
 import {
   createPendingLocalRecovery,
   type PendingRecoveryPart,
@@ -128,6 +128,41 @@ export function createProductServices(options: {
   const clientHost = getClientHost();
   const localAgentHost = clientHost.localAgent;
   const principals = helperPrincipalLeaseFor(clientHost);
+  const installedLocalHost = () => {
+    assertActive();
+    return clientHost.localAi;
+  };
+  const localDevice = ():
+    | Pick<LocalAiHost, 'deviceId' | 'localFile'>
+    | undefined => {
+    const host = installedLocalHost();
+    if (!host) return undefined;
+    return {
+      async deviceId() {
+        assertActive();
+        const id = await host.deviceId();
+        assertActive();
+        return id;
+      },
+      localFile:
+        host.localFile &&
+        (async (request) => {
+          assertActive();
+          const file = await host.localFile!(request);
+          assertActive();
+          return file;
+        }),
+    };
+  };
+  const assertLocalWorkspaceActive = (documentId: string) => {
+    assertActive();
+    const status = localAgentDocuments.status(documentId);
+    if (status === 'unavailable' || status === 'detached')
+      throw new LocalAgentEditorRequestError(
+        'unavailable',
+        'the local document is not open in the editor',
+      );
+  };
   const leasedLocalAgent =
     localAgentHost &&
     createLeasedLocalAgentHost({
@@ -135,6 +170,47 @@ export function createProductServices(options: {
       lease: principals,
       principalId: accountId,
       assertActive,
+      async browser(request, signal) {
+        assertLocalWorkspaceActive(request.documentId);
+        const ai = installedLocalHost();
+        if (!ai?.executeBrowserWorkspace)
+          throw new LocalAgentEditorRequestError(
+            'unavailable',
+            'Native workspace browsing is unavailable.',
+          );
+        const active = AbortSignal.any([lifetime.signal, signal]);
+        active.throwIfAborted();
+        const execution = await ai.executeBrowserWorkspace(
+          request.documentId,
+          accountId,
+          request.input,
+          request.operationId,
+          active,
+        );
+        active.throwIfAborted();
+        assertLocalWorkspaceActive(request.documentId);
+        return { op: 'browser', execution };
+      },
+      async projectPreview(request, signal) {
+        assertLocalWorkspaceActive(request.documentId);
+        const ai = installedLocalHost();
+        if (!ai?.openCodeProjectPreview)
+          throw new LocalAgentEditorRequestError(
+            'unavailable',
+            'Native project previews are unavailable.',
+          );
+        const active = AbortSignal.any([lifetime.signal, signal]);
+        active.throwIfAborted();
+        await ai.openCodeProjectPreview(
+          request.documentId,
+          accountId,
+          request.project,
+          active,
+        );
+        active.throwIfAborted();
+        assertLocalWorkspaceActive(request.documentId);
+        return { op: 'project-preview', opened: true };
+      },
     });
   const localAgent = leasedLocalAgent?.host;
   const releaseLocalAgent = async () => {
@@ -402,6 +478,7 @@ export function createProductServices(options: {
         return localAgentRequestFor(documentId)!;
       },
       api: localAgentRequest.api,
+      localDevice,
       attachmentsAvailable: () => true,
       connectDevice: async () => ({
         kind: 'unavailable',
@@ -487,6 +564,7 @@ export function createProductServices(options: {
     attachmentsAvailable: (documentId) =>
       getWorkspaceOriginKind(documentId) !== 'local' || !!localAgent,
     localFiles: () => options.localHost?.()?.localFile,
+    localDevice,
     api,
     connectDevice: () => {
       assertFull();

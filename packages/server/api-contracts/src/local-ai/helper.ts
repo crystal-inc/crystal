@@ -5,6 +5,8 @@ import { LocalAiAssignmentFenceSchema } from './execution';
 import { CodeProjectWireResultSchema } from './code-project-wire';
 import {
   CodeProjectLocalInputSchema,
+  CodeProjectSchema,
+  type CodeProject,
   type CodeProjectLocalInput,
 } from './code-project';
 import { ManagedProviderSchema } from './providers/identity';
@@ -253,10 +255,29 @@ export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
   geometryMs: 20_000,
   renderMs: 60_000,
   captureMs: 120_000,
+  browserMs: 35_000,
+  projectPreviewMs: 35_000,
 } as const;
 
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('browser'),
+      documentId: LocalAiIdSchema,
+      input: BrowserCallSchema.shape.input,
+      operationId: BrowserCallSchema.shape.operationId,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('project-preview'),
+      documentId: LocalAiIdSchema,
+      project: z.custom<CodeProject>(
+        (value) => CodeProjectSchema.safeParse(value).success,
+      ),
+    })
+    .strict(),
   z
     .object({
       op: z.literal('capture-page'),
@@ -431,7 +452,22 @@ export type LocalAgentCaptureResult = z.infer<
   typeof LocalAgentCaptureResultSchema
 >;
 
+export const LocalAgentBrowserResultSchema = z
+  .object({
+    op: z.literal('browser'),
+    execution: BrowserExecutionWireSchema,
+  })
+  .strict();
+export const LocalAgentProjectPreviewResultSchema = z
+  .object({
+    op: z.literal('project-preview'),
+    opened: z.literal(true),
+  })
+  .strict();
+
 export const LocalAgentEditorResultSchema = z.union([
+  LocalAgentBrowserResultSchema,
+  LocalAgentProjectPreviewResultSchema,
   LocalAgentGeometryResultSchema,
   LocalAgentRenderResultSchema,
   LocalAgentCaptureResultSchema,

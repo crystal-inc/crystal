@@ -30,7 +30,10 @@ function helper() {
     }),
     closeDocument: vi.fn(async () => {}),
     subscribeAgentUpdates: vi.fn(() => () => undefined),
-    handleEditorRequests: vi.fn(() => () => undefined),
+    handleEditorRequests: vi.fn(
+      (_handler: Parameters<LocalAgentHost['handleEditorRequests']>[0]) => () =>
+        undefined,
+    ),
   } satisfies LocalAgentHost;
   return {
     host,
@@ -62,7 +65,9 @@ const rpc = (procedure: string) =>
 
 it('binds the principal before the first request', async () => {
   const { leased: host, host: raw } = leased();
-  await expect(host.fetch(rpc('listSessions'))).resolves.toBeInstanceOf(Response);
+  await expect(host.fetch(rpc('listSessions'))).resolves.toBeInstanceOf(
+    Response,
+  );
   expect(raw.bindPrincipal).toHaveBeenCalledWith('user');
 });
 
@@ -70,7 +75,9 @@ it('after a helper restart, an UNAVAILABLE answer rebinds and replays a read onc
   const { leased: host, host: raw, restart, sent } = leased();
   await host.fetch(rpc('listSessions'));
   restart();
-  await expect(host.fetch(rpc('listSessions'))).resolves.toBeInstanceOf(Response);
+  await expect(host.fetch(rpc('listSessions'))).resolves.toBeInstanceOf(
+    Response,
+  );
   expect(raw.bindPrincipal).toHaveBeenCalledTimes(2);
   expect(sent).toEqual(['listSessions', 'listSessions', 'listSessions']);
 });
@@ -79,19 +86,29 @@ it('rebinds but never replays a request that may have changed something', async 
   const { leased: host, host: raw, restart, sent } = leased();
   await host.fetch(rpc('listSessions'));
   restart();
-  await expect(host.fetch(rpc('sendMessage'))).rejects.toMatchObject({ code: 'UNAVAILABLE' });
-  expect(sent.filter((procedure) => procedure === 'sendMessage')).toHaveLength(1);
+  await expect(host.fetch(rpc('sendMessage'))).rejects.toMatchObject({
+    code: 'UNAVAILABLE',
+  });
+  expect(sent.filter((procedure) => procedure === 'sendMessage')).toHaveLength(
+    1,
+  );
   // The binding was restored, so the user's next attempt goes through.
   expect(raw.bindPrincipal).toHaveBeenCalledTimes(2);
-  await expect(host.fetch(rpc('sendMessage'))).resolves.toBeInstanceOf(Response);
+  await expect(host.fetch(rpc('sendMessage'))).resolves.toBeInstanceOf(
+    Response,
+  );
 });
 
 it('document operations are replayed after a rebind, being idempotent', async () => {
   const { leased: host, host: raw, restart } = leased();
   await host.openDocument('doc', new Uint8Array([1]));
   restart();
-  await expect(host.syncDocument('doc', new Uint8Array([0]))).resolves.toEqual(new Uint8Array([0]));
-  await expect(host.pushEditorUpdate('doc', new Uint8Array([2]))).resolves.toBeUndefined();
+  await expect(host.syncDocument('doc', new Uint8Array([0]))).resolves.toEqual(
+    new Uint8Array([0]),
+  );
+  await expect(
+    host.pushEditorUpdate('doc', new Uint8Array([2])),
+  ).resolves.toBeUndefined();
   expect(raw.syncDocument).toHaveBeenCalledTimes(2);
 });
 
@@ -101,7 +118,66 @@ it('hands editor request handlers to the host without binding', () => {
     throw new Error('unused');
   };
   const stop = host.handleEditorRequests(handler);
-  expect(raw.handleEditorRequests).toHaveBeenCalledWith(handler);
+  expect(raw.handleEditorRequests).toHaveBeenCalledWith(expect.any(Function));
   expect(raw.bindPrincipal).not.toHaveBeenCalled();
   expect(stop).toEqual(expect.any(Function));
+});
+
+it('intercepts native browser and project preview requests and delegates geometry', async () => {
+  const h = helper();
+  let registered!: Parameters<LocalAgentHost['handleEditorRequests']>[0];
+  h.host.handleEditorRequests.mockImplementation((handler) => {
+    registered = handler;
+    return () => {};
+  });
+  const browser = vi.fn(async () => ({
+    op: 'browser' as const,
+    execution: { result: { views: [] } },
+  }));
+  const projectPreview = vi.fn(async () => ({
+    op: 'project-preview' as const,
+    opened: true as const,
+  }));
+  const handler = vi.fn(async () => {
+    throw new Error('geometry handler');
+  });
+  const assertActive = vi.fn();
+  const { host } = createLeasedLocalAgentHost({
+    host: h.host,
+    lease: createHelperPrincipalLease({ agent: h.host }),
+    principalId: 'owner',
+    assertActive,
+    browser,
+    projectPreview,
+  });
+  host.handleEditorRequests(handler);
+  const signal = new AbortController().signal;
+  const request = {
+    op: 'browser' as const,
+    documentId: 'doc',
+    input: { action: 'list' as const },
+    operationId: 'operation',
+  };
+  await registered(request, signal);
+  expect(browser).toHaveBeenCalledWith(request, signal);
+  const project = {
+    id: 'p',
+    name: 'Preview',
+    directory: '/tmp/p',
+    workspaceId: 'doc',
+    status: 'ready' as const,
+  };
+  await registered(
+    { op: 'project-preview', documentId: 'doc', project },
+    signal,
+  );
+  expect(projectPreview).toHaveBeenCalledOnce();
+  await expect(
+    registered(
+      { op: 'geometry', documentId: 'doc', crystal: '', rootIds: [] },
+      signal,
+    ),
+  ).rejects.toThrow('geometry handler');
+  expect(handler).toHaveBeenCalledOnce();
+  expect(assertActive).toHaveBeenCalledTimes(3);
 });
