@@ -160,6 +160,10 @@ test('a derived bearer cannot authorize another relay of the same installation',
     const identity = await authenticateRelay(config, credential, first.origin);
     assert.ok(identity);
     assert.notEqual(identity.clientToken, credential);
+    const challenge = await (
+      await fetch(first.origin + '/host/challenge')
+    ).json();
+    assert.equal(identity.relayId, challenge.relayId);
     const response = await fetch(second.origin + '/mcp', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + identity.clientToken },

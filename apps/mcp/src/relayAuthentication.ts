@@ -14,7 +14,7 @@ export async function authenticateRelay(
   credential: string,
   origin: string,
   signal?: AbortSignal,
-): Promise<{ clientToken: string } | undefined> {
+): Promise<{ clientToken: string; relayId: string } | undefined> {
   try {
     const challenge = randomBytes(32).toString('base64url');
     const response = await fetch(origin + '/health?challenge=' + challenge, {
@@ -56,7 +56,10 @@ export async function authenticateRelay(
       !config.hostOrigins.every((value) => origins.includes(value))
     )
       return undefined;
-    return { clientToken: relayClientToken(credential, status.relayId) };
+    return {
+      clientToken: relayClientToken(credential, status.relayId),
+      relayId: status.relayId,
+    };
   } catch {
     return undefined;
   }

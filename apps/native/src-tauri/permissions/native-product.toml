@@ -82,6 +82,7 @@ commands.allow = [
   "local_ai_status",
   "local_ai_dispose",
   "local_mcp_start",
+  "local_mcp_authorize_host",
   "local_mcp_stop",
   "profile_trace_start",
   "profile_trace_heartbeat",
