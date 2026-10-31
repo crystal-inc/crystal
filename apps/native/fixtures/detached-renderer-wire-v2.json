@@ -146,7 +146,11 @@
       "accepted": [0.000001, 8],
       "rejected": [-1, 0, 8.000001]
     },
-    "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] }
+    "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] },
+    "viewportWorldDimension": {
+      "accepted": [0.000001, 1048576],
+      "rejected": [0, 1048577]
+    }
   },
   "errors": {
     "invalidPayload": "detached-renderer: invalid-payload",
