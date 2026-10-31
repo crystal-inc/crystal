@@ -1,11 +1,20 @@
 import { expect, it } from 'vitest';
-import type { SceneRasterizerRequestV1 } from '@repo/renderer';
-import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
+import { parse } from '@repo/crystal-format';
+import { buildRasterScene } from '@repo/design-render/rasterScene';
+import {
+  preflightSceneRasterizerRequest,
+  type SceneRasterizerRequestV1,
+} from '@repo/renderer';
+import {
+  collectLookImages,
+  renderLocalLook,
+} from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
   crystalPage,
   fakeRasterizer,
   fixedGlyphProvider,
   noFonts,
+  TWO_BY_TWO_PNG,
 } from './_fixtures';
 
 const request = (body: string, rootIds: string[], maxEdgePx = 500) => ({
@@ -77,7 +86,15 @@ it('a rasterizer failure answers render-failed', async () => {
   const rasterizer = {
     rasterize: async () => ({
       ok: false as const,
-      failures: [{ kind: 'cancelled' as const, message: 'no surface' }],
+      failures: [
+        {
+          kind: 'operation-failed' as const,
+          operation: 'create-session' as const,
+          code: 'host-unavailable' as const,
+          rootId: null,
+          message: 'no surface',
+        },
+      ],
     }),
   };
   const result = await renderLocalLook(
@@ -103,4 +120,105 @@ it('an image the document cannot load is listed and the render goes on', async (
   if (!result.ok) throw new Error(result.detail);
   expect(result.missingImages).toEqual(['missing-key']);
   expect(rasterize).toHaveBeenCalledTimes(1);
+});
+
+it('a rasterizer that ran out of time answers timeout', async () => {
+  for (const failed of [
+    { kind: 'cancelled' as const, message: 'Scene rasterizer request was cancelled' },
+    {
+      kind: 'operation-failed' as const,
+      operation: 'export-root' as const,
+      code: 'deadline-exceeded' as const,
+      rootId: 'a',
+      message: 'Scene rasterizer request exceeded its wall-time budget',
+    },
+  ]) {
+    const result = await renderLocalLook(
+      request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
+      {
+        provider: fixedGlyphProvider,
+        rasterizer: { rasterize: async () => ({ ok: false as const, failures: [failed] }) },
+        images: async () => undefined,
+        fonts: noFonts,
+      },
+    );
+    expect(result).toMatchObject({ ok: false, reason: 'timeout' });
+  }
+});
+
+it('a tall page drawn small reaches the rasterizer with a viewport it admits', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const result = await renderLocalLook(
+    request(`    <Frame id="page" x={0} y={0} w={1440} h={9000} ${RED} />`, ['page'], 2000),
+    { provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  expect(result.height).toBe(2000);
+  expect(result.width).toBe(320);
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(preflightSceneRasterizerRequest(sent)).toMatchObject({ ok: true });
+});
+
+it('carries the component set an instance renders in the snapshot, but draws only the request', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const result = await renderLocalLook(
+    request(
+      `    <ComponentSet id="set" x={500} y={0} w={200} h={200} fill={[]} defaultVariant="v" axes={[]}>
+      <Variant id="v" x={0} y={0} w={200} h={200} variant={{}} ${RED} />
+    </ComponentSet>
+    <Frame id="card" x={0} y={0} w={300} h={300} ${RED}>
+      <Instance id="inst" x={10} y={10} w={200} h={200} of="v" ofSet="set" />
+    </Frame>`,
+      ['card'],
+    ),
+    { provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(sent.materialization.snapshot.rootIds).toEqual(['card', 'set']);
+  expect(sent.materialization.snapshot.nodes.map((node) => node.id)).toContain('v');
+  expect(sent.selection).toEqual({ rootIds: ['card'] });
+});
+
+it('a resource the bundle refuses answers render-failed instead of throwing', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const result = await renderLocalLook(
+    request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      images: async () => undefined,
+      fonts: {
+        ...noFonts,
+        fallbacks: () => [
+          { family: 'Broken', weight: -1, italic: false, bytes: new Uint8Array([0]), hash: '00', isFallback: true },
+        ],
+      },
+    },
+  );
+  expect(result).toMatchObject({ op: 'render', ok: false, reason: 'render-failed' });
+  expect(rasterize).not.toHaveBeenCalled();
+});
+
+it('images past the rasterizer budget are listed missing, not fatal', async () => {
+  const parsed = parse(
+    crystalPage(`    <Frame id="f" x={0} y={0} w={100} h={100}>
+      <Image id="one" x={0} y={0} w={10} h={10} src="first" />
+      <Image id="two" x={20} y={0} w={10} h={10} src="second" />
+    </Frame>`),
+    { mode: 'strict' },
+  );
+  const built = await buildRasterScene(parsed.doc, { rootIds: ['f'], maxNodes: 100 });
+  if (!built.ok) throw new Error(built.detail);
+  try {
+    const collected = await collectLookImages(
+      built.scene.graph,
+      async () => TWO_BY_TWO_PNG,
+      { count: 10, bytes: TWO_BY_TWO_PNG.byteLength },
+    );
+    expect(collected.images.map((image) => image.id)).toEqual(['first']);
+    expect(collected.missingImages).toEqual(['second']);
+  } finally {
+    await built.scene.dispose();
+  }
 });

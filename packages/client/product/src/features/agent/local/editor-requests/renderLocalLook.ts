@@ -20,7 +20,7 @@ import {
   type NativeSceneImageResourceV1,
 } from '@repo/engine/serialization';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { SceneRasterizerV1 } from '@repo/renderer';
+import { CANDIDATE_RENDER_LIMITS, type SceneRasterizerV1 } from '@repo/renderer';
 import { parseCandidateImageDimensions } from '@repo/renderer/render-core/browserCandidateRuntime';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import {
@@ -151,44 +151,65 @@ export async function renderLocalLook(
       });
     }
 
-    const { images, missingImages } = await collectImages(graph, deps.images);
-    const snapshotRoots = canonicalRoots(graph, paintedRoots);
-    const snapshot = encodeNativeSceneSnapshot(graph, snapshotRoots);
-    const resources = createNativeSceneResourceBundle({
-      schemaVersion: 2,
-      fonts: fonts.faces.map(fontResource),
-      images,
-      tokenSets: [],
-      themes: [],
-      themeGroups: [],
-      activeThemes: [],
+    const fontResources = fonts.faces.map(fontResource);
+    const { images, missingImages } = await collectLookImages(graph, deps.images, {
+      count: CANDIDATE_RENDER_LIMITS.maxResources - fontResources.length,
+      bytes:
+        CANDIDATE_RENDER_LIMITS.maxInputResourceBytes -
+        fontResources.reduce((total, font) => total + font.bytes.length, 0),
     });
-    const rendered = await deps.rasterizer.rasterize({
-      materialization: {
+    const selectedRoots = canonicalRoots(graph, paintedRoots);
+    const snapshotRoots = withComponentSources(graph, selectedRoots);
+    let materialization;
+    try {
+      const snapshot = encodeNativeSceneSnapshot(graph, snapshotRoots);
+      materialization = {
         snapshot,
-        resources,
+        resources: createNativeSceneResourceBundle({
+          schemaVersion: 2,
+          fonts: fontResources,
+          images,
+          tokenSets: [],
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
+        }),
         snapshotHash: hashNativeSceneSnapshot(snapshot),
-      },
-      selection: { rootIds: snapshotRoots },
-      viewport: {
-        scale,
-        // World units: the rasterizer paints `width × scale` device pixels.
-        width: bounds.width,
-        height: bounds.height,
-        contentsOnly: false,
-        background:
-          request.background === null
-            ? { kind: 'transparent' }
-            : { kind: 'solid', rgba: solidRgba(request.background) },
-        maxOutputBytes: MAX_OUTPUT_BYTES,
-      },
-      ...(deps.signal ? { signal: deps.signal } : {}),
-    });
-    if (!rendered.ok)
-      return failure(
-        'render-failed',
-        rendered.failures.map(describeFailure).join('; ') || 'render failed',
-      );
+      };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return failure(LIMIT_MESSAGE.test(detail) ? 'too-large' : 'render-failed', detail);
+    }
+    let rendered;
+    try {
+      rendered = await deps.rasterizer.rasterize({
+        materialization,
+        // Only the requested roots are drawn; component sources ride along in the snapshot.
+        selection: { rootIds: selectedRoots },
+        viewport: {
+          scale,
+          // World units: the rasterizer paints `width × scale` device pixels.
+          width: bounds.width,
+          height: bounds.height,
+          contentsOnly: false,
+          background:
+            request.background === null
+              ? { kind: 'transparent' }
+              : { kind: 'solid', rgba: solidRgba(request.background) },
+          maxOutputBytes: MAX_OUTPUT_BYTES,
+        },
+        ...(deps.signal ? { signal: deps.signal } : {}),
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return failure(deps.signal?.aborted ? 'timeout' : 'render-failed', detail);
+    }
+    if (!rendered.ok) {
+      const detail = rendered.failures.map(describeFailure).join('; ') || 'render failed';
+      const timedOut =
+        deps.signal?.aborted === true || rendered.failures.some(isTimeoutFailure);
+      return failure(timedOut ? 'timeout' : 'render-failed', detail);
+    }
     for (const entry of rendered.artifact.diagnostics)
       diagnostics.add(`render:${(entry as { code?: string }).code ?? 'diagnostic'}`);
 
@@ -200,6 +221,10 @@ export async function renderLocalLook(
       height,
       scale,
       bounds,
+      // Approximate by design: a root's pixels are its rotated visual bounds scaled, not the
+      // device rect render-core actually exported (which snaps to whole pixels and may differ
+      // by a pixel). Roots whose device rects merely abut can also be refused by the composer
+      // as overlapping, which answers render-failed.
       roots: paintedRoots.map((id) => {
         const root = rootBounds.get(id)!;
         return {
@@ -235,6 +260,38 @@ function union(boxes: readonly Bounds[]): Bounds {
   const right = Math.max(...boxes.map((box) => box.x + box.width));
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** A snapshot or bundle error that names a size or count bound. */
+const LIMIT_MESSAGE = /too many|too large|exceed|limit|budget/i;
+
+function isTimeoutFailure(failure: unknown): boolean {
+  if (typeof failure !== 'object' || failure === null) return false;
+  const record = failure as { kind?: unknown; code?: unknown };
+  return record.kind === 'cancelled' || record.code === 'deadline-exceeded';
+}
+
+/**
+ * The selected roots plus every component set an instance under them renders that is not
+ * already inside one of them, transitively, so the snapshot can resolve each instance. A set
+ * that encloses a selected root cannot be a separate snapshot root and is left out.
+ */
+function withComponentSources(graph: SceneGraph, selected: readonly string[]): string[] {
+  const roots = [...selected];
+  const inside = (id: string, of: readonly string[]) =>
+    of.includes(id) || graph.getAncestors(id).some((ancestor) => of.includes(ancestor.id));
+  const queue = [...selected];
+  while (queue.length > 0) {
+    for (const id of subtreeIds(graph, queue.pop()!)) {
+      const setId = graph.getNode(id)?.components.instance?.componentSetId;
+      if (!setId || !graph.getNode(setId) || inside(setId, roots)) continue;
+      if (selected.some((root) => inside(root, [setId]))) continue;
+      roots.push(setId);
+      queue.push(setId);
+    }
+  }
+  // A set reached before one that encloses it is subsumed by the outer one.
+  return canonicalRoots(graph, roots);
 }
 
 /** Painted roots minus those inside another one: a snapshot root may not nest. */
@@ -321,16 +378,21 @@ function sniffImageMime(bytes: Uint8Array): ImageMime | null {
   return null;
 }
 
-/** Every image the scene draws that the document can serve; the rest are named, not fatal. */
-async function collectImages(
+/**
+ * Every image the scene draws that the document can serve, within what the rasterizer admits
+ * (`budget`: resources and input bytes left after the fonts); the rest are named, not fatal.
+ */
+export async function collectLookImages(
   graph: SceneGraph,
   read: LocalLookDeps['images'],
+  budget: { count: number; bytes: number },
 ): Promise<{
   images: Omit<NativeSceneImageResourceV1, 'contentHash'>[];
   missingImages: string[];
 }> {
   const images: Omit<NativeSceneImageResourceV1, 'contentHash'>[] = [];
   const missingImages: string[] = [];
+  let bytesLeft = budget.bytes;
   for (const key of sceneImageKeys(graph)) {
     let bytes: Uint8Array | undefined;
     try {
@@ -339,13 +401,20 @@ async function collectImages(
       bytes = undefined;
     }
     const mimeType = bytes ? sniffImageMime(bytes) : null;
-    if (!bytes || !mimeType || bytes.byteLength > NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes) {
+    if (
+      !bytes ||
+      !mimeType ||
+      bytes.byteLength > NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes ||
+      bytes.byteLength > bytesLeft ||
+      images.length >= budget.count
+    ) {
       missingImages.push(key);
       continue;
     }
     try {
       const { width, height } = parseCandidateImageDimensions(bytes, mimeType);
       images.push({ id: key, mimeType, width, height, bytes: Array.from(bytes) });
+      bytesLeft -= bytes.byteLength;
     } catch {
       missingImages.push(key);
     }

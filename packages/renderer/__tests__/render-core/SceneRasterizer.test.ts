@@ -863,6 +863,23 @@ describe('preflightSceneRasterizerRequest', () => {
     });
   });
 
+  it('admits a viewport by the device pixels it draws, not its world size', () => {
+    const tall = validRequest();
+    tall.viewport.scale = 2000 / 9000;
+    tall.viewport.width = 1_440;
+    tall.viewport.height = 9_000;
+    expect(preflightSceneRasterizerRequest(tall)).toMatchObject({ ok: true });
+
+    const oversized = validRequest();
+    oversized.viewport.scale = 1;
+    oversized.viewport.width = 1_440;
+    oversized.viewport.height = 9_000;
+    expect(preflightSceneRasterizerRequest(oversized)).toMatchObject({
+      ok: false,
+      error: { kind: 'resource-limit', limit: 'dimension', actual: 9_000 },
+    });
+  });
+
   it('preserves codec rejection for content hashes, duplicate ids/tuples, MIME types, and styles', () => {
     const duplicateTuple = validRequest();
     duplicateTuple.materialization.resources = createNativeSceneResourceBundle({
