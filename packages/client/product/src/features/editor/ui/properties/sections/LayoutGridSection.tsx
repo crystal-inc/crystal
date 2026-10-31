@@ -10,7 +10,7 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ColorSwatch } from '@repo/ui-kit/color';
-import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import {
   EditorColorPickerPopover,
   RGBA_COLOR_PICKER,
@@ -56,7 +56,7 @@ export function LayoutGridSection({
   const [showPicker, setShowPicker] = useState(false);
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
 
-  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+  const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: showPicker,
     onOpenChange: (o) => {
       if (!o) setShowPicker(false);
@@ -81,7 +81,7 @@ export function LayoutGridSection({
             onClick={() => setShowPicker((v) => !v)}
           />
           {showPicker && (
-            <FloatingPortal>
+            <OverlayPortal nodeId={nodeId}>
               <div
                 ref={setFloating}
                 {...getFloatingProps()}
@@ -107,7 +107,7 @@ export function LayoutGridSection({
                   </button>
                 ))}
               </div>
-            </FloatingPortal>
+            </OverlayPortal>
           )}
         </div>
       }

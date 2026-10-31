@@ -52,10 +52,11 @@ function referencesAreValid(
   visiting = new Set<string>(),
   validated = new Set<string>(),
 ): boolean {
-  for (const [authoredSource, expectedType] of tokenValueSourceExpectations(
-    definition,
-    value,
-  )) {
+  for (const [
+    authoredSource,
+    expectedType,
+    property,
+  ] of tokenValueSourceExpectations(definition, value)) {
     for (const referencedPath of findReferences(authoredSource)) {
       const referencedValue = values?.get(referencedPath);
       const referencedDefinition = referencedValue
@@ -63,8 +64,12 @@ function referencesAreValid(
         : undefined;
       const compatibleType =
         referencedValue !== undefined &&
-        (referencedValue.type === expectedType ||
-          subsumesTokenType(expectedType, referencedValue.type));
+        (property !== undefined
+          ? (COMPILED_TOKEN_REGISTRY.byProperty.get(property) ?? []).includes(
+              referencedValue.type,
+            )
+          : referencedValue.type === expectedType ||
+            subsumesTokenType(expectedType, referencedValue.type));
       if (
         !referencedValue ||
         !referencedDefinition ||

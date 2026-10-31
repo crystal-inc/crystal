@@ -3,8 +3,8 @@
  * Runs under vitest typecheck.include only; never executed at runtime.
  */
 import { expectTypeOf } from 'vitest';
-import type { TokenValue, ShadowPart } from '../../src/tokens/types';
-import { hasSource, hasParts, isMultiShadow } from '../../src/tokens/predicates';
+import type { TokenValue } from '../../src/tokens/types';
+import { hasSource, hasParts } from '../../src/tokens/predicates';
 
 declare const value: TokenValue;
 
@@ -23,12 +23,4 @@ if (hasParts(value)) {
 declare const v2: TokenValue;
 if (hasSource(v2) && hasParts(v2)) {
   expectTypeOf(v2).toEqualTypeOf<never>();
-}
-
-// isMultiShadow narrows to ShadowPart[]
-declare const sh: ShadowPart | ShadowPart[];
-if (isMultiShadow(sh)) {
-  expectTypeOf(sh).toEqualTypeOf<ShadowPart[]>();
-} else {
-  expectTypeOf(sh).toEqualTypeOf<ShadowPart>();
 }

@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, type AriaAttributes } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
 import {
   useEnabledTokenPaths,
@@ -12,6 +12,7 @@ import type { TokenType, TokenSourceGrammar } from '@repo/engine/tokens';
 import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
+import { insertTokenReference } from '@/features/editor/core/values/autocomplete/insertTokenReference';
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
@@ -28,11 +29,13 @@ interface ValueSourceInputProps extends Pick<
   /** Called when user commits (Enter/blur) */
   onCommit: (text: string) => void;
   /** Filter suggestions to these types. Undefined = show all. */
-  compatibleTypes?: TokenType[];
+  compatibleTypes?: readonly TokenType[];
   /** Restrict suggestions to Tokens eligible for direct Property binding. */
   directBindingOnly?: boolean;
   /** Token type for parsing and resolving. Used for the preview hint. */
   tokenType?: TokenSourceGrammar;
+  /** Compact rows already show the authored source and reserve no hint line. */
+  showResolvedHint?: boolean;
   /** Path of the token being edited — excluded from suggestions to prevent self-reference. */
   excludePath?: string;
   className?: string;
@@ -76,6 +79,7 @@ export function ValueSourceInput({
   compatibleTypes,
   directBindingOnly = false,
   tokenType = 'keyword',
+  showResolvedHint = true,
   excludePath,
   className,
   containerClassName,
@@ -135,7 +139,7 @@ export function ValueSourceInput({
   // `flip()` opens it upward near the screen bottom, `size` caps its height.
   // Dismiss is left to the component's own blur/key logic (outsidePress +
   // escapeKey disabled) so the delicate explicit-commit path stays intact.
-  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+  const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: dropdownOpen,
     onOpenChange: (o) => {
       if (!o) setShowSuggestions(false);
@@ -148,21 +152,18 @@ export function ValueSourceInput({
 
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
+    if (!showResolvedHint) return null;
     const context = doc.tokenStore.getFlatResolutionContext();
     return resolveRawTextToDisplay(text, tokenType, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, tokenType, wsVersion, doc]);
+  }, [text, tokenType, wsVersion, doc, showResolvedHint]);
 
   function handleSelect(path: string) {
     if (partialRef === null) return;
     // Cut the partial ref the user was typing, replace with the completed
     // reference. Preserve the original prefix (`{` or `$`) so users that
     // started typing in one syntax don't get switched to the other.
-    const triggerChar = partialRef.prefix;
-    const lastOpen = text.lastIndexOf(triggerChar);
-    const before = text.slice(0, lastOpen);
-    const completed =
-      triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
+    const completed = insertTokenReference(text, path);
     onTextChange(completed);
     // Cancel any pending blur-commit and mark this as an explicit commit so the
     // refocus-then-blur cycle below doesn't re-commit the resolved px.
@@ -263,7 +264,7 @@ export function ValueSourceInput({
 
       {/* Autocomplete suggestions */}
       {dropdownOpen && (
-        <FloatingPortal>
+        <OverlayPortal nodeId={nodeId}>
           <div
             ref={setFloating}
             style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
@@ -287,7 +288,7 @@ export function ValueSourceInput({
               </button>
             ))}
           </div>
-        </FloatingPortal>
+        </OverlayPortal>
       )}
     </div>
   );

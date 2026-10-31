@@ -72,7 +72,7 @@ interface TokenRef {
  * Returns the value-source key strings — feed them straight to
  * `clearValueSourceEntry`.
  *
- * Uniform for all composite types: typography/border/boxShadow legs all
+ * Uniform for all composite types: typography/border/effect legs all
  * carry `subField` on the value-source entry, so the discriminator is "the
  * source is a pure reference to `tokenPath` AND has `subField`". Survives
  * node-shape changes after the original apply (e.g. user removed a stroke

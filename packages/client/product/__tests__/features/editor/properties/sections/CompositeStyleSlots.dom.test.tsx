@@ -11,7 +11,7 @@ import {
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
 import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs';
 import { renderWithDoc } from '../../../../_test-utils';
-import { addTestSet } from '../../../../_tokenTestUtils';
+import { addTestSet, setTestToken } from '../../../../_tokenTestUtils';
 
 afterEach(() => {
   cleanup();
@@ -48,15 +48,15 @@ function seed(doc: WorkspaceDoc, withStyles: boolean) {
     tokens: {
       'shadow.lg': {
         name: 'shadow.lg',
-        type: 'shadow',
+        type: 'effect',
         value: {
-          type: 'shadow',
+          type: 'effect',
           parts: {
             type: 'dropShadow',
             color: '#00000040',
             x: '0',
             y: '8',
-            blur: '16',
+            radius: '16',
             spread: '0',
           },
         },
@@ -100,14 +100,14 @@ async function pickStyle(
 describe('composite style slots on section headers', () => {
   it("Effects binds a Shadow Token to the node's shadows", async () => {
     const { doc, user } = await renderSections();
-    await pickStyle(user, 'Shadow style', 'shadow.lg');
+    await pickStyle(user, 'Effect 1', 'shadow.lg');
 
     await waitFor(() =>
       expect(node(doc).components.effects?.effects[0]?.radius).toBe(16),
     );
     expect(
       screen
-        .getByRole('button', { name: 'Token binding: Shadow style' })
+        .getByRole('button', { name: 'Token binding: Effect 1' })
         .getAttribute('value'),
     ).toBe('shadow.lg');
   });
@@ -119,9 +119,9 @@ describe('composite style slots on section headers', () => {
     ).toBeNull();
   });
 
-  it('a shadow colour driven by the Shadow style shows its hex, not a pill', async () => {
+  it('a shadow colour driven by the Effect 1 shows its hex, not a pill', async () => {
     const { doc, user } = await renderSections();
-    await pickStyle(user, 'Shadow style', 'shadow.lg');
+    await pickStyle(user, 'Effect 1', 'shadow.lg');
     await waitFor(() =>
       expect(node(doc).components.effects?.effects[0]?.radius).toBe(16),
     );
@@ -144,10 +144,50 @@ describe('composite style slots on section headers', () => {
     ).toBeNull();
   });
 
+  it('detaches a bound effect when the user changes its kind in Properties', async () => {
+    const { doc, user } = await renderSections();
+    await pickStyle(user, 'Effect 1', 'shadow.lg');
+    await waitFor(() =>
+      expect(node(doc).components.effects?.effects[0]?.radius).toBe(16),
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Effect 1 type' }));
+    await user.click(screen.getByRole('option', { name: 'Blur' }));
+    await waitFor(() =>
+      expect(node(doc).components.effects?.effects[0]?.type).toBe('blur'),
+    );
+    await doc.atomic('Update effect token', () => {
+      setTestToken(doc.tokenStore, 'styles', 'shadow.lg', {
+        name: 'shadow.lg',
+        type: 'effect',
+        value: {
+          type: 'effect',
+          parts: {
+            type: 'innerShadow',
+            color: '#ff0000ff',
+            x: '2',
+            y: '3',
+            radius: '32',
+            spread: '1',
+          },
+        },
+      });
+    });
+    const effect = node(doc).components.effects?.effects[0];
+    expect(effect).toMatchObject({ type: 'blur', radius: 4, visible: true });
+    expect(effect).not.toHaveProperty('color');
+    expect(effect).not.toHaveProperty('offset');
+    expect(effect).not.toHaveProperty('spread');
+    expect(
+      screen
+        .getByRole('button', { name: 'Token binding: Effect 1' })
+        .getAttribute('value'),
+    ).toBe('unbound');
+  });
+
   it('offers no style slot while the node has no shadow and no stroke', async () => {
     await renderSections(false);
     expect(
-      screen.queryByRole('button', { name: 'Token binding: Shadow style' }),
+      screen.queryByRole('button', { name: 'Token binding: Effect 1' }),
     ).toBeNull();
     expect(
       screen.queryByRole('button', { name: 'Token binding: Stroke style' }),

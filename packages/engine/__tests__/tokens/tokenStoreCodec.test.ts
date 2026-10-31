@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneTokenStore } from '@repo/engine/testing';
-import { TokenThemeStore, applyPreparedTokenStoreImport, CRYSTAL_TOKEN_EXTENSION_KEY, prepareStandardTokenStoreImport, prepareTokenStoreImport, serializeTokenStore, serializeTokenStoreToStandard, type StandardTokenEntry, type StandardTokenTree } from '@repo/engine/tokens';
+import {
+  TokenThemeStore,
+  applyPreparedTokenStoreImport,
+  CRYSTAL_TOKEN_EXTENSION_KEY,
+  prepareStandardTokenStoreImport,
+  prepareTokenStoreImport,
+  serializeTokenStore,
+  serializeTokenStoreToStandard,
+  type StandardTokenEntry,
+  type StandardTokenTree,
+} from '@repo/engine/tokens';
 import type { TokenId } from '../../src/tokens/types';
 
 function isStandardEntry(
@@ -9,15 +19,22 @@ function isStandardEntry(
   return '$value' in value && '$type' in value;
 }
 
-function standardEntryAt(tree: StandardTokenTree, path: readonly string[]): StandardTokenEntry {
+function standardEntryAt(
+  tree: StandardTokenTree,
+  path: readonly string[],
+): StandardTokenEntry {
   let current: StandardTokenTree | StandardTokenEntry = tree;
   for (const segment of path) {
-    if (isStandardEntry(current)) throw new Error(`Unexpected Token entry before '${segment}'`);
-    const next: StandardTokenTree | StandardTokenEntry | undefined = current[segment];
-    if (!next) throw new Error(`Missing standard Token path '${path.join('.')}'`);
+    if (isStandardEntry(current))
+      throw new Error(`Unexpected Token entry before '${segment}'`);
+    const next: StandardTokenTree | StandardTokenEntry | undefined =
+      current[segment];
+    if (!next)
+      throw new Error(`Missing standard Token path '${path.join('.')}'`);
     current = next;
   }
-  if (!isStandardEntry(current)) throw new Error(`Expected Token entry at '${path.join('.')}'`);
+  if (!isStandardEntry(current))
+    throw new Error(`Expected Token entry at '${path.join('.')}'`);
   return current;
 }
 
@@ -120,28 +137,17 @@ describe('canonical TokenStore persistence', () => {
       setId: 'brand',
       path: 'effect.card.shadow',
       name: 'effect.card.shadow',
-      type: 'shadow',
+      type: 'effect',
       value: {
-        type: 'shadow',
-        parts: [
-          {
-            type: 'dropShadow',
-            color: '{color.shadow}',
-            x: '0px',
-            y: '4px',
-            blur: '12px',
-            spread: '-2px',
-            blendMode: 'multiply',
-          },
-          {
-            type: 'innerShadow',
-            color: '#ffffff20',
-            x: '0px',
-            y: '1px',
-            blur: '2px',
-            spread: '0px',
-          },
-        ],
+        type: 'effect',
+        parts: {
+          type: 'dropShadow',
+          color: '{color.shadow}',
+          x: '0px',
+          y: '4px',
+          radius: '12px',
+          spread: '-2px',
+        },
       },
     });
     const themes = new TokenThemeStore(source);
@@ -186,7 +192,10 @@ describe('canonical TokenStore persistence', () => {
     });
 
     const standard = serializeTokenStoreToStandard(source);
-    const entry = standardEntryAt(standard.tokenSets.set!.tokens, ['metric', 'value']);
+    const entry = standardEntryAt(standard.tokenSets.set!.tokens, [
+      'metric',
+      'value',
+    ]);
     expect(entry).toMatchObject({
       $type: 'number',
       $extensions: {
@@ -223,7 +232,10 @@ describe('canonical TokenStore persistence', () => {
 
     const withForeignScopes = structuredClone(standard);
     Object.assign(
-      standardEntryAt(withForeignScopes.tokenSets.set!.tokens, ['metric', 'value']).$extensions!,
+      standardEntryAt(withForeignScopes.tokenSets.set!.tokens, [
+        'metric',
+        'value',
+      ]).$extensions!,
       { scopes: ['WIDTH_HEIGHT'] },
     );
     const prepared = prepareStandardTokenStoreImport(
@@ -305,10 +317,10 @@ describe('canonical TokenStore persistence', () => {
       },
     });
     const standard = structuredClone(serializeTokenStoreToStandard(source));
-    const metadata = standardEntryAt(
-      standard.tokenSets.set!.tokens,
-      ['metric', 'value'],
-    ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
+    const metadata = standardEntryAt(standard.tokenSets.set!.tokens, [
+      'metric',
+      'value',
+    ]).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
     Object.assign(metadata, {
       modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
     });
@@ -377,7 +389,10 @@ describe('canonical TokenStore persistence', () => {
       serializeTokenStoreToStandard(source),
     );
     Object.assign(
-      standardEntryAt(malformedAtomic.tokenSets.set!.tokens, ['font', 'family']),
+      standardEntryAt(malformedAtomic.tokenSets.set!.tokens, [
+        'font',
+        'family',
+      ]),
       { $value: null },
     );
     expect(
@@ -471,10 +486,10 @@ describe('canonical TokenStore persistence', () => {
       null,
     ]) {
       const standard = structuredClone(serializeTokenStoreToStandard(source));
-      const metadata = standardEntryAt(
-        standard.tokenSets.set!.tokens,
-        ['metric', 'value'],
-      ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
+      const metadata = standardEntryAt(standard.tokenSets.set!.tokens, [
+        'metric',
+        'value',
+      ]).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
       Object.assign(metadata, { authoredValue });
 
       expect(
@@ -523,7 +538,10 @@ describe('canonical TokenStore persistence', () => {
     const standard = structuredClone(serializeTokenStoreToStandard(source));
     const tokens = standard.tokenSets.set!.tokens as Record<string, unknown>;
     tokens.$type = 'number';
-    const entry = standardEntryAt(standard.tokenSets.set!.tokens, ['metric', 'value']);
+    const entry = standardEntryAt(standard.tokenSets.set!.tokens, [
+      'metric',
+      'value',
+    ]);
     Object.assign(entry, { $type: 42 });
 
     expect(
@@ -561,10 +579,10 @@ describe('canonical TokenStore persistence', () => {
     });
     for (const tokenId of [42, '', '\uD800']) {
       const standard = structuredClone(serializeTokenStoreToStandard(source));
-      const metadata = standardEntryAt(
-        standard.tokenSets.set!.tokens,
-        ['metric', 'value'],
-      ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
+      const metadata = standardEntryAt(standard.tokenSets.set!.tokens, [
+        'metric',
+        'value',
+      ]).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
       Object.assign(metadata, { tokenId });
 
       expect(

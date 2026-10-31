@@ -4,13 +4,22 @@ import {
   resolveFromContext as resolveFromContextResult,
   resolveCompositeTokenValue as resolveCompositeTokenValueResult,
 } from '../../../src/tokens/resolution';
-import type { Token, TypographyParts, ShadowPart, StrokeParts, TokenType, TokenValue } from '../../../src/tokens/types';
+import type {
+  Token,
+  TypographyParts,
+  EffectPart,
+  StrokeParts,
+  TokenType,
+  TokenValue,
+} from '../../../src/tokens/types';
 import { resolvedValue } from './_resultTestUtils';
 
-const resolveTokenValue = (...args: Parameters<typeof resolveTokenValueResult>) =>
-  resolvedValue(resolveTokenValueResult(...args));
-const resolveFromContext = (...args: Parameters<typeof resolveFromContextResult>) =>
-  resolvedValue(resolveFromContextResult(...args));
+const resolveTokenValue = (
+  ...args: Parameters<typeof resolveTokenValueResult>
+) => resolvedValue(resolveTokenValueResult(...args));
+const resolveFromContext = (
+  ...args: Parameters<typeof resolveFromContextResult>
+) => resolvedValue(resolveFromContextResult(...args));
 const resolveCompositeTokenValue = (
   ...args: Parameters<typeof resolveCompositeTokenValueResult>
 ) => resolvedValue(resolveCompositeTokenValueResult(...args));
@@ -20,13 +29,36 @@ function makeContext(vars: Record<string, Token>): Map<string, Token> {
 }
 
 function dimVar(name: string, value: number): Token {
-  return { name, type: 'dimension', value: { type: 'dimension', source: String(value) } };
+  return {
+    name,
+    type: 'dimension',
+    value: { type: 'dimension', source: String(value) },
+  };
 }
 
-function colorVar(name: string, rgba: { r: number; g: number; b: number; a: number }): Token {
+function colorVar(
+  name: string,
+  rgba: { r: number; g: number; b: number; a: number },
+): Token {
   // Serialize to hex for the source
-  const hex = `#${Math.round(rgba.r * 255).toString(16).padStart(2, '0')}${Math.round(rgba.g * 255).toString(16).padStart(2, '0')}${Math.round(rgba.b * 255).toString(16).padStart(2, '0')}${rgba.a === 1 ? '' : Math.round(rgba.a * 255).toString(16).padStart(2, '0')}`;
-  return { name, type: 'color', value: { type: 'color', source: hex.endsWith('') ? hex : `${hex}ff` } };
+  const hex = `#${Math.round(rgba.r * 255)
+    .toString(16)
+    .padStart(2, '0')}${Math.round(rgba.g * 255)
+    .toString(16)
+    .padStart(2, '0')}${Math.round(rgba.b * 255)
+    .toString(16)
+    .padStart(2, '0')}${
+    rgba.a === 1
+      ? ''
+      : Math.round(rgba.a * 255)
+          .toString(16)
+          .padStart(2, '0')
+  }`;
+  return {
+    name,
+    type: 'color',
+    value: { type: 'color', source: hex.endsWith('') ? hex : `${hex}ff` },
+  };
 }
 
 function refVar(name: string, type: TokenType, path: string): Token {
@@ -34,7 +66,11 @@ function refVar(name: string, type: TokenType, path: string): Token {
 }
 
 function exprVar(name: string, expr: string): Token {
-  return { name, type: 'dimension', value: { type: 'dimension', source: expr } };
+  return {
+    name,
+    type: 'dimension',
+    value: { type: 'dimension', source: expr },
+  };
 }
 
 describe('resolveTokenValue', () => {
@@ -58,40 +94,40 @@ describe('resolveTokenValue', () => {
 });
 describe('resolveFromContext', () => {
   it('resolves direct value', () => {
-    const ctx = makeContext({ 'a': dimVar('a', 42) });
+    const ctx = makeContext({ a: dimVar('a', 42) });
     expect(resolveFromContext('a', ctx)).toBe(42);
   });
 
   it('resolves reference chain', () => {
     const ctx = makeContext({
-      'a': refVar('a', 'dimension', 'b'),
-      'b': dimVar('b', 99),
+      a: refVar('a', 'dimension', 'b'),
+      b: dimVar('b', 99),
     });
     expect(resolveFromContext('a', ctx)).toBe(99);
   });
 
   it('resolves 3-deep chain', () => {
     const ctx = makeContext({
-      'a': refVar('a', 'dimension', 'b'),
-      'b': refVar('b', 'dimension', 'c'),
-      'c': dimVar('c', 7),
+      a: refVar('a', 'dimension', 'b'),
+      b: refVar('b', 'dimension', 'c'),
+      c: dimVar('c', 7),
     });
     expect(resolveFromContext('a', ctx)).toBe(7);
   });
 
   it('detects 2-cycle', () => {
     const ctx = makeContext({
-      'a': refVar('a', 'dimension', 'b'),
-      'b': refVar('b', 'dimension', 'a'),
+      a: refVar('a', 'dimension', 'b'),
+      b: refVar('b', 'dimension', 'a'),
     });
     expect(resolveFromContext('a', ctx)).toBeUndefined();
   });
 
   it('detects 3-cycle', () => {
     const ctx = makeContext({
-      'a': refVar('a', 'dimension', 'b'),
-      'b': refVar('b', 'dimension', 'c'),
-      'c': refVar('c', 'dimension', 'a'),
+      a: refVar('a', 'dimension', 'b'),
+      b: refVar('b', 'dimension', 'c'),
+      c: refVar('c', 'dimension', 'a'),
     });
     expect(resolveFromContext('a', ctx)).toBeUndefined();
   });
@@ -101,23 +137,31 @@ describe('resolveFromContext', () => {
   });
 
   it('resolves expression', () => {
-    const ctx = makeContext({ 'base': dimVar('base', 8) });
-    const token: Token = { name: 'x', type: 'dimension', value: { type: 'dimension', source: '{base} * 2' } };
+    const ctx = makeContext({ base: dimVar('base', 8) });
+    const token: Token = {
+      name: 'x',
+      type: 'dimension',
+      value: { type: 'dimension', source: '{base} * 2' },
+    };
     const withExpr = new Map([...ctx, ['x', token]]);
     expect(resolveFromContext('x', withExpr)).toBe(16);
   });
 
   it('resolves expression with $path syntax', () => {
-    const ctx = makeContext({ 'base': dimVar('base', 8) });
-    const token: Token = { name: 'x', type: 'dimension', value: { type: 'dimension', source: '$base * 2' } };
+    const ctx = makeContext({ base: dimVar('base', 8) });
+    const token: Token = {
+      name: 'x',
+      type: 'dimension',
+      value: { type: 'dimension', source: '$base * 2' },
+    };
     const withExpr = new Map([...ctx, ['x', token]]);
     expect(resolveFromContext('x', withExpr)).toBe(16);
   });
 
   it('resolves expression with cycle detection', () => {
     const ctx = makeContext({
-      'a': exprVar('a', '{b} + 1'),
-      'b': refVar('b', 'dimension', 'a'),
+      a: exprVar('a', '{b} + 1'),
+      b: refVar('b', 'dimension', 'a'),
     });
     expect(resolveFromContext('a', ctx)).toBeUndefined();
   });
@@ -125,8 +169,8 @@ describe('resolveFromContext', () => {
   it('resolves color reference', () => {
     const red = { r: 1, g: 0, b: 0, a: 1 };
     const ctx = makeContext({
-      'red': colorVar('red', red),
-      'primary': refVar('primary', 'color', 'red'),
+      red: colorVar('red', red),
+      primary: refVar('primary', 'color', 'red'),
     });
     const result = resolveFromContext('primary', ctx);
     expect(result).toMatchObject({ r: 1, g: 0, b: 0, a: 1 });
@@ -143,16 +187,28 @@ describe('resolveCompositeTokenValue — typography', () => {
       letterSpacing: '0',
     };
     const token: TokenValue = { type: 'typography', parts };
-    const result = resolveCompositeTokenValue(token, 'typography', new Map(), new Set());
+    const result = resolveCompositeTokenValue(
+      token,
+      'typography',
+      new Map(),
+      new Set(),
+    );
     expect(result).toEqual({
-      fontFamily: 'Inter', fontSize: 16, fontWeight: 400,
-      lineHeight: 24, letterSpacing: 0,
+      fontFamily: 'Inter',
+      fontSize: 16,
+      fontWeight: 400,
+      lineHeight: 24,
+      letterSpacing: 0,
     });
   });
 
   it('resolves typography with references', () => {
     const ctx = makeContext({
-      'font.body': { name: 'font.body', type: 'fontFamily', value: { type: 'fontFamily', source: 'Inter' } },
+      'font.body': {
+        name: 'font.body',
+        type: 'fontFamily',
+        value: { type: 'fontFamily', source: 'Inter' },
+      },
       'size.md': dimVar('size.md', 16),
     });
     const parts: TypographyParts = {
@@ -163,10 +219,18 @@ describe('resolveCompositeTokenValue — typography', () => {
       letterSpacing: '0',
     };
     const token: TokenValue = { type: 'typography', parts };
-    const result = resolveCompositeTokenValue(token, 'typography', ctx, new Set());
+    const result = resolveCompositeTokenValue(
+      token,
+      'typography',
+      ctx,
+      new Set(),
+    );
     expect(result).toEqual({
-      fontFamily: 'Inter', fontSize: 16, fontWeight: 400,
-      lineHeight: 24, letterSpacing: 0,
+      fontFamily: 'Inter',
+      fontSize: 16,
+      fontWeight: 400,
+      lineHeight: 24,
+      letterSpacing: 0,
     });
   });
 
@@ -181,38 +245,54 @@ describe('resolveCompositeTokenValue — typography', () => {
       textDecoration: 'underline',
     };
     const token: TokenValue = { type: 'typography', parts };
-    const result = resolveCompositeTokenValue(token, 'typography', new Map(), new Set());
-    expect(result).toMatchObject({ textCase: 'upper', textDecoration: 'underline' });
+    const result = resolveCompositeTokenValue(
+      token,
+      'typography',
+      new Map(),
+      new Set(),
+    );
+    expect(result).toMatchObject({
+      textCase: 'upper',
+      textDecoration: 'underline',
+    });
   });
 });
 
 describe('resolveCompositeTokenValue — shadow', () => {
   it('resolves single shadow', () => {
-    const part: ShadowPart = {
+    const part: EffectPart = {
       type: 'dropShadow',
       x: '0',
       y: '4',
-      blur: '8',
+      radius: '8',
       spread: '0',
       color: '#00000033',
     };
-    const token: TokenValue = { type: 'shadow', parts: part };
-    const result = resolveCompositeTokenValue(token, 'shadow', new Map(), new Set());
+    const token: TokenValue = { type: 'effect', parts: part };
+    const result = resolveCompositeTokenValue(
+      token,
+      'effect',
+      new Map(),
+      new Set(),
+    );
     expect(result).toMatchObject({
-      x: 0, y: 4, blur: 8, spread: 0, type: 'dropShadow',
+      x: 0,
+      y: 4,
+      radius: 8,
+      spread: 0,
+      type: 'dropShadow',
     });
     expect((result as any).color).toMatchObject({ r: 0, g: 0, b: 0 });
   });
 
-  it('resolves shadow array', () => {
-    const parts: ShadowPart[] = [
-      { type: 'dropShadow', x: '0', y: '2', blur: '4', spread: '0', color: '#0000001a' },
-      { type: 'dropShadow', x: '0', y: '4', blur: '8', spread: '0', color: '#00000033' },
-    ];
-    const token: TokenValue = { type: 'shadow', parts };
-    const result = resolveCompositeTokenValue(token, 'shadow', new Map(), new Set());
-    expect(Array.isArray(result)).toBe(true);
-    expect((result as unknown[]).length).toBe(2);
+  it('resolves a blur effect without shadow-only fields', () => {
+    const token: TokenValue = {
+      type: 'effect',
+      parts: { type: 'blur', radius: '4' },
+    };
+    expect(
+      resolveCompositeTokenValue(token, 'effect', new Map(), new Set()),
+    ).toEqual({ type: 'blur', radius: 4 });
   });
 });
 
@@ -224,7 +304,12 @@ describe('resolveCompositeTokenValue — border', () => {
       style: 'solid',
     };
     const token: TokenValue = { type: 'stroke', parts };
-    const result = resolveCompositeTokenValue(token, 'stroke', new Map(), new Set());
+    const result = resolveCompositeTokenValue(
+      token,
+      'stroke',
+      new Map(),
+      new Set(),
+    );
     expect(result).toMatchObject({ width: 1, style: 'solid' });
     expect((result as any).color).toMatchObject({ r: 0, g: 0, b: 0, a: 1 });
   });
@@ -248,7 +333,9 @@ describe('cycle-detection is per-branch, not per-tree', () => {
       letterSpacing: '0',
     };
     const token: TokenValue = { type: 'typography', parts };
-    expect(resolveCompositeTokenValue(token, 'typography', ctx, new Set())).toEqual({
+    expect(
+      resolveCompositeTokenValue(token, 'typography', ctx, new Set()),
+    ).toEqual({
       fontFamily: 'Inter',
       fontSize: 16,
       fontWeight: 400,
@@ -257,33 +344,40 @@ describe('cycle-detection is per-branch, not per-tree', () => {
     });
   });
 
-  it('shadow array with multiple shadows sharing the same color resolves all', () => {
-    const ctx = makeContext({
-      'brand.red': colorVar('brand.red', { r: 1, g: 0, b: 0, a: 1 }),
-    });
-    const parts: ShadowPart[] = [
-      { type: 'dropShadow', x: '0', y: '2', blur: '4', spread: '0', color: '{brand.red}' },
-      { type: 'dropShadow', x: '0', y: '8', blur: '16', spread: '0', color: '{brand.red}' },
-    ];
-    const token: TokenValue = { type: 'shadow', parts };
-    const result = resolveCompositeTokenValue(token, 'shadow', ctx, new Set()) as Array<{ color: { r: number } }>;
-    expect(result).toHaveLength(2);
-    expect(result[0]!.color.r).toBeCloseTo(1, 2);
-    expect(result[1]!.color.r).toBeCloseTo(1, 2);
+  it('one effect with multiple fields sharing the same reference resolves each field', () => {
+    const ctx = makeContext({ 'size.sm': dimVar('size.sm', 4) });
+    const token: TokenValue = {
+      type: 'effect',
+      parts: {
+        type: 'dropShadow',
+        x: '{size.sm}',
+        y: '{size.sm}',
+        radius: '{size.sm}',
+        spread: '0',
+        color: '#ff0000',
+      },
+    };
+    expect(
+      resolveCompositeTokenValue(token, 'effect', ctx, new Set()),
+    ).toMatchObject({ x: 4, y: 4, radius: 4 });
   });
 
   it('genuine cycle (a → b → a) is still detected', () => {
     const ctx = makeContext({
-      'a': refVar('a', 'dimension', 'b'),
-      'b': refVar('b', 'dimension', 'a'),
+      a: refVar('a', 'dimension', 'b'),
+      b: refVar('b', 'dimension', 'a'),
     });
     expect(resolveFromContext('a', ctx)).toBeUndefined();
   });
 
   it('expression with multiple refs to the same token works', () => {
     const ctx = makeContext({
-      'base': dimVar('base', 8),
-      'sum': { name: 'sum', type: 'dimension', value: { type: 'dimension', source: '{base} + {base}' } },
+      base: dimVar('base', 8),
+      sum: {
+        name: 'sum',
+        type: 'dimension',
+        value: { type: 'dimension', source: '{base} + {base}' },
+      },
     });
     expect(resolveFromContext('sum', ctx)).toBe(16);
   });

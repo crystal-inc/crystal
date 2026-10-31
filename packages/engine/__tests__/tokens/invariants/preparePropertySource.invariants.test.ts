@@ -1,7 +1,100 @@
 import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
 import { createTestNode } from '../../../src/testing';
-import { preparePropertySource } from '../../../src/tokens/preparePropertySource';
+import {
+  preparePropertySource,
+  TOKEN_DOMAIN,
+  type TokenValue,
+} from '../../../src/tokens';
+
+it.prop([
+  fc.constantFrom(
+    ['x', 'offsetX'] as const,
+    ['y', 'offsetY'] as const,
+    ['radius', 'radius'] as const,
+    ['spread', 'spread'] as const,
+  ),
+  fc.constantFrom(
+    'number',
+    'dimension',
+    'spacing',
+    'sizing',
+    'opacity',
+    'strokeWidth',
+    'fontSize',
+    'color',
+  ),
+  fc.integer({ min: 0, max: 1000 }),
+  fc.constantFrom('', 'px', 'rem', 'em'),
+])(
+  'uses the same reference compatibility for direct Effect properties and composite authoring/application',
+  ([part, field], type, amount, unit) => {
+    const node = createTestNode('rect', {
+      effects: {
+        effects: [
+          {
+            referenceId: 'shadow',
+            type: 'dropShadow',
+            radius: 0,
+            visible: true,
+            color: { r: 0, g: 0, b: 0, a: 1 },
+            offset: { x: 0, y: 0 },
+            spread: 0,
+          },
+        ],
+      },
+    });
+    const value: TokenValue = {
+      type: 'effect',
+      parts: {
+        type: 'dropShadow',
+        color: '#000000',
+        x: '0',
+        y: '0',
+        radius: '0',
+        spread: '0',
+        [part]: '{base}',
+      },
+    };
+    const values = new Map<string, TokenValue>([
+      [
+        'base',
+        type === 'color'
+          ? { type, source: '#336699' }
+          : { type, source: `${amount}${unit}` },
+      ],
+      ['shadow', value],
+    ]);
+    const common = {
+      sceneTarget: { kind: 'node' as const, nodeId: node.id },
+      tokenSnapshot: { values, enabledPaths: new Set(values.keys()) },
+      environment: { baseFontSize: 16 },
+      currentNode: node,
+    };
+    const direct = preparePropertySource({
+      ...common,
+      bindingTarget: { kind: 'effect', effectKey: 'shadow', field },
+      authoredSource: '{base}',
+    });
+    const composite = preparePropertySource({
+      ...common,
+      bindingTarget: {
+        kind: 'composite',
+        property: 'effect.all',
+        effectKey: 'shadow',
+      },
+      authoredSource: '{shadow}',
+    });
+    expect(TOKEN_DOMAIN.prepare({ type: 'effect', value }, { values }).ok).toBe(
+      direct.ok,
+    );
+    expect(composite.ok).toBe(direct.ok);
+    if (direct.ok && composite.ok)
+      expect(composite.value.resolvedValue).toMatchObject({
+        [part]: direct.value.resolvedValue,
+      });
+  },
+);
 
 it.prop([
   fc.integer({ min: 1, max: 200 }),

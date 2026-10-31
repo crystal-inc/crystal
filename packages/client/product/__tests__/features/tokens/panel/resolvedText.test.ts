@@ -35,16 +35,16 @@ describe('resolvedCellText', () => {
     });
   });
 
-  it('summarises a shadow as the List tooltip did', () => {
-    const shadow = {
-      x: 0,
-      y: 2,
-      blur: 6,
-      spread: 0,
-      color: { r: 0, g: 0, b: 0, a: 0.2 },
-    };
-    expect(formatResolvedValue(shadow as never)).toBe(
-      `0 2 6 0 ${rgbaToHex8(shadow.color)}`,
-    );
+  it('summarises a resolved Effect with the shared formatter', () => {
+    expect(
+      formatResolvedValue({
+        type: 'dropShadow',
+        x: 0,
+        y: 2,
+        radius: 6,
+        spread: 0,
+        color: { r: 0, g: 0, b: 0, a: 0.2 },
+      }),
+    ).toBe('Drop shadow · 6');
   });
 });

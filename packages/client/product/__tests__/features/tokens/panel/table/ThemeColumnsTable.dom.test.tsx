@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useTokenEditor } from '@/features/tokens/panel/editor/useTokenEditor';
+import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import { ThemeColumnsTable } from '@/features/tokens/panel/table/grid/ThemeColumnsTable';
 import { renderWithDoc } from '../../../../_test-utils';
 import { getTestToken, setTestToken } from '../../../../_tokenTestUtils';
@@ -57,7 +58,19 @@ function seed(doc: WorkspaceDoc) {
 
 function Harness({ query = '' }: { query?: string }) {
   const editor = useTokenEditor();
-  return <ThemeColumnsTable groupId='mode' query={query} editor={editor} />;
+  return (
+    <>
+      <ThemeColumnsTable groupId='mode' query={query} editor={editor} />
+      {editor.target && (
+        <TokenEditorPopover
+          key={editor.target.key}
+          target={editor.target}
+          registerFlush={editor.registerFlush}
+          onClose={() => void editor.close()}
+        />
+      )}
+    </>
+  );
 }
 const table = () =>
   within(screen.getByRole('table', { name: 'Tokens by Mode' }));
@@ -65,6 +78,37 @@ const table = () =>
 afterEach(cleanup);
 
 describe('ThemeColumnsTable', () => {
+  it('keeps a composite editor mounted when the same theme cell is pressed again', async () => {
+    const { user } = await renderWithDoc(<Harness />, {
+      setup(doc) {
+        seed(doc);
+        setTestToken(doc.tokenStore, 'light', 'type.body', {
+          name: 'type.body',
+          type: 'typography',
+          value: {
+            type: 'typography',
+            parts: {
+              fontFamily: 'Inter',
+              fontSize: '16',
+              fontWeight: '400',
+              lineHeight: '24',
+              letterSpacing: '0',
+            },
+          },
+        });
+      },
+    });
+    const cell = table().getByRole('button', {
+      name: 'Light value of type.body',
+    });
+    await user.click(cell);
+    const description = await screen.findByLabelText('Description');
+    await user.type(description, 'pending');
+    await user.click(cell);
+    expect(screen.getByLabelText('Description')).toBe(description);
+    expect(description).toHaveProperty('value', 'pending');
+  });
+
   it('shows one column per Theme with the value under each', async () => {
     await renderWithDoc(<Harness />, { setup: seed });
     expect(

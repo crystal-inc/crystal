@@ -139,6 +139,33 @@ async function startHue(
 }
 
 describe('ColorInput with its real document and controls', () => {
+  it('preserves the mounted gradient picker and selected stop when its trigger is pressed again', async () => {
+    const { user, doc } = await setup();
+    const opener = screen.getByRole('button', { name: 'Edit a color' });
+    await user.click(opener);
+    await user.click(screen.getByRole('button', { name: 'Gradient' }));
+    await awaitWorkspaceActionsIdle(doc);
+    const picker = screen.getByRole('dialog', { name: 'Color picker' });
+    const gradientOpener = screen.getByRole('button', { name: 'Edit a color' });
+    const stop = screen.getByRole('slider', { name: 'Gradient stop 2' });
+    await user.click(stop);
+    expect(
+      within(picker).getByRole('textbox', { name: 'Hex color' }),
+    ).toHaveProperty('value', '#000000');
+    await user.click(gradientOpener);
+    expect(screen.getByRole('dialog', { name: 'Color picker' })).toBe(picker);
+    expect(screen.getByRole('slider', { name: 'Gradient stop 2' })).toBe(stop);
+    expect(
+      within(picker).getByRole('textbox', { name: 'Hex color' }),
+    ).toHaveProperty('value', '#000000');
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.getByRole('dialog', { name: 'Color picker' })).toBe(picker);
+    await user.click(gradientOpener);
+    expect(
+      within(picker).getByRole('textbox', { name: 'Hex color' }),
+    ).toHaveProperty('value', '#000000');
+  });
+
   it('keeps the picker beside its field when switching between solid and gradient', async () => {
     let fieldY = 240;
     const measure = (element: HTMLElement): DOMRect => {

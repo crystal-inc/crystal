@@ -233,9 +233,7 @@ function brightness(pixel: CanvasPixel): number {
 /**
  * Rewrite the colour a Token holds, through the picker its swatch opens.
  *
- * The picker is left OPEN, exactly as the authoring kit leaves it: pressing into
- * the form's own Name field does not close it, and Escape closes the picker AND
- * the form under it, taking the unsaved draft along. Saving unmounts both.
+ * The picker is left open, as in the authoring kit. Saving unmounts both.
  */
 async function editTokenColour(harness: Harness, hex: string): Promise<void> {
   await (await harness.editor.property(EDIT_TOKEN_COLOR)).click();
@@ -264,8 +262,7 @@ async function deleteToken(harness: Harness, path: string): Promise<void> {
  *
  * Switching category seeds a linear gradient from the fill's previous colour to
  * black; what matters to the case using it is only that the paint is no longer
- * SOLID. Escape is safe here because no Token form is open — inside the Token
- * form it would close the form with the picker.
+ * SOLID. Escape closes the picker.
  */
 async function makeFirstFillGradient(harness: Harness): Promise<void> {
   await (await paintSwatch(harness, 'fill', 1)).click();

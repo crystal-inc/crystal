@@ -5,6 +5,7 @@ import {
   asPureReference,
   bindingTargetKey,
   compositePropertySourceTargetForToken,
+  compositePropertySourceTargetForBinding,
   isPropertySourceTarget,
   type BindingTarget,
   type PropertySourceTarget,
@@ -60,6 +61,32 @@ function planUnbind(
   const steps: UnbindStep[] = [];
   const composite = compositePropertySourceTargetForToken(token.type);
   for (const { node, target: sceneTarget } of selected) {
+    if (composite?.property === 'effect.all') {
+      const seen = new Set<string>();
+      for (const address of doc.valueSourceIndex.getConsumersForSceneTarget(
+        pageId,
+        sceneTarget,
+      )) {
+        const source = doc.valueSourceIndex.getSource(address);
+        if (
+          source?.subField === undefined ||
+          asPureReference(source.source) !== token.name
+        )
+          continue;
+        const target = compositePropertySourceTargetForBinding(
+          address.bindingTarget,
+        );
+        if (
+          target?.property !== 'effect.all' ||
+          target.effectKey === undefined ||
+          seen.has(target.effectKey)
+        )
+          continue;
+        seen.add(target.effectKey);
+        steps.push({ kind: 'property-source', sceneTarget, target });
+      }
+      continue;
+    }
     if (composite !== null) {
       if (hasPropertySource(doc, pageId, sceneTarget, composite, token.name)) {
         steps.push({ kind: 'property-source', sceneTarget, target: composite });

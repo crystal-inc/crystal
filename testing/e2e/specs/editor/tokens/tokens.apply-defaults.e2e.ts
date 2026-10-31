@@ -59,7 +59,7 @@ import {
  * | textCase       | `text.textCase`                           |
  * | textDecoration | `text.textDecoration`                     |
  * | typography     | `text.typography`                         |
- * | shadow         | `effect.boxShadow`                        |
+ * | effect         | `effect.all`                              |
  * | stroke         | `border.all`                              |
  *
  * Every case is DIFFERENTIAL: the expected property reads bound, and a
@@ -92,7 +92,7 @@ const FONT_WEIGHT_TOKEN = libraryTokenOfType('fontWeight').path;
 const TEXT_CASE_TOKEN = libraryTokenOfType('textCase').path;
 const TEXT_DECORATION_TOKEN = libraryTokenOfType('textDecoration').path;
 const TYPOGRAPHY = libraryTokenOfType('typography').path;
-const SHADOW = libraryTokenOfType('shadow').path;
+const EFFECT = libraryTokenOfType('effect').path;
 const STROKE = libraryTokenOfType('stroke').path;
 
 /**
@@ -540,41 +540,41 @@ describe('editor tokens — a left click applies the default property', () => {
 
   // ── Shadowed ──────────────────────────────────────────────────────────────
 
-  it('TOK-DEF-010 — a shadow Token writes the whole drop shadow', async () => {
+  it('TOK-DEF-010 — an Effect Token writes the whole drop shadow', async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
       await openEffectDetails(harness, 1);
 
-      await applyToken(harness, SHADOW);
+      await applyToken(harness, EFFECT);
 
-      await expectBoundTo(harness, EFFECT_1_RADIUS, SHADOW);
-      await expectBoundTo(harness, EFFECT_1_OFFSET_X, SHADOW);
-      await expectBoundTo(harness, EFFECT_1_OFFSET_Y, SHADOW);
-      await expectBoundTo(harness, EFFECT_1_SPREAD, SHADOW);
+      await expectBoundTo(harness, EFFECT_1_RADIUS, EFFECT);
+      await expectBoundTo(harness, EFFECT_1_OFFSET_X, EFFECT);
+      await expectBoundTo(harness, EFFECT_1_OFFSET_Y, EFFECT);
+      await expectBoundTo(harness, EFFECT_1_SPREAD, EFFECT);
       await waitForPropertyValue(
         harness,
         EFFECT_1_RADIUS,
-        libraryPart(SHADOW, 'blur'),
+        libraryPart(EFFECT, 'radius'),
       );
       await waitForPropertyValue(
         harness,
         EFFECT_1_OFFSET_X,
-        libraryPart(SHADOW, 'x'),
+        libraryPart(EFFECT, 'x'),
       );
       await waitForPropertyValue(
         harness,
         EFFECT_1_OFFSET_Y,
-        libraryPart(SHADOW, 'y'),
+        libraryPart(EFFECT, 'y'),
       );
       await waitForPropertyValue(
         harness,
         EFFECT_1_SPREAD,
-        libraryPart(SHADOW, 'spread'),
+        libraryPart(EFFECT, 'spread'),
       );
       await waitForPropertyValue(
         harness,
         EFFECT_1_COLOR,
-        partSwatch(SHADOW, 'color'),
+        partSwatch(EFFECT, 'color'),
       );
       await expectStillUnbound(harness, WIDTH, 'a shadow is not a size');
     });

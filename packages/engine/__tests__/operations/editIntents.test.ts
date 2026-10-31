@@ -26,6 +26,129 @@ const emptyComponents: ComponentIndexReader = {
 };
 
 describe('semantic edit intent planning', () => {
+  it('detaches one effect style on a manual kind change and removes inactive materialized fields', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      effects: {
+        effects: [
+          { referenceId: 'first', type: 'blur', radius: 1, visible: true },
+          {
+            referenceId: 'second',
+            type: 'dropShadow',
+            radius: 4,
+            visible: false,
+            color: { r: 0, g: 0, b: 0, a: 1 },
+            offset: { x: 1, y: 2 },
+            spread: 3,
+          },
+        ],
+      },
+      valueSources: {
+        sources: {
+          'effect:first:radius': {
+            source: '{effects.first}',
+            subField: 'radius',
+          },
+          'effect:second:type': {
+            source: '{effects.second}',
+            subField: 'type',
+          },
+          'effect:second:radius': {
+            source: '{effects.second}',
+            subField: 'radius',
+          },
+          'effect:second:color': {
+            source: '{effects.second}',
+            subField: 'color',
+          },
+        },
+      },
+    });
+    node.id = 'effects';
+    graph.addNode(node);
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'update-collection-item',
+          target: { kind: 'node', nodeId: node.id },
+          collection: 'effects',
+          itemId: 'second',
+          changes: { type: 'blur', radius: 5 },
+        },
+      ],
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(
+      result.plans
+        .filter((plan) => plan.intent.kind === 'clear-binding')
+        .map((plan) =>
+          plan.intent.kind === 'clear-binding' ? plan.intent.binding : null,
+        ),
+    ).toEqual([
+      { kind: 'effect', effectKey: 'second', field: 'type' },
+      { kind: 'effect', effectKey: 'second', field: 'radius' },
+      { kind: 'effect', effectKey: 'second', field: 'color' },
+    ]);
+    const updated =
+      result.plans.at(-1)!.effectiveNode.components.effects!.effects;
+    expect(updated[1]).toEqual({
+      referenceId: 'second',
+      type: 'blur',
+      radius: 5,
+      visible: false,
+    });
+    expect(
+      result.plans.at(-1)!.effectiveNode.components.valueSources?.sources,
+    ).toEqual({
+      'effect:first:radius': { source: '{effects.first}', subField: 'radius' },
+    });
+  });
+
+  it('detaches only the manually changed effect field within the same kind', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      effects: {
+        effects: [
+          { referenceId: 'effect', type: 'blur', radius: 4, visible: true },
+        ],
+      },
+      valueSources: {
+        sources: {
+          'effect:effect:type': { source: '{effects.card}', subField: 'type' },
+          'effect:effect:radius': {
+            source: '{effects.card}',
+            subField: 'radius',
+          },
+        },
+      },
+    });
+    node.id = 'effects';
+    graph.addNode(node);
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'update-collection-item',
+          target: { kind: 'node', nodeId: node.id },
+          collection: 'effects',
+          itemId: 'effect',
+          changes: { radius: 9 },
+        },
+      ],
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok)
+      expect(
+        result.plans
+          .filter((plan) => plan.intent.kind === 'clear-binding')
+          .map((plan) =>
+            plan.intent.kind === 'clear-binding' ? plan.intent.binding : null,
+          ),
+      ).toEqual([{ kind: 'effect', effectKey: 'effect', field: 'radius' }]);
+  });
+
   it('writes visually equal range Fill lists when their authored item identities change', () => {
     const graph = createStandaloneSceneGraph();
     const paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } as const;

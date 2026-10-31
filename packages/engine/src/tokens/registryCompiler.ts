@@ -1,3 +1,4 @@
+import { compositeFieldApplies } from './compositeFieldApplicability';
 import { parseSource } from './source/parseSource';
 import type { TokenSourceGrammar } from './source/literalParsers';
 import {
@@ -5,10 +6,7 @@ import {
   type StandardTypeResolution,
 } from './standardTypeNames';
 import { evaluateExpression } from './resolution/expression';
-import {
-  EXPRESSION_WHITELIST,
-  hardenedParser,
-} from './source/hardenedParser';
+import { EXPRESSION_WHITELIST, hardenedParser } from './source/hardenedParser';
 import { substituteReferences } from './source/references';
 import { validateTokenValue } from './validation';
 import type { TokenType } from './types';
@@ -17,6 +15,7 @@ import {
   type CompositePropertySourceDefinition,
   type TokenPropertyContractDefinition,
   type TokenResolvedKind,
+  type CompositePropertyProjectionTarget,
 } from './propertyContracts';
 import type {
   TokenAuthoringSchema,
@@ -30,13 +29,14 @@ type UntrustedTokenValueSchema =
   | Exclude<TokenValueSchema, { readonly kind: 'composite' }>
   | {
       readonly kind: 'composite';
-      readonly resolvedKind: 'typography' | 'shadow' | 'stroke';
+      readonly resolvedKind: 'typography' | 'effect' | 'stroke';
       readonly cardinality: 'one' | 'one-or-many';
       readonly fields: readonly {
         readonly key: string;
         readonly type?: string;
         readonly required: boolean;
         readonly options?: readonly string[];
+        readonly visibleFor?: readonly string[];
       }[];
     };
 
@@ -65,7 +65,10 @@ export interface CompiledTokenRegistry {
   readonly definitions: readonly TokenRegistryDefinition[];
   readonly byType: ReadonlyMap<string, TokenRegistryDefinition>;
   readonly byProperty: ReadonlyMap<string, readonly TokenType[]>;
-  readonly byStandardType: ReadonlyMap<string, readonly TokenRegistryDefinition[]>;
+  readonly byStandardType: ReadonlyMap<
+    string,
+    readonly TokenRegistryDefinition[]
+  >;
 }
 
 function fail(type: string, detail: string): never {
@@ -188,6 +191,10 @@ function validateCompositeParts(
     if (Object.keys(part).some((key) => !allowedFields.has(key))) return false;
     for (const field of definition.value.fields) {
       const source = (part as Record<string, unknown>)[field.key];
+      if (!compositeFieldApplies(field, part as Record<string, unknown>)) {
+        if (source !== undefined) return false;
+        continue;
+      }
       if (source === undefined) {
         if (field.required) return false;
         continue;
@@ -249,7 +256,24 @@ function validatesColorModifier(
 export type TokenValueSourceExpectation = readonly [
   source: string,
   expectedType: string,
+  property?: CompositePropertyProjectionTarget,
 ];
+
+/** A composite part uses the same Property contract as its inspector field. */
+export function compositeFieldProperty(
+  definition: Pick<TokenRegistryDefinition, 'appliesTo'>,
+  key: string,
+): CompositePropertyProjectionTarget | null {
+  const contracts: Readonly<Record<string, TokenPropertyContractDefinition>> =
+    TOKEN_PROPERTY_CONTRACTS;
+  for (const target of definition.appliesTo) {
+    const source = contracts[target]?.source;
+    if (source?.kind !== 'composite') continue;
+    const field = source.fields.find((candidate) => candidate.key === key);
+    if (field) return field.property;
+  }
+  return null;
+}
 
 export function tokenValueSourceExpectations(
   definition: TokenRegistryDefinition,
@@ -272,7 +296,11 @@ export function tokenValueSourceExpectations(
       for (const field of definition.value.fields) {
         const fieldSource = (part as Record<string, unknown>)[field.key];
         if (typeof fieldSource === 'string') {
-          expectations.push([fieldSource, compositeFieldGrammar(field)]);
+          expectations.push([
+            fieldSource,
+            compositeFieldGrammar(field),
+            compositeFieldProperty(definition, field.key) ?? undefined,
+          ]);
         }
       }
     }
@@ -314,10 +342,7 @@ export function isValidTokenValue(
   ]),
 ): value is TokenValue {
   if (!hasTokenValueDiscriminator(value)) return false;
-  const structural = validateTokenValue(
-    definition.type as TokenType,
-    value,
-  );
+  const structural = validateTokenValue(definition.type as TokenType, value);
   if (!structural.ok) return false;
   if ('source' in value && typeof value.source === 'string') {
     if (
@@ -444,14 +469,16 @@ export function resolveStandardTokenType(
     readonly dimensional?: boolean;
   } = {},
 ): StandardTypeLookup {
-  const alias: StandardTypeResolution | undefined = Object.prototype.hasOwnProperty.call(
-    STANDARD_TYPE_NORMALIZATION,
-    standardType,
-  )
-    ? STANDARD_TYPE_NORMALIZATION[standardType]
-    : undefined;
+  const alias: StandardTypeResolution | undefined =
+    Object.prototype.hasOwnProperty.call(
+      STANDARD_TYPE_NORMALIZATION,
+      standardType,
+    )
+      ? STANDARD_TYPE_NORMALIZATION[standardType]
+      : undefined;
   if (alias) {
-    if (alias.kind === 'retired') return { kind: 'retired', reason: alias.reason };
+    if (alias.kind === 'retired')
+      return { kind: 'retired', reason: alias.reason };
     const type =
       alias.kind === 'by-value'
         ? options.dimensional
@@ -468,7 +495,8 @@ export function resolveStandardTokenType(
 
   const mapped = registry.byStandardType.get(standardType) ?? [];
   if (mapped.length === 0) return { kind: 'unknown' };
-  if (mapped.length === 1) return { kind: 'definition', definition: mapped[0]! };
+  if (mapped.length === 1)
+    return { kind: 'definition', definition: mapped[0]! };
   const exact =
     options.exactType === undefined
       ? undefined
@@ -618,7 +646,7 @@ export function compileTokenTypeRegistry(
       }
       if (
         (resolvedKind === 'typography' ||
-          resolvedKind === 'shadow' ||
+          resolvedKind === 'effect' ||
           resolvedKind === 'stroke') &&
         contract.source?.kind !== 'composite'
       ) {
@@ -668,7 +696,10 @@ export function compileTokenTypeRegistry(
     byType,
     byProperty,
     byStandardType: new Map(
-      [...standardMappings].map(([type, mapped]) => [type, Object.freeze([...mapped])]),
+      [...standardMappings].map(([type, mapped]) => [
+        type,
+        Object.freeze([...mapped]),
+      ]),
     ),
   };
 }

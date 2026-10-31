@@ -10,9 +10,9 @@ import { setPropertySource } from '../../src/operations/values/setPropertySource
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
 
 describe('setPropertySource composite lifecycle', () => {
-  it('applies and propagates every Box Shadow with stable identity and one-step undo', async () => {
+  it('scopes Effect bindings, propagates kind changes to each item and preserves detach and undo', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: 'composite-shadows',
+      workspaceId: 'composite-effects',
     });
     try {
       const page = doc.getPages()[0]!;
@@ -21,138 +21,121 @@ describe('setPropertySource composite lifecycle', () => {
       const rect = createTestNode('rect', {
         effects: {
           effects: [
+            { referenceId: 'first', type: 'blur', radius: 2, visible: true },
             {
-              referenceId: 'shadow-a',
+              referenceId: 'second',
               type: 'dropShadow',
-              color: { r: 0, g: 0, b: 0, a: 0.2 },
-              offset: { x: 0, y: 2 },
               radius: 4,
+              visible: false,
+              color: { r: 0, g: 0, b: 0, a: 1 },
+              offset: { x: 0, y: 2 },
               spread: 0,
-              visible: true,
             },
           ],
         },
       });
       rect.id = 'card';
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      const tokenId = parseTokenId('shadow-token');
-      const shadow = (blur: string, secondX: string) => ({
-        id: tokenId,
-        setId: 'tokens',
-        path: 'shadow.card',
-        name: 'shadow.card',
-        type: 'shadow' as const,
-        value: {
-          type: 'shadow' as const,
-          parts: [
-            {
-              type: 'innerShadow' as const,
-              color: '#ff000080',
-              x: '1',
-              y: '2',
-              blur,
-              spread: '-1',
-              blendMode: 'multiply',
-            },
-            {
-              type: 'dropShadow' as const,
-              color: '#0000ffff',
-              x: secondX,
-              y: '5',
-              blur: '6',
-              spread: '0',
-            },
-          ],
+      doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+      const tokenId = parseTokenId('effect-token');
+      const value = (radius: string) => ({
+        type: 'effect' as const,
+        parts: {
+          type: 'innerShadow' as const,
+          color: '#ff000080',
+          x: '1',
+          y: '2',
+          radius,
+          spread: '-1',
         },
       });
-      doc.tokenStore.setToken('tokens', tokenId, shadow('3', '4'));
+      doc.tokenStore.setToken('tokens', tokenId, {
+        path: 'effects.card',
+        name: 'effects.card',
+        type: 'effect',
+        value: value('3'),
+      });
       await doc.atomic('Add card', () => graph.addNode(rect));
-
-      const applied = await runner.run('Apply shadows', (mutation) =>
-        setPropertySource(doc, mutation, {
-          pageId: page.id,
-          sceneTarget: { kind: 'node', nodeId: rect.id },
-          bindingTarget: {
-            kind: 'composite',
-            property: 'effect.boxShadow',
-          },
-          authoredSource: '{shadow.card}',
-        }),
+      const bind = (effectKey: string, authoredSource: string | null) =>
+        runner.run('Bind effect', (mutation) =>
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: rect.id },
+            bindingTarget: {
+              kind: 'composite',
+              property: 'effect.all',
+              effectKey,
+            },
+            authoredSource,
+          }),
+        );
+      const applied = await bind('second', '{effects.card}');
+      expect(applied.ok && applied.value.ok, JSON.stringify(applied)).toBe(
+        true,
       );
-      expect(applied.ok && applied.value.ok).toBe(true);
-      const afterApply = graph.getNode(rect.id)!.components.effects!.effects;
-      expect(afterApply).toHaveLength(2);
-      expect(afterApply.map(({ referenceId }) => referenceId)).toEqual([
-        'shadow-a',
-        expect.any(String),
-      ]);
-      const secondId = afterApply[1]!.referenceId;
-      expect(afterApply[0]).toMatchObject({
-        type: 'innerShadow',
-        radius: 3,
-        blendMode: 'multiply',
-      });
+      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
+        [
+          { referenceId: 'first', type: 'blur', radius: 2 },
+          {
+            referenceId: 'second',
+            type: 'innerShadow',
+            radius: 3,
+            visible: false,
+          },
+        ],
+      );
+      await bind('first', '{effects.card}');
       const getAllConsumers = vi.spyOn(doc.valueSourceIndex, 'getAllConsumers');
-
-      const updated = await runner.run('Update shadows', (mutation) => {
-        mutation.tokens().setToken('tokens', tokenId, shadow('9', '12'));
-        return propagateValueSources(doc, mutation, new Set(['shadow.card']));
+      const update = await runner.run('Change Effect kind', (mutation) => {
+        mutation
+          .tokens()
+          .setToken('tokens', tokenId, {
+            path: 'effects.card',
+            name: 'effects.card',
+            type: 'effect',
+            value: {
+              type: 'effect',
+              parts: { type: 'backgroundBlur', radius: '12' },
+            },
+          });
+        return propagateValueSources(doc, mutation, new Set(['effects.card']));
       });
-      expect(updated.ok).toBe(true);
+      expect(update.ok).toBe(true);
       expect(getAllConsumers).not.toHaveBeenCalled();
+      expect(graph.getNode(rect.id)!.components.effects!.effects).toEqual([
+        {
+          referenceId: 'first',
+          type: 'backgroundBlur',
+          radius: 12,
+          visible: true,
+        },
+        {
+          referenceId: 'second',
+          type: 'backgroundBlur',
+          radius: 12,
+          visible: false,
+        },
+      ]);
+      const sources = graph.getNode(rect.id)!.components.valueSources!.sources;
+      expect(Object.keys(sources).sort()).toEqual([
+        'effect:first:radius',
+        'effect:first:type',
+        'effect:second:radius',
+        'effect:second:type',
+      ]);
+      await doc.undo.undoAsync();
       expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
         [
-          { referenceId: 'shadow-a', radius: 9 },
-          { referenceId: secondId, offset: { x: 12, y: 5 } },
+          { referenceId: 'first', type: 'innerShadow', radius: 3 },
+          { referenceId: 'second', type: 'innerShadow', radius: 3 },
         ],
       );
+      await bind('second', null);
       expect(
-        doc.valueSourceIndex.getConsumersForToken('shadow.card'),
-      ).toHaveLength(13);
-
-      const reduced = await runner.run('Reduce shadows', (mutation) => {
-        mutation.tokens().setToken('tokens', tokenId, {
-          ...shadow('9', '12'),
-          value: {
-            type: 'shadow',
-            parts: [
-              {
-                type: 'dropShadow',
-                color: '#00ff00ff',
-                x: '7',
-                y: '8',
-                blur: '10',
-                spread: '1',
-              },
-            ],
-          },
-        });
-        return propagateValueSources(doc, mutation, new Set(['shadow.card']));
-      });
-      expect(reduced.ok).toBe(true);
-      if (reduced.ok) expect(reduced.value).not.toEqual([]);
-      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
-        [{ referenceId: 'shadow-a', radius: 10, offset: { x: 7, y: 8 } }],
-      );
-      const reducedSources = graph.getNode(rect.id)!.components.valueSources!
-        .sources;
-      expect(reducedSources['effect:shadow-a:blendMode']).toBeUndefined();
-      expect(reducedSources[`effect:${secondId}:color`]).toBeUndefined();
-
-      await doc.undo.undoAsync();
-      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
-        [
-          { referenceId: 'shadow-a', radius: 9 },
-          { referenceId: secondId, offset: { x: 12, y: 5 } },
-        ],
-      );
-      await doc.undo.undoAsync();
-      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
-        [
-          { referenceId: 'shadow-a', radius: 3 },
-          { referenceId: secondId, offset: { x: 4, y: 5 } },
-        ],
-      );
+        Object.keys(
+          graph.getNode(rect.id)!.components.valueSources!.sources,
+        ).every((key) => key.startsWith('effect:first:')),
+      ).toBe(true);
     } finally {
       await doc.destroy();
     }
@@ -202,22 +185,27 @@ describe('setPropertySource composite lifecycle', () => {
       await doc.atomic('Add card', () => graph.addNode(rect));
       const materializedTargets: string[] = [];
       await runner.run('Bind border', (mutation) =>
-        setPropertySource(doc, mutation, {
-          pageId: page.id,
-          sceneTarget: { kind: 'node', nodeId: rect.id },
-          bindingTarget: { kind: 'composite', property: 'border.all' },
-          authoredSource: '{border.deleted}',
-        }, {
-          onConsumersResolved: (_pageId, _graph, consumers) => {
-            materializedTargets.push(
-              ...consumers.map(({ bindingTarget }) =>
-                bindingTarget.kind === 'stroke'
-                  ? bindingTarget.field
-                  : bindingTarget.kind,
-              ),
-            );
+        setPropertySource(
+          doc,
+          mutation,
+          {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: rect.id },
+            bindingTarget: { kind: 'composite', property: 'border.all' },
+            authoredSource: '{border.deleted}',
           },
-        }),
+          {
+            onConsumersResolved: (_pageId, _graph, consumers) => {
+              materializedTargets.push(
+                ...consumers.map(({ bindingTarget }) =>
+                  bindingTarget.kind === 'stroke'
+                    ? bindingTarget.field
+                    : bindingTarget.kind,
+                ),
+              );
+            },
+          },
+        ),
       );
       expect(materializedTargets).toEqual(['paint', 'width', 'style']);
 
@@ -520,15 +508,15 @@ describe('setPropertySource composite lifecycle', () => {
         setId: 'tokens',
         path: 'shadow.base',
         name: 'shadow.base',
-        type: 'shadow',
+        type: 'effect',
         value: {
-          type: 'shadow',
+          type: 'effect',
           parts: {
             type: 'dropShadow',
             color: '{shadow.color}',
             x: '1',
             y: '2',
-            blur: '3',
+            radius: '3',
             spread: '0',
           },
         },
@@ -538,8 +526,8 @@ describe('setPropertySource composite lifecycle', () => {
         setId: 'tokens',
         path: 'shadow.alias',
         name: 'shadow.alias',
-        type: 'shadow',
-        value: { type: 'shadow', source: '{shadow.base}' },
+        type: 'effect',
+        value: { type: 'effect', source: '{shadow.base}' },
       });
       await doc.atomic('Add parity targets', () => {
         graph.addNode(existing);
@@ -554,7 +542,7 @@ describe('setPropertySource composite lifecycle', () => {
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId },
-          bindingTarget: { kind: 'composite', property: 'effect.boxShadow' },
+          bindingTarget: { kind: 'composite', property: 'effect.all' },
           authoredSource: '{shadow.alias}',
           modifier,
         });
@@ -640,7 +628,8 @@ describe('setPropertySource composite lifecycle', () => {
           sceneTarget: { kind: 'node', nodeId: rect.id },
           bindingTarget: {
             kind: 'composite',
-            property: 'effect.boxShadow',
+            property: 'effect.all',
+            effectKey: 'orphan-shadow',
           },
           authoredSource: '{shadow.orphan}',
           tokenSnapshot: {
@@ -648,13 +637,13 @@ describe('setPropertySource composite lifecycle', () => {
               [
                 'shadow.orphan',
                 {
-                  type: 'shadow',
+                  type: 'effect',
                   parts: {
                     type: 'dropShadow',
                     color: '#000000ff',
                     x: '0',
                     y: '1',
-                    blur: '2',
+                    radius: '2',
                     spread: '0',
                   },
                 },
@@ -681,7 +670,8 @@ describe('setPropertySource composite lifecycle', () => {
           sceneTarget: { kind: 'node', nodeId: rect.id },
           bindingTarget: {
             kind: 'composite',
-            property: 'effect.boxShadow',
+            property: 'effect.all',
+            effectKey: 'orphan-shadow',
           },
           authoredSource: null,
         }),

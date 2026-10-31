@@ -242,5 +242,10 @@ export {
   type DuplicateGroupPrefixAllocation,
 } from './pathAllocation';
 export { defaultTargetsForToken, compatibleTargetsForToken } from './apply';
-export { hasSource, hasParts, isMultiShadow } from './predicates';
+export { hasSource, hasParts } from './predicates';
 export { forEachSource, mapSources } from './walk';
+
+export {
+  compositeFieldsForParts,
+  compositeFieldContract,
+} from './compositeFields';

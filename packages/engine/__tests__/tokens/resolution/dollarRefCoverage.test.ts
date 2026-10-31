@@ -7,11 +7,12 @@ import {
   resolveTokenValue as resolveTokenValueResult,
   resolveCompositeTokenValue as resolveCompositeTokenValueResult,
 } from '../../../src/tokens/resolution';
-import type { Token, TokenValue, ShadowPart } from '../../../src/tokens/types';
+import type { Token, TokenValue, EffectPart } from '../../../src/tokens/types';
 import { resolvedValue } from './_resultTestUtils';
 
-const resolveTokenValue = (...args: Parameters<typeof resolveTokenValueResult>) =>
-  resolvedValue(resolveTokenValueResult(...args));
+const resolveTokenValue = (
+  ...args: Parameters<typeof resolveTokenValueResult>
+) => resolvedValue(resolveTokenValueResult(...args));
 const resolveCompositeTokenValue = (
   ...args: Parameters<typeof resolveCompositeTokenValueResult>
 ) => resolvedValue(resolveCompositeTokenValueResult(...args));
@@ -19,18 +20,46 @@ const resolveCompositeTokenValue = (
 function ctx(vars: Record<string, Token>): Map<string, Token> {
   return new Map(Object.entries(vars));
 }
-const dim = (name: string, n: number): Token => ({ name, type: 'dimension', value: { type: 'dimension', source: String(n) } });
-const num = (name: string, n: number): Token => ({ name, type: 'number', value: { type: 'number', source: String(n) } });
-const op = (name: string, n: number): Token => ({ name, type: 'opacity', value: { type: 'opacity', source: String(n) } });
-const col = (name: string, hex: string): Token => ({ name, type: 'color', value: { type: 'color', source: hex } });
+const dim = (name: string, n: number): Token => ({
+  name,
+  type: 'dimension',
+  value: { type: 'dimension', source: String(n) },
+});
+const num = (name: string, n: number): Token => ({
+  name,
+  type: 'number',
+  value: { type: 'number', source: String(n) },
+});
+const op = (name: string, n: number): Token => ({
+  name,
+  type: 'opacity',
+  value: { type: 'opacity', source: String(n) },
+});
+const col = (name: string, hex: string): Token => ({
+  name,
+  type: 'color',
+  value: { type: 'color', source: hex },
+});
 
 describe('$path coverage', () => {
   it('expression: $path resolves', () => {
-    expect(resolveTokenValue({ type: 'number', source: '$base * 2' }, 'number', ctx({ base: num('base', 8) }))).toBe(16);
+    expect(
+      resolveTokenValue(
+        { type: 'number', source: '$base * 2' },
+        'number',
+        ctx({ base: num('base', 8) }),
+      ),
+    ).toBe(16);
   });
 
   it('expression: mixed $path and {path}', () => {
-    expect(resolveTokenValue({ type: 'number', source: '$a + {b}' }, 'number', ctx({ a: num('a', 5), b: num('b', 7) }))).toBe(12);
+    expect(
+      resolveTokenValue(
+        { type: 'number', source: '$a + {b}' },
+        'number',
+        ctx({ a: num('a', 5), b: num('b', 7) }),
+      ),
+    ).toBe(12);
   });
 
   it('modifier.value: $path as alpha amount', () => {
@@ -64,7 +93,10 @@ describe('$path coverage', () => {
     const target: Token = {
       name: 'sm',
       type: 'stroke',
-      value: { type: 'stroke', parts: { color: '#000', width: '1', style: 'solid' } },
+      value: {
+        type: 'stroke',
+        parts: { color: '#000', width: '1', style: 'solid' },
+      },
     };
     const result = resolveCompositeTokenValue(
       { type: 'stroke', source: '$sm' } as TokenValue,
@@ -101,26 +133,31 @@ describe('$path coverage', () => {
     expect(result).toMatchObject({ width: 6 });
   });
 
-  it('shadow parts: $path in array element', () => {
-    const part: ShadowPart = {
+  it('effect parts: $path in an offset', () => {
+    const part: EffectPart = {
       type: 'dropShadow',
       color: '#000000',
       x: '0',
       y: '$y',
-      blur: '4',
+      radius: '4',
       spread: '0',
     };
     const result = resolveCompositeTokenValue(
-      { type: 'shadow', parts: [part] } as TokenValue,
-      'shadow',
+      { type: 'effect', parts: part } as TokenValue,
+      'effect',
       ctx({ y: dim('y', 8) }),
       new Set(),
     );
-    expect(Array.isArray(result)).toBe(true);
-    expect((result as { y: number }[])[0]).toMatchObject({ y: 8 });
+    expect(result).toMatchObject({ y: 8 });
   });
 
   it('whitespace inside braces: { path } resolves', () => {
-    expect(resolveTokenValue({ type: 'number', source: '{ base } * 2' }, 'number', ctx({ base: num('base', 8) }))).toBe(16);
+    expect(
+      resolveTokenValue(
+        { type: 'number', source: '{ base } * 2' },
+        'number',
+        ctx({ base: num('base', 8) }),
+      ),
+    ).toBe(16);
   });
 });

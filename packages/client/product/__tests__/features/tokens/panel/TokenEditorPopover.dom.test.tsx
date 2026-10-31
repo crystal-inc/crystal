@@ -67,16 +67,16 @@ describe('TokenEditorPopover — create', () => {
       within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Create' })
         .disabled,
     ).toBe(true);
-    expect(within(dialog).queryByRole('radio', { name: 'Shadow' })).toBeNull();
+    expect(within(dialog).queryByRole('radio', { name: 'Effect' })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'More' }));
-    await user.click(within(dialog).getByRole('radio', { name: 'Shadow' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Effect' }));
     expect(
       within(dialog)
-        .getByRole('radio', { name: 'Shadow' })
+        .getByRole('radio', { name: 'Effect' })
         .getAttribute('aria-checked'),
     ).toBe('true');
     // The header names the chosen type beside the radio that chose it.
-    expect(within(dialog).getAllByText('Shadow')).toHaveLength(2);
+    expect(within(dialog).getAllByText('Effect')).toHaveLength(2);
     expect(within(dialog).getByRole('group', { name: 'Value' })).toBeTruthy();
   });
 

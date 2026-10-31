@@ -138,7 +138,7 @@ export function planValueSourcePreviews(
               const key = JSON.stringify([
                 address.sceneTarget,
                 source.source,
-                bindingTarget.property,
+                bindingTarget,
               ]);
               if (composites.has(key)) continue;
               composites.add(key);
@@ -153,6 +153,7 @@ export function planValueSourcePreviews(
             const prepared = preparePropertySource({
               sceneTarget: address.sceneTarget,
               bindingTarget,
+              preserveOverrides: true,
               authoredSource: source.source,
               tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
               environment: { baseFontSize: doc.tokenStore.getBaseFontSize() },

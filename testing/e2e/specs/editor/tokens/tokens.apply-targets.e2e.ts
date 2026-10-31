@@ -41,7 +41,7 @@ import {
  * reaches it. Left-click asks a narrower question — "is the DEFAULT for this
  * type the right one" — and is answered by `tokens.apply-defaults`.
  *
- * The COMPOSITE targets — `text.typography`, `effect.boxShadow`, `border.all` —
+ * The COMPOSITE targets — `text.typography`, `effect.all`, `border.all` —
  * and `border.width` are deliberately absent. The menu is built from the
  * targets a node exposes, which are the atomic ones; a composite Token travels
  * the left-click road instead, and `tokens.apply-defaults` is where it is

@@ -205,7 +205,7 @@ describe('additive property sections — empty state', () => {
     // The same header menu the Component section grows from.
     expect(screen.getByRole('menu')).toBeTruthy();
     const dropShadow = await screen.findByRole('menuitem', {
-      name: 'Drop Shadow',
+      name: 'Drop shadow',
     });
 
     await user.click(dropShadow);
@@ -213,7 +213,7 @@ describe('additive property sections — empty state', () => {
     await waitFor(() => {
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
       expect(toggle.querySelector('svg')).toBeTruthy();
-      expect(screen.getByText('Drop Shadow')).toBeTruthy();
+      expect(screen.getByText('Drop shadow')).toBeTruthy();
     });
   });
 
@@ -226,13 +226,13 @@ describe('additive property sections — empty state', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Drop Shadow' }),
+      await screen.findByRole('menuitem', { name: 'Drop shadow' }),
     );
     await user.click(
       await screen.findByRole('combobox', { name: 'Effect 1 type' }),
     );
     await user.click(
-      await screen.findByRole('option', { name: 'Background Blur' }),
+      await screen.findByRole('option', { name: 'Background blur' }),
     );
 
     await waitFor(() =>

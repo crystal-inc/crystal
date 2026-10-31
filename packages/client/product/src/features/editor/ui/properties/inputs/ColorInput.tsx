@@ -11,6 +11,7 @@ import {
 } from '@repo/paint';
 import {
   ColorSwatch,
+  paintTypeLabel,
   type ColorPickerCapabilities,
   type ColorPickerExtraTab,
   type ColorSwatchAppearance,
@@ -121,6 +122,7 @@ export function ColorInput({
 
   const hasBinding = !!(nodeId && target);
   const hasWholeColorBinding = hasBinding && paint.type === 'solid';
+  const hasColorTokens = hasBinding && paint.type !== 'image';
   const field = useFieldTokenBinding({
     nodeId,
     target,
@@ -163,7 +165,7 @@ export function ColorInput({
       ? rgbaToHex(paint.color)
           .toUpperCase()
           .slice(showHexPrefix ? 0 : 1)
-      : paint.type;
+      : paintTypeLabel(paint.type);
 
   function openColorPicker(
     tab: ColorPickerTab,
@@ -171,6 +173,12 @@ export function ColorInput({
   ) {
     const anchor = rootRef.current;
     if (!anchor) return;
+    if (colorPicker) {
+      if (colorPicker.tab !== tab || colorPicker.tokensFor !== tokensFor) {
+        setColorPicker({ ...colorPicker, tab, tokensFor });
+      }
+      return;
+    }
     opened.current += 1;
     setColorPicker({ anchor, tab, tokensFor, key: opened.current });
   }
@@ -423,18 +431,20 @@ export function ColorInput({
 
   const pillPath =
     boundPath !== null && !field.fromComposite ? boundPath : null;
-  const valueArea =
-    paint.type === 'solid' ? (
-      <div className='relative flex min-w-0 flex-1 items-center'>
-        {hasWholeColorBinding && pillPath === null ? (
-          <FieldTokenTrigger
-            binding={{ ...field, openPicker: openTokens }}
-            triggerRef={field.triggerRef}
-            fieldLabel={ariaLabel}
-            pinned={boundPath !== null}
-            placement='value-start'
-          />
-        ) : null}
+  const tokenTrigger =
+    hasColorTokens && pillPath === null ? (
+      <FieldTokenTrigger
+        binding={{ ...field, openPicker: openTokens }}
+        triggerRef={field.triggerRef}
+        fieldLabel={ariaLabel}
+        pinned={boundPath !== null}
+        placement='value-start'
+      />
+    ) : null;
+  const valueArea = (
+    <div className='relative flex min-w-0 flex-1 items-center'>
+      {tokenTrigger}
+      {paint.type === 'solid' ? (
         <HexInput
           aria-label={`Hex color: ${ariaLabel}`}
           value={rgbaToHex(baseRgba ?? paint.color)
@@ -455,33 +465,34 @@ export function ColorInput({
             pillPath !== null && 'opacity-0 focus:opacity-100',
           )}
         />
-        {pillPath !== null ? (
-          <span
-            className={cn(
-              'pointer-events-none absolute inset-0 flex items-center peer-focus:invisible [&>*]:pointer-events-auto',
-              valueAlign === 'left' ? 'justify-start' : 'justify-end',
-            )}
-          >
-            <BoundTokenPill
-              path={pillPath}
-              openLabel={bindingAccessibleName}
-              openValue={pillPath}
-              openRef={field.triggerRef}
-              detachLabel={`Detach token from ${ariaLabel}`}
-              onOpen={openTokens}
-              onDetach={field.detach}
-            />
-          </span>
-        ) : null}
-      </div>
-    ) : (
-      valueText
-    );
+      ) : (
+        valueText
+      )}
+      {paint.type === 'solid' && pillPath !== null ? (
+        <span
+          className={cn(
+            'pointer-events-none absolute inset-0 flex items-center peer-focus:invisible [&>*]:pointer-events-auto',
+            valueAlign === 'left' ? 'justify-start' : 'justify-end',
+          )}
+        >
+          <BoundTokenPill
+            path={pillPath}
+            openLabel={bindingAccessibleName}
+            openValue={pillPath}
+            openRef={field.triggerRef}
+            detachLabel={`Detach token from ${ariaLabel}`}
+            onOpen={openTokens}
+            onDetach={field.detach}
+          />
+        </span>
+      ) : null}
+    </div>
+  );
 
   const swatchAndValue = (
     <div className='flex items-center gap-1.5 flex-1 group group/field min-w-0'>
       <ColorSwatch
-        ref={hasWholeColorBinding ? undefined : field.triggerRef}
+        ref={hasColorTokens ? undefined : field.triggerRef}
         paint={paint}
         imagePreviewSrc={previewSrc}
         size={swatchSize}
@@ -523,7 +534,20 @@ export function ColorInput({
           paint={pickerPaint}
           opacity={opacity}
           capabilities={capabilities}
-          extraTab={tokensTab}
+          extraTab={
+            tokensTab
+              ? {
+                  ...tokensTab,
+                  active: colorPicker.tab === 'tokens',
+                  onActiveChange: (active) =>
+                    setColorPicker((current) =>
+                      current
+                        ? { ...current, tab: active ? 'tokens' : 'paint' }
+                        : current,
+                    ),
+                }
+              : undefined
+          }
           opacityAccessory={opacityAccessory}
           onSampleSource={
             hasBinding

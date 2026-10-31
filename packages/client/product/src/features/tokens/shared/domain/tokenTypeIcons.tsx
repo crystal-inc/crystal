@@ -8,7 +8,7 @@ import {
   Bookshelf,
   Braces,
   ColorsIcon,
-  Copy,
+  Brightness,
   Maximize2,
   Minus,
   MoveHorizontal,
@@ -50,6 +50,6 @@ export const TOKEN_TYPE_ICONS: Record<TokenType, IconComponent> = {
   textDecoration: Underline,
   boolean: Braces,
   typography: AlignLeft,
-  shadow: Copy,
+  effect: Brightness,
   stroke: Pen,
 };

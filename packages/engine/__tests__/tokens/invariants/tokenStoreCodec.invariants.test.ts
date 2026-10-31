@@ -37,32 +37,20 @@ function valueFor(
       },
     };
   }
-  if (definition.type === 'shadow') {
-    const first = {
-      type: 'dropShadow' as const,
-      color: '#00000040',
-      x: '0px',
-      y: '4px',
-      blur: '12px',
-      spread: '-2px',
-      blendMode: 'multiply',
-    };
+  if (definition.type === 'effect') {
     return {
-      type: 'shadow',
+      type: 'effect',
       parts:
         seed % 2 === 0
-          ? [
-              first,
-              {
-                type: 'innerShadow',
-                color: '{shadow.highlight}',
-                x: '0px',
-                y: '1px',
-                blur: '2px',
-                spread: '0px',
-              },
-            ]
-          : first,
+          ? { type: 'backgroundBlur', radius: '12px' }
+          : {
+              type: 'dropShadow',
+              color: '#00000040',
+              x: '0px',
+              y: '4px',
+              radius: '12px',
+              spread: '-2px',
+            },
     };
   }
   if (definition.type === 'stroke') {
@@ -99,7 +87,10 @@ function valueFor(
   if (definition.authoring.kind === 'select') {
     return {
       type: definition.type,
-      source: definition.authoring.options[Math.abs(seed) % definition.authoring.options.length]!,
+      source:
+        definition.authoring.options[
+          Math.abs(seed) % definition.authoring.options.length
+        ]!,
     } as TokenValue;
   }
   return {
@@ -110,11 +101,11 @@ function valueFor(
 
 it.prop([
   fc.array(fc.integer({ min: -1_000, max: 1_000 }), {
-    minLength: 24,
-    maxLength: 24,
+    minLength: TOKEN_REGISTRY_DEFINITIONS.length,
+    maxLength: TOKEN_REGISTRY_DEFINITIONS.length,
   }),
 ])(
-  'native and standard codecs exactly round-trip every one of the 24 registry Token types',
+  'native and standard codecs exactly round-trip every registry Token type',
   (seeds) => {
     const source = createStandaloneTokenStore();
     source.addSet({ id: 'catalog', name: 'Catalog/All', tokens: {} });
@@ -132,15 +123,23 @@ it.prop([
       ).toMatchObject({ ok: true });
     });
     const native = serializeTokenStore(source);
-    expect(Object.values(native.tokens).map(({ type }) => type).sort()).toEqual(
-      TOKEN_REGISTRY_DEFINITIONS.map(({ type }) => type).sort(),
-    );
+    expect(
+      Object.values(native.tokens)
+        .map(({ type }) => type)
+        .sort(),
+    ).toEqual(TOKEN_REGISTRY_DEFINITIONS.map(({ type }) => type).sort());
 
     const nativeTarget = createStandaloneTokenStore();
-    const nativePrepared = prepareTokenStoreImport(nativeTarget, native, 'replace');
+    const nativePrepared = prepareTokenStoreImport(
+      nativeTarget,
+      native,
+      'replace',
+    );
     expect(nativePrepared.ok).toBe(true);
     if (!nativePrepared.ok) return;
-    expect(applyPreparedTokenStoreImport(nativeTarget, nativePrepared.value)).toEqual({ ok: true });
+    expect(
+      applyPreparedTokenStoreImport(nativeTarget, nativePrepared.value),
+    ).toEqual({ ok: true });
     expect(serializeTokenStore(nativeTarget)).toEqual(native);
 
     const standardTarget = createStandaloneTokenStore();
@@ -149,9 +148,11 @@ it.prop([
       serializeTokenStoreToStandard(source),
       'replace',
     );
-    expect(standardPrepared.ok).toBe(true);
+    expect(standardPrepared.ok, JSON.stringify(standardPrepared)).toBe(true);
     if (!standardPrepared.ok) return;
-    expect(applyPreparedTokenStoreImport(standardTarget, standardPrepared.value)).toEqual({ ok: true });
+    expect(
+      applyPreparedTokenStoreImport(standardTarget, standardPrepared.value),
+    ).toEqual({ ok: true });
     expect(serializeTokenStore(standardTarget)).toEqual(native);
   },
 );

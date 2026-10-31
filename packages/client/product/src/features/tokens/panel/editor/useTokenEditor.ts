@@ -5,6 +5,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 export type TokenEditorTarget =
   | {
       readonly mode: 'create';
+      readonly trigger?: HTMLElement | null;
       readonly key: number;
       readonly anchor: DOMRect | null;
       readonly type: TokenType | null;
@@ -28,6 +29,7 @@ export type TokenEditorTarget =
     }
   | {
       readonly mode: 'edit';
+      readonly trigger?: HTMLElement | null;
       readonly key: number;
       readonly anchor: DOMRect | null;
       readonly setId: string;
@@ -45,6 +47,7 @@ export type TokenEditorFlush = () => Promise<boolean>;
 export interface TokenEditorController {
   readonly target: TokenEditorTarget | null;
   readonly openCreate: (input: {
+    trigger?: HTMLElement | null;
     type: TokenType | null;
     prefix: string | null;
     anchor: DOMRect | null;
@@ -58,6 +61,7 @@ export interface TokenEditorController {
     setId?: string | null;
   }) => Promise<void>;
   readonly openEdit: (input: {
+    trigger?: HTMLElement | null;
     setId: string;
     tokenId: TokenId;
     path: string;
@@ -69,17 +73,27 @@ export interface TokenEditorController {
 }
 
 /**
- * Which Token the editor is open on. Every open mints a new `key`, so the
+ * Which Token the editor is open on. A different target mints a new `key`, so the
  * caller remounts the editor (reset-with-key) instead of re-seeding a draft.
  *
  * An edit previews live and commits on close, so REPLACING the open editor —
- * another pill, "+ Token", the same pill again, close — first awaits its
+ * another pill, "+ Token", close — first awaits its
  * flush: a valid pending edit is committed (an invalid one is discarded)
  * before the next editor mounts and seeds from the store.
  */
 export function useTokenEditor(): TokenEditorController {
   const doc = useWorkspaceDoc();
   const [target, setTarget] = useState<TokenEditorTarget | null>(null);
+  const currentTarget = useRef<TokenEditorTarget | null>(null);
+  const revision = useRef(0);
+  const pending = useRef<{
+    identity: string;
+    trigger: HTMLElement | null;
+  } | null>(null);
+  const publish = useCallback((next: TokenEditorTarget | null) => {
+    currentTarget.current = next;
+    setTarget(next);
+  }, []);
   const nextKey = useRef(0);
   const flushes = useRef(new Set<TokenEditorFlush>());
 
@@ -97,12 +111,58 @@ export function useTokenEditor(): TokenEditorController {
     return true;
   }, []);
 
+  const prepareTarget = useCallback(
+    async (identity: string, trigger: HTMLElement | null) => {
+      const request = ++revision.current;
+      pending.current = { identity, trigger };
+      try {
+        return (await settle()) && request === revision.current;
+      } finally {
+        if (request === revision.current) pending.current = null;
+      }
+    },
+    [settle],
+  );
+
+  const keepCurrentTarget = useCallback(() => {
+    if (pending.current) {
+      revision.current += 1;
+      pending.current = null;
+    }
+  }, []);
+
   const openCreate = useCallback<TokenEditorController['openCreate']>(
     async (input) => {
-      if (!(await settle())) return;
+      const trigger =
+        input.trigger ?? input.returnFocus?.current ?? activeTrigger();
+      const current = currentTarget.current;
+      const identity = JSON.stringify([
+        'create',
+        input.type,
+        input.prefix,
+        input.setId,
+      ]);
+      if (
+        current?.mode === 'create' &&
+        trigger !== null &&
+        current.trigger === trigger &&
+        current.type === input.type &&
+        current.prefix === input.prefix &&
+        current.setId === input.setId
+      ) {
+        keepCurrentTarget();
+        return;
+      }
+      if (
+        pending.current?.identity === identity &&
+        pending.current.trigger === trigger
+      )
+        return;
+      if (!(await prepareTarget(identity, trigger))) return;
       nextKey.current += 1;
-      setTarget({
+      publish({
         mode: 'create',
+        trigger,
         key: nextKey.current,
         type: input.type,
         prefix: input.prefix,
@@ -113,33 +173,59 @@ export function useTokenEditor(): TokenEditorController {
         setId: input.setId,
       });
     },
-    [settle],
+    [prepareTarget, keepCurrentTarget, publish],
   );
   const openEdit = useCallback<TokenEditorController['openEdit']>(
     async (input) => {
-      if (!(await settle())) return;
-      // The flush may have just renamed or moved this very Token (re-opening
-      // the pill that was being edited), so open it where it lives NOW.
+      const trigger = input.trigger ?? activeTrigger();
+      const current = currentTarget.current;
+      if (
+        current?.mode === 'edit' &&
+        current.tokenId === input.tokenId &&
+        current.setId === input.setId &&
+        current.path === input.path &&
+        trigger !== null &&
+        current.trigger === trigger
+      ) {
+        keepCurrentTarget();
+        return;
+      }
+      const identity = `edit:${input.tokenId}`;
+      if (pending.current?.identity === identity) return;
+      if (!(await prepareTarget(identity, trigger))) return;
+      // Read the target's current location after settling the previous draft.
       const located = doc.tokenStore.getTokenLocation(input.tokenId);
       const location =
         located.kind === 'Found'
           ? located.location
           : { setId: input.setId, path: input.path };
       nextKey.current += 1;
-      setTarget({
+      publish({
         mode: 'edit',
         key: nextKey.current,
         ...input,
+        trigger,
         setId: location.setId,
         path: location.path,
       });
     },
-    [doc, settle],
+    [doc, prepareTarget, keepCurrentTarget, publish],
   );
   const close = useCallback(async () => {
-    if (!(await settle())) return false;
-    setTarget(null);
+    const request = ++revision.current;
+    pending.current = null;
+    if (!(await settle()) || request !== revision.current) return false;
+    publish(null);
     return true;
-  }, [settle]);
+  }, [settle, publish]);
   return { target, openCreate, openEdit, close, registerFlush };
+}
+
+function activeTrigger(): HTMLElement | null {
+  const element = document.activeElement;
+  return element instanceof HTMLElement &&
+    element !== document.body &&
+    element !== document.documentElement
+    ? element
+    : null;
 }

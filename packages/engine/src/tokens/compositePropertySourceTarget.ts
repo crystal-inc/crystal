@@ -1,3 +1,4 @@
+import { effectTargetIndex } from './effectTargetIndex';
 import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from './binding/targets';
 import type { TokenType } from './types';
@@ -18,7 +19,7 @@ export function compositePropertySourceTargetForToken(
   for (const property of definition.appliesTo) {
     if (
       property !== 'text.typography' &&
-      property !== 'effect.boxShadow' &&
+      property !== 'effect.all' &&
       property !== 'border.all'
     ) {
       continue;
@@ -42,7 +43,14 @@ export function compositePropertySourceTargetForBinding(
     return { kind: 'composite', property: 'border.all' };
   }
   if (binding.kind === 'effect') {
-    return { kind: 'composite', property: 'effect.boxShadow' };
+    return {
+      kind: 'composite',
+      property: 'effect.all',
+      effectKey: binding.effectKey,
+      ...(binding.itemIndex === undefined
+        ? {}
+        : { itemIndex: binding.itemIndex }),
+    };
   }
   return null;
 }
@@ -58,9 +66,6 @@ export function nodeAcceptsCompositePropertySource(
   if (target.property === 'border.all') {
     return (node.components.strokes?.strokes.length ?? 0) > 0;
   }
-  return (
-    node.components.effects?.effects.some(
-      (effect) => effect.type === 'dropShadow' || effect.type === 'innerShadow',
-    ) ?? false
-  );
+  if (target.property !== 'effect.all') return false;
+  return effectTargetIndex(node.components.effects?.effects ?? [], target) >= 0;
 }

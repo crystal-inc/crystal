@@ -38,7 +38,7 @@ export interface ApplyResult {
 export interface ApplyOptions {
   /**
    * Override the default binding target for atomic token types. Ignored
-   * for composite types (typography, border, boxShadow), which fan out to
+   * for composite types (typography, border, effect), which fan out to
    * fixed sub-field targets. Use to surface an "Apply as..." submenu where
    * the user picks a specific fill/stroke/etc. on a node with several.
    */

@@ -179,7 +179,6 @@ export function ThemeColumnsTable({
                         onClick={async (event) => {
                           const anchor =
                             event.currentTarget.getBoundingClientRect();
-                          if (!(await editor.close())) return;
                           const found = tokenAt(position);
                           if (!found) return;
                           if (!editsValueInline(found.token)) {
@@ -191,6 +190,7 @@ export function ThemeColumnsTable({
                             });
                             return;
                           }
+                          if (!(await editor.close())) return;
                           open(position);
                         }}
                       >

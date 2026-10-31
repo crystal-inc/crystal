@@ -223,6 +223,13 @@ describe('TokenTable', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Edit Token' }),
     ).toBeTruthy();
+    const description = screen.getByLabelText('Description');
+    await user.type(description, 'pending description');
+    await user.click(
+      table().getByRole('button', { name: 'Value of type.body' }),
+    );
+    expect(screen.getByLabelText('Description')).toBe(description);
+    expect(description).toHaveProperty('value', 'pending description');
   });
 
   it('adds a row from a type section and creates the token in the table’s Set on Enter', async () => {
