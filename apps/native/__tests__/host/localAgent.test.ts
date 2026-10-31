@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { LocalAgentEditorRequestError } from '@repo/product/platform';
 import { createNativeLocalAgentHost } from '../../src/host/localAgent';
 
 type Listener = { onmessage: (value: unknown) => void };
@@ -545,6 +546,27 @@ it('a handler that throws posts failed', async () => {
         requestToken: 't-2',
         result: null,
         error: { code: 'failed', detail: 'boom' },
+      },
+    ]),
+  );
+});
+
+it('a handler that refuses with a typed error posts its code', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  host.handleEditorRequests(async () => {
+    throw new LocalAgentEditorRequestError('unavailable', 'canvas not ready');
+  });
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-10', request: GEOMETRY_REQUEST },
+  ]);
+  await vi.waitFor(() =>
+    expect(editorResponses(invoke)).toEqual([
+      {
+        requestToken: 't-10',
+        result: null,
+        error: { code: 'unavailable', detail: 'canvas not ready' },
       },
     ]),
   );

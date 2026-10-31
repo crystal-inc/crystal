@@ -819,6 +819,9 @@ importers:
       '@repo/crystal-format':
         specifier: workspace:*
         version: link:../../crystal-format
+      '@repo/design-render':
+        specifier: workspace:*
+        version: link:../../design-render
       '@repo/engine':
         specifier: workspace:*
         version: link:../../engine
