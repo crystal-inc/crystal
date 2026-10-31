@@ -11,6 +11,7 @@ import {
   type LocalAgentRenderResult,
   type LocalAgentUpdatePart,
 } from '@repo/api-contracts/local-ai/helper';
+import { devTrace } from '@repo/shared';
 import {
   LocalAgentEditorRequestError,
   type LocalAgentHost,
@@ -23,6 +24,8 @@ type EditorRequestHandler = (
 ) => Promise<LocalAgentGeometryResult | LocalAgentRenderResult>;
 /** The helper's cap on an editor error's `detail`. */
 const MAX_EDITOR_ERROR_DETAIL = 2000;
+/** How much of a failed post's error a trace entry keeps. */
+const MAX_TRACED_ERROR = 200;
 
 type NativeInvoke = (
   command: string,
@@ -164,9 +167,14 @@ export function createNativeLocalAgentHost(
     subscriptionRequests = new AbortController();
   };
 
-  /** Posts exactly one answer for an editor request; a failed post is the helper's to time out. */
+  /**
+   * Posts exactly one answer for an editor request. A failed post is the helper's to time out,
+   * so it never throws; it is traced, because the agent then sees a timeout for an answer the
+   * editor did produce.
+   */
   const answerEditorRequest = (
     requestToken: string,
+    op: LocalAgentEditorRequest['op'] | null,
     answer:
       | { result: LocalAgentGeometryResult | LocalAgentRenderResult }
       | { error: LocalAgentEditorError },
@@ -175,7 +183,14 @@ export function createNativeLocalAgentHost(
       requestToken,
       result: 'result' in answer ? answer.result : null,
       error: 'error' in answer ? answer.error : null,
-    }).catch(() => undefined);
+    }).catch((error: unknown) =>
+      devTrace('design-agent.local-editor-response-failed', () => ({
+        requestToken,
+        op,
+        answer: 'result' in answer ? 'result' : answer.error.code,
+        error: errorDetail(error).slice(0, MAX_TRACED_ERROR),
+      })),
+    );
   };
 
   const serveEditorRequest = (
@@ -185,12 +200,13 @@ export function createNativeLocalAgentHost(
   ) => {
     const parsed = LocalAgentEditorRequestSchema.safeParse(raw);
     if (!parsed.success)
-      return answerEditorRequest(requestToken, {
+      return answerEditorRequest(requestToken, null, {
         error: { code: 'failed', detail: 'invalid editor request' },
       });
     const handler = editorHandler;
+    const op = parsed.data.op;
     if (!handler)
-      return answerEditorRequest(requestToken, {
+      return answerEditorRequest(requestToken, op, {
         error: {
           code: 'unavailable',
           detail: 'the editor is not answering agent requests',
@@ -207,12 +223,13 @@ export function createNativeLocalAgentHost(
             : LocalAgentRenderResultSchema.safeParse(result).success);
         answerEditorRequest(
           requestToken,
+          op,
           valid
             ? { result }
             : { error: { code: 'failed', detail: 'invalid editor result' } },
         );
       } catch (error) {
-        answerEditorRequest(requestToken, {
+        answerEditorRequest(requestToken, op, {
           error: {
             // A handler refuses with a specific code through the typed error; anything else failed.
             code:

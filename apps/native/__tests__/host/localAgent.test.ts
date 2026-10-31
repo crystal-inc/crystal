@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { LocalAgentEditorRequestError } from '@repo/product/platform';
+import { installDevTrace } from '@repo/shared';
 import { createNativeLocalAgentHost } from '../../src/host/localAgent';
 
 type Listener = { onmessage: (value: unknown) => void };
@@ -705,4 +706,49 @@ it('a result for another op than the request posts failed', async () => {
       },
     ]),
   );
+});
+
+it('an editor answer native could not post is traced, never thrown', async () => {
+  const trace = installDevTrace();
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  try {
+    const { host, invoke, channels } = nativeBridge((command) => {
+      if (command === 'local_agent_editor_response')
+        throw new Error('ipc closed');
+      return undefined;
+    });
+    host.subscribeAgentUpdates(() => undefined);
+    host.handleEditorRequests(async () => GEOMETRY_RESULT);
+    await vi.waitFor(() => expect(channels).toHaveLength(1));
+    frames(channels[0]!, 'native-1', [
+      {
+        kind: 'editor-request',
+        requestToken: 't-11',
+        request: GEOMETRY_REQUEST,
+      },
+    ]);
+    await vi.waitFor(() => expect(editorResponses(invoke)).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(
+        trace.entries.filter(
+          (entry) =>
+            entry.event === 'design-agent.local-editor-response-failed',
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          details: {
+            requestToken: 't-11',
+            op: 'geometry',
+            answer: 'result',
+            error: 'ipc closed',
+          },
+        }),
+      ]),
+    );
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off('unhandledRejection', unhandled);
+    trace.dispose();
+  }
 });
