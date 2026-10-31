@@ -467,7 +467,7 @@ pub fn run() {
                     app.config().identifier.clone(),
                     app.config().main_binary_name.clone(),
                 ));
-                app.manage(startup::FullStartupState::default());
+                app.manage(startup::DeviceStartupState::default());
             }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
