@@ -47,7 +47,7 @@ export {
   type ApplyRejection,
 } from './scene/applyPatch';
 export { CrystalProjection } from './scene/CrystalProjection';
-export { collectAssets, restoreAssets } from './scene/assets';
+export { collectAssets, restoreAssets, referencedImageKeys } from './scene/assets';
 export { readWindow, type WindowOptions, type WindowResult } from './window/window';
 export {
   pack,

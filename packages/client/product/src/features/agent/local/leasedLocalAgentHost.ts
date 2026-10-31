@@ -1,6 +1,7 @@
 import type {
   LocalAgentEditorRequest,
   LocalAgentEditorResult,
+  LocalAgentImageSearchResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type { LocalAgentHost } from '@/platform';
 import type { HelperPrincipalLease } from './helperPrincipalLease';
@@ -45,6 +46,10 @@ export function createLeasedLocalAgentHost(input: {
     request: Extract<LocalAgentEditorRequest, { op: 'browser' }>,
     signal: AbortSignal,
   ): Promise<LocalAgentEditorResult>;
+  imageSearch?(
+    request: Extract<LocalAgentEditorRequest, { op: 'image-search' }>,
+    signal: AbortSignal,
+  ): Promise<LocalAgentImageSearchResult>;
   projectPreview?(
     request: Extract<LocalAgentEditorRequest, { op: 'project-preview' }>,
     signal: AbortSignal,
@@ -102,6 +107,8 @@ export function createLeasedLocalAgentHost(input: {
       handleEditorRequests: (handler) =>
         host.handleEditorRequests((request, signal) => {
           input.assertActive();
+          if (request.op === 'image-search' && input.imageSearch)
+            return input.imageSearch(request, signal);
           if (request.op === 'browser' && input.browser)
             return input.browser(request, signal);
           if (request.op === 'project-preview' && input.projectPreview)

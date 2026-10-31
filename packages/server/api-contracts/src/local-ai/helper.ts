@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { LocalAiAssignmentFenceSchema } from './execution';
@@ -257,10 +258,61 @@ export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
   captureMs: 120_000,
   browserMs: 35_000,
   projectPreviewMs: 35_000,
+  imageSearchMs: 20_000,
 } as const;
+
+/** Decoded request-owned image resources, independent of the open document. */
+export const LOCAL_AGENT_RENDER_IMAGE_LIMITS = {
+  count: 128,
+  entryBytes: 6 * 1024 * 1024,
+  totalBytes: 16 * 1024 * 1024,
+} as const;
+const RenderImagesSchema = z
+  .array(
+    z
+      .object({
+        key: z.string().min(1).max(512),
+        base64: base64(LOCAL_AGENT_RENDER_IMAGE_LIMITS.entryBytes),
+      })
+      .strict(),
+  )
+  .max(LOCAL_AGENT_RENDER_IMAGE_LIMITS.count)
+  .superRefine((images, ctx) => {
+    let bytes = 0;
+    const keys = new Set<string>();
+    for (const [index, image] of images.entries()) {
+      const size = base64DecodedBytes(image.base64);
+      bytes += size;
+      if (size > LOCAL_AGENT_RENDER_IMAGE_LIMITS.entryBytes)
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'base64'],
+          message: 'image resource is too large',
+        });
+      if (keys.has(image.key))
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'key'],
+          message: 'duplicate image resource',
+        });
+      keys.add(image.key);
+    }
+    if (bytes > LOCAL_AGENT_RENDER_IMAGE_LIMITS.totalBytes)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'image resource total is too large',
+      });
+  });
 
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('image-search'),
+      documentId: LocalAiIdSchema,
+      query: z.string().trim().min(1).max(120),
+    })
+    .strict(),
   z
     .object({
       op: z.literal('browser'),
@@ -296,6 +348,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
   z
     .object({
       op: z.literal('render'),
+      images: RenderImagesSchema.optional(),
       documentId: LocalAiIdSchema,
       crystal: z.string().max(LOCAL_AGENT_LIMITS.documentBytes),
       pageId: EditorIdSchema.optional(),
@@ -465,7 +518,18 @@ export const LocalAgentProjectPreviewResultSchema = z
   })
   .strict();
 
+export const LocalAgentImageSearchResultSchema = z
+  .object({
+    op: z.literal('image-search'),
+    images: z.array(StockImageWireSchema).max(80),
+  })
+  .strict();
+export type LocalAgentImageSearchResult = z.infer<
+  typeof LocalAgentImageSearchResultSchema
+>;
+
 export const LocalAgentEditorResultSchema = z.union([
+  LocalAgentImageSearchResultSchema,
   LocalAgentBrowserResultSchema,
   LocalAgentProjectPreviewResultSchema,
   LocalAgentGeometryResultSchema,

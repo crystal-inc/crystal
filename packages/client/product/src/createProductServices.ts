@@ -40,6 +40,7 @@ import {
   createLocalAgentClient,
   localAgentProcedure,
 } from './features/agent/local/localAgentClient';
+import { createLocalImageSearchBridge } from './features/agent/local/localImageSearchBridge';
 import { createLeasedLocalAgentHost } from './features/agent/local/leasedLocalAgentHost';
 import { localAgentDocuments } from './features/agent/local/localAgentDocuments';
 import { helperPrincipalLeaseFor } from './features/agent/local/helperPrincipalLease';
@@ -170,6 +171,19 @@ export function createProductServices(options: {
       lease: principals,
       principalId: accountId,
       assertActive,
+      imageSearch: createLocalImageSearchBridge({
+        api: createAccountApiClient({
+          session,
+          userId: accountId,
+          beforeSend: assertActive,
+        }),
+        assertActive,
+        hasLocalDocument: (documentId) => {
+          const status = localAgentDocuments.status(documentId);
+          return status !== 'unavailable' && status !== 'detached';
+        },
+        signal: lifetime.signal,
+      }),
       async browser(request, signal) {
         assertLocalWorkspaceActive(request.documentId);
         const ai = installedLocalHost();

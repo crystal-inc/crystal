@@ -123,7 +123,7 @@ it('hands editor request handlers to the host without binding', () => {
   expect(stop).toEqual(expect.any(Function));
 });
 
-it('intercepts native browser and project preview requests and delegates geometry', async () => {
+it('intercepts browser, project preview and image search requests and delegates geometry', async () => {
   const h = helper();
   let registered!: Parameters<LocalAgentHost['handleEditorRequests']>[0];
   h.host.handleEditorRequests.mockImplementation((handler) => {
@@ -141,6 +141,10 @@ it('intercepts native browser and project preview requests and delegates geometr
   const handler = vi.fn(async () => {
     throw new Error('geometry handler');
   });
+  const imageSearch = vi.fn(async () => ({
+    op: 'image-search' as const,
+    images: [],
+  }));
   const assertActive = vi.fn();
   const { host } = createLeasedLocalAgentHost({
     host: h.host,
@@ -149,6 +153,7 @@ it('intercepts native browser and project preview requests and delegates geometr
     assertActive,
     browser,
     projectPreview,
+    imageSearch,
   });
   host.handleEditorRequests(handler);
   const signal = new AbortController().signal;
@@ -172,6 +177,13 @@ it('intercepts native browser and project preview requests and delegates geometr
     signal,
   );
   expect(projectPreview).toHaveBeenCalledOnce();
+  const imageRequest = {
+    op: 'image-search' as const,
+    documentId: 'doc',
+    query: 'coffee',
+  };
+  await registered(imageRequest, signal);
+  expect(imageSearch).toHaveBeenCalledWith(imageRequest, signal);
   await expect(
     registered(
       { op: 'geometry', documentId: 'doc', crystal: '', rootIds: [] },
@@ -179,5 +191,5 @@ it('intercepts native browser and project preview requests and delegates geometr
     ),
   ).rejects.toThrow('geometry handler');
   expect(handler).toHaveBeenCalledOnce();
-  expect(assertActive).toHaveBeenCalledTimes(3);
+  expect(assertActive).toHaveBeenCalledTimes(4);
 });
