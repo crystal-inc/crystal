@@ -313,7 +313,7 @@ export function createWorkspaceDocumentService(
       storage: local.storage,
       flush: () => local.flush(),
       async close() {
-        detachAgent?.();
+        await detachAgent?.();
         // Accepted actions drain before their shared resources and IO retire.
         await local.close();
         abandonOpening(openingKey);

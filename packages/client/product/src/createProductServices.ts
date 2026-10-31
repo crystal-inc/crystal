@@ -137,6 +137,7 @@ export function createProductServices(options: {
     });
   const localAgent = leasedLocalAgent?.host;
   const releaseLocalAgent = async () => {
+    if (localAgent) await localAgentDocuments.closeForHost(localAgent);
     await leasedLocalAgent?.release();
   };
   /**
@@ -411,6 +412,7 @@ export function createProductServices(options: {
       ...common,
       agent,
       async dispose() {
+        lifetime.abort(new ProductCapabilityUnavailableError());
         agent.dispose();
         await releaseLocalAgent();
         await common.dispose?.();

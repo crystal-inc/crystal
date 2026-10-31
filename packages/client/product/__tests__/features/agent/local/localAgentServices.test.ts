@@ -12,13 +12,16 @@ import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments'
 import { DEVICE_MODEL, fakeLocalAgentHost } from './_fakeLocalAgentHost';
 
 /** Documents offered to the on-device agent, as the document service does on open. */
-const offered: (() => void)[] = [];
-const offer = (doc: WorkspaceDoc, host: platform.LocalAgentHost) =>
-  offered.push(localAgentDocuments.register(doc, host));
+const offered: (() => void | Promise<void>)[] = [];
+const offer = (doc: WorkspaceDoc, host: platform.LocalAgentHost) => {
+  const view = new AbortController();
+  localAgentDocuments.retainEditor(doc, view.signal);
+  offered.push(() => view.abort(), localAgentDocuments.register(doc, host));
+};
 
 const owned: ProductServices[] = [];
 afterEach(async () => {
-  for (const release of offered.splice(0)) release();
+  for (const release of offered.splice(0)) await release();
   await Promise.allSettled(owned.splice(0).map((s) => s.dispose?.()));
   setCurrentDoc(null);
   vi.restoreAllMocks();
@@ -187,4 +190,31 @@ it('a replaced services instance disposing late never leaves the helper unbound'
   owned.push(later);
   await later.agent!.listModels(doc.id);
   expect(fake.order.at(-2)).toBe('bind:test-user');
+});
+
+it('service disposal drains its accepted mirror delivery before principal release and library flush', async () => {
+  const { localLibraryFixture } = await import('../../workspace-runtime/_library');
+  const library = localLibraryFixture();
+  const fake = fakeLocalAgentHost(library.ref.workspaceId);
+  withHost(fake.host);
+  const services = createProductServices({ context: freeContext, localLibraryHost: library.host });
+  owned.push(services);
+  const opened = await services.documents!.open(library.ref, new AbortController().signal);
+  const view = new AbortController();
+  offered.push(() => view.abort(), () => opened.close());
+  localAgentDocuments.retainEditor(opened.doc, view.signal);
+  await services.agent!.listSessions(opened.doc.id);
+  let acknowledge!: () => void;
+  fake.host.closeDocument.mockImplementationOnce(() => new Promise<void>((resolve) => { acknowledge = resolve; }));
+  vi.mocked(library.journal.flush).mockClear();
+  const disposal = services.dispose!();
+  for (let i = 0; i < 30; i++) await Promise.resolve();
+  expect(fake.order).not.toContain('bind:null');
+  expect(library.journal.flush).not.toHaveBeenCalled();
+  acknowledge();
+  await disposal;
+  expect(fake.order).toContain('bind:null');
+  expect(library.journal.flush).toHaveBeenCalled();
+  await expect(localAgentDocuments.whenReady(opened.doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
+  owned.length = 0;
 });

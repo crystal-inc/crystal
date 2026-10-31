@@ -25,7 +25,11 @@ export type LocalAgentDocumentStatus =
 type Registered = {
   readonly doc: WorkspaceDoc;
   readonly host: LocalAgentHost;
-  detach?: () => void;
+  detach?: () => Promise<void>;
+  closing?: Promise<void>;
+  holds: number;
+  pinned: boolean;
+  releaseRequests?: () => void;
   status: LocalAgentDocumentStatus;
 };
 
@@ -34,20 +38,15 @@ function localAgentError(code: 'NOT_OPEN' | 'UNAVAILABLE' | 'TOO_LARGE') {
   return Object.assign(new Error(`LOCAL_AGENT_${code}`), { code });
 }
 
-/**
- * The open local documents the on-device agent may work on, mirrored into the helper only
- * while needed. A document is MIRRORED (its replica kept in sync) while the AI panel shows it
- * (`hold`) or once an agent request was made for it (`whenReady` pins it): a turn may run,
- * and the helper may resume one from its journal, with the panel closed. A pinned document
- * stays mirrored until it closes (`register`'s release). Opening a file never mirrors it on
- * its own.
+/** Resource registration and actual editor ownership are independent, exact-document lifetimes.
+ * Panel holds and request pins can mirror only while at least one editor owns that document.
  */
 export function createLocalAgentDocuments(
   options: {
     /**
      * Builds the handler answering what the agent asks of the editor (geometry, a rendered
      * look) for the documents registered here. It is installed on a host while any of that
-     * host's documents is open, and removed when the last one closes.
+     * host's documents has an editor, and removed when the last editor closes.
      */
     editorRequestHandler?: (
       findDocument: (documentId: string) => WorkspaceDoc | undefined,
@@ -55,32 +54,38 @@ export function createLocalAgentDocuments(
   } = {},
 ) {
   const registered = new Map<string, Registered>();
+  // Retiring resources remain owned until their final publication has drained.
+  const retiring = new Set<Registered>();
+  const retiredHosts = new WeakSet<LocalAgentHost>();
   const editorRequests = new Map<
     LocalAgentHost,
     { documents: number; release: () => void }
   >();
-  const findDocument = (documentId: string) => registered.get(documentId)?.doc;
-  const retainEditorRequests = (host: LocalAgentHost) => {
+  // Canonical view ownership, including views constructed before resource registration.
+  const editors = new WeakMap<WorkspaceDoc, number>();
+  const hasEditor = (entry: Registered) => (editors.get(entry.doc) ?? 0) > 0;
+  const retainEditorRequests = (entry: Registered) => {
+    if (entry.releaseRequests || !hasEditor(entry)) return;
     const handler = options.editorRequestHandler;
     if (!handler) return;
+    const host = entry.host;
     const held = editorRequests.get(host);
     if (held) held.documents += 1;
-    else
-      editorRequests.set(host, {
-        documents: 1,
-        release: host.handleEditorRequests(handler(findDocument)),
-      });
+    else editorRequests.set(host, {
+      documents: 1,
+      release: host.handleEditorRequests(handler((documentId) => {
+        const current = registered.get(documentId);
+        return current?.host === host && hasEditor(current) ? current.doc : undefined;
+      })),
+    });
+    entry.releaseRequests = () => {
+      entry.releaseRequests = undefined;
+      const held = editorRequests.get(host);
+      if (!held || --held.documents > 0) return;
+      editorRequests.delete(host);
+      held.release();
+    };
   };
-  const releaseEditorRequests = (host: LocalAgentHost) => {
-    const held = editorRequests.get(host);
-    if (!held) return;
-    held.documents -= 1;
-    if (held.documents > 0) return;
-    editorRequests.delete(host);
-    held.release();
-  };
-  const holds = new Map<string, number>();
-  const pinned = new Set<string>();
   const listeners = new Map<string, Set<() => void>>();
 
   const notify = (documentId: string) => {
@@ -91,27 +96,42 @@ export function createLocalAgentDocuments(
     entry.status = status;
     notify(entry.doc.id);
   };
-  const needed = (documentId: string) =>
-    (holds.get(documentId) ?? 0) > 0 || pinned.has(documentId);
-
-  /** Mirrors or stops mirroring a registered document to match what is asked of it. */
-  const reconcile = (documentId: string) => {
-    const entry = registered.get(documentId);
-    if (!entry) return;
-    if (needed(documentId) && !entry.detach) {
+  const detach = (entry: Registered): Promise<void> => {
+    const release = entry.detach;
+    entry.detach = undefined;
+    if (release) entry.closing = release();
+    return entry.closing ?? Promise.resolve();
+  };
+  const reconcile = (entry: Registered) => {
+    if (registered.get(entry.doc.id) !== entry) return;
+    if (hasEditor(entry)) retainEditorRequests(entry);
+    else entry.releaseRequests?.();
+    if (hasEditor(entry) && (entry.holds > 0 || entry.pinned)) {
+      if (entry.detach) return;
       setStatus(entry, 'opening');
-      entry.detach = attachLocalAgentDocument(entry.doc, entry.host, {
+      const release = attachLocalAgentDocument(entry.doc, entry.host, {
         onStatus: (status) => {
-          if (registered.get(documentId) === entry && entry.detach)
+          if (registered.get(entry.doc.id) === entry && entry.detach === release)
             setStatus(entry, status);
         },
       });
-    } else if (!needed(documentId) && entry.detach) {
-      const detach = entry.detach;
-      entry.detach = undefined;
-      detach();
+      entry.detach = release;
+    } else {
+      void detach(entry);
       setStatus(entry, 'detached');
     }
+  };
+  const close = (entry: Registered): Promise<void> => {
+    if (registered.get(entry.doc.id) === entry) {
+      registered.delete(entry.doc.id);
+      entry.pinned = false;
+      entry.releaseRequests?.();
+      notify(entry.doc.id);
+    }
+    retiring.add(entry);
+    const closing = detach(entry);
+    void closing.then(() => retiring.delete(entry));
+    return closing;
   };
 
   function subscribe(documentId: string, listener: () => void): () => void {
@@ -126,39 +146,59 @@ export function createLocalAgentDocuments(
   }
 
   return {
-    /** A local document opened on a host with an on-device agent; release when it closes. */
-    register(doc: WorkspaceDoc, host: LocalAgentHost): () => void {
-      const entry: Registered = { doc, host, status: 'detached' };
-      const replaced = registered.get(doc.id);
-      replaced?.detach?.();
-      if (replaced) releaseEditorRequests(replaced.host);
-      registered.set(doc.id, entry);
-      retainEditorRequests(host);
-      reconcile(doc.id);
-      notify(doc.id);
-      return () => {
-        if (registered.get(doc.id) !== entry) return;
-        registered.delete(doc.id);
-        pinned.delete(doc.id);
-        entry.detach?.();
-        entry.detach = undefined;
-        releaseEditorRequests(host);
+    /** An editor view owns its exact document until its signal aborts. */
+    retainEditor(doc: WorkspaceDoc, signal: AbortSignal): () => void {
+      if (signal.aborted) return () => {};
+      editors.set(doc, (editors.get(doc) ?? 0) + 1);
+      const entry = registered.get(doc.id);
+      if (entry?.doc === doc) reconcile(entry);
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        signal.removeEventListener('abort', release);
+        const remaining = (editors.get(doc) ?? 1) - 1;
+        if (remaining > 0) editors.set(doc, remaining);
+        else editors.delete(doc);
+        const current = registered.get(doc.id);
+        if (current?.doc !== doc) return;
+        if (!remaining) current.pinned = false;
+        reconcile(current);
         notify(doc.id);
       };
+      signal.addEventListener('abort', release, { once: true });
+      return release;
     },
 
-    /** Keep the document mirrored while the caller (the AI panel) shows it. */
+    /** Register a resource; release waits for final helper delivery before local IO closes. */
+    register(doc: WorkspaceDoc, host: LocalAgentHost): () => Promise<void> {
+      if (retiredHosts.has(host)) return () => Promise.resolve();
+      const entry: Registered = { doc, host, status: 'detached', holds: 0, pinned: false };
+      const replaced = registered.get(doc.id);
+      if (replaced) void close(replaced);
+      registered.set(doc.id, entry);
+      reconcile(entry);
+      notify(doc.id);
+      return () => close(entry);
+    },
+
+    async closeForHost(host: LocalAgentHost): Promise<void> {
+      retiredHosts.add(host);
+      await Promise.all([...new Set([...registered.values(), ...retiring])].filter((entry) => entry.host === host).map(close));
+    },
+
+    /** A panel hold belongs to the registration generation it was acquired from. */
     hold(documentId: string): () => void {
-      holds.set(documentId, (holds.get(documentId) ?? 0) + 1);
-      reconcile(documentId);
+      const entry = registered.get(documentId);
+      if (!entry) return () => {};
+      entry.holds++;
+      reconcile(entry);
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        const left = (holds.get(documentId) ?? 1) - 1;
-        if (left > 0) holds.set(documentId, left);
-        else holds.delete(documentId);
-        reconcile(documentId);
+        entry.holds--;
+        reconcile(entry);
       };
     },
 
@@ -169,16 +209,17 @@ export function createLocalAgentDocuments(
     subscribe,
 
     /**
-     * Pins the document (it stays mirrored until it closes) and resolves once its replica
+     * Pins the document until its last editor closes and resolves once its replica
      * is in sync, so an agent request never reaches the helper before the replica it reads.
      * Rejects `NOT_OPEN` (not open here), `TOO_LARGE`, or `UNAVAILABLE` while the helper is
      * failing to catch up (the bridge keeps retrying; a later request waits again).
      */
     whenReady(documentId: string, signal?: AbortSignal): Promise<void> {
-      if (registered.has(documentId) && !pinned.has(documentId)) {
-        pinned.add(documentId);
-        reconcile(documentId);
-      }
+      const requested = registered.get(documentId);
+      if (!requested || !hasEditor(requested))
+        return Promise.reject(localAgentError('NOT_OPEN'));
+      requested.pinned = true;
+      reconcile(requested);
       return new Promise<void>((resolve, reject) => {
         let stop = () => {};
         const settle = (error?: Error) => {
@@ -195,7 +236,7 @@ export function createLocalAgentDocuments(
           );
         const check = () => {
           const entry = registered.get(documentId);
-          if (!entry) return settle(localAgentError('NOT_OPEN'));
+          if (entry !== requested || !hasEditor(entry)) return settle(localAgentError('NOT_OPEN'));
           if (entry.status === 'in-sync') return settle();
           if (entry.status === 'too-large')
             return settle(localAgentError('TOO_LARGE'));
