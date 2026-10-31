@@ -398,6 +398,20 @@ Code or Codex, and nothing about the document reaches the server.
   turn's own), and any gap is closed by a two-way catch-up (`syncDocument`) that
   never replaces the helper's replica. Requests that read or write the
   document wait until its mirror is in sync.
+- **Look and measured geometry.** The helper never imports the renderer; when
+  the agent needs a `look` or the end-of-turn lint needs real text geometry, it
+  sends the editor an `editor-request` on the document subscription and the
+  editor answers (`features/agent/local/editor-requests`, registered with
+  `ClientHost.localAgent.handleEditorRequests` while a local document is
+  mirrored). Geometry is measured with the main canvas's text metrics over the
+  editor's own font residency (`@repo/design-render`'s `measureSceneGeometry`).
+  A look is drawn by the detached rasterizer (`ClientHost.detachedRenderer`) from
+  a scene that carries the component sets the roots' instances render, limited
+  in device pixels rather than world units, so a tall page is drawn at a smaller
+  scale instead of refused. When the editor cannot answer (no canvas yet, the
+  file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  the stated geometry and reports `geometry-unavailable`; the turn itself ends
+  cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the
   document shows "Local AI is currently unavailable.", one too large for it
   "This file is too large for AI on this device." The composer offers no
