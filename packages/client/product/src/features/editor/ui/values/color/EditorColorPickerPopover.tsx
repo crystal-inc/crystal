@@ -5,7 +5,7 @@ import {
   ColorPickerPopover,
   type ColorPickerCapabilities,
   type ColorPickerPopoverProps,
-  type ColorPickerSampleContext,
+  type ColorPickerColorContext,
 } from '@repo/ui-kit/color';
 import {
   PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -78,12 +78,12 @@ interface EditorColorPickerPopoverProps extends Omit<
   /** Shift sampling offers the existing canvas source before raw RGB. */
   onSampleSource?: (
     source: SampledColorSource,
-    context: ColorPickerSampleContext,
+    context: ColorPickerColorContext,
   ) => boolean | void;
   /** Opens a caller-owned create editor without applying a temporary raw color. */
   onCreateSampledSource?: (
     color: RGBA,
-    context: ColorPickerSampleContext,
+    context: ColorPickerColorContext,
   ) => boolean | void;
 }
 

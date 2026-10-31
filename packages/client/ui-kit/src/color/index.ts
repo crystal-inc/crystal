@@ -2,7 +2,7 @@ export {
   ColorPickerPopover,
   type ColorPickerExtraTab,
   type ColorPickerPopoverProps,
-  type ColorPickerSampleContext,
+  type ColorPickerColorContext,
   type ColorPickerStacking,
   type ColorPickerSurface,
 } from './ColorPickerPopover';

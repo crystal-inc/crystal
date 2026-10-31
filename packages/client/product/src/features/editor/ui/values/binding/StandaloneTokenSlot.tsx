@@ -3,6 +3,7 @@ import { FieldTokenOverlays } from './FieldTokenOverlays';
 import {
   FieldTokenTrigger,
   type FieldTokenTriggerPlacement,
+  type FieldTokenTriggerSurface,
 } from './FieldTokenTrigger';
 import { useFieldTokenBinding } from './useFieldTokenBinding';
 
@@ -12,6 +13,7 @@ interface StandaloneTokenSlotProps {
   readonly fieldLabel: string;
   readonly currentValue: TokenValue | null;
   readonly placement: FieldTokenTriggerPlacement;
+  readonly surface?: FieldTokenTriggerSurface;
   readonly className?: string;
 }
 
@@ -27,6 +29,7 @@ export function StandaloneTokenSlot({
   fieldLabel,
   currentValue,
   placement,
+  surface,
   className,
 }: StandaloneTokenSlotProps) {
   const field = useFieldTokenBinding({ nodeId, target, currentValue });
@@ -39,6 +42,7 @@ export function StandaloneTokenSlot({
         fieldLabel={fieldLabel}
         pinned={field.boundPath !== null}
         placement={placement}
+        surface={surface}
         className={className}
       />
       <FieldTokenOverlays

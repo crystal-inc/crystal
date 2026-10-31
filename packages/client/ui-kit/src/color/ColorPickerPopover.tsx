@@ -46,13 +46,16 @@ export interface ColorPickerStacking {
 export interface ColorPickerExtraTab {
   readonly title: string;
   readonly icon: ReactNode;
-  readonly content: ReactNode;
+  readonly content:
+    | ReactNode
+    | ((context: ColorPickerColorContext) => ReactNode);
   /** Open the picker on this tab rather than on the paint editor. */
   readonly initiallyActive?: boolean;
 }
 
-export interface ColorPickerSampleContext {
+export interface ColorPickerColorContext {
   readonly paint: Paint;
+  readonly color: RGBA | null;
   readonly selectedGradientStopId?: string;
 }
 
@@ -88,7 +91,7 @@ export interface ColorPickerPopoverProps {
   requestColorSample?: (
     onPick: (color: RGBA) => void,
     onCancel: () => void,
-    context: ColorPickerSampleContext,
+    context: ColorPickerColorContext,
   ) => () => void;
 }
 
@@ -191,6 +194,20 @@ export function ColorPickerPopover({
     (interactionActive || controlledMatchesDraftBase);
   const displayPaint = showDraft ? draft.paint : paint;
   const displayOpacity = showDraft ? draft.opacity : opacity;
+  const selectedGradientStop =
+    displayPaint.type === 'solid' || displayPaint.type === 'image'
+      ? undefined
+      : (displayPaint.stops.find(
+          (stop) => stop.id === selectedGradientStopId,
+        ) ?? displayPaint.stops[0]);
+  const colorContext: ColorPickerColorContext = {
+    paint: displayPaint,
+    color:
+      displayPaint.type === 'solid'
+        ? displayPaint.color
+        : (selectedGradientStop?.color ?? null),
+    selectedGradientStopId: selectedGradientStop?.id,
+  };
 
   const emitChange = useCallback(
     (nextPaint: Paint, nextOpacity: number) => {
@@ -352,10 +369,7 @@ export function ColorPickerPopover({
             displayOpacity,
           );
         } else {
-          const currentStop =
-            displayPaint.stops.find(
-              (stop) => stop.id === selectedGradientStopId,
-            ) ?? displayPaint.stops[0];
+          const currentStop = selectedGradientStop;
           if (!currentStop) return;
           handleGradientChange({
             ...displayPaint,
@@ -368,17 +382,7 @@ export function ColorPickerPopover({
         }
       },
       complete,
-      {
-        paint: displayPaint,
-        selectedGradientStopId:
-          displayPaint.type === 'solid'
-            ? undefined
-            : (
-                displayPaint.stops.find(
-                  (stop) => stop.id === selectedGradientStopId,
-                ) ?? displayPaint.stops[0]
-              )?.id,
-      },
+      colorContext,
     );
     if (active)
       cancelSampling.current = () => {
@@ -493,7 +497,11 @@ export function ColorPickerPopover({
           )}
         </div>
         {showExtra ? (
-          extraTab.content
+          typeof extraTab.content === 'function' ? (
+            extraTab.content(colorContext)
+          ) : (
+            extraTab.content
+          )
         ) : (
           <>
             {activeCategory === 'solid' ? (
@@ -512,6 +520,8 @@ export function ColorPickerPopover({
               displayPaint.type !== 'image' ? (
               <GradientPanel
                 paint={displayPaint}
+                selectedStopId={selectedGradientStopId}
+                deletionDisabled={interactionActive || sampling}
                 capabilities={capabilities}
                 menuZIndex={stacking?.nestedOverlayZIndex}
                 onTypeChange={handlePaintTypeChange}
