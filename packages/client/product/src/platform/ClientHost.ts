@@ -64,6 +64,19 @@ export interface LocalAiHost {
     principalId: string,
     execute: import('@repo/api-contracts').BrowserExecute,
   ): () => void;
+  executeBrowserWorkspace?(
+    workspaceId: string,
+    principalId: string,
+    input: import('@repo/api-contracts').BrowserInput,
+    operationId: string,
+    signal?: AbortSignal,
+  ): Promise<import('@repo/api-contracts').BrowserExecution>;
+  openCodeProjectPreview?(
+    workspaceId: string,
+    principalId: string,
+    project: import('@repo/api-contracts').CodeProject,
+    signal?: AbortSignal,
+  ): Promise<void>;
   codeProject?(
     workspaceId: string,
     input: import('@repo/api-contracts').CodeProjectLocalInput,

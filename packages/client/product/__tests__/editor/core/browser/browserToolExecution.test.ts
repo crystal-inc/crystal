@@ -1,3 +1,4 @@
+import { createNativeLocalAiHost } from '../../../../../../../apps/native/src/host/localAiHost';
 import { expect, it, vi } from 'vitest';
 import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
@@ -458,4 +459,34 @@ it('rechecks workspace ownership when a reload completes after navigation away',
   f.changeWorkspace();
   f.guests[0]!.finishReload!();
   await rejected;
+});
+
+it('local native browser list, open and screenshot reuse the registered executor and operation tab', async () => {
+  const f = fixture();
+  const invoke = vi.fn(async (command: string) => {
+    if (command !== 'local_ai_bind_principal')
+      throw new Error(`unexpected broker call: ${command}`);
+    return null;
+  });
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  host.registerBrowserWorkspace!('workspace', 'owner', f.execute);
+  await host.bindPrincipal('owner');
+  const execute = (
+    input: import('@repo/api-contracts').BrowserInput,
+    id = 'operation',
+  ) => host.executeBrowserWorkspace!('workspace', 'owner', input, id);
+  await expect(execute({ action: 'list' })).resolves.toEqual({
+    result: { views: [] },
+  });
+  const first = await execute({ action: 'open', url: 'https://example.com' });
+  await execute({ action: 'open', url: 'https://example.com' });
+  expect(f.panes).toHaveLength(1);
+  expect(first.image).toEqual(image);
+  const shot = await execute(
+    { action: 'screenshot', viewId: 'browser:operation' },
+    'screenshot',
+  );
+  expect(shot.image).toEqual(image);
+  expect(f.screenshots).toHaveLength(3);
+  expect(invoke).toHaveBeenCalledTimes(1);
 });

@@ -1,9 +1,7 @@
 import {
   LOCAL_AGENT_EDITOR_TIMEOUTS,
   type LocalAgentEditorRequest,
-  type LocalAgentCaptureResult,
-  type LocalAgentGeometryResult,
-  type LocalAgentRenderResult,
+  type LocalAgentEditorResult,
 } from '@repo/api-contracts/local-ai/helper';
 import { createSceneRasterizer, type SceneRasterizerV1 } from '@repo/renderer';
 import {
@@ -27,9 +25,7 @@ import type { FontFamilyResolver } from '@repo/workspace/web-import';
 export type LocalAgentEditorRequestHandler = (
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
-) => Promise<
-  LocalAgentGeometryResult | LocalAgentRenderResult | LocalAgentCaptureResult
->;
+) => Promise<LocalAgentEditorResult>;
 
 export interface LocalAgentEditorRequestDeps {
   /** The open local document with this id, if any. */
@@ -55,9 +51,7 @@ export async function handleLocalAgentEditorRequest(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
-): Promise<
-  LocalAgentGeometryResult | LocalAgentRenderResult | LocalAgentCaptureResult
-> {
+): Promise<LocalAgentEditorResult> {
   const budgetMs =
     request.op === 'geometry'
       ? LOCAL_AGENT_EDITOR_TIMEOUTS.geometryMs
@@ -102,9 +96,12 @@ async function answer(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
-): Promise<
-  LocalAgentGeometryResult | LocalAgentRenderResult | LocalAgentCaptureResult
-> {
+): Promise<LocalAgentEditorResult> {
+  if (request.op === 'browser' || request.op === 'project-preview')
+    throw new LocalAgentEditorRequestError(
+      'unavailable',
+      'Native workspace tools are unavailable.',
+    );
   const doc = deps.findDocument(request.documentId);
   if (!doc)
     throw new LocalAgentEditorRequestError(

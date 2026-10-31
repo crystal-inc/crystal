@@ -69,8 +69,19 @@ export function createHelperPrincipalLease(
       if (!agent) return Promise.reject(new Error('LOCAL_AGENT_UNAVAILABLE'));
       return enqueue(async () => {
         if (agentBound === principalId) return;
-        await agent.bindPrincipal(principalId);
-        agentBound = principalId;
+        agentBound = null;
+        try {
+          await hosts.ai?.bindPrincipal(principalId);
+          await agent.bindPrincipal(principalId);
+          agentBound = principalId;
+        } catch (error) {
+          // A partial bind must not leave the two native identities disagreeing.
+          await Promise.allSettled([
+            agent.bindPrincipal(null),
+            hosts.ai?.bindPrincipal(null),
+          ]);
+          throw error;
+        }
       });
     },
     noteBound(principalId) {

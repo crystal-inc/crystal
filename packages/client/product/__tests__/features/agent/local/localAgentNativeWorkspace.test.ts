@@ -1,0 +1,179 @@
+import { expect, it, vi } from 'vitest';
+import { createProductServices } from '@/createProductServices';
+import {
+  installClientHost,
+  type ClientHost,
+  type LocalAgentHost,
+} from '@/platform';
+import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { localLibraryFixture } from '../../workspace-runtime/_library';
+import { fakeLocalAgentHost } from './_fakeLocalAgentHost';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { createNativeLocalAiHost } from '../../../../../../../apps/native/src/host/localAiHost';
+
+it.each(['free', 'pro'] as const)(
+  'bridges %s local tools only while their document and product services are active',
+  async (edition) => {
+    const serverFetch = vi.spyOn(globalThis, 'fetch');
+    const library = localLibraryFixture();
+    const raw = fakeLocalAgentHost(library.ref.workspaceId).host;
+    let handler!: Parameters<LocalAgentHost['handleEditorRequests']>[0];
+    const agent: LocalAgentHost = {
+      ...raw,
+      handleEditorRequests: (next) => {
+        handler = next;
+        return () => {};
+      },
+    };
+    const ai = createNativeLocalAiHost(
+      async () => null,
+      (onmessage) => ({ onmessage }),
+    );
+    const file = {
+      deviceId: 'this-mac',
+      path: '/tmp/project/image.png',
+      name: 'image.png',
+      mediaType: 'image/png',
+      modifiedAt: 1,
+      byteLength: 8,
+      previewUrl: 'asset://image',
+    };
+    ai.deviceId = vi.fn(async () => 'this-mac');
+    ai.localFile = vi.fn(async () => file);
+    const execute = vi.fn(async () => ({ result: { views: [] } }));
+    const open = vi.fn();
+    ai.registerBrowserWorkspace!(library.ref.workspaceId, 'test-user', execute);
+    ai.registerCodeProjectWorkspace!(
+      library.ref.workspaceId,
+      'test-user',
+      open,
+    );
+    const uninstall = installClientHost({
+      localAgent: agent,
+      localAi: ai,
+    } as ClientHost);
+    const auth = signedInProductAuth();
+    const snapshot = auth.session.getSnapshot();
+    if (snapshot.status !== 'authenticated')
+      throw new Error('expected signed in fixture');
+    let currentUser = 'test-user';
+    const session = {
+      ...auth.session,
+      getSnapshot: () => ({
+        ...snapshot,
+        principal: { ...snapshot.principal, userId: currentUser },
+      }),
+    };
+    const services = createProductServices({
+      context: {
+        kind: 'online',
+        access: {
+          schemaVersion: 1,
+          userId: 'test-user',
+          edition,
+          revision: '1',
+        },
+      },
+      session,
+      localLibraryHost: library.host,
+    });
+    const canvas = new AbortController();
+    const opened = await services.documents!.open(
+      library.ref,
+      new AbortController().signal,
+    );
+    const releaseEditor = localAgentDocuments.retainEditor(
+      opened.doc,
+      canvas.signal,
+    );
+    try {
+      await localAgentDocuments.whenReady(opened.doc.id);
+      const signal = new AbortController().signal;
+      const browser = {
+        op: 'browser' as const,
+        documentId: opened.doc.id,
+        input: { action: 'list' as const },
+        operationId: 'operation',
+      };
+      await expect(handler(browser, signal)).resolves.toEqual({
+        op: 'browser',
+        execution: { result: { views: [] } },
+      });
+      await expect(
+        handler({ ...browser, documentId: 'unknown' }, signal),
+      ).rejects.toMatchObject({ code: 'unavailable' });
+      expect(execute).toHaveBeenCalledOnce();
+      const project = {
+        id: 'project',
+        name: 'Preview',
+        directory: '/tmp/project',
+        workspaceId: opened.doc.id,
+        status: 'ready' as const,
+      };
+      await expect(
+        handler(
+          { op: 'project-preview', documentId: opened.doc.id, project },
+          signal,
+        ),
+      ).resolves.toEqual({ op: 'project-preview', opened: true });
+      expect(open).toHaveBeenCalledOnce();
+      const reference = { path: file.path, deviceId: 'this-mac' };
+      await expect(
+        services.agent!.readLocalFile({ documentId: opened.doc.id, reference }),
+      ).resolves.toEqual(file);
+      await services.agent!.openLocalFile({
+        documentId: opened.doc.id,
+        reference,
+      });
+      expect(ai.localFile).toHaveBeenLastCalledWith({
+        action: 'open',
+        workspaceId: opened.doc.id,
+        path: file.path,
+      });
+      vi.mocked(ai.localFile).mockImplementationOnce(async () => {
+        currentUser = 'replacement';
+        return file;
+      });
+      await expect(
+        services.agent!.readLocalFile({ documentId: opened.doc.id, reference }),
+      ).rejects.toThrow('Product account changed');
+      currentUser = 'replacement';
+      await expect(
+        Promise.resolve().then(() => handler(browser, signal)),
+      ).rejects.toThrow('Product account changed');
+      expect(execute).toHaveBeenCalledOnce();
+      currentUser = 'test-user';
+      releaseEditor();
+      await expect(handler(browser, signal)).rejects.toMatchObject({
+        code: 'unavailable',
+      });
+      localAgentDocuments.retainEditor(opened.doc, canvas.signal);
+      await localAgentDocuments.whenReady(opened.doc.id);
+      let finish!: (value: { result: { views: never[] } }) => void;
+      execute.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const pending = handler(browser, signal);
+      const rejected = expect(pending).rejects.toBeInstanceOf(Error);
+      await services.dispose?.();
+      await rejected;
+      finish({ result: { views: [] } });
+      await expect(
+        Promise.resolve().then(() => handler(browser, signal)),
+      ).rejects.toBeInstanceOf(Error);
+      expect(execute).toHaveBeenCalledTimes(2);
+      await expect(
+        services.agent!.readLocalFile({ documentId: opened.doc.id, reference }),
+      ).rejects.toBeInstanceOf(Error);
+      expect(serverFetch).not.toHaveBeenCalled();
+    } finally {
+      canvas.abort();
+      await services.dispose?.();
+      uninstall();
+      serverFetch.mockRestore();
+    }
+  },
+);
