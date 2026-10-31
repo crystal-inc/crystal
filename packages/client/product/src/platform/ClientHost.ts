@@ -20,8 +20,7 @@ import type {
 import type { RGBA } from '@repo/paint';
 import type {
   LocalAgentEditorRequest,
-  LocalAgentGeometryResult,
-  LocalAgentRenderResult,
+  LocalAgentEditorResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
   AgentModelDiscovery,
@@ -543,7 +542,7 @@ export interface LocalAgentHost {
     handler: (
       request: LocalAgentEditorRequest,
       signal: AbortSignal,
-    ) => Promise<LocalAgentGeometryResult | LocalAgentRenderResult>,
+    ) => Promise<LocalAgentEditorResult>,
   ): () => void;
 }
 

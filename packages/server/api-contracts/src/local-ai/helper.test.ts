@@ -274,3 +274,70 @@ it('bounds an editor response by editorResponseBytes and a request by documentBy
   expect(response(big(20 * 1024 * 1024)).success).toBe(true);
   expect(response(big(25 * 1024 * 1024)).success).toBe(false);
 });
+
+it('bounds native capture references, images, warnings and decoded total size', async () => {
+  const { LocalAgentCaptureResultSchema, LOCAL_AGENT_CAPTURE_LIMITS } =
+    await import('./helper');
+  const result = {
+    op: 'capture-page',
+    crystal: '<Crystal />',
+    screenshot: { mediaType: 'image/png', base64: 'aGVsbG8=' },
+    warnings: [],
+  };
+  expect(LocalAgentCaptureResultSchema.safeParse(result).success).toBe(true);
+  expect(
+    LocalAgentCaptureResultSchema.safeParse({
+      ...result,
+      crystal: 'x'.repeat(LOCAL_AGENT_CAPTURE_LIMITS.crystalChars + 1),
+    }).success,
+  ).toBe(false);
+  expect(
+    LocalAgentCaptureResultSchema.safeParse({
+      ...result,
+      warnings: ['x'.repeat(513)],
+    }).success,
+  ).toBe(false);
+  expect(
+    LocalAgentCaptureResultSchema.safeParse({
+      ...result,
+      warnings: Array(11).fill('x'),
+    }).success,
+  ).toBe(false);
+  expect(
+    LocalAgentCaptureResultSchema.safeParse({
+      ...result,
+      screenshot: {
+        mediaType: 'image/png',
+        base64: b64(LOCAL_AGENT_CAPTURE_LIMITS.screenshotBytes + 1),
+      },
+    }).success,
+  ).toBe(false);
+  expect(
+    LocalAgentCaptureResultSchema.safeParse({
+      ...result,
+      crystal: '漢'.repeat(LOCAL_AGENT_CAPTURE_LIMITS.crystalChars),
+      screenshot: { mediaType: 'image/png', base64: b64(1) },
+    }).success,
+  ).toBe(false);
+});
+
+it('keeps cancellation frames strict and confined to helper transport', () => {
+  const frame = {
+    version: 1,
+    requestId: 'sub',
+    sequence: 0,
+    payload: { kind: 'editor-request-cancel', requestToken: 'token' },
+  };
+  expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(true);
+  expect(
+    LocalAiHelperEnvelopeSchema.safeParse({
+      ...frame,
+      payload: { ...frame.payload, documentId: 'extra' },
+    }).success,
+  ).toBe(false);
+  expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
+});
+
+it('carries a capture result through the editor-response envelope', () => {
+  expect(LocalAiHelperEnvelopeSchema.safeParse({ version: 1, requestId: 'sub', sequence: 0, payload: { kind: 'editor-response', requestToken: 'capture-token', result: { op: 'capture-page', crystal: '<Crystal />', screenshot: { mediaType: 'image/png', base64: 'aGVsbG8=' }, warnings: [] }, error: null } }).success).toBe(true);
+});

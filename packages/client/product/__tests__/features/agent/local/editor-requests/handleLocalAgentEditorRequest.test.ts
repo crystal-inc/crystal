@@ -161,3 +161,15 @@ describe("the helper's per-op budget", () => {
     expect(seen[0]!.aborted).toBe(true);
   });
 });
+
+it('an unknown capture document is unavailable before native capture starts', async () => {
+  const capturePage = vi.fn();
+  await expect(
+    handleLocalAgentEditorRequest(
+      { op: 'capture-page', documentId: 'closed', url: 'https://example.com' },
+      new AbortController().signal,
+      { ...deps(() => undefined), browser: { capturePage } as never },
+    ),
+  ).rejects.toMatchObject({ code: 'unavailable' });
+  expect(capturePage).not.toHaveBeenCalled();
+});
