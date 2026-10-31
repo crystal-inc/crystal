@@ -222,3 +222,121 @@ it('images past the rasterizer budget are listed missing, not fatal', async () =
     await built.scene.dispose();
   }
 });
+
+it('renders the real search thumbnail grid with request-owned image bytes', async () => {
+  const { thumbnailGridDocument, THUMBNAIL_GRID_ROOT_ID } =
+    await import('../../../../../../../../apps/server/src/features/design-tools/application/assets/thumbnail-grid');
+  const { print } = await import('@repo/crystal-format');
+  const { computeImageHash } = await import('@repo/shared');
+  const thumbnailBytes = TWO_BY_TWO_PNG;
+  const key = computeImageHash(thumbnailBytes);
+  const grid = thumbnailGridDocument([{ index: 1, hash: key }]);
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const result = await renderLocalLook(
+    {
+      ...request('', [THUMBNAIL_GRID_ROOT_ID]),
+      crystal: print(grid),
+      images: [{ key, base64: Buffer.from(thumbnailBytes).toString('base64') }],
+    },
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      images: async () => undefined,
+      fonts: noFonts,
+    },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  const resources = (rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1)
+    .materialization.resources.images;
+  expect(resources[0]!.id).toBe(computeImageHash(thumbnailBytes));
+  expect(result.missingImages).toEqual([]);
+  expect(result.width).toBeGreaterThan(0);
+  expect(print(grid)).toContain('label-1');
+});
+
+it.each(['synthetic-resolver-key', 'a'.repeat(40)])(
+  'preserves supplied resource key %s',
+  async (key) => {
+    const { rasterizer, rasterize } = fakeRasterizer();
+    const result = await renderLocalLook(
+      {
+        ...request(
+          `<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`,
+          ['img'],
+        ),
+        images: [
+          { key, base64: Buffer.from(TWO_BY_TWO_PNG).toString('base64') },
+        ],
+      },
+      {
+        provider: fixedGlyphProvider,
+        rasterizer,
+        images: async () => undefined,
+        fonts: noFonts,
+      },
+    );
+    if (!result.ok) throw new Error(result.detail);
+    expect(result.missingImages).toEqual([]);
+    expect(
+      (rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1).materialization
+        .resources.images[0]!.id,
+    ).toBe(key);
+  },
+);
+
+it.each(['duplicate', 'unreferenced', 'checksum'])(
+  'rejects %s supplied resources before rasterization',
+  async (kind) => {
+    const key = kind === 'checksum' ? 'a'.repeat(64) : 'image-key';
+    const resource = {
+      key: kind === 'unreferenced' ? 'other' : key,
+      base64: Buffer.from(TWO_BY_TWO_PNG).toString('base64'),
+    };
+    const { rasterizer, rasterize } = fakeRasterizer();
+    const result = await renderLocalLook(
+      {
+        ...request(
+          `<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`,
+          ['img'],
+        ),
+        images: kind === 'duplicate' ? [resource, resource] : [resource],
+      },
+      {
+        provider: fixedGlyphProvider,
+        rasterizer,
+        images: async () => undefined,
+        fonts: noFonts,
+      },
+    );
+    expect(result).toMatchObject({ ok: false, reason: 'render-failed' });
+    expect(rasterize).not.toHaveBeenCalled();
+  },
+);
+
+it('rejects aggregate resource bytes before allocating or rasterizing them', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const base64 = Buffer.alloc(6 * 1024 * 1024).toString('base64');
+  const result = await renderLocalLook(
+    {
+      ...request(`<Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
+      images: [1, 2, 3].map((n) => ({ key: `image-${n}`, base64 })),
+    },
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      images: async () => undefined,
+      fonts: noFonts,
+    },
+  );
+  expect(result).toMatchObject({ ok: false, reason: 'too-large' });
+  expect(rasterize).not.toHaveBeenCalled();
+});
+
+it('reads an existing legacy document image when no request resource is supplied', async () => {
+  const key = 'b'.repeat(40);
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const result = await renderLocalLook(request(`<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`, ['img']), { provider: fixedGlyphProvider, rasterizer, images: async (requested) => requested === key ? TWO_BY_TWO_PNG : undefined, fonts: noFonts });
+  if (!result.ok) throw new Error(result.detail);
+  expect(result.missingImages).toEqual([]);
+  expect((rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1).materialization.resources.images[0]!.id).toBe(key);
+});

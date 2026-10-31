@@ -1,8 +1,9 @@
-import type {
-  LocalAgentEditorRequest,
-  LocalAgentRenderResult,
+import {
+  LocalAgentEditorRequestSchema,
+  type LocalAgentEditorRequest,
+  type LocalAgentRenderResult,
 } from '@repo/api-contracts/local-ai/helper';
-import { parse } from '@repo/crystal-format';
+import { parse, referencedImageKeys } from '@repo/crystal-format';
 import {
   buildRasterScene,
   rootPaintsNothing,
@@ -19,6 +20,7 @@ import {
   NATIVE_SCENE_RESOURCE_LIMITS,
   type NativeSceneImageResourceV1,
 } from '@repo/engine/serialization';
+import { computeImageHash, isStoredImageKey } from '@repo/shared';
 import type { SceneGraph } from '@repo/engine/scene';
 import { CANDIDATE_RENDER_LIMITS, type SceneRasterizerV1 } from '@repo/renderer';
 import { parseCandidateImageDimensions } from '@repo/renderer/render-core/browserCandidateRuntime';
@@ -73,7 +75,37 @@ export async function renderLocalLook(
 ): Promise<LocalAgentRenderResult> {
   const provider = deps.provider;
   if (!provider) throw canvasNotReady();
+  const checked = LocalAgentEditorRequestSchema.safeParse(request);
+  if (!checked.success)
+    return failure(
+      checked.error.issues.some(
+        (issue) =>
+          issue.message.includes('too large') || issue.code === 'too_big',
+      )
+        ? 'too-large'
+        : 'render-failed',
+      'invalid request-owned render resources',
+    );
+  deps.signal?.throwIfAborted();
   const parsed = parse(request.crystal, { mode: 'lenient' });
+  const referenced = referencedImageKeys(parsed.doc);
+  const suppliedImages = new Map<string, Uint8Array>();
+  for (const resource of request.images ?? []) {
+    if (!referenced.has(resource.key))
+      return failure(
+        'render-failed',
+        'unreferenced request-owned image resource',
+      );
+    const bytes = Uint8Array.from(atob(resource.base64), (char) =>
+      char.charCodeAt(0),
+    );
+    if (
+      isStoredImageKey(resource.key) &&
+      computeImageHash(bytes) !== resource.key
+    )
+      return failure('render-failed', 'request-owned image checksum mismatch');
+    suppliedImages.set(resource.key, bytes);
+  }
   const built = await buildRasterScene(parsed.doc, {
     ...(request.pageId === undefined ? {} : { pageId: request.pageId }),
     rootIds: request.rootIds,
@@ -152,7 +184,7 @@ export async function renderLocalLook(
     }
 
     const fontResources = fonts.faces.map(fontResource);
-    const { images, missingImages } = await collectLookImages(graph, deps.images, {
+    const { images, missingImages } = await collectLookImages(graph, async (key) => suppliedImages.get(key) ?? deps.images(key), {
       count: CANDIDATE_RENDER_LIMITS.maxResources - fontResources.length,
       bytes:
         CANDIDATE_RENDER_LIMITS.maxInputResourceBytes -

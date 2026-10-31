@@ -97,7 +97,11 @@ async function answer(
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
 ): Promise<LocalAgentEditorResult> {
-  if (request.op === 'browser' || request.op === 'project-preview')
+  if (
+    request.op === 'browser' ||
+    request.op === 'project-preview' ||
+    request.op === 'image-search'
+  )
     throw new LocalAgentEditorRequestError(
       'unavailable',
       'Native workspace tools are unavailable.',

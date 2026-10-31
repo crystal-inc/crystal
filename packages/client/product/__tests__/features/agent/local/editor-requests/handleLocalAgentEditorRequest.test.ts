@@ -205,3 +205,13 @@ it.each(['browser', 'project-preview'] as const)(
     ).rejects.toMatchObject({ code: 'unavailable' });
   },
 );
+
+it('renders supplied resources without persisting them into the open document', async () => {
+  const { TWO_BY_TWO_PNG } = await import('./_fixtures');
+  const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const key = 'temporary-thumbnail';
+  expect(await doc.loadImage(key)).toBeNull();
+  const result = await handleLocalAgentEditorRequest({ ...RENDER, crystal: crystalPage(`<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`), rootIds: ['img'], images: [{ key, base64: Buffer.from(TWO_BY_TWO_PNG).toString('base64') }] }, new AbortController().signal, deps(() => doc));
+  expect(result).toMatchObject({ op: 'render', ok: true, missingImages: [] });
+  expect(await doc.loadImage(key)).toBeNull();
+});
