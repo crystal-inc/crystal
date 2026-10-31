@@ -51,6 +51,7 @@ function helper(fail?: { sync?: Error; open?: Error }): LocalAgentHost {
     }),
     closeDocument: vi.fn(async () => {}),
     subscribeAgentUpdates: vi.fn(() => () => undefined),
+    handleEditorRequests: vi.fn(() => () => undefined),
   };
 }
 

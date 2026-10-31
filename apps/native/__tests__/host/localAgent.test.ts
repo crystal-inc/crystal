@@ -471,3 +471,192 @@ it('agent update parts are delivered once, reassembled', async () => {
     [{ kind: 'update', documentId: 'doc-1', update: new Uint8Array([1, 2, 3]) }],
   ]);
 });
+
+const GEOMETRY_REQUEST = {
+  op: 'geometry',
+  documentId: 'doc-1',
+  crystal: '<Page id="p1"></Page>',
+  rootIds: ['n1'],
+} as const;
+const GEOMETRY_RESULT = {
+  op: 'geometry',
+  boxes: [],
+  textExtents: [],
+  substitutedFontIds: [],
+  diagnostics: [],
+} as const;
+
+function editorResponses(invoke: ReturnType<typeof nativeBridge>['invoke']) {
+  return invoke.mock.calls
+    .filter(([command]) => command === 'local_agent_editor_response')
+    .map(([, args]) => args);
+}
+
+it('an editor request mid-stream keeps the sequence and the subscription', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  const listener = vi.fn();
+  host.subscribeAgentUpdates(listener);
+  host.handleEditorRequests(async () => GEOMETRY_RESULT);
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'document-resync-required', documentId: 'doc-1' },
+    { kind: 'editor-request', requestToken: 't-1', request: GEOMETRY_REQUEST },
+    { kind: 'document-resync-required', documentId: 'doc-2' },
+  ]);
+  expect(listener.mock.calls).toEqual([
+    [{ kind: 'resync', documentId: 'doc-1' }],
+    [{ kind: 'resync', documentId: 'doc-2' }],
+  ]);
+  expect(
+    invoke.mock.calls.filter(([c]) => c === 'local_agent_document_subscribe'),
+  ).toHaveLength(1);
+});
+
+it('posts the handler result under the same request token', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  const handler = vi.fn(async () => GEOMETRY_RESULT);
+  host.handleEditorRequests(handler);
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-7', request: GEOMETRY_REQUEST },
+  ]);
+  await vi.waitFor(() =>
+    expect(editorResponses(invoke)).toEqual([
+      { requestToken: 't-7', result: GEOMETRY_RESULT, error: null },
+    ]),
+  );
+  expect(handler).toHaveBeenCalledWith(GEOMETRY_REQUEST, expect.any(AbortSignal));
+});
+
+it('a handler that throws posts failed', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  host.handleEditorRequests(async () => {
+    throw new Error('boom');
+  });
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-2', request: GEOMETRY_REQUEST },
+  ]);
+  await vi.waitFor(() =>
+    expect(editorResponses(invoke)).toEqual([
+      {
+        requestToken: 't-2',
+        result: null,
+        error: { code: 'failed', detail: 'boom' },
+      },
+    ]),
+  );
+});
+
+it('with no handler registered, posts unavailable at once', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-3', request: GEOMETRY_REQUEST },
+  ]);
+  await vi.waitFor(() =>
+    expect(editorResponses(invoke)).toEqual([
+      {
+        requestToken: 't-3',
+        result: null,
+        error: { code: 'unavailable', detail: expect.any(String) },
+      },
+    ]),
+  );
+});
+
+it('an unregistered or replaced handler is not called', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  const first = vi.fn(async () => GEOMETRY_RESULT);
+  const second = vi.fn(async () => GEOMETRY_RESULT);
+  host.handleEditorRequests(first);
+  const stopSecond = host.handleEditorRequests(second);
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-4', request: GEOMETRY_REQUEST },
+  ]);
+  await vi.waitFor(() => expect(editorResponses(invoke)).toHaveLength(1));
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenCalledTimes(1);
+  stopSecond();
+  channels[0]!.onmessage({
+    version: 1,
+    requestId: 'native-1',
+    sequence: 1,
+    payload: { kind: 'editor-request', requestToken: 't-5', request: GEOMETRY_REQUEST },
+  });
+  await vi.waitFor(() => expect(editorResponses(invoke)).toHaveLength(2));
+  expect(editorResponses(invoke)[1]).toMatchObject({
+    requestToken: 't-5',
+    error: { code: 'unavailable' },
+  });
+});
+
+it('an invalid editor request posts failed without calling the handler', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  const handler = vi.fn(async () => GEOMETRY_RESULT);
+  host.handleEditorRequests(handler);
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-6', request: { op: 'nope' } },
+  ]);
+  await vi.waitFor(() =>
+    expect(editorResponses(invoke)).toEqual([
+      {
+        requestToken: 't-6',
+        result: null,
+        error: { code: 'failed', detail: expect.any(String) },
+      },
+    ]),
+  );
+  expect(handler).not.toHaveBeenCalled();
+  expect(
+    invoke.mock.calls.filter(([c]) => c === 'local_agent_document_subscribe'),
+  ).toHaveLength(1);
+});
+
+it('the handler signal aborts when the subscription ends', async () => {
+  const { host, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  let seen: AbortSignal | undefined;
+  host.handleEditorRequests(
+    (_request, signal) =>
+      new Promise((_resolve, reject) => {
+        seen = signal;
+        signal.addEventListener('abort', () => reject(signal.reason));
+      }),
+  );
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'editor-request', requestToken: 't-8', request: GEOMETRY_REQUEST },
+  ]);
+  await vi.waitFor(() => expect(seen).toBeDefined());
+  expect(seen!.aborted).toBe(false);
+  channels[0]!.onmessage({
+    version: 1,
+    requestId: 'native-1',
+    sequence: 1,
+    payload: { kind: 'document-subscription-end' },
+  });
+  expect(seen!.aborted).toBe(true);
+});
+
+it('a frame of an unknown kind still ends the subscription', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => undefined);
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    { kind: 'document-resync-required', documentId: 'doc-1' },
+    { kind: 'something-else' },
+  ]);
+  await vi.waitFor(() =>
+    expect(
+      invoke.mock.calls.filter(([c]) => c === 'local_agent_document_subscribe'),
+    ).toHaveLength(2),
+  );
+});

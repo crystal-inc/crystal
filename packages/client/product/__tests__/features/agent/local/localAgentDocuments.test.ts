@@ -23,6 +23,7 @@ function fakeHost() {
       replica = null;
     }),
     subscribeAgentUpdates: vi.fn(() => () => undefined),
+    handleEditorRequests: vi.fn(() => () => undefined),
   } satisfies LocalAgentHost;
   return host;
 }

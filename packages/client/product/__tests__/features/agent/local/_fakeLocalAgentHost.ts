@@ -68,6 +68,7 @@ export function fakeLocalAgentHost(documentId: string) {
       opened = false;
     }),
     subscribeAgentUpdates: vi.fn(() => () => undefined),
+    handleEditorRequests: vi.fn(() => () => undefined),
   } satisfies LocalAgentHost;
   return { host, order };
 }

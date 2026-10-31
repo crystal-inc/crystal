@@ -84,6 +84,7 @@ export function createLeasedLocalAgentHost(input: {
         run(() => host.syncDocument(documentId, stateVector), true),
       closeDocument: (documentId) => host.closeDocument(documentId),
       subscribeAgentUpdates: (listener) => host.subscribeAgentUpdates(listener),
+      handleEditorRequests: (handler) => host.handleEditorRequests(handler),
     },
     async release() {
       const release = releasePrincipal;

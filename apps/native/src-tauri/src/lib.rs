@@ -754,6 +754,7 @@ pub fn run() {
             local_ai::local_agent_document,
             #[cfg(target_os = "macos")]
             local_ai::local_agent_document_subscribe,
+            local_ai::local_agent_editor_response,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_browser_response,
             #[cfg(target_os = "macos")]
