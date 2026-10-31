@@ -39,6 +39,7 @@ describe('CANDIDATE_RENDER_LIMITS', () => {
       maxRoots: 32,
       maxScale: 8,
       maxDimension: 8_192,
+      maxWorldDimension: 1_048_576,
       maxPixels: 64_000_000,
       maxOutputBytes: 64 * 1024 * 1024,
       maxResources: 512,
@@ -136,6 +137,16 @@ describe('isCandidateScaledPixelCountWithinLimits', () => {
 });
 
 describe('isCandidateScaledDimensionWithinLimits', () => {
+  it('bounds the device pixels a world axis becomes, so a tall page at a small scale is admitted', () => {
+    // A 1440 × 9000 page drawn 2000 px tall.
+    const scale = 2000 / 9000;
+    expect(isCandidateScaledDimensionWithinLimits(9_000, scale)).toBe(true);
+    expect(isCandidateScaledPixelCountWithinLimits(1_440, 9_000, scale)).toBe(true);
+    // The same page at 1× is 9000 device px tall: refused.
+    expect(isCandidateScaledDimensionWithinLimits(9_000, 1)).toBe(false);
+    expect(isCandidateScaledPixelCountWithinLimits(1_440, 9_000, 1)).toBe(false);
+  });
+
   it('accepts an exact scaled axis ceiling and rejects the next representable product above it', () => {
     expect(isCandidateScaledDimensionWithinLimits(1_024, 8)).toBe(true);
     expect(isCandidateScaledDimensionWithinLimits(1_024.0000000000002, 8)).toBe(false);
@@ -152,7 +163,7 @@ describe('isCandidateScaledDimensionWithinLimits', () => {
   });
 
   it('rejects every invalid base-dimension class independently of a tiny valid scale', () => {
-    for (const dimension of [0, -1, 8_192.000000000002, Number.NaN, Infinity, -Infinity]) {
+    for (const dimension of [0, -1, 1_048_576.0000000002, Number.NaN, Infinity, -Infinity]) {
       expect(isCandidateScaledDimensionWithinLimits(dimension, Number.MIN_VALUE)).toBe(false);
     }
   });
