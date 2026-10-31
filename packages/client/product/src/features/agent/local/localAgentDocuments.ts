@@ -4,6 +4,10 @@ import {
   attachLocalAgentDocument,
   type LocalAgentSyncStatus,
 } from './localAgentDocumentBridge';
+import {
+  createLocalAgentEditorRequestHandler,
+  type LocalAgentEditorRequestHandler,
+} from './editor-requests/handleLocalAgentEditorRequest';
 
 /**
  * Where a document stands with the on-device agent:
@@ -38,8 +42,43 @@ function localAgentError(code: 'NOT_OPEN' | 'UNAVAILABLE' | 'TOO_LARGE') {
  * stays mirrored until it closes (`register`'s release). Opening a file never mirrors it on
  * its own.
  */
-export function createLocalAgentDocuments() {
+export function createLocalAgentDocuments(
+  options: {
+    /**
+     * Builds the handler answering what the agent asks of the editor (geometry, a rendered
+     * look) for the documents registered here. It is installed on a host while any of that
+     * host's documents is open, and removed when the last one closes.
+     */
+    editorRequestHandler?: (
+      findDocument: (documentId: string) => WorkspaceDoc | undefined,
+    ) => LocalAgentEditorRequestHandler;
+  } = {},
+) {
   const registered = new Map<string, Registered>();
+  const editorRequests = new Map<
+    LocalAgentHost,
+    { documents: number; release: () => void }
+  >();
+  const findDocument = (documentId: string) => registered.get(documentId)?.doc;
+  const retainEditorRequests = (host: LocalAgentHost) => {
+    const handler = options.editorRequestHandler;
+    if (!handler) return;
+    const held = editorRequests.get(host);
+    if (held) held.documents += 1;
+    else
+      editorRequests.set(host, {
+        documents: 1,
+        release: host.handleEditorRequests(handler(findDocument)),
+      });
+  };
+  const releaseEditorRequests = (host: LocalAgentHost) => {
+    const held = editorRequests.get(host);
+    if (!held) return;
+    held.documents -= 1;
+    if (held.documents > 0) return;
+    editorRequests.delete(host);
+    held.release();
+  };
   const holds = new Map<string, number>();
   const pinned = new Set<string>();
   const listeners = new Map<string, Set<() => void>>();
@@ -90,8 +129,11 @@ export function createLocalAgentDocuments() {
     /** A local document opened on a host with an on-device agent; release when it closes. */
     register(doc: WorkspaceDoc, host: LocalAgentHost): () => void {
       const entry: Registered = { doc, host, status: 'detached' };
-      registered.get(doc.id)?.detach?.();
+      const replaced = registered.get(doc.id);
+      replaced?.detach?.();
+      if (replaced) releaseEditorRequests(replaced.host);
       registered.set(doc.id, entry);
+      retainEditorRequests(host);
       reconcile(doc.id);
       notify(doc.id);
       return () => {
@@ -100,6 +142,7 @@ export function createLocalAgentDocuments() {
         pinned.delete(doc.id);
         entry.detach?.();
         entry.detach = undefined;
+        releaseEditorRequests(host);
         notify(doc.id);
       };
     },
@@ -171,4 +214,6 @@ export function createLocalAgentDocuments() {
 export type LocalAgentDocuments = ReturnType<typeof createLocalAgentDocuments>;
 
 /** The process's open local documents (their ids are unique across accounts and libraries). */
-export const localAgentDocuments: LocalAgentDocuments = createLocalAgentDocuments();
+export const localAgentDocuments: LocalAgentDocuments = createLocalAgentDocuments({
+  editorRequestHandler: createLocalAgentEditorRequestHandler,
+});

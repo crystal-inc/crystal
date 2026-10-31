@@ -11,7 +11,11 @@ import {
   type LocalAgentRenderResult,
   type LocalAgentUpdatePart,
 } from '@repo/api-contracts/local-ai/helper';
-import type { LocalAgentHost, LocalAgentUpdate } from '@repo/product/platform';
+import {
+  LocalAgentEditorRequestError,
+  type LocalAgentHost,
+  type LocalAgentUpdate,
+} from '@repo/product/platform';
 
 type EditorRequestHandler = (
   request: LocalAgentEditorRequest,
@@ -209,7 +213,12 @@ export function createNativeLocalAgentHost(
         );
       } catch (error) {
         answerEditorRequest(requestToken, {
-          error: { code: 'failed', detail: errorDetail(error) },
+          error: {
+            // A handler refuses with a specific code through the typed error; anything else failed.
+            code:
+              error instanceof LocalAgentEditorRequestError ? error.code : 'failed',
+            detail: errorDetail(error),
+          },
         });
       }
     })();

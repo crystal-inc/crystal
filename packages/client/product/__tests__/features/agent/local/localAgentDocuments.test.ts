@@ -111,3 +111,32 @@ it('refuses with the helper’s reason when the document cannot be mirrored', as
   await expect(documents.whenReady(other.id)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
   expect(documents.status(other.id)).toBe('recovering');
 });
+
+it('answers the agent’s editor requests once per host while any of its documents is open', async () => {
+  const handlers: string[] = [];
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: (findDocument) => async (request) => {
+      handlers.push(findDocument(request.documentId)?.id ?? 'none');
+      return { op: 'geometry', boxes: [], textExtents: [], substitutedFontIds: [], diagnostics: [] };
+    },
+  });
+  const host = fakeHost();
+  const released = vi.fn();
+  host.handleEditorRequests.mockReturnValue(released);
+  const second = await WorkspaceTesting.open({ workspaceId: 'local-doc-2' });
+
+  const closeFirst = documents.register(doc, host);
+  const closeSecond = documents.register(second, host);
+  expect(host.handleEditorRequests).toHaveBeenCalledTimes(1);
+
+  const [handler] = host.handleEditorRequests.mock.calls[0] as unknown as [
+    (request: { documentId: string }, signal: AbortSignal) => Promise<unknown>,
+  ];
+  await handler({ documentId: second.id }, new AbortController().signal);
+  expect(handlers).toEqual([second.id]);
+
+  closeFirst();
+  expect(released).not.toHaveBeenCalled();
+  closeSecond();
+  expect(released).toHaveBeenCalledTimes(1);
+});
