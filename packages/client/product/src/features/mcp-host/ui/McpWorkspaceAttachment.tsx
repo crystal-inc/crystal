@@ -1,3 +1,9 @@
+import { useSyncExternalStore } from 'react';
+import { useMcpToolsAvailable } from '@/features/product-access/useProductAccess';
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { createLocalMcpExecution } from '../application/localMcpExecution';
+import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { helperPrincipalLeaseFor } from '@/features/agent/local/helperPrincipalLease';
 import { useWorkspaceResourceTransport } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { createMcpCanvasActivityBridge } from '../application/mcpCanvasActivity';
@@ -23,23 +29,50 @@ import { CodeProjectWorkspaceAttachment } from '@/features/editor/core/code-proj
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
 import type { BrowserExecute } from '@repo/api-contracts';
 
+// Reopening the same document id still creates a new native execution lifetime.
+const documentLifetimes = new WeakMap<WorkspaceDoc, number>();
+let nextDocumentLifetime = 0;
+function documentLifetime(document: WorkspaceDoc) {
+  let lifetime = documentLifetimes.get(document);
+  if (lifetime === undefined) {
+    lifetime = ++nextDocumentLifetime;
+    documentLifetimes.set(document, lifetime);
+  }
+  return lifetime;
+}
+
 export function McpWorkspaceAttachment({
   document,
 }: {
   document: WorkspaceDoc;
 }) {
-  return <WorkspaceAttachment key={document.id} document={document} />;
+  return (
+    <WorkspaceAttachment key={documentLifetime(document)} document={document} />
+  );
 }
 function WorkspaceAttachment({ document }: { document: WorkspaceDoc }) {
   const browser = useBrowserTool(document);
+  const available = useMcpToolsAvailable();
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const { session } = useAuthServices();
+  const snapshot = useSyncExternalStore(
+    session.subscribe,
+    session.getSnapshot,
+    session.getSnapshot,
+  );
+  const origin = binding?.ref.origin;
+  const identity =
+    snapshot.status === 'authenticated'
+      ? snapshot.principal.userId + ':' + snapshot.principal.sessionId
+      : snapshot.status;
   const mcp = getClientHost().mcp;
   const relayOrigin = mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
   return (
     <>
       <CodeProjectWorkspaceAttachment document={document} />
-      {relayOrigin ? (
+      {relayOrigin && available ? (
         <ConnectedWorkspace
-          key={document.id + relayOrigin}
+          key={JSON.stringify([document.id, relayOrigin, identity, origin])}
           document={document}
           relayOrigin={relayOrigin}
           resolveRelayOrigin={mcp?.resolveRelayOrigin}
@@ -60,21 +93,75 @@ function ConnectedWorkspace({
   resolveRelayOrigin?: () => Promise<string>;
   browser: BrowserExecute | undefined;
 }) {
-  const { session } = useAuthServices();
+  const { session, transitions } = useAuthServices();
+  const binding = useOptionalWorkspaceDocumentBinding();
   const originFetch = useWorkspaceResourceTransport(document);
   const agent = useOptionalAgentSessionService();
   const sync = useDocumentSync();
   const readEditorContext = useMcpEditorContext(document);
   useMountEffect(() => {
-    if (session.getSnapshot().status !== 'authenticated') return;
-    const authorized = originFetch ?? createAuthorizedFetch(session);
+    const initial = session.getSnapshot();
+    if (
+      initial.status !== 'authenticated' ||
+      !binding ||
+      binding.ref.workspaceId !== document.id
+    )
+      return;
+    const origin = binding.ref.origin;
+    const host = getClientHost();
+    let disposed = false;
+    const assertActive = () => {
+      const current = session.getSnapshot();
+      if (
+        disposed ||
+        document.ydoc.isDestroyed ||
+        current.status !== 'authenticated' ||
+        current.principal.userId !== initial.principal.userId ||
+        current.principal.sessionId !== initial.principal.sessionId ||
+        transitions?.getSnapshot().changing
+      )
+        throw new Error('Crystal MCP account or document changed.');
+    };
+    const scope =
+      origin.kind === 'local'
+        ? {
+            userId: origin.accountId,
+            sessionId: initial.principal.sessionId,
+            libraryId: origin.libraryId,
+            documentId: document.id,
+          }
+        : undefined;
+    if (scope && (!host.localAgent || !host.mcp?.authorizeLocalHost)) return;
+    const local =
+      scope && host.localAgent
+        ? createLocalMcpExecution({
+            host: host.localAgent,
+            principals: helperPrincipalLeaseFor(host),
+            scope,
+            documents: localAgentDocuments,
+            assertActive,
+          })
+        : undefined;
+    const authorized = local
+      ? (input: RequestInfo | URL, init?: RequestInit) =>
+          local.fetch(new Request(input, init))
+      : origin.kind === 'hosted'
+        ? (originFetch ?? createAuthorizedFetch(session))
+        : undefined;
+    if (!authorized) return;
+    const requestOrigin = local ? 'http://local-agent' : env.VITE_API_URL;
     const lease = agent?.canvas.acquire(document);
     const activity = createMcpCanvasActivityBridge(lease?.store);
     const request = async (
       input: Record<string, unknown>,
       signal?: AbortSignal,
     ) => {
-      if (input.action !== 'release') await sync?.waitForReady(document.id);
+      if (input.action !== 'release') {
+        assertActive();
+        if (local) await localAgentDocuments.whenReady(document.id, signal);
+        else await sync?.waitForReady(document.id);
+        assertActive();
+      }
       signal?.throwIfAborted();
       const editorContext = readEditorContext();
       const working =
@@ -99,7 +186,7 @@ function ConnectedWorkspace({
       let succeeded = false;
       try {
         const response = await authorized(
-          new URL('/rpc/design-tools/execute', env.VITE_API_URL),
+          new URL('/rpc/design-tools/execute', requestOrigin),
           {
             method: 'POST',
             signal,
@@ -141,7 +228,10 @@ function ConnectedWorkspace({
     const close = startHostSession({
       relayOrigin,
       resolveRelayOrigin,
-      apiOrigin: env.VITE_API_URL,
+      authorization:
+        scope && host.mcp?.authorizeLocalHost
+          ? { kind: 'local', scope, authorize: host.mcp.authorizeLocalHost }
+          : { kind: 'hosted', apiOrigin: env.VITE_API_URL },
       session,
       onStatus: (phase, detail) =>
         devTrace('design-agent.mcp-host', () => ({ phase, detail })),
@@ -187,10 +277,28 @@ function ConnectedWorkspace({
         browser,
       ),
     });
-    return () => {
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
       close();
+      void local?.dispose();
       activity.dispose();
       lease?.release();
+    };
+    const stopSession = session.subscribe(() => {
+      try {
+        assertActive();
+      } catch {
+        dispose();
+      }
+    });
+    const stopTransitions = transitions?.subscribe(() => {
+      if (transitions.getSnapshot().changing) dispose();
+    });
+    return () => {
+      stopSession();
+      stopTransitions?.();
+      dispose();
     };
   });
   return null;
