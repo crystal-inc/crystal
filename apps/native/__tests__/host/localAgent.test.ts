@@ -752,3 +752,79 @@ it('an editor answer native could not post is traced, never thrown', async () =>
     trace.dispose();
   }
 });
+
+it('delivers a multipart update accepted before close until its ACK without ending the subscription', async () => {
+  let acknowledge!: (reply: unknown) => void;
+  const { host, channels, invoke } = nativeBridge((command, args) => {
+    const frame = args.frame as { kind?: string } | undefined;
+    if (command === 'local_agent_document' && frame?.kind === 'document-close')
+      return new Promise((resolve) => { acknowledge = resolve; });
+    return { kind: 'ok' };
+  });
+  const delivered = vi.fn();
+  host.subscribeAgentUpdates(delivered);
+  const send = (sequence: number, payload: unknown) => channels[0]!.onmessage({ version: 1, requestId: 'native-1', sequence, payload });
+  send(0, { kind: 'document-agent-update', documentId: 'doc-1', update: 'AQI=', part: { id: 'accepted', index: 0, count: 2 } });
+  let closed = false;
+  const closing = host.closeDocument('doc-1').then(() => { closed = true; });
+  send(1, { kind: 'document-agent-update', documentId: 'doc-1', update: 'Aw==', part: { id: 'accepted', index: 1, count: 2 } });
+  expect(delivered.mock.calls).toEqual([[{ kind: 'update', documentId: 'doc-1', update: new Uint8Array([1, 2, 3]) }]]);
+  expect(closed).toBe(false);
+  acknowledge({ kind: 'ok' });
+  await closing;
+  send(2, { kind: 'document-agent-update', documentId: 'doc-2', update: 'BA==' });
+  expect(delivered).toHaveBeenLastCalledWith({ kind: 'update', documentId: 'doc-2', update: new Uint8Array([4]) });
+  expect(invoke.mock.calls.filter(([command]) => command === 'local_agent_document_subscribe')).toHaveLength(1);
+});
+
+it.each([
+  ['document', 'ok'], ['document', 'error'], ['sync', 'ok'],
+  ['principal', 'ok'], ['principal', 'error'], ['principal-aba', 'ok'],
+] as const)('an old close %s/%s preserves replacement multipart state', async (replacement, result) => {
+  let acknowledge!: (reply: unknown) => void;
+  const { host, channels } = nativeBridge((command, args) => {
+    const frame = args.frame as { kind?: string } | undefined;
+    if (command === 'local_agent_document' && frame?.kind === 'document-close')
+      return new Promise((resolve) => { acknowledge = resolve; });
+    if (frame?.kind === 'document-sync') return { kind: 'document-sync-result', stateVector: 'AA==' };
+    return { kind: 'ok' };
+  });
+  const delivered = vi.fn();
+  host.subscribeAgentUpdates(delivered);
+  await host.openDocument('doc-1', new Uint8Array());
+  if (replacement === 'principal-aba') await host.bindPrincipal('original-principal');
+  const closing = host.closeDocument('doc-1');
+  const settled = result === 'error' ? expect(closing).rejects.toMatchObject({ code: 'UNAVAILABLE' }) : closing;
+  if (replacement === 'document') await host.openDocument('doc-1', new Uint8Array());
+  else if (replacement === 'sync') await host.syncDocument('doc-1', new Uint8Array());
+  else {
+    await host.bindPrincipal('replacement-principal');
+    if (replacement === 'principal-aba') await host.bindPrincipal('original-principal');
+  }
+  const channel = channels.at(-1)!;
+  channel.onmessage({ version: 1, requestId: 'native-1', sequence: 0, payload: { kind: 'document-agent-update', documentId: 'doc-1', update: 'AQI=', part: { id: 'new', index: 0, count: 2 } } });
+  acknowledge(result === 'error' ? { kind: 'error', code: 'UNAVAILABLE' } : { kind: 'ok' });
+  await settled;
+  channel.onmessage({ version: 1, requestId: 'native-1', sequence: 1, payload: { kind: 'document-agent-update', documentId: 'doc-1', update: 'Aw==', part: { id: 'new', index: 1, count: 2 } } });
+  expect(delivered).toHaveBeenLastCalledWith({ kind: 'update', documentId: 'doc-1', update: new Uint8Array([1, 2, 3]) });
+});
+
+it('a failed close clears only its own incomplete delivery state and preserves its error', async () => {
+  let acknowledge!: (reply: unknown) => void;
+  const { host, channels, invoke } = nativeBridge((command, args) => {
+    const frame = args.frame as { kind?: string } | undefined;
+    if (command === 'local_agent_document' && frame?.kind === 'document-close')
+      return new Promise((resolve) => { acknowledge = resolve; });
+    return { kind: 'ok' };
+  });
+  const delivered = vi.fn();
+  host.subscribeAgentUpdates(delivered);
+  frames(channels[0]!, 'native-1', [{ kind: 'document-agent-update', documentId: 'doc-1', update: 'AQI=', part: { id: 'abandoned', index: 0, count: 2 } }]);
+  const closing = host.closeDocument('doc-1');
+  const failed = expect(closing).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  acknowledge({ kind: 'error', code: 'UNAVAILABLE' });
+  await failed;
+  channels[0]!.onmessage({ version: 1, requestId: 'native-1', sequence: 1, payload: { kind: 'document-agent-update', documentId: 'doc-1', update: 'BA==', part: { id: 'replacement', index: 0, count: 1 } } });
+  expect(delivered).toHaveBeenLastCalledWith({ kind: 'update', documentId: 'doc-1', update: new Uint8Array([4]) });
+  expect(invoke.mock.calls.filter(([command]) => command === 'local_agent_document_subscribe')).toHaveLength(1);
+});

@@ -148,6 +148,10 @@ export function createNativeLocalAgentHost(
   let subscription: object | null = null;
   /** Documents open here or written by the agent; resynced when a gap's losses are unknown. */
   const seen = new Set<string>();
+  /** Open/sync ownership tokens fence an earlier close from a replacement document. */
+  const documentOwners = new Map<string, object>();
+  /** Identity token also fences a principal changed away and then back to the same id. */
+  let principalGeneration = {};
   /** Documents whose agent writes were dropped for want of a listener. */
   const owed = new Set<string>();
   /** Consecutive subscriptions that ended without delivering anything. */
@@ -343,6 +347,7 @@ export function createNativeLocalAgentHost(
     async bindPrincipal(principalId) {
       await invoke('local_ai_bind_principal', { principalId });
       if (principalId === null) {
+        principalGeneration = {};
         // Unbound: the helper ended the session, its replicas and the subscription. Every
         // document is owed a resync once a principal is bound again.
         boundPrincipal = null;
@@ -356,6 +361,7 @@ export function createNativeLocalAgentHost(
         if (listeners.size > 0 && subscription === null) subscribe();
         return;
       }
+      principalGeneration = {};
       boundPrincipal = principalId;
       // A new principal's session holds no replicas and ended the old subscription.
       if (listeners.size > 0) {
@@ -492,6 +498,7 @@ export function createNativeLocalAgentHost(
     },
 
     async openDocument(documentId, snapshot) {
+      documentOwners.set(documentId, {});
       seen.add(documentId);
       owed.delete(documentId);
       await documentFrame({
@@ -517,6 +524,7 @@ export function createNativeLocalAgentHost(
     },
 
     async syncDocument(documentId, stateVector) {
+      documentOwners.set(documentId, {});
       seen.add(documentId);
       owed.delete(documentId);
       const reply = await documentFrame(
@@ -531,10 +539,20 @@ export function createNativeLocalAgentHost(
     },
 
     async closeDocument(documentId) {
-      seen.delete(documentId);
-      owed.delete(documentId);
-      agentParts.forget(documentId);
-      await documentFrame({ kind: 'document-close', documentId });
+      const owner = documentOwners.get(documentId);
+      const principal = principalGeneration;
+      try {
+        // Accepted multipart publication precedes the ACK; keep its prefix and resync
+        // ownership alive until that delivery drains, including while close is pending.
+        await documentFrame({ kind: 'document-close', documentId });
+      } finally {
+        if (principal === principalGeneration && documentOwners.get(documentId) === owner) {
+          documentOwners.delete(documentId);
+          seen.delete(documentId);
+          owed.delete(documentId);
+          agentParts.forget(documentId);
+        }
+      }
     },
 
     subscribeAgentUpdates(listener) {
