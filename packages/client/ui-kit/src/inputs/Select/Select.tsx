@@ -17,11 +17,7 @@ import {
   useListNavigation,
   useTypeahead,
   autoUpdate,
-  offset,
-  flip,
-  shift,
-  size,
-  OVERLAY_VIEWPORT_PADDING,
+  overlayMiddleware,
   FloatingPortal,
   FloatingFocusManager,
 } from '../../overlays';
@@ -169,19 +165,14 @@ export function Select(props: SelectProps): JSX.Element {
     onOpenChange: changeOpen,
     placement: 'bottom-start',
     whileElementsMounted: autoUpdate,
-    middleware: [
-      offset(menuSurface === 'floating' ? 6 : 4),
-      flip({ padding: OVERLAY_VIEWPORT_PADDING }),
-      shift({ padding: OVERLAY_VIEWPORT_PADDING }),
-      size({
-        padding: OVERLAY_VIEWPORT_PADDING,
-        apply({ rects, availableHeight, availableWidth, elements }) {
-          // Long option labels can have more room than the compact trigger.
-          elements.floating.style.width = `${Math.min(Math.max(rects.reference.width, menuMinWidth), Math.max(0, availableWidth))}px`;
-          elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
-        },
-      }),
-    ],
+    middleware: overlayMiddleware({
+      gap: menuSurface === 'floating' ? 6 : 4,
+      applySize({ rects, availableHeight, availableWidth, elements }) {
+        // Long option labels can have more room than the compact trigger.
+        elements.floating.style.width = `${Math.min(Math.max(rects.reference.width, menuMinWidth), Math.max(0, availableWidth))}px`;
+        elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+      },
+    }),
   });
 
   const listRef = useRef<Array<HTMLElement | null>>([]);

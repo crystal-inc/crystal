@@ -218,13 +218,13 @@ describe('Fill row layout', () => {
   it('displays a solid fill hex value in uppercase', async () => {
     await setupPlainFill();
 
-    expect(screen.getByText('#D9D9D9')).toBeTruthy();
+    expect(screen.getByDisplayValue('#D9D9D9')).toBeTruthy();
   });
 
   it('uses standard panel typography and right-aligns the hex value', async () => {
     await setupPlainFill();
 
-    const hex = screen.getByText('#D9D9D9');
+    const hex = screen.getByDisplayValue('#D9D9D9');
     expect(hex.classList.contains('text-right')).toBe(true);
     expect(hex.classList.contains('text-left')).toBe(false);
     expect(hex.classList.contains('text-control')).toBe(true);
@@ -232,15 +232,18 @@ describe('Fill row layout', () => {
     expect(hex.classList.contains('font-mono')).toBe(false);
   });
 
-  it('makes the colour value itself the binding control, adding no width', async () => {
+  it('keeps the token glyph separate from the editable colour value', async () => {
     await setupPlainFill();
 
     const control = screen.getByRole('button', {
       name: 'Token binding: Fill 1 color',
     });
     expect(control.getAttribute('value')).toBe('unbound');
-    expect(control.textContent).toBe('#D9D9D9');
-    expect(control.classList.contains('w-0')).toBe(false);
+    expect(control.textContent).toBe('');
+    expect(control.querySelector('svg')).not.toBeNull();
+    expect(
+      screen.getByRole('textbox', { name: 'Hex color: Fill 1 color' }),
+    ).toBeTruthy();
   });
 
   it('uses a slightly larger visibility icon for paint rows', async () => {
@@ -253,7 +256,7 @@ describe('Fill row layout', () => {
   it('renders color and opacity as two surfaces side by side, with no rule between', async () => {
     await setupPlainFill();
 
-    const color = screen.getByText(/#d9d9d9/i);
+    const color = screen.getByDisplayValue(/#d9d9d9/i);
     const opacity = screen.getByLabelText('Fill 1 opacity');
     const colorSurface = color.closest('[style*="--panel-input-bg"]');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
@@ -443,10 +446,9 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     // The fill paint is now darker than the base, but the picker's hex input must
     // still show the BASE grey (#d9d9d9), not the darkened resolved color.
-    const baseHex = rgbaToHex(PLAIN_COLOR).replace('#', '');
     expect(
-      screen.getByDisplayValue(new RegExp(`^#?${baseHex}$`, 'i')),
-    ).toBeTruthy();
+      screen.getByRole('textbox', { name: 'Hex color' }).getAttribute('value'),
+    ).toBe(rgbaToHex(PLAIN_COLOR).toUpperCase());
   });
 
   it('editing the base color in the picker keeps the modifier (resolved = modifier(newBase))', async () => {
@@ -462,10 +464,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     // Change the base via the picker's hex field — should update entry.source and
     // KEEP the modifier.
-    const baseHex = rgbaToHex(PLAIN_COLOR).replace('#', '');
-    const hexInput = screen.getByDisplayValue(
-      new RegExp(`^#?${baseHex}$`, 'i'),
-    );
+    const hexInput = screen.getByRole('textbox', { name: 'Hex color' });
     await s.user.clear(hexInput);
     await s.user.type(hexInput, '#ff0000');
     await s.user.keyboard('{Enter}');
