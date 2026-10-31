@@ -485,6 +485,7 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   'document-unavailable': 'The document was unavailable to the agent.',
   'retries-exhausted':
     'The agent could not complete this turn after several attempts.',
+  interrupted: 'This turn was interrupted. Try again to continue.',
   internal: 'The Crystal server encountered an error during this response.',
 };
 
