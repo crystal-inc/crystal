@@ -102,10 +102,12 @@ export interface AgentRequestCapture {
   readonly signal?: AbortSignal;
   /**
    * The agent runs on this device (a local document): its own models, no device
-   * connection to establish or rebind, and no uploads. Its lifetime is the product's,
+   * connection to establish or rebind; attachments stay in the helper. Its lifetime is the product's,
    * so switching between it and a hosted origin retires neither.
    */
   readonly onDevice?: true;
+  readonly upload?: typeof uploadStagedBytes;
+  readonly uploadBaseUrl?: string;
 }
 
 /** The device agent ignores the device grant; the contract still requires one. */
@@ -126,6 +128,7 @@ export interface AgentSessionServiceDependencies {
   getAuthorization(): Promise<RequestAuthorization>;
   readonly upload?: typeof uploadStagedBytes;
   localFiles?(): import('@/platform').LocalAiHost['localFile'];
+  localDevice?(): Pick<import('@/platform').LocalAiHost, 'localFile' | 'deviceId'> | undefined;
   readonly graceMs?: number;
   readonly reconnectDelaysMs?: readonly number[];
   readonly rebindRetryDelayMs?: number;
@@ -139,8 +142,10 @@ export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
   const drafts = createAgentComposerDrafts();
+  const serviceLifetime = new AbortController();
   const mutationGuards = new WeakMap<AgentRequestCapture, () => void>();
   const assertMutation = (request: AgentRequestCapture) => {
+    serviceLifetime.signal.throwIfAborted();
     request.signal?.throwIfAborted();
     mutationGuards.get(request)?.();
   };
@@ -419,11 +424,6 @@ export function createAgentSessionService(
     request = capture(documentId),
   ) => {
     assertMutation(request);
-    if (
-      request.onDevice &&
-      (attachments.length > 0 || existingAttachmentIds.length > 0)
-    )
-      throw new Error('AGENT_ATTACHMENTS_UNAVAILABLE');
     let complete!: (success: boolean) => void;
     const settled = new Promise<boolean>((resolve) => {
       complete = resolve;
@@ -499,7 +499,6 @@ export function createAgentSessionService(
           modifiedAt: file.modifiedAt,
         });
       }
-      // TODO(desktop): persist clipboard files locally and use the local-file flow for device agents.
       // TODO(web): verify File transfer, object-URL lifetime and history after reload when enabling web agents.
       const attachmentIds =
         existingAttachmentIds.length > 0
@@ -510,9 +509,11 @@ export function createAgentSessionService(
                 sessionId,
                 attachments: remote,
                 gateway: request.api.agent,
-                baseUrl: deps.uploadBaseUrl,
+                baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
                 getAuthorization: request.getAuthorization,
-                ...(deps.upload ? { upload: deps.upload } : {}),
+                ...((request.upload ?? deps.upload) ? { upload: request.upload ?? deps.upload } : {}),
+                signal: request.signal ? AbortSignal.any([request.signal, serviceLifetime.signal]) : serviceLifetime.signal,
+                assertActive: () => assertMutation(request),
               });
       const fileMentions: import('@repo/api-contracts').AgentFileMention[] =
         attachments.length
@@ -588,7 +589,28 @@ export function createAgentSessionService(
     action: 'resolve' | 'open',
   ) => {
     const request = capture(documentId);
-    if (request.onDevice) return null;
+    if (request.onDevice) {
+      assertMutation(request);
+      const host = deps.localDevice?.();
+      if (!host?.localFile) return null;
+      const localFile = host.localFile.bind(host);
+      const file = await resolveLocalAgentFile({
+        deviceId: async () => {
+          assertMutation(request);
+          const id = await host.deviceId();
+          assertMutation(request);
+          return id;
+        },
+        localFile: async (input) => {
+          assertMutation(request);
+          const resolved = await localFile(input);
+          assertMutation(request);
+          return resolved;
+        },
+      }, documentId, reference, action);
+      assertMutation(request);
+      return file;
+    }
     const device = await deps.connectDevice();
     request.signal?.throwIfAborted();
     if (device.kind !== 'connected') return null;
@@ -751,6 +773,7 @@ export function createAgentSessionService(
     canvas,
     dispose: () => {
       disposed = true;
+      serviceLifetime.abort();
       activeSignal?.removeEventListener('abort', retireOwner);
       retireOwner();
       unsubscribeDevice?.();

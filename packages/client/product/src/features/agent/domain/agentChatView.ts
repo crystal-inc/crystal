@@ -115,7 +115,7 @@ export interface AgentChatState {
   readonly sending: boolean;
   readonly draft: string;
   readonly attachments: readonly AiAttachmentRef[];
-  /** Whether the composer offers attachments (absent: it does). The on-device agent takes none. */
+  /** Whether the composer offers attachments (absent: it does). Local uploads require helper routing. */
   readonly attachmentsAvailable?: boolean;
   readonly notices: readonly AiNotice[];
   readonly title: string | null;
