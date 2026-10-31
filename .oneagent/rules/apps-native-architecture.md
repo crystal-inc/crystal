@@ -31,11 +31,12 @@ The helper starts lazily under the current app profile, stores its device key an
 
 ### The on-device design agent
 
-The helper also hosts the design agent for **local documents** (Free and Pro alike): the same agent loop, tools and review the server runs, over the user's own Claude Code or Codex, with nothing sent to the server. `src/host/localAgent.ts` is the product's `ClientHost.localAgent`, over four Tauri commands:
+The helper also hosts the design agent for **local documents** (Free and Pro alike): the same agent loop, tools and review the server runs, over the user's own Claude Code or Codex, with nothing sent to the server. `src/host/localAgent.ts` is the product's `ClientHost.localAgent`, over five Tauri commands:
 
 - `local_agent_rpc` / `local_agent_rpc_cancel` — one request to the agent's oRPC contract, answered as streamed frames (a head, body chunks, then an end or error); a cancel is sent only once its request has reached the helper.
 - `local_agent_document` — the editor's document replicas: `document-open` (a snapshot, only when the helper holds none), `document-update`, `document-sync` and `document-close`. Answers are the helper's own, its error code included (`TOO_LARGE`, `NOT_OPEN`, `UNAVAILABLE`).
 - `local_agent_document_subscribe` — the agent's writes into open documents, streamed until the helper ends the subscription.
+- `local_agent_editor_response` — the editor's answer to an `editor-request` frame (macOS only). The same subscription also carries these frames: the helper asks the editor for a rendered `look` or for measured text geometry, `localAgent.ts` hands the request to the handler the product registered with `handleEditorRequests` and posts the result (or an error code) under the request's token. With no handler it answers `unavailable` at once; a result for another op than the request is refused as `failed`. The helper times a request out (20 s geometry, 60 s look) if no answer arrives.
 
 A document is mirrored into the helper only while the AI panel shows it or once the agent was used for it (until it closes). Agent writes arrive in the editor under the untracked agent origin, so they are journaled to the local library like any edit but never land on the user's Cmd+Z stack. A Yjs update too large for one frame travels in parts, both ways. When a write may have been missed (a gap in the subscription, an overflow while nobody listened), the editor and the helper catch up two ways with `document-sync` — state vectors in both directions — so the helper's replica is never replaced and no agent write is discarded.
 
