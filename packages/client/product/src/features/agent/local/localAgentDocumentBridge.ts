@@ -23,13 +23,14 @@ const documentTails = new Map<string, Promise<void>>();
 function enqueueForDocument(
   documentId: string,
   step: () => Promise<void>,
-): void {
+): Promise<void> {
   const previous = documentTails.get(documentId) ?? Promise.resolve();
   const next = previous.then(step, step).catch(() => {});
   documentTails.set(documentId, next);
   void next.then(() => {
     if (documentTails.get(documentId) === next) documentTails.delete(documentId);
   });
+  return next;
 }
 
 const errorCode = (error: unknown): unknown =>
@@ -62,9 +63,12 @@ export function attachLocalAgentDocument(
   doc: WorkspaceDoc,
   host: LocalAgentHost,
   options: { onStatus?: (status: LocalAgentSyncStatus) => void } = {},
-): () => void {
+): () => Promise<void> {
   const documentId = doc.id;
   let detached = false;
+  let closed = false;
+  let closing: Promise<void> | undefined;
+  let unsubscribe: (() => void) | undefined;
   let outOfSync = true; // until the first open succeeds
   let terminal = false;
   let attempts = 0;
@@ -78,7 +82,7 @@ export function attachLocalAgentDocument(
     options.onStatus?.(next);
   };
 
-  const enqueue = (step: () => Promise<void>): void =>
+  const enqueue = (step: () => Promise<void>): Promise<void> =>
     enqueueForDocument(documentId, step);
 
   const snapshot = (): Uint8Array => doc.captureSnapshot().update;
@@ -147,13 +151,13 @@ export function attachLocalAgentDocument(
   /** Editor edits not yet pushed; merged into one push, so a drag sends one update, not one per frame. */
   let unpushed: Uint8Array[] = [];
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (origin === LOCAL_AGENT_ORIGIN) return;
+    if (detached || origin === LOCAL_AGENT_ORIGIN) return;
     unpushed.push(update);
     if (unpushed.length > 1) return; // a push step is already queued for these
     enqueue(async () => {
       const updates = unpushed;
       unpushed = [];
-      if (detached || terminal || outOfSync) return; // the catch-up carries them
+      if (terminal || outOfSync) return; // the catch-up carries them
       try {
         await host.pushEditorUpdate(
           documentId,
@@ -166,10 +170,10 @@ export function attachLocalAgentDocument(
   };
   doc.ydoc.on('update', onUpdate);
 
-  const unsubscribe = host.subscribeAgentUpdates((message) => {
-    if (detached || message.documentId !== documentId) return;
+  const listen = () => host.subscribeAgentUpdates((message) => {
+    if (closed || message.documentId !== documentId) return;
     if (message.kind === 'resync') {
-      if (terminal) return;
+      if (detached || terminal) return;
       attempts = 0;
       if (retry !== undefined) clearTimeout(retry);
       retry = undefined;
@@ -183,16 +187,27 @@ export function attachLocalAgentDocument(
     }
   });
 
-  enqueue(catchUp);
+  void enqueue(async () => {
+    if (detached) return;
+    unsubscribe = listen();
+    await catchUp();
+  });
 
   return () => {
-    if (detached) return;
+    if (closing) return closing;
     detached = true;
     doc.ydoc.off('update', onUpdate);
-    unsubscribe();
     if (retry !== undefined) clearTimeout(retry);
-    enqueue(async () => {
-      await host.closeDocument(documentId).catch(() => {});
+    closing = enqueue(async () => {
+      try {
+        await host.closeDocument(documentId);
+      } catch {
+        // A crashed helper recovers accepted writes from its durable journal next open.
+      } finally {
+        closed = true;
+        unsubscribe?.();
+      }
     });
+    return closing;
   };
 }

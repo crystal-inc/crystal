@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { LocalAgentHost } from '@/platform';
@@ -9,7 +10,7 @@ import { useAgentChat } from '@/features/agent/hooks/useAgentChat';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { AgentChat } from '@/features/editor/ui/agent-chat';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
-import { createFakeAgentSessionService } from '../_fakeAgentSessionService';
+import { SCRIPTED_MODEL, createFakeAgentSessionService } from '../_fakeAgentSessionService';
 
 vi.mock('@/features/editor/core/hooks', () => ({
   usePages: () => ({ activePageId: 'page-1' }),
@@ -28,10 +29,10 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 });
 
-const releases: (() => void)[] = [];
-afterEach(() => {
+const releases: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
   cleanup();
-  for (const release of releases.splice(0)) release();
+  for (const release of releases.splice(0)) await release();
 });
 
 function helper(fail?: { sync?: Error; open?: Error }): LocalAgentHost {
@@ -55,10 +56,10 @@ function helper(fail?: { sync?: Error; open?: Error }): LocalAgentHost {
   };
 }
 
-function Panel({ documentId }: { documentId: string }) {
+function Panel({ documentId, sessionId = null }: { documentId: string; sessionId?: string | null }) {
   const chat = useAgentChat({
     documentId,
-    sessionId: null,
+    sessionId,
     draftModelId: null,
     onOpenSession: () => {},
     onNewChat: () => {},
@@ -69,15 +70,31 @@ function Panel({ documentId }: { documentId: string }) {
       value={{ ...chat, meta: { ...chat.meta, renderLookImage: () => null } }}
       composerRef={composerRef}
     >
+      <AgentChat.Timeline />
       <AgentChat.Composer />
     </AgentChat.Provider>
   );
 }
 
-async function renderPanel(options: { host: LocalAgentHost; attachments: boolean }) {
+async function renderPanel(options: { host: LocalAgentHost; attachments: boolean; interrupted?: boolean }) {
   const doc = await WorkspaceTesting.open({ workspaceId: `local-${crypto.randomUUID()}` });
-  releases.push(localAgentDocuments.register(doc, options.host));
+  const view = new AbortController();
+  localAgentDocuments.retainEditor(doc, view.signal);
+  releases.push(() => view.abort(), localAgentDocuments.register(doc, options.host));
   const fake = createFakeAgentSessionService();
+  if (options.interrupted) {
+    fake.setSessions([{
+      sessionId: 'interrupted-session', documentId: doc.id,
+      model: { id: SCRIPTED_MODEL.id, executionLocation: SCRIPTED_MODEL.executionLocation },
+      title: null, lastTurn: null, createdAt: new Date(0).toISOString(),
+    }]);
+    fake.emit('interrupted-session', 'old-turn',
+      { kind: 'turn.queued', ordinal: 1, text: 'Make a card', attachmentIds: [] },
+      { kind: 'turn.started', ordinal: 1 },
+      { kind: 'turn.failed', code: 'interrupted' },
+    );
+  }
+  releases.push(() => fake.service.dispose());
   const service = { ...fake.service, attachmentsAvailable: () => options.attachments };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -85,7 +102,7 @@ async function renderPanel(options: { host: LocalAgentHost; attachments: boolean
       <AgentSessionProvider service={service}>{children}</AgentSessionProvider>
     </QueryClientProvider>
   );
-  render(<Panel documentId={doc.id} />, { wrapper });
+  render(<Panel documentId={doc.id} sessionId={options.interrupted ? 'interrupted-session' : null} />, { wrapper });
   return { doc, fake };
 }
 
@@ -114,4 +131,17 @@ it('the composer keeps offering attachments where the agent takes them', async (
   await renderPanel({ host: helper(), attachments: true });
   expect(await screen.findByRole('region', { name: 'AI prompt' })).toBeTruthy();
   expect(screen.getAllByRole('button', { name: /Add images or files|Add attachments/ }).length).toBeGreaterThan(0);
+});
+
+
+it('reopening an interrupted turn shows its failure and Try again starts a new turn', async () => {
+  const { fake } = await renderPanel({ host: helper(), attachments: false, interrupted: true });
+  expect(await screen.findByText('This turn was interrupted. Try again to continue.')).toBeTruthy();
+  const retry = await screen.findByRole('button', { name: 'Try again' }) as HTMLButtonElement;
+  await waitFor(() => expect(retry.disabled).toBe(false));
+  await userEvent.setup().click(retry);
+  await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalledOnce());
+  const result = await vi.mocked(fake.service.sendMessage).mock.results[0]!.value;
+  expect(result.turnId).not.toBe('old-turn');
+  expect(vi.mocked(fake.service.sendMessage).mock.calls[0]![0]).toMatchObject({ sessionId: 'interrupted-session', text: 'Make a card' });
 });

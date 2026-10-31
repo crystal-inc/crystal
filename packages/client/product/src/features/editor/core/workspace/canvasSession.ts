@@ -38,6 +38,7 @@ import { handleSelectionShortcut } from '../hooks/useSelectionShortcuts';
 import { handleZoomShortcut } from '../hooks/useZoomKeyboard';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { withCanvasHistoryOwner } from './useUndo';
+import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 
 export interface CanvasSessionOptions {
   readonly descriptor: EditorViewDescriptor;
@@ -55,6 +56,7 @@ export interface CanvasSessionOptions {
 export function createCanvasSession(options: CanvasSessionOptions) {
   const firstPage = options.document.getPages()[0];
   if (!firstPage) throw new Error('Canvas session requires a workspace page');
+  localAgentDocuments.retainEditor(options.document, options.signal);
   let registeredMain = false;
   const isCurrent = () =>
     !options.signal.aborted &&

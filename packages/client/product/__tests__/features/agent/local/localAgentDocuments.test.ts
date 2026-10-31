@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -33,6 +33,13 @@ const flush = async () => {
 };
 
 let doc: WorkspaceDoc;
+const editors: AbortController[] = [];
+const retain = (documents: ReturnType<typeof createLocalAgentDocuments>, target: WorkspaceDoc) => {
+  const editor = new AbortController();
+  editors.push(editor);
+  return documents.retainEditor(target, editor.signal);
+};
+afterEach(() => { for (const editor of editors.splice(0)) editor.abort(); });
 beforeEach(async () => {
   doc = await WorkspaceTesting.open({ workspaceId: 'local-doc' });
 });
@@ -40,6 +47,7 @@ beforeEach(async () => {
 it('opening a local document mirrors nothing into the helper', async () => {
   const documents = createLocalAgentDocuments();
   const host = fakeHost();
+  retain(documents, doc);
   documents.register(doc, host);
   await flush();
   expect(host.syncDocument).not.toHaveBeenCalled();
@@ -50,6 +58,7 @@ it('opening a local document mirrors nothing into the helper', async () => {
 it('the AI panel mirrors the document while it shows it, and stops after when nothing used the agent', async () => {
   const documents = createLocalAgentDocuments();
   const host = fakeHost();
+  retain(documents, doc);
   documents.register(doc, host);
   const statuses: string[] = [];
   documents.subscribe(doc.id, () => statuses.push(documents.status(doc.id)));
@@ -66,6 +75,7 @@ it('the AI panel mirrors the document while it shows it, and stops after when no
 it('an agent request waits for the replica and keeps the document mirrored until it closes', async () => {
   const documents = createLocalAgentDocuments();
   const host = fakeHost();
+  retain(documents, doc);
   const unregister = documents.register(doc, host);
   const release = documents.hold(doc.id);
   await expect(documents.whenReady(doc.id)).resolves.toBeUndefined();
@@ -85,6 +95,7 @@ it('a request made right after the file opened waits for the first mirror instea
   host.openDocument.mockImplementationOnce(
     () => new Promise<void>((resolve) => (open = resolve)),
   );
+  retain(documents, doc);
   documents.register(doc, host);
   let ready = false;
   const waiting = documents.whenReady(doc.id).then(() => (ready = true));
@@ -101,12 +112,14 @@ it('refuses with the helper’s reason when the document cannot be mirrored', as
   await expect(documents.whenReady('not-open')).rejects.toMatchObject({ code: 'NOT_OPEN' });
   const tooLarge = fakeHost();
   tooLarge.openDocument.mockRejectedValue(Object.assign(new Error('big'), { code: 'TOO_LARGE' }));
+  retain(documents, doc);
   documents.register(doc, tooLarge);
   await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'TOO_LARGE' });
   expect(documents.status(doc.id)).toBe('too-large');
   const other = await WorkspaceTesting.open({ workspaceId: 'local-doc-2' });
   const down = fakeHost();
   down.syncDocument.mockRejectedValue(new Error('helper down'));
+  retain(documents, other);
   documents.register(other, down);
   await expect(documents.whenReady(other.id)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
   expect(documents.status(other.id)).toBe('recovering');
@@ -125,6 +138,8 @@ it('answers the agent’s editor requests once per host while any of its documen
   host.handleEditorRequests.mockReturnValue(released);
   const second = await WorkspaceTesting.open({ workspaceId: 'local-doc-2' });
 
+  retain(documents, doc);
+  retain(documents, second);
   const closeFirst = documents.register(doc, host);
   const closeSecond = documents.register(second, host);
   expect(host.handleEditorRequests).toHaveBeenCalledTimes(1);
@@ -139,4 +154,24 @@ it('answers the agent’s editor requests once per host while any of its documen
   expect(released).not.toHaveBeenCalled();
   closeSecond();
   expect(released).toHaveBeenCalledTimes(1);
+});
+
+it('host teardown waits for an already retiring generation and rejects late resources', async () => {
+  const documents = createLocalAgentDocuments();
+  const host = fakeHost();
+  retain(documents, doc);
+  const release = documents.register(doc, host);
+  await documents.whenReady(doc.id);
+  let acknowledge!: () => void;
+  host.closeDocument.mockImplementationOnce(() => new Promise<void>((resolve) => { acknowledge = resolve; }));
+  const retiring = release();
+  await flush();
+  let drained = false;
+  const closingHost = documents.closeForHost(host).then(() => { drained = true; });
+  await flush();
+  expect(drained).toBe(false);
+  acknowledge();
+  await Promise.all([retiring, closingHost]);
+  await documents.register(doc, host)();
+  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
 });

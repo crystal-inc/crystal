@@ -306,3 +306,56 @@ it('edits made while a push is in flight are merged into one push', async () => 
   expect(f.host.pushEditorUpdate).toHaveBeenCalledTimes(2);
   expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
 });
+
+it('detach drains queued editor pushes and accepted agent delivery before acknowledging close', async () => {
+  const f = fakeHost();
+  const detach = attachLocalAgentDocument(doc, f.host);
+  await flush();
+  let acknowledge!: () => void;
+  f.host.closeDocument.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => { acknowledge = resolve; });
+    f.emit({ kind: 'update', documentId: doc.id, update: agentUpdate() });
+  });
+  addRect(doc);
+  const closing = detach();
+  let closed = false;
+  void Promise.resolve(closing).then(() => { closed = true; });
+  await flush();
+  expect(closed).toBe(false);
+  expect(f.listening()).toBe(true);
+  expect(f.host.pushEditorUpdate).toHaveBeenCalledTimes(1);
+  addRect(doc);
+  acknowledge();
+  await closing;
+  expect(doc.ydoc.getMap('agent-probe').get('k')).toBe(1);
+  expect(f.listening()).toBe(false);
+  expect(f.host.pushEditorUpdate).toHaveBeenCalledTimes(1);
+});
+
+it('only the old document receives final accepted delivery and its detached callback cannot mutate the replacement', async () => {
+  const f = fakeHost();
+  const detach = attachLocalAgentDocument(doc, f.host);
+  await flush();
+  const oldListener = f.host.subscribeAgentUpdates.mock.calls[0]![0];
+  let acknowledge!: () => void;
+  f.host.closeDocument.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => { acknowledge = resolve; });
+    f.emit({ kind: 'update', documentId: doc.id, update: agentUpdate() });
+  });
+  const closing = detach();
+  const replacement = await WorkspaceTesting.open({ workspaceId: doc.id });
+  const detachReplacement = attachLocalAgentDocument(replacement, f.host);
+  await flush();
+  expect(f.host.subscribeAgentUpdates).toHaveBeenCalledTimes(1);
+  acknowledge();
+  await closing;
+  await flush();
+  expect(doc.ydoc.getMap('agent-probe').get('k')).toBe(1);
+  expect(replacement.ydoc.getMap('agent-probe').get('k')).toBeUndefined();
+  const late = new Y.Doc();
+  late.getMap('late').set('value', true);
+  oldListener({ kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(late) });
+  expect(doc.ydoc.getMap('late').get('value')).toBeUndefined();
+  expect(replacement.ydoc.getMap('late').get('value')).toBeUndefined();
+  await detachReplacement();
+});
