@@ -330,195 +330,29 @@ deterministic and no model is called.
 
 ---
 
-## editor / tokens — every Token type, every reachable property
+## editor / tokens — core journeys
 
-The suite a designer's own hands would run: found a Set, write a Token, choose a
-shape, click the Token, look at the canvas.
+Seven independent journeys exercise token behavior through ordinary editor UI,
+on web-chromium and macos-embedded. Each owns an independent browser worker and
+starts with a fresh scenario. The suite uses representative numeric, color, and
+composite values; exhaustive type and property compatibility belongs in the
+engine and product unit tests.
 
-Eleven files, one question each. `authoring` is where a Set is founded and a
-Token of every registered type is written through the real editor — it opens on
-the `tokens` scenario, which seeds four subject nodes and no vocabulary at all.
-Most other files open on `tokens-library`, the same four nodes with a Token of
-each type, a reference, a modifier, an expression and three Sets — one per
-status — already in the document. That split is why a spec about applying can
-fail about applying: when each of them wrote its own vocabulary first, a broken
-form failed five files at a step none of them was about.
+| Spec                                             | Journey            | Contract                                                                                                                                                                                                        |
+| ------------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `editor/tokens/tokens.authoring.e2e.ts`          | `TOK-AUTH-001`     | Create an enabled Set, reject a missing value and duplicate path, recover the draft, cancel without writing, create and apply a dimension Token, and rename it with consent while its binding and value follow. |
+| `editor/tokens/tokens.inspector.e2e.ts`          | `TOK-INSP-001`     | Bind Width from its picker; Undo and Redo; detach while retaining its value; create a Token from that value; apply a color Token once to two selected layers without binding opacity.                           |
+| `editor/tokens/tokens.references.e2e.ts`         | `TOK-RESOLVE-001`  | Hide disabled and reference-only Tokens from direct application, resolve an alias into a reference-only Set, verify the resulting canvas paint, and resolve arithmetic on an auto-layout gap.                   |
+| `editor/tokens/tokens.cascade.e2e.ts`            | `TOK-RESOLVE-002`  | Apply a path supplied by two Sets, reorder them, activate a Theme, and return to manual Set statuses without replacing the binding.                                                                             |
+| `editor/tokens/tokens.effects.e2e.ts`            | `TOK-EFFECT-001`   | Author one Effect Token, apply its shadow fields, switch it to Blur, and verify radius propagation and removal of shadow-only controls.                                                                         |
+| `editor/tokens/tokens.persistence.e2e.ts`        | `TOK-PERSIST-001`  | Retain a binding and its value across a session reload, then edit its table value and observe propagation.                                                                                                      |
+| `editor/tokens/tokens.instance-ownership.e2e.ts` | `TOK-INSTANCE-001` | Apply and update a Token on an instance descendant without changing the component source or a sibling instance.                                                                                                 |
 
-`apply-targets` proves every property a Token can reach is reachable BY NAME
-through the right-click menu. `apply-defaults` proves a plain click lands on the
-right property without asking. `type-scope` proves the opposite of a reach —
-that a narrow type REFUSES what its umbrella would offer, which is the only
-thing that makes a narrow type worth having. `sets` proves a Set's status
-decides what its Tokens may do, holding the cascade still. `cascade` moves it:
-which Set a path resolves in when several hold it, what an active Token Theme
-does to the statuses a hand set, and what a deleted Set leaves behind.
-`selection` proves the act belongs to the selection, not to one shape. `table`
-proves the Table view authors the same document the List shows: a cell edit, a
-Theme column's edit landing in the Set that supplies it, and the question asked
-before a hand-set status switches the active Themes off. `edges`
-holds the fifteen places the model can bend; six of its cases are themselves
-about writing or editing a Token, so they keep driving the real editor, and one —
-switching Theme — needs two Sets sharing one path, which the library
-deliberately has none of, so it founds its own.
-
-`instance-ownership` enters each selected instance with a double click before
-binding its child. The former Alt-single-click entry was replaced deliberately;
-the binding must still affect only that occurrence, not the source or sibling.
-
-`inspector` proves a property can be bound from the property itself: the Token
-trigger beside its label (the label itself stays the scrub handle) opens the
-picker, typing `{` opens the same picker, a right-click makes a
-Token out of the value that is already there, a colour binds from its colour
-picker's Tokens tab, and the Text section's Style slot takes a whole Typography
-Token. The binding readout every other file reads (`Token binding: <field>`) is
-the same control a designer clicks, so these cases read back through it too.
-
-Four of `cascade`'s five cases found their own Sets for the same reason, and
-that reason is why the library has no shadowed path: a path answered by two Sets
-makes every OTHER spec's readings ambiguous, and is exactly the condition those
-cases are about.
-
-Composites (`typography`, `shadow`, `stroke`) and `border.width` appear only in
-`apply-defaults`: the right-click menu is built from `collectAvailableTargets`,
-which never emits a composite or a `border` target, so those four travel the
-left-click road exclusively. A lane, not a gap.
-
-- `TOK-AUTH-001` — Founding a Token Set in the **Table** view's Sets column puts it on the list and leaves it switched on: a Set nobody has turned off is one whose Tokens can be used.
-- `TOK-AUTH-002` — A Color Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a colour, typed as hex into the picker the swatch opens, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-003` — A Number Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a plain count, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-004` — A Dimension Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a length, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-005` — A Opacity Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a ratio, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-006` — A Sizing Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a size, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-007` — A Spacing Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a gap, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-008` — A Border radius Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a corner, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-009` — A Stroke width Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts an outline thickness, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-010` — A Font size Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a type size, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-011` — A Letter spacing Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a tracking, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-012` — A Font family Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a family name, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-013` — A Font weight Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a weight, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-014` — A Text case Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a case, chosen from the enumerated list the registry declares, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-015` — A Text decoration Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a decoration, chosen the same way, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-016` — A Typography Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a whole text style, one control per registry field, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-017` — A Shadow Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a whole shadow, including its eight-digit colour, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-018` — A Stroke Token can be written through the editor: **Add token** opens the editor, the type is picked in its type grid, and the form accepts a whole border — colour, width and style together, creating puts a pill in the list at the dotted path that was typed, and the pill reports the value it was given.
-- `TOK-AUTH-019` — A Token cannot be written onto a path its Set already holds: the form will not commit a name that is taken, and it is the name it is refusing — a free path makes the same draft commit-able — so the path keeps the one Token it had.
-- `TOK-AUTH-020` — A Token cannot be written without a name: a complete value is not enough to commit one, and typing a name is what makes the same draft commit-able.
-- `TOK-AUTH-021` — A Token cannot be written without a value: a new Token opens holding nothing at all — no zero standing in for a number nobody chose — so a name alone will not commit it, and giving it a value is what makes the same draft commit-able.
-- `TOK-AUTH-022` — Renaming a Token something points at asks before it rewrites what points at it: the form offers to carry the usages, by count, and that offer is real — declined, the Token moves and the layer is left asking for the name that is no longer there, visibly, rather than being silently rewritten.
-- `TOK-TARGET-001` — A colour Token chosen for the first fill paints that fill, and the second fill keeps its own colour.
-- `TOK-TARGET-002` — An opacity Token chosen for the first fill's opacity binds that fill's opacity and no other fill's.
-- `TOK-TARGET-003` — A stroke-width Token chosen for the stroke width binds the stroke's own width.
-- `TOK-TARGET-004` — A colour Token chosen for the stroke paints the outline and leaves the fill untouched.
-- `TOK-TARGET-005` — An opacity Token chosen for the stroke's opacity binds the stroke's opacity.
-- `TOK-TARGET-006` — A dimension Token chosen for every corner rounds all four of them on the canvas.
-- `TOK-TARGET-007` — A dimension Token chosen for the top-left corner binds that corner and not its neighbour.
-- `TOK-TARGET-008` — A number Token chosen for the top-right corner binds that corner and leaves the dimension Token on the top-left corner where it was.
-- `TOK-TARGET-009` — A dimension Token chosen for the bottom-right corner binds that corner and not its neighbour.
-- `TOK-TARGET-010` — A number Token chosen for the bottom-left corner binds that corner and leaves the dimension Token on the bottom-right corner where it was.
-- `TOK-TARGET-011` — A dimension Token chosen under Sizing → Width binds the width and leaves the height unbound.
-- `TOK-TARGET-012` — A number Token chosen under Sizing → Height binds the height and leaves the dimension Token on the width where it was.
-- `TOK-TARGET-013` — Position is never a Token target: a dimension Token's menu on a rectangle offers its lengths (Width among them) but no X, and X publishes no Token binding.
-- `TOK-TARGET-014` — The same boundary for the other umbrella and axis: a number Token's menu offers Rotation but no Y, and Y publishes no Token binding.
-- `TOK-TARGET-015` — A number Token chosen for Rotation turns the rectangle to the Token's angle.
-- `TOK-TARGET-016` — An opacity Token chosen for the layer opacity binds the layer itself, and the fill opacity bound earlier stays bound.
-- `TOK-TARGET-017` — A dimension Token chosen under Spacing → Gap binds the gap between children.
-- `TOK-TARGET-018` — A dimension Token chosen under Spacing → Top binds the top padding alone.
-- `TOK-TARGET-019` — A number Token chosen under Spacing → Right binds the right padding alone.
-- `TOK-TARGET-020` — A number Token chosen under Spacing → Bottom binds the bottom padding and leaves the dimension Token on the top padding where it was.
-- `TOK-TARGET-021` — A dimension Token chosen under Spacing → Left binds the left padding and leaves the right padding's Token in place.
-- `TOK-TARGET-022` — A dimension Token chosen for Minimum Width clamps that child's minimum width and nothing else.
-- `TOK-TARGET-023` — A sizing Token chosen for Maximum Width clamps that child's maximum width and leaves its minimum where the dimension Token put it.
-- `TOK-TARGET-024` — A dimension Token chosen for Minimum Height clamps that child's minimum height and nothing else.
-- `TOK-TARGET-025` — A sizing Token chosen for Maximum Height clamps that child's maximum height and leaves its minimum where the dimension Token put it.
-- `TOK-TARGET-026` — A font-size Token chosen for Font Size binds the text's size.
-- `TOK-TARGET-027` — A dimension Token chosen for Line Height binds the line height and not the tracking.
-- `TOK-TARGET-028` — A letter-spacing Token chosen for Letter Spacing binds the tracking and leaves the dimension Token on the line height where it was.
-- `TOK-TARGET-029` — A dimension Token chosen for Paragraph Spacing binds the gap between paragraphs.
-- `TOK-TARGET-030` — A dimension Token chosen for Paragraph Indent disturbs no other text property: the size and the tracking still name the Tokens they were given.
-- `TOK-TARGET-031` — A font-weight Token chosen for Font Weight binds the weight.
-- `TOK-TARGET-032` — A font-family Token chosen for Font Family binds the family and leaves the weight's Token in place.
-- `TOK-TARGET-033` — A text-case Token chosen for Text Case binds the casing and not the decoration.
-- `TOK-TARGET-034` — A text-decoration Token chosen for Text Decoration binds the decoration and leaves the casing's Token in place.
-- `TOK-TARGET-035` — A dimension Token chosen for the shadow's blur binds the blur and not the spread.
-- `TOK-TARGET-036` — A number Token chosen for Shadow Spread binds the spread and leaves the dimension Token on the blur where it was.
-- `TOK-TARGET-037` — A dimension Token chosen for Shadow Offset X binds the horizontal offset and not the vertical one.
-- `TOK-TARGET-038` — A number Token chosen for Shadow Offset Y binds the vertical offset and leaves the dimension Token on the horizontal one where it was.
-- `TOK-TARGET-039` — A colour Token chosen for Shadow Color colours the shadow.
-- `TOK-DEF-001` — Clicking a colour Token paints the layer's FIRST fill; the second fill and the stroke keep the colours they had, and the canvas shows the Token's colour composited under the 20% white fill above it.
-- `TOK-DEF-002` — Clicking a border-radius Token rounds all four corners at once and does not touch the layer's size; the rounded corner really repaints on canvas.
-- `TOK-DEF-003` — Clicking a sizing Token sets BOTH width and height from the one Token, and does not move the layer — X keeps its value and, being no Token target, publishes no binding; the seeded size is smaller than the shape, so the box the renderer reports really shrinks and the shape is still painted inside it.
-- `TOK-DEF-004` — Clicking a stroke-width Token sets the width of EVERY stroke on the layer, not just the first, and leaves stroke opacity alone.
-- `TOK-DEF-005` — Clicking a stroke Token writes the whole border — its colour and its width together — and leaves stroke opacity alone.
-- `TOK-DEF-006` — Clicking an opacity Token dims the whole layer, not one of its fills.
-- `TOK-DEF-007` — Clicking a number Token sets the layer's width, and never its position: Y keeps its value and publishes no Token binding.
-- `TOK-DEF-008` — Clicking a dimension Token sets the layer's width, and never its position: Y keeps its value and publishes no Token binding.
-- `TOK-DEF-009` — Clicking a spacing Token on an auto-layout frame sets the gap between its children, not the frame's own size, and the frame's X keeps its value with no Token binding.
-- `TOK-DEF-010` — Clicking a shadow Token writes the whole drop shadow — colour, both offsets, blur and spread — and does not touch the layer's size.
-- `TOK-DEF-011` — Clicking a font-size Token sets the text size, not its line height.
-- `TOK-DEF-012` — Clicking a letter-spacing Token sets the space between glyphs, not the space between lines.
-- `TOK-DEF-013` — Clicking a font-family Token sets the family, not the weight.
-- `TOK-DEF-014` — Clicking a font-weight Token sets the weight, not the line height.
-- `TOK-DEF-015` — Clicking a text-case Token sets the case, and leaves decoration as it was.
-- `TOK-DEF-016` — Clicking a text-decoration Token sets the decoration, and does not reach the line height.
-- `TOK-DEF-017` — Clicking a typography Token writes every text field at once, taking over even the fields that already named a Token of their own.
-- `TOK-DEF-018` — Clicking a spacing Token on a layer with NO auto-layout applies nothing: there is no distance between children to set, so the layer does not move — X and Y keep their values and publish no Token binding.
-
-Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: position is never a Token target.
-
-- `TOK-SCOPE-001` — A colour Token offers every paint slot the shape has — each of its two fills separately, and its stroke — and never an opacity.
-- `TOK-SCOPE-002` — A number Token offers every numeric property of an auto-layout frame — its size, its gap and paddings, its corners, its rotation and the opacities, but never its position — grouped under Sizing / Spacing / Border radius so the entries stay readable.
-- `TOK-SCOPE-003` — A dimension Token offers the same lengths on that frame but neither its rotation nor any opacity: an angle and a ratio are not lengths, and position is no Token target at all.
-- `TOK-SCOPE-004` — An opacity Token offers the layer's own opacity and one per paint slot, and refuses the width the same shape offers a dimension Token.
-- `TOK-SCOPE-005` — A sizing Token offers a laid-out item's width, height and its four min/max bounds, and refuses the corner radius the same item offers a dimension Token.
-- `TOK-SCOPE-006` — A spacing Token offers a frame's gaps and its four paddings, and refuses the width the same frame offers a dimension Token.
-- `TOK-SCOPE-007` — A border-radius Token offers the shared corner plus the four individual ones, and refuses the width the same shape offers a dimension Token.
-- `TOK-SCOPE-008` — A stroke-width Token offers the stroke's own width, and refuses the shape's width — two lengths on one shape, and the type means only one of them.
-- `TOK-SCOPE-009` — A font-size Token offers the font size alone, and refuses the line height the same text offers a dimension Token.
-- `TOK-SCOPE-010` — A letter-spacing Token offers the letter spacing alone, and refuses the font size the same text offers a dimension Token.
-- `TOK-SCOPE-011` — A font-family Token offers the font family alone.
-- `TOK-SCOPE-012` — A font-weight Token offers the font weight alone, and refuses the font size the same text offers a number Token.
-- `TOK-SCOPE-013` — A text-case Token offers the text case alone.
-- `TOK-SCOPE-014` — A text-decoration Token offers the text decoration alone.
-- `TOK-SCOPE-015` — A typography Token offers no single property to choose between: it is the whole text style, applied by one left click.
-- `TOK-SCOPE-016` — A shadow Token offers no single property to choose between: it is the whole shadow, applied by one left click.
-- `TOK-SCOPE-017` — A stroke Token offers no single property to choose between: it is the whole border, applied by one left click.
-- `TOK-SET-001` — A Token in an enabled Set can be put on a property: clicking it with a rectangle chosen paints the rectangle's fill in the Token's colour, in the fill row and on the canvas.
-- `TOK-SET-002` — A disabled Set keeps its authored Tokens visible in Manage, but the effective List offers no apply action; the selected property keeps its value and binding.
-- `TOK-SET-003` — A reference-only Set keeps its authored Tokens visible in Manage without offering them for direct application; the selected property keeps its value and binding.
-- `TOK-SET-004` — But a reference-only Set still lends its Tokens to other Tokens: an enabled colour Token whose whole value is a reference into that Set applies, the fill reports the referenced colour, and the canvas shows it — which is what makes reference-only a different thing from disabled rather than a broken version of it.
-- `TOK-CASCADE-001` — With one path held by two enabled Sets, applying that path binds the later Set's value in the fill row and on the canvas; the binding names the path, not a Set.
-- `TOK-CASCADE-002` — Reordering the Sets changes what the same untouched binding is worth: nothing is applied again and nothing is edited — the two Sets swap places and the layer repaints, because the last Set in the cascade is the one the path resolves in.
-- `TOK-CASCADE-003` — Deleting a Set leaves the layers it drove showing what it last gave them: the binding stays visible, naming a Token that is no longer there, and the shape keeps the paint and the size it was given — a break a designer can see and repair, not a silent revert.
-- `TOK-CASCADE-004` — An active Token Theme overrides manual Set statuses: a disabled path is absent from the effective List, then becomes applicable when its Set is included by a Theme; Manage reports Enabled.
-- `TOK-CASCADE-005` — Two Token Theme Groups are active at once, each deciding its own Sets: with one Group active the Set no active Theme speaks for is off, and switching the second Group on adds its Set without taking the first Group's away.
-- `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
-- `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
-- `TOK-INSP-001` — Clicking the Token trigger beside a field's label opens its Token picker, and a Token chosen there binds that field and sets its value; the label itself stays the scrub handle.
-- `TOK-INSP-002` — Detach in the picker unbinds the field and leaves its value where the Token put it.
-- `TOK-INSP-003` — Typing `{` into a field opens the same picker, and a Token found through its search is the one that is then bound.
-- `TOK-INSP-004` — Right-click → "Create token from value" opens the Token editor holding the field's value; creating the Token binds the field to it without changing the value.
-- `TOK-INSP-005` — A colour binds from the Tokens tab that its value opens in the colour picker.
-- `TOK-INSP-006` — The Text section's Style slot binds a whole Typography Token, and the text fields it drives report that same Token.
-- `TOK-EDGE-001` — applying the same Token to the same property a second time leaves it bound, and the pill's ✕ unbinds it: the chosen fill moves while its sibling fill and the stroke do not; the second click changes nothing; ✕ releases the property while leaving the colour it last wrote.
-- `TOK-EDGE-002` — a partly bound fan-out binds what is missing instead of unbinding what is there: a type that fans out to two properties, with one already bound, completes the pair rather than reading it as "already applied" and undoing it.
-- `TOK-EDGE-003` — a second Token applied to the same property replaces the first: a property answers to one Token at a time, and the newer one wins.
-- `TOK-EDGE-004` — typing a value by hand releases the property from its Token: writing a number is how a designer says "not this Token any more"; the Token itself is untouched.
-- `TOK-EDGE-005` — applying a Token is one step in history, and undo puts the property back: one gesture is one entry: undo restores both the value and the absence of the binding, and redo restores both again.
-- `TOK-EDGE-006` — a Token that references another resolves through the chain: a property bound to an alias reports the alias and carries the value the chain ends on.
-- `TOK-EDGE-007` — a Token written as arithmetic resolves to the computed value: `{primitives.spacing.base} * 2` is a value, not a label.
-- `TOK-EDGE-008` — a colour Token carrying a modifier renders the modified colour: two Tokens sharing one base differ on the canvas by the modifier alone, and the modified one is the lighter.
-- `TOK-EDGE-009` — editing a Token value updates every property bound to it: changing a Token is one decision that reaches every shape that took it, with no re-apply and without deselecting — on the canvas as well as in the panel, including the shape that was not selected while the edit was made.
-- `TOK-EDGE-010` — switching Theme gives a different value on the same untouched binding: the active Theme decides which Set a path resolves in; the binding never changes. The one case here that founds its own two Sets, because the claim needs two Sets holding one path.
-- `TOK-EDGE-011` — renaming a used Token carries its bindings to the new name: tidying names is not an edit to the design.
-- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: the Token leaves the Tokens panel's list, and each binding to it becomes an unresolved pill (`<path> — unresolved`) the designer can see and repair, not a property that quietly kept an untraceable value — and the shape stays on the canvas wearing the paint that Token last gave it.
-- `TOK-EDGE-013` — a Token applies to a shape that has only just been drawn: a shape nobody has touched is a legal target: the fill is really repainted, not merely reported bound.
-- `TOK-EDGE-014` — a gradient fill is not a colour target, so the colour falls through to the next solid paint: a colour Token offers itself only to solid paints, and takes the first one in order: the second fill while it is solid, the stroke once it is not.
-- `TOK-EDGE-015` — two Tokens that name each other resolve to nothing, visibly: a loop is reported as unresolved on both ends rather than as a number nobody chose; putting one on a layer is allowed and leaves a visible binding to repair, exactly as a deleted Token does, but invents no value for the property; and the editor keeps answering.
-- `TOK-TABLE-001` — Editing a Token's Value cell in the Table writes it: Enter commits the cell, the Resolved value follows, and the List's pill for the same path reports the new source.
-- `TOK-TABLE-002` — With Columns set to a Theme group, each Theme has its own column showing what the path resolves to under it; editing the Dark cell writes to the Set that supplies it under Dark and leaves Light's value where it was.
-- `TOK-TABLE-003` — Changing a Set's status by hand while a Theme is active asks first; confirming writes the status and switches the active Theme off.
-
----
+Run only these journeys with `pnpm e2e:web --suite tokens` or
+`pnpm e2e:macos --suite tokens`. The runner builds once per target; `--no-build`
+uses an already validated E2E artifact. Scenarios seed supporting data through
+the public fixture lifecycle; actions and assertions use the normal editor,
+accessible controls, and rendered canvas.
 
 ## auth — the application's session against the real server (web and macOS)
 

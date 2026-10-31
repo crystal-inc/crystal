@@ -334,6 +334,7 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
 export const ISOLATED_SPECS: readonly string[] = [
   'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
 ];
+const ISOLATED_SPEC_DOMAINS: readonly string[] = [TOKEN_SPECS_DIR];
 export const QUARANTINE: readonly string[] = [];
 
 export const EXPLICIT_ONLY_SPECS = Object.entries(SPEC_ELIGIBILITY)
@@ -575,7 +576,11 @@ export function executionForSpec(spec: string): PrimarySuiteDef['execution'] {
       `E2E spec ${JSON.stringify(spec)} does not belong to a primary suite`,
     );
   }
-  if (ISOLATED_SPECS.includes(normalized)) return 'isolated';
+  if (
+    ISOLATED_SPECS.includes(normalized) ||
+    ISOLATED_SPEC_DOMAINS.some((dir) => normalized.startsWith(`${dir}/`))
+  )
+    return 'isolated';
   return PRIMARY_SUITES[primary].execution;
 }
 
@@ -606,9 +611,9 @@ function primarySuitePatterns(
         !isSpecProfileEligible(target, automationProfile, spec),
     ),
   ]);
-  const isolatedSpecs = ISOLATED_SPECS.filter(
+  const isolatedSpecs = candidates.filter(
     (spec) =>
-      candidates.includes(spec) &&
+      executionForSpec(spec) === 'isolated' &&
       isSpecProfileEligible(target, automationProfile, spec),
   );
   return buildPrimarySuitePatterns({
@@ -640,9 +645,9 @@ function domainSuitePatterns(
         !isSpecProfileEligible(target, automationProfile, spec),
     ),
   );
-  const isolatedSpecs = ISOLATED_SPECS.filter(
+  const isolatedSpecs = candidates.filter(
     (spec) =>
-      candidates.includes(spec) &&
+      executionForSpec(spec) === 'isolated' &&
       isSpecProfileEligible(target, automationProfile, spec),
   );
   return buildPrimarySuitePatterns({

@@ -1,5 +1,4 @@
 import { browser } from '@wdio/globals';
-
 import {
   findAllByAccessibleName,
   type AccessibleNameSearchRoot,
@@ -90,19 +89,6 @@ export type CompositeTokenType = 'typography' | 'effect' | 'stroke';
 /** The Token types whose value is authored through a single control. */
 export type ScalarTokenType = Exclude<TokenType, CompositeTokenType>;
 
-const COMPOSITE_TOKEN_TYPES: ReadonlySet<TokenType> = new Set<TokenType>([
-  'typography',
-  'effect',
-  'stroke',
-]);
-
-/** Whether this type's value is authored as fields rather than one source. */
-export function isCompositeTokenType(
-  type: TokenType,
-): type is CompositeTokenType {
-  return COMPOSITE_TOKEN_TYPES.has(type);
-}
-
 /**
  * How the panel NAMES each type — the registry's own `label`, which is what the
  * type group's create action is called (`Add <label> token`).
@@ -128,11 +114,6 @@ export const TOKEN_TYPE_LABEL = {
   stroke: 'Stroke',
 } as const satisfies Record<TokenType, string>;
 
-/** Every registered type, in registry order — the catalog a matrix iterates. */
-export const TOKEN_TYPES: readonly TokenType[] = Object.freeze(
-  Object.keys(TOKEN_TYPE_LABEL) as TokenType[],
-);
-
 // ── The prepared scene ──────────────────────────────────────────────────────
 
 /**
@@ -156,12 +137,6 @@ export const TOKENS_FIXTURE = {
 } as const;
 
 const SIX_DIGIT_HEX_CHANNELS = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
-
-/** The colour a fully opaque solid fill of `hex` renders as. */
-export function solidPixel(hex: string): CanvasPixel {
-  const [r, g, b] = hexChannels(hex);
-  return Object.freeze({ r, g, b, a: 255 });
-}
 
 /**
  * The colour the `Rectangle` fixture renders when its FIRST fill is `hex`.
@@ -658,71 +633,6 @@ export function librarySwatch(path: string): string {
   return resolved.hex.slice(0, 7);
 }
 
-/**
- * The colour a Token was WRITTEN with, in the six lowercase digits the swatch
- * would spell it.
- *
- * The one reading available for a Token in a disabled Set: that Set is absent
- * from the resolution context entirely, so the Token has no resolved value at
- * all — which is the very rule such a case is checking. The authored source is
- * still what a property would show if the rule were broken, so it is what a
- * "the fill did not become this" precondition compares against.
- */
-export function libraryAuthoredColour(path: string): string {
-  const { source } = libraryToken(path);
-  if (source === null || !SIX_DIGIT_HEX.test(source)) {
-    throw new Error(
-      `Token ${JSON.stringify(path)} was not authored as a six-digit hex colour`,
-    );
-  }
-  return source.toLowerCase();
-}
-
-/**
- * One authored field of a seeded COMPOSITE Token, by its registry key.
- *
- * The authored part rather than the resolved field, because that is what the
- * Property controls end up showing: an effect's `radius` reaches `Effect 1 radius`
- * as the number that was written, and the one part the resolver drops
- * (`paragraphIndent`) is still written by the composite Property contract.
- */
-export function libraryPart(path: string, key: string): string {
-  const { parts } = libraryToken(path);
-  const value = parts?.[key];
-  if (value === undefined) {
-    throw new Error(
-      `Seeded Token ${JSON.stringify(path)} has no ${JSON.stringify(key)} part; it has ${JSON.stringify(
-        Object.keys(parts ?? {}),
-      )}`,
-    );
-  }
-  return value;
-}
-
-/**
- * The seeded Token, said as the modal would be asked to write it.
- *
- * Only the authoring spec needs this: it writes by hand what the library
- * scenario seeds, so the two agree on what a Token of each type IS.
- */
-export function libraryTokenSpec(entry: TokensLibraryEntry): TokenSpec {
-  const type = entry.type;
-  if (isCompositeTokenType(type)) {
-    if (entry.parts === null) {
-      throw new Error(
-        `Seeded ${type} Token ${JSON.stringify(entry.path)} carries no parts`,
-      );
-    }
-    return { type, path: entry.path, value: entry.parts };
-  }
-  if (entry.source === null) {
-    throw new Error(
-      `Seeded ${type} Token ${JSON.stringify(entry.path)} carries no source`,
-    );
-  }
-  return { type, path: entry.path, value: entry.source };
-}
-
 // ── What a Token IS, as a spec writes it ────────────────────────────────────
 
 /**
@@ -815,19 +725,6 @@ const TOKEN_CHIP_SELECTOR = 'section[aria-label="Tokens"] button[title]';
 /** Rendered prefix on every leaf of the "Apply to…" menu. */
 const APPLY_PREFIX = 'Apply to ';
 
-/**
- * Root menu rows that are not part of the apply offer. `Move to set` is the one
- * that matters: it is a SUBMENU, so without naming it here its Set names would
- * be read as targets.
- */
-const NON_APPLY_MENU_ROWS: ReadonlySet<string> = new Set([
-  'Edit',
-  'Duplicate',
-  'Copy name',
-  'Move to set',
-  'Delete',
-]);
-
 const SIX_DIGIT_HEX = /^#[0-9a-fA-F]{6}$/;
 
 // ── Lifecycle ───────────────────────────────────────────────────────────────
@@ -862,32 +759,6 @@ export async function prepareTokensLibrary(
 ): Promise<void> {
   await prepareTokensSurfaces(harness, 'tokens-library', options);
 }
-
-/**
- * A camera that shows the same document with NONE of its four subjects in
- * frame, for the one case that has to draw a shape of its own.
- *
- * The fixture's canvas is fully subscribed. Measured at the 1200 x 608 viewport
- * these specs run in: the free column between the Layers card and the inspector
- * is 228 wide and 396 tall, and `Rectangle` + `Shadowed` + `Text` with the
- * fixture's own 20-unit gaps occupy 370 of it. Underneath the card the band is
- * 174 tall and the `Auto Frame` is 220. So there is no patch of canvas that is
- * empty, big enough to drag in, and clear of the editor's floating surfaces —
- * least of all "below `Text`", which the scene comment still offers: `Text`
- * ends at screen y 437 and the AI composer's pointer-taking container begins at
- * 438.
- *
- * Panning the document out of frame is the honest way to get room, and it costs
- * this case nothing: a shape that has only just been drawn does not care what
- * else the page holds. 620 is measured — every subject's top lands past the
- * bottom edge — and the four are still addressable by name in the layer tree,
- * which is how this case reaches them anyway.
- */
-export const TOKENS_EMPTY_CANVAS_VIEWPORT = {
-  x: 0,
-  y: 620,
-  scale: 1,
-} as const;
 
 async function prepareTokensSurfaces(
   harness: Harness,
@@ -1100,33 +971,6 @@ export async function showTableSet(
 }
 
 /**
- * What one Table cell button says, and its `title`: `Resolved: …` on a Value
- * cell, the resolved value then `Set: …` on a Theme column's cell.
- */
-export async function readTableCell(
-  harness: Harness,
-  name: string,
-): Promise<{ readonly text: string; readonly title: string }> {
-  const cell = await namedControl(harness, name, tokenTableRoot);
-  return Object.freeze({
-    text: (await cell.getText()).trim(),
-    title: (await cell.getAttribute('title')) ?? '',
-  });
-}
-
-/** Settle on one Table cell's `title` matching `expected`. */
-export async function waitForTableCellTitle(
-  harness: Harness,
-  name: string,
-  expected: RegExp,
-): Promise<void> {
-  await waitUntil(
-    async () => expected.test((await readTableCell(harness, name)).title),
-    { description: `${JSON.stringify(name)} to read ${String(expected)}` },
-  );
-}
-
-/**
  * Edit one cell the way a spreadsheet is edited: click it, type, Enter. The
  * editing field carries the cell's own name ("Value of color.bg"), and the edit
  * settles on that field closing — the cell's button, which answers to the same
@@ -1154,30 +998,6 @@ export async function editTableCell(
         )
       ).length === 0,
     { description: `the ${JSON.stringify(name)} field to close` },
-  );
-}
-
-/** Show the real theme comparison group; a single group is already selected. */
-export async function chooseTableThemeGroup(
-  harness: Harness,
-  name: string,
-): Promise<void> {
-  const tableName = `Tokens by ${name}`;
-  if (
-    (
-      await findAllByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        tableName,
-      )
-    ).length === 1
-  )
-    return;
-  await (await harness.editor.property('Compare themes')).chooseOption(name);
-  await waitForUniqueByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    tableName,
   );
 }
 
@@ -1255,10 +1075,6 @@ const MOVE_SET_ROW = { earlier: 'Move up', later: 'Move down' } as const;
 /** Where in the cascade a move takes a Set, said as the cascade means it. */
 export type TokenSetMove = keyof typeof MOVE_SET_ROW;
 
-const DELETE_SET_ROW = 'Delete';
-/** The confirmation a Set's deletion asks first. */
-const DELETE_SET_DIALOG = 'Delete set';
-
 /**
  * The control a Set answers to in the panel — the button carrying its name.
  *
@@ -1294,35 +1110,6 @@ export async function moveTokenSet(
       await tokenSetRowControl(harness, name),
     );
     await harness.editor.contextMenu.select([MOVE_SET_ROW[move]]);
-  });
-}
-
-/**
- * Delete one Set through the row's own menu in the Table's Sets column, and
- * settle on its row going.
- *
- * The deletion is confirmed in the dialog that states what it removes. The
- * product allows deleting even the last Set, because a document may hold none
- * and the next authored Token recreates one.
- */
-export async function deleteTokenSet(
-  harness: Harness,
-  name: string,
-): Promise<void> {
-  await withTokensManagement(harness, async () => {
-    await harness.editor.contextMenu.openOn(
-      await tokenSetRowControl(harness, name),
-    );
-    await harness.editor.contextMenu.select([DELETE_SET_ROW]);
-    const confirmation = harness.editor.dialog(DELETE_SET_DIALOG);
-    await confirmation.waitForOpen();
-    await (await confirmation.property('Delete')).click();
-    await confirmation.waitForClosed();
-    await waitForAbsentByAccessibleName(
-      harness.target,
-      harness.automationProfile,
-      name,
-    );
   });
 }
 
@@ -1552,24 +1339,6 @@ export async function authorTokenTheme(
 }
 
 /**
- * Whether the Theme named `name` is its group's ACTIVE Theme, read off its
- * segment in the List header's Theme row (a group of up to three Themes).
- *
- * Scoped by VIEW: the Table's Themes column has a row per Theme that is also
- * `aria-pressed` — meaning "shown in the right pane", not "active" — and that
- * column is not in the document while the List is showing, so the List's
- * segment is then the only control answering to the Theme's name.
- */
-export async function readTokenThemeActive(
-  harness: Harness,
-  name: string,
-): Promise<boolean> {
-  await openTokensList(harness);
-  const segment = await namedControl(harness, name);
-  return (await segment.getAttribute('aria-pressed')) === 'true';
-}
-
-/**
  * Switch Token Themes on through the panel's Theme rows. Each name is one
  * segment of its group's row (≤ 3 Themes per group in every spec), and picking
  * one makes it its group's active Theme — other groups are left as they are.
@@ -1684,7 +1453,7 @@ export async function authorToken(
   // field committed with Enter would submit the form before the rest is in.
   await (await form.property(TOKEN_NAME_FIELD)).typeValue(token.path);
   await authorTokenValue(harness, form, token);
-  await saveToken(form);
+  await createTokenFromForm(form);
   await tokenChipElement(harness, token.path);
 }
 
@@ -1800,20 +1569,7 @@ async function authorTokenValue(
     return;
   }
   if (token.type === 'effect') {
-    const effectLabels: Readonly<Record<string, string>> = {
-      dropShadow: 'Drop shadow',
-      innerShadow: 'Inner shadow',
-      blur: 'Blur',
-      backgroundBlur: 'Background blur',
-    };
-    const effectLabel = effectLabels[token.value.type ?? ''];
-    if (effectLabel === undefined) {
-      throw new Error(
-        `Unknown Effect type ${JSON.stringify(token.value.type)}`,
-      );
-    }
-    await (await form.property('Effect type')).click();
-    await (await listboxOption(effectLabel)).click();
+    await chooseEffectTokenType(form, token.value.type ?? '');
     const value = form.group(TOKEN_VALUE_FIELD);
     for (const [key, source] of Object.entries(token.value)) {
       if (key === 'type') continue;
@@ -1886,12 +1642,13 @@ async function setModalField(
 }
 
 /** Create the Token, once the form accepts its draft. */
-async function saveToken(form: DialogHarness): Promise<void> {
+export async function createTokenFromForm(form: DialogHarness): Promise<void> {
   const save = await form.property(SAVE_TOKEN);
   await waitUntil(() => save.enabled(), {
     description: 'the Token form to accept its draft',
   });
   await save.click();
+  await form.waitForClosed();
 }
 
 // ── The scene ───────────────────────────────────────────────────────────────
@@ -1909,93 +1666,6 @@ export async function selectNode(
 ): Promise<void> {
   await harness.editor.selectLayerPath(path);
   await harness.editor.waitForSelectedNames([path[path.length - 1] ?? path[0]]);
-}
-
-/**
- * The bare canvas colour next to `Rectangle`: one small patch half-way down the
- * gap between its box and `Shadowed`'s, the node laid out below it.
- *
- * A PLACE rather than a majority. `canvasPixel()` reports the dominant colour
- * of the whole visible canvas rect, and that rect runs under the floating
- * panels — the Tokens work space, the Layers card and the inspector — so with
- * those open (and in the dark appearance, where their surface is one flat
- * colour) the "background" it reports is a panel's surface, not the canvas.
- * The gap between two fixture shapes is canvas by construction.
- */
-export async function canvasPixelBelowRectangle(
-  harness: Harness,
-): Promise<CanvasPixel> {
-  const above = await (
-    await harness.editor.node(TOKENS_FIXTURE.rectangle)
-  ).bounds();
-  const below = await (
-    await harness.editor.node(TOKENS_FIXTURE.shadowed)
-  ).bounds();
-  const gapTop = above.y + above.height;
-  const gapBottom = below.y;
-  const left = Math.max(above.x, below.x);
-  const right = Math.min(above.x + above.width, below.x + below.width);
-  if (gapBottom - gapTop < 8 || right - left < 8) {
-    throw new Error(
-      `No bare canvas between ${TOKENS_FIXTURE.rectangle} ${JSON.stringify(above)} and ${TOKENS_FIXTURE.shadowed} ${JSON.stringify(below)}`,
-    );
-  }
-  const middle = (gapTop + gapBottom) / 2;
-  return harness.editor.canvas.rectPixel({
-    x: (left + right) / 2 - 2,
-    y: middle - 1,
-    width: 4,
-    height: 2,
-  });
-}
-
-/**
- * Take the editor's chrome OFF the node a probe is about to look at, by
- * choosing a different layer.
- *
- * ANY PIXEL PROBE NEAR A SHAPE'S EDGE NEEDS THIS FIRST. Selecting a node draws
- * the editor's chrome OVER it — an outline along every edge, a handle on every
- * corner and edge midpoint — and the chrome is opaque, so a sample taken there
- * reads the chrome instead of the shape. Measured on the `Rectangle`: all four
- * corner samples came back `(79, 110, 247)`, which is `--selection` to the
- * digit, and the top edge's midpoint came back `(254, 254, 254)`, the white
- * inside of its resize handle. Only a node's INTERIOR is safe while it is
- * selected, which is why the fill cases keep sampling as they are.
- *
- * Choosing a LAYER rather than clicking empty canvas, and `Auto Frame` rather
- * than any layer. Clearing the selection needs a patch of canvas that is empty
- * AND clear of the editor's floating surfaces, and where those surfaces sit
- * depends on the window: a point measured between `Text` and `Auto Frame`
- * landed inside the AI prompt, so the click never reached the canvas and the
- * selection never changed. A layer has a NAME, which no window size moves. Auto
- * Frame is the one the fixture places furthest from the three subjects a spec
- * probes on the canvas, so the chrome that follows this call cannot reach any
- * of them.
- */
-export async function selectElsewhere(harness: Harness): Promise<void> {
-  await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
-}
-
-// ── Chips ───────────────────────────────────────────────────────────────────
-
-/**
- * The chip for one Token, so a gesture can be sent to it.
- *
- * A chip is FOUND by its full dotted path, which lives in the tooltip it
- * carries — its visible label, and therefore its accessible name, is the LEAF
- * alone, so `color.brand` and `spacing.brand` answer to the same name. The
- * tooltip's first line is the path.
- *
- * The CONTROL rather than its bounds: the Tokens list scrolls, and a rect
- * measured out of it stops being the chip's the moment it does. Every gesture
- * this kit sends to a chip therefore goes through the harness's control-aimed
- * routes, which scroll it into reach first.
- */
-export function tokenChipControl(
-  harness: Harness,
-  path: string,
-): Promise<WebdriverIO.Element> {
-  return tokenChipElement(harness, path);
 }
 
 /**
@@ -2053,17 +1723,6 @@ export async function waitForTokenChipAbsent(
     () => true,
     { description: `no Token chip for ${JSON.stringify(path)}` },
   );
-}
-
-/**
- * The tooltip of a bound Token pill, found by the pill's accessible name. A
- * pill whose Token is gone says `<path> — unresolved`.
- */
-export async function readBoundTokenPillTitle(
-  harness: Harness,
-  pillName: string,
-): Promise<string | null> {
-  return (await namedControl(harness, pillName)).getAttribute('title');
 }
 
 async function tokenChipElement(
@@ -2124,16 +1783,6 @@ export async function applyToken(
   await harness.input.clickControl(await tokenChipElement(harness, path));
 }
 
-/** Take a Token off the selection with its pill's ✕. */
-export async function unbindToken(
-  harness: Harness,
-  path: string,
-): Promise<void> {
-  await harness.input.clickControl(
-    await namedControl(harness, `Unbind ${path}`),
-  );
-}
-
 /**
  * Put a Token on the selection through the right-click menu, naming the target.
  *
@@ -2150,69 +1799,6 @@ export async function applyTokenFromMenu(
     await tokenChipElement(harness, path),
   );
   await harness.editor.contextMenu.select(renderedMenuPath(target));
-}
-
-/**
- * What the right-click menu currently OFFERS for a Token, flattened: every
- * top-level target plus every target inside a submenu, said in the same
- * {@link TokenApplyPath} vocabulary {@link applyTokenFromMenu} takes.
- *
- * This is the assertion a NARROWING type is proved by. `spacing` earns its
- * existence by NOT offering `Width`, and only the shape of the offer says so —
- * applying it somewhere would prove nothing `dimension` does not already prove.
- *
- * Rows are told apart by their own text: a leaf is rendered `Apply to <target>`,
- * so anything else is either a submenu to descend into or one of the Token's
- * own actions ({@link NON_APPLY_MENU_ROWS}), which are not an offer.
- *
- * The menu is always dismissed, so a failed assertion cannot leave a panel
- * covering whatever the next case looks at.
- */
-export async function readTokenApplyOffer(
-  harness: Harness,
-  path: string,
-): Promise<readonly TokenApplyPath[]> {
-  await harness.editor.contextMenu.openOn(
-    await tokenChipElement(harness, path),
-  );
-  try {
-    const offer: TokenApplyPath[] = [];
-    for (const row of await harness.editor.contextMenu.itemLabels()) {
-      const target = applyTarget(row);
-      if (target !== null) {
-        offer.push([target]);
-        continue;
-      }
-      if (NON_APPLY_MENU_ROWS.has(row)) continue;
-      for (const child of await harness.editor.contextMenu.submenuLabels(row)) {
-        const nested = applyTarget(child);
-        if (nested === null) {
-          throw new Error(
-            `Submenu ${JSON.stringify(row)} offers ${JSON.stringify(child)}, which is not an apply target`,
-          );
-        }
-        offer.push([row, nested]);
-      }
-    }
-    return Object.freeze(offer);
-  } finally {
-    await harness.editor.contextMenu.dismiss();
-  }
-}
-
-/**
- * Whether an offer read by {@link readTokenApplyOffer} reaches one target, at
- * the top level or inside a group.
- */
-export function offersTarget(
-  offer: readonly TokenApplyPath[],
-  target: string,
-): boolean {
-  return offer.some((path) => path[path.length - 1] === target);
-}
-
-function applyTarget(row: string): string | null {
-  return row.startsWith(APPLY_PREFIX) ? row.slice(APPLY_PREFIX.length) : null;
 }
 
 function renderedMenuPath(target: TokenApplyPath): readonly string[] {
@@ -2244,31 +1830,6 @@ export async function readTokenBinding(
     tokenBindingControl(field),
     (control) => control.value(),
   );
-}
-
-/**
- * A property that is not a Token target at all: it publishes no binding
- * readout. Read immediately — the property itself is already on screen, so
- * there is nothing to wait for — and the property's own control must exist,
- * so a case can never pass because the inspector had not rendered yet.
- */
-export async function expectNoTokenBinding(
-  harness: Harness,
-  field: string,
-): Promise<void> {
-  requireText(field, 'property field');
-  await harness.editor.property(field);
-  const readouts = await findAllByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    tokenBindingControl(field),
-    browser,
-  );
-  if (readouts.length > 0) {
-    throw new Error(
-      `${field} must not be a Token target, but it publishes ${JSON.stringify(tokenBindingControl(field))}`,
-    );
-  }
 }
 
 /** Wait until a property's binding readout settles on `expected`. */
@@ -2308,7 +1869,6 @@ export async function waitForPropertyValue(
 // ── Binding from the inspector ──────────────────────────────────────────────
 
 const TOKEN_PICKER = 'Token picker';
-const COLOR_PICKER = 'Color picker';
 const DETACH_TOKEN = 'Detach';
 const CREATE_TOKEN_FROM_VALUE = 'Create token from value';
 
@@ -2353,21 +1913,6 @@ export async function detachTokenFromInspector(
 }
 
 /**
- * The keyboard route to the same picker: click into the field and type `{` as
- * the first edit. Hands the picker back with its search focused.
- */
-export async function openInspectorTokenPickerByBrace(
-  harness: Harness,
-  field: string,
-): Promise<DialogHarness> {
-  await harness.input.clickControl(await namedControl(harness, field));
-  await harness.input.keyboard.type('{');
-  const picker = harness.editor.dialog(TOKEN_PICKER);
-  await picker.waitForOpen();
-  return picker;
-}
-
-/**
  * Right-click a field → "Create token from value", name the Token the editor
  * opens holding the field's value, and create it; the field is bound to it.
  */
@@ -2382,25 +1927,7 @@ export async function createTokenFromField(
   const form = harness.editor.dialog(NEW_TOKEN_DIALOG);
   await form.waitForOpen();
   await (await form.property(TOKEN_NAME_FIELD)).typeValue(path);
-  await saveToken(form);
-  await form.waitForClosed();
-}
-
-/** Bind a colour property from the Tokens tab its colour value opens. */
-export async function bindColorTokenFromInspector(
-  harness: Harness,
-  field: string,
-  path: string,
-): Promise<void> {
-  requireText(path, 'Token path');
-  await (await harness.editor.property(tokenBindingControl(field))).click();
-  const picker = harness.editor.dialog(COLOR_PICKER);
-  await picker.waitForOpen();
-  await (await picker.property(path)).click();
-  await waitForTokenBinding(harness, field, path);
-  await picker.waitForOpen();
-  await harness.input.keyboard.press('Escape');
-  await picker.waitForClosed();
+  await createTokenFromForm(form);
 }
 
 // ── Shared plumbing ─────────────────────────────────────────────────────────
@@ -2576,4 +2103,23 @@ function requireText(value: string, subject: string): void {
   if (value.trim().length === 0) {
     throw new Error(`A ${subject} cannot be empty`);
   }
+}
+
+/** Choose an Effect kind through the same scoped listbox in create and edit. */
+export async function chooseEffectTokenType(
+  form: DialogHarness,
+  type: string,
+): Promise<void> {
+  const effectLabels: Readonly<Record<string, string>> = {
+    dropShadow: 'Drop shadow',
+    innerShadow: 'Inner shadow',
+    blur: 'Blur',
+    backgroundBlur: 'Background blur',
+  };
+  const effectLabel = effectLabels[type];
+  if (effectLabel === undefined) {
+    throw new Error(`Unknown Effect type ${JSON.stringify(type)}`);
+  }
+  await (await form.property('Effect type')).click();
+  await (await listboxOption(effectLabel)).click();
 }
