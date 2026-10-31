@@ -167,3 +167,110 @@ it('drops a partial update another one supersedes, and refuses parts out of orde
   expect([...assembler.accept('d', { id: 'new', index: 1, count: 2 }, new Uint8Array([4]))!]).toEqual([2, 4]);
   assembler.forget('d');
 });
+
+const editorHeader = { version: 1, requestId: 'control', sequence: 0 };
+const editorToken = '2b1f3c52-6f0e-4a54-8d4b-0f6a6b1e9a11';
+const renderRequest = {
+  op: 'render',
+  documentId: 'd',
+  crystal: '<Page/>',
+  rootIds: ['a'],
+  maxEdgePx: 1024,
+  maxScale: 2,
+  background: '#ffffff',
+} as const;
+const rect = { x: 0, y: 0, width: 10, height: 10 };
+const renderOk = {
+  op: 'render',
+  ok: true,
+  pngBase64: 'AAAA',
+  width: 10,
+  height: 10,
+  scale: 1,
+  bounds: rect,
+  roots: [{ id: 'a', bounds: rect, pixels: rect }],
+  unpaintedRoots: [],
+  geometry: [['a', { ...rect, rotation: 0 }]],
+  geometryChangedIds: [],
+  fontSubstitutions: [
+    {
+      requested: { family: 'A', weight: 400, italic: false },
+      used: { family: 'B', weight: 400, italic: false },
+      reason: 'unknown-family',
+    },
+  ],
+  missingImages: [],
+  diagnostics: [],
+} as const;
+
+it('accepts editor requests and responses on the helper transport', () => {
+  const frame = (payload: unknown) => LocalAiHelperEnvelopeSchema.safeParse({ ...editorHeader, payload });
+  expect(
+    frame({
+      kind: 'editor-request',
+      requestToken: editorToken,
+      request: { op: 'geometry', documentId: 'd', crystal: '<Page/>', rootIds: ['a'] },
+    }).success,
+  ).toBe(true);
+  expect(frame({ kind: 'editor-request', requestToken: editorToken, request: renderRequest }).success).toBe(true);
+  expect(
+    frame({
+      kind: 'editor-response',
+      requestToken: editorToken,
+      result: {
+        op: 'geometry',
+        boxes: [['a', { x: 0, y: 0, width: 1, height: 1, rotation: 0, skew: 0, flipHorizontal: false }]],
+        textExtents: [['t', { width: 1, height: 2 }]],
+        substitutedFontIds: [],
+        diagnostics: [],
+      },
+      error: null,
+    }).success,
+  ).toBe(true);
+  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: renderOk, error: null }).success).toBe(true);
+  expect(
+    frame({
+      kind: 'editor-response',
+      requestToken: editorToken,
+      result: { op: 'render', ok: false, reason: 'busy', detail: 'x' },
+      error: null,
+    }).success,
+  ).toBe(true);
+  expect(
+    frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: { code: 'timeout', detail: 'x' } })
+      .success,
+  ).toBe(true);
+});
+
+it('rejects out-of-range editor requests and ambiguous responses', () => {
+  const frame = (payload: unknown) => LocalAiHelperEnvelopeSchema.safeParse({ ...editorHeader, payload });
+  const request = (r: object) => frame({ kind: 'editor-request', requestToken: editorToken, request: r });
+  expect(request({ ...renderRequest, maxEdgePx: 5000 }).success).toBe(false);
+  expect(request({ ...renderRequest, maxEdgePx: 63 }).success).toBe(false);
+  expect(request({ ...renderRequest, maxScale: 0 }).success).toBe(false);
+  expect(request({ ...renderRequest, maxScale: 5 }).success).toBe(false);
+  expect(request({ ...renderRequest, background: 'red' }).success).toBe(false);
+  expect(request({ op: 'geometry', documentId: 'd', crystal: '', rootIds: Array(2001).fill('a') }).success).toBe(false);
+  const error = { code: 'failed', detail: 'x' };
+  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: renderOk, error }).success).toBe(false);
+  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: null }).success).toBe(false);
+});
+
+it('bounds an editor response by editorResponseBytes and a request by documentBytes', () => {
+  expect(LOCAL_AGENT_LIMITS.editorResponseBytes).toBe(24 * 1024 * 1024);
+  expect(localAiHelperFrameBytes('editor-request')).toBe(LOCAL_AGENT_LIMITS.frameBytes);
+  expect(localAiHelperFrameBytes('editor-response')).toBe(LOCAL_AGENT_LIMITS.frameBytes);
+  const big = (bytes: number) => 'A'.repeat(Math.ceil(bytes / 3) * 4);
+  const response = (pngBase64: string) =>
+    LocalAiHelperEnvelopeSchema.safeParse({
+      ...editorHeader,
+      payload: {
+        kind: 'editor-response',
+        requestToken: editorToken,
+        result: { ...renderOk, pngBase64 },
+        error: null,
+      },
+    });
+  expect(response(big(20 * 1024 * 1024)).success).toBe(true);
+  expect(response(big(25 * 1024 * 1024)).success).toBe(false);
+});

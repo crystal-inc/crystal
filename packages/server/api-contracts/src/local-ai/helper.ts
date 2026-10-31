@@ -46,6 +46,8 @@ export const LOCAL_AGENT_LIMITS = {
    * 128 MiB + JSON). The helper reads lines up to this size and answers a larger one TOO_LARGE.
    */
   frameBytes: 192 * 1024 * 1024,
+  /** The decoded PNG of one `editor-response` (a rendered look); the frame is read up to `frameBytes`. */
+  editorResponseBytes: 24 * 1024 * 1024,
   headers: 64,
 } as const;
 
@@ -189,6 +191,8 @@ const LARGE_FRAME_KINDS: ReadonlySet<string> = new Set([
   'document-update',
   'document-agent-update',
   'agent-rpc',
+  'editor-request',
+  'editor-response',
 ]);
 
 /** The largest line a helper envelope of this kind may take. */
@@ -197,6 +201,152 @@ export function localAiHelperFrameBytes(kind: string): number {
     ? LOCAL_AGENT_LIMITS.frameBytes
     : LOCAL_AI_LIMITS.envelopeBytes;
 }
+
+const finiteNumber = z.number().finite();
+const RectSchema = z
+  .object({
+    x: finiteNumber,
+    y: finiteNumber,
+    width: finiteNumber,
+    height: finiteNumber,
+  })
+  .strict();
+const RotatedRectSchema = RectSchema.extend({ rotation: finiteNumber }).strict();
+const EditorTextSchema = z.string().max(2000);
+const EditorIdSchema = z.string().min(1).max(512);
+const FontSlotSchema = z
+  .object({
+    family: z.string().max(512),
+    weight: finiteNumber,
+    italic: z.boolean(),
+  })
+  .strict();
+
+export const CrystalLocalBoxWireSchema = z
+  .object({
+    x: finiteNumber,
+    y: finiteNumber,
+    width: finiteNumber,
+    height: finiteNumber,
+    rotation: finiteNumber,
+    skew: finiteNumber,
+    flipHorizontal: z.boolean(),
+  })
+  .strict();
+export type CrystalLocalBoxWire = z.infer<typeof CrystalLocalBoxWireSchema>;
+
+/** What the helper asks of the editor on the `document-subscribe` stream. */
+export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('geometry'),
+      documentId: LocalAiIdSchema,
+      crystal: z.string().max(LOCAL_AGENT_LIMITS.documentBytes),
+      rootIds: z.array(EditorIdSchema).max(2000),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('render'),
+      documentId: LocalAiIdSchema,
+      crystal: z.string().max(LOCAL_AGENT_LIMITS.documentBytes),
+      pageId: EditorIdSchema.optional(),
+      rootIds: z.array(EditorIdSchema).max(2000),
+      maxEdgePx: z.number().int().min(64).max(4096),
+      maxScale: finiteNumber.gt(0).max(4),
+      background: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .nullable(),
+    })
+    .strict(),
+]);
+export type LocalAgentEditorRequest = z.infer<typeof LocalAgentEditorRequestSchema>;
+
+export const LocalAgentGeometryResultSchema = z
+  .object({
+    op: z.literal('geometry'),
+    boxes: z.array(z.tuple([EditorIdSchema, CrystalLocalBoxWireSchema])).max(100_000),
+    textExtents: z
+      .array(
+        z.tuple([
+          EditorIdSchema,
+          z.object({ width: finiteNumber, height: finiteNumber }).strict(),
+        ]),
+      )
+      .max(100_000),
+    substitutedFontIds: z.array(z.string().max(512)).max(10_000),
+    diagnostics: z.array(EditorTextSchema).max(1000),
+  })
+  .strict();
+export type LocalAgentGeometryResult = z.infer<typeof LocalAgentGeometryResultSchema>;
+
+export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      op: z.literal('render'),
+      ok: z.literal(true),
+      pngBase64: base64(LOCAL_AGENT_LIMITS.editorResponseBytes),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      scale: finiteNumber.positive(),
+      bounds: RectSchema,
+      roots: z
+        .array(
+          z
+            .object({ id: EditorIdSchema, bounds: RectSchema, pixels: RectSchema })
+            .strict(),
+        )
+        .max(2000),
+      unpaintedRoots: z.array(EditorIdSchema).max(2000),
+      geometry: z.array(z.tuple([EditorIdSchema, RotatedRectSchema])).max(100_000),
+      geometryChangedIds: z.array(EditorIdSchema).max(100_000),
+      fontSubstitutions: z
+        .array(
+          z
+            .object({
+              requested: FontSlotSchema,
+              used: FontSlotSchema,
+              reason: z.enum([
+                'unknown-family',
+                'weight-unavailable',
+                'italic-unavailable',
+                'fetch-failed',
+              ]),
+            })
+            .strict(),
+        )
+        .max(10_000),
+      missingImages: z.array(z.string().max(512)).max(10_000),
+      diagnostics: z.array(EditorTextSchema).max(1000),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('render'),
+      ok: z.literal(false),
+      reason: z.enum([
+        'empty-scope',
+        'nothing-painted',
+        'too-large',
+        'renderer-unavailable',
+        'render-failed',
+        'timeout',
+        'busy',
+      ]),
+      detail: EditorTextSchema,
+    })
+    .strict(),
+]);
+export type LocalAgentRenderResult = z.infer<typeof LocalAgentRenderResultSchema>;
+
+export const LocalAgentEditorErrorSchema = z
+  .object({
+    code: z.enum(['unavailable', 'failed', 'too-large', 'timeout']),
+    detail: EditorTextSchema,
+  })
+  .strict();
+export type LocalAgentEditorError = z.infer<typeof LocalAgentEditorErrorSchema>;
 
 /** Local webview/Rust/helper IPC only. Never mount this schema on a server route. */
 const ProviderControlEnvelopeSchema = z
@@ -386,6 +536,24 @@ const ProviderControlEnvelopeSchema = z
         })
         .strict(),
       z.object({ kind: z.literal('document-subscription-end') }).strict(),
+      // helper -> editor, pushed on the document-subscribe stream; the editor answers editor-response.
+      z
+        .object({
+          kind: z.literal('editor-request'),
+          requestToken: LocalAiIdSchema,
+          request: LocalAgentEditorRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('editor-response'),
+          requestToken: LocalAiIdSchema,
+          result: z
+            .union([LocalAgentGeometryResultSchema, LocalAgentRenderResultSchema])
+            .nullable(),
+          error: LocalAgentEditorErrorSchema.nullable(),
+        })
+        .strict(),
       // An agent write for this document was lost (never sent); the editor answers document-sync.
       z
         .object({
@@ -402,6 +570,12 @@ const ProviderControlEnvelopeSchema = z
       value.payload.codex !== undefined ||
       value.payload.claude !== undefined,
     'At least one verified provider binding is required',
+  )
+  .refine(
+    (value) =>
+      value.payload.kind !== 'editor-response' ||
+      (value.payload.result === null) !== (value.payload.error === null),
+    'Exactly one of result and error is required',
   )
   .refine(
     (value) =>
