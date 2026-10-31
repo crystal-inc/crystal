@@ -45,6 +45,15 @@ export function useAgentPanelAvailable(): boolean {
   return crystalAi || localAgent;
 }
 
+/**
+ * A design agent can run here, whatever document is open: Crystal AI, or this device's
+ * own agent (macOS helper). Gates surfaces with no document, such as Settings › Agents.
+ */
+export function useDeviceAgentAvailable(): boolean {
+  const crystalAi = useProductCapability('crystal-ai');
+  return crystalAi || !!getClientHost().localAgent;
+}
+
 export class ProductCapabilityUnavailableError extends Error {
   readonly code = 'PRODUCT_ACCESS_REQUIRED';
   constructor() {

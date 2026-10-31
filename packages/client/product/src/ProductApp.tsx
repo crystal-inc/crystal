@@ -8,7 +8,7 @@ import {
   useProductRuntimeContext,
   type ProductRuntimeContext,
 } from '@/features/product-access/ProductAccessProvider';
-import { useProductCapability, useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
+import { useProductCapability, useDeviceAgentAvailable } from '@/features/product-access/useProductAccess';
 import { FullAccessRequired } from '@/features/product-access/ProductCapabilityBoundary';
 import { createAcquisitionContext } from '@/shared/acquisition/createAcquisitionContext';
 import { useRetireProductQueries } from '@/features/auth/queries/useRetireProductQueries';
@@ -201,7 +201,7 @@ function AppRoutes({
   const authenticated = auth.session.getSnapshot();
   const identity = useProductRuntimeContext();
   const collaboration = useProductCapability('collaboration');
-  const ai = useAgentPanelAvailable();
+  const ai = useDeviceAgentAvailable();
   const cloud = useProductCapability('cloud-projects');
   if (identity.kind === 'online' && authenticated.status !== 'authenticated')
     return null;

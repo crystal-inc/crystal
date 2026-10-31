@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import axios from 'axios';
@@ -121,6 +122,71 @@ it('local_boot_has_no_product_requests, including focus and direct gated navigat
   expect(profile).not.toHaveBeenCalled();
   expect(productRequests).toEqual([]);
 });
+it('offers Settings › Agents on Free when this device runs the design agent', async () => {
+  const lib = localLibraryFixture('library-' + crypto.randomUUID());
+  const host = platform.getClientHost();
+  vi.spyOn(platform, 'getClientHost').mockReturnValue({
+    ...host,
+    localLibrary: lib.host,
+    localAi: {
+      prepareProvider: vi.fn(async () => {}),
+      connectProvider: vi.fn(async () => ({
+        phase: 'connected' as const,
+        method: 'subscription' as const,
+        accountLabel: null,
+      })),
+    } as never,
+    localAgent: {
+      bindPrincipal: vi.fn(async () => {}),
+      fetch: vi.fn(async () => {
+        throw new Error('No helper in this test');
+      }),
+      openDocument: vi.fn(async () => {}),
+      pushEditorUpdate: vi.fn(async () => {}),
+      syncDocument: vi.fn(async () => new Uint8Array()),
+      closeDocument: vi.fn(async () => {}),
+      subscribeAgentUpdates: () => () => {},
+    },
+  });
+  const base = signedInProductAuth();
+  const auth = {
+    ...base,
+    access: {
+      read: vi.fn(async () => ({
+        schemaVersion: 1 as const,
+        userId: 'test-user',
+        edition: 'free' as const,
+        revision: '1',
+      })),
+    },
+  };
+  window.history.replaceState(null, '', '/settings/profile');
+  render(
+    <ProductApp
+      composition={{
+        screens: { editor: LocalEditor },
+        auth,
+        createServices: (context) =>
+          createProductServices({
+            context,
+            session: auth.session,
+            localLibraryHost: lib.host,
+          }),
+      }}
+    />,
+  );
+  const nav = await screen.findByRole('navigation', {
+    name: 'Settings navigation',
+  });
+  await userEvent.click(within(nav).getByRole('button', { name: 'Agents' }));
+  expect(window.location.pathname).toBe('/settings/agents');
+  const agents = await screen.findByRole('region', { name: 'Agents' });
+  expect(
+    within(agents).getByText('Connect your accounts to use agents in Crystal.'),
+  ).toBeTruthy();
+  expect(screen.queryByText(/requires full access/i)).toBeNull();
+});
+
 it('offers an unavailable-host path for a local account without native storage', async () => {
   const base = signedInProductAuth();
   const host = platform.getClientHost();

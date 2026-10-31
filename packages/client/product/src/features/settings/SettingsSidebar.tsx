@@ -1,4 +1,4 @@
-import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
+import { useDeviceAgentAvailable } from '@/features/product-access/useProductAccess';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { SettingsSection, SettingsReturnRoute } from '@/navigation/routes';
@@ -35,7 +35,7 @@ export function SettingsSidebar({
   returnTo?: SettingsReturnRoute;
 }) {
   const { navigate } = useNavigation();
-  const ai = useAgentPanelAvailable();
+  const ai = useDeviceAgentAvailable();
   return (
     <nav
       aria-label='Settings navigation'
