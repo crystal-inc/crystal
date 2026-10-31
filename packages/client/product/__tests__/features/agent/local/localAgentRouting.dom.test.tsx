@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { transferableAbortController } from 'node:util';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { WorkspaceRef } from '@repo/workspace';
 import * as platform from '@/platform';
 import type { ProductServices } from '@/composition';
@@ -21,10 +22,26 @@ import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { fakeLocalAgentHost } from './_fakeLocalAgentHost';
 
 const owned: ProductServices[] = [];
+// Match Node's Request signal brand while these DOM tests exercise real transport routing.
+beforeEach(() => {
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+});
 afterEach(async () => {
   cleanup();
   await Promise.allSettled(owned.splice(0).map((s) => s.dispose?.()));
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const localRef: WorkspaceRef = {
