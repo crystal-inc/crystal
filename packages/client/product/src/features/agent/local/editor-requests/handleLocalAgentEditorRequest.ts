@@ -1,6 +1,7 @@
 import {
   LOCAL_AGENT_EDITOR_TIMEOUTS,
   type LocalAgentEditorRequest,
+  type LocalAgentCaptureResult,
   type LocalAgentGeometryResult,
   type LocalAgentRenderResult,
 } from '@repo/api-contracts/local-ai/helper';
@@ -18,11 +19,17 @@ import {
 } from './localEditorFonts';
 import { measureLocalGeometry } from './measureLocalGeometry';
 import { renderLocalLook } from './renderLocalLook';
+import { captureLocalPage } from './captureLocalPage';
+import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import type { BrowserHost } from '@/platform';
+import type { FontFamilyResolver } from '@repo/workspace/web-import';
 
 export type LocalAgentEditorRequestHandler = (
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
-) => Promise<LocalAgentGeometryResult | LocalAgentRenderResult>;
+) => Promise<
+  LocalAgentGeometryResult | LocalAgentRenderResult | LocalAgentCaptureResult
+>;
 
 export interface LocalAgentEditorRequestDeps {
   /** The open local document with this id, if any. */
@@ -31,6 +38,8 @@ export interface LocalAgentEditorRequestDeps {
   provider(): TextLayoutMetricsProvider | null;
   rasterizer(): SceneRasterizerV1;
   readonly fonts: FontResourceSource;
+  readonly browser?: BrowserHost;
+  readonly resolveFontFamily?: FontFamilyResolver;
 }
 
 /**
@@ -46,11 +55,15 @@ export async function handleLocalAgentEditorRequest(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
-): Promise<LocalAgentGeometryResult | LocalAgentRenderResult> {
+): Promise<
+  LocalAgentGeometryResult | LocalAgentRenderResult | LocalAgentCaptureResult
+> {
   const budgetMs =
     request.op === 'geometry'
       ? LOCAL_AGENT_EDITOR_TIMEOUTS.geometryMs
-      : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
+      : request.op === 'capture-page'
+        ? LOCAL_AGENT_EDITOR_TIMEOUTS.captureMs
+        : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
   const deadline = new AbortController();
   const timer = setTimeout(
     () =>
@@ -72,7 +85,10 @@ export async function handleLocalAgentEditorRequest(
 
 /** `work`, or the signal's reason once it aborts, whichever comes first. */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
+  if (signal.aborted) {
+    void work.catch(() => undefined);
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener('abort', onAbort, { once: true });
@@ -86,7 +102,9 @@ async function answer(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
-): Promise<LocalAgentGeometryResult | LocalAgentRenderResult> {
+): Promise<
+  LocalAgentGeometryResult | LocalAgentRenderResult | LocalAgentCaptureResult
+> {
   const doc = deps.findDocument(request.documentId);
   if (!doc)
     throw new LocalAgentEditorRequestError(
@@ -94,6 +112,18 @@ async function answer(
       'the document is not open in the editor',
     );
   signal.throwIfAborted();
+  if (request.op === 'capture-page') {
+    if (!deps.browser)
+      throw new LocalAgentEditorRequestError(
+        'unavailable',
+        'Native page capture is unavailable.',
+      );
+    return captureLocalPage(request, {
+      browser: deps.browser,
+      signal,
+      resolveFontFamily: deps.resolveFontFamily ?? resolveAvailableFontFamily,
+    });
+  }
   if (request.op === 'geometry')
     return measureLocalGeometry(request, {
       provider: deps.provider(),
@@ -122,6 +152,8 @@ export function createLocalAgentEditorRequestHandler(
     rasterizer: () =>
       (rasterizer ??= createSceneRasterizer(getClientHost().detachedRenderer)),
     fonts: editorFontResourceSource,
+    browser: getClientHost().browser,
+    resolveFontFamily: resolveAvailableFontFamily,
   };
   return (request, signal) =>
     handleLocalAgentEditorRequest(request, signal, deps);

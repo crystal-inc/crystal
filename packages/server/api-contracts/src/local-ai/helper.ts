@@ -170,16 +170,23 @@ export function exceedsLocalAgentLimit(
 ): boolean {
   switch (payload.kind) {
     case 'agent-rpc':
-      return base64DecodedBytes(payload.body) > LOCAL_AGENT_LIMITS.documentBytes;
+      return (
+        base64DecodedBytes(payload.body) > LOCAL_AGENT_LIMITS.documentBytes
+      );
     case 'document-open':
       return (
         base64DecodedBytes(payload.snapshot) > LOCAL_AGENT_LIMITS.documentBytes
       );
     case 'document-update':
     case 'document-agent-update':
-      return base64DecodedBytes(payload.update) > LOCAL_AGENT_LIMITS.updateBytes;
+      return (
+        base64DecodedBytes(payload.update) > LOCAL_AGENT_LIMITS.updateBytes
+      );
     case 'document-sync':
-      return base64DecodedBytes(payload.stateVector) > LOCAL_AGENT_LIMITS.stateVectorBytes;
+      return (
+        base64DecodedBytes(payload.stateVector) >
+        LOCAL_AGENT_LIMITS.stateVectorBytes
+      );
     default:
       return false;
   }
@@ -211,7 +218,9 @@ const RectSchema = z
     height: finiteNumber,
   })
   .strict();
-const RotatedRectSchema = RectSchema.extend({ rotation: finiteNumber }).strict();
+const RotatedRectSchema = RectSchema.extend({
+  rotation: finiteNumber,
+}).strict();
 const EditorTextSchema = z.string().max(2000);
 const EditorIdSchema = z.string().min(1).max(512);
 const FontSlotSchema = z
@@ -243,10 +252,18 @@ export type CrystalLocalBoxWire = z.infer<typeof CrystalLocalBoxWireSchema>;
 export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
   geometryMs: 20_000,
   renderMs: 60_000,
+  captureMs: 120_000,
 } as const;
 
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('capture-page'),
+      documentId: LocalAiIdSchema,
+      url: z.string().min(1).max(8192),
+    })
+    .strict(),
   z
     .object({
       op: z.literal('geometry'),
@@ -271,12 +288,16 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
     })
     .strict(),
 ]);
-export type LocalAgentEditorRequest = z.infer<typeof LocalAgentEditorRequestSchema>;
+export type LocalAgentEditorRequest = z.infer<
+  typeof LocalAgentEditorRequestSchema
+>;
 
 export const LocalAgentGeometryResultSchema = z
   .object({
     op: z.literal('geometry'),
-    boxes: z.array(z.tuple([EditorIdSchema, CrystalLocalBoxWireSchema])).max(100_000),
+    boxes: z
+      .array(z.tuple([EditorIdSchema, CrystalLocalBoxWireSchema]))
+      .max(100_000),
     textExtents: z
       .array(
         z.tuple([
@@ -289,7 +310,9 @@ export const LocalAgentGeometryResultSchema = z
     diagnostics: z.array(EditorTextSchema).max(1000),
   })
   .strict();
-export type LocalAgentGeometryResult = z.infer<typeof LocalAgentGeometryResultSchema>;
+export type LocalAgentGeometryResult = z.infer<
+  typeof LocalAgentGeometryResultSchema
+>;
 
 export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
   z
@@ -304,12 +327,18 @@ export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
       roots: z
         .array(
           z
-            .object({ id: EditorIdSchema, bounds: RectSchema, pixels: RectSchema })
+            .object({
+              id: EditorIdSchema,
+              bounds: RectSchema,
+              pixels: RectSchema,
+            })
             .strict(),
         )
         .max(2000),
       unpaintedRoots: z.array(EditorIdSchema).max(2000),
-      geometry: z.array(z.tuple([EditorIdSchema, RotatedRectSchema])).max(100_000),
+      geometry: z
+        .array(z.tuple([EditorIdSchema, RotatedRectSchema]))
+        .max(100_000),
       geometryChangedIds: z.array(EditorIdSchema).max(100_000),
       fontSubstitutions: z
         .array(
@@ -348,11 +377,81 @@ export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
     })
     .strict(),
 ]);
-export type LocalAgentRenderResult = z.infer<typeof LocalAgentRenderResultSchema>;
+export type LocalAgentRenderResult = z.infer<
+  typeof LocalAgentRenderResultSchema
+>;
+
+/** Bounds match durable reference captures; byte counts are decoded, never base64 length. */
+export const LOCAL_AGENT_CAPTURE_LIMITS = {
+  crystalChars: 8 * 1024 * 1024,
+  screenshotBytes: 16 * 1024 * 1024,
+  totalBytes: 24 * 1024 * 1024,
+  warnings: 10,
+  warningChars: 512,
+} as const;
+
+export const LocalAgentCaptureImageSchema = z
+  .object({
+    mediaType: z.enum(['image/png', 'image/jpeg']),
+    base64: base64(LOCAL_AGENT_CAPTURE_LIMITS.screenshotBytes).refine(
+      (value) =>
+        value.length > 0 &&
+        base64DecodedBytes(value) <= LOCAL_AGENT_CAPTURE_LIMITS.screenshotBytes,
+      'Capture screenshot is empty or exceeds byte limit',
+    ),
+  })
+  .strict();
+export const LocalAgentCaptureResultSchema = z
+  .object({
+    op: z.literal('capture-page'),
+    crystal: z.string().max(LOCAL_AGENT_CAPTURE_LIMITS.crystalChars),
+    screenshot: LocalAgentCaptureImageSchema.nullable(),
+    warnings: z
+      .array(z.string().max(LOCAL_AGENT_CAPTURE_LIMITS.warningChars))
+      .max(LOCAL_AGENT_CAPTURE_LIMITS.warnings),
+  })
+  .strict()
+  .refine(
+    (result) =>
+      new TextEncoder().encode(
+        JSON.stringify({
+          ...result,
+          screenshot: result.screenshot
+            ? { ...result.screenshot, base64: '' }
+            : null,
+        }),
+      ).byteLength +
+        (result.screenshot
+          ? base64DecodedBytes(result.screenshot.base64)
+          : 0) <=
+      LOCAL_AGENT_CAPTURE_LIMITS.totalBytes,
+    'Capture response exceeds decoded byte limit',
+  );
+export type LocalAgentCaptureResult = z.infer<
+  typeof LocalAgentCaptureResultSchema
+>;
+
+export const LocalAgentEditorResultSchema = z.union([
+  LocalAgentGeometryResultSchema,
+  LocalAgentRenderResultSchema,
+  LocalAgentCaptureResultSchema,
+]);
+export type LocalAgentEditorResult = z.infer<
+  typeof LocalAgentEditorResultSchema
+>;
 
 export const LocalAgentEditorErrorSchema = z
   .object({
-    code: z.enum(['unavailable', 'failed', 'too-large', 'timeout']),
+    code: z.enum([
+      'unavailable',
+      'failed',
+      'too-large',
+      'timeout',
+      'capture-refused',
+      'capture-busy',
+      'capture-failed',
+      'capture-timeout',
+    ]),
     detail: EditorTextSchema,
   })
   .strict();
@@ -549,6 +648,12 @@ const ProviderControlEnvelopeSchema = z
       // helper -> editor, pushed on the document-subscribe stream; the editor answers editor-response.
       z
         .object({
+          kind: z.literal('editor-request-cancel'),
+          requestToken: LocalAiIdSchema,
+        })
+        .strict(),
+      z
+        .object({
           kind: z.literal('editor-request'),
           requestToken: LocalAiIdSchema,
           request: LocalAgentEditorRequestSchema,
@@ -558,9 +663,7 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('editor-response'),
           requestToken: LocalAiIdSchema,
-          result: z
-            .union([LocalAgentGeometryResultSchema, LocalAgentRenderResultSchema])
-            .nullable(),
+          result: LocalAgentEditorResultSchema.nullable(),
           error: LocalAgentEditorErrorSchema.nullable(),
         })
         .strict(),

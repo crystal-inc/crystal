@@ -828,3 +828,63 @@ it('a failed close clears only its own incomplete delivery state and preserves i
   expect(delivered).toHaveBeenLastCalledWith({ kind: 'update', documentId: 'doc-1', update: new Uint8Array([4]) });
   expect(invoke.mock.calls.filter(([command]) => command === 'local_agent_document_subscribe')).toHaveLength(1);
 });
+
+it('cancels one editor token while its subscription remains active and ignores its late result', async () => {
+  const { host, invoke, channels } = nativeBridge();
+  const listener = vi.fn();
+  host.subscribeAgentUpdates(listener);
+  let signal: AbortSignal | undefined;
+  let finish!: (value: typeof GEOMETRY_RESULT) => void;
+  host.handleEditorRequests((_request, seen) => {
+    signal = seen;
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    {
+      kind: 'editor-request',
+      requestToken: 'cancel-me',
+      request: GEOMETRY_REQUEST,
+    },
+    { kind: 'editor-request-cancel', requestToken: 'cancel-me' },
+    { kind: 'editor-request-cancel', requestToken: 'cancel-me' },
+    { kind: 'document-resync-required', documentId: 'doc-1' },
+  ]);
+  expect(signal?.aborted).toBe(true);
+  finish(GEOMETRY_RESULT);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(editorResponses(invoke)).toEqual([]);
+  expect(listener).toHaveBeenCalledWith({
+    kind: 'resync',
+    documentId: 'doc-1',
+  });
+  expect(
+    invoke.mock.calls.filter(
+      ([name]) => name === 'local_agent_document_subscribe',
+    ),
+  ).toHaveLength(1);
+});
+it('closes pending editor work as soon as its document closes', async () => {
+  const { host, channels } = nativeBridge((command) =>
+    command === 'local_agent_document' ? { kind: 'ok' } : undefined,
+  );
+  host.subscribeAgentUpdates(() => {});
+  let signal: AbortSignal | undefined;
+  host.handleEditorRequests((_request, seen) => {
+    signal = seen;
+    return new Promise(() => {});
+  });
+  await vi.waitFor(() => expect(channels).toHaveLength(1));
+  frames(channels[0]!, 'native-1', [
+    {
+      kind: 'editor-request',
+      requestToken: 'close-me',
+      request: GEOMETRY_REQUEST,
+    },
+  ]);
+  const closing = host.closeDocument('doc-1');
+  expect(signal?.aborted).toBe(true);
+  await closing;
+});

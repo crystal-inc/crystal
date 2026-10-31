@@ -1,14 +1,12 @@
 import {
   LOCAL_AGENT_LIMITS,
   LocalAgentEditorRequestSchema,
-  LocalAgentGeometryResultSchema,
-  LocalAgentRenderResultSchema,
+  LocalAgentEditorResultSchema,
   createLocalAgentUpdateAssembler,
   localAgentUpdateParts,
   type LocalAgentEditorError,
   type LocalAgentEditorRequest,
-  type LocalAgentGeometryResult,
-  type LocalAgentRenderResult,
+  type LocalAgentEditorResult,
   type LocalAgentUpdatePart,
 } from '@repo/api-contracts/local-ai/helper';
 import { devTrace } from '@repo/shared';
@@ -21,7 +19,7 @@ import {
 type EditorRequestHandler = (
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
-) => Promise<LocalAgentGeometryResult | LocalAgentRenderResult>;
+) => Promise<LocalAgentEditorResult>;
 /** The helper's cap on an editor error's `detail`. */
 const MAX_EDITOR_ERROR_DETAIL = 2000;
 /** How much of a failed post's error a trace entry keeps. */
@@ -162,6 +160,18 @@ export function createNativeLocalAgentHost(
   const agentParts = createLocalAgentUpdateAssembler();
   /** The one handler answering the helper's editor requests, or none. */
   let editorHandler: EditorRequestHandler | null = null;
+  /** Owned in-flight requests only; completed and cancelled tokens retain no state. */
+  const editorWork = new Map<
+    string,
+    { documentId: string; controller: AbortController }
+  >();
+  const cancelEditorDocument = (documentId: string) => {
+    for (const work of editorWork.values())
+      if (work.documentId === documentId)
+        work.controller.abort(
+          new DOMException('The document closed', 'AbortError'),
+        );
+  };
   /** Aborts the editor requests the live subscription carried, once it ends or is replaced. */
   let subscriptionRequests = new AbortController();
   const retireSubscriptionRequests = () => {
@@ -180,7 +190,7 @@ export function createNativeLocalAgentHost(
     requestToken: string,
     op: LocalAgentEditorRequest['op'] | null,
     answer:
-      | { result: LocalAgentGeometryResult | LocalAgentRenderResult }
+      | { result: LocalAgentEditorResult }
       | { error: LocalAgentEditorError },
   ) => {
     void invoke('local_agent_editor_response', {
@@ -216,15 +226,33 @@ export function createNativeLocalAgentHost(
           detail: 'the editor is not answering agent requests',
         },
       });
+    if (editorWork.has(requestToken) || editorWork.size >= 8)
+      return answerEditorRequest(requestToken, op, {
+        error: {
+          code: op === 'capture-page' ? 'capture-busy' : 'failed',
+          detail: 'too many editor requests or a duplicate token',
+        },
+      });
+    const work = {
+      documentId: parsed.data.documentId,
+      controller: new AbortController(),
+    };
+    editorWork.set(requestToken, work);
+    const bounded = AbortSignal.any([signal, work.controller.signal]);
+    const clean = () => {
+      if (editorWork.get(requestToken) === work)
+        editorWork.delete(requestToken);
+    };
+    bounded.addEventListener('abort', clean, { once: true });
     void (async () => {
       try {
-        const result = await handler(parsed.data, signal);
+        bounded.throwIfAborted();
+        const result = await handler(parsed.data, bounded);
+        if (bounded.aborted) return;
         // The helper refuses a malformed answer whole: say so here instead.
         const valid =
           result.op === parsed.data.op &&
-          (result.op === 'geometry'
-            ? LocalAgentGeometryResultSchema.safeParse(result).success
-            : LocalAgentRenderResultSchema.safeParse(result).success);
+          LocalAgentEditorResultSchema.safeParse(result).success;
         answerEditorRequest(
           requestToken,
           op,
@@ -233,14 +261,20 @@ export function createNativeLocalAgentHost(
             : { error: { code: 'failed', detail: 'invalid editor result' } },
         );
       } catch (error) {
+        if (bounded.aborted) return;
         answerEditorRequest(requestToken, op, {
           error: {
             // A handler refuses with a specific code through the typed error; anything else failed.
             code:
-              error instanceof LocalAgentEditorRequestError ? error.code : 'failed',
+              error instanceof LocalAgentEditorRequestError
+                ? error.code
+                : 'failed',
             detail: errorDetail(error),
           },
         });
+      } finally {
+        bounded.removeEventListener('abort', clean);
+        clean();
       }
     })();
   };
@@ -314,6 +348,20 @@ export function createNativeLocalAgentHost(
           expected++;
           seen.add(documentId);
           deliver({ kind: 'resync', documentId });
+        } else if (payload.kind === 'editor-request-cancel') {
+          const requestToken = stringField(payload, 'requestToken');
+          if (
+            requestToken.length === 0 ||
+            requestToken.length > 512 ||
+            Object.keys(payload).length !== 2
+          )
+            throw agentError('INVALID_FRAME');
+          expected++;
+          editorWork
+            .get(requestToken)
+            ?.controller.abort(
+              new DOMException('The agent request ended', 'AbortError'),
+            );
         } else if (payload.kind === 'editor-request') {
           const requestToken = stringField(payload, 'requestToken');
           if (requestToken.length === 0 || requestToken.length > 512)
@@ -498,6 +546,7 @@ export function createNativeLocalAgentHost(
     },
 
     async openDocument(documentId, snapshot) {
+      cancelEditorDocument(documentId);
       documentOwners.set(documentId, {});
       seen.add(documentId);
       owed.delete(documentId);
@@ -539,6 +588,7 @@ export function createNativeLocalAgentHost(
     },
 
     async closeDocument(documentId) {
+      cancelEditorDocument(documentId);
       const owner = documentOwners.get(documentId);
       const principal = principalGeneration;
       try {
@@ -546,7 +596,10 @@ export function createNativeLocalAgentHost(
         // ownership alive until that delivery drains, including while close is pending.
         await documentFrame({ kind: 'document-close', documentId });
       } finally {
-        if (principal === principalGeneration && documentOwners.get(documentId) === owner) {
+        if (
+          principal === principalGeneration &&
+          documentOwners.get(documentId) === owner
+        ) {
           documentOwners.delete(documentId);
           seen.delete(documentId);
           owed.delete(documentId);
