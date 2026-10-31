@@ -40,6 +40,7 @@ export function usePointerOwnership(options: PointerOwnershipOptions) {
     if (pointerId.current !== null) return;
     event.preventDefault();
     event.stopPropagation();
+    event.currentTarget.focus({ preventScroll: true });
     pointerId.current = event.pointerId;
     captureTarget.current = event.currentTarget;
     if (typeof event.currentTarget.setPointerCapture === 'function') {
