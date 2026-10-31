@@ -50,6 +50,7 @@ function fakeHost() {
         listener = undefined;
       };
     }),
+    handleEditorRequests: vi.fn(() => () => undefined),
   } satisfies LocalAgentHost;
   return {
     host: host as LocalAgentHost & typeof host,

@@ -538,10 +538,11 @@ mod tests {
         assert!(!lock(&inner).pending.contains_key("rpc"));
         route_frame(&inner, 1, frame("sub", 0, json!({"kind":"document-agent-update","documentId":"d","update":"AA=="}))).unwrap();
         route_frame(&inner, 1, frame("sub", 1, json!({"kind":"document-resync-required","documentId":"d"}))).unwrap();
-        assert!(lock(&inner).pending.contains_key("sub"));
-        route_frame(&inner, 1, frame("sub", 2, json!({"kind":"document-subscription-end"}))).unwrap();
+        route_frame(&inner, 1, frame("sub", 2, json!({"kind":"editor-request","requestToken":"t","request":{"op":"geometry"}}))).unwrap();
+        assert!(lock(&inner).pending.contains_key("sub"), "an editor request does not end the subscription");
+        route_frame(&inner, 1, frame("sub", 3, json!({"kind":"document-subscription-end"}))).unwrap();
         assert!(!lock(&inner).pending.contains_key("sub"));
-        assert_eq!(frames.lock().unwrap().len(), 3);
+        assert_eq!(frames.lock().unwrap().len(), 4);
     }
 
     #[test]

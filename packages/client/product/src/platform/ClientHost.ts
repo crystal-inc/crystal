@@ -14,6 +14,11 @@ import type {
 } from '@repo/renderer/render-core/trace';
 import type { RGBA } from '@repo/paint';
 import type {
+  LocalAgentEditorRequest,
+  LocalAgentGeometryResult,
+  LocalAgentRenderResult,
+} from '@repo/api-contracts/local-ai/helper';
+import type {
   AgentModelDiscovery,
   ManagedProvider,
   ProviderConnectionRequest,
@@ -518,6 +523,19 @@ export interface LocalAgentHost {
   closeDocument(documentId: string): Promise<void>;
   subscribeAgentUpdates(
     listener: (update: LocalAgentUpdate) => void,
+  ): () => void;
+  /**
+   * Answers what the agent asks of the editor (a design's geometry, a rendered look) on the
+   * agent-updates subscription. One handler: a second registration replaces the first, and
+   * the returned function removes it only while it is still the registered one. Without a
+   * handler a request is answered `unavailable` at once; a throw is answered `failed`. The
+   * signal aborts when the subscription that carried the request ends.
+   */
+  handleEditorRequests(
+    handler: (
+      request: LocalAgentEditorRequest,
+      signal: AbortSignal,
+    ) => Promise<LocalAgentGeometryResult | LocalAgentRenderResult>,
   ): () => void;
 }
 

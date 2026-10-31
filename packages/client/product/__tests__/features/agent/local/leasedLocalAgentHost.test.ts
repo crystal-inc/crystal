@@ -30,6 +30,7 @@ function helper() {
     }),
     closeDocument: vi.fn(async () => {}),
     subscribeAgentUpdates: vi.fn(() => () => undefined),
+    handleEditorRequests: vi.fn(() => () => undefined),
   } satisfies LocalAgentHost;
   return {
     host,
@@ -92,4 +93,15 @@ it('document operations are replayed after a rebind, being idempotent', async ()
   await expect(host.syncDocument('doc', new Uint8Array([0]))).resolves.toEqual(new Uint8Array([0]));
   await expect(host.pushEditorUpdate('doc', new Uint8Array([2]))).resolves.toBeUndefined();
   expect(raw.syncDocument).toHaveBeenCalledTimes(2);
+});
+
+it('hands editor request handlers to the host without binding', () => {
+  const { leased: host, host: raw } = leased();
+  const handler = async () => {
+    throw new Error('unused');
+  };
+  const stop = host.handleEditorRequests(handler);
+  expect(raw.handleEditorRequests).toHaveBeenCalledWith(handler);
+  expect(raw.bindPrincipal).not.toHaveBeenCalled();
+  expect(stop).toEqual(expect.any(Function));
 });

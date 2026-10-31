@@ -146,6 +146,7 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
       syncDocument: vi.fn(async () => new Uint8Array()),
       closeDocument: vi.fn(async () => {}),
       subscribeAgentUpdates: () => () => {},
+      handleEditorRequests: () => () => {},
     },
   });
   const base = signedInProductAuth();

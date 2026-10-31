@@ -108,6 +108,22 @@ pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: S
     Ok(())
 }
 
+/// The editor's one answer to an `editor-request` the helper pushed on the document
+/// subscription: exactly one of `result` and `error` (the helper validates their shape).
+fn editor_response_payload(request_token: String, result: Value, error: Value) -> Result<Value, String> {
+    if request_token.is_empty() || request_token.len() > 512 || result.is_null() == error.is_null() {
+        return Err("LOCAL_AGENT_INVALID_EDITOR_RESPONSE".into());
+    }
+    Ok(json!({"kind":"editor-response","requestToken":request_token,"result":result,"error":error}))
+}
+
+#[tauri::command]
+pub async fn local_agent_editor_response(webview: tauri::Webview, request_token: String, result: Value, error: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    crate::browser::trusted_caller(&webview)?;
+    expect_kind(&state, editor_response_payload(request_token, result, error)?, "ok").await?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"cancel","fence":fence}), "ok").await?;
@@ -226,5 +242,43 @@ mod tests {
             assert!(!super::is_document_frame(Some(kind)), "{kind}");
         }
         assert!(!super::is_document_frame(None));
+    }
+
+    #[test]
+    fn editor_response_carries_exactly_one_answer() {
+        use serde_json::{json, Value};
+        let result = json!({"op":"geometry","boxes":[],"textExtents":[],"substitutedFontIds":[],"diagnostics":[]});
+        let error = json!({"code":"failed","detail":"boom"});
+        assert_eq!(
+            super::editor_response_payload("t-1".into(), result.clone(), Value::Null).unwrap(),
+            json!({"kind":"editor-response","requestToken":"t-1","result":result,"error":null}),
+        );
+        assert_eq!(
+            super::editor_response_payload("t-1".into(), Value::Null, error.clone()).unwrap(),
+            json!({"kind":"editor-response","requestToken":"t-1","result":null,"error":error}),
+        );
+        for (token, result, error) in [
+            ("t", Value::Null, Value::Null),
+            ("t", result.clone(), error.clone()),
+            ("", result.clone(), Value::Null),
+        ] {
+            assert!(super::editor_response_payload(token.into(), result, error).is_err());
+        }
+        assert!(super::editor_response_payload("x".repeat(513), result, Value::Null).is_err());
+    }
+
+    #[test]
+    fn a_rendered_look_fits_one_helper_frame() {
+        use serde_json::{json, Value};
+        // A 24 MiB PNG (the contract's cap) is ~32 MiB of base64, well under the frame cap.
+        let png = "A".repeat(32 * 1024 * 1024);
+        let payload = super::editor_response_payload(
+            "t".into(),
+            json!({"op":"render","ok":true,"pngBase64":png}),
+            Value::Null,
+        ).unwrap();
+        let frame = json!({"version":1,"requestId":"r","sequence":0,"payload":payload});
+        super::protocol::validate_frame(&frame).unwrap();
+        assert!(serde_json::to_vec(&frame).unwrap().len() < super::protocol::MAX_FRAME_BYTES);
     }
 }

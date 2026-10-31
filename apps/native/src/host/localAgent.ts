@@ -1,10 +1,24 @@
 import {
   LOCAL_AGENT_LIMITS,
+  LocalAgentEditorRequestSchema,
+  LocalAgentGeometryResultSchema,
+  LocalAgentRenderResultSchema,
   createLocalAgentUpdateAssembler,
   localAgentUpdateParts,
+  type LocalAgentEditorError,
+  type LocalAgentEditorRequest,
+  type LocalAgentGeometryResult,
+  type LocalAgentRenderResult,
   type LocalAgentUpdatePart,
 } from '@repo/api-contracts/local-ai/helper';
 import type { LocalAgentHost, LocalAgentUpdate } from '@repo/product/platform';
+
+type EditorRequestHandler = (
+  request: LocalAgentEditorRequest,
+  signal: AbortSignal,
+) => Promise<LocalAgentGeometryResult | LocalAgentRenderResult>;
+/** The helper's cap on an editor error's `detail`. */
+const MAX_EDITOR_ERROR_DETAIL = 2000;
 
 type NativeInvoke = (
   command: string,
@@ -79,6 +93,11 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   );
 }
 
+function errorDetail(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return (text || 'editor request failed').slice(0, MAX_EDITOR_ERROR_DETAIL);
+}
+
 function stringField(payload: Payload, key: string): string {
   const value = payload[key];
   if (typeof value !== 'string') throw agentError('INVALID_FRAME');
@@ -130,6 +149,70 @@ export function createNativeLocalAgentHost(
   let boundPrincipal: string | null = null;
   /** Agent updates arriving in parts, per document, until their last part. */
   const agentParts = createLocalAgentUpdateAssembler();
+  /** The one handler answering the helper's editor requests, or none. */
+  let editorHandler: EditorRequestHandler | null = null;
+  /** Aborts the editor requests the live subscription carried, once it ends or is replaced. */
+  let subscriptionRequests = new AbortController();
+  const retireSubscriptionRequests = () => {
+    subscriptionRequests.abort(
+      new DOMException('The agent subscription ended', 'AbortError'),
+    );
+    subscriptionRequests = new AbortController();
+  };
+
+  /** Posts exactly one answer for an editor request; a failed post is the helper's to time out. */
+  const answerEditorRequest = (
+    requestToken: string,
+    answer:
+      | { result: LocalAgentGeometryResult | LocalAgentRenderResult }
+      | { error: LocalAgentEditorError },
+  ) => {
+    void invoke('local_agent_editor_response', {
+      requestToken,
+      result: 'result' in answer ? answer.result : null,
+      error: 'error' in answer ? answer.error : null,
+    }).catch(() => undefined);
+  };
+
+  const serveEditorRequest = (
+    requestToken: string,
+    raw: unknown,
+    signal: AbortSignal,
+  ) => {
+    const parsed = LocalAgentEditorRequestSchema.safeParse(raw);
+    if (!parsed.success)
+      return answerEditorRequest(requestToken, {
+        error: { code: 'failed', detail: 'invalid editor request' },
+      });
+    const handler = editorHandler;
+    if (!handler)
+      return answerEditorRequest(requestToken, {
+        error: {
+          code: 'unavailable',
+          detail: 'the editor is not answering agent requests',
+        },
+      });
+    void (async () => {
+      try {
+        const result = await handler(parsed.data, signal);
+        // The helper refuses a malformed answer whole: say so here instead.
+        const valid =
+          result.op === 'geometry'
+            ? LocalAgentGeometryResultSchema.safeParse(result).success
+            : LocalAgentRenderResultSchema.safeParse(result).success;
+        answerEditorRequest(
+          requestToken,
+          valid
+            ? { result }
+            : { error: { code: 'failed', detail: 'invalid editor result' } },
+        );
+      } catch (error) {
+        answerEditorRequest(requestToken, {
+          error: { code: 'failed', detail: errorDetail(error) },
+        });
+      }
+    })();
+  };
 
   const deliver = (update: LocalAgentUpdate) => {
     if (listeners.size === 0) {
@@ -147,6 +230,8 @@ export function createNativeLocalAgentHost(
   function subscribe() {
     const token = {};
     subscription = token;
+    retireSubscriptionRequests();
+    const requests = subscriptionRequests;
     let expected = 0;
     // Parts of a subscription that ended never complete: what they carried is resynced.
     agentParts.clear();
@@ -154,6 +239,7 @@ export function createNativeLocalAgentHost(
       if (subscription !== token) return;
       subscription = null;
       agentParts.clear();
+      retireSubscriptionRequests();
       if (listeners.size === 0) {
         for (const documentId of seen) owed.add(documentId);
         return;
@@ -197,6 +283,12 @@ export function createNativeLocalAgentHost(
           expected++;
           seen.add(documentId);
           deliver({ kind: 'resync', documentId });
+        } else if (payload.kind === 'editor-request') {
+          const requestToken = stringField(payload, 'requestToken');
+          if (requestToken.length === 0 || requestToken.length > 512)
+            throw agentError('INVALID_FRAME');
+          expected++;
+          serveEditorRequest(requestToken, payload.request, requests.signal);
         } else end();
       } catch {
         end();
@@ -228,6 +320,7 @@ export function createNativeLocalAgentHost(
         // document is owed a resync once a principal is bound again.
         boundPrincipal = null;
         subscription = null;
+        retireSubscriptionRequests();
         for (const documentId of seen) owed.add(documentId);
         return;
       }
@@ -433,6 +526,13 @@ export function createNativeLocalAgentHost(
       }
       return () => {
         listeners.delete(listener);
+      };
+    },
+
+    handleEditorRequests(handler) {
+      editorHandler = handler;
+      return () => {
+        if (editorHandler === handler) editorHandler = null;
       };
     },
   };
