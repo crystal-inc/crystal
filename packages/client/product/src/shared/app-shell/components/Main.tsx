@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef } from 'react';
+import type { ComponentPropsWithRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 export function AppShellMain({
@@ -6,7 +6,7 @@ export function AppShellMain({
   className,
   style,
   ...props
-}: ComponentPropsWithoutRef<'main'>) {
+}: ComponentPropsWithRef<'main'>) {
   return (
     <main
       className={cn('relative flex min-h-0 min-w-0 w-full flex-col', className)}

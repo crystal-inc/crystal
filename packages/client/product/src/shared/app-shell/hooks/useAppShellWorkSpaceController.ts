@@ -1,7 +1,4 @@
-import {
-  usePanelController,
-  type PanelPersistence,
-} from '@/shared/panel';
+import { usePanelController, type PanelPersistence } from '@/shared/panel';
 import {
   WORK_SPACE_DEFAULT_WIDTH,
   WORK_SPACE_MAX_WIDTH,
@@ -11,6 +8,8 @@ import {
 interface AppShellWorkSpaceControllerOptions {
   persistence?: PanelPersistence;
   openInitially?: boolean;
+  defaultSize?: number;
+  defaultCollapsed?: boolean;
 }
 
 /**
@@ -30,11 +29,13 @@ interface AppShellWorkSpaceControllerOptions {
 export function useAppShellWorkSpaceController({
   persistence,
   openInitially = false,
+  defaultSize = WORK_SPACE_DEFAULT_WIDTH,
+  defaultCollapsed = true,
 }: AppShellWorkSpaceControllerOptions = {}) {
   return usePanelController({
     side: 'left',
-    defaultSize: WORK_SPACE_DEFAULT_WIDTH,
-    defaultCollapsed: true,
+    defaultSize,
+    defaultCollapsed,
     initialCollapsed: openInitially ? false : undefined,
     minSize: WORK_SPACE_MIN_WIDTH,
     maxSize: WORK_SPACE_MAX_WIDTH,

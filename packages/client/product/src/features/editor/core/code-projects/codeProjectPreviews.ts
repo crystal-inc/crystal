@@ -2,7 +2,7 @@ import type {
   CodeProject,
   CodeProjectLocalInput,
   CodeProjectPreviewState,
-  CodeProjectResult,
+  CodeProjectLocalResult,
 } from '@repo/api-contracts';
 
 export interface CodeProjectReference {
@@ -49,7 +49,7 @@ export function createCodeProjectPreviews(
     input: CodeProjectLocalInput,
     operationId: string,
     signal?: AbortSignal,
-  ) => Promise<CodeProjectResult>,
+  ) => Promise<CodeProjectLocalResult>,
 ) {
   const lifetime = new AbortController();
   const entries = new Map<string, ReturnType<typeof createEntry>>();

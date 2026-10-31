@@ -44,6 +44,7 @@ function fixture(count = 2) {
   const live = {
     selection: nodeSelection(ids),
     components: emptyComponentIndex as ComponentIndexReader,
+    editable: true,
     scale: 1,
     pan: 0,
     editing: null as string | null,
@@ -55,6 +56,7 @@ function fixture(count = 2) {
   const tokenStore = { getVersion: () => live.tokenVersion };
   const ctx = {
     state: {
+      isEditable: () => live.editable,
       getGraph: () => graph,
       getActivePageId: () => live.page,
       getComponentIndex: () => live.components,
@@ -76,6 +78,29 @@ function fixture(count = 2) {
 }
 
 describe('SelectionChromePreparation', () => {
+  it('invalidates held selection policy when edit permission changes without a scene change', () => {
+    const f = fixture();
+    try {
+      const editable = f.owner.read();
+      expect(
+        editable.selectionChrome?.selection.some((item) => item.showHandles),
+      ).toBe(true);
+      f.live.editable = false;
+      const readonly = f.owner.read();
+      expect(readonly).not.toBe(editable);
+      expect(readonly.selectionChrome?.selection.length).toBeGreaterThan(0);
+      expect(
+        readonly.selectionChrome?.selection.every((item) => !item.showHandles),
+      ).toBe(true);
+      expect(f.owner.read()).toBe(readonly);
+      f.live.editable = true;
+      expect(f.owner.read().selectionChrome).toEqual(editable.selectionChrome);
+    } finally {
+      f.owner.dispose();
+      f.graph.destroy();
+    }
+  });
+
   it('does not rescan component dependencies already tracked by notifications', () => {
     const f = fixture(400);
     const reads = vi.spyOn(f.graph, 'getNode');

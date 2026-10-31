@@ -1,4 +1,8 @@
-import { CODE_PROJECT_TOOL, CodeProjectInputSchema } from '@repo/api-contracts';
+import {
+  CODE_PROJECT_TOOL,
+  CodeProjectInputSchema,
+  CodeProjectResultSchema,
+} from '@repo/api-contracts';
 import {
   toolError,
   type McpExecutionPort,
@@ -18,11 +22,13 @@ export function withProjectMcpExecution(
     async execute(name, input, context) {
       if (name === 'code_project') {
         try {
-          const result = await execute(
-            workspaceId,
-            CodeProjectInputSchema.parse(input),
-            crypto.randomUUID(),
-            context.signal,
+          const result = CodeProjectResultSchema.parse(
+            await execute(
+              workspaceId,
+              CodeProjectInputSchema.parse(input),
+              crypto.randomUUID(),
+              context.signal,
+            ),
           );
           return {
             content: [{ type: 'text', text: JSON.stringify(result) }],

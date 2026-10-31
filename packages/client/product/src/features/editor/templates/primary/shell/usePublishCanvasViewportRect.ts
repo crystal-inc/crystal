@@ -5,6 +5,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { useCodeModeOwner } from '@/features/editor/core/code-mode/CodeModeContext';
 
 const EMPTY_RECT = { x: 0, y: 0, width: 0, height: 0 };
 /** Observe the entire work area; camera opening and reserved geometry use its shared partition. */
@@ -12,6 +13,7 @@ export function usePublishCanvasViewportRect(
   dockedLeadingInset: number,
 ): RefCallback<HTMLDivElement> {
   const editor = useEditorSpace();
+  const codeMode = useCodeModeOwner();
   const session = useOptionalCanvasSession();
   const split = editor?.sidePaneShown ?? false;
   const mainSide = editor?.mainSide ?? 'left';
@@ -30,6 +32,27 @@ export function usePublishCanvasViewportRect(
         if (session && !session.binding.isCurrent()) return;
         const { x, y, width, height } = surface.getBoundingClientRect();
         publishWorkArea?.({ x, y, width, height });
+        const code = codeMode?.getMode() === 'code';
+        codeMode?.setBounds({
+          ...codeMode.getBounds(),
+          preview: {
+            x: x + WORK_SURFACE_PANE_INSET,
+            y: y + WORK_SURFACE_PANE_INSET,
+            width: Math.max(0, width - WORK_SURFACE_PANE_INSET * 2),
+            height: Math.max(0, height - WORK_SURFACE_PANE_INSET * 2),
+          },
+        });
+        if (code && codeMode) {
+          const rect = codeMode.getRect();
+          const visible = {
+            x: 0,
+            y: 0,
+            width: rect.width,
+            height: rect.height,
+          };
+          useCanvasViewportSizeStore.getState().setVisible(visible, visible);
+          return;
+        }
         const layout = layoutOwner?.getSnapshot();
         const maximized = split && layout?.maximizedPaneId === 'side';
         // Main is always a pane NESTED in the work area, inset on every side;
@@ -61,14 +84,24 @@ export function usePublishCanvasViewportRect(
       const observer = new ResizeObserver(publish);
       observer.observe(surface);
       const unsubscribe = layoutOwner?.subscribe(publish);
+      const stopCodeMode = codeMode?.subscribe(publish);
       window.addEventListener('resize', publish);
       publish();
       return () => {
         observer.disconnect();
         unsubscribe?.();
+        stopCodeMode?.();
         window.removeEventListener('resize', publish);
       };
     },
-    [dockedLeadingInset, split, mainSide, publishWorkArea, session, layoutOwner],
+    [
+      dockedLeadingInset,
+      split,
+      mainSide,
+      publishWorkArea,
+      session,
+      layoutOwner,
+      codeMode,
+    ],
   );
 }

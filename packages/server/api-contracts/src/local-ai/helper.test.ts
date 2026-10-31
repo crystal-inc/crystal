@@ -59,3 +59,42 @@ it.each([
   expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
   expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
 });
+
+it.each([
+  {
+    kind: 'code-project',
+    workspaceId: 'workspace',
+    operationId: 'operation',
+    input: {
+      action: 'reserve',
+      leaseId: 'b4ab4df6-a567-4f38-a564-b1a889f6cda8',
+    },
+  },
+  {
+    kind: 'code-project',
+    workspaceId: 'workspace',
+    operationId: 'operation',
+    input: {
+      action: 'release',
+      leaseId: 'b4ab4df6-a567-4f38-a564-b1a889f6cda8',
+    },
+  },
+  {
+    kind: 'code-project-result',
+    result: {
+      reservation: {
+        project: null,
+        leaseId: 'b4ab4df6-a567-4f38-a564-b1a889f6cda8',
+      },
+    },
+  },
+  { kind: 'code-project-result', result: { released: true, retained: false } },
+])(
+  'keeps project pool controls confined to local helper transport: $kind',
+  (payload) => {
+    const frame = { version: 1, requestId: 'pool', sequence: 0, payload };
+    expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(true);
+    expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
+    expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
+  },
+);

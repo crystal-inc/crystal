@@ -1,3 +1,7 @@
+import {
+  getCanvasViewPresentation,
+  subscribeCanvasViewPresentation,
+} from './canvasViewPresentation';
 import { readCanvasSelectionToken } from './canvasStyles';
 import { captureCanvasCommandSelection } from './captureCanvasCommandSelection';
 import {
@@ -229,7 +233,11 @@ export function createStateProvider(
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
   const provider: AppCanvasStateProvider = {
-    isEditable: () => isWorkspaceEditable(getDocument()),
+    isEditable: () =>
+      !getCanvasViewPresentation(state.selection) &&
+      isWorkspaceEditable(getDocument()),
+    getContainerLabelVisibility: () =>
+      getCanvasViewPresentation(state.selection) ? 'visible' : 'auto',
     acceptsCommands: options.acceptsCommands,
     captureOperationState: (options) => {
       if (binding && !binding.isCurrent()) return null;
@@ -293,7 +301,10 @@ export function createStateProvider(
 
     // Selection reads
     getSelection: () => {
-      const s = state.selection.getState();
+      const source =
+        getCanvasViewPresentation(state.selection)?.selection ??
+        state.selection;
+      const s = source.getState();
       return {
         targets: s.selection.targets,
         hoveredTarget: s.hoveredTarget,
@@ -308,6 +319,8 @@ export function createStateProvider(
     },
 
     getActiveTool: () => {
+      if (getCanvasViewPresentation(state.selection))
+        return { activeTool: 'move', activeSubTool: '' };
       const t = useToolStore.getState();
       const activeSubTool = t.activeSubTools[t.activeTool] ?? '';
       return {
@@ -361,7 +374,10 @@ export function createStateProvider(
       return cachedThemeResult.current;
     },
 
-    getEditingPathId: () => state.selection.getState().editingPathId,
+    getEditingPathId: () =>
+      getCanvasViewPresentation(state.selection)
+        ? null
+        : state.selection.getState().editingPathId,
 
     getLocks: () => ({
       isEscapeLocked: (nodeId, frameId) =>
@@ -694,6 +710,7 @@ export function createStateProvider(
         ? getWorkspaceEditAuthority(getDocument()!)
         : undefined;
       const unsubs = [
+        subscribeCanvasViewPresentation(state.selection, notify),
         ...(authority ? [authority.subscribe(notify)] : []),
         state.scene.subscribe(notify),
         state.selection.subscribe((state, previous) => {

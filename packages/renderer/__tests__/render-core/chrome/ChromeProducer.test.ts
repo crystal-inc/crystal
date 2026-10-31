@@ -129,6 +129,7 @@ interface Plugins {
 }
 
 interface ContextOptions {
+  editable?: boolean;
   graph?: SceneGraph;
   componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
@@ -177,6 +178,7 @@ function makeContext(
   } as unknown as PresenceProvider;
 
   const state = {
+    isEditable: () => opts.editable ?? true,
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
@@ -1429,6 +1431,33 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     return { graph, id };
   }
 
+  it('keeps native readonly selection and hover contours while hiding editing controls', () => {
+    const { graph, id } = selectedRect();
+    const opts: ContextOptions = {
+      graph,
+      selectedIds: new Set([id]),
+      hoveredId: id,
+    };
+    const producer = new ChromeProducer(makeContext({}, opts));
+    try {
+      expect(producer.build().selection[0]?.showHandles).toBe(true);
+      opts.editable = false;
+      const readonly = producer.build();
+      expect(readonly.selection).toHaveLength(1);
+      expect(readonly.selection[0]?.showHandles).toBe(false);
+      expect(readonly.hover).not.toBeNull();
+      expect(readonly.cornerHandles).toEqual([]);
+      expect(readonly.pathVertices).toEqual([]);
+      expect(readonly.autoLayoutMarks).toEqual([]);
+      opts.editable = true;
+      expect(producer.build().selection[0]?.showHandles).toBe(true);
+      expect(producer.build().cornerHandles).toHaveLength(1);
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
+  });
+
   it('draws the frame, its handles, the corner knobs, the badge and the outline with no gesture running', () => {
     const { graph, id } = selectedRect();
 
@@ -2368,6 +2397,47 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     expect(
       producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height + 20),
     ).toBeNull();
+  });
+
+  it('forces native labels to draw, read and hit below LOD, then restores automatic visibility', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Frame 1', {
+      x: 100,
+      y: 200,
+      width: 3000,
+      height: 1500,
+    });
+    const ctx = makeContext(
+      {},
+      {
+        graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 0.1 }),
+        lodFlags: { ...FULL_DETAIL, showContainerLabels: false },
+      },
+    );
+    let visibility: 'auto' | 'visible' = 'auto';
+    ctx.state.getContainerLabelVisibility = () => visibility;
+    const producer = new ChromeProducer(ctx, hitMeasure);
+    try {
+      expect(producer.build(emptyDirty()).labels).toEqual([]);
+      visibility = 'visible';
+      expect(
+        producer.build(emptyDirty()).labels.map((label) => label.text),
+      ).toEqual(['Frame 1']);
+      const label = producer.readContainerLabel(id);
+      expect(label).not.toBeNull();
+      const bounds = label!.bounds.aabb;
+      const x = bounds.x + bounds.width / 2;
+      const y = bounds.y + bounds.height / 2;
+      expect(producer.hitTestLabel(x, y)).toBe(id);
+      visibility = 'auto';
+      expect(producer.readContainerLabel(id)).toBeNull();
+      expect(producer.hitTestLabel(x, y)).toBeNull();
+      expect(producer.build(emptyDirty()).labels).toEqual([]);
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
   });
 
   it('returns null when LOD hides labels', () => {
@@ -3992,6 +4062,14 @@ describe('ChromeProducer — focus dim', () => {
       build(spacingPlugins, spacingOpts, null).autoLayoutMarks.length,
     ).toBeGreaterThan(0);
     expect(build({}, pathOpts, null).pathVertices.length).toBeGreaterThan(0);
+    // The same native controls also respect a host's readonly presentation.
+    expect(
+      build(spacingPlugins, { ...spacingOpts, editable: false }, null)
+        .autoLayoutMarks,
+    ).toEqual([]);
+    expect(
+      build({}, { ...pathOpts, editable: false }, null).pathVertices,
+    ).toEqual([]);
 
     const spacing = build(spacingPlugins, spacingOpts, frame.id);
     expect(spacing.focusDim).not.toBeNull();

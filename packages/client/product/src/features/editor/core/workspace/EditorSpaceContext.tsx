@@ -269,6 +269,21 @@ function useOwnedEditorSpace(
   const [outlets, setOutlets] = useState<ReadonlyMap<string, HTMLElement>>(
     new Map(),
   );
+  // Presentation overrides are deliberately outside the persisted pane owners.
+  const [presentation, setPresentation] = useState<
+    { readonly content: EditorPaneContent | null } | undefined
+  >();
+  const present = useCallback(
+    (content: EditorPaneContent | null | undefined) =>
+      setPresentation((previous) =>
+        content === undefined
+          ? undefined
+          : previous?.content === content
+            ? previous
+            : { content },
+      ),
+    [],
+  );
   const [workArea, setWorkArea] = useState(EMPTY_AREA);
   /** While a view is dragged over an unsplit work area: the side it would open on. */
   const [splitDropPreview, setSplitDropPreview] = useState<SplitSide | null>(
@@ -665,6 +680,20 @@ function useOwnedEditorSpace(
   };
   return {
     mainContent,
+    presentation,
+    present,
+    getVisibleContents: () => {
+      const maximized = layoutOwner.getSnapshot().maximizedPaneId;
+      return panesRef.current.flatMap((pane) =>
+        !pane.hidden &&
+        isHere(pane) &&
+        (maximized === null || maximized === pane.id)
+          ? pane.tabs.filter(
+              (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
+            )
+          : [],
+      );
+    },
     mainFocus,
     closeOwned: (ownedAnchor: string) => {
       const ids = panesRef.current
@@ -735,6 +764,7 @@ export function EditorSpaceProvider({
 }) {
   const [owned] = useState(createEditorSpace);
   const value = useOwnedEditorSpace(supplied ?? owned, persistence);
+  const presented = value.presentation?.content;
   return (
     <Context value={value}>
       {children}
@@ -743,22 +773,38 @@ export function EditorSpaceProvider({
           <ContentContext
             key={tab.adapter.descriptor.viewId}
             value={{
-              active:
-                !pane.hidden &&
-                isAnchoredAt(
-                  pane,
-                  pane.id === 'main' ? value.mainAnchor : value.anchor,
-                ) &&
-                (value.layout.maximizedPaneId === null ||
-                  value.layout.maximizedPaneId === pane.id) &&
-                pane.activeViewId === tab.adapter.descriptor.viewId,
-              outlet: value.outlets.get(pane.id) ?? null,
+              active: value.presentation
+                ? value.presentation.content === tab
+                : !pane.hidden &&
+                  isAnchoredAt(
+                    pane,
+                    pane.id === 'main' ? value.mainAnchor : value.anchor,
+                  ) &&
+                  (value.layout.maximizedPaneId === null ||
+                    value.layout.maximizedPaneId === pane.id) &&
+                  pane.activeViewId === tab.adapter.descriptor.viewId,
+              outlet:
+                value.outlets.get(
+                  value.presentation ? 'presentation' : pane.id,
+                ) ?? null,
             }}
           >
             {tab.render}
           </ContentContext>
         )),
       )}
+      {presented &&
+      !value.panes.some((pane) => pane.tabs.includes(presented)) ? (
+        <ContentContext
+          key={presented.adapter.descriptor.viewId}
+          value={{
+            active: true,
+            outlet: value.outlets.get('presentation') ?? null,
+          }}
+        >
+          {presented.render}
+        </ContentContext>
+      ) : null}
     </Context>
   );
 }

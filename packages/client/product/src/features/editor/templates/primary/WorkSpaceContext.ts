@@ -51,6 +51,8 @@ export interface WorkSpaceValue {
   /** Why no chat can be started right now, or `null` while one can. */
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
+  /** Choose the current conversation or a draft; reveal=false leaves panel presentation to its owner. */
+  showChat(options?: { reveal?: boolean }): void;
   newChat(modelId?: string | null): void;
   selectSession(sessionId: string): void;
   /** Publish a newly created session only while the captured chat view is still open. */
@@ -163,6 +165,12 @@ export function useWorkSpaceValue({
           }),
       reloadModels: () => {
         if (service) void refetchModels();
+      },
+      showChat({ reveal = true } = {}) {
+        if (!service) return;
+        if (view.kind === 'tokens')
+          setView({ kind: 'new-chat', modelId: null });
+        if (reveal) ensureOpen();
       },
       newChat(modelId = null) {
         if (!service) return;

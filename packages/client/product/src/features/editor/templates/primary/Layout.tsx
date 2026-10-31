@@ -1,8 +1,19 @@
+import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
+import { useEditorWorkSpacePanels } from '@/features/editor/core/hooks/useEditorWorkSpacePanels';
 import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { TabPalette } from './tab-palette/TabPalette';
 import { useReducer, type CSSProperties } from 'react';
+import {
+  CodeModeProvider,
+  useCodeModeFrameRef,
+  useCodeModeOwner,
+  useEditorMode,
+} from '@/features/editor/core/code-mode/CodeModeContext';
+import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
+import { EditorModeSwitch } from './EditorModeSwitch';
+import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
 import { Panel } from '@/shared/panel';
@@ -13,7 +24,6 @@ import {
   WORK_SURFACE_GUTTER,
   TRAFFIC_LIGHT_RESERVE,
   useAppShellRightOverlayPanelController,
-  useAppShellWorkSpaceController,
 } from '@/shared/app-shell';
 import { SidebarHomeView } from './SidebarHomeView';
 import { PrimaryToolbar } from './Toolbar';
@@ -217,12 +227,14 @@ function PrimaryEditor({
   return (
     <PrimaryNavProvider>
       <Editor.Provider>
-        <PrimaryEditorBody
-          back={back}
-          forward={forward}
-          returnToDashboard={returnToDashboard}
-          initialSessionId={conversationId}
-        />
+        <CodeModeProvider>
+          <PrimaryEditorBody
+            back={back}
+            forward={forward}
+            returnToDashboard={returnToDashboard}
+            initialSessionId={conversationId}
+          />
+        </CodeModeProvider>
       </Editor.Provider>
     </PrimaryNavProvider>
   );
@@ -237,6 +249,13 @@ function PrimaryEditorBody({
 }: NavigationActions & { initialSessionId?: string }) {
   const { pages, activePageId } = usePages();
   const editorSpace = useEditorSpace();
+  const codeMode = useCodeModeOwner();
+  const canvasSession = useCanvasSession();
+  const editorMode = useEditorMode();
+  const isCodeMode = editorMode === 'code';
+  const frameRef = useCodeModeFrameRef();
+  const chromeCutoutRef = usePipCutoutRef();
+  const agentService = useOptionalAgentSessionService();
   const mainIsBrowser =
     editorSpace?.mainContent?.adapter.descriptor.resource.kind === 'browser';
   const doc = useWorkspaceDoc();
@@ -275,7 +294,8 @@ function PrimaryEditorBody({
   const mainCanvasShown =
     !mainIsBrowser && editorSpace?.layout.maximizedPaneId !== 'side';
   const sideCanvasShown = !!editorSpace?.side?.adapter.canvasSession;
-  const canvasChromeHidden = !mainCanvasShown && !sideCanvasShown;
+  const canvasChromeHidden =
+    isCodeMode || (!mainCanvasShown && !sideCanvasShown);
   // The canvas controls sit over the right-hand canvas, so in a split the
   // tile switching or closing a half belongs to that canvas's half.
   const controlsPaneId =
@@ -309,12 +329,11 @@ function PrimaryEditorBody({
     panelCollapsed: inspectorPanel.state.collapsed,
     togglePanel: inspectorPanel.actions.toggle,
   });
-  const workSpacePanel = useAppShellWorkSpaceController({
-    persistence: editorPanelPersistence({
-      sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
-    }),
+  const workSpacePanels = useEditorWorkSpacePanels(editorMode, {
     openInitially: initialSessionId !== undefined,
+    codeInitiallyOpen: agentService !== null,
   });
+  const workSpacePanel = workSpacePanels.active;
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
   // the canvas. Handing its share over is what lets the frame publish both
@@ -346,7 +365,7 @@ function PrimaryEditorBody({
   );
   usePublishEditorTransientStateResetPort({
     resetWorkspace: workSpace.reset,
-    resetPanel: workSpacePanel.actions.reset,
+    resetPanel: workSpacePanels.reset,
     resetToolbarTransientState,
   });
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
@@ -358,6 +377,21 @@ function PrimaryEditorBody({
     activePage?.emptyCanvasIntroPending === true &&
     rootIds.length === 0;
   const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
+  const changeMode = (mode: 'design' | 'code') => {
+    if (!codeMode || codeMode.getMode() === mode) return;
+    workSpacePanel.actions.endResize?.();
+    if (mode === 'code') {
+      workSpace.showChat({ reveal: false });
+      // A preview cannot retain a text-edit or selection gesture from Design.
+      canvasSession.binding.state.editing.getState().exitEditing();
+      canvasSession.binding.state.selection
+        .getState()
+        .cancelSelectionInteraction();
+      codeMode.setMode('code');
+    } else {
+      codeMode.setMode('design');
+    }
+  };
 
   return (
     <AppShell.Provider
@@ -378,6 +412,7 @@ function PrimaryEditorBody({
         <TabPalette />
         <DocumentPagesDialog />
         <AppShell.Frame
+          ref={frameRef}
           aria-label='Editor shell'
           {...editorChromeEntranceProps(chromeEntrance)}
         >
@@ -405,6 +440,7 @@ function PrimaryEditorBody({
           />
 
           <AppShell.Main
+            ref={chromeCutoutRef}
             className='pointer-events-none'
             style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
           >
@@ -519,6 +555,19 @@ function PrimaryEditorBody({
                           className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
                           data-editor-chrome-enter='top'
                         >
+                          <EditorModeSwitch
+                            mode={editorMode}
+                            onChange={changeMode}
+                          />
+                          {isCodeMode && !workSpace.open && agentService ? (
+                            <button
+                              type='button'
+                              onClick={() => workSpace.showChat()}
+                              className='h-7 rounded-md px-2.5 text-label text-app-label-muted hover:bg-app-control hover:text-foreground'
+                            >
+                              Open chat
+                            </button>
+                          ) : null}
                           <TopBarResources />
                           <div className='flex shrink-0 items-center'>
                             <div

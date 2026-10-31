@@ -2,7 +2,7 @@ import { createCacheScope } from '@repo/shared';
 import type { BrowserViewOcclusion } from '@/platform/BrowserHost';
 
 const OVERLAYS =
-  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal]';
+  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal], [data-canvas-pip]';
 // Module-owned: computed CSS color strings are immutable parse results.
 // At most 32 entries survive; CSS/theme changes use their new computed string.
 const colors = createCacheScope().boundedMap<
@@ -61,6 +61,24 @@ export function browserOverlayRegions(
         getComputedStyle(element.firstElementChild ?? element).borderRadius,
       ) ||
       0;
+    const shadows = element.hasAttribute('data-canvas-pip')
+      ? [
+          {
+            blur: 2,
+            color: backdropColor(
+              style.getPropertyValue('--app-work-surface-shadow-tight').trim(),
+            ),
+          },
+          {
+            blur: 16,
+            color: backdropColor(
+              style
+                .getPropertyValue('--app-work-surface-shadow-ambient')
+                .trim(),
+            ),
+          },
+        ].filter((shadow) => shadow.color[3] > 0)
+      : [];
     regions.push({
       kind,
       interactive: kind === 'backdrop' || style.pointerEvents !== 'none',
@@ -69,6 +87,7 @@ export function browserOverlayRegions(
       width: bounds.width,
       height: bounds.height,
       radius,
+      ...(shadows.length ? { shadows } : {}),
       ...(kind === 'backdrop'
         ? { color: backdropColor(style.backgroundColor) }
         : {}),

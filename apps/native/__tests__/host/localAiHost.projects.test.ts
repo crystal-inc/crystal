@@ -493,3 +493,43 @@ it('still honours caller cancellation during the local UI callback', async () =>
     unregister();
   }
 });
+
+it('passes reservation and release controls through without opening a tool preview', async () => {
+  const leaseId = 'b4ab4df6-a567-4f38-a564-b1a889f6cda8';
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command !== 'local_code_project') return null;
+      const input = args?.input as CodeProjectLocalInput;
+      return input.action === 'reserve'
+        ? { reservation: { project, leaseId } }
+        : { released: true, retained: false };
+    },
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    expect(
+      await host.codeProject!(
+        'workspace',
+        { action: 'reserve', leaseId },
+        'reserve',
+      ),
+    ).toEqual({ reservation: { project, leaseId } });
+    expect(
+      await host.codeProject!(
+        'workspace',
+        { action: 'release', leaseId, projectId: project.id },
+        'release',
+      ),
+    ).toEqual({ released: true, retained: false });
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
+});
