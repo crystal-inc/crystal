@@ -53,7 +53,7 @@ describe('inspector product spacing', () => {
       />,
     );
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Drop Shadow' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Drop shadow' }));
 
     const header = screen.getByRole('button', {
       name: 'Effects',

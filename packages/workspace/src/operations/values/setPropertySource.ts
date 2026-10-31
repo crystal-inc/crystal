@@ -38,6 +38,7 @@ export interface SetPropertySourceInput {
   readonly modifier?: ColorModifier;
   /** Normalize an explicit edit of the displayed text Fill scope before binding. */
   readonly textFillScope?: true;
+  readonly preserveOverrides?: boolean;
 }
 
 export interface SetPropertySourcesInput {
@@ -146,6 +147,7 @@ export function setPropertySource(
     sceneTarget: input.sceneTarget,
     bindingTarget: input.bindingTarget,
     authoredSource: input.authoredSource,
+    preserveOverrides: input.preserveOverrides,
     tokenSnapshot,
     environment: { baseFontSize: tokens.getBaseFontSize() },
     ...(currentNode ? { currentNode } : {}),

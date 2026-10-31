@@ -53,7 +53,7 @@ export function useBindingSurfaces(input: {
         };
   return {
     pickerAnchor,
-    openPicker: setPickerAnchor,
+    openPicker: (anchor) => setPickerAnchor((current) => current ?? anchor),
     closePicker,
     editor,
     triggerRef,

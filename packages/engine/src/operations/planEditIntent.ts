@@ -6,7 +6,7 @@ import {
 } from '../tokens/binding/textFillSources';
 import { resolveTextRange } from '../nodes/text/textRange';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
-import { type Fill, type Paint } from '@repo/paint';
+import { type Effect, type Fill, type Paint } from '@repo/paint';
 import {
   getPropertyDefinition,
   cloneValueSource,
@@ -497,6 +497,7 @@ function planCollectionIntent(
   );
   if (base.components[intent.collection] === undefined) return unsupported();
 
+  intent = normalizeEffectTypeChange(current, intent);
   const next = applyCollectionIntent(current, intent);
   if (next === null || collectionValuesEqual(current, next)) {
     const decision = collectionDecision(context, intent, base);
@@ -707,6 +708,41 @@ function collectionComponent<Key extends CollectionKey>(
   return { [key]: items } as unknown as NonNullable<NodeComponents[Key]>;
 }
 
+function normalizeEffectTypeChange(
+  current: readonly CollectionItem<CollectionKey>[],
+  intent: CollectionEditIntent,
+): CollectionEditIntent {
+  if (
+    intent.kind !== 'update-collection-item' ||
+    intent.collection !== 'effects' ||
+    intent.changes.type === undefined
+  )
+    return intent;
+  const previous =
+    current[
+      collectionItemIndexByIdentity(current, intent.itemId, intent.itemIndex)
+    ];
+  if (
+    !previous ||
+    !('type' in previous) ||
+    previous.type === intent.changes.type
+  )
+    return intent;
+  return intent.changes.type === 'blur' ||
+    intent.changes.type === 'backgroundBlur'
+    ? {
+        ...intent,
+        changes: {
+          ...intent.changes,
+          color: undefined,
+          offset: undefined,
+          spread: undefined,
+          blendMode: undefined,
+        },
+      }
+    : intent;
+}
+
 function applyCollectionIntent<Key extends CollectionKey>(
   current: readonly CollectionItem<Key>[],
   intent: Extract<CollectionEditIntent, { readonly collection: Key }>,
@@ -721,6 +757,9 @@ function applyCollectionIntent<Key extends CollectionKey>(
       if (index < 0) return null;
       const existing = current[index]!;
       const updated = { ...existing, ...intent.changes } as CollectionItem<Key>;
+      for (const [field, value] of Object.entries(intent.changes)) {
+        if (value === undefined) Reflect.deleteProperty(updated, field);
+      }
       if (collectionItemValuesEqual(existing, updated)) return null;
       const next = [...current];
       next[index] = {
@@ -918,11 +957,11 @@ export function planEditIntents(
       return { ok: false, intent, decision: result.decision };
     }
     if (result.plan === null) continue;
-    const cleanup = staleGradientStopBindings(
-      intent,
-      effectiveByTarget.get(key) ?? resolved.node,
-      result.plan.effectiveNode,
-    );
+    const before = effectiveByTarget.get(key) ?? resolved.node;
+    const cleanup = [
+      ...staleGradientStopBindings(intent, before, result.plan.effectiveNode),
+      ...detachedEffectBindings(intent, before, result.plan.effectiveNode),
+    ];
     if (cleanup.length > 0) {
       pending.splice(
         index,
@@ -1023,6 +1062,60 @@ function staleGradientStopBindings(
       canonicalJsonStringify(readStop(before, binding) ?? null) !==
         canonicalJsonStringify(readStop(after, binding) ?? null)
     )
+      stale.push(binding);
+  }
+  return stale;
+}
+
+/** Manual edits detach changed fields; a kind edit detaches the item style. */
+function detachedEffectBindings(
+  intent: EditIntent,
+  before: BaseNode,
+  after: BaseNode,
+): BindingTarget[] {
+  if (
+    intent.kind !== 'update-collection-item' ||
+    intent.collection !== 'effects'
+  )
+    return [];
+  const effects = before.components.effects?.effects ?? [];
+  const previous =
+    effects[
+      collectionItemIndexByIdentity(effects, intent.itemId, intent.itemIndex)
+    ];
+  const next = after.components.effects?.effects.find(
+    (effect) => effect.referenceId === (previous?.referenceId ?? intent.itemId),
+  );
+  if (!previous || !next) return [];
+  const kindChanged = previous.type !== next.type;
+  const read = (
+    effect: Effect,
+    field: Extract<BindingTarget, { kind: 'effect' }>['field'],
+  ): unknown =>
+    field === 'offsetX'
+      ? effect.offset?.x
+      : field === 'offsetY'
+        ? effect.offset?.y
+        : effect[field];
+  const stale: BindingTarget[] = [];
+  for (const [key, source] of Object.entries(
+    before.components.valueSources?.sources ?? {},
+  )) {
+    let binding: BindingTarget;
+    try {
+      binding = parseBindingTargetKey(key);
+    } catch {
+      continue;
+    }
+    if (
+      binding.kind !== 'effect' ||
+      binding.effectKey !== (previous.referenceId ?? intent.itemId)
+    )
+      continue;
+    const fieldChanged =
+      canonicalJsonStringify(read(previous, binding.field) ?? null) !==
+      canonicalJsonStringify(read(next, binding.field) ?? null);
+    if ((kindChanged && source.subField !== undefined) || fieldChanged)
       stale.push(binding);
   }
   return stale;

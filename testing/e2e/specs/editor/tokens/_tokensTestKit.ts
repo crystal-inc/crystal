@@ -81,18 +81,18 @@ export type TokenType =
   | 'textDecoration'
   | 'boolean'
   | 'typography'
-  | 'shadow'
+  | 'effect'
   | 'stroke';
 
 /** The Token types whose value is a GROUP of fields rather than one control. */
-export type CompositeTokenType = 'typography' | 'shadow' | 'stroke';
+export type CompositeTokenType = 'typography' | 'effect' | 'stroke';
 
 /** The Token types whose value is authored through a single control. */
 export type ScalarTokenType = Exclude<TokenType, CompositeTokenType>;
 
 const COMPOSITE_TOKEN_TYPES: ReadonlySet<TokenType> = new Set<TokenType>([
   'typography',
-  'shadow',
+  'effect',
   'stroke',
 ]);
 
@@ -124,7 +124,7 @@ export const TOKEN_TYPE_LABEL = {
   textDecoration: 'Text decoration',
   boolean: 'Boolean',
   typography: 'Typography',
-  shadow: 'Shadow',
+  effect: 'Effect',
   stroke: 'Stroke',
 } as const satisfies Record<TokenType, string>;
 
@@ -452,7 +452,7 @@ export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
     {
       // Distinct from `Shadowed`'s own effect in every field, so a spec can tell
       // "the Token landed" from "the node already looked like that".
-      type: 'shadow',
+      type: 'effect',
       path: 'shadow.raised',
       setName: TOKENS_LIBRARY_SETS.core.name,
       source: null,
@@ -461,7 +461,7 @@ export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
         color: '#ff00ffcc',
         x: '8',
         y: '12',
-        blur: '20',
+        radius: '20',
         spread: '4',
       },
       resolved: {
@@ -471,7 +471,7 @@ export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
           color: '#ff00ffcc',
           x: 8,
           y: 12,
-          blur: 20,
+          radius: 20,
           spread: 4,
         },
       },
@@ -682,7 +682,7 @@ export function libraryAuthoredColour(path: string): string {
  * One authored field of a seeded COMPOSITE Token, by its registry key.
  *
  * The authored part rather than the resolved field, because that is what the
- * Property controls end up showing: a shadow's `blur` reaches `Effect 1 radius`
+ * Property controls end up showing: an effect's `radius` reaches `Effect 1 radius`
  * as the number that was written, and the one part the resolver drops
  * (`paragraphIndent`) is still written by the composite Property contract.
  */
@@ -1799,6 +1799,34 @@ async function authorTokenValue(
     await setModalField(harness, form, TOKEN_VALUE_FIELD, token.value);
     return;
   }
+  if (token.type === 'effect') {
+    const effectLabels: Readonly<Record<string, string>> = {
+      dropShadow: 'Drop shadow',
+      innerShadow: 'Inner shadow',
+      blur: 'Blur',
+      backgroundBlur: 'Background blur',
+    };
+    const effectLabel = effectLabels[token.value.type ?? ''];
+    if (effectLabel === undefined) {
+      throw new Error(
+        `Unknown Effect type ${JSON.stringify(token.value.type)}`,
+      );
+    }
+    await (await form.property('Effect type')).click();
+    await (await listboxOption(effectLabel)).click();
+    const value = form.group(TOKEN_VALUE_FIELD);
+    for (const [key, source] of Object.entries(token.value)) {
+      if (key === 'type') continue;
+      const label =
+        key === 'radius'
+          ? 'Blur'
+          : key === 'color'
+            ? 'Color value'
+            : compositeFieldLabel(key);
+      await setModalField(harness, value, label, source);
+    }
+    return;
+  }
   const parts = Object.entries(token.value);
   if (parts.length === 0) {
     throw new Error(
@@ -1819,14 +1847,8 @@ async function authorTokenValue(
  * `Value` label is claimed by the swatch button, which carries its own. The
  * picker's field is named, so that is the one this drives.
  *
- * The picker is left OPEN. Two dismissals were tried against the live app and
- * both were measured wrong: pressing into the modal's own Name field does not
- * close the picker at all, and Escape closes the picker AND the modal under it,
- * taking the unsaved draft with it.
- *
- * Leaving it open is not a workaround, it is the shorter truth — nobody makes a
- * designer put the picker away before saving. Save unmounts the modal and the
- * picker with it, so the next Token starts clean either way.
+ * The picker is left open: saving unmounts the editor and its nested picker,
+ * so the next Token starts clean without an extra dismissal gesture.
  */
 async function authorColorValue(harness: Harness, hex: string): Promise<void> {
   if (!SIX_DIGIT_HEX.test(hex)) {

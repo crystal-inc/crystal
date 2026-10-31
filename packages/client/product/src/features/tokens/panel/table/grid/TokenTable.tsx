@@ -238,7 +238,6 @@ export function TokenTable({
 
   const open =
     (rowKey: string) => async (column: ValueModeColumn, anchor: DOMRect) => {
-      if (!(await editor.close())) return;
       const entry = byKey.get(rowKey);
       if (!entry) return;
       if (column === 'value' && !editsValueInline(entry.token)) {
@@ -250,6 +249,7 @@ export function TokenTable({
         });
         return;
       }
+      if (!(await editor.close())) return;
       openCell({ rowKey, column });
     };
   const done =

@@ -23,7 +23,7 @@ const EXPECTED_TYPES = [
   'textDecoration',
   'boolean',
   'typography',
-  'shadow',
+  'effect',
   'stroke',
 ] as const satisfies readonly TokenType[];
 

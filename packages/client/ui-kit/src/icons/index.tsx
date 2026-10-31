@@ -30,6 +30,9 @@ import {
   Component as IconoirComponent,
   ControlSlider as IconoirControlSlider,
   Copy as IconoirCopy,
+  Brightness as IconoirBrightness,
+  BrightnessWindow as IconoirBrightnessWindow,
+  Square3dFromCenter as IconoirSquare3dFromCenter,
   CursorPointer as IconoirCursorPointer,
   Cloud as IconoirCloud,
   Undo as IconoirUndo,
@@ -234,6 +237,15 @@ export const Comment = createIcon(IconoirMessage, 'Comment');
 export const Component = createIcon(IconoirComponent, 'Component');
 export const Command = createIcon(IconoirKeyCommand, 'Command');
 export const Copy = createIcon(IconoirCopy, 'Copy');
+export const Brightness = createIcon(IconoirBrightness, 'Brightness');
+export const BrightnessWindow = createIcon(
+  IconoirBrightnessWindow,
+  'BrightnessWindow',
+);
+export const Square3dFromCenter = createIcon(
+  IconoirSquare3dFromCenter,
+  'Square3dFromCenter',
+);
 /** A view stack: distinct from the overlapping sheets used for Copy. */
 export function Layers({
   size,
@@ -613,7 +625,11 @@ export function StrokeWidthIcon(): JSX.Element {
 }
 
 /** Marks the controlled end of a stroke; the opposite direction shares the same glyph. */
-export function StrokeEndpointIcon({ end }: { end: 'start' | 'end' }): JSX.Element {
+export function StrokeEndpointIcon({
+  end,
+}: {
+  end: 'start' | 'end';
+}): JSX.Element {
   return (
     <svg
       width={14}

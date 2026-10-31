@@ -5,10 +5,15 @@ import {
   useDismiss,
   useRole,
   autoUpdate,
+  useFloatingNodeId,
   type Placement,
   type UseFloatingReturn,
 } from './floating';
 import { overlayMiddleware } from './overlayMiddleware';
+import {
+  useOverlayInteractions,
+  type OverlayDismissOptions,
+} from './useOverlayInteractions';
 
 export interface OverlayVirtualAnchor {
   readonly contextElement?: HTMLElement;
@@ -30,6 +35,7 @@ type Interactions = ReturnType<typeof useInteractions>;
  * can't name across the pnpm symlink layout when inferring.
  */
 export interface UseOverlayReturn {
+  nodeId: string | undefined;
   /** Callback ref for the floating element. Use `ref={setFloating}` directly. */
   setFloating: UseFloatingReturn['refs']['setFloating'];
   floatingStyles: UseFloatingReturn['floatingStyles'];
@@ -54,15 +60,14 @@ export interface UseOverlayOptions {
    * value, never a throwaway rect.
    */
   anchor: OverlayAnchor | null;
+  /** Interaction owner, independent of a virtual or static positioning anchor. */
+  trigger?: HTMLElement | null;
   placement?: Placement;
   role?: 'menu' | 'listbox' | 'dialog' | 'tooltip';
   gap?: number;
   viewportPadding?: number;
   /** Defaults: escapeKey true, outsidePress true. */
-  dismiss?: {
-    escapeKey?: boolean;
-    outsidePress?: boolean | ((event: MouseEvent) => boolean);
-  };
+  dismiss?: OverlayDismissOptions;
 }
 
 /**
@@ -76,18 +81,21 @@ export function useOverlay({
   open,
   onOpenChange,
   anchor,
+  trigger,
   placement,
   role = 'dialog',
   gap,
   viewportPadding,
   dismiss,
 }: UseOverlayOptions): UseOverlayReturn {
+  const nodeId = useFloatingNodeId();
   const middleware = useMemo(
     () => overlayMiddleware({ gap, viewportPadding }),
     [gap, viewportPadding],
   );
 
   const floating = useFloating({
+    nodeId,
     open,
     onOpenChange,
     placement,
@@ -114,19 +122,26 @@ export function useOverlay({
       positionReference instanceof HTMLElement
         ? positionReference
         : (positionReference?.contextElement ?? null);
-    refs.setReference(domReference);
+    refs.setReference(trigger ?? domReference);
     refs.setPositionReference(positionReference);
-  }, [anchor, refs]);
+  }, [anchor, trigger, refs]);
 
+  const outsidePress = useOverlayInteractions(
+    floating.context,
+    nodeId,
+    dismiss,
+    role !== 'tooltip',
+  );
   const dismissInteraction = useDismiss(floating.context, {
     escapeKey: dismiss?.escapeKey ?? true,
-    outsidePress: dismiss?.outsidePress ?? true,
+    outsidePress,
   });
   const roleInteraction = useRole(floating.context, { role });
 
   const interactions = useInteractions([dismissInteraction, roleInteraction]);
 
   return {
+    nodeId,
     setFloating: floating.refs.setFloating,
     floatingStyles: floating.floatingStyles,
     context: floating.context,

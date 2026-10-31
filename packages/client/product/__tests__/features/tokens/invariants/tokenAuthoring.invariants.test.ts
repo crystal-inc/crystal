@@ -8,7 +8,7 @@
  * that still identifies it — so a Token type added to the engine cannot land in
  * the product as an unrenderable hole.
  */
-import { describe, expect } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
 import {
   compositeFieldControl,
@@ -31,7 +31,6 @@ describe('tokenTypeSummary', () => {
       expect(tokenTypeSummary(type).type).toBe(type);
     },
   );
-
 });
 
 describe('compositeFieldControl', () => {
@@ -88,6 +87,7 @@ describe('compositeFieldLabel', () => {
   it.prop([camelCaseKeyArb()])(
     'still identifies its key once spacing and case are normalized away',
     (key) => {
+      fc.pre(key !== 'radius');
       const label = compositeFieldLabel(key);
 
       expect(label.replace(/\s+/g, '').toLowerCase()).toBe(key.toLowerCase());
@@ -95,6 +95,7 @@ describe('compositeFieldLabel', () => {
   );
 
   it.prop([camelCaseKeyArb()])('starts a label in upper case', (key) => {
+    fc.pre(key !== 'radius');
     const label = compositeFieldLabel(key);
 
     expect(label[0]).toBe(key[0]?.toUpperCase());
@@ -105,10 +106,12 @@ describe('compositeFieldLabel', () => {
    * `paragraphIndent` field has to be able to find it by that name. A label
    * that drops or reorders part of the key — "Size" for `fontSize` — breaks
    * both the UI and every test that locates a field by its registry key.
+   * Effect radius uses the same designer-facing "Blur" label as Properties.
    */
   it.prop([registryCompositeFieldArb()])(
-    'keeps every registry composite field findable by its own key',
+    'keeps fields without an explicit label findable by their own key',
     (field) => {
+      fc.pre(field.key !== 'radius');
       const label = compositeFieldLabel(field.key);
 
       expect(label.replace(/\s+/g, '').toLowerCase()).toBe(
@@ -116,4 +119,8 @@ describe('compositeFieldLabel', () => {
       );
     },
   );
+
+  test('labels effect radius as Blur, matching Properties', () => {
+    expect(compositeFieldLabel('radius')).toBe('Blur');
+  });
 });

@@ -170,16 +170,16 @@ describe('useTokenDraft', () => {
     const composite = renderDraft(wrapper, {
       editTokenId: null,
       editPath: null,
-      defaultType: 'shadow',
+      defaultType: 'effect',
     });
     expect(composite.result.current.value).toEqual({
-      type: 'shadow',
+      type: 'effect',
       parts: {
         type: 'dropShadow',
         color: '#00000040',
         x: '',
         y: '',
-        blur: '',
+        radius: '',
         spread: '',
       },
     });

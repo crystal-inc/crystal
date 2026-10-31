@@ -1,3 +1,4 @@
+import type { Effect } from '@repo/paint';
 import { inheritedTextFillSources } from './textFillSources';
 import { cloneTextDocFragment } from '../../nodes/text/textDocFragment';
 import { resolveTextRange } from '../../nodes/text/textRange';
@@ -342,7 +343,7 @@ export function writeResolvedValue(
       switch (target.field) {
         case 'type':
           graph.updateCollectionItem(nodeId, 'effects', itemId, {
-            type: narrowString(literal) as 'dropShadow' | 'innerShadow',
+            type: narrowString(literal) as Effect['type'],
           });
           break;
         case 'color':

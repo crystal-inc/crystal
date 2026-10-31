@@ -23,9 +23,6 @@ export function formatResolvedValue(value: ResolvedValue): string {
         : value.fontFamily;
       return `${family} ${value.fontSize}/${value.lineHeight} ${value.fontWeight}`;
     }
-    if ('blur' in value) {
-      return `${value.x} ${value.y} ${value.blur} ${value.spread} ${rgbaToHex8(value.color)}`;
-    }
     if ('width' in value) {
       return `${value.width} ${value.style} ${rgbaToHex8(value.color)}`;
     }

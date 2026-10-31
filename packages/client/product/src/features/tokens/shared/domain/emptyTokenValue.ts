@@ -1,4 +1,5 @@
 import {
+  compositeFieldsForParts,
   getDefaultTokenValue,
   hasSource,
   type TokenCompositeField,
@@ -8,7 +9,6 @@ import {
 import {
   compositeFieldControl,
   compositeFieldLabel,
-  compositeFieldsOf,
   tokenTypeSummary,
   type CompositeEntry,
   type CompositeValue,
@@ -27,7 +27,7 @@ import {
  *
  * The registry default is still where the seed comes from — it is TRANSFORMED
  * rather than replaced, so every slot that keeps its default keeps the one the
- * registry authored (Shadow's translucent `#00000040`, not a generic black).
+ * registry authored (Effect's translucent `#00000040`, not a generic black).
  *
  * This is a CREATE-time rule. Editing an existing Token opens on that Token's
  * real value, which is not a default, and adding an entry to a composite that
@@ -96,24 +96,12 @@ function emptyCompositeValue(type: TokenType, seeded: TokenValue): TokenValue {
       ? seeded
       : ({ type, source: '' } as TokenValue);
   }
-  const fields = compositeFieldsOf(type);
+  const fields = compositeFieldsForParts(type, composite.parts);
   const parts = composite.parts;
   return {
     type,
-    parts: isEntryList(parts)
-      ? parts.map((entry) => emptyCompositeEntry(fields, entry))
-      : emptyCompositeEntry(fields, parts),
+    parts: emptyCompositeEntry(fields, parts),
   } as TokenValue;
-}
-
-/**
- * `Array.isArray` alone does not narrow a `readonly T[] | T` union's other arm,
- * and a composite's parts are exactly that union — one entry, or a list of them.
- */
-function isEntryList(
-  parts: CompositeEntry | readonly CompositeEntry[],
-): parts is readonly CompositeEntry[] {
-  return Array.isArray(parts);
 }
 
 function emptyCompositeEntry(
@@ -157,8 +145,8 @@ export function firstEmptyValueLabel(
 
   const parts = (value as CompositeValue).parts;
   if (parts === undefined) return VALUE_LABEL;
-  const fields = compositeFieldsOf(type);
-  for (const entry of isEntryList(parts) ? parts : [parts]) {
+  const fields = compositeFieldsForParts(type, parts);
+  for (const entry of [parts]) {
     for (const field of fields) {
       if (!field.required) continue;
       const source = entry[field.key];

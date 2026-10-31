@@ -2330,7 +2330,7 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
   {
     // Distinct from `Shadowed`'s own effect in every field, so a spec can tell
     // "the Token landed" from "the node already looked like that".
-    type: 'shadow',
+    type: 'effect',
     path: 'shadow.raised',
     set: 'core',
     parts: {
@@ -2338,7 +2338,7 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
       color: '#ff00ffcc',
       x: '8',
       y: '12',
-      blur: '20',
+      radius: '20',
       spread: '4',
     },
     resolved: {
@@ -2348,7 +2348,7 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
         color: '#ff00ffcc',
         x: 8,
         y: 12,
-        blur: 20,
+        radius: 20,
         spread: 4,
       },
     },

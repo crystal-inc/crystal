@@ -336,9 +336,9 @@ const CASES: Record<TokenType, TypeScopeCase> = {
     offers: [],
   },
 
-  shadow: {
+  effect: {
     id: 'TOK-SCOPE-017',
-    rule: 'a Shadow Token offers no single property to choose — it is applied whole',
+    rule: 'an Effect Token offers no single property to choose — it is applied whole',
     node: [TOKENS_FIXTURE.shadowed],
     offers: [],
   },

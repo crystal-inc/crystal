@@ -25,7 +25,7 @@ export function usePickerFilter(
   const acceptsKey =
     accepts.kind === 'binding'
       ? bindingTargetKey(accepts.target)
-      : accepts.property;
+      : `${accepts.kind}:${accepts.property}`;
 
   const filtered = useMemo(() => {
     if (sceneTarget && !pageId) return { groups: [], context: undefined };

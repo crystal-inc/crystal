@@ -1,23 +1,31 @@
 import {
   canBindToken,
+  TOKEN_DOMAIN,
   compositePropertySourceTargetForToken,
   type BindingTarget,
   type CompositePropertySourceTarget,
   type Token,
+  type TokenPropertyTarget,
 } from '@repo/engine/tokens';
 import type { FilteredTokenGroup } from '../../shared/types';
 
 /** What a picker offers: the Tokens one Property accepts, or one composite style. */
 export type PickerAccepts =
   | { readonly kind: 'binding'; readonly target: BindingTarget }
-  | {
-      readonly kind: 'composite';
-      readonly property: CompositePropertySourceTarget['property'];
-    };
+  | { readonly kind: 'source'; readonly property: TokenPropertyTarget }
+  | CompositePropertySourceTarget;
 
 /** The registry answers both questions — no type table of our own. */
-export function pickerAcceptsToken(accepts: PickerAccepts, token: Token): boolean {
+export function pickerAcceptsToken(
+  accepts: PickerAccepts,
+  token: Token,
+): boolean {
   if (accepts.kind === 'binding') return canBindToken(token, accepts.target);
+  if (accepts.kind === 'source')
+    return (
+      TOKEN_DOMAIN.forProperty(accepts.property)?.types.includes(token.type) ??
+      false
+    );
   return (
     compositePropertySourceTargetForToken(token.type)?.property ===
     accepts.property
@@ -40,13 +48,17 @@ export interface PickerGroupsInput {
  * in cascade order. `query` is a literal, case-insensitive substring of the
  * path — never a pattern.
  */
-export function buildPickerGroups(input: PickerGroupsInput): FilteredTokenGroup[] {
+export function buildPickerGroups(
+  input: PickerGroupsInput,
+): FilteredTokenGroup[] {
   const query = input.query.trim().toLowerCase();
   const groups: FilteredTokenGroup[] = [];
   for (const set of input.sets) {
     const tokens: FilteredTokenGroup['tokens'] = [];
     for (const [path, candidate] of input.flatContext) {
-      if (candidate.setId !== set.id || !input.enabledPaths.has(path)) continue;
+      if (candidate.setId !== set.id) continue;
+      if (input.accepts.kind !== 'source' && !input.enabledPaths.has(path))
+        continue;
       if (!pickerAcceptsToken(input.accepts, candidate)) continue;
       if (query !== '' && !path.toLowerCase().includes(query)) continue;
       tokens.push({ path, token: candidate });

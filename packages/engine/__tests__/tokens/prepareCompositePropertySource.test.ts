@@ -11,7 +11,7 @@ describe('preparePropertySource composite plans', () => {
   it('gives every advertised composite Property an executable source policy', () => {
     for (const property of [
       'text.typography',
-      'effect.boxShadow',
+      'effect.all',
       'border.all',
     ] as const) {
       expect(TOKEN_DOMAIN.forProperty(property)?.source).toMatchObject({
@@ -175,124 +175,67 @@ describe('preparePropertySource composite plans', () => {
     );
   });
 
-  it('prepares every authored Box Shadow in order with type and optional blend mode', () => {
+  it('prepares one effect with stable identity and unprefixed part selectors', () => {
     const rect = createTestNode('rect', {
       effects: {
         effects: [
           {
-            referenceId: 'shadow-existing',
-            type: 'dropShadow',
-            color: { r: 0, g: 0, b: 0, a: 0.2 },
-            offset: { x: 0, y: 2 },
+            referenceId: 'effect-existing',
+            type: 'blur',
             radius: 4,
-            spread: 0,
             visible: true,
           },
         ],
       },
     });
-    const input = {
+    const result = preparePropertySource({
       sceneTarget: { kind: 'node', nodeId: rect.id },
-      bindingTarget: {
-        kind: 'composite',
-        property: 'effect.boxShadow',
-      } as never,
-      authoredSource: '{shadow.card}',
+      bindingTarget: { kind: 'composite', property: 'effect.all' },
+      authoredSource: '{effect.card}',
       tokenSnapshot: {
         values: new Map([
           [
-            'shadow.card',
+            'effect.card',
             {
-              type: 'shadow',
-              parts: [
-                {
-                  type: 'innerShadow' as const,
-                  color: '#ff000080',
-                  x: '1px',
-                  y: '2px',
-                  blur: '3px',
-                  spread: '-1px',
-                  blendMode: 'multiply',
-                },
-                {
-                  type: 'dropShadow' as const,
-                  color: '#0000ffff',
-                  x: '4px',
-                  y: '5px',
-                  blur: '6px',
-                  spread: '0',
-                },
-              ],
+              type: 'effect',
+              parts: {
+                type: 'innerShadow',
+                color: '#ff000080',
+                x: '1px',
+                y: '2px',
+                radius: '3px',
+                spread: '-1px',
+              },
             },
           ],
         ]),
-        enabledPaths: new Set(['shadow.card']),
+        enabledPaths: new Set(['effect.card']),
       },
       environment: { baseFontSize: 16 },
       currentNode: rect,
-    } satisfies PreparePropertySourceInput;
-    const result = preparePropertySource(input);
-
+    });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const replace = result.value.intents.find(
-      (intent) => intent.kind === 'replace-collection',
-    );
-    expect(replace).toMatchObject({
-      kind: 'replace-collection',
-      collection: 'effects',
+    expect(
+      result.value.intents.find(
+        (intent) => intent.kind === 'replace-collection',
+      ),
+    ).toMatchObject({
       items: [
         {
-          referenceId: 'shadow-existing',
+          referenceId: 'effect-existing',
           type: 'innerShadow',
           offset: { x: 1, y: 2 },
           radius: 3,
           spread: -1,
-          blendMode: 'multiply',
-        },
-        {
-          type: 'dropShadow',
-          offset: { x: 4, y: 5 },
-          radius: 6,
-          spread: 0,
         },
       ],
     });
-    if (replace?.kind !== 'replace-collection') return;
-    expect(replace.items[1]?.referenceId).toBeTruthy();
-    expect(replace.items[1]?.referenceId).not.toBe('shadow-existing');
-    const replay = preparePropertySource(input);
-    expect(replay.ok).toBe(true);
-    if (replay.ok) {
-      expect(
-        replay.value.intents.find(
-          (intent) => intent.kind === 'replace-collection',
-        ),
-      ).toMatchObject({
-        items: [
-          { referenceId: 'shadow-existing' },
-          { referenceId: replace.items[1]?.referenceId },
-        ],
-      });
-    }
-    const selectors = result.value.intents
-      .filter((intent) => intent.kind === 'set-binding-source')
-      .map((intent) => intent.source.subField);
-    expect(selectors).toEqual([
-      '0.type',
-      '0.color',
-      '0.x',
-      '0.y',
-      '0.blur',
-      '0.spread',
-      '0.blendMode',
-      '1.type',
-      '1.color',
-      '1.x',
-      '1.y',
-      '1.blur',
-      '1.spread',
-    ]);
+    expect(
+      result.value.intents
+        .filter((intent) => intent.kind === 'set-binding-source')
+        .map((intent) => intent.source.subField),
+    ).toEqual(['type', 'color', 'x', 'y', 'radius', 'spread']);
   });
 
   it('rejects a broken required composite part before returning any plan', () => {

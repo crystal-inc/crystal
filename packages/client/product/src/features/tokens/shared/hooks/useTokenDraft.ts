@@ -222,6 +222,7 @@ export function useTokenDraft(
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
   const liveEditRef = useRef<TokenLiveEditSession | null>(null);
+  const pendingCommit = useRef<Promise<boolean> | null>(null);
   const draftRef = useRef({
     name: initialName,
     value: initialValue,
@@ -265,23 +266,37 @@ export function useTokenDraft(
     );
   }, [doc, editPath, editSetId, editTokenId]);
 
-  const flush = useCallback(async (): Promise<boolean> => {
+  const commitLiveEdit = useCallback(async (): Promise<boolean> => {
+    if (pendingCommit.current) return pendingCommit.current;
     const session = liveEditRef.current;
     if (!session) return true;
+    liveEditRef.current = null;
+    const committing = (async () => {
+      try {
+        await session.commit('Edit token');
+        return true;
+      } catch {
+        session.cancel();
+        setSaveError('Could not save Token');
+        return false;
+      }
+    })();
+    pendingCommit.current = committing;
+    try {
+      return await committing;
+    } finally {
+      if (pendingCommit.current === committing) pendingCommit.current = null;
+    }
+  }, []);
+
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (pendingCommit.current) return pendingCommit.current;
     if (draftRef.current.dirty.size === 0 || !isPendingEditCommittable()) {
       cancelLiveEdit();
       return true;
     }
-    liveEditRef.current = null;
-    try {
-      await session.commit('Edit token');
-      return true;
-    } catch {
-      session.cancel();
-      setSaveError('Could not save Token');
-      return false;
-    }
-  }, [cancelLiveEdit, isPendingEditCommittable]);
+    return commitLiveEdit();
+  }, [cancelLiveEdit, isPendingEditCommittable, commitLiveEdit]);
 
   const discard = useCallback(() => {
     draftRef.current.dirty.clear();
@@ -472,9 +487,7 @@ export function useTokenDraft(
         editTokenId !== null
       ) {
         previewDraft();
-        const session = liveEditRef.current;
-        liveEditRef.current = null;
-        await session?.commit('Edit token');
+        if (!(await commitLiveEdit())) return { error: 'Could not save Token' };
       } else {
         const created = await setToken(setId, path, nextToken);
         if (!created.ok) {
@@ -514,6 +527,7 @@ export function useTokenDraft(
     setId,
     setToken,
     previewDraft,
+    commitLiveEdit,
   ]);
 
   return {

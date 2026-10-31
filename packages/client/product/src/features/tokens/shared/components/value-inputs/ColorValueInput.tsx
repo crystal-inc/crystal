@@ -33,11 +33,18 @@ interface Props extends Pick<
   AriaAttributes,
   'aria-describedby' | 'aria-invalid'
 > {
+  id?: string;
+  allowModifiers?: boolean;
   value: PrimitiveTokenValue<'color'>;
   onChange: (value: PrimitiveTokenValue<'color'>) => void;
 }
 
-export function ColorValueInput({ value, onChange, ...accessibility }: Props) {
+export function ColorValueInput({
+  value,
+  onChange,
+  allowModifiers = true,
+  ...accessibility
+}: Props) {
   const isRef = asPureReference(value.source) !== null;
   const isExpr = !isRef && containsReference(value.source);
 
@@ -58,16 +65,23 @@ export function ColorValueInput({ value, onChange, ...accessibility }: Props) {
             {...accessibility}
           />
         </div>
-        <ColorModifierAdvanced
-          modifier={value.modifier ?? null}
-          onChange={(modifier) => applyModifier(value, modifier, onChange)}
-        />
+        {allowModifiers && (
+          <ColorModifierAdvanced
+            modifier={value.modifier ?? null}
+            onChange={(modifier) => applyModifier(value, modifier, onChange)}
+          />
+        )}
       </div>
     );
   }
 
   return (
-    <RawColorEditor value={value} onChange={onChange} {...accessibility} />
+    <RawColorEditor
+      value={value}
+      onChange={onChange}
+      allowModifiers={allowModifiers}
+      {...accessibility}
+    />
   );
 }
 
@@ -83,7 +97,12 @@ function applyModifier(
 }
 
 /** Swatch + source field for a literal color token. */
-function RawColorEditor({ value, onChange, ...accessibility }: Props) {
+function RawColorEditor({
+  value,
+  onChange,
+  allowModifiers = true,
+  ...accessibility
+}: Props) {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };
   const paint: Paint = { type: 'solid', color: rgba };
@@ -95,7 +114,7 @@ function RawColorEditor({ value, onChange, ...accessibility }: Props) {
 
   return (
     <div
-      className='flex items-center gap-2'
+      className='flex min-w-0 flex-1 items-center gap-2'
       // While the picker is open, Escape closes the PICKER and nothing else:
       // it must not also dismiss the editor hosting this field. React bubbles
       // the picker's (portalled) keystrokes through here too.
@@ -129,12 +148,16 @@ function RawColorEditor({ value, onChange, ...accessibility }: Props) {
           anchorElement={anchorElement}
           paint={paint}
           opacity={1}
-          capabilities={TOKEN_COLOR_PICKER}
+          capabilities={allowModifiers ? TOKEN_COLOR_PICKER : RGBA_COLOR_PICKER}
           advanced={
-            <ColorModifierAdvanced
-              modifier={value.modifier ?? null}
-              onChange={(modifier) => applyModifier(value, modifier, onChange)}
-            />
+            allowModifiers ? (
+              <ColorModifierAdvanced
+                modifier={value.modifier ?? null}
+                onChange={(modifier) =>
+                  applyModifier(value, modifier, onChange)
+                }
+              />
+            ) : undefined
           }
           onChange={handleChange}
           onClose={() => setAnchorElement(null)}
@@ -164,6 +187,7 @@ function RawColorEditor({ value, onChange, ...accessibility }: Props) {
  * picker button — leaving the field with no accessible name at all.
  */
 function ColorSourceInput({
+  id,
   value,
   onChange,
   className,
@@ -182,6 +206,7 @@ function ColorSourceInput({
 
   return (
     <TokenInput
+      id={id}
       className={className}
       aria-label={COLOR_SOURCE_LABEL}
       aria-invalid={invalid || error !== null || undefined}

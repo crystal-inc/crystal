@@ -1,4 +1,11 @@
-import { type BindingTarget, type TokenType, type MaterializedTokenSet, type Token, propertyTargetForBindingTarget, TOKEN_DOMAIN } from '@repo/engine/tokens';
+import {
+  type BindingTarget,
+  type TokenType,
+  type MaterializedTokenSet,
+  type Token,
+  propertyTargetForBindingTarget,
+  TOKEN_DOMAIN,
+} from '@repo/engine/tokens';
 export interface TokenMatch {
   path: string;
   setName: string;
@@ -20,7 +27,7 @@ export function filterTokens(
   sets: ReadonlyMap<string, MaterializedTokenSet>,
   options: {
     query?: string;
-    compatibleTypes?: TokenType[];
+    compatibleTypes?: readonly TokenType[];
     allowedPaths?: ReadonlySet<string>;
     excludePath?: string;
     limit?: number;

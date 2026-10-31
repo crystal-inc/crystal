@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 /** The composite fields the registry declares for one composite Token type. */
-function registryFields(type: 'typography' | 'shadow' | 'stroke') {
+function registryFields(type: 'typography' | 'effect' | 'stroke') {
   const summary = TOKEN_DOMAIN.types.find((entry) => entry.type === type);
   if (summary?.value.kind !== 'composite') {
     throw new Error(`${type} must be a composite registry type`);
@@ -69,11 +69,19 @@ function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
  * re-query it per field — and fails loudly if the registry no longer declares
  * the key a test names, rather than quietly finding nothing.
  */
-async function compositeFields(type: 'typography' | 'shadow' | 'stroke') {
+async function compositeFields(type: 'typography' | 'effect' | 'stroke') {
   const fields = registryFields(type);
   const group = await valueGroup();
   return (key: string) => {
     const field = fields.find((candidate) => candidate.key === key);
+    if (type === 'effect') {
+      if (key === 'type')
+        return within(group).getByRole('combobox', { name: 'Effect type' });
+      if (key === 'color')
+        return within(group).getByRole('textbox', { name: 'Color value' });
+      if (key === 'radius')
+        return within(group).getByRole('textbox', { name: 'Blur' });
+    }
     if (!field) throw new Error(`registry lost the ${key} ${type} field`);
     return fieldControl(group, field);
   };
@@ -99,7 +107,7 @@ const TYPOGRAPHY_REQUIRED: readonly (readonly [string, string])[] = [
 const SHADOW_REQUIRED_NUMBERS: readonly (readonly [string, string])[] = [
   ['x', '0'],
   ['y', '4'],
-  ['blur', '8'],
+  ['radius', '8'],
   ['spread', '0'],
 ];
 
@@ -337,21 +345,23 @@ describe('Tokens panel — composite value editors', () => {
     }
   });
 
-  /**
-   * Box Shadow applies shadow type, colour, x, y, blur, spread, its OPTIONAL
-   * BLEND MODE, and all entries of a multi-shadow value.
-   */
-  it('offers every box shadow field the registry declares', async () => {
+  it('offers every shadow field without list or blend controls', async () => {
     const { user } = await renderPanel();
-
-    await openCreate(user, 'Shadow');
-    const field = await compositeFields('shadow');
-
-    const fields = registryFields('shadow');
-    expect(fields.map((entry) => entry.key)).toContain('blendMode');
-    for (const entry of fields) {
-      expect(field(entry.key)).toBeTruthy();
+    await openCreate(user, 'Effect');
+    const group = await valueGroup();
+    expect(
+      within(group).getByRole('combobox', { name: 'Effect type' }),
+    ).toBeTruthy();
+    for (const name of ['X', 'Y', 'Blur', 'Spread']) {
+      expect(within(group).getByRole('textbox', { name })).toBeTruthy();
     }
+    expect(
+      within(group).getByRole('textbox', { name: 'Color value' }),
+    ).toBeTruthy();
+    expect(within(group).queryByText('Blend mode')).toBeNull();
+    expect(
+      within(group).queryByRole('button', { name: /Add entry/ }),
+    ).toBeNull();
   });
 
   /**
@@ -393,8 +403,8 @@ describe('Tokens panel — composite value editors', () => {
   it('round-trips a composite colour part’s alpha', async () => {
     const { user, doc } = await renderPanel();
 
-    const dialog = await openCreate(user, 'Shadow');
-    const field = await compositeFields('shadow');
+    const dialog = await openCreate(user, 'Effect');
+    const field = await compositeFields('effect');
 
     // The registry default is already translucent, so the control must SHOW the
     // alpha rather than present an opaque value the user cannot get back. A
@@ -413,48 +423,6 @@ describe('Tokens panel — composite value editors', () => {
     expect(readParts(doc, 'shadow.card')).toMatchObject({
       color: '#ff000080',
     });
-  });
-
-  /**
-   * Box Shadow applies all entries of a MULTI-SHADOW value. The registry
-   * declares its cardinality as `one-or-many`, so the editor grows and shrinks
-   * the list rather than the type name deciding it.
-   */
-  it('adds and removes multi-shadow entries', async () => {
-    const { user, doc } = await renderPanel();
-
-    const dialog = await openCreate(user, 'Shadow');
-    await user.click(within(dialog).getByLabelText('Name'));
-    await user.keyboard('shadow.stack');
-
-    // The FIRST entry is the create seed, so its numbers are blank; the entries
-    // added below start from the registry defaults, because adding one is a
-    // deliberate act on a form already being filled in. Fill the seed before
-    // adding any, while its controls are still the only ones on screen.
-    await fillFields(
-      user,
-      await compositeFields('shadow'),
-      SHADOW_REQUIRED_NUMBERS,
-    );
-
-    await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
-    await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
-
-    await waitFor(() => expect(readParts(doc, 'shadow.stack')).toBeTruthy());
-    const stacked = readParts(doc, 'shadow.stack');
-    expect(Array.isArray(stacked)).toBe(true);
-    expect(stacked).toHaveLength(3);
-
-    // Removing one leaves the rest — and dropping to a single entry stores the
-    // object form the value model uses for `one`.
-    const editDialog = await openEdit(user, /^stack/);
-    await user.click(
-      within(editDialog).getByRole('button', { name: 'Remove entry 3' }),
-    );
-    await closeEditor(user, editDialog);
-
-    await waitFor(() => expect(readParts(doc, 'shadow.stack')).toHaveLength(2));
   });
 
   /**

@@ -47,7 +47,6 @@ function describePill(
 
 function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
   if (preview.kind === 'radius') return { borderRadius: preview.radiusPx };
-  if (preview.kind === 'shadow') return { boxShadow: preview.boxShadow };
   if (preview.kind === 'unresolved') return UNRESOLVED_EDGE_STYLE;
   return undefined;
 }

@@ -1,3 +1,4 @@
+import { compositeFieldApplies } from './compositeFieldApplicability';
 import { canonicalJsonStringify, deepFreeze } from '@repo/shared';
 import type { TokenStore } from './TokenStore';
 import type { ColorModifier } from './types';
@@ -82,13 +83,20 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function extensionFor(token: PersistedToken, ambiguous: boolean): Record<string, unknown> {
+function extensionFor(
+  token: PersistedToken,
+  ambiguous: boolean,
+): Record<string, unknown> {
   const metadata: Record<string, unknown> = {
     tokenId: token.id,
     authoredValue: structuredClone(token.value),
   };
   if (ambiguous) metadata.type = token.type;
-  if (token.type === 'color' && 'modifier' in token.value && token.value.modifier) {
+  if (
+    token.type === 'color' &&
+    'modifier' in token.value &&
+    token.value.modifier
+  ) {
     metadata.modifier = structuredClone(token.value.modifier);
   }
   return { [CRYSTAL_TOKEN_EXTENSION_KEY]: metadata };
@@ -105,11 +113,15 @@ function standardEntry(token: PersistedToken): StandardTokenEntry {
       },
     ]);
   }
-  const mapped = COMPILED_TOKEN_REGISTRY.byStandardType.get(definition.standard.dtcgType) ?? [];
+  const mapped =
+    COMPILED_TOKEN_REGISTRY.byStandardType.get(definition.standard.dtcgType) ??
+    [];
   return {
     $value: serializeTokenValue(token.value, token.type),
     $type: definition.standard.dtcgType,
-    ...(token.description === undefined ? {} : { $description: token.description }),
+    ...(token.description === undefined
+      ? {}
+      : { $description: token.description }),
     $extensions: extensionFor(token, mapped.length > 1),
   };
 }
@@ -118,10 +130,7 @@ interface MutableTreeNode {
   [key: string]: StandardTokenEntry | MutableTreeNode;
 }
 
-function insertEntry(
-  root: MutableTreeNode,
-  token: PersistedToken,
-): void {
+function insertEntry(root: MutableTreeNode, token: PersistedToken): void {
   const segments = token.path.split('.');
   let current = root;
   for (const [index, segment] of segments.entries()) {
@@ -190,7 +199,12 @@ function parseCrystalMetadata(
 ): Record<string, unknown> | null {
   if (extensions === undefined) return null;
   if (!isRecord(extensions)) {
-    addDiagnostic(diagnostics, 'malformed-value', path, 'Expected $extensions to be an object');
+    addDiagnostic(
+      diagnostics,
+      'malformed-value',
+      path,
+      'Expected $extensions to be an object',
+    );
     return null;
   }
   const crystal = extensions[CRYSTAL_TOKEN_EXTENSION_KEY];
@@ -223,22 +237,40 @@ function validateCompositeWireValue(
   if (definition.value.kind !== 'composite' || typeof raw === 'string') return;
   const parts = Array.isArray(raw) ? raw : [raw];
   if (definition.value.cardinality === 'one' && Array.isArray(raw)) {
-    addDiagnostic(diagnostics, 'malformed-value', path, 'Composite does not allow multiple values');
+    addDiagnostic(
+      diagnostics,
+      'malformed-value',
+      path,
+      'Composite does not allow multiple values',
+    );
   }
   if (parts.length === 0) {
-    addDiagnostic(diagnostics, 'malformed-value', path, 'Composite array cannot be empty');
+    addDiagnostic(
+      diagnostics,
+      'malformed-value',
+      path,
+      'Composite array cannot be empty',
+    );
   }
-  const fields = definition.value.fields;
-  const allowed = new Set(fields.map(({ key }) => key));
-  const required = new Set(
-    fields.filter(({ required: isRequired }) => isRequired).map(({ key }) => key),
-  );
+  const allFields = definition.value.fields;
   parts.forEach((part, index) => {
     const partPath = Array.isArray(raw) ? [...path, index] : path;
     if (!isRecord(part)) {
-      addDiagnostic(diagnostics, 'malformed-value', partPath, 'Expected composite fields');
+      addDiagnostic(
+        diagnostics,
+        'malformed-value',
+        partPath,
+        'Expected composite fields',
+      );
       return;
     }
+    const fields = allFields.filter((field) =>
+      compositeFieldApplies(field, part),
+    );
+    const allowed = new Set(fields.map(({ key }) => key));
+    const required = new Set(
+      fields.filter((field) => field.required).map((field) => field.key),
+    );
     exactKeys(part, allowed, required, partPath, diagnostics);
     for (const field of fields) {
       const fieldValue = part[field.key];
@@ -338,17 +370,33 @@ function visitStandardTree(
   for (const [key, rawChild] of Object.entries(node)) {
     if (key.startsWith('$')) {
       if (!['$type', '$description', '$extensions'].includes(key)) {
-        addDiagnostic(context.diagnostics, 'unknown-field', [...sourcePath, key], `Unknown group field '${key}'`);
+        addDiagnostic(
+          context.diagnostics,
+          'unknown-field',
+          [...sourcePath, key],
+          `Unknown group field '${key}'`,
+        );
       }
       continue;
     }
     const childPath = [...sourcePath, key];
     if (!isRecord(rawChild)) {
-      addDiagnostic(context.diagnostics, 'malformed-value', childPath, 'Expected a Token entry or group');
+      addDiagnostic(
+        context.diagnostics,
+        'malformed-value',
+        childPath,
+        'Expected a Token entry or group',
+      );
       continue;
     }
     if (!Object.prototype.hasOwnProperty.call(rawChild, '$value')) {
-      visitStandardTree(rawChild, [...pathSegments, key], childPath, groupType, context);
+      visitStandardTree(
+        rawChild,
+        [...pathSegments, key],
+        childPath,
+        groupType,
+        context,
+      );
       continue;
     }
     exactKeys(
@@ -370,17 +418,29 @@ function visitStandardTree(
       );
       continue;
     }
-    const standardType = typeof rawChild.$type === 'string' ? rawChild.$type : groupType;
+    const standardType =
+      typeof rawChild.$type === 'string' ? rawChild.$type : groupType;
     if (!standardType) {
-      addDiagnostic(context.diagnostics, 'missing-field', [...childPath, '$type'], 'Missing standard Token type');
+      addDiagnostic(
+        context.diagnostics,
+        'missing-field',
+        [...childPath, '$type'],
+        'Missing standard Token type',
+      );
       continue;
     }
-    const metadata = parseCrystalMetadata(rawChild.$extensions, [...childPath, '$extensions'], context.diagnostics);
+    const metadata = parseCrystalMetadata(
+      rawChild.$extensions,
+      [...childPath, '$extensions'],
+      context.diagnostics,
+    );
     const lookup = resolveStandardTokenType(
       COMPILED_TOKEN_REGISTRY,
       standardType,
       {
-        ...(typeof metadata?.type === 'string' ? { exactType: metadata.type } : {}),
+        ...(typeof metadata?.type === 'string'
+          ? { exactType: metadata.type }
+          : {}),
         dimensional: isDimensionalWireValue(rawChild.$value),
       },
     );
@@ -395,7 +455,12 @@ function visitStandardTree(
       continue;
     }
     if (lookup.kind === 'unknown') {
-      addDiagnostic(context.diagnostics, 'unknown-type', [...childPath, '$type'], `Unknown standard type '${standardType}'`);
+      addDiagnostic(
+        context.diagnostics,
+        'unknown-type',
+        [...childPath, '$type'],
+        `Unknown standard type '${standardType}'`,
+      );
       continue;
     }
     if (lookup.kind === 'ambiguous') {
@@ -429,12 +494,7 @@ function visitStandardTree(
       addDiagnostic(
         context.diagnostics,
         'unsupported-value',
-        [
-          ...childPath,
-          '$extensions',
-          CRYSTAL_TOKEN_EXTENSION_KEY,
-          'modifier',
-        ],
+        [...childPath, '$extensions', CRYSTAL_TOKEN_EXTENSION_KEY, 'modifier'],
         'Crystal color modifier metadata is only valid for Color Tokens',
       );
       continue;
@@ -515,11 +575,19 @@ function visitStandardTree(
         addDiagnostic(
           context.diagnostics,
           'malformed-value',
-          [...childPath, '$extensions', CRYSTAL_TOKEN_EXTENSION_KEY, 'modifier'],
+          [
+            ...childPath,
+            '$extensions',
+            CRYSTAL_TOKEN_EXTENSION_KEY,
+            'modifier',
+          ],
           'Expected a color modifier object',
         );
       } else {
-        value = { ...value, modifier: structuredClone(metadata.modifier) } as TokenValue;
+        value = {
+          ...value,
+          modifier: structuredClone(metadata.modifier),
+        } as TokenValue;
       }
     }
     if (!isValidTokenValue(definition, value, COMPILED_TOKEN_REGISTRY.byType)) {
@@ -531,13 +599,26 @@ function visitStandardTree(
       );
       continue;
     }
-    if (rawChild.$description !== undefined && typeof rawChild.$description !== 'string') {
-      addDiagnostic(context.diagnostics, 'malformed-value', [...childPath, '$description'], 'Expected a string');
+    if (
+      rawChild.$description !== undefined &&
+      typeof rawChild.$description !== 'string'
+    ) {
+      addDiagnostic(
+        context.diagnostics,
+        'malformed-value',
+        [...childPath, '$description'],
+        'Expected a string',
+      );
       continue;
     }
     const tokenPath = [...pathSegments, key].join('.');
     if (context.paths.has(tokenPath)) {
-      addDiagnostic(context.diagnostics, 'duplicate-path', childPath, `Duplicate Token path '${tokenPath}'`);
+      addDiagnostic(
+        context.diagnostics,
+        'duplicate-path',
+        childPath,
+        `Duplicate Token path '${tokenPath}'`,
+      );
       continue;
     }
     context.paths.add(tokenPath);
@@ -556,7 +637,12 @@ function visitStandardTree(
           );
     if (tokenId === null) continue;
     if (Object.prototype.hasOwnProperty.call(context.tokens, tokenId)) {
-      addDiagnostic(context.diagnostics, 'collision', childPath, `Duplicate Token id '${tokenId}'`);
+      addDiagnostic(
+        context.diagnostics,
+        'collision',
+        childPath,
+        `Duplicate Token id '${tokenId}'`,
+      );
       continue;
     }
     context.tokens[tokenId] = {
@@ -565,7 +651,9 @@ function visitStandardTree(
       path: tokenPath,
       type: definition.type as TokenType,
       value,
-      ...(rawChild.$description === undefined ? {} : { description: rawChild.$description }),
+      ...(rawChild.$description === undefined
+        ? {}
+        : { description: rawChild.$description }),
     };
   }
 }
@@ -593,34 +681,92 @@ function prepareStandardTokenStoreImportUnsafe(
   exactKeys(
     input,
     new Set([
-      'kind', 'schemaVersion', 'tokenSets', 'themes', 'themeGroups', 'activeThemes',
-      'tokenSetOrder', 'tokenSetStatuses', 'metadata',
+      'kind',
+      'schemaVersion',
+      'tokenSets',
+      'themes',
+      'themeGroups',
+      'activeThemes',
+      'tokenSetOrder',
+      'tokenSetStatuses',
+      'metadata',
     ]),
     new Set([
-      'kind', 'schemaVersion', 'tokenSets', 'themes', 'themeGroups', 'activeThemes',
-      'tokenSetOrder', 'tokenSetStatuses',
+      'kind',
+      'schemaVersion',
+      'tokenSets',
+      'themes',
+      'themeGroups',
+      'activeThemes',
+      'tokenSetOrder',
+      'tokenSetStatuses',
     ]),
     [],
     diagnostics,
   );
   if (input.schemaVersion !== 1) {
-    addDiagnostic(diagnostics, 'unsupported-schema', ['schemaVersion'], 'Unsupported standard Token store version');
+    addDiagnostic(
+      diagnostics,
+      'unsupported-schema',
+      ['schemaVersion'],
+      'Unsupported standard Token store version',
+    );
   }
   const tokenSets = isRecord(input.tokenSets) ? input.tokenSets : {};
-  if (!isRecord(input.tokenSets)) addDiagnostic(diagnostics, 'malformed-value', ['tokenSets'], 'Expected an object');
-  const nativeTokenSets: Record<string, { id: string; name: string }> = Object.create(null);
+  if (!isRecord(input.tokenSets))
+    addDiagnostic(
+      diagnostics,
+      'malformed-value',
+      ['tokenSets'],
+      'Expected an object',
+    );
+  const nativeTokenSets: Record<string, { id: string; name: string }> =
+    Object.create(null);
   const nativeTokens: Record<string, PersistedToken> = Object.create(null);
   for (const [recordId, rawSet] of Object.entries(tokenSets)) {
     const path = ['tokenSets', recordId] as const;
     if (!isRecord(rawSet)) {
-      addDiagnostic(diagnostics, 'malformed-value', path, 'Expected a Token Set object');
+      addDiagnostic(
+        diagnostics,
+        'malformed-value',
+        path,
+        'Expected a Token Set object',
+      );
       continue;
     }
-    exactKeys(rawSet, new Set(['id', 'name', 'tokens']), new Set(['id', 'name', 'tokens']), path, diagnostics);
-    if (rawSet.id !== recordId || typeof rawSet.name !== 'string' || !isRecord(rawSet.tokens)) {
-      if (rawSet.id !== recordId) addDiagnostic(diagnostics, 'invalid-id', [...path, 'id'], 'Token Set id must match its key');
-      if (typeof rawSet.name !== 'string') addDiagnostic(diagnostics, 'malformed-value', [...path, 'name'], 'Expected a name');
-      if (!isRecord(rawSet.tokens)) addDiagnostic(diagnostics, 'malformed-value', [...path, 'tokens'], 'Expected a Token tree');
+    exactKeys(
+      rawSet,
+      new Set(['id', 'name', 'tokens']),
+      new Set(['id', 'name', 'tokens']),
+      path,
+      diagnostics,
+    );
+    if (
+      rawSet.id !== recordId ||
+      typeof rawSet.name !== 'string' ||
+      !isRecord(rawSet.tokens)
+    ) {
+      if (rawSet.id !== recordId)
+        addDiagnostic(
+          diagnostics,
+          'invalid-id',
+          [...path, 'id'],
+          'Token Set id must match its key',
+        );
+      if (typeof rawSet.name !== 'string')
+        addDiagnostic(
+          diagnostics,
+          'malformed-value',
+          [...path, 'name'],
+          'Expected a name',
+        );
+      if (!isRecord(rawSet.tokens))
+        addDiagnostic(
+          diagnostics,
+          'malformed-value',
+          [...path, 'tokens'],
+          'Expected a Token tree',
+        );
       continue;
     }
     nativeTokenSets[recordId] = { id: recordId, name: rawSet.name };
@@ -633,7 +779,8 @@ function prepareStandardTokenStoreImportUnsafe(
       nextGeneratedId: 0,
     });
   }
-  if (diagnostics.length > 0) return { ok: false, diagnostics: deepFreeze(diagnostics) };
+  if (diagnostics.length > 0)
+    return { ok: false, diagnostics: deepFreeze(diagnostics) };
 
   const native = {
     kind: 'crystal-token-store',

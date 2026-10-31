@@ -22,9 +22,12 @@ export class TokenDataValidationError extends Error {
 
   constructor(failure: TokenDataValidationFailure) {
     const frozenFailure = Object.freeze({ ...failure });
-    super(`Token data validation failed: ${failure.field} (${failure.reason})`, {
-      cause: frozenFailure,
-    });
+    super(
+      `Token data validation failed: ${failure.field} (${failure.reason})`,
+      {
+        cause: frozenFailure,
+      },
+    );
     this.name = 'TokenDataValidationError';
     this.failure = frozenFailure;
   }
@@ -45,9 +48,13 @@ export function isWellFormedUtf16(value: string): boolean {
     const codeUnit = value.charCodeAt(index);
     if (codeUnit >= HIGH_SURROGATE_START && codeUnit <= HIGH_SURROGATE_END) {
       const next = value.charCodeAt(index + 1);
-      if (!(next >= LOW_SURROGATE_START && next <= LOW_SURROGATE_END)) return false;
+      if (!(next >= LOW_SURROGATE_START && next <= LOW_SURROGATE_END))
+        return false;
       index += 1;
-    } else if (codeUnit >= LOW_SURROGATE_START && codeUnit <= LOW_SURROGATE_END) {
+    } else if (
+      codeUnit >= LOW_SURROGATE_START &&
+      codeUnit <= LOW_SURROGATE_END
+    ) {
       return false;
     }
   }
@@ -65,7 +72,10 @@ export function assertWellFormedUtf16(value: string, fieldName: string): void {
 }
 
 /** Validate IDs and relationship endpoints before they enter a plan or Yjs. */
-export function assertValidIdentityString(value: unknown, field: string): asserts value is string {
+export function assertValidIdentityString(
+  value: unknown,
+  field: string,
+): asserts value is string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new TokenDataValidationError({
       reason: 'EmptyIdentity',
@@ -82,7 +92,10 @@ export function assertValidIdentityString(value: unknown, field: string): assert
   }
 }
 
-export function assertValidDataString(value: unknown, field: string): asserts value is string {
+export function assertValidDataString(
+  value: unknown,
+  field: string,
+): asserts value is string {
   if (typeof value !== 'string') {
     throw new TokenDataValidationError({
       reason: 'InvalidRelation',
@@ -99,7 +112,10 @@ export function assertValidDataString(value: unknown, field: string): asserts va
   }
 }
 
-export function assertValidEntityName(value: unknown, field: string): asserts value is string {
+export function assertValidEntityName(
+  value: unknown,
+  field: string,
+): asserts value is string {
   assertValidDataString(value, field);
   const validation = validateName(value);
   if (!validation.ok) {
@@ -111,7 +127,10 @@ export function assertValidEntityName(value: unknown, field: string): asserts va
   }
 }
 
-export function assertValidSetName(value: unknown, field: string): asserts value is string {
+export function assertValidSetName(
+  value: unknown,
+  field: string,
+): asserts value is string {
   assertValidDataString(value, field);
   const validation = validateSetName(value);
   if (!validation.ok) {
@@ -199,7 +218,7 @@ export function validateTokenValue(
     };
   }
 
-  if (type === 'typography' || type === 'shadow' || type === 'stroke') {
+  if (type === 'typography' || type === 'effect' || type === 'stroke') {
     const withSource = typeof Reflect.get(value, 'source') === 'string';
     const withParts = Reflect.get(value, 'parts') !== undefined;
     if (withSource && withParts) {
@@ -227,7 +246,8 @@ export function validateTokenValue(
     return { ok: false, reason: 'Primitive token must have a source string' };
   }
 
-  const allowed = type === 'color' ? COLOR_TOKEN_VALUE_KEYS : PRIMITIVE_TOKEN_VALUE_KEYS;
+  const allowed =
+    type === 'color' ? COLOR_TOKEN_VALUE_KEYS : PRIMITIVE_TOKEN_VALUE_KEYS;
   if (Object.keys(value).some((key) => !allowed.has(key))) {
     return { ok: false, reason: 'Token value has unknown fields' };
   }
@@ -261,7 +281,8 @@ export function validateName(name: unknown): ValidationResult {
   }
   const trimmed = name.trim();
   if (!trimmed) return { ok: false, reason: 'Name cannot be empty' };
-  if (/[{}/\\]/.test(trimmed)) return { ok: false, reason: 'Name cannot contain { } / or \\' };
+  if (/[{}/\\]/.test(trimmed))
+    return { ok: false, reason: 'Name cannot contain { } / or \\' };
   return { ok: true };
 }
 
@@ -281,7 +302,8 @@ export function validateSetName(name: unknown): ValidationResult {
   if (segments.some((segment) => !segment.trim())) {
     return { ok: false, reason: 'Set name folder segments cannot be empty' };
   }
-  if (/[{}\\]/.test(name)) return { ok: false, reason: 'Name cannot contain { } or \\' };
+  if (/[{}\\]/.test(name))
+    return { ok: false, reason: 'Name cannot contain { } or \\' };
   return { ok: true };
 }
 
