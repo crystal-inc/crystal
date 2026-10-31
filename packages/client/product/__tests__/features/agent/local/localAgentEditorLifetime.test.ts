@@ -1,12 +1,36 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
+import { installClientHost, type LocalAgentHost, type LocalAgentUpdate } from '@/platform';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 import { createMainCanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { fakeLocalAgentHost } from './_fakeLocalAgentHost';
 
 const cleanups: (() => void | Promise<void>)[] = [];
+beforeEach(() => {
+  const unusedCapability = (): never => {
+    throw new Error('Editor lifetime tests do not invoke host capabilities');
+  };
+  // Production installs a host before any editor registers its request handler.
+  // Keep it installed until every document/view cleanup has finished.
+  cleanups.push(installClientHost({
+    navigation: {
+      currentPath: () => '/',
+      currentQuery: () => '',
+      currentHash: () => '',
+      replace: unusedCapability,
+      push: unusedCapability,
+      back: unusedCapability,
+      forward: unusedCapability,
+      subscribe: () => () => {},
+    },
+    files: { save: unusedCapability, pickFiles: unusedCapability },
+    renderer: { kind: 'wasm', load: unusedCapability },
+    detachedRenderer: { createSession: unusedCapability },
+    configureViewport: unusedCapability,
+    sessionCarrier: { kind: 'cookie' },
+  }));
+});
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 
