@@ -316,6 +316,14 @@ impl LocalAiProcessState {
         Ok(())
     }
 
+    /// One on-device agent request, streamed until a terminal frame. The helper's
+    /// in-process agent lists models and opens provider sessions while serving it,
+    /// so the current verified bindings are delivered first, as for `discover`.
+    pub async fn agent_rpc(&self, request_id: String, payload: Value, channel: Channel<Value>) -> Result<(), String> {
+        self.refresh_provider_binaries().await?;
+        self.stream(request_id, payload, channel).await
+    }
+
     pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
         // Only inference can launch a provider. Host operations, session teardown
         // and receipt settlement must not queue behind CLI verification/delivery.
@@ -674,6 +682,56 @@ mod tests {
                 ).await.expect("receipt settlement must not verify providers").unwrap();
             }
             drop(refresh);
+        });
+        helper.shutdown();
+    }
+
+    #[test]
+    fn agent_rpc_delivers_provider_binaries_before_the_request() {
+        // The on-device agent lists models and opens provider sessions from an
+        // agent-rpc request, so the helper must hold the current bindings first.
+        let root = tempfile::tempdir().unwrap();
+        let written = root.path().join("written");
+        let helper = Arc::new(LocalAiProcessState::new(
+            root.path().into(), root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
+        ));
+        let mut child = Command::new("/usr/bin/tee").arg(&written)
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+            .process_group(0).spawn().unwrap();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
+            inner.child = Some(child);
+        }
+        let read_kinds = || -> Vec<String> {
+            fs::read_to_string(&written).unwrap_or_default().lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap()["payload"]["kind"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        tauri::async_runtime::block_on(async {
+            let rpc_helper = helper.clone();
+            let rpc = tokio::spawn(async move {
+                rpc_helper.agent_rpc("rpc-1".into(),
+                    json!({"kind":"agent-rpc","method":"POST","path":"/rpc/agent/listModels","headers":{},"body":""}),
+                    Channel::new(|_| Ok(()))).await
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while lock(&helper.inner).pending.is_empty() && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            let refresh_id = lock(&helper.inner).pending.keys().next().cloned().expect("a binding refresh was sent");
+            assert_ne!(refresh_id, "rpc-1", "the agent request must wait for the bindings");
+            route_frame(&helper.inner, 0, json!({
+                "version":1,"requestId":refresh_id,"sequence":0,"payload":{"kind":"ok"}
+            })).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), rpc).await.unwrap().unwrap().unwrap();
+            assert!(matches!(lock(&helper.inner).pending.get("rpc-1"), Some(Pending::Stream(_))));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while read_kinds().len() < 2 && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert_eq!(read_kinds(), ["provider-binaries", "agent-rpc"]);
         });
         helper.shutdown();
     }
