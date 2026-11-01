@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
 import type { LocalConfiguration } from './localConfiguration.js';
+import { RELAY_PROTOCOL_VERSION } from './relayProtocol.js';
 
 /** A bearer for one relay lifetime; the reusable installation key stays local. */
 export function relayClientToken(credential: string, relayId: string): string {
@@ -30,6 +31,7 @@ export async function authenticateRelay(
       !isJsonObject(status) ||
       status.origin !== origin ||
       status.apiOrigin !== config.apiOrigin ||
+      status.protocolVersion !== RELAY_PROTOCOL_VERSION ||
       !Array.isArray(status.hostOrigins) ||
       !status.hostOrigins.every((value) => typeof value === 'string') ||
       typeof status.relayId !== 'string' ||
@@ -48,6 +50,7 @@ export async function authenticateRelay(
             apiOrigin: status.apiOrigin,
             hostOrigins: status.hostOrigins,
             relayId: status.relayId,
+            protocolVersion: status.protocolVersion,
           }),
       )
       .digest();
