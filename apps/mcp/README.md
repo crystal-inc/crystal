@@ -7,7 +7,11 @@ stdout. No separate Node installation is required.
 
 The desktop or a stdio helper owns a loopback relay, starting at
 `http://127.0.0.1:23589/mcp`. An occupied port is reused only after authenticating
-this installation and checking its backend and allowed editor origins. Otherwise
+this installation and checking its backend, allowed editor origins and relay
+protocol version (`RELAY_PROTOCOL_VERSION` in `src/relayProtocol.ts`, signed
+into the health proof). A relay of another or no version — an older helper kept
+alive by a long-lived client — counts as a foreign listener. Bump the version
+whenever the health, host-bridge or MCP authorization protocol changes. Otherwise
 the helper tries successive ports. The selected address is saved in
 `connection.json` for stdio clients and returned to the desktop. Both start from
 the saved address on restart, even if the initial port is now free. Stdio clients
