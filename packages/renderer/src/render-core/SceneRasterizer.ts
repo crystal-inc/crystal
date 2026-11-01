@@ -152,6 +152,8 @@ const FONT_KEYS = new Set([
   'bytes',
   'contentHash',
 ]);
+/** A font entry may also carry the optional fields the native resource bundle defines. */
+const FONT_ALLOWED_KEYS = new Set([...FONT_KEYS, 'subsetTag', 'isFallback']);
 const IMAGE_KEYS = new Set([
   'id',
   'mimeType',
@@ -637,7 +639,7 @@ export function preflightSceneRasterizerRequest(
     }> = [];
     for (const [index, entry] of rawFonts.entries()) {
       const field = `request.materialization.resources.fonts[${index}]`;
-      const record = readRecord(entry, FONT_KEYS, FONT_KEYS, field);
+      const record = readRecord(entry, FONT_ALLOWED_KEYS, FONT_KEYS, field);
       const byteLength = readArrayLength(record.bytes, `${field}.bytes`);
       if (byteLength > NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes) {
         throw new SceneRasterizerInputError(

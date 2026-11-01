@@ -340,3 +340,24 @@ it('reads an existing legacy document image when no request resource is supplied
   expect(result.missingImages).toEqual([]);
   expect((rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1).materialization.resources.images[0]!.id).toBe(key);
 });
+
+it('a subset or fallback face reaches the rasterizer in a request it admits', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const result = await renderLocalLook(
+    request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      images: async () => undefined,
+      fonts: {
+        ...noFonts,
+        fallbacks: () => [
+          { family: 'Fallback Sans', weight: 400, italic: false, bytes: new Uint8Array([1, 2, 3]), hash: 'aa', subsetTag: 'latin', isFallback: true },
+        ],
+      },
+    },
+  );
+  expect(result).toMatchObject({ op: 'render', ok: true });
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(preflightSceneRasterizerRequest(sent)).toMatchObject({ ok: true });
+});

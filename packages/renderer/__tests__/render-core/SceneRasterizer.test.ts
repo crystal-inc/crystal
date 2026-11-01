@@ -880,6 +880,32 @@ describe('preflightSceneRasterizerRequest', () => {
     });
   });
 
+  it('accepts the optional font subset tag and fallback flag the resource bundle defines', () => {
+    const request = validRequest();
+    request.materialization.resources = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: [
+        { id: 'inter', family: 'Inter', weight: 400, style: 'normal', bytes: [1], subsetTag: 'latin' },
+        { id: 'fallback', family: 'Fallback', weight: 400, style: 'normal', bytes: [2], isFallback: true },
+      ],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    });
+    expect(preflightSceneRasterizerRequest(request)).toMatchObject({ ok: true });
+
+    const badTag = JSON.parse(JSON.stringify(request.materialization.resources));
+    badTag.fonts[0].subsetTag = 7;
+    const badTagRequest = validRequest();
+    badTagRequest.materialization.resources = badTag;
+    expect(preflightSceneRasterizerRequest(badTagRequest)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+  });
+
   it('preserves codec rejection for content hashes, duplicate ids/tuples, MIME types, and styles', () => {
     const duplicateTuple = validRequest();
     duplicateTuple.materialization.resources = createNativeSceneResourceBundle({
