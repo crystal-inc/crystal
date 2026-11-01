@@ -64,6 +64,22 @@ The client adapter uses stdio, and its local relay uses Streamable HTTP. A cloud
 client cannot reach this laptop's loopback address directly. No public MCP
 endpoint is deployed by this setup.
 
+## Private agent-turn shim
+
+The built-in AI panel uses a separate private stdio shim bundled with the Local
+AI helper. Each native Claude Code or Codex agent turn launches it with the
+bundled Node executable. A short-lived capability in environment variables
+connects it to that turn's Crystal tool host; the token is never put in argv.
+Local documents use the helper's loopback endpoint. Hosted device turns relay
+tools to the server's scoped turn endpoint, retaining server document authority,
+write journal and Undo. Closing or cancelling the turn revokes the capability.
+The shim refuses redirects and exposes only that turn's tool catalog.
+
+This path needs no external client registration or installation connection file.
+It uses `createMcpServer` and the same tool implementation while the provider CLI
+owns the agent loop, system prompt and conversation history. The external relay
+and its account/editor discovery lifecycle described above remain independent.
+
 ## Development verification
 
 ```sh

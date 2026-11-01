@@ -130,8 +130,9 @@ capabilities off the host; it never asks _which_ platform it is running on.
 device connection (`localAiConnection`). For a HOSTED document the selector
 groups models as **Na tym urządzeniu** (the user's own Codex or Claude Code,
 reached through the macOS helper) and **AI Crystal** (Vertex), and either way
-the turn runs in the server's agent; a device model is a text-only model the
-server drives through the helper's bounded turns. Web and iOS have no local
+the server owns the turn journal. AI Crystal uses Crystal's model loop; a
+device model runs Claude Code's or Codex's native agent loop on the Mac, with
+Crystal tools relayed back to the server over a turn-scoped MCP endpoint. Web and iOS have no local
 executor and show a device-required diagnostic. Missing CLI, login, version or
 an offline device remain unavailable.
 
@@ -366,8 +367,16 @@ Canvas autocomplete remains a separate Crystal-provided feature.
 ### On the device, for local documents
 
 A local document's agent is not the server's: `ClientHost.localAgent` (macOS)
-runs the same agent loop inside the Local AI helper, over the user's own Claude
-Code or Codex, and nothing about the document reaches the server.
+runs Claude Code's or Codex's own agent loop inside the Local AI helper, with
+Crystal tools through private per-turn MCP. The helper owns the local journal,
+review and Undo; nothing about the document reaches the Crystal server. Native
+conversations resume after restart, and cancel interrupts the CLI and revokes
+its tool capability. A missing native runtime makes the turn unavailable.
+
+Device engines are named Claude and Codex, with the CLI sign-in shown as detail.
+Subscription authentication stays with the CLI. The existing Claude API-key
+option accepts a pasted key stored privately by Crystal; users whose API key
+exists only in Claude Code paste it once. Crystal never imports CLI secrets.
 
 - **Origin routing.** `createProductServices` routes every agent request by the
   document's own origin (`getWorkspaceOriginKind`): local → the device agent's
