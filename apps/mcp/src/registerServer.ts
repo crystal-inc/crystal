@@ -10,21 +10,32 @@ import type {
   McpToolResult,
   JsonObject,
 } from '@repo/api-contracts/mcp-host/relay';
+/** What an MCP client is told the server offers: its tools and how to use them. */
+export interface McpToolCatalog {
+  tools: Tool[];
+  instructions: string;
+}
+/** A tool call's context, plus the JSON-RPC request it answers. */
+export interface DesignMcpCallContext extends McpCallContext {
+  readonly request?: {
+    readonly id: string | number;
+    /** The `_meta` the client attached to `tools/call`, if any. */
+    readonly meta?: Readonly<Record<string, unknown>>;
+  };
+}
 export interface DesignMcpRuntime {
-  describe(
-    context: McpCallContext,
-  ): Promise<{ tools: Tool[]; instructions: string }>;
+  describe(context: McpCallContext): Promise<McpToolCatalog>;
   call(
     name: string,
     input: JsonObject,
-    context: McpCallContext,
+    context: DesignMcpCallContext,
   ): Promise<McpToolResult>;
 }
 export async function createMcpServer(
   runtime: DesignMcpRuntime,
   connectionId: string,
   signal: AbortSignal,
-  initialCatalog?: { tools: Tool[]; instructions: string },
+  initialCatalog?: McpToolCatalog,
 ): Promise<Server> {
   const initial =
     initialCatalog ?? (await runtime.describe({ connectionId, signal }));
@@ -43,10 +54,12 @@ export async function createMcpServer(
     const args = request.params.arguments ?? {};
     if (!isJsonObject(args))
       return { ...toolError('Tool arguments must be a JSON object.') };
+    const meta = request.params._meta;
     return {
       ...(await runtime.call(request.params.name, args, {
         connectionId,
         signal: extra.signal,
+        request: { id: extra.requestId, ...(meta ? { meta } : {}) },
       })),
     };
   });

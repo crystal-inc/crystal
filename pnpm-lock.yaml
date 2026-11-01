@@ -490,6 +490,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1121.0
         version: 3.1121.0
+      '@crystal/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@crystal/plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-runtime
@@ -502,6 +505,9 @@ importers:
       '@fastify/websocket':
         specifier: 11.3.0
         version: 11.3.0
+      '@modelcontextprotocol/sdk':
+        specifier: 1.30.0
+        version: 1.30.0(zod@3.25.76)
       '@node-rs/argon2':
         specifier: ^2.2.1
         version: 2.2.1
