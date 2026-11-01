@@ -1,9 +1,7 @@
 import { useMountEffect } from '@repo/shared/react';
-import type { ReactNode } from 'react';
-import {
-  FilePreviewToolbar,
-  type PreviewZoomControls,
-} from './FilePreviewToolbar';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPreviewStage, type PreviewFlow } from './previewStage';
+import { FilePreviewToolbar } from './FilePreviewToolbar';
 
 export interface DocumentRendererProps {
   src: string;
@@ -26,31 +24,97 @@ export function FailedPreview({
 
 export function DocumentSurface({
   children,
-  zoom,
   onClose,
   navigation,
+  flow = 'viewport',
+  scrollport,
+  contentSelector,
 }: {
   children: ReactNode;
   onClose(): void;
-  zoom?: PreviewZoomControls;
   navigation?: ReactNode;
+  flow?: PreviewFlow;
+  scrollport?: RefObject<HTMLElement | null>;
+  /** The renderer's actual page/widget surfaces; its surrounding layout is background. */
+  contentSelector?: string;
 }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const extent = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const stage = useRef<ReturnType<typeof createPreviewStage> | null>(null);
+  const [fitted, setFitted] = useState(true);
+  const backgroundPressed = useRef(false);
+  const isBackground = (target: EventTarget | null) =>
+    target instanceof Element &&
+    !!target
+      .closest(
+        `[data-preview-background], [data-preview-content]${contentSelector ? `, ${contentSelector}` : ''}`,
+      )
+      ?.hasAttribute('data-preview-background');
+  useMountEffect(() => {
+    const controller = createPreviewStage(
+      viewport.current!,
+      extent.current!,
+      content.current!,
+      flow,
+      setFitted,
+      () => scrollport?.current ?? null,
+    );
+    stage.current = controller;
+    return () => {
+      controller.dispose();
+      stage.current = null;
+    };
+  });
   return (
     <div
       className='size-full'
+      data-preview-background
+      onPointerDownCapture={(event) => {
+        backgroundPressed.current = isBackground(event.target);
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (backgroundPressed.current && isBackground(event.target)) onClose();
+        backgroundPressed.current = false;
       }}
     >
-      <FilePreviewToolbar kind='Document' zoom={zoom} onClose={onClose}>
+      <FilePreviewToolbar
+        kind='Document'
+        zoom={{
+          fitted,
+          fit: () => stage.current?.fit(),
+          zoomIn: () => stage.current?.zoomBy(1.25),
+          zoomOut: () => stage.current?.zoomBy(1 / 1.25),
+        }}
+        onClose={onClose}
+      >
         {navigation}
       </FilePreviewToolbar>
       <div
+        ref={viewport}
+        data-preview-background
         role='group'
         aria-label='Document viewport'
-        className='absolute inset-x-4 bottom-4 top-14 overflow-hidden rounded-xl border border-border bg-app-surface text-foreground'
+        style={{ scrollbarGutter: 'stable' }}
+        className='absolute inset-x-4 bottom-4 top-14 overflow-auto overscroll-contain rounded-xl text-white'
       >
-        {children}
+        <div
+          ref={extent}
+          data-preview-background
+          style={{ position: 'relative', overflow: 'clip' }}
+        >
+          <div
+            ref={content}
+            data-preview-content={contentSelector ? undefined : true}
+            data-preview-background={contentSelector ? true : undefined}
+            style={{
+              position: 'absolute',
+              transformOrigin: '0 0',
+            }}
+          >
+            {children}
+          </div>
+        </div>
       </div>
     </div>
   );

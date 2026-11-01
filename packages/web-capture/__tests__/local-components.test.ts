@@ -1,0 +1,367 @@
+import { afterAll, afterEach, expect, it } from 'vitest';
+import {
+  WebImportLayerTreeSchema,
+  type WebImportLayerNode,
+} from '@repo/api-contracts';
+import { capturePage, CaptureLimitError } from '../src';
+import { closeBrowser, openPage } from './_chromium';
+import { playwrightTestHost } from './_playwrightHost';
+import type { Page } from 'playwright';
+
+const pages: Page[] = [];
+afterEach(async () => {
+  await Promise.all(pages.splice(0).map((page) => page.close()));
+});
+afterAll(closeBrowser);
+const viewport = { width: 800, height: 600, pixelRatio: 1, fullHeight: true };
+function nodes(root: WebImportLayerNode): WebImportLayerNode[] {
+  return [root, ...(root.kind === 'frame' ? root.children.flatMap(nodes) : [])];
+}
+const occurrences = (root: WebImportLayerNode, text: string) =>
+  nodes(root).filter((n) => n.kind === 'text' && n.text.characters === text)
+    .length;
+
+it('keeps one canonical page and nonzero local carousel state without copying neighbors or fixed overlays', async () => {
+  const page = await openPage(`<!doctype html><style>
+  body{margin:0;height:1600px}header{position:fixed;top:0;z-index:10}aside{position:fixed;bottom:0}
+  section{position:absolute;top:300px}.cards{display:flex;width:400px;height:120px;overflow-x:auto;scroll-snap-type:x mandatory}
+  article{flex:none;width:400px;height:120px;scroll-snap-align:start}
+  h2{position:absolute;top:900px}</style><header>Global navigation</header><aside>Cookie notice</aside>
+  <section><button type="button" aria-label="Previous slide">Prev</button>
+  <button type="button" aria-label="Go to slide 1" aria-current="false">1</button>
+  <button type="button" aria-label="Go to slide 2" aria-current="true">2</button>
+  <button type="button" aria-label="Go to slide 3" aria-current="false">3</button>
+  <button type="button" aria-label="Next slide">Next</button>
+  <div class="cards" aria-label="Customer slides"><article style="opacity:0">First card</article><article>Second card</article><article style="opacity:.7">Third card</article></div></section>
+  <h2>Only one following section</h2><script>
+  const cards=document.querySelector('.cards'); let current=1;
+  const buttons=[...document.querySelectorAll('[aria-current]')];
+  const select=index=>{current=(index+3)%3;cards.scrollTo({left:current*400,behavior:'smooth'});buttons.forEach((b,i)=>b.setAttribute('aria-current',String(i===current)));[...cards.children].forEach((card,i)=>card.style.opacity=String(i===current?1:i===current-1?0:.7));};
+  buttons.forEach((b,i)=>b.onclick=()=>select(i));
+  document.querySelector('[aria-label="Next slide"]').onclick=()=>select(current+1);
+  document.querySelector('[aria-label="Previous slide"]').onclick=()=>select(current-1);
+  cards.scrollLeft=400;</script>`);
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(1600);
+  for (const text of [
+    'Global navigation',
+    'Cookie notice',
+    'Only one following section',
+    'First card',
+    'Second card',
+    'Third card',
+  ])
+    expect(occurrences(result.layerTree.root, text), text).toBe(1);
+  expect(
+    nodes(result.layerTree.root).some((n) => n.name.includes(' · scroll ')),
+  ).toBe(false);
+  const carousel = nodes(result.layerTree.root).find(
+    (n) => n.interaction?.scrollContainer,
+  );
+  expect(carousel?.interaction?.scrollContainer).toMatchObject({
+    left: 400,
+    top: 0,
+    initialIndex: 1,
+    loop: true,
+    stops: [
+      { left: 0, top: 0 },
+      { left: 400, top: 0 },
+      { left: 800, top: 0 },
+    ],
+  });
+  expect(carousel?.interaction?.scrollContainer?.controls).toHaveLength(5);
+  const firstCard =
+    carousel?.kind === 'frame'
+      ? carousel.children.find(
+          (child) => occurrences(child, 'First card') === 1,
+        )
+      : undefined;
+  expect(firstCard?.opacity).toBe(0);
+  expect(
+    carousel?.interaction?.scrollContainer?.selectionStyles,
+  ).toContainEqual({
+    sourceKey: firstCard?.interaction?.sourceKey,
+    states: [
+      { index: 0, opacity: 1 },
+      { index: 1, opacity: 0 },
+      { index: 2, opacity: 0.7 },
+    ],
+  });
+  expect(await page.locator('.cards').evaluate((el) => el.scrollLeft)).toBe(
+    400,
+  );
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(
+    await page.locator('[aria-current="true"]').getAttribute('aria-label'),
+  ).toBe('Go to slide 2');
+});
+
+it('stores mounted sticky scenes inside one owner while preserving the source document and normal continuation', async () => {
+  const page = await openPage(`<!doctype html><style>
+  body{margin:0}h1{margin:0}header{position:fixed;top:0;z-index:10}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px;background:white}footer{height:600px}
+  </style><header>Global navigation</header><main class="story"><div class="stage"><h1>Collapsed hero</h1></div></main><footer>Normal continuation</footer><script>
+  const stage=document.querySelector('.stage');
+  addEventListener('scroll',()=>{const index=scrollY===0?0:scrollY>=1800?4:Math.min(3,Math.floor(scrollY/600)+1);const text=['Collapsed hero','Scene alpha','Scene beta','Scene gamma','Outgoing card'][index];if(stage.textContent!==text)stage.innerHTML='<h1>'+text+'</h1>';});
+  </script>`);
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(3000);
+  expect(occurrences(result.layerTree.root, 'Global navigation')).toBe(1);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  const owner = nodes(result.layerTree.root).find(
+    (n) => n.interaction?.scrollScene,
+  );
+  expect(owner?.kind).toBe('frame');
+  expect(owner?.interaction?.scrollScene).toMatchObject({
+    start: 0,
+    activeEnd: 1800,
+    end: 2400,
+    initialIndex: 0,
+  });
+  expect(owner?.interaction?.scrollScene?.states.length).toBeGreaterThanOrEqual(
+    4,
+  );
+  for (const text of [
+    'Collapsed hero',
+    'Scene alpha',
+    'Scene beta',
+    'Scene gamma',
+    'Outgoing card',
+  ])
+    expect(occurrences(result.layerTree.root, text), text).toBe(1);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await page.locator('.stage').textContent()).toBe('Collapsed hero');
+});
+
+it('reports continuous same-content scroll effects as local editable samples', async () => {
+  const page = await openPage(`<!doctype html><style>
+  body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}
+  </style><main class="story"><div class="stage"><h1>Animated card</h1></div></main><footer>Normal continuation</footer><script>
+  const card=document.querySelector('h1');
+  addEventListener('scroll',()=>{card.style.opacity=String(1-Math.min(scrollY,1800)/2400);});
+  </script>`);
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(3000);
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(owner?.interaction?.scrollScene?.states.length).toBeGreaterThan(2);
+  expect(
+    result.warnings.some((warning) =>
+      /continuous.*scroll.*local.*samples/i.test(warning.message),
+    ),
+  ).toBe(true);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(
+    await page
+      .locator('h1')
+      .evaluate((element) => getComputedStyle(element).opacity),
+  ).toBe('1');
+});
+
+it('restores source offsets and releases local component roots when extraction fails', async () => {
+  const page = await openPage(`<!doctype html><style>
+  body{margin:0}.story{height:1800px}.stage{position:sticky;top:0;height:600px;width:800px}
+  .cards{display:flex;width:200px;height:100px;overflow:auto}.cards>div{flex:none;width:200px}
+  </style><section class="story"><div class="stage">Sticky owner</div></section>
+  <div class="cards"><div>One</div><div>Two</div></div><script>document.querySelector('.cards').scrollLeft=200;</script>`);
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+    if (fn.toString().includes('function captureDomSnapshot'))
+      return Promise.reject(new Error('intentional extraction failure'));
+    return evaluate(fn, arg);
+  };
+  await expect(capturePage(host, { viewport })).rejects.toThrow(
+    'capture failed',
+  );
+  expect(
+    await page.evaluate(() => ({
+      scroll: scrollY,
+      local: document.querySelector('.cards')!.scrollLeft,
+      keys: Object.keys(globalThis).filter((key) => /^__t\d+/.test(key)),
+    })),
+  ).toEqual({ scroll: 0, local: 200, keys: [] });
+});
+
+it('reports native scroll owners beyond the bounded observation count', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}.port{display:flex;width:200px;height:60px;overflow-x:auto}.port>div{flex:none;width:400px}</style>${Array.from({ length: 5 }, (_, index) => `<section class="port"><div>Content ${index}</div></section>`).join('')}`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(
+    nodes(result.layerTree.root).filter(
+      (node) => node.interaction?.scrollContainer,
+    ),
+  ).toHaveLength(4);
+  expect(
+    result.warnings.some((warning) =>
+      /local scroll.*4.*5.*initial/i.test(warning.message),
+    ),
+  ).toBe(true);
+  for (let index = 0; index < 5; index++)
+    expect(occurrences(result.layerTree.root, `Content ${index}`)).toBe(1);
+});
+
+it('reserves a leave pose and reports truncated scene coverage at the existing state bound', async () => {
+  const page =
+    await openPage(`<!doctype html><style>body{margin:0}h1{margin:0}.story{height:16200px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Animated local content</h1></div></main><footer>Normal continuation</footer><script>
+  const label=document.querySelector('h1');addEventListener('scroll',()=>{label.style.opacity=String(1-scrollY/22000);label.textContent=scrollY>15600?'Outgoing final':'Animated local content';});
+  </script>`);
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(owner?.interaction?.scrollScene?.states.length).toBeLessThanOrEqual(
+    24,
+  );
+  expect(occurrences(result.layerTree.root, 'Outgoing final')).toBe(1);
+  expect(
+    result.warnings.some((warning) =>
+      /local scene.*(bound|limit|truncat)/i.test(warning.message),
+    ),
+  ).toBe(true);
+  expect(result.layerTree.root.rect.height).toBe(16800);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+it('keeps scene controls inside the transport contract and reports omitted bindings', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:7200px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Scene 0</h1><button aria-label="Previous">Prev</button><nav>${Array.from({ length: 11 }, (_, index) => `<button aria-current="${index === 0}">${index}</button>`).join('')}</nav><button aria-label="Next">Next</button></div></main><footer>Normal continuation</footer><script>const heading=document.querySelector('h1'),buttons=[...document.querySelectorAll('nav button')];addEventListener('scroll',()=>{const index=Math.min(10,Math.floor(scrollY/600));heading.textContent='Scene '+index;buttons.forEach((button,at)=>button.setAttribute('aria-current',String(at===index)));});</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
+    true,
+  );
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(owner?.interaction?.scrollScene?.controls.length).toBe(128);
+  expect(
+    result.warnings.some((warning) =>
+      /scene controls.*transport limit/i.test(warning.message),
+    ),
+  ).toBe(true);
+});
+
+it('keeps nested native scroll facts in every local scene and remaps its controls', async () => {
+  const page =
+    await openPage(`<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1800px}.stage{position:sticky;top:0;height:600px;width:800px}.port{display:flex;width:400px;height:100px;overflow:auto}.port>article{flex:none;width:400px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Scene 0</h1><section><button aria-label="Previous slide">Prev</button><button aria-current="false">First</button><button aria-current="true">Second</button><button aria-label="Next slide">Next</button><div class="port"><article>First card</article><article>Second card</article></div></section></div></main><footer>Normal continuation</footer><script>
+  const heading=document.querySelector('h1'),port=document.querySelector('.port'),dots=[...document.querySelectorAll('[aria-current]')];let current=1;const select=index=>{current=(index+2)%2;port.scrollLeft=current*400;dots.forEach((dot,at)=>dot.setAttribute('aria-current',String(at===current)));};dots.forEach((dot,index)=>dot.onclick=()=>select(index));document.querySelector('[aria-label="Next slide"]').onclick=()=>select(current+1);document.querySelector('[aria-label="Previous slide"]').onclick=()=>select(current-1);port.scrollLeft=400;addEventListener('scroll',()=>heading.textContent='Scene '+Math.floor(scrollY/600));
+  </script>`);
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(owner?.kind).toBe('frame');
+  const variants = owner?.kind === 'frame' ? owner.children : [];
+  expect(variants.length).toBeGreaterThan(2);
+  expect(owner?.interaction?.scrollScene?.controls).toEqual([]);
+  for (const variant of variants) {
+    const local = nodes(variant).find(
+      (node) => node.interaction?.scrollContainer,
+    );
+    expect(local?.interaction?.scrollContainer?.left, variant.name).toBe(400);
+    expect(
+      local?.interaction?.scrollContainer?.controls,
+      variant.name,
+    ).toHaveLength(4);
+    const keys = new Set(
+      nodes(variant).map((node) => node.interaction?.sourceKey),
+    );
+    for (const control of local!.interaction!.scrollContainer!.controls)
+      expect(keys.has(control.sourceKey)).toBe(true);
+  }
+});
+
+it('retains already captured local scenes when a later extraction reaches the aggregate budget', async () => {
+  const page =
+    await openPage(`<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>
+  const heading=document.querySelector('h1');addEventListener('scroll',()=>heading.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));
+  </script>`);
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let extractions = 0;
+  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+    if (
+      fn.toString().includes('function captureDomSnapshot') &&
+      ++extractions === 3
+    )
+      return Promise.reject(
+        new CaptureLimitError('intentional local extraction budget'),
+      );
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(owner?.interaction?.scrollScene?.states).toHaveLength(2);
+  expect(occurrences(result.layerTree.root, 'Initial view')).toBe(1);
+  expect(occurrences(result.layerTree.root, 'Scene 0')).toBe(1);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(
+    result.warnings.some(
+      (warning) => warning.code === 'CAPTURE_LIMIT_EXCEEDED',
+    ),
+  ).toBe(true);
+  expect(result.layerTree.root.rect.height).toBe(3000);
+  expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
+    true,
+  );
+  expect(
+    await page.evaluate(() => ({
+      y: scrollY,
+      keys: Object.keys(globalThis).filter((key) => /^__t\d+/.test(key)),
+    })),
+  ).toEqual({ y: 0, keys: [] });
+});
+
+it('retains a negative sticky inset as valid local scene metadata', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1800px}.stage{position:sticky;top:-10px;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(owner?.interaction?.scrollScene).toMatchObject({
+    start: 10,
+    top: -10,
+    activeEnd: 1210,
+    end: 1800,
+  });
+  expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
+    true,
+  );
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(result.layerTree.root.rect.height).toBe(2400);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+it('keeps overlapping sticky stories valid when the following section starts before sticky release', async () => {
+  const page = await openPage(`<!doctype html><style>
+  body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:1200px;margin-top:-800px}
+  </style><main class="story"><div class="stage"><h1>Sticky content</h1></div></main><footer>Normal continuation</footer><script>
+  addEventListener('scroll',()=>document.querySelector('h1').textContent=scrollY===0?'Sticky content':'Changed content');
+  </script>`);
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
+    true,
+  );
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(
+    nodes(result.layerTree.root).some((node) => node.interaction?.scrollScene),
+  ).toBe(false);
+});

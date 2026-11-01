@@ -35,6 +35,7 @@ interface PageTabProps {
   name: string;
   /** A split's two views, in screen order, drawn as one two-part chip. */
   segments?: readonly [string, string];
+  /** Present only while this tab has active agent work. */
   workIndicator?: ReactNode;
   shortcut?: { number: number; showHint: boolean };
   active: boolean;
@@ -119,14 +120,9 @@ export function PageTab({
         <span className='text-[11px]'>⌘</span>
         <span>{shortcut.number}</span>
       </span>
-    ) : // An active page's ⋯ is always shown, so the indicator yields to it.
-    workIndicator && !editing && !(hasMenu && active) ? (
+    ) : workIndicator && !editing ? (
       <span
-        className={cn(
-          TRAILING_CONTROL_CLASS_NAME,
-          'page-tab-work-indicator flex empty:hidden',
-          closable && 'group-hover:hidden group-focus-within:hidden',
-        )}
+        className={cn(TRAILING_CONTROL_CLASS_NAME, 'page-tab-work-indicator')}
       >
         {workIndicator}
       </span>
@@ -134,7 +130,6 @@ export function PageTab({
   const closeButton = !closable ? null : hasMenu ? (
     <PageTabMenu
       name={name}
-      alwaysVisible={active}
       items={menu}
       open={menuOpen}
       onOpenChange={setMenuOpen}
@@ -151,11 +146,7 @@ export function PageTab({
       }}
       className={cn(
         TRAILING_CONTROL_CLASS_NAME,
-        // Display, rather than opacity, lets the label reclaim this space.
-        // Focusing the tab reveals the control before keyboard navigation
-        // reaches it, while pointer events keep it separate from activation.
-        'page-tab-close pointer-events-auto z-30 hidden rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
-        'group-hover:flex group-focus-within:flex',
+        'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
         PAGE_STRIP_FOCUS_RING_CLASS_NAME,
       )}
     >
@@ -217,8 +208,12 @@ export function PageTab({
   return (
     <span
       ref={candidateRef}
+      data-working={!!workIndicator}
+      data-idle-menu={hasMenu && active}
+      data-has-control={closable}
+      data-menu-open={menuOpen}
       className={cn(
-        'group relative flex h-full w-full min-w-0 items-center',
+        'page-tab group relative flex h-full w-full min-w-0 items-center',
         connected && 'z-10',
         menuOpen && 'page-tab-menu-open',
       )}
@@ -277,14 +272,11 @@ export function PageTab({
 
 function PageTabMenu({
   name,
-  alwaysVisible,
   items,
   open,
   onOpenChange,
 }: {
   name: string;
-  /** The active tab keeps its ⋯ on screen; other tabs show it on hover. */
-  alwaysVisible: boolean;
   items: readonly PageTabMenuItem[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -305,12 +297,7 @@ function PageTabMenu({
         }}
         className={cn(
           TRAILING_CONTROL_CLASS_NAME,
-          // Shown like the close control it replaces: on hover or focus, and
-          // held while its menu is open.
           'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
-          open || alwaysVisible
-            ? 'flex'
-            : 'hidden group-hover:flex group-focus-within:flex',
           PAGE_STRIP_FOCUS_RING_CLASS_NAME,
         )}
       >

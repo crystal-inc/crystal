@@ -623,7 +623,19 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   hitDistance(screenX: number, screenY: number): number | null {
-    const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
+    // Pointer arbitration shares the cursor's fixed-size current geometry.
+    // Rebuild member geometry only when the summary owner cannot supply it.
+    const summary = this.context.readSelectionWorldSummary?.();
+    const geometry =
+      summary === undefined
+        ? this.hitTestSelectionHandles(screenX, screenY).geometry
+        : summary === null
+          ? EMPTY_HIT_GEOMETRY
+          : buildSelectionSummaryHitGeometry(
+              summary,
+              this.context.state.getViewport(),
+            );
+    const hit = hitTestHandles(screenX, screenY, geometry);
     if (!hit) return null;
     if (hit.type === 'endpoint') {
       const p = geometry.segment!.points[hit.index];

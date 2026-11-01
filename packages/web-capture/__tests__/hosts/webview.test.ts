@@ -156,11 +156,22 @@ describe('WebViewCaptureHost', () => {
       host.readLoadedAsset('https://a.test/s.css', 'Stylesheet'),
     ).resolves.toBeNull();
     expect(
-      invoke.mock.calls.filter(([command]) => command === 'capture_session_fetch'),
+      invoke.mock.calls.filter(
+        ([command]) => command === 'capture_session_fetch',
+      ),
     ).toEqual([
-      ['capture_session_fetch', { sessionId: 's1', url: 'https://a.test/x.png', kind: 'image' }],
-      ['capture_session_fetch', { sessionId: 's1', url: 'https://a.test/f.woff2', kind: 'font' }],
-      ['capture_session_fetch', { sessionId: 's1', url: 'https://a.test/s.css', kind: 'stylesheet' }],
+      [
+        'capture_session_fetch',
+        { sessionId: 's1', url: 'https://a.test/x.png', kind: 'image' },
+      ],
+      [
+        'capture_session_fetch',
+        { sessionId: 's1', url: 'https://a.test/f.woff2', kind: 'font' },
+      ],
+      [
+        'capture_session_fetch',
+        { sessionId: 's1', url: 'https://a.test/s.css', kind: 'stylesheet' },
+      ],
     ]);
     expect(invoke.mock.calls.map(([command]) => command)).toEqual([
       'capture_session_evaluate',
@@ -174,10 +185,16 @@ describe('WebViewCaptureHost', () => {
 
   it('bounds the page read with the capture limits it was given', async () => {
     const invoke = fakeInvoke(() => 'null');
-    const limits = { ...DEFAULT_CAPTURE_LIMITS, maxSingleResourceBytes: 7, maxEvaluateMs: 40 };
+    const limits = {
+      ...DEFAULT_CAPTURE_LIMITS,
+      maxSingleResourceBytes: 7,
+      maxEvaluateMs: 40,
+    };
     const host = createWebViewCaptureHost(invoke, 's1', noFonts, { limits });
     await host.readLoadedAsset('https://a.test/x.png', 'Image');
-    expect(JSON.parse(invoke.mock.calls[0]![1]!.argJson as string)).toMatchObject({
+    expect(
+      JSON.parse(invoke.mock.calls[0]![1]!.argJson as string),
+    ).toMatchObject({
       cap: 7,
       timeout: 20,
     });
@@ -205,8 +222,10 @@ describe('WebViewCaptureHost', () => {
     });
     const bodies: Record<string, string> = {
       'https://fonts.test/child.css':
-        '@import url("nested.css"); @font-face{font-family:A}',
+        '@import url("nested.css");@import"no-space.css";@import/**/url("comment.css") layer(theme) screen; @font-face{font-family:A}',
       'https://fonts.test/nested.css': '@font-face{font-family:B}',
+      'https://fonts.test/no-space.css': '@font-face{font-family:D}',
+      'https://fonts.test/comment.css': '@font-face{font-family:E}',
       'https://cdn.test/top.css': '@font-face{font-family:C}',
     };
     const invoke = fakeInvoke((command, args) => {
@@ -234,6 +253,14 @@ describe('WebViewCaptureHost', () => {
         {
           url: 'https://fonts.test/nested.css',
           text: bodies['https://fonts.test/nested.css'],
+        },
+        {
+          url: 'https://fonts.test/no-space.css',
+          text: bodies['https://fonts.test/no-space.css'],
+        },
+        {
+          url: 'https://fonts.test/comment.css',
+          text: bodies['https://fonts.test/comment.css'],
         },
       ]);
       expect(invoke).toHaveBeenCalledWith('capture_session_fetch', {
@@ -296,6 +323,23 @@ describe('WebViewCaptureHost', () => {
       const arg = JSON.parse(args.argJson as string) as unknown;
       onEvaluate(source, arg);
       const named = (name: string) => source.includes(`function ${name}(`);
+      const runScroll = () => {
+        // Browser scroll coordinates are live getters: one atomic task may scroll, restore
+        // styles, then check the coordinates again without issuing another scroll.
+        const fn = new Function(
+          'window',
+          `with (window) { return (${source}); }`,
+        )({
+          get scrollX() {
+            return page.x;
+          },
+          get scrollY() {
+            return page.y;
+          },
+          scrollTo,
+        }) as (arg: unknown) => unknown;
+        return JSON.stringify(fn(arg) ?? null);
+      };
       // A grab opens with ONE call that reads the viewport, then isolates the region.
       if (source.includes('clientWidth')) {
         evaluated.push('viewport');
@@ -307,33 +351,25 @@ describe('WebViewCaptureHost', () => {
           scrollY: page.y,
         });
       }
-      // …and closes with ONE call that restores the region's styles, then the scroll.
-      if (named('restoreVisualRegion') && named('restoreScroll')) {
-        const { savedKey, scroll } = arg as {
+      // …and closes with ONE call that hands off the viewport, restores styles and scroll.
+      if (named('restoreVisualRegion') && named('scrollCaptureViewport')) {
+        const { savedKey, scroll, nextViewport } = arg as {
           savedKey: string;
           scroll: { x: number; y: number } | null;
+          nextViewport?: { x: number; y: number };
         };
+        if (nextViewport)
+          evaluated.push(`next viewport ${JSON.stringify(nextViewport)}`);
         evaluated.push(`restore ${JSON.stringify({ savedKey })}`);
-        if (scroll) evaluated.push(`restore scroll ${JSON.stringify(scroll)}`);
-        const fn = new Function(
-          'scrollX',
-          'scrollY',
-          'scrollTo',
-          `return (${source});`,
-        )(page.x, page.y, scrollTo) as (arg: unknown) => unknown;
-        return JSON.stringify(fn(arg) ?? null);
+        const target = nextViewport ?? scroll;
+        if (target) evaluated.push(`restore scroll ${JSON.stringify(target)}`);
+        return runScroll();
       }
       if (named('restoreScroll') || named('scrollPageTo')) {
         evaluated.push(
           `${named('restoreScroll') ? 'restore scroll' : 'scroll to'} ${JSON.stringify(arg)}`,
         );
-        const fn = new Function(
-          'scrollX',
-          'scrollY',
-          'scrollTo',
-          `return (${source});`,
-        )(page.x, page.y, scrollTo) as (arg: unknown) => unknown;
-        return JSON.stringify(fn(arg) ?? null);
+        return runScroll();
       }
       if (named('isolateVisualRegion')) {
         evaluated.push(`isolate ${JSON.stringify(arg)}`);
@@ -363,8 +399,130 @@ describe('WebViewCaptureHost', () => {
       invoke.mock.calls
         .filter(([command]) => command === 'capture_session_snapshot')
         .map(([, args]) => args!.rect);
-    return { host, invoke, evaluated, composed, raster, snapshots, page, scrollTo };
+    return {
+      host,
+      invoke,
+      evaluated,
+      composed,
+      raster,
+      snapshots,
+      page,
+      scrollTo,
+    };
   }
+
+  it('owns one original viewport per session despite isolated classic-scrollbar width changes', async () => {
+    const viewport = { width: 800, height: 600 };
+    const opens: { capturedViewport?: unknown }[] = [];
+    const native = regionSession(
+      viewport,
+      undefined,
+      (source, arg) => {
+        if (source.includes('clientWidth'))
+          opens.push(arg as { capturedViewport?: unknown });
+      },
+      { x: 0, y: 1000 },
+    );
+    const request = region(
+      { x: 10, y: 20, width: 30, height: 40 },
+      { x: 0, y: 1000 },
+    );
+    const first = native.host.createVisualRegionSession!();
+    await first.capture(request);
+    viewport.width = 776; // Isolation exposed a 24px classic scrollbar.
+    await first.capture(request);
+    expect(opens[0]?.capturedViewport).toBeNull();
+    expect(opens[1]?.capturedViewport).toEqual({
+      width: 800,
+      height: 600,
+      scrollX: 0,
+      scrollY: 1000,
+    });
+    await first.dispose();
+    await expect(first.capture(request)).rejects.toThrow('disposed');
+    const second = native.host.createVisualRegionSession!();
+    await second.capture(request);
+    expect(opens[2]?.capturedViewport).toBeNull();
+    await second.dispose();
+  });
+
+  it('restores the original scroll after a session snapshot changed it', async () => {
+    const page = { x: 0, y: 1000 };
+    const native = regionSession(
+      { width: 800, height: 600 },
+      () => {
+        page.y = 1100;
+        return 'data:image/png;base64,QQ==';
+      },
+      undefined,
+      page,
+    );
+    const session = native.host.createVisualRegionSession!();
+    await session.capture(
+      region({ x: 0, y: 0, width: 20, height: 20 }, { x: 0, y: 1000 }),
+    );
+    expect(page).toEqual({ x: 0, y: 1000 });
+    await session.dispose();
+  });
+
+  it('keeps an explicit disposal handoff in one native task without redundant scrolling', async () => {
+    const native = regionSession(
+      { width: 800, height: 600 },
+      undefined,
+      undefined,
+      { x: 0, y: 300 },
+    );
+    const session = native.host.createVisualRegionSession!();
+    await session.capture(
+      region({ x: 0, y: 0, width: 20, height: 20 }, { x: 0, y: 300 }),
+    );
+    const callsBeforeDispose = native.invoke.mock.calls.length;
+    await session.dispose({ nextViewport: { x: 0, y: 900 } });
+    expect(native.page).toEqual({ x: 0, y: 900 });
+    expect(native.scrollTo.mock.calls).toEqual([
+      [{ left: 0, top: 900, behavior: 'instant' }],
+    ]);
+    expect(native.invoke.mock.calls.slice(callsBeforeDispose)).toEqual([
+      ['capture_session_evaluate', expect.any(Object)],
+    ]);
+    await session.dispose({ nextViewport: { x: 0, y: 1200 } });
+    expect(native.page).toEqual({ x: 0, y: 900 });
+    expect(native.invoke).toHaveBeenCalledTimes(callsBeforeDispose + 1);
+  });
+
+  it('does not publish an original viewport or snapshot after disposal during its first evaluation', async () => {
+    let finish: (value: unknown) => void = () => {};
+    let opened: () => void = () => {};
+    const opening = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    const invoke = fakeInvoke((command, args) => {
+      if (
+        command === 'capture_session_evaluate' &&
+        String(args.source).includes('clientWidth')
+      ) {
+        opened();
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+      return 'null';
+    });
+    const host = createWebViewCaptureHost(invoke, 's1', noFonts);
+    const session = host.createVisualRegionSession!();
+    const capture = session.capture(
+      region({ x: 0, y: 0, width: 10, height: 10 }),
+    );
+    await opening;
+    await session.dispose();
+    finish(JSON.stringify({ width: 800, height: 600, scrollX: 0, scrollY: 0 }));
+    await expect(capture).rejects.toThrow('disposed');
+    expect(
+      invoke.mock.calls.some(
+        ([command]) => command === 'capture_session_snapshot',
+      ),
+    ).toBe(false);
+  });
 
   it('isolates the region by its element, shifts it under the viewport and restores the page', async () => {
     const session = regionSession({ width: 800, height: 600 });
@@ -389,10 +547,15 @@ describe('WebViewCaptureHost', () => {
   });
 
   it('photographs a region already in view where it is, without shifting it', async () => {
-    const session = regionSession({ width: 800, height: 600 }, undefined, undefined, {
-      x: 0,
-      y: 1000,
-    });
+    const session = regionSession(
+      { width: 800, height: 600 },
+      undefined,
+      undefined,
+      {
+        x: 0,
+        y: 1000,
+      },
+    );
     await session.host.captureVisualRegion(
       region({ x: 10, y: 20, width: 30, height: 40 }, { x: 0, y: 1200 }),
     );
@@ -420,7 +583,9 @@ describe('WebViewCaptureHost', () => {
       ),
     ).resolves.toBe('data:image/png;base64,Q09NUA==');
     // No tile fits the viewport where it is laid out, so each is shifted to its origin.
-    expect(session.evaluated.filter((step) => step.startsWith('shift'))).toEqual([
+    expect(
+      session.evaluated.filter((step) => step.startsWith('shift')),
+    ).toEqual([
       'shift -10,0',
       'shift -110,0',
       'shift -10,-50',
@@ -454,10 +619,15 @@ describe('WebViewCaptureHost', () => {
   });
 
   it('puts a shifted region back before grabbing a tile that is in view where it is laid out', async () => {
-    const session = regionSession({ width: 100, height: 50 }, undefined, undefined, {
-      x: 0,
-      y: 50,
-    });
+    const session = regionSession(
+      { width: 100, height: 50 },
+      undefined,
+      undefined,
+      {
+        x: 0,
+        y: 50,
+      },
+    );
     await session.host.captureVisualRegion(
       region({ x: 0, y: 0, width: 50, height: 100 }),
     );
@@ -651,10 +821,12 @@ describe('WebViewCaptureHost', () => {
       ).resolves.toBeNull();
       expect(decode).not.toHaveBeenCalled();
       // Within the budget it is decoded, and the decoded size is the answer.
-      await expect(host.imageSize(pngHeader(3, 2), 1_000_000)).resolves.toEqual({
-        width: 3,
-        height: 2,
-      });
+      await expect(host.imageSize(pngHeader(3, 2), 1_000_000)).resolves.toEqual(
+        {
+          width: 3,
+          height: 2,
+        },
+      );
       expect(decode).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllGlobals();

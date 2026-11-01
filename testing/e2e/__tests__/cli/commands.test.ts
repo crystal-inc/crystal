@@ -64,7 +64,6 @@ function expectedBuild(target: 'web' | 'macos', teams = false): ChildCommand {
     // Both builds talk to the E2E API server; see the dedicated test below.
     env: {
       VITE_API_URL: 'http://localhost:3021',
-      VITE_HOSTED_WORKSPACE_CATALOG: 'true',
       VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
       ...(teams && target === 'macos'
         ? { VITE_PUBLIC_APP_URL: 'http://localhost:4173' }
@@ -292,7 +291,6 @@ test('both builds bake the E2E API origin', async () => {
     ]);
     assert.deepEqual(editorOnly.build?.env, {
       VITE_API_URL: 'http://localhost:3021',
-      VITE_HOSTED_WORKSPACE_CATALOG: 'true',
       VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
     });
   }
@@ -301,7 +299,6 @@ test('both builds bake the E2E API origin', async () => {
   assert.deepEqual(web.build?.env, {
     VITE_API_URL: 'http://localhost:3021',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
-    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
   });
 
   const movedPort = compileE2ECommandPlan(await parseE2ECliOptions('web', []), {
@@ -310,7 +307,6 @@ test('both builds bake the E2E API origin', async () => {
   assert.deepEqual(movedPort.build?.env, {
     VITE_API_URL: 'http://localhost:3055',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
-    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
   });
 
   // The packaged app has no dev-server proxy: its webview at tauri://localhost calls the API
@@ -319,7 +315,6 @@ test('both builds bake the E2E API origin', async () => {
   assert.deepEqual(macos.build?.env, {
     VITE_API_URL: 'http://localhost:3021',
     VITE_PUBLIC_APP_URL: 'http://localhost:4173',
-    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
   });
 });
@@ -332,7 +327,6 @@ test('agent web spec builds with authoritative document sync', async () => {
   assert.deepEqual(plan.build?.env, {
     VITE_API_URL: 'http://localhost:3021',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
-    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
   });
 });
 

@@ -105,12 +105,17 @@ export function effectiveInstanceRootGraph(input: {
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
 }): SceneGraphLike {
+  const components = projectedComponentIndex(
+    input.pageId,
+    input.graph,
+    input.components,
+  );
   const projected = new Map<string, BaseNode | undefined>();
   const project = (node: BaseNode | undefined): BaseNode | undefined =>
     node && hasComponent(node, 'instance')
       ? resolveEffectiveInstanceRoot({
           pageId: input.pageId,
-          components: input.components,
+          components,
           rootInstance: node,
         }).node
       : node;

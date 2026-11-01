@@ -13,7 +13,8 @@ import type { TwinSerializationResult } from './types';
  *
  * Forces the responsive layout and the twin host (behavior stays on unless
  * `options.behavior.enabled` is false) and renders the frame alone: no
- * additional pages. `viewport` sizes `<main>` to the device the twin shows.
+ * additional pages. The host owns viewport width; `viewport` supplies its
+ * minimum height without freezing the responsive main at the initial width.
  */
 export function serializeTwin(
   graph: SceneGraphLike,
@@ -43,7 +44,7 @@ export function serializeTwin(
         pages: [
           {
             ...page,
-            mainStyle: `width:${number(viewport.width)}px;min-height:${number(viewport.height)}px;${page.mainStyle.replace(/^width:[^;]*;/, '')}`,
+            mainStyle: `min-height:${number(viewport.height)}px;${page.mainStyle}`,
           },
         ],
       }

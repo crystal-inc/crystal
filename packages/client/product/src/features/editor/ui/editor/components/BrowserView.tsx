@@ -285,7 +285,7 @@ function BrowserControls({
               onClick={() => void session.setPicking?.(!state.picking)}
               className={cn(
                 BROWSER_BUTTON_CLASS_NAME,
-                state.picking && 'bg-app-control-hover text-foreground',
+                state.picking && 'bg-app-control-hover',
               )}
             >
               <PickElement size={15} />

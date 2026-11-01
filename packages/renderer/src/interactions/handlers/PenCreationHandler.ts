@@ -89,6 +89,10 @@ export class PenCreationHandler extends BaseInputHandler {
     return activeTool === 'pen' && activeSubTool === 'pen';
   }
 
+  clickAction(): 'create-element' {
+    return 'create-element';
+  }
+
   onPointerDown(
     event: PointerEvent,
     canvas: HTMLCanvasElement,

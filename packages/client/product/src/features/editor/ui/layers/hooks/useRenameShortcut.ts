@@ -17,12 +17,11 @@ import { findScenePage } from '@/features/editor/core/engine/scenePage';
  */
 
 import { useCallback } from 'react';
-import { hasMod } from '@repo/shared';
+import { hasMod, isInputOwnedEvent } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
-import { isTypingInInput } from '@/shared/utils/keyboard';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 export function useRenameShortcut(
@@ -35,9 +34,8 @@ export function useRenameShortcut(
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
-        if (e.key !== 'F2' || e.defaultPrevented) return;
+        if (e.key !== 'F2' || isInputOwnedEvent(e)) return;
         if (session && !session.state.acceptsCommands?.()) return;
-        if (isTypingInInput()) return;
         if (hasMod(e) || e.altKey || e.shiftKey) return;
 
         const selectedIds = eligibleSceneSelectionNodeIds(

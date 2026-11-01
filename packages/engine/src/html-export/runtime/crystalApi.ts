@@ -12,8 +12,8 @@ import {
  * its entry, so a call made later — from a timer, a handler or a cleanup —
  * still names the entry that made it. Without a caller it is the unbound
  * `window.crystal`, whose requests carry '' as their entry. `params` is the
- * calling entry's own typed param values — a frozen copy, empty without a
- * caller — so one entry can neither see nor change another's.
+ * calling entry's own typed param values, and `refs` its structural targets.
+ * Both are frozen copies, empty without a caller, isolated from other entries.
  */
 export function createCrystalApi(context: {
   index: () => BodyIndex;
@@ -21,11 +21,18 @@ export function createCrystalApi(context: {
   nodeOf: (entryId: string) => string;
   caller?: EntryBinding;
   params?: TwinBehaviorEntry['params'];
+  nodeRefs?: TwinBehaviorEntry['nodeRefs'];
+  setVariant?: (
+    instanceId: string,
+    variantId: string,
+    caller?: EntryBinding,
+  ) => boolean;
 }): CrystalApi {
   const { host, nodeOf, caller } = context;
   // Handed to authored code: frozen so one run cannot rewrite what the
   // next run of the same entry reads.
   const params = Object.freeze({ ...(caller ? context.params : undefined) });
+  const refs = Object.freeze({ ...(caller ? context.nodeRefs : undefined) });
   const report = (entryId: string, message: string) =>
     host.report({
       entryId,
@@ -57,10 +64,13 @@ export function createCrystalApi(context: {
       return found;
     },
     els: (id) => [...context.index().bodies(id)],
+    setVariant: (instanceId, variantId) =>
+      context.setVariant?.(instanceId, variantId, caller) ?? false,
     navigate: (frameId) =>
       host.navigate(String(frameId), caller?.entryId ?? ''),
     back: () => host.back(),
     params,
+    refs,
     report: (entryId, message) => report(String(entryId), String(message)),
   };
 }

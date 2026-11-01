@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+  createTestComponentIndex,
+} from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene } from '@repo/engine/scene';
+import {
+  LocalScene,
+  nodeSceneTarget,
+  resolveSceneTarget,
+} from '@repo/engine/scene';
+import { drawnSceneRead } from '../../src/interactions/helpers/drawnSceneRead';
+import { makeHarness } from '../interactions/_selectionHarness';
 import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
 
 describe('effectiveSceneGraph enumeration', () => {
@@ -55,5 +65,58 @@ describe('effectiveSceneGraph enumeration', () => {
     );
     b.clear();
     expect(view.getAllNodes().get(node.id)?.name).toBe('first');
+  });
+});
+
+describe('drawnSceneRead component and geometry identity', () => {
+  it('retains the committed read when nothing is previewed', () => {
+    const graph = createStandaloneSceneGraph();
+    const h = makeHarness(graph);
+    const components = h.ctx.state.getComponentIndex();
+    const read = drawnSceneRead(h.ctx);
+    expect(read.graph).toBe(graph);
+    expect(read.components).toBe(components);
+    graph.destroy();
+  });
+
+  it('resolves instances through their same-page previewed source, then restores the committed read', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'drawn-variant', variantAxes: [] },
+    });
+    const variant = {
+      ...createTestNode('frame', {
+        transform: { width: 100, height: 60 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'drawn-variant',
+    };
+    const instance = createTestNode('frame', {
+      transform: { width: 100, height: 60 },
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(instance);
+    const h = makeHarness(graph);
+    const components = createTestComponentIndex(graph, 'page');
+    h.ctx.state.getComponentIndex = () => components;
+    const owner = h.ctx.localScene.forOwner(Symbol('source'));
+    owner.overrideNode(variant.id, { transform: { width: 330 } });
+    const resolved = resolveSceneTarget({
+      ...drawnSceneRead(h.ctx),
+      target: nodeSceneTarget(instance.id),
+    });
+    expect(resolved?.node.components.transform.width).toBe(330);
+    expect(graph.getNode(variant.id)?.components.transform.width).toBe(100);
+    owner.clear();
+    expect(
+      resolveSceneTarget({
+        ...drawnSceneRead(h.ctx),
+        target: nodeSceneTarget(instance.id),
+      })?.node.components.transform.width,
+    ).toBe(100);
+    graph.destroy();
   });
 });

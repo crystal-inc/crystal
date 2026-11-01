@@ -40,7 +40,10 @@ import { createHtmlExportResources } from '@/features/html-export/createHtmlExpo
 import { loadHtmlImageSize } from '@/features/html-export/loadHtmlImageSize';
 import { focusDevice, type FocusDeviceId } from './core/focusDevices';
 import { resolveFocusFrame } from './core/resolveFocusFrame';
-import { beginFocusAssetSession, focusAssetCache } from './core/focusAssetCache';
+import {
+  beginFocusAssetSession,
+  focusAssetCache,
+} from './core/focusAssetCache';
 import { collectReferencedComponentPages } from './core/collectReferencedComponentPages';
 import { routeTwinWheel, type TwinPointToCanvas } from './core/routeTwinWheel';
 import { isFocusToggleKey } from './core/hooks/useFocusKeyboardGuard';
@@ -172,7 +175,8 @@ function failureDetail(
  * layer — or null when the key no longer names anything on the page.
  *
  * A node's occurrence key is its own id. A layer rendered by an instance is
- * keyed `[instanceId, occurrenceKey]`: occurrence 0 is the instance itself,
+ * keyed `[instanceId, occurrenceKey]`, or `[instanceId, variantId, occurrenceKey]`
+ * for a retained interactive variant: occurrence 0 is the instance itself,
  * any other is the logical layer the resolved instance tree numbers so, which
  * is the instance-layer target the canvas's instance hit test selects.
  */
@@ -193,8 +197,11 @@ export function twinOccurrenceTarget(
   } catch {
     return null;
   }
-  if (!Array.isArray(parsed) || parsed.length !== 2) return null;
-  const [instanceId, occurrence] = parsed as unknown[];
+  if (!Array.isArray(parsed) || (parsed.length !== 2 && parsed.length !== 3))
+    return null;
+  const [instanceId] = parsed as unknown[];
+  const variantId: unknown = parsed.length === 3 ? parsed[1] : undefined;
+  const occurrence: unknown = parsed.at(-1);
   if (
     typeof instanceId !== 'string' ||
     typeof occurrence !== 'number' ||
@@ -203,12 +210,33 @@ export function twinOccurrenceTarget(
     !graph.getNode(instanceId)
   )
     return null;
+  if (variantId !== undefined) {
+    const instance = graph.getNode(instanceId)?.components.instance;
+    if (typeof variantId !== 'string' || instance?.interactiveVariants !== true)
+      return null;
+    const source = scene.components.resolveComponentSet({
+      pageId: scene.pageId,
+      nodeId: instance.componentSetId,
+    });
+    if (
+      !source ||
+      !scene.components.getVariant({
+        pageId: source.address.pageId,
+        componentSetId: source.address.nodeId,
+        variantId,
+      })
+    )
+      return null;
+  }
   if (occurrence === 0) return nodeSceneTarget(instanceId);
   const result = resolveInstanceTreeResult({
     pageId: scene.pageId,
     graph,
     components: scene.components,
     instanceId,
+    ...(typeof variantId === 'string'
+      ? { projection: { rootVariantId: variantId } }
+      : {}),
   });
   if (result.status !== 'resolved') return null;
   return (
@@ -222,7 +250,8 @@ export function twinOccurrenceTarget(
  * of `twinOccurrenceTarget`. A node is keyed by its own id, or as occurrence
  * 0 of itself when it is an instance the export resolved, so both are
  * returned and only the one present in the twin answers. An instance-layer
- * target is the resolved layer it names, keyed `[instanceId, occurrenceKey]`.
+ * target is the resolved layer it names, keyed `[instanceId, occurrenceKey]`,
+ * or one variant-qualified key per retained interactive alternative.
  */
 export function twinOccurrenceKeys(
   target: SceneTarget,
@@ -234,20 +263,50 @@ export function twinOccurrenceKeys(
 ): string[] {
   if (target.kind === 'node')
     return [target.nodeId, JSON.stringify([target.nodeId, 0])];
-  const result = resolveInstanceTreeResult({
-    pageId: scene.pageId,
-    graph: scene.graph,
-    components: scene.components,
-    instanceId: target.instanceId,
-  });
-  if (result.status !== 'resolved') return [];
+  const instance = scene.graph.getNode(target.instanceId)?.components.instance;
+  const source =
+    instance?.interactiveVariants === true
+      ? scene.components.resolveComponentSet({
+          pageId: scene.pageId,
+          nodeId: instance.componentSetId,
+        })
+      : undefined;
+  const variants: (string | undefined)[] = source
+    ? source.scene.getChildIds(source.node.id).filter(
+        (variantId) =>
+          scene.components.getVariant({
+            pageId: source.address.pageId,
+            componentSetId: source.address.nodeId,
+            variantId,
+          }) !== undefined,
+      )
+    : [undefined];
   const wanted = sceneTargetKey(target);
-  const layer = result.tree.layers.find(
-    (candidate) => sceneTargetKey(candidate.target) === wanted,
-  );
-  return layer
-    ? [JSON.stringify([target.instanceId, layer.occurrenceKey])]
-    : [];
+  const keys: string[] = [];
+  for (const variantId of variants) {
+    const result = resolveInstanceTreeResult({
+      pageId: scene.pageId,
+      graph: scene.graph,
+      components: scene.components,
+      instanceId: target.instanceId,
+      ...(variantId === undefined
+        ? {}
+        : { projection: { rootVariantId: variantId } }),
+    });
+    if (result.status !== 'resolved') continue;
+    const layer = result.tree.layers.find(
+      (candidate) => sceneTargetKey(candidate.target) === wanted,
+    );
+    if (layer)
+      keys.push(
+        JSON.stringify(
+          variantId === undefined
+            ? [target.instanceId, layer.occurrenceKey]
+            : [target.instanceId, variantId, layer.occurrenceKey],
+        ),
+      );
+  }
+  return keys;
 }
 
 /**
@@ -304,7 +363,10 @@ export class FocusTwin {
   private imageSizeDecoding = false;
   // Retain active sources independently of the bounded document reuse cache;
   // otherwise a preview above its cache capacity would endlessly rediscover sizes.
-  private readonly imageSizes = new Map<string, { width: number; height: number }>();
+  private readonly imageSizes = new Map<
+    string,
+    { width: number; height: number }
+  >();
   private readonly imageSizesRead = new Set<string>();
   private ready = false;
   private expectedLoads = 0;
@@ -338,8 +400,14 @@ export class FocusTwin {
   private subscribedPages: ReadonlySet<string> = new Set();
   /** After a second patch failure the session stops patching until restarted. */
   private patchingStopped = false;
-  private mainReader: { read(): ReadonlyMap<string, unknown>; dispose(): void } | null = null;
-  private pageReaders: { read(): ReadonlyMap<string, unknown>; dispose(): void }[] = [];
+  private mainReader: {
+    read(): ReadonlyMap<string, unknown>;
+    dispose(): void;
+  } | null = null;
+  private pageReaders: {
+    read(): ReadonlyMap<string, unknown>;
+    dispose(): void;
+  }[] = [];
   private pageUnsubs: (() => void)[] = [];
   private sessionUnsubs: (() => void)[] = [];
   private localSceneUnsub: (() => void) | null = null;
@@ -479,7 +547,8 @@ export class FocusTwin {
       for (const source of this.imageSizes.keys())
         if (!this.imageSizesRead.has(source)) this.imageSizes.delete(source);
       for (const source of this.pendingImageSizes)
-        if (!this.imageSizesRead.has(source)) this.pendingImageSizes.delete(source);
+        if (!this.imageSizesRead.has(source))
+          this.pendingImageSizes.delete(source);
       return result;
     } catch (error) {
       return {
@@ -498,7 +567,8 @@ export class FocusTwin {
     this.imageSizesRead.add(source);
     const cached = focusAssetCache(this.options.doc).imageSizes?.get(source);
     if (cached) this.imageSizes.set(source, cached);
-    if (this.imageSizes.has(source) || this.pendingImageSizes.has(source)) return;
+    if (this.imageSizes.has(source) || this.pendingImageSizes.has(source))
+      return;
     this.pendingImageSizes.add(source);
   }
 
@@ -508,18 +578,20 @@ export class FocusTwin {
     if (source === undefined) return;
     const epoch = this.assetEpoch;
     this.imageSizeDecoding = true;
-    void loadHtmlImageSize(this.options.doc, source).then((size) => {
-      if (epoch !== this.assetEpoch || !this.running) return;
-      this.pendingImageSizes.delete(source);
-      if (!size || !this.imageSizesRead.has(source)) return;
-      this.imageSizes.set(source, size);
-      focusAssetCache(this.options.doc).imageSizes?.set(source, size);
-      this.forceRelevant = true;
-      this.markDirty();
-    }).finally(() => {
-      this.imageSizeDecoding = false;
-      this.decodeNextImageSize();
-    });
+    void loadHtmlImageSize(this.options.doc, source)
+      .then((size) => {
+        if (epoch !== this.assetEpoch || !this.running) return;
+        this.pendingImageSizes.delete(source);
+        if (!size || !this.imageSizesRead.has(source)) return;
+        this.imageSizes.set(source, size);
+        focusAssetCache(this.options.doc).imageSizes?.set(source, size);
+        this.forceRelevant = true;
+        this.markDirty();
+      })
+      .finally(() => {
+        this.imageSizeDecoding = false;
+        this.decodeNextImageSize();
+      });
   }
 
   /** Serialize and load the result; on failure report without loading. */
@@ -609,7 +681,9 @@ export class FocusTwin {
     });
   };
 
-  private readonly handleLocalSceneChange = (change: LocalSceneChange): void => {
+  private readonly handleLocalSceneChange = (
+    change: LocalSceneChange,
+  ): void => {
     if (
       change.affectedIds.length === 0 ||
       change.affectedIds.some((id) => this.watched.has(id))
@@ -626,7 +700,8 @@ export class FocusTwin {
     this.localSceneUnsub?.();
     this.localSceneUnsub = null;
     this.boundLocalScene = next;
-    if (next) this.localSceneUnsub = next.subscribe(this.handleLocalSceneChange);
+    if (next)
+      this.localSceneUnsub = next.subscribe(this.handleLocalSceneChange);
   }
 
   private rebuildReferencedPages(): void {

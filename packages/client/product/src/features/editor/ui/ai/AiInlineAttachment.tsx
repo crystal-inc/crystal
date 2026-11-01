@@ -1,3 +1,5 @@
+import { ChatInlineNode } from './inline/ChatInlineNode';
+import { ChatClipboardAttachment } from './clipboard/ChatClipboardAttachment';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import {
   AiAttachmentTrigger,
@@ -16,18 +18,24 @@ export function AiInlineAttachment({
   resolvePreview?: ResolveAttachmentPreview;
 }) {
   return (
-    <AiAttachmentTrigger
-      attachment={attachment}
-      mode='inline'
-      resolvePreview={resolvePreview}
-      className='mx-0.5 inline-flex cursor-pointer items-baseline gap-0.5 whitespace-nowrap text-app-label-faint border-b border-current/40'
-    >
-      <AiAttachmentIcon
+    <ChatInlineNode>
+      <ChatClipboardAttachment
         attachment={attachment}
-        size={12}
-        className='self-center'
-      />
-      <span>{number}</span>
-    </AiAttachmentTrigger>
+        resolvePreview={resolvePreview}
+      >
+        <AiAttachmentTrigger
+          attachment={attachment}
+          resolvePreview={resolvePreview}
+          className='chat-inline-attachment-reference mx-0.5 inline-flex cursor-pointer items-baseline gap-0.5 whitespace-nowrap text-app-label-faint'
+        >
+          <AiAttachmentIcon
+            attachment={attachment}
+            size={12}
+            className='self-center'
+          />
+          <span>{number}</span>
+        </AiAttachmentTrigger>
+      </ChatClipboardAttachment>
+    </ChatInlineNode>
   );
 }

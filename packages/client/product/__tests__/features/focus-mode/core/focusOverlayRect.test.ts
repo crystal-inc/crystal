@@ -6,6 +6,26 @@ import {
 } from '@/features/focus-mode/core/focusOverlayRect';
 
 describe('focusOverlayRect', () => {
+  it('overrides only preview width while keeping the device height and frame anchor', () => {
+    expect(
+      focusOverlayRect({
+        frameWorld: { x: 100, y: 40, rotation: 30 },
+        frameSize: { width: 1440, height: 900 },
+        device: focusDevice('iphone-15-pro'),
+        customWidth: 800,
+        viewport: { x: -20, y: 30, scale: 0.5 },
+        origin: { x: 0, y: 0 },
+      }),
+    ).toEqual({
+      left: 30,
+      top: 50,
+      width: 800,
+      height: 852,
+      scale: 0.5,
+      rotation: 30,
+    });
+  });
+
   it.each([0.25, 1, 3.5])(
     'keeps a device box anchored at the frame world top-left at scale %s',
     (scale) => {

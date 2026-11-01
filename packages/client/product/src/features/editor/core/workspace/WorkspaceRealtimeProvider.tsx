@@ -237,7 +237,10 @@ function AwaitingAuthorityFallback({
 }
 
 export interface DocumentLifecycle {
-  open(id: string, factory: () => Promise<OpenResource>): Promise<OpenResource>;
+  open(
+    id: string,
+    factory: (signal: AbortSignal) => Promise<OpenResource>,
+  ): Promise<OpenResource>;
   drain(id: string, opening: Promise<OpenResource>): Promise<void>;
 }
 // Retirement belongs to the exact account/session/link cache, even after a route unmount.
@@ -248,6 +251,7 @@ export function createDocumentLifecycle(): DocumentLifecycle {
     {
       opening: Promise<OpenResource>;
       borrowers: number;
+      acquisition: AbortController;
       unsubscribe?: () => void;
     }
   >();
@@ -260,6 +264,8 @@ export function createDocumentLifecycle(): DocumentLifecycle {
     if (!owner || owner.opening !== opening) return Promise.resolve();
     owners.delete(id);
     owner.unsubscribe?.();
+    // The final borrower can leave before hydration has produced a resource.
+    owner.acquisition.abort();
     const dispose = async () => {
       try {
         await (await opening).dispose();
@@ -283,14 +289,19 @@ export function createDocumentLifecycle(): DocumentLifecycle {
         existing.borrowers++;
         return existing.opening;
       }
+      const acquisition = new AbortController();
       const opening = Promise.all([barrier, retiringDocuments.get(id)]).then(
-        factory,
+        () => {
+          acquisition.signal.throwIfAborted();
+          return factory(acquisition.signal);
+        },
       );
       const owner: {
         opening: Promise<OpenResource>;
         borrowers: number;
+        acquisition: AbortController;
         unsubscribe?: () => void;
-      } = { opening, borrowers: 1 };
+      } = { opening, borrowers: 1, acquisition };
       owners.set(id, owner);
       void opening
         .then((resource) => {
@@ -395,6 +406,7 @@ export async function openHostedWorkspaceResource(
   props: WorkspaceRealtimeProviderProps,
   sync: ReturnType<typeof useDocumentSync>,
   initialAccess: WorkspaceAccessReadResult | undefined,
+  signal: AbortSignal,
 ): Promise<OpenResource> {
   const { documentId, readAccess, cacheKey, subscribeAccessChanges, onError } =
     props;
@@ -459,6 +471,7 @@ export async function openHostedWorkspaceResource(
     compactHandoffs.delete(handoffKey);
     let mismatch = false;
     const session = await openCompactDocumentSession({
+      signal,
       documentId,
       ...(documentCacheKey === undefined ? {} : { cacheKey: documentCacheKey }),
       roomId: props.roomId,
@@ -505,6 +518,7 @@ export async function openHostedWorkspaceResource(
     });
   let opened: { document: WorkspaceDoc; format: WorkspaceBackend };
   try {
+    signal.throwIfAborted();
     if (format === 'compact') {
       try {
         opened = { document: await openCompact(), format: 'compact' };
@@ -1051,9 +1065,14 @@ function WorkspaceRealtimeDocumentProvider({
           throw new WorkspaceAccessDeniedError();
         // Canonical connection ownership retains the origin identity even when cap1 keeps its historical IDB cache.
         key = workspaceDbName(props.documentId, acquiredProps.cacheKey);
-        opening = lifecycle.open(key, () => {
+        opening = lifecycle.open(key, (signal) => {
           originTransferred = true;
-          return openHostedWorkspaceResource(acquiredProps, sync, access);
+          return openHostedWorkspaceResource(
+            acquiredProps,
+            sync,
+            access,
+            signal,
+          );
         });
         const opened = await opening;
         if (!originTransferred) {

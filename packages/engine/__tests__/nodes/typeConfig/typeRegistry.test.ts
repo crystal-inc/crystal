@@ -123,7 +123,9 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     expect(NODE_TYPE_DEFINITIONS.group.autoLayout.hostConversionTarget).toBe(
       'frame',
     );
-    expect(NODE_TYPE_DEFINITIONS.frame.autoLayout.hostConversionTarget).toBeNull();
+    expect(
+      NODE_TYPE_DEFINITIONS.frame.autoLayout.hostConversionTarget,
+    ).toBeNull();
   });
 
   it('slice has full outline-only + root-only + no auto-layout participation', () => {

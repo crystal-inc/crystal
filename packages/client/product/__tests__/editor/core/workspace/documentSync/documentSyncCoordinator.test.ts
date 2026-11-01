@@ -927,6 +927,85 @@ it('explicit recovery rechecks the retained origin and preserves bytes, ticket a
   expect(upload).not.toHaveBeenCalled();
 });
 
+it.each([false, true])(
+  'workspace retry isolates a foreign unreadable blob without hiding its own failure (own blocked: %s)',
+  async (ownBlocked) => {
+    const f = fixture();
+    const foreign = await f.outbox.freezeSeed({
+      accountId: 'a',
+      workspaceId: 'foreign',
+      bytes: new Uint8Array([1]),
+    });
+    const own = await f.outbox.freezeSeed({
+      accountId: 'a',
+      workspaceId: 'w',
+      bytes: new Uint8Array([2]),
+    });
+    const foreignFailure = new DOMException(
+      'The object can not be found here.',
+      'NotFoundError',
+    );
+    const ownFailure = Object.assign(
+      new Error('Saved changes need edit access'),
+      {
+        status: 403,
+        code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
+      },
+    );
+    const get = f.outbox.get.bind(f.outbox);
+    const read = vi
+      .spyOn(f.outbox, 'get')
+      .mockImplementation((id) =>
+        id === foreign.operationId ? Promise.reject(foreignFailure) : get(id),
+      );
+    const coordinator = new DocumentSyncCoordinator({
+      outbox: f.outbox,
+      getAccountId: () => 'a',
+      authorizeRecovery: async () => undefined,
+      createTicket: async (record) => {
+        if (ownBlocked && record.workspaceId === 'w') throw ownFailure;
+        return f.createTicket();
+      },
+      transport: { upload: f.upload },
+      commit: f.commit,
+    });
+    try {
+      const retry = coordinator.retryDocument('a', 'w');
+      if (ownBlocked) await expect(retry).rejects.toBe(ownFailure);
+      else await expect(retry).resolves.toBeUndefined();
+      expect(
+        (await f.outbox.listEntries('a')).map((entry) => entry.workspaceId),
+      ).toEqual(ownBlocked ? ['foreign', 'w'] : ['foreign']);
+      if (ownBlocked) expect(await get(own.operationId)).toMatchObject(own);
+    } finally {
+      read.mockRestore();
+    }
+    expect(await get(foreign.operationId)).toMatchObject(foreign);
+  },
+);
+
+it('workspace retry still rejects an account-wide transport failure', async () => {
+  const f = fixture();
+  await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'foreign',
+    bytes: new Uint8Array([1]),
+  });
+  const failure = new Error('Network connection lost');
+  const coordinator = new DocumentSyncCoordinator({
+    outbox: f.outbox,
+    getAccountId: () => 'a',
+    authorizeRecovery: async () => undefined,
+    createTicket: async () => {
+      throw failure;
+    },
+    transport: { upload: f.upload },
+    commit: f.commit,
+  });
+  await expect(coordinator.retryDocument('a', 'w')).rejects.toBe(failure);
+  expect(await f.outbox.listEntries('a')).toHaveLength(1);
+});
+
 it('freezes a small realtime operation under its original origin without HTTP draining it, and recovers the exact bytes after ownership ends', async () => {
   const f = fixture();
   const coordinator = f.make();

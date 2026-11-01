@@ -9,7 +9,7 @@ import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/work
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, act } from '@testing-library/react';
 import { renderWithDoc } from '../../_test-utils';
 import type { WorkspaceDoc } from '@repo/workspace';
 import userEvent from '@testing-library/user-event';
@@ -124,6 +124,38 @@ describe('keyboard shortcuts: tool switching', () => {
       expect(doc.undo.undoStackLength).toBe(undoCount);
     },
   );
+
+  it('keeps tool shortcuts inside a focused field and resumes them after blur', async () => {
+    await renderShortcuts();
+    const input = document.createElement('input');
+    document.body.append(input);
+    try {
+      input.focus();
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'f',
+            code: 'KeyF',
+            cancelable: true,
+          }),
+        ),
+      );
+      expect(useToolStore.getState().activeTool).toBe('move');
+      input.blur();
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'f',
+            code: 'KeyF',
+            cancelable: true,
+          }),
+        ),
+      );
+      expect(useToolStore.getState().activeTool).toBe('frame');
+    } finally {
+      input.remove();
+    }
+  });
 
   it('F selects the frame tool on its Frame sub-tool', async () => {
     await renderShortcuts();

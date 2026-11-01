@@ -66,6 +66,7 @@ import {
   devTraceId,
   devTraceObjectId,
   normalizeCanvasModifiers,
+  type CanvasClickAction,
 } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import {
@@ -250,6 +251,21 @@ export class CreationHandler extends BaseInputHandler {
   canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
     const { activeTool } = this.context.state.getActiveTool();
     return activeTool !== 'move';
+  }
+
+  clickAction(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): CanvasClickAction | null {
+    const { activeTool, activeSubTool } = this.context.state.getActiveTool();
+    const config = getElementConfig(activeTool, activeSubTool);
+    if (!config) return null;
+    if (
+      config.interaction.kind === 'text-box' &&
+      this.resolveExistingTextEntry(this.toWorld(event, canvas), event)
+    )
+      return 'edit-element';
+    return 'create-element';
   }
 
   onPointerDown(

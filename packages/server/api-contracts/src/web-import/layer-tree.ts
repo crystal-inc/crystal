@@ -153,8 +153,150 @@ const WebImportTextSchema = WebImportTextRunSchema.extend({
   runs: z.array(WebImportTextRunSchema).optional(),
 });
 
+const WebImportCssStateSchema = z.object({
+  hover: z.boolean(),
+  active: z.boolean(),
+  focusVisible: z.boolean(),
+  opacity: z.number().min(0).max(1).optional(),
+  backgroundColor: ColorSchema.optional(),
+  transform: z
+    .tuple([
+      z.number().finite(),
+      z.number().finite(),
+      z.number().finite(),
+      z.number().finite(),
+      z.number().finite(),
+      z.number().finite(),
+    ])
+    .optional(),
+  transformOrigin: z
+    .tuple([z.number().finite(), z.number().finite()])
+    .optional(),
+});
+
+const ComponentControlSchema = z.object({
+  sourceKey: z.number().int().nonnegative(),
+  action: z.enum(['previous', 'next', 'select', 'exit']),
+  index: z.number().int().min(0).max(23).optional(),
+});
+const ScrollContainerSchema = z
+  .object({
+    left: z.number().finite(),
+    top: z.number().finite().nonnegative(),
+    width: z.number().finite().nonnegative(),
+    height: z.number().finite().nonnegative(),
+    initialIndex: z.number().int().min(0).max(23),
+    loop: z.boolean(),
+    stops: z
+      .array(
+        z.object({
+          left: z.number().finite(),
+          top: z.number().finite().nonnegative(),
+        }),
+      )
+      .min(1)
+      .max(24),
+    controls: z
+      .array(
+        ComponentControlSchema.extend({
+          action: z.enum(['previous', 'next', 'select']),
+        }),
+      )
+      .max(48),
+    selectionStyles: z
+      .array(
+        z.object({
+          sourceKey: z.number().int().nonnegative(),
+          states: z
+            .array(
+              z.object({
+                index: z.number().int().min(0).max(23),
+                opacity: z.number().min(0).max(1).optional(),
+                backgroundColor: ColorSchema.optional(),
+              }),
+            )
+            .max(24),
+        }),
+      )
+      .max(128)
+      .optional(),
+  })
+  .refine(
+    (value) =>
+      value.initialIndex < value.stops.length &&
+      value.controls.every(
+        (control) =>
+          control.action !== 'select' ||
+          (control.index !== undefined && control.index < value.stops.length),
+      ) &&
+      (value.selectionStyles ?? []).every((style) =>
+        style.states.every((state) => state.index < value.stops.length),
+      ),
+    'Local scroll state reference is out of range',
+  );
+const ScrollSceneSchema = z
+  .object({
+    start: z.number().finite().nonnegative(),
+    end: z.number().finite().nonnegative(),
+    activeEnd: z.number().finite().nonnegative(),
+    top: z.number().finite(),
+    initialIndex: z.number().int().min(0).max(23),
+    states: z
+      .array(
+        z.object({
+          sourceKey: z.number().int().nonnegative(),
+          from: z.number().finite().nonnegative(),
+        }),
+      )
+      .min(1)
+      .max(24),
+    controls: z.array(ComponentControlSchema).max(128),
+  })
+  .refine(
+    (value) =>
+      value.start <= value.activeEnd &&
+      value.activeEnd < value.end &&
+      value.initialIndex < value.states.length &&
+      value.controls.every(
+        (control) =>
+          control.action !== 'select' ||
+          (control.index !== undefined && control.index < value.states.length),
+      ),
+    'Local scene state reference is out of range',
+  );
+
 const BaseNode = z.object({
   name: z.string(),
+  /** Declarative source facts only; captured page scripts are never imported. */
+  interaction: z
+    .object({
+      sourceKey: z.number().int().nonnegative().optional(),
+      /** Original session identity when a local scene receives its own transport key space. */
+      originSourceKey: z.number().int().nonnegative().optional(),
+      scrollContainer: ScrollContainerSchema.optional(),
+      scrollScene: ScrollSceneSchema.optional(),
+      domId: z.string().min(1).max(1024).optional(),
+      /** Browser-resolved URL, including the document's <base> policy. */
+      href: z.string().max(8192).optional(),
+      documentUrl: z.string().max(8192).optional(),
+      /** An observed control/inline handler conflicts with plain anchor activation. */
+      opaqueControl: z.boolean().optional(),
+      focusable: z.boolean().optional(),
+      /** Native cascade endpoints for the seven non-default own-layer state combinations. */
+      states: z.array(WebImportCssStateSchema).max(7).optional(),
+      /** Only document-scroll top headers whose containing geometry was captured. */
+      position: z
+        .object({
+          kind: z.enum(['fixed', 'sticky']),
+          top: z.number().finite().nonnegative(),
+          bottom: z.number().finite().nonnegative().optional(),
+          containerSourceKey: z.number().int().nonnegative().optional(),
+          containerBottom: z.number().finite().optional(),
+        })
+        .optional(),
+      unsupported: z.array(z.string().min(1).max(256)).max(8).optional(),
+    })
+    .optional(),
   layout: WebImportLayoutSchema.optional(),
   flow: WebImportFlowSchema.optional(),
   textFlow: z

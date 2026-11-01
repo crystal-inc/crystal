@@ -112,4 +112,27 @@ describe('insertCapturedLayers', () => {
     expect(graph.getRootIds().length).toBe(before);
     expect(doc.undo.peekUndoLabel()).toBe(label);
   });
+
+  it('retains same-page component definitions while selecting only declared website roots', async () => {
+    const { session, graph } = await openCanvasSession();
+    const ir = await captureIrFixture();
+    const library = createNode('frame', {
+      transform: { x: 340, y: 70, width: 400, height: 400 },
+    });
+    library.name = 'Editable scene definitions';
+    const page = ir.pages[0]!;
+    const withLibrary = {
+      ...ir,
+      pages: [{ ...page, nodes: [...page.nodes, library] }],
+    };
+    const roots = await insertCapturedLayers(session, withLibrary);
+    expect(roots).toEqual(page.rootIds);
+    expect(graph.getNode(library.id)?.components.transform).toMatchObject({
+      x: 300,
+      y: 0,
+    });
+    expect([
+      ...session.binding.state.selection.getState().selection.targets.values(),
+    ]).toEqual(nodeSceneTargets(page.rootIds));
+  });
 });

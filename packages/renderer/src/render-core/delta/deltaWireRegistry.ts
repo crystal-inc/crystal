@@ -95,12 +95,23 @@ export class DeltaWireRegistry {
     return this.sceneAssetRefCounts.has(src);
   }
 
-  async awaitReferencedAssets(): Promise<boolean> {
+  async awaitReferencedAssets(
+    ensureReady?: (src: string) => Promise<boolean>,
+    nodeIds?: ReadonlySet<string>,
+  ): Promise<boolean> {
     const assets = this.assets;
     if (assets === null) return true;
     const sources = new Set(
-      [...this.nodeAssetSources.values()].flatMap((values) => [...values]),
+      nodeIds === undefined
+        ? [...this.nodeAssetSources.values()].flatMap((values) => [...values])
+        : [...nodeIds].flatMap((id) => [
+            ...(this.nodeAssetSources.get(id) ?? []),
+          ]),
     );
+    if (ensureReady) {
+      const ready = await Promise.all([...sources].map(ensureReady));
+      return ready.every(Boolean);
+    }
     await Promise.all([...sources].map((src) => assets.ensureLoaded(src)));
     return [...sources].every((src) => assets.has(src));
   }

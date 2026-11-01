@@ -15,7 +15,9 @@ export interface HtmlFontSource {
 /** Resolvers read local bytes only. Non-data URLs are rejected by the emitter. */
 export interface HtmlExportResources {
   image?(source: string): string | null;
-  imageSize?(source: string): { readonly width: number; readonly height: number } | null;
+  imageSize?(
+    source: string,
+  ): { readonly width: number; readonly height: number } | null;
   font?(tuple: HtmlFontTuple): readonly HtmlFontSource[];
 }
 
@@ -55,6 +57,8 @@ export type HtmlSerializationResult =
   | {
       readonly ok: true;
       readonly html: string;
+      /** Initial page size after selection normalization, before responsive reflow. */
+      readonly viewport: { readonly width: number; readonly height: number };
       readonly warnings: readonly HtmlExportWarning[];
     }
   | {

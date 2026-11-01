@@ -3,6 +3,7 @@ import {
   mapAffinePoint,
   type Point,
   type Affine2D,
+  nodeWorldAffine,
 } from '@repo/engine/geometry';
 import {
   canonicalizeFlexState,
@@ -19,15 +20,10 @@ import {
   sceneTargetKey,
   type SceneTarget,
 } from '@repo/engine/scene';
-import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
+import { visibleSceneRead } from '../../rendering/helpers/visibleSceneRead';
+import type { RendererSceneRead } from '../../selection/projectSceneSelection';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasStateProvider } from '../../types';
-import {
-  createEffectiveTransformFrame,
-  projectAuthoredEditNode,
-  resolveEffectiveWorldAffine,
-} from '../../core/effectiveTransform';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import {
   projectAutoLayoutCanvas,
   type AutoLayoutCanvasGeometry,
@@ -233,8 +229,11 @@ export function resolveAutoLayoutCanvasState(
   point: Point | null,
   readOnly = false,
   activeHit: AutoLayoutCanvasHit | null = null,
+  sceneRead?: RendererSceneRead,
 ): AutoLayoutCanvasState | null {
-  return point ? resolveCanvasState(context, point, readOnly, activeHit) : null;
+  return point
+    ? resolveCanvasState(context, point, readOnly, activeHit, sceneRead)
+    : null;
 }
 
 /** The selected frame's controls at rest. The pointer decides only when chrome
@@ -251,8 +250,9 @@ function resolveCanvasState(
   point: Point | null,
   readOnly: boolean,
   activeHit: AutoLayoutCanvasHit | null,
+  preparedRead?: RendererSceneRead,
 ): AutoLayoutCanvasState | null {
-  const { state, worldTransformCache } = context;
+  const { state } = context;
   const selection = state.getSelection();
   const presence = context.presence.getLocalPresence();
   if (
@@ -267,30 +267,19 @@ function resolveCanvasState(
     state.getEditingState().nodeId !== null
   )
     return null;
+  const sceneRead = preparedRead ?? visibleSceneRead(context, presence);
+  const graph = sceneRead.graph;
   const selectedTarget = selection.targets.values().next().value;
   const trees = new Map<string, ReturnType<typeof resolveInstanceTree>>();
   const resolveTarget = (
     target: SceneTarget,
     selected: boolean,
   ): AutoLayoutCanvasState | null => {
-    const graph = effectiveSceneGraph(state.getGraph(), context.localScene);
-    const frame = createEffectiveTransformFrame(presence);
     const frameId = target.kind === 'node' ? target.nodeId : target.instanceId;
     const source = graph.getNode(frameId);
     if (!source) return null;
-    let node = projectAuthoredEditNode(
-      graph,
-      worldTransformCache,
-      source,
-      presence,
-      frame,
-    );
-    let worldAffine = resolveEffectiveWorldAffine(
-      graph,
-      worldTransformCache,
-      source.id,
-      frame,
-    );
+    let node = source;
+    let worldAffine = nodeWorldAffine(graph, source.id);
     let parentLayout = source.parentId
       ? (graph.getNode(source.parentId)?.components.children?.flexLayout ??
         null)
@@ -304,9 +293,7 @@ function resolveCanvasState(
         trees.set(
           source.id,
           resolveInstanceTree({
-            pageId: state.getActivePageId(),
-            graph: presenceSceneGraph(graph, worldTransformCache, presence),
-            components: state.getComponentIndex(),
+            ...sceneRead,
             instanceId: source.id,
           }),
         );
@@ -367,31 +354,17 @@ function resolveCanvasState(
       children = graph.getChildIds(node.id).flatMap((id) => {
         const child = graph.getNode(id);
         if (!child) return [];
-        const projected = projectAuthoredEditNode(
-          graph,
-          worldTransformCache,
-          child,
-          presence,
-          frame,
-        );
+
         if (
           !selected &&
           node.components.children?.flexLayout &&
-          projected.components.appearance.visible
+          child.components.appearance.visible
         ) {
           childQuads.push(
-            childBorderQuad(
-              projected,
-              resolveEffectiveWorldAffine(
-                graph,
-                worldTransformCache,
-                child.id,
-                frame,
-              ),
-            ),
+            childBorderQuad(child, nodeWorldAffine(graph, child.id)),
           );
         }
-        return [projected];
+        return [child];
       });
     }
     if (

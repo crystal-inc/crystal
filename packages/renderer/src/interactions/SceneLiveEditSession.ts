@@ -23,9 +23,14 @@ import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 import { projectPlannedEditIntents } from './projectPlannedEditIntents';
 import {
   projectEditGeometry,
-  type SceneGeometryProjection,
+  assertEditGeometryAdmissible,
+  SceneGeometryProjection,
 } from '../systems/SceneGeometryProjection';
 import { mergeGeometryPlans } from '../systems/sceneGeometry/readPlan';
+import {
+  observeEditGeometryChanges,
+  editGeometryInputIds,
+} from '../systems/sceneGeometry/editGeometryInputs';
 
 interface SceneEditRead {
   readonly pageId: string;
@@ -72,15 +77,22 @@ class SceneLiveEditProjection implements LiveEditProjection<
   private readonly gestureId: string | undefined;
   private readonly authoredEditPublisher: AuthoredEditProjectionPublisher | null;
   private projectedNodeIds = new Set<string>();
-  private readonly geometry?: SceneGeometryProjection;
+  private readonly geometry: SceneGeometryProjection;
+  private readonly invalidate: () => void;
+  private activeIntents: readonly EditIntent[] | undefined;
+  private unsubscribeInputs: (() => void) | undefined;
 
   constructor(options: {
     readonly readLatest: () => SceneEditRead;
+    readonly invalidate: () => void;
     readonly preview: SceneLiveEditPreview;
     readonly geometry?: SceneGeometryProjection;
   }) {
     this.readLatest = options.readLatest;
-    this.geometry = options.geometry;
+    this.invalidate = options.invalidate;
+    this.geometry =
+      options.geometry ??
+      new SceneGeometryProjection({ textLayoutMetrics: null });
     this.previewTarget = options.preview;
     this.gestureId =
       options.preview.kind === 'presence' ||
@@ -111,6 +123,25 @@ class SceneLiveEditProjection implements LiveEditProjection<
   }
 
   begin(): void {
+    if (this.previewTarget.kind === 'none') return;
+    const read = this.readLatest();
+    this.unsubscribeInputs = observeEditGeometryChanges(
+      read,
+      () => this.projectedNodeIds,
+      () => {
+        if (!this.activeIntents) return;
+        if (this.readLatest().graph !== read.graph) {
+          this.invalidate();
+          return;
+        }
+        try {
+          this.preview('', this.activeIntents);
+        } catch (error) {
+          this.invalidate();
+          if (!(error instanceof EditIntentRejectedError)) throw error;
+        }
+      },
+    );
     if (this.previewTarget.kind === 'local-scene') {
       this.authoredEditPublisher?.publish({
         gestureId: this.gestureId!,
@@ -136,14 +167,15 @@ class SceneLiveEditProjection implements LiveEditProjection<
     const plans = this.requirePlans(read, intents);
     if (this.previewTarget.kind === 'none') return;
     const source = projectPlannedEditIntents(plans);
-    const derived = this.geometry
-      ? projectEditGeometry(this.geometry, read, source, [...source.keys()])
+    const invalidatedIds = editGeometryInputIds(read.graph, source);
+    const derived = invalidatedIds.length
+      ? projectEditGeometry(this.geometry, read, source, invalidatedIds)
       : null;
-    if (derived?.diagnostics.length)
-      throw new Error('Scene edit preview geometry did not converge');
+    if (derived) assertEditGeometryAdmissible(derived);
     const projections = derived
       ? mergeGeometryPlans(source, derived.patches)
       : source;
+    this.activeIntents = intents;
     if (this.previewTarget.kind === 'presence') {
       const nodeIds = new Set(this.previewTarget.seedNodeIds);
       for (const nodeId of projections.keys()) nodeIds.add(nodeId);
@@ -153,8 +185,13 @@ class SceneLiveEditProjection implements LiveEditProjection<
         nodeIds: [...nodeIds],
         overrides: projections,
       };
-      this.previewTarget.presence.setLocalPresence(snapshot);
-      this.authoredEditPublisher!.publish(snapshot);
+      const authored = {
+        ...snapshot,
+        nodeIds: [...source.keys()],
+        overrides: source,
+      };
+      this.previewTarget.presence.setLocalPresence(snapshot, authored);
+      this.authoredEditPublisher!.publish(snapshot, authored);
       this.projectedNodeIds = new Set(projections.keys());
       return;
     }
@@ -168,11 +205,16 @@ class SceneLiveEditProjection implements LiveEditProjection<
       }
     });
     this.projectedNodeIds = new Set(projections.keys());
-    this.authoredEditPublisher?.publish({
+    const snapshot = {
       gestureId: this.gestureId!,
       kind: this.previewTarget.gestureKind ?? 'local-transform',
       nodeIds: [...projections.keys()],
       overrides: projections,
+    };
+    this.authoredEditPublisher?.publish(snapshot, {
+      ...snapshot,
+      nodeIds: [...source.keys()],
+      overrides: source,
     });
   }
 
@@ -181,6 +223,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
     _snapshot: undefined,
     latest: SceneEditRead,
   ): SceneEditCommitPlan {
+    this.stopObserving();
     return { intents, plans: this.requirePlans(latest, intents) };
   }
 
@@ -196,6 +239,8 @@ class SceneLiveEditProjection implements LiveEditProjection<
   }
 
   release(): void {
+    this.stopObserving();
+    this.activeIntents = undefined;
     if (this.previewTarget.kind === 'none') {
       this.projectedNodeIds.clear();
       return;
@@ -210,6 +255,11 @@ class SceneLiveEditProjection implements LiveEditProjection<
     }
     this.authoredEditPublisher?.clear();
     this.projectedNodeIds.clear();
+  }
+
+  private stopObserving(): void {
+    this.unsubscribeInputs?.();
+    this.unsubscribeInputs = undefined;
   }
 
   private requirePlans(
@@ -256,6 +306,7 @@ export class SceneLiveEditSession {
     });
     const projection = new SceneLiveEditProjection({
       readLatest,
+      invalidate: () => this.cancel(),
       preview: options.preview,
       geometry: options.geometry,
     });

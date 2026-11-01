@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
+import type {
+  WebImportLayerNode,
+  WebImportLayerTree,
+} from '@repo/api-contracts';
 import {
   createFontNormalizer,
   DEFAULT_CAPTURE_LIMITS,
@@ -37,7 +40,9 @@ function fakeHost(
       normalized.push(url);
       if (options.failing?.includes(url)) return null;
       return {
-        bytes: url.includes('variable') ? VARIABLE : new Uint8Array([0, 1, 0, 0]),
+        bytes: url.includes('variable')
+          ? VARIABLE
+          : new Uint8Array([0, 1, 0, 0]),
         format: 'ttf',
         family: request.family,
       };
@@ -86,36 +91,116 @@ const synthesisWarnings = (warnings: { message: string }[]) =>
   warnings.filter((warning) => warning.message.includes('synthesize'));
 
 describe('captureSourceFonts: the face the browser matches', () => {
+  it('embeds previously measured faces without reading a restored page again', async () => {
+    const faces = [face('600', 'first'), face('600', 'second')];
+    const { host, normalized } = fakeHost([], {
+      host: {
+        evaluate: async () => {
+          throw new Error('late source DOM read');
+        },
+        readStyleSheets: async () => {
+          throw new Error('late stylesheet read');
+        },
+      },
+    });
+    const captured = tree({ weight: 600 });
+    const result = await captureSourceFonts(
+      host,
+      captured,
+      DEFAULT_CAPTURE_LIMITS,
+      { faces },
+    );
+    expect(normalized).toEqual(['second']);
+    expect(result.fonts).toHaveLength(1);
+    result.apply();
+    expect(captured.fonts).toHaveLength(1);
+  });
+
+  it('keeps an explicitly empty measured face list without falling back to a late DOM read', async () => {
+    const { host, normalized } = fakeHost([], {
+      host: {
+        evaluate: async () => {
+          throw new Error('late source DOM read');
+        },
+        readStyleSheets: async () => {
+          throw new Error('late stylesheet read');
+        },
+      },
+    });
+    const result = await captureSourceFonts(
+      host,
+      tree({ weight: 400 }),
+      DEFAULT_CAPTURE_LIMITS,
+      { faces: [] },
+    );
+    expect(normalized).toEqual([]);
+    expect(result.fonts).toEqual([]);
+  });
   it('takes the LAST declared of two faces with the same range', async () => {
-    const { host, normalized } = fakeHost([face('600', 'first'), face('600', 'second')]);
-    await captureSourceFonts(host, tree({ weight: 600 }), DEFAULT_CAPTURE_LIMITS);
+    const { host, normalized } = fakeHost([
+      face('600', 'first'),
+      face('600', 'second'),
+    ]);
+    await captureSourceFonts(
+      host,
+      tree({ weight: 600 }),
+      DEFAULT_CAPTURE_LIMITS,
+    );
     expect(normalized[0]).toBe('second');
   });
 
   it.each([
     // desired 400–500: ≥ desired up to 500 ascending comes before anything lighter
-    { desired: 450, faces: [face('500', 'up'), face('400', 'down')], matched: 'up' },
+    {
+      desired: 450,
+      faces: [face('500', 'up'), face('400', 'down')],
+      matched: 'up',
+    },
     // desired < 400: lighter descending comes before heavier
-    { desired: 300, faces: [face('200', 'down'), face('400', 'up')], matched: 'down' },
+    {
+      desired: 300,
+      faces: [face('200', 'down'), face('400', 'up')],
+      matched: 'down',
+    },
     // desired > 500: heavier ascending comes before lighter
-    { desired: 600, faces: [face('700', 'up'), face('500', 'down')], matched: 'up' },
+    {
+      desired: 600,
+      faces: [face('700', 'up'), face('500', 'down')],
+      matched: 'up',
+    },
   ])(
     'breaks an equal distance above and below $desired the way CSS does',
     async ({ desired, faces, matched }) => {
       const { host, normalized } = fakeHost(faces);
-      await captureSourceFonts(host, tree({ weight: desired }), DEFAULT_CAPTURE_LIMITS);
+      await captureSourceFonts(
+        host,
+        tree({ weight: desired }),
+        DEFAULT_CAPTURE_LIMITS,
+      );
       expect(normalized[0]).toBe(matched);
     },
   );
 
   it.each([
-    { desired: 450, faces: [face('300', 'down'), face('520', 'up')], matched: 'down' },
-    { desired: 500, faces: [face('400', 'down'), face('501', 'up')], matched: 'down' },
+    {
+      desired: 450,
+      faces: [face('300', 'down'), face('520', 'up')],
+      matched: 'down',
+    },
+    {
+      desired: 500,
+      faces: [face('400', 'down'), face('501', 'up')],
+      matched: 'down',
+    },
   ])(
     'prefers the CSS search order over the nearer face for $desired',
     async ({ desired, faces, matched }) => {
       const { host, normalized } = fakeHost(faces);
-      await captureSourceFonts(host, tree({ weight: desired }), DEFAULT_CAPTURE_LIMITS);
+      await captureSourceFonts(
+        host,
+        tree({ weight: desired }),
+        DEFAULT_CAPTURE_LIMITS,
+      );
       expect(normalized[0]).toBe(matched);
     },
   );
@@ -124,10 +209,17 @@ describe('captureSourceFonts: the face the browser matches', () => {
 describe('captureSourceFonts: the synthesized-bold warning', () => {
   it('warns when the matched face declares only a lighter weight', async () => {
     const { host } = fakeHost([face('400', 'static')]);
-    const result = await captureSourceFonts(host, tree({ weight: 700 }), DEFAULT_CAPTURE_LIMITS);
+    const result = await captureSourceFonts(
+      host,
+      tree({ weight: 700 }),
+      DEFAULT_CAPTURE_LIMITS,
+    );
     const warnings = synthesisWarnings(result.warnings);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({ code: 'STYLE_UNSUPPORTED', path: ['Fam'] });
+    expect(warnings[0]).toMatchObject({
+      code: 'STYLE_UNSUPPORTED',
+      path: ['Fam'],
+    });
     expect(warnings[0]!.message).toContain('up to weight 400');
     expect(warnings[0]!.message).toContain('700');
   });
@@ -154,10 +246,17 @@ describe('captureSourceFonts: the synthesized-bold warning', () => {
   });
 
   it('names the matched face when only a lighter fallback could be normalized', async () => {
-    const { host, normalized } = fakeHost([face('500', 'matched'), face('300', 'fallback')], {
-      failing: ['matched'],
-    });
-    const result = await captureSourceFonts(host, tree({ weight: 700 }), DEFAULT_CAPTURE_LIMITS);
+    const { host, normalized } = fakeHost(
+      [face('500', 'matched'), face('300', 'fallback')],
+      {
+        failing: ['matched'],
+      },
+    );
+    const result = await captureSourceFonts(
+      host,
+      tree({ weight: 700 }),
+      DEFAULT_CAPTURE_LIMITS,
+    );
     expect(normalized).toEqual(['matched', 'fallback']);
     expect(result.fonts).toHaveLength(1);
     const warnings = synthesisWarnings(result.warnings);
@@ -167,10 +266,17 @@ describe('captureSourceFonts: the synthesized-bold warning', () => {
   });
 
   it('does not warn when the browser matched a real bold Crystal could not normalize', async () => {
-    const { host } = fakeHost([face('800', 'matched'), face('500', 'fallback')], {
-      failing: ['matched'],
-    });
-    const result = await captureSourceFonts(host, tree({ weight: 900 }), DEFAULT_CAPTURE_LIMITS);
+    const { host } = fakeHost(
+      [face('800', 'matched'), face('500', 'fallback')],
+      {
+        failing: ['matched'],
+      },
+    );
+    const result = await captureSourceFonts(
+      host,
+      tree({ weight: 900 }),
+      DEFAULT_CAPTURE_LIMITS,
+    );
     expect(result.fonts).toHaveLength(1);
     expect(synthesisWarnings(result.warnings)).toEqual([]);
   });
@@ -180,13 +286,21 @@ describe('captureSourceFonts: the synthesized-bold warning', () => {
       const { host } = fakeHost([face('auto', 'variable')], {
         host: { fontFaceAutoWeight: 'font-range' },
       });
-      const result = await captureSourceFonts(host, tree({ weight: 600 }), DEFAULT_CAPTURE_LIMITS);
+      const result = await captureSourceFonts(
+        host,
+        tree({ weight: 600 }),
+        DEFAULT_CAPTURE_LIMITS,
+      );
       expect(synthesisWarnings(result.warnings)).toEqual([]);
     });
 
     it('is synthesized by an engine that treats it as normal, the default', async () => {
       const { host } = fakeHost([face('auto', 'variable')]);
-      const result = await captureSourceFonts(host, tree({ weight: 600 }), DEFAULT_CAPTURE_LIMITS);
+      const result = await captureSourceFonts(
+        host,
+        tree({ weight: 600 }),
+        DEFAULT_CAPTURE_LIMITS,
+      );
       const warnings = synthesisWarnings(result.warnings);
       expect(warnings).toHaveLength(1);
       expect(warnings[0]!.message).toContain('declares no weight');
@@ -196,7 +310,11 @@ describe('captureSourceFonts: the synthesized-bold warning', () => {
       const { host } = fakeHost([face('400', 'variable')], {
         host: { fontFaceAutoWeight: 'font-range' },
       });
-      const result = await captureSourceFonts(host, tree({ weight: 600 }), DEFAULT_CAPTURE_LIMITS);
+      const result = await captureSourceFonts(
+        host,
+        tree({ weight: 600 }),
+        DEFAULT_CAPTURE_LIMITS,
+      );
       expect(synthesisWarnings(result.warnings)).toHaveLength(1);
     });
   });
@@ -278,26 +396,38 @@ describe('captureSourceFonts: one normalization per distinct instance', () => {
     const alone = interHost(true);
     const sharedTree = opticalTree(SIZES);
     const aloneTree = opticalTree(SIZES);
-    const a = await captureSourceFonts(shared.host, sharedTree, DEFAULT_CAPTURE_LIMITS);
-    const b = await captureSourceFonts(alone.host, aloneTree, DEFAULT_CAPTURE_LIMITS);
+    const a = await captureSourceFonts(
+      shared.host,
+      sharedTree,
+      DEFAULT_CAPTURE_LIMITS,
+    );
+    const b = await captureSourceFonts(
+      alone.host,
+      aloneTree,
+      DEFAULT_CAPTURE_LIMITS,
+    );
     a.apply();
     b.apply();
     expect(a.fonts).toEqual(b.fonts);
     expect(a.warnings).toEqual(b.warnings);
     expect(sharedTree).toEqual(aloneTree);
     // Five distinct requests (opsz 12, 14, 20, 48, 64) build three instances (14, 20, 32).
-    expect(alone.calls.map((call) => call.opsz).sort((x, y) => x! - y!)).toEqual([
-      12, 14, 20, 48, 64,
-    ]);
+    expect(
+      alone.calls.map((call) => call.opsz).sort((x, y) => x! - y!),
+    ).toEqual([12, 14, 20, 48, 64]);
     expect(shared.calls).toHaveLength(3);
     expect(new Set(a.fonts.map((font) => font.family))).toEqual(
       new Set(['Inter [opsz 14]', 'Inter [opsz 20]', 'Inter [opsz 32]']),
     );
   });
 
-  it('runs a source\'s requests concurrently once its first has reported its axes', async () => {
+  it("runs a source's requests concurrently once its first has reported its axes", async () => {
     const shared = interHost(false);
-    await captureSourceFonts(shared.host, opticalTree(SIZES), DEFAULT_CAPTURE_LIMITS);
+    await captureSourceFonts(
+      shared.host,
+      opticalTree(SIZES),
+      DEFAULT_CAPTURE_LIMITS,
+    );
     expect(shared.peak()).toBeGreaterThan(1);
     expect(shared.peak()).toBeLessThanOrEqual(MAX_CONCURRENT_FONT_JOBS);
   });

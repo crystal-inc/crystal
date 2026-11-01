@@ -93,7 +93,7 @@ export function createResponsivePreview(
     if (staticSize) {
       main.style.width = `${next.width}px`;
       main.style.height = `${next.height}px`;
-      main.style.overflow = 'hidden';
+      main.style.overflow = 'clip';
       return;
     }
     if (!measureHost.isConnected) document.body.append(measureHost);

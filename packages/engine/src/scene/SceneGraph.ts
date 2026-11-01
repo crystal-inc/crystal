@@ -649,6 +649,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   }
 
   /** Depth-first descendants under `id` (excluding the node itself). */
+  // TODO: Make this traversal and NodeIndex.collectDescendants stack-safe for
+  // very deep valid hierarchies; recursive walks can exceed the JS call stack.
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
     const walk = (nodeId: string) => {

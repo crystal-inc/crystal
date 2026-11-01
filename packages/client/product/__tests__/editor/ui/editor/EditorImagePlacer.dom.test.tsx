@@ -1,3 +1,4 @@
+import { markInputDismissal } from '@repo/shared';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
@@ -455,4 +456,63 @@ describe('EditorImagePlacer', () => {
       expect([...selectedNodeIds()]).toEqual(['image-2']);
     });
   });
+});
+
+it('keeps pending image placement when a click only dismisses the chat, then places on the next click', async () => {
+  mockedInsertNodeAtPoint.mockResolvedValueOnce({
+    ok: true,
+    data: { nodeId: 'placed-after-dismissal' },
+  });
+  const placement = imageDrop();
+  useToolStore.getState().setPendingDrop(placement);
+  const { getByRole } = render(<EditorImagePlacer />);
+  const button = getByRole('button', { name: 'Place image on canvas' });
+  const press = new PointerEvent('pointerdown', {
+    bubbles: true,
+    pointerId: 1,
+    clientX: 40,
+    clientY: 60,
+    buttons: 1,
+  });
+  markInputDismissal(press);
+  fireEvent(button, press);
+  fireEvent.click(button, { clientX: 40, clientY: 60, detail: 1 });
+  expect(mockedInsertNodeAtPoint).not.toHaveBeenCalled();
+  expect(useToolStore.getState().pendingDrop).toEqual(placement);
+  fireEvent.pointerDown(button, { pointerId: 1, clientX: 40, clientY: 60 });
+  fireEvent.click(button, { clientX: 40, clientY: 60, detail: 1 });
+  await waitFor(() =>
+    expect(selectedNodeIds()).toEqual(new Set(['placed-after-dismissal'])),
+  );
+  expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
+});
+
+it('allows dragging an image into place on the press that dismisses the chat', async () => {
+  mockedInsertNodeAtPoint.mockResolvedValueOnce({
+    ok: true,
+    data: { nodeId: 'placed-by-drag' },
+  });
+  useToolStore.getState().setPendingDrop(imageDrop());
+  const { getByRole } = render(<EditorImagePlacer />);
+  const button = getByRole('button', { name: 'Place image on canvas' });
+  const press = new PointerEvent('pointerdown', {
+    bubbles: true,
+    pointerId: 1,
+    clientX: 40,
+    clientY: 60,
+    buttons: 1,
+  });
+  markInputDismissal(press);
+  fireEvent(button, press);
+  fireEvent.pointerMove(button, {
+    pointerId: 1,
+    clientX: 80,
+    clientY: 90,
+    buttons: 1,
+  });
+  fireEvent.click(button, { clientX: 80, clientY: 90, detail: 1 });
+  await waitFor(() =>
+    expect(selectedNodeIds()).toEqual(new Set(['placed-by-drag'])),
+  );
+  expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
 });

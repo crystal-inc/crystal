@@ -42,7 +42,11 @@ export type TransportOutcome =
       readonly detail: string;
       readonly reportJson?: string;
     }
-  | { readonly kind: 'failed'; readonly detail: string; readonly reportJson?: string };
+  | {
+      readonly kind: 'failed';
+      readonly detail: string;
+      readonly reportJson?: string;
+    };
 
 export interface ExportTicket {
   readonly id: number;
@@ -51,6 +55,7 @@ export interface ExportTicket {
 }
 
 export interface ExportTransport {
-  submit(request: ExportRequest): ExportTicket;
+  /** Recheck live ownership immediately before a host accepts its immutable snapshot. */
+  submit(request: ExportRequest, validate?: () => void): ExportTicket;
   dispose(): void;
 }

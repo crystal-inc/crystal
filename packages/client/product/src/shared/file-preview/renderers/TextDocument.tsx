@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { decodePreviewText } from '../decodePreviewText';
 import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 import {
@@ -13,7 +13,6 @@ export default function TextDocument({
   ...props
 }: DocumentRendererProps & { kind?: string }) {
   const query = usePreviewBytes(props.src);
-  const [scale, setScale] = useState(1);
   const text = useMemo(
     () => (query.data ? decodePreviewText(query.data) : null),
     [query.data],
@@ -29,18 +28,10 @@ export default function TextDocument({
       />
     );
   return (
-    <DocumentSurface
-      onClose={props.onClose}
-      zoom={{
-        fitted: scale === 1,
-        fit: () => setScale(1),
-        zoomIn: () => setScale((value) => Math.min(3, value * 1.25)),
-        zoomOut: () => setScale((value) => Math.max(0.5, value / 1.25)),
-      }}
-    >
+    <DocumentSurface onClose={props.onClose} flow='pages'>
       <div
-        className='size-full overflow-auto overscroll-contain p-4'
-        style={{ fontSize: `${scale}rem`, lineHeight: 1.5 }}
+        className='bg-app-surface p-4 text-foreground'
+        style={{ minHeight: 'inherit', fontSize: '1rem', lineHeight: 1.5 }}
       >
         {text === null ? (
           <p role='status'>Loading preview…</p>

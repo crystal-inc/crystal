@@ -1,3 +1,4 @@
+import { isInputOwnedEvent } from '@repo/shared';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 /**
@@ -7,7 +8,7 @@ import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
  *   Cmd/Ctrl+A         — select all in current scope
  *   Tab / Shift+Tab    — cycle to next/previous sibling (single selection)
  *
- * Every shortcut is gated on `!isTypingInInput()` so typing in property /
+ * Every shortcut is gated on `!isInputOwnedEvent(e)` so typing in property /
  * layers / tokens fields doesn't accidentally re-align the canvas.
  *
  * Mounted ONCE at the editor root (alongside `useUndoKeyboard`).
@@ -23,7 +24,6 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
   matchesShortcut,
   isKey,
-  isTypingInInput,
   type ModifierKey,
 } from '@/shared/utils/keyboard';
 import {
@@ -117,7 +117,7 @@ export function handleSelectionShortcut(
   e: KeyboardEvent,
   binding?: CanvasStateBinding,
 ): void {
-  if ((binding && !binding.isCurrent()) || isTypingInInput()) return;
+  if ((binding && !binding.isCurrent()) || isInputOwnedEvent(e)) return;
 
   const graph = binding ? binding.getGraph() : useSceneStore.getState().graph;
   if (!graph) return;

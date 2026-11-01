@@ -1,11 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import {
-  FloatingPortal,
-  safePolygon,
-  useHover,
-  useInteractions,
-  useOverlay,
-} from '@repo/ui-kit/overlays';
+import { useRef, useState, type ReactNode } from 'react';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { File, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -49,18 +43,19 @@ export function AiAttachmentTrigger({
   children,
   className,
   resolvePreview,
-  mode = 'tray',
 }: {
   attachment: AiAttachmentRef;
   children: ReactNode;
   className?: string;
   resolvePreview?: ResolveAttachmentPreview;
-  mode?: 'inline' | 'tray';
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const [resolved, setResolved] = useState<AttachmentPreviewSource | null>(
+    null,
+  );
+  const resolving = useRef<Promise<AttachmentPreviewSource | null> | null>(
     null,
   );
   const [failedOriginal, setFailedOriginal] = useState<string | null>(null);
@@ -81,45 +76,58 @@ export function AiAttachmentTrigger({
   const media = source?.kind === 'external' ? null : source;
   const thumbnail = media?.kind === 'image' ? media.src : media?.posterUrl;
   const showThumbnail = thumbnail && thumbnail !== failedSource;
+  const resolveSource = () => {
+    if (resolving.current) return resolving.current;
+    if (!resolvePreview) return Promise.resolve(source);
+    const request = resolvePreview(attachment);
+    resolving.current = request;
+    void request.then(
+      (source) => {
+        resolving.current = null;
+        setResolved(source);
+      },
+      () => {
+        resolving.current = null;
+      },
+    );
+    return request;
+  };
   const preview = () => {
     // A failed attempt must not retire a file that can load on the next open.
     setFailedOriginal(null);
     setFailedSource(null);
-    if (resolvePreview)
-      void resolvePreview(attachment)
-        .then(setResolved)
-        .catch(() => undefined);
+    void resolveSource().catch(() => undefined);
   };
-  const {
-    context,
-    setFloating,
-    getReferenceProps,
-    getFloatingProps,
-    floatingStyles,
-  } = useOverlay({
-    open: previewOpen && !open,
-    onOpenChange: (visible) => {
-      setPreviewOpen(visible);
-      if (visible) preview();
-    },
-    anchor,
-    placement: 'top-start',
-    gap: 8,
-    dismiss: { outsidePress: true },
-  });
-  const hover = useHover(context, {
-    enabled: mode === 'tray' && !open,
-    handleClose: safePolygon(),
-  });
-  const {
-    getReferenceProps: getHoverReferenceProps,
-    getFloatingProps: getHoverFloatingProps,
-  } = useInteractions([hover]);
-  const openViewer = () => {
+  const { setFloating, getReferenceProps, getFloatingProps, floatingStyles } =
+    useOverlay({
+      open: previewOpen && !open,
+      onOpenChange: (visible) => {
+        setPreviewOpen(visible);
+        if (visible) preview();
+      },
+      anchor,
+      placement: 'top-start',
+      gap: 8,
+      dismiss: { outsidePress: true },
+    });
+  const openViewer = async (requestedSource = source) => {
     setPreviewOpen(false);
-    if (source?.kind === 'external')
-      void source.open().catch(() => setResolved(null));
-    else if (source) setOpen(true);
+    setFailedOriginal(null);
+    setFailedSource(null);
+    // The preview can be clicked while its source is still resolving. Wait
+    // for the host's original and poster instead of opening the picked fallback.
+    let ready = requestedSource;
+    try {
+      if (
+        ready?.kind !== 'external' &&
+        (resolving.current || (resolvePreview && !resolved))
+      )
+        ready = await resolveSource();
+      if (ready?.kind === 'external') await ready.open();
+      else if (ready) setOpen(true);
+    } catch {
+      setResolved(null);
+    }
   };
   const width = 173;
   const height = 130;
@@ -127,34 +135,16 @@ export function AiAttachmentTrigger({
     <>
       <button
         ref={setAnchor}
-        {...getReferenceProps(getHoverReferenceProps())}
+        {...getReferenceProps()}
         type='button'
         aria-label={`Preview ${attachment.name}`}
         className={className}
-        onFocus={() => {
-          if (mode === 'tray') {
-            setPreviewOpen(true);
-            preview();
-          }
-        }}
-        onBlur={(event) => {
-          if (
-            mode === 'tray' &&
-            !(
-              event.relatedTarget instanceof Element &&
-              event.relatedTarget.closest('[data-attachment-preview]')
-            )
-          )
-            setPreviewOpen(false);
-        }}
         onMouseDown={(event) => event.preventDefault()}
         aria-expanded={previewOpen || open}
         aria-haspopup='dialog'
         onClick={() => {
-          if (mode === 'inline') {
-            setPreviewOpen(!previewOpen);
-            preview();
-          } else if (source) openViewer();
+          setPreviewOpen(!previewOpen);
+          if (!previewOpen) preview();
         }}
       >
         {children}
@@ -163,7 +153,7 @@ export function AiAttachmentTrigger({
         <FloatingPortal>
           <div
             ref={setFloating}
-            {...getFloatingProps(getHoverFloatingProps())}
+            {...getFloatingProps()}
             data-attachment-preview
             aria-label={`Attachment preview: ${attachment.name}`}
             className='max-w-[calc(100vw-24px)] rounded-xl border border-border/60 bg-app-surface p-2 shadow-lg'
@@ -174,7 +164,7 @@ export function AiAttachmentTrigger({
                 type='button'
                 aria-label={`Open ${source?.kind ?? 'image'}: ${attachment.name}`}
                 className='block cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-foreground'
-                onClick={openViewer}
+                onClick={() => void openViewer()}
               >
                 <img
                   src={thumbnail}
@@ -194,7 +184,7 @@ export function AiAttachmentTrigger({
               <button
                 type='button'
                 disabled={!source}
-                onClick={openViewer}
+                onClick={() => void openViewer()}
                 aria-label={
                   source?.kind === 'external'
                     ? `Open in default app: ${attachment.name}`

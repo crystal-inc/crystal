@@ -20,9 +20,13 @@ import {
   EditorColorPickerPopover,
   FULL_PAINT_PICKER,
 } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
-import { TokenPickerBody } from '@/features/tokens/picker/components/TokenPickerBody';
+import {
+  ColorPickerTokenList,
+  colorPickerBindingTarget,
+} from '@/features/editor/ui/values/color/ColorPickerTokenList';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { selectionColorStopId } from '@/features/editor/core/operations/selection-colors/selectionColorStopId';
 
 interface OpenColor {
   readonly entry: SelectionColor;
@@ -92,8 +96,6 @@ function SelectionColorsContent({
   };
   if (!binding.visible && !open) return null;
   const supportsTokens = open !== null && open.entry.occurrences.length > 0;
-  const supportsWholePaintTokens =
-    supportsTokens && open.paint.type === 'solid';
   const containsText =
     open?.entry.occurrences.some((occurrence) => occurrence.kind === 'text') ??
     false;
@@ -294,7 +296,7 @@ function SelectionColorsContent({
             close();
           }}
           extraTab={
-            supportsWholePaintTokens
+            supportsTokens
               ? {
                   title: 'Tokens',
                   icon: (
@@ -305,36 +307,48 @@ function SelectionColorsContent({
                     />
                   ),
                   initiallyActive: open.tab === 'tokens',
-                  content: (
-                    <TokenPickerBody
-                      accepts={{
-                        kind: 'binding',
-                        target: open.entry.occurrences[0]!.paintBinding,
-                      }}
-                      sceneTarget={open.entry.occurrences[0]!.target}
-                      currentPath={liveEntry?.boundPath ?? null}
-                      onPick={(token) => {
-                        binding.bind(open.entry, token.name);
-                        close();
-                      }}
-                      onDetach={() => {
-                        binding.bind(open.entry, null);
-                        close();
-                      }}
-                      onCreateFromValue={
-                        open.paint.type === 'solid'
-                          ? () => {
-                              binding.createToken(
-                                open.entry,
-                                open.paint,
-                                open.anchor.getBoundingClientRect(),
-                              );
-                              close();
-                            }
-                          : undefined
-                      }
-                    />
-                  ),
+                  content: (context) => {
+                    const occurrence = open.entry.occurrences[0]!;
+                    const addressed = colorPickerBindingTarget(
+                      occurrence.paintBinding,
+                      context.selectedGradientStopId === undefined
+                        ? undefined
+                        : selectionColorStopId(
+                            open.entry,
+                            occurrence,
+                            context.selectedGradientStopId,
+                          ),
+                    );
+                    const color = context.color;
+                    if (!addressed || !color) return null;
+                    const stop =
+                      context.selectedGradientStopId === undefined
+                        ? undefined
+                        : { stopId: context.selectedGradientStopId };
+                    return (
+                      <ColorPickerTokenList
+                        target={addressed}
+                        sceneTarget={occurrence.target}
+                        onPick={(token) => {
+                          binding.bind(open.entry, token.name, stop);
+                          close();
+                        }}
+                        onDetach={() => {
+                          binding.bind(open.entry, null, stop);
+                          close();
+                        }}
+                        onCreateFromValue={() => {
+                          binding.createToken(
+                            open.entry,
+                            { type: 'solid', color },
+                            open.anchor.getBoundingClientRect(),
+                            context.selectedGradientStopId,
+                          );
+                          close();
+                        }}
+                      />
+                    );
+                  },
                 }
               : undefined
           }

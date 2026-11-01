@@ -1,4 +1,5 @@
 import { assignNumberedNodeNames } from './assignNumberedNodeNames';
+import { orderedSiblingNodes } from '../scene/orderedSiblingNodes';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { OwnedLocalScene } from '../scene/LocalSceneView';
 import type { BaseNode } from '../nodes/types';
@@ -210,7 +211,16 @@ export class PreparedDuplicateForest {
       });
       prepared.push(result.prepared);
     }
-    const nodes = rewriteForestReferences(prepared, identity);
+    const preparedBySource =
+      sources.length > 1
+        ? new Map(sources.map((source, index) => [source.id, prepared[index]!]))
+        : null;
+    const ordered = preparedBySource
+      ? orderedSiblingNodes(graph, sources).map(
+          (source) => preparedBySource.get(source.id)!,
+        )
+      : prepared;
+    const nodes = rewriteForestReferences(ordered, identity);
     assignNumberedNodeNames(graph, nodes);
     return {
       ok: true,
@@ -221,6 +231,20 @@ export class PreparedDuplicateForest {
   /** The result roots, in normalized source order. */
   get roots(): readonly DuplicateForestRoot[] {
     return this.forestRoots;
+  }
+
+  /** Root placement plans must follow the same order as the actual writes. */
+  get rootsInInsertionOrder(): readonly DuplicateForestRoot[] {
+    if (this.forestRoots.length < 2) return this.forestRoots;
+    const roots = new Map(
+      this.forestRoots.map((root) => [root.resultId, root]),
+    );
+    const ordered: DuplicateForestRoot[] = [];
+    for (const node of this.nodes) {
+      const root = roots.get(node.id);
+      if (root) ordered.push(root);
+    }
+    return ordered;
   }
 
   /**

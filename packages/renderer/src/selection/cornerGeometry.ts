@@ -11,7 +11,7 @@ import {
 } from '@repo/engine/scene';
 import { cornersToTuple, expandCornerValue, uniformValue } from '@repo/shared';
 import { CORNER_RADIUS_MIN_SIZE } from '../config';
-import type { PresenceProvider } from '../core/PresenceProvider';
+import type { LocalPresenceReader } from '../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../core/effectiveTransform';
 import {
   effectiveWorldBoxProjection,
@@ -57,7 +57,7 @@ function cornerGeometry(
 /** Presence-aware geometry shared by chrome, hit testing, and accessibility. */
 export function effectiveNodeCornerGeometry(inputs: {
   readonly graph: SceneGraphLike;
-  readonly presence: PresenceProvider;
+  readonly presence: LocalPresenceReader;
   readonly worldTransformCache: WorldTransformCache;
   readonly nodeId: string;
   readonly scale: number;

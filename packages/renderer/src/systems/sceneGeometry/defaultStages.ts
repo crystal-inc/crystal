@@ -771,12 +771,15 @@ const autoFitStage: GeometryStage = {
   project(context) {
     const { read } = context;
     const plan = new Map<string, NodeComponentOverride>();
+    // Parent fits must include resolved child bounds and compensated positions
+    // from earlier in this bottom-up walk.
+    const effective = patchedGeometryRead(read, plan);
     for (const id of orderedAffectedIds(context, 'bottom-up')) {
-      const node = read.getNode(id);
+      const node = effective.getNode(id);
       if (!node) continue;
-      const childIds = read.getChildIds(id);
+      const childIds = effective.getChildIds(id);
       const children = childIds.flatMap((childId) => {
-        const child = read.getNode(childId);
+        const child = effective.getNode(childId);
         return child ? [child] : [];
       });
       const projection = projectAutoFitContainer(node, children);

@@ -42,7 +42,10 @@ describe('HTML snapshot export', () => {
                   marks: [
                     { type: 'fontSize', attrs: { value: 24 } },
                     { type: 'fontWeight', attrs: { value: 700 } },
-                    { type: 'fills', attrs: { value: [solidFill(hexToRgba('#ff0000'))] } },
+                    {
+                      type: 'fills',
+                      attrs: { value: [solidFill(hexToRgba('#ff0000'))] },
+                    },
                   ],
                 },
               ],
@@ -64,6 +67,7 @@ describe('HTML snapshot export', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('export failed');
+    expect(result.viewport).toEqual({ width: 300, height: 200 });
     expect(result.html).toContain('<!doctype html>');
     expect(result.html).toContain('<title>Hello &lt;world&gt;</title>');
     expect(result.html).toContain('&lt;Hello &amp; world&gt;');
@@ -71,7 +75,7 @@ describe('HTML snapshot export', () => {
     expect(result.html).toContain('font-weight:700');
     expect(result.html).toContain('text-align:center');
     expect(result.html).toContain('12.5,20.25');
-    expect(result.html).toContain('overflow:hidden');
+    expect(result.html).toContain('overflow:clip');
     expect(result.html).not.toContain('<script');
     expect(graph.getNode(root.id)?.components.transform.x).toBe(200);
   });
@@ -86,6 +90,7 @@ describe('HTML snapshot export', () => {
     graph.addNode(hiddenChild, hidden.id);
     const result = serializeNodesToHtml(graph, [child.id, root.id, root.id]);
     if (!result.ok) throw new Error('export failed');
+    expect(result.viewport).toEqual({ width: 300, height: 200 });
     expect(result.html.split(`data-crystal-id="${child.id}"`)).toHaveLength(2);
     expect(result.html).not.toContain(hiddenChild.id);
   });

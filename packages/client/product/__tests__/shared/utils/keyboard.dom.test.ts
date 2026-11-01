@@ -56,36 +56,3 @@ describe('formatShortcutKeys', () => {
     expect(windows.formatShortcutKeys(['ctrl'])).toBe('Ctrl');
   });
 });
-
-describe('isTypingInInput', () => {
-  it('keeps text-entry controls inside their own keyboard editing scope', async () => {
-    const { isTypingInInput } = await loadKeyboardFor(APPLE_UA);
-    for (const type of ['text', 'number', 'email', 'date']) {
-      const input = document.createElement('input');
-      input.type = type;
-      expect(isTypingInInput(input), type).toBe(true);
-    }
-    expect(isTypingInInput(document.createElement('textarea'))).toBe(true);
-    expect(isTypingInInput(document.createElement('select'))).toBe(true);
-    const editable = document.createElement('div');
-    editable.contentEditable = 'true';
-    Object.defineProperty(editable, 'isContentEditable', { value: true });
-    expect(isTypingInInput(editable)).toBe(true);
-  });
-
-  it('does not let a focused checkbox or other non-text input swallow global shortcuts', async () => {
-    const { isTypingInInput } = await loadKeyboardFor(APPLE_UA);
-    for (const type of [
-      'checkbox',
-      'radio',
-      'range',
-      'color',
-      'file',
-      'button',
-    ]) {
-      const input = document.createElement('input');
-      input.type = type;
-      expect(isTypingInInput(input), type).toBe(false);
-    }
-  });
-});

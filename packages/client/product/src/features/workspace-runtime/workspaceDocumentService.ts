@@ -87,37 +87,42 @@ interface Options {
   getDocumentSync?: () => DocumentSyncRuntime | null;
 }
 function waitForHostedResource(
-  resource: OpenResource,
+  opening: Promise<OpenResource>,
   signal: AbortSignal,
-): Promise<'hydrated' | 'reopen'> {
+): Promise<{ resource: OpenResource; status: 'hydrated' | 'reopen' }> {
   return new Promise((resolve, reject) => {
     let stopped = false,
       unsubscribe = () => {};
-    const finish = (
-      error?: unknown,
-      result: 'hydrated' | 'reopen' = 'hydrated',
-    ) => {
+    const finish = (settle: () => void) => {
       if (stopped) return;
       stopped = true;
       unsubscribe();
       signal.removeEventListener('abort', abort);
-      if (error) reject(error);
-      else resolve(result);
+      settle();
     };
-    const abort = () =>
-      finish(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-    const check = () => {
+    const abort = () => finish(() => reject(signal.reason));
+    const check = (resource: OpenResource) => {
       const state = resource.getSnapshot();
-      if (state.reopen) finish(undefined, 'reopen');
-      else if (state.failure) finish(state.failure.error);
-      else if (resource.authority.getSnapshot().status === 'revoked')
-        finish(new WorkspaceAccessDeniedError());
-      else if (state.hydrated) finish();
+      if (state.reopen) finish(() => resolve({ resource, status: 'reopen' }));
+      else if (state.failure) {
+        const { error } = state.failure;
+        finish(() => reject(error));
+      } else if (resource.authority.getSnapshot().status === 'revoked')
+        finish(() => reject(new WorkspaceAccessDeniedError()));
+      else if (state.hydrated)
+        finish(() => resolve({ resource, status: 'hydrated' }));
     };
-    unsubscribe = resource.subscribe(check);
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
-    else check();
+    // A cancelled caller releases only its borrow, even before the shared
+    // resource has hydrated. The lifecycle decides whether to stop acquisition.
+    void opening
+      .then((resource) => {
+        if (stopped) return;
+        unsubscribe = resource.subscribe(() => check(resource));
+        check(resource);
+      })
+      .catch((error: unknown) => finish(() => reject(error)));
   });
 }
 /** One application identity owns acquisitions; each open owns exactly one borrower. */
@@ -476,17 +481,21 @@ export function createWorkspaceDocumentService(
           signal.throwIfAborted();
           if (access && !('kind' in access) && !access.capabilities.canView)
             throw new WorkspaceAccessDeniedError();
-          opening = hostedLifecycle.open(key, () => {
+          opening = hostedLifecycle.open(key, (acquisitionSignal) => {
             transferred = true;
             return openHostedWorkspaceResource(
               { ...configuration, documentId: ref.workspaceId, children: null },
               options.getDocumentSync?.() ?? null,
               access,
+              acquisitionSignal,
             );
           });
-          const resource = await opening;
+          const { resource, status } = await waitForHostedResource(
+            opening,
+            signal,
+          );
           releaseUnused();
-          if ((await waitForHostedResource(resource, signal)) === 'reopen') {
+          if (status === 'reopen') {
             await hostedLifecycle.drain(key, opening);
             continue;
           }

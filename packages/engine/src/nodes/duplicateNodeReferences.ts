@@ -19,6 +19,7 @@ import type {
   InstanceComponent,
   NodeComponents,
 } from './types';
+import type { BehaviorComponent } from './behavior';
 
 /**
  * One source node and its structural copy. A variant that becomes an instance
@@ -138,7 +139,7 @@ export function collectDuplicateIdentityMaps(
 
 /**
  * Point one clone's component references (parent, set, variant, overrides,
- * swap defs and values) at the copies; outside references stay put. Returns
+ * swap defs and values, declared behavior refs) at the copies; outside references stay put. Returns
  * `node` itself when nothing changed; never deep-copies.
  */
 export function rewriteDuplicateNodeReferences(
@@ -152,6 +153,7 @@ export function rewriteDuplicateNodeReferences(
       ? null
       : (maps.structuralNodeIds.get(node.parentId) ?? node.parentId);
   const componentSet = rewriteComponentSet(source.componentSet, maps);
+  const behavior = rewriteBehavior(source.behavior, maps);
   const instance = rewriteInstance(source.instance, maps);
   const instanceOverrides = rewriteInstanceOverrides(
     source.instanceOverrides,
@@ -170,6 +172,7 @@ export function rewriteDuplicateNodeReferences(
 
   if (
     parentId === node.parentId &&
+    behavior === source.behavior &&
     componentSet === source.componentSet &&
     instance === source.instance &&
     instanceOverrides === source.instanceOverrides &&
@@ -183,6 +186,7 @@ export function rewriteDuplicateNodeReferences(
   // its component is absent, so an untouched component is never re-introduced
   // as an explicit `undefined` key.
   const components: NodeComponents = { ...source };
+  if (behavior !== source.behavior) components.behavior = behavior;
   if (componentSet !== source.componentSet) {
     components.componentSet = componentSet;
   }
@@ -197,6 +201,28 @@ export function rewriteDuplicateNodeReferences(
     components.componentProperties = componentProperties;
   }
   return { ...node, parentId, components };
+}
+
+function rewriteBehavior(
+  behavior: BehaviorComponent | undefined,
+  maps: DuplicateIdentityMaps,
+): BehaviorComponent | undefined {
+  if (behavior === undefined) return behavior;
+  let changed = false;
+  const entries = behavior.entries.map((entry) => {
+    if (entry.nodeRefs === undefined) return entry;
+    let entryChanged = false;
+    const nodeRefs: Record<string, string> = {};
+    for (const [alias, sourceId] of Object.entries(entry.nodeRefs)) {
+      const targetId = maps.structuralNodeIds.get(sourceId) ?? sourceId;
+      nodeRefs[alias] = targetId;
+      if (targetId !== sourceId) entryChanged = true;
+    }
+    if (!entryChanged) return entry;
+    changed = true;
+    return { ...entry, nodeRefs };
+  });
+  return changed ? { ...behavior, entries } : behavior;
 }
 
 function rewriteComponentSet(

@@ -17,12 +17,6 @@ export interface KeyboardShortcut {
   preventDefault?: boolean;
   /** Enter editing must run in the keydown turn; document edits wait for active gestures. */
   immediate?: boolean;
-  /**
-   * Leave the key to a focused control that already handled it (a slider, a
-   * layers-panel row, a menu calls `preventDefault`) or to any editable
-   * content. Arrow keys mean something to almost every control.
-   */
-  yieldsToFocusedControl?: boolean;
   action: (context: SharedEngineContext, key: string) => void | Promise<unknown>;
 }
 
@@ -36,6 +30,6 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { key: ['u', 's', 'i', 'e'], modifiers: ['mod', 'alt'], action: handleBooleanOp },
   { key: 'k', modifiers: ['mod', 'alt'], action: (ctx) => ctx.state.createComponentFromSelection() },
   { key: 'e', modifiers: ['mod'], action: handleFlatten },
-  { key: NUDGE_KEYS, yieldsToFocusedControl: true, action: handleNudge },
-  { key: NUDGE_KEYS, modifiers: ['shift'], yieldsToFocusedControl: true, action: handleBigNudge },
+  { key: NUDGE_KEYS, action: handleNudge },
+  { key: NUDGE_KEYS, modifiers: ['shift'], action: handleBigNudge },
 ];

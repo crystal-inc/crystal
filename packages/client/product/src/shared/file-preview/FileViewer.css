@@ -4,10 +4,16 @@
   overflow: hidden;
 }
 
-@media (min-width: 1280px) and (min-height: 720px) {
-  .file-viewer--document {
-    --document-preview-width: min(80vw, calc((100dvh - 104px) * 16 / 9));
-    width: calc(var(--document-preview-width) + 32px);
-    height: calc(var(--document-preview-width) * 9 / 16 + 72px);
-  }
+/* Keep only the presentation's own slide surfaces opaque. */
+.file-preview-slides.rpv-root {
+  background: transparent;
+  border: 0;
+}
+
+.file-preview-slides :is(.rpv-stage, .rpv-status) {
+  background: transparent;
+}
+
+.file-preview-slides .rpv-status {
+  color: var(--color-white);
 }

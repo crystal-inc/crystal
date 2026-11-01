@@ -6,12 +6,14 @@ import {
   type NodeComponents,
 } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { getWorldTransform } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
   SceneGeometryProjection,
   SceneGeometrySystem,
+  materializeSceneGeometry,
   type GeometryReadView,
   type GeometryStage,
   type SceneGeometryPlan,
@@ -19,6 +21,7 @@ import {
 import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
 import { GeometryResourcePendingError } from '../../src/geometry-projection';
+import { projectedSceneGraph } from '../../src/rendering/helpers/projectedSceneGraph';
 
 afterEach(() => {
   setActiveTextLayoutMetricsProvider(null);
@@ -238,6 +241,156 @@ describe('SceneGeometryProjection pipeline', () => {
       y: 0,
     });
   });
+
+  it.each([8, 12])(
+    'settles a leaf resize through %i already-fitted groups',
+    (depth) => {
+      const graph = createStandaloneSceneGraph();
+      const groups = Array.from({ length: depth }, () =>
+        createNode('group', {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        }),
+      );
+      groups.forEach((group, index) =>
+        graph.addNode(group, groups[index - 1]?.id ?? null),
+      );
+      const leaf = createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      });
+      graph.addNode(leaf, groups[depth - 1]!.id);
+      const projection = new SceneGeometryProjection();
+      expect(projection.project(readGraph(graph)).patches.size).toBe(0);
+
+      graph.updateComponent(leaf.id, 'transform', { width: 20 });
+      const result = projection.project(readGraph(graph), {
+        invalidatedIds: [leaf.id],
+      });
+
+      expect(result.diagnostics).toEqual([]);
+      for (const group of groups) {
+        expect(result.patches.get(group.id)?.transform).toMatchObject({
+          x: 0,
+          y: 0,
+          width: 20,
+          height: 10,
+        });
+      }
+      materializeSceneGeometry(graph, [leaf.id], projection, undefined, [
+        {
+          kind: 'field',
+          nodeId: leaf.id,
+          component: 'transform',
+          field: 'width',
+          replaced: true,
+        },
+      ]);
+      expect(getWorldTransform(graph, leaf.id)).toMatchObject({ x: 0, y: 0 });
+      for (const group of groups)
+        expect(graph.getNode(group.id)?.components.transform).toMatchObject({
+          x: 0,
+          y: 0,
+          width: 20,
+          height: 10,
+        });
+      const settled = projection.project(readGraph(graph));
+      expect(settled.diagnostics).toEqual([]);
+      expect(settled.patches.size).toBe(0);
+      graph.destroy();
+    },
+  );
+
+  it.each([0, 45])(
+    'projects compensated nested groups with %i° skew without moving their contents',
+    (skew) => {
+      const graph = createStandaloneSceneGraph();
+      const groups = Array.from({ length: 8 }, (_, index) =>
+        createNode('group', {
+          transform: {
+            x: index === 0 ? 100 : 0,
+            y: index === 0 ? 200 : 0,
+            width: 10,
+            height: 10,
+            rotation: [0, 3, 7].includes(index) ? 90 : 0,
+            skew: index === 0 ? skew : 0,
+            flipHorizontal: index === 5,
+          },
+        }),
+      );
+      groups.forEach((group, index) =>
+        graph.addNode(group, groups[index - 1]?.id ?? null),
+      );
+      const leaf = createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      });
+      graph.addNode(leaf, groups[7]!.id);
+      const projection = new SceneGeometryProjection();
+      expect(projection.project(readGraph(graph)).patches.size).toBe(0);
+
+      graph.updateComponent(leaf.id, 'transform', { x: 4, y: 6, width: 20 });
+      const worldBeforeFit = getWorldTransform(graph, leaf.id);
+      const result = projection.project(readGraph(graph), {
+        invalidatedIds: [leaf.id],
+      });
+      expect(result.diagnostics).toEqual([]);
+      const projected = projectedSceneGraph(graph, (id) => {
+        const node = graph.getNode(id);
+        const transform = result.patches.get(id)?.transform;
+        return node && transform
+          ? {
+              ...node,
+              components: {
+                ...node.components,
+                transform: { ...node.components.transform, ...transform },
+              },
+            }
+          : node;
+      });
+      const worldAfterFit = getWorldTransform(projected, leaf.id);
+      expect(worldAfterFit.x).toBeCloseTo(worldBeforeFit.x, 10);
+      expect(worldAfterFit.y).toBeCloseTo(worldBeforeFit.y, 10);
+      expect(worldAfterFit.rotation).toBeCloseTo(worldBeforeFit.rotation, 10);
+      expect(worldAfterFit.skew).toBeCloseTo(worldBeforeFit.skew, 10);
+      expect(worldAfterFit.scaleX).toBeCloseTo(worldBeforeFit.scaleX, 10);
+      expect(worldAfterFit.scaleY).toBeCloseTo(worldBeforeFit.scaleY, 10);
+      const projectedAgain = projection.project(readGraph(projected));
+      expect(projectedAgain.diagnostics).toEqual([]);
+      expect(projectedAgain.patches.size).toBe(0);
+
+      // Materialization retains the normal pixel-snapping policy; projection
+      // above verifies exact world placement before those canonical writes.
+      const materialized = materializeSceneGeometry(
+        graph,
+        [leaf.id],
+        projection,
+      );
+      expect(materialized.diagnostics).toEqual([]);
+      groups.forEach((group, index) => {
+        const transform = graph.getNode(group.id)!.components.transform;
+        const vertical = index >= 3 && index <= 6;
+        expect(transform.width).toBe(vertical ? 10 : 20);
+        expect(transform.height).toBe(vertical ? 20 : 10);
+        expect(transform.rotation).toBe(group.components.transform.rotation);
+        expect(transform.flipHorizontal ?? false).toBe(
+          group.components.transform.flipHorizontal ?? false,
+        );
+      });
+      expect(graph.getNode(leaf.id)?.components.transform).toMatchObject({
+        x: 0,
+        y: 0,
+        width: 20,
+        height: 10,
+      });
+      if (skew === 0) {
+        const materializedWorld = getWorldTransform(graph, leaf.id);
+        expect(materializedWorld.x).toBeCloseTo(worldBeforeFit.x, 10);
+        expect(materializedWorld.y).toBeCloseTo(worldBeforeFit.y, 10);
+      }
+      const settled = projection.project(readGraph(graph));
+      expect(settled.diagnostics).toEqual([]);
+      expect(settled.patches.size).toBe(0);
+      graph.destroy();
+    },
+  );
 
   it('projects every text auto-resize mode from one canonical measurement route', () => {
     // The route is the installed {@link TextLayoutMetricsProvider}, and it is

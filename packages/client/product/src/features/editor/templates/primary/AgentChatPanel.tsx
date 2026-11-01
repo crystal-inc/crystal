@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AgentFileMention } from '@repo/api-contracts';
 import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
-import { filePreviewKind } from '@/shared/file-preview/filePreviewKind';
+import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
 import type { ResolveAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import { useCallback, useRef, useState } from 'react';
@@ -94,48 +94,14 @@ export function AgentChatPanel(input: UseAgentChatInput) {
 
   const resolveAttachmentPreview = useCallback<ResolveAttachmentPreview>(
     async (attachment) => {
-      if (!attachment.path) {
-        if (!input.sessionId || attachment.kind === 'link') return null;
-        const file = await service.readAttachment({
+      return resolveAgentAttachmentPreview(
+        service,
+        {
+          documentId: input.documentId,
           sessionId: input.sessionId,
-          attachmentId: attachment.id,
-        });
-        const kind = filePreviewKind(file.name, file.mediaType);
-        return kind
-          ? { kind, src: `data:${file.mediaType};base64,${file.base64}` }
-          : null;
-      }
-      const file = await service.readLocalFile({
-        documentId: input.documentId,
-        reference: { path: attachment.path },
-      });
-      if (!file) return null;
-      const kind = filePreviewKind(file.name, file.mediaType, file.byteLength);
-      const openExternal =
-        file.canOpenExternally === true
-          ? () =>
-              service.openLocalFile({
-                documentId: input.documentId,
-                reference: file,
-              })
-          : undefined;
-      if (kind)
-        return {
-          kind,
-          src: file.previewUrl,
-          posterUrl: file.posterUrl,
-          openExternal,
-        };
-      if (file.canOpenExternally === true)
-        return {
-          kind: 'external',
-          open: () =>
-            service.openLocalFile({
-              documentId: input.documentId,
-              reference: file,
-            }),
-        };
-      return null;
+        },
+        attachment,
+      );
     },
     [service, input.documentId, input.sessionId],
   );

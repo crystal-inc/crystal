@@ -33,6 +33,7 @@ export {
 export type {
   Placement,
   Middleware,
+  SizeOptions,
   FloatingContext,
   ReferenceType,
   UseFloatingReturn,

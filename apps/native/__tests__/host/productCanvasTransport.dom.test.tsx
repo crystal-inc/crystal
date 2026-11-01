@@ -85,6 +85,7 @@ const createHost: ProductCanvasHostFactory = ({
       if (command === 'resize_surface') {
         const dimensions = args as { width: number; height: number };
         work.sizes.push([dimensions.width, dimensions.height]);
+        return 0;
       } else if (command === 'set_canvas_output_rect') {
         const { rect } = args as {
           rect: (typeof work.rects)[number];

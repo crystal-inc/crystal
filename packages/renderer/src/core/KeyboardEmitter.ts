@@ -1,3 +1,5 @@
+import { isInputOwnedEvent } from '@repo/shared';
+
 type KeyboardCallback = (e: KeyboardEvent) => void;
 
 /**
@@ -7,6 +9,7 @@ type KeyboardCallback = (e: KeyboardEvent) => void;
 export class KeyboardEmitter {
   private keydownListeners = new Set<KeyboardCallback>();
   private keyupListeners = new Set<KeyboardCallback>();
+  private readonly heldKeys = new Set<string>();
   private readonly canEmit: () => boolean;
 
   constructor(canEmit: () => boolean = () => true) {
@@ -14,12 +17,16 @@ export class KeyboardEmitter {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.canEmit()) return;
+    if (!this.canEmit() || isInputOwnedEvent(e)) return;
+    this.heldKeys.add(e.code || e.key);
     for (const cb of this.keydownListeners) cb(e);
   };
 
+  // Command admission can close during reset or view handoff; releases of
+  // already accepted keys still belong to this owner, including inside inputs.
   private onKeyUp = (e: KeyboardEvent): void => {
-    if (!this.canEmit()) return;
+    const wasHeld = this.heldKeys.delete(e.code || e.key);
+    if (!wasHeld && !this.canEmit()) return;
     for (const cb of this.keyupListeners) cb(e);
   };
 
@@ -43,5 +50,6 @@ export class KeyboardEmitter {
     window.removeEventListener('keyup', this.onKeyUp);
     this.keydownListeners.clear();
     this.keyupListeners.clear();
+    this.heldKeys.clear();
   }
 }

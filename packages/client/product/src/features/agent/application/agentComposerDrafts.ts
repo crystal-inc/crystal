@@ -1,4 +1,5 @@
 import { createStore } from 'zustand/vanilla';
+import { splitAgentDraft } from '../domain/agentDraft';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 interface ComposerDraftState {
@@ -12,7 +13,7 @@ function createComposerDraft(initialText: string) {
     attachments: [],
   }));
   const previews = new Map<string, string>();
-  const pendingPreviews = new Set<string>();
+  const pendingPreviews = new Map<string, Promise<void>>();
   let retired = false;
   const releasePreview = (id: string) => {
     const url = previews.get(id);
@@ -34,6 +35,38 @@ function createComposerDraft(initialText: string) {
         });
     },
     setAttachments,
+    /** Retire a submitted draft as one unit; a newer draft owns both its text and files. */
+    acceptSubmission(text: string, attachments: readonly AiAttachmentRef[]) {
+      if (retired) return;
+      const current = store.getState();
+      const sameAttachments =
+        current.attachments.length === attachments.length &&
+        current.attachments.every(
+          (file, index) => file.id === attachments[index]?.id,
+        );
+      const sameText = current.text.trim() === text.trim();
+      const referencedIds = new Set(
+        splitAgentDraft(current.text).flatMap((part) =>
+          typeof part === 'string' ? [] : [part.id],
+        ),
+      );
+      const nextAttachments = !sameAttachments
+        ? current.attachments
+        : sameText
+          ? []
+          : current.attachments.filter((file) => referencedIds.has(file.id));
+      const retainedIds = new Set(nextAttachments.map((file) => file.id));
+      for (const id of previews.keys())
+        if (!retainedIds.has(id)) releasePreview(id);
+      store.setState({
+        text: sameText ? '' : current.text,
+        attachments: nextAttachments,
+      });
+    },
+    async resolvePreview(attachment: AiAttachmentRef): Promise<string | null> {
+      await this.loadPreview(attachment);
+      return previews.get(attachment.id) ?? null;
+    },
     loadPreview(attachment: AiAttachmentRef) {
       if (
         retired ||
@@ -41,12 +74,12 @@ function createComposerDraft(initialText: string) {
         attachment.kind === 'link' ||
         !attachment.file ||
         typeof URL.createObjectURL !== 'function' ||
-        previews.has(attachment.id) ||
-        pendingPreviews.has(attachment.id)
+        previews.has(attachment.id)
       )
         return;
-      pendingPreviews.add(attachment.id);
-      void attachment.file
+      const pending = pendingPreviews.get(attachment.id);
+      if (pending) return pending;
+      const request = attachment.file
         .toFile()
         .then((file) => {
           const current = store.getState().attachments;
@@ -67,7 +100,11 @@ function createComposerDraft(initialText: string) {
           );
         })
         .catch(() => undefined)
-        .finally(() => pendingPreviews.delete(attachment.id));
+        .finally(() => {
+          pendingPreviews.delete(attachment.id);
+        });
+      pendingPreviews.set(attachment.id, request);
+      return request;
     },
     dispose() {
       retired = true;

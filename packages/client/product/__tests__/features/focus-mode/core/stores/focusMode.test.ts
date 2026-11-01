@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { getCurrentDoc, setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  getCurrentDoc,
+  setCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import {
   installFocusModeDocumentScope,
@@ -10,7 +13,10 @@ import {
 describe('focus mode store', () => {
   beforeEach(async () => {
     useFocusModeStore.setState(useFocusModeStore.getInitialState(), true);
-    useCanvasPreferencesStore.setState(useCanvasPreferencesStore.getInitialState(), true);
+    useCanvasPreferencesStore.setState(
+      useCanvasPreferencesStore.getInitialState(),
+      true,
+    );
     setCurrentDoc(await WorkspaceTesting.open({ workspaceId: 'w1' }));
   });
 
@@ -40,25 +46,67 @@ describe('focus mode store', () => {
   it('navigate and back are no-ops while not focused', () => {
     useFocusModeStore.getState().navigate('b');
     useFocusModeStore.getState().back();
-    expect(useFocusModeStore.getState()).toMatchObject({ frameId: null, history: [] });
+    expect(useFocusModeStore.getState()).toMatchObject({
+      frameId: null,
+      history: [],
+    });
   });
 
   it('entering again starts a fresh history', () => {
     useFocusModeStore.getState().enter('a');
     useFocusModeStore.getState().navigate('b');
     useFocusModeStore.getState().enter('c');
-    expect(useFocusModeStore.getState()).toMatchObject({ frameId: 'c', history: [] });
+    expect(useFocusModeStore.getState()).toMatchObject({
+      frameId: 'c',
+      history: [],
+    });
   });
 
   it('setDevice persists per workspace and enter restores it', () => {
     useFocusModeStore.getState().enter('a');
     useFocusModeStore.getState().setDevice('iphone-15-pro');
-    expect(useCanvasPreferencesStore.getState().focusDevices).toEqual({ w1: 'iphone-15-pro' });
+    expect(useCanvasPreferencesStore.getState().focusDevices).toEqual({
+      w1: 'iphone-15-pro',
+    });
     useFocusModeStore.getState().exit();
     expect(useFocusModeStore.getState().device).toBe('iphone-15-pro'); // exit keeps the device
     useFocusModeStore.setState({ device: 'full' });
     useFocusModeStore.getState().enter('a');
     expect(useFocusModeStore.getState().device).toBe('iphone-15-pro');
+  });
+
+  it('keeps a custom preview width local to the session and clears it for a preset', () => {
+    const s = useFocusModeStore.getState;
+    s().enter('a');
+    s().setCustomWidth(800);
+    expect(s().customWidth).toBe(800);
+    expect(useCanvasPreferencesStore.getState().focusDevices).toEqual({});
+    s().navigate('b');
+    s().back();
+    expect(s().customWidth).toBe(800);
+    s().setDevice('iphone-15-pro');
+    expect(s().customWidth).toBeNull();
+    s().setCustomWidth(600);
+    s().exit();
+    s().enter('a');
+    expect(s().customWidth).toBeNull();
+    expect(s().device).toBe('iphone-15-pro');
+  });
+
+  it('normalizes preview widths and ignores nonfinite input', () => {
+    const s = useFocusModeStore.getState;
+    s().enter('a');
+    s().setCustomWidth(393.4);
+    expect(s().customWidth).toBe(393);
+    s().setCustomWidth(Number.NaN);
+    s().setCustomWidth(Number.POSITIVE_INFINITY);
+    expect(s().customWidth).toBe(393);
+    s().setCustomWidth(-100);
+    expect(s().customWidth).toBe(1);
+    s().setCustomWidth(1_000_000);
+    expect(s().customWidth).toBe(16384);
+    s().setCustomWidth(null);
+    expect(s().customWidth).toBeNull();
   });
 
   it('an unknown stored device falls back to full', () => {
@@ -74,7 +122,10 @@ describe('focus mode store', () => {
       useFocusModeStore.getState().enter('a');
       useFocusModeStore.getState().navigate('b');
       setCurrentDoc(await WorkspaceTesting.open({ workspaceId: 'w2' }));
-      expect(useFocusModeStore.getState()).toMatchObject({ frameId: null, history: [] });
+      expect(useFocusModeStore.getState()).toMatchObject({
+        frameId: null,
+        history: [],
+      });
     } finally {
       uninstall();
     }

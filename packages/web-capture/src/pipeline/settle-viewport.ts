@@ -20,6 +20,8 @@ export function settleCaptureViewport(
             return (
               rect.bottom > 0 &&
               rect.top < innerHeight &&
+              rect.right > 0 &&
+              rect.left < innerWidth &&
               rect.width > 0 &&
               rect.height > 0
             );

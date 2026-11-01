@@ -1,4 +1,5 @@
 import type { Paint } from '@repo/paint';
+import type { Ref } from 'react';
 import { cn } from '../utils/cn';
 import { paintToCss } from './paintToCss';
 import { CHECKERBOARD_STYLE } from './checkerboard';
@@ -20,6 +21,8 @@ const COLOR_SWATCH_APPEARANCE_CLASS_NAME: Record<
 };
 
 interface ColorSwatchProps {
+  /** Focus target when the interactive swatch opens another editor. */
+  ref?: Ref<HTMLButtonElement>;
   paint: Paint;
   imagePreviewSrc?: string;
   size?: number;
@@ -40,6 +43,7 @@ interface ColorSwatchProps {
 }
 
 export function ColorSwatch({
+  ref,
   paint,
   imagePreviewSrc,
   size = 20,
@@ -109,6 +113,7 @@ export function ColorSwatch({
   }
   return (
     <button
+      ref={ref}
       type='button'
       onClick={onClick}
       aria-label={ariaLabel}

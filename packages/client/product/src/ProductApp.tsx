@@ -126,6 +126,7 @@ const E2EDistributionBridge =
     : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installHapticPerformer } from '@repo/ui-kit/feedback/haptics';
+import { installTextEditingPolicy } from '@/shared/dom/installTextEditingPolicy';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
@@ -629,6 +630,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
     maybeInstallProfilerFeed();
   });
   useMountEffect(() => getClientHost().configureViewport(document));
+  useMountEffect(() => installTextEditingPolicy(document));
   useMountEffect(() => {
     const haptics = getClientHost().haptics;
     return haptics

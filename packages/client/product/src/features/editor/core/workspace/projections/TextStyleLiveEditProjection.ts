@@ -19,6 +19,10 @@ import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
 import {
   LiveEditSession,
   createAuthoredLocalScenePublisher,
+  SceneGeometryProjection,
+  projectEditGeometry,
+  assertEditGeometryAdmissible,
+  observeEditGeometryChanges,
   type LiveEditProjection,
   type PresenceProvider,
 } from '@repo/renderer';
@@ -72,11 +76,14 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   WorkspaceMutationContext
 > {
   private readonly pageId: string;
+  private readonly geometry: SceneGeometryProjection;
   private readonly sceneContext: import('../workspaceSceneContext').WorkspaceSceneContext;
   private readonly graph: SceneGraph;
   private readonly owner: OverlayOwner;
   private readonly localScene: LocalSceneView;
   private readonly ownedScene: OwnedLocalScene;
+  private readonly geometryScene: OwnedLocalScene;
+  private sourceNodeIds = new Set<string>();
   private readonly publisher:
     | ReturnType<typeof createAuthoredLocalScenePublisher>
     | undefined;
@@ -95,6 +102,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     readonly pageId: string;
     readonly owner: OverlayOwner;
     readonly localScene: LocalSceneView;
+    readonly geometry?: SceneGeometryProjection;
     readonly presence?: PresenceProvider;
     readonly gestureId?: string;
     readonly invalidate: () => void;
@@ -102,6 +110,9 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     const page = options.doc.getPage(options.pageId);
     if (!page) throw new Error(`Workspace page not found: ${options.pageId}`);
     this.pageId = options.pageId;
+    this.geometry =
+      options.geometry ??
+      new SceneGeometryProjection({ textLayoutMetrics: null });
     this.sceneContext = { doc: options.doc, page, graph: page.sceneGraph };
     this.graph = page.sceneGraph;
     this.owner = options.owner;
@@ -116,6 +127,9 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
       : undefined;
     const scene = options.localScene.forOwner(options.owner);
     this.ownedScene = this.publisher?.wrap(scene) ?? scene;
+    this.geometryScene = options.localScene.forOwner(
+      Symbol('text-style-geometry'),
+    );
   }
 
   capture(): undefined {
@@ -129,16 +143,19 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     this.projectedNodeIds.clear();
     this.unsubscribeInvalidation =
       this.presence?.subscribeLocalEditInvalidation?.(this.invalidate);
-    this.unsubscribeGraph = this.graph.subscribeAll((dirtyIds) => {
-      if (this.applyingCommit || !this.activeIntent) return;
-      if (
-        this.targetNodeIds(this.activeIntent).some((nodeId) =>
-          dirtyIds.has(nodeId),
-        )
-      ) {
+    this.unsubscribeGraph = observeEditGeometryChanges(
+      {
+        pageId: this.pageId,
+        graph: this.graph,
+        components: this.sceneContext.doc.componentIndex,
+      },
+      () => this.projectedNodeIds,
+      () => {
+        if (this.applyingCommit || this.invalidated || !this.activeIntent)
+          return;
         this.reprojectLatest();
-      }
-    });
+      },
+    );
   }
 
   preview(_owner: OverlayOwner, intent: TextStyleLiveEditIntent): void {
@@ -228,7 +245,9 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
     this.activeIntent = undefined;
     this.relativeRange = undefined;
     this.projectedNodeIds.clear();
+    this.sourceNodeIds.clear();
     this.ownedScene.clear();
+    this.geometryScene.clear();
     this.publisher?.clear();
   }
 
@@ -249,7 +268,10 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
       if (!(error instanceof TextStyleLiveEditTargetChangedError)) throw error;
       this.invalidated = true;
       this.projectedNodeIds.clear();
-      this.localScene.releaseOwner(this.owner);
+      this.sourceNodeIds.clear();
+      this.ownedScene.clear();
+      this.geometryScene.clear();
+      this.publisher?.clear();
     }
   }
 
@@ -278,13 +300,35 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
         ...this.detachPatch(base, nodeId, intent),
       });
     }
+    // Intrinsic text size and enclosing layout belong to this view's preview,
+    // not the canonical text transaction or its undo history.
+    const geometry = projectEditGeometry(
+      this.geometry,
+      {
+        pageId: this.pageId,
+        graph: this.graph,
+        components: this.sceneContext.doc.componentIndex,
+      },
+      patches,
+      [...targetIds],
+    );
+    assertEditGeometryAdmissible(geometry);
     this.ownedScene.batch(() => {
-      for (const nodeId of this.projectedNodeIds)
+      for (const nodeId of this.sourceNodeIds)
         this.ownedScene.releaseOverride(nodeId);
-      for (const [nodeId, patch] of patches)
-        this.ownedScene.overrideNode(nodeId, patch);
+      this.geometryScene.batch(() => {
+        for (const nodeId of this.projectedNodeIds)
+          this.geometryScene.releaseOverride(nodeId);
+        for (const [nodeId, patch] of patches)
+          this.ownedScene.overrideNode(nodeId, patch);
+        // Measured transforms stay private to this view. Only the text edit
+        // above belongs in the authored collaboration publication.
+        for (const [nodeId, patch] of geometry.patches)
+          this.geometryScene.overrideNode(nodeId, patch);
+      });
     });
-    this.projectedNodeIds = targetIds;
+    this.sourceNodeIds = targetIds;
+    this.projectedNodeIds = new Set([...targetIds, ...geometry.patches.keys()]);
   }
 
   private detachPatch(
@@ -378,6 +422,7 @@ export class TextStyleLiveEditSession {
     readonly doc: WorkspaceDoc;
     readonly pageId: string;
     readonly localScene: LocalSceneView;
+    readonly geometry?: SceneGeometryProjection;
     readonly owner?: OverlayOwner;
     readonly presence?: PresenceProvider;
     readonly gestureId?: string;

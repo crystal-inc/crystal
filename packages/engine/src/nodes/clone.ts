@@ -207,6 +207,7 @@ function cloneNodeWithIdentity(
         id: generateId(),
         ...(e.navigate ? { navigate: { ...e.navigate } } : {}),
         ...(e.params ? { params: e.params.map(cloneBehaviorParam) } : {}),
+        ...(e.nodeRefs ? { nodeRefs: { ...e.nodeRefs } } : {}),
       })),
     };
   }

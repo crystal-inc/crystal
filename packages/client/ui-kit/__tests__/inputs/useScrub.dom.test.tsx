@@ -28,6 +28,7 @@ function InputHarness({
   max,
   step = 1,
   precision,
+  shiftSnapStep,
   onScrubCancel,
   onScrubEnd,
 }: {
@@ -37,6 +38,7 @@ function InputHarness({
   max?: number;
   step?: number;
   precision?: number;
+  shiftSnapStep?: number;
   onScrubCancel?: () => void;
   onScrubEnd?: () => void;
 }) {
@@ -46,6 +48,7 @@ function InputHarness({
       onChange={onChange}
       step={step}
       precision={precision}
+      shiftSnapStep={shiftSnapStep}
       min={min}
       max={max}
       onScrubCancel={onScrubCancel}
@@ -84,6 +87,134 @@ describe('useScrub ownership', () => {
     });
   });
   afterEach(cleanup);
+
+  it.each([false, true])(
+    'snaps the absolute result with Shift without accelerating movement (locked: %s)',
+    async (locked) => {
+      if (!locked) HTMLElement.prototype.requestPointerLock = vi.fn();
+      const change = vi.fn();
+      const end = vi.fn();
+      render(<InputHarness value={103} onChange={change} onScrubEnd={end} />);
+      const user = userEvent.setup();
+      const label = screen.getByText('Width');
+      await user.pointer({
+        target: label,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 100 },
+      });
+      if (locked) {
+        // userEvent does not model relative pointer-lock movement.
+        fireEvent.mouseMove(window, { movementX: 4, buttons: 1 });
+      } else {
+        await user.pointer({ target: label, coords: { clientX: 104 } });
+      }
+      expect(change).toHaveBeenLastCalledWith(107);
+      await user.keyboard('[ShiftLeft>]');
+      expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('107');
+      if (locked) {
+        fireEvent.mouseMove(window, {
+          movementX: 3,
+          buttons: 1,
+          shiftKey: true,
+        });
+      } else {
+        await user.pointer({ target: label, coords: { clientX: 107 } });
+      }
+      expect(change).toHaveBeenLastCalledWith(110);
+      expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('110');
+      if (locked) {
+        fireEvent.mouseMove(window, {
+          movementX: 1,
+          buttons: 1,
+          shiftKey: true,
+        });
+      } else {
+        await user.pointer({ target: label, coords: { clientX: 108 } });
+      }
+      expect(change).toHaveBeenLastCalledWith(110);
+      await user.keyboard('[/ShiftLeft]');
+      if (locked) {
+        fireEvent.mouseMove(window, { movementX: 3, buttons: 1 });
+      } else {
+        await user.pointer({ target: label, coords: { clientX: 111 } });
+      }
+      expect(change).toHaveBeenLastCalledWith(113);
+      await user.pointer('[/MouseLeft]');
+      expect(end).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('starts each Shift segment from the visible value even with no movement between toggles', async () => {
+    const change = vi.fn();
+    render(<InputHarness value={103} onChange={change} />);
+    const user = userEvent.setup();
+    await user.pointer({
+      target: screen.getByText('Width'),
+      keys: '[MouseLeft>]',
+    });
+    await user.keyboard('[ShiftLeft>]');
+    fireEvent.mouseMove(window, { movementX: 11, buttons: 1, shiftKey: true });
+    expect(change).toHaveBeenLastCalledWith(110);
+    await user.keyboard('[/ShiftLeft][ShiftLeft>]');
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('110');
+    fireEvent.mouseMove(window, { movementX: 1, buttons: 1, shiftKey: true });
+    expect(change).toHaveBeenLastCalledWith(110);
+    await user.keyboard('[/ShiftLeft]');
+    fireEvent.mouseMove(window, { movementX: 3, buttons: 1 });
+    expect(change).toHaveBeenLastCalledWith(113);
+    await user.pointer('[/MouseLeft]');
+  });
+
+  it.each([
+    { value: 103, min: 0, max: 105, movement: 7, expected: 105 },
+    { value: 7, min: 3, max: 100, movement: -7, expected: 3 },
+  ])(
+    'preserves a non-grid limit while Shift is held ($expected)',
+    async ({ value, min, max, movement, expected }) => {
+      const change = vi.fn();
+      render(
+        <InputHarness value={value} min={min} max={max} onChange={change} />,
+      );
+      const user = userEvent.setup();
+      await user.pointer({
+        target: screen.getByText('Width'),
+        keys: '[MouseLeft>]',
+      });
+      await user.keyboard('[ShiftLeft>]');
+      fireEvent.mouseMove(window, {
+        movementX: movement,
+        buttons: 1,
+        shiftKey: true,
+      });
+      expect(change).toHaveBeenLastCalledWith(expected);
+      await user.pointer('[/MouseLeft]');
+    },
+  );
+
+  it('uses the supplied absolute snap interval and keeps Escape cancellation', async () => {
+    const change = vi.fn();
+    const cancel = vi.fn();
+    render(
+      <InputHarness
+        value={23}
+        shiftSnapStep={15}
+        onChange={change}
+        onScrubCancel={cancel}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.pointer({
+      target: screen.getByText('Width'),
+      keys: '[MouseLeft>]',
+    });
+    await user.keyboard('[ShiftLeft>]');
+    fireEvent.mouseMove(window, { movementX: 7, buttons: 1, shiftKey: true });
+    expect(change).toHaveBeenLastCalledWith(30);
+    await user.keyboard('{Escape}');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('23');
+    await user.pointer('[/MouseLeft]');
+  });
 
   it('cancels an active scrub exactly once when its owner unmounts', () => {
     const onCancel = vi.fn();

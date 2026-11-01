@@ -2,9 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { solidFill } from '@repo/paint';
 import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  type FlexLayout,
+} from '@repo/engine/layout';
+import { SceneGeometryProjection } from '@repo/renderer';
+import {
   applyMarkToYFragment,
   buildTextDocFragment,
   createNode,
+  createInstanceNode,
   textFragmentToPmJson,
   type TextDocJson,
 } from '@repo/engine/nodes';
@@ -117,6 +124,257 @@ async function setup(options: { withFontSizeSource?: boolean } = {}) {
 }
 
 describe('TextStyleLiveEditSession', () => {
+  it('keeps a font edit available when text measurement is deferred', async () => {
+    const { doc, page, localScene } = await setup();
+    const measureText = vi.fn((request: { revision: number }) => ({
+      revision: request.revision,
+      logicalSize: { width: 600, height: 60 },
+      firstLine: { blockSize: 60, baselineFromTop: 48 },
+    }));
+    page.sceneGraph.updateComponent('text', 'text', {
+      autoResize: 'auto-width',
+      doc: buildTextDocFragment([
+        { runs: [{ text: 'x'.repeat(5000), marks: [] }] },
+      ]),
+    });
+    const session = new TextStyleLiveEditSession({
+      doc,
+      pageId: page.id,
+      localScene,
+      geometry: new SceneGeometryProjection({
+        textLayoutMetrics: {
+          internFont: () => 0,
+          measureText,
+        },
+      }),
+    });
+    const before = Y.encodeStateAsUpdate(doc.ydoc);
+    try {
+      session.begin();
+      expect(() =>
+        session.preview({
+          nodeIds: ['text'],
+          scope: { kind: 'whole' },
+          markName: 'fontSize',
+          value: 24,
+        }),
+      ).not.toThrow();
+      expect(
+        markValue(
+          textFragmentToPmJson(
+            localScene.getEffectiveNode('text')!.components.text!.doc,
+          ),
+          'fontSize',
+        ),
+      ).toBe(24);
+      expect(
+        localScene.getEffectiveNode('text')!.components.transform,
+      ).toMatchObject({ width: 200, height: 40 });
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
+      expect(measureText).not.toHaveBeenCalled();
+      await session.commit('Deferred font edit');
+      expect(
+        markValue(
+          textFragmentToPmJson(
+            page.sceneGraph.getNode('text')!.components.text!.doc,
+          ),
+          'fontSize',
+        ),
+      ).toBe(24);
+      expect(localScene.isEmpty()).toBe(true);
+    } finally {
+      session.cancel();
+      await doc.destroy();
+    }
+  });
+
+  it('refreshes text preview layout when a sibling instance source changes on another page', async () => {
+    const { doc, page, localScene } = await setup();
+    const source = doc.getPage(doc.addPage('Components'))!.sceneGraph;
+    source.addNode({
+      ...createNode('frame', {
+        componentSet: { defaultVariantId: 'text-variant', variantAxes: [] },
+      }),
+      id: 'text-set',
+    });
+    source.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 0, y: 0, width: 30, height: 20, rotation: 0 },
+          componentVariant: { coordinates: {} },
+        }),
+        id: 'text-variant',
+      },
+      'text-set',
+    );
+    const parent = createNode('frame', {
+      transform: { x: 500, y: 300, width: 240, height: 40, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          distribution: { mode: 'packed', gap: 10 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    parent.id = 'text-parent';
+    page.sceneGraph.addNode(parent);
+    page.sceneGraph.moveNode('text', parent.id);
+    page.sceneGraph.updateComponent('text', 'text', {
+      autoResize: 'auto-width',
+    });
+    const instance = {
+      ...createInstanceNode({
+        componentSetId: 'text-set',
+        variantId: 'text-variant',
+        transform: { x: 210, y: 0, width: 30, height: 20, rotation: 0 },
+      }),
+      id: 'text-instance',
+    };
+    page.sceneGraph.addNode(instance, parent.id);
+    const session = new TextStyleLiveEditSession({
+      doc,
+      pageId: page.id,
+      localScene,
+      geometry: new SceneGeometryProjection({
+        textLayoutMetrics: {
+          internFont: () => 0,
+          measureText: (request) => ({
+            revision: request.revision,
+            logicalSize: { width: 320, height: 60 },
+            firstLine: { blockSize: 60, baselineFromTop: 48 },
+          }),
+        },
+      }),
+    });
+    try {
+      session.begin();
+      session.preview({
+        nodeIds: ['text'],
+        scope: { kind: 'whole' },
+        markName: 'fontSize',
+        value: 40,
+      });
+      expect(
+        localScene.getEffectiveNode(parent.id)!.components.transform,
+      ).toMatchObject({ width: 360, height: 60 });
+      const revision = page.sceneGraph.getVersion();
+      source.updateComponent('text-variant', 'transform', {
+        width: 50,
+        height: 80,
+      });
+      expect(page.sceneGraph.getVersion()).toBe(revision);
+      expect(
+        localScene.getEffectiveNode(parent.id)!.components.transform,
+      ).toMatchObject({ width: 380, height: 80 });
+      session.cancel();
+      expect(localScene.isEmpty()).toBe(true);
+    } finally {
+      session.cancel();
+      await doc.destroy();
+    }
+  });
+
+  it('previews text intrinsic size and enclosing Auto Layout together without canonical writes', async () => {
+    const { doc, page, localScene } = await setup();
+    const graph = page.sceneGraph;
+    const layout: FlexLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'horizontal',
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+      distribution: { mode: 'packed', gap: 10 },
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    };
+    const parent = createNode('frame', {
+      transform: { x: 500, y: 300, width: 240, height: 40, rotation: 0 },
+      children: { clipContent: false, flexLayout: layout },
+    });
+    parent.id = 'text-parent';
+    const sibling = createNode('rect', {
+      transform: { x: 210, y: 0, width: 30, height: 20, rotation: 0 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      },
+    });
+    sibling.id = 'text-sibling';
+    graph.addNode(parent);
+    graph.moveNode('text', parent.id);
+    graph.updateComponent('text', 'text', { autoResize: 'auto-width' });
+    graph.addNode(sibling, parent.id);
+    const presence = getDocumentPresence(doc, 'text-layout-preview');
+    const published = vi.spyOn(presence, 'publishLocalScenePreview');
+    const session = new TextStyleLiveEditSession({
+      doc,
+      pageId: page.id,
+      localScene,
+      presence,
+      geometry: new SceneGeometryProjection({
+        textLayoutMetrics: {
+          internFont: () => 0,
+          measureText: (request) => ({
+            revision: request.revision,
+            logicalSize: { width: 320, height: 60 },
+            firstLine: { blockSize: 60, baselineFromTop: 48 },
+          }),
+        },
+      }),
+    });
+    const before = Y.encodeStateAsUpdate(doc.ydoc);
+    try {
+      session.begin();
+      session.preview({
+        nodeIds: ['text'],
+        scope: { kind: 'whole' },
+        markName: 'fontSize',
+        value: 40,
+      });
+      expect(
+        localScene.getEffectiveNode('text')!.components.transform,
+      ).toMatchObject({
+        width: 320,
+        height: 60,
+      });
+      expect(
+        localScene.getEffectiveNode(parent.id)!.components.transform,
+      ).toMatchObject({
+        x: 500,
+        y: 300,
+        width: 360,
+        height: 60,
+      });
+      expect(
+        localScene.getEffectiveNode(sibling.id)!.components.transform.x,
+      ).toBe(330);
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
+      const authored = published.mock.calls.at(-1)?.[0];
+      expect([...authored!.overrides.keys()]).toEqual(['text']);
+      expect(authored!.overrides.get('text')?.transform).toBeUndefined();
+      // A concurrent edit in the same layout must not be covered by a stale
+      // derived transform from the previous preview sample.
+      graph.updateComponent(sibling.id, 'transform', { width: 50 });
+      const afterExternalEdit = Y.encodeStateAsUpdate(doc.ydoc);
+      expect(
+        localScene.getEffectiveNode(sibling.id)!.components.transform,
+      ).toMatchObject({
+        x: 330,
+        width: 50,
+      });
+      expect(
+        localScene.getEffectiveNode(parent.id)!.components.transform.width,
+      ).toBe(380);
+      session.cancel();
+      expect(localScene.isEmpty()).toBe(true);
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(afterExternalEdit);
+    } finally {
+      session.cancel();
+      await doc.destroy();
+    }
+  });
+
   it('publishes whole-node font marks in one semantic transaction and one Undo without persisting base or geometry changes', async () => {
     const { doc, page, localScene } = await setup();
     try {
@@ -585,7 +843,9 @@ describe('TextStyleLiveEditSession', () => {
       page.sceneGraph.getNode('text')!.components.text!.doc,
     );
     expect(markValue(canonical, 'fontSize')).toBe(24);
-    expect(markValue(canonical, 'fills')).toEqual([solidFill({ r: 1, g: 0, b: 0, a: 1 })]);
+    expect(markValue(canonical, 'fills')).toEqual([
+      solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+    ]);
     expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
     expect(localScene.isEmpty()).toBe(true);
     await doc.destroy();

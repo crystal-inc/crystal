@@ -7,18 +7,18 @@
 //! (the first `begin_frame` swaps a real drawable in over it), and wires a resize
 //! closure that applies explicit `setDrawableSize` updates on the render thread.
 //! Main-thread bounds/autoresizing can still re-derive layer geometry; the target
-//! detects that transient mismatch and skips presenting until surface sizes agree.
+//! restores committed screen dimensions before drawable acquisition.
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_core_foundation::CGSize;
 use objc2_metal::MTLCommandQueue;
-use objc2_quartz_core::CAMetalLayer;
 
 use render_core::native_api::{
     BuiltTarget, HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost, ResizeFn, SpawnError,
 };
-use render_core::platform::metal::{make_context, offscreen_surface, LayerTarget, SendLayer};
+use render_core::platform::metal::{
+    layer_surface_resize, make_context, offscreen_surface, LayerTarget, SendLayer,
+};
 use render_core::render::Viewport;
 #[cfg(debug_assertions)]
 use render_core::trace::NativeTraceRuntime;
@@ -59,12 +59,8 @@ pub fn spawn_render_host(
         // `resize_screen`, so it owns `setDrawableSize` — keeping the CA
         // drawable in lockstep with the rebuilt screen surface. Main-thread
         // bounds/autoresizing may independently change the layer geometry;
-        // `LayerTarget::begin_frame` detects and skips a size mismatch.
-        let resize_layer: Retained<CAMetalLayer> = layer.clone();
-        let resize: ResizeFn = Box::new(move |ctx, w, h| {
-            resize_layer.setDrawableSize(CGSize::new(w as f64, h as f64));
-            offscreen_surface(ctx, w, h)
-        });
+        // `LayerTarget::begin_frame` restores the committed screen dimensions.
+        let resize: ResizeFn = layer_surface_resize(layer.clone(), Box::new(offscreen_surface));
 
         let queue: Retained<ProtocolObject<dyn MTLCommandQueue>> = metal.queue;
         // SAFETY: this retained clone stays inside the same render thread and

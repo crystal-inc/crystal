@@ -59,6 +59,105 @@ function fakeTransport(outcome: TransportOutcome | Promise<TransportOutcome>) {
 }
 
 describe('createExportChannel', () => {
+  it('keeps cancellation responsive during preparation and never submits late work', async () => {
+    const ready = deferred<void>();
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const controller = new AbortController();
+    const channel = createExportChannel(
+      fake.transport,
+      () => ({ id: 7, generation: 'a' }),
+      () => ready.promise,
+    );
+    const pending = channel.exportNode('image', {
+      format: 'png',
+      scale: 1,
+      signal: controller.signal,
+    });
+    controller.abort();
+    expect(errorOf(await pending).kind).toBe('cancelled');
+    ready.resolve();
+    await Promise.resolve();
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('settles disposal during preparation without accepting a late snapshot', async () => {
+    const ready = deferred<void>();
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(
+      fake.transport,
+      () => ({ id: 7, generation: 'a' }),
+      () => ready.promise,
+    );
+    const pending = channel.exportRegion(REGION);
+    channel.dispose();
+    expect(errorOf(await pending).kind).toBe('cancelled');
+    ready.resolve();
+    await Promise.resolve();
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('includes preparation in the export time ceiling', async () => {
+    vi.useFakeTimers();
+    try {
+      const ready = deferred<void>();
+      const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+      const channel = createExportChannel(
+        fake.transport,
+        () => ({ id: 7, generation: 'a' }),
+        () => ready.promise,
+      );
+      const pending = channel.exportNode('image', {
+        format: 'png',
+        scale: 1,
+        limits: { maxMs: 5 },
+      });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(errorOf(await pending)).toMatchObject({
+        kind: 'resource-limit',
+        limit: 'time',
+      });
+      ready.resolve();
+      await Promise.resolve();
+      expect(fake.requests).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects preparation failure without submitting a placeholder snapshot', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(
+      fake.transport,
+      () => ({ id: 7, generation: 'a' }),
+      async () => {
+        throw new Error('required image unavailable');
+      },
+    );
+    expect(
+      errorOf(await channel.exportNode('image', { format: 'png', scale: 1 })),
+    ).toMatchObject({
+      kind: 'failed',
+      detail: expect.stringContaining('required image unavailable'),
+    });
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('rejects source replacement during preparation before transport acceptance', async () => {
+    const ready = deferred<void>();
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    let generation = 'a';
+    const channel = createExportChannel(
+      fake.transport,
+      () => ({ id: 7, generation }),
+      () => ready.promise,
+    );
+    const pending = channel.exportNode('image', { format: 'png', scale: 1 });
+    generation = 'b';
+    ready.resolve();
+    expect(errorOf(await pending).kind).toBe('failed');
+    expect(fake.requests).toEqual([]);
+  });
+
   it('keeps synchronous PDF options outside the resumable cancellation contract', () => {
     const pdf: ExportNodeOptions = {
       scale: 1,
@@ -364,7 +463,11 @@ describe('createExportChannel', () => {
       { kind: 'failed', detail: 'encoder stopped' },
     ],
     [
-      { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' } as const,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'scene walk limit',
+      } as const,
       { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' },
     ],
   ])(

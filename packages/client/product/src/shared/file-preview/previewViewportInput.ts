@@ -1,10 +1,10 @@
 type Point = Readonly<{ x: number; y: number }>;
 
-/** Scroll intent pans; Ctrl-wheel and WebKit pinch gestures zoom. Owns listener teardown. */
-export function bindMediaViewportInput(
+/** Shared preview input: native document scrolling or explicit media panning; pinch zooms. */
+export function bindPreviewViewportInput(
   element: HTMLElement,
   actions: {
-    scrollBy(x: number, y: number): void;
+    scrollBy?(x: number, y: number): void;
     zoomBy(factor: number, anchor: Point): void;
   },
 ) {
@@ -29,6 +29,7 @@ export function bindMediaViewportInput(
     };
   };
   const wheel = (event: WheelEvent) => {
+    if (!event.ctrlKey && gestureScale === null && !actions.scrollBy) return;
     consume(event);
     if (gestureScale !== null) return;
     const line =
@@ -39,8 +40,8 @@ export function bindMediaViewportInput(
     const x = event.deltaX * (rect?.width ?? line);
     const y = event.deltaY * (rect?.height ?? line);
     if (event.ctrlKey) actions.zoomBy(Math.exp(-y * 0.002), anchor(event));
-    else if (event.shiftKey && x === 0) actions.scrollBy(y, 0);
-    else actions.scrollBy(x, y);
+    else if (event.shiftKey && x === 0) actions.scrollBy?.(y, 0);
+    else actions.scrollBy?.(x, y);
   };
   const start = (event: Event) => {
     consume(event);
@@ -59,14 +60,23 @@ export function bindMediaViewportInput(
     consume(event);
     gestureScale = null;
   };
-  element.addEventListener('wheel', wheel, { passive: false });
-  element.addEventListener('gesturestart', start, { passive: false });
-  element.addEventListener('gesturechange', change, { passive: false });
-  element.addEventListener('gestureend', end, { passive: false });
+  element.addEventListener('wheel', wheel, { passive: false, capture: true });
+  element.addEventListener('gesturestart', start, {
+    passive: false,
+    capture: true,
+  });
+  element.addEventListener('gesturechange', change, {
+    passive: false,
+    capture: true,
+  });
+  element.addEventListener('gestureend', end, {
+    passive: false,
+    capture: true,
+  });
   return () => {
-    element.removeEventListener('wheel', wheel);
-    element.removeEventListener('gesturestart', start);
-    element.removeEventListener('gesturechange', change);
-    element.removeEventListener('gestureend', end);
+    element.removeEventListener('wheel', wheel, true);
+    element.removeEventListener('gesturestart', start, true);
+    element.removeEventListener('gesturechange', change, true);
+    element.removeEventListener('gestureend', end, true);
   };
 }

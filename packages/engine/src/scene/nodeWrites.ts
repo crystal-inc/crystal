@@ -115,6 +115,7 @@ import {
   IMAGE_SRC,
   IMAGE_TILE_SCALE,
   INSTANCE_VARIANT_ID,
+  INSTANCE_INTERACTIVE_VARIANTS,
   INSTANCE_COMPONENT_SET_ID,
   LAYOUT_CHILD,
   LAYOUT_GRIDS_PRESENT,
@@ -262,6 +263,11 @@ export function buildNodeYMap(
       node.components.instance.componentSetId,
     );
     yNode.set(INSTANCE_VARIANT_ID, node.components.instance.variantId);
+    if (node.components.instance.interactiveVariants !== undefined)
+      yNode.set(
+        INSTANCE_INTERACTIVE_VARIANTS,
+        node.components.instance.interactiveVariants,
+      );
   }
   if (node.components.instanceOverrides) {
     writeInitialInstanceOverrideProperties(
@@ -531,6 +537,8 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
         yNode.set(INSTANCE_COMPONENT_SET_ID, p.componentSetId);
       if (p.variantId !== undefined)
         yNode.set(INSTANCE_VARIANT_ID, p.variantId);
+      if (p.interactiveVariants !== undefined)
+        yNode.set(INSTANCE_INTERACTIVE_VARIANTS, p.interactiveVariants);
       return;
     }
     case 'instanceOverrides': {
@@ -759,6 +767,7 @@ export function clearComponent(
     case 'instance':
       yNode.delete(INSTANCE_COMPONENT_SET_ID);
       yNode.delete(INSTANCE_VARIANT_ID);
+      yNode.delete(INSTANCE_INTERACTIVE_VARIANTS);
       return;
     case 'instanceOverrides':
       deleteInstanceOverrideProperties(yNode);

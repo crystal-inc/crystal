@@ -56,16 +56,24 @@ function componentShortcutHarness() {
     interactionTasks,
     selection,
     createComponentFromSelection,
-    press: () =>
-      keydown(
-        new KeyboardEvent('keydown', {
-          key: 'k',
-          code: 'KeyK',
-          metaKey: true,
-          altKey: true,
-          cancelable: true,
-        }),
-      ),
+    press: (
+      init: KeyboardEventInit = {},
+      target?: EventTarget,
+      handledByControl = false,
+    ) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'k',
+        code: 'KeyK',
+        metaKey: true,
+        altKey: true,
+        cancelable: true,
+        ...init,
+      });
+      if (target) Object.defineProperty(event, 'target', { value: target });
+      if (handledByControl) event.preventDefault();
+      keydown(event);
+      return event;
+    },
     destroy: () => handler.destroy(),
   };
 }
@@ -243,5 +251,54 @@ describe('canvas keyboard shortcuts', () => {
 
     expect(deletion).toBeDefined();
     expect(deletion?.preventDefault).not.toBe(false);
+  });
+});
+
+describe('rich text keyboard ownership', () => {
+  it.each(['Backspace', 'Delete'])(
+    'leaves %s to editable content, including a read-only canvas',
+    async (key) => {
+      const t = componentShortcutHarness();
+      t.selection.setEditable(false);
+      const editor = document.createElement('div');
+      editor.contentEditable = 'true';
+      Object.defineProperty(editor, 'isContentEditable', { value: true });
+      try {
+        const event = t.press(
+          { key, code: key, metaKey: false, altKey: false },
+          editor,
+        );
+        await t.interactionTasks.awaitCurrentTasks();
+        expect(event.defaultPrevented).toBe(false);
+        expect(t.createComponentFromSelection).not.toHaveBeenCalled();
+      } finally {
+        t.destroy();
+      }
+    },
+  );
+
+  it('does not create a canvas component while a rich text editor owns focus', async () => {
+    const t = componentShortcutHarness();
+    const paragraph = document.createElement('p');
+    Object.defineProperty(paragraph, 'isContentEditable', { value: true });
+    try {
+      const event = t.press({}, paragraph);
+      await t.interactionTasks.awaitCurrentTasks();
+      expect(event.defaultPrevented).toBe(false);
+      expect(t.createComponentFromSelection).not.toHaveBeenCalled();
+    } finally {
+      t.destroy();
+    }
+  });
+
+  it('does not run a canvas shortcut already handled by a focused control', async () => {
+    const t = componentShortcutHarness();
+    try {
+      t.press({}, undefined, true);
+      await t.interactionTasks.awaitCurrentTasks();
+      expect(t.createComponentFromSelection).not.toHaveBeenCalled();
+    } finally {
+      t.destroy();
+    }
   });
 });

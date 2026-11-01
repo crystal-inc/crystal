@@ -93,7 +93,7 @@ describe('serializeTwin', () => {
     ).toBe('twin');
   });
 
-  it('sizes <main> to the viewport when given', () => {
+  it('keeps main width fluid and retains the viewport minimum height', () => {
     const { graph, root } = scene();
     expect(
       ok(
@@ -104,7 +104,7 @@ describe('serializeTwin', () => {
     ).toContain(
       '<main data-crystal-root="' +
         root.id +
-        '" style="width:393px;min-height:852px;',
+        '" style="min-height:852px;width:100%;',
     );
   });
 

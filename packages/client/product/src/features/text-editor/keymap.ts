@@ -41,7 +41,7 @@ import type { EditingNodeSnapshot } from './selectionDecoration';
  * `onUndo` / `onRedo` route Cmd+Z / Cmd+Shift+Z to workspace undo. The PM
  * editor is a contentEditable, which means the global `useUndoKeyboard`
  * listener (rooted on `window` via `useKeyDown`) skips it through the
- * canonical `isTypingInInput` helper. Binding undo here keeps both code
+ * shared `isInputOwnedEvent` rule. Binding undo here keeps both code
  * paths converging on the same `doc.undo.undo()` regardless of focus
  * state.
  */

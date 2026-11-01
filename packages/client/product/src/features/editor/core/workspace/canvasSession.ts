@@ -1,3 +1,4 @@
+import { isInputOwnedEvent } from '@repo/shared';
 import { captureActiveTextCreationProperties } from '../text-creation-properties/captureCurrentTextCreationProperties';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import type { TextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
@@ -137,7 +138,7 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     release: () => disposeMountedRenderer?.(),
     deactivate: () => state.editing.getState().exitEditing(),
     handleKeydown: (event) => {
-      if (event.defaultPrevented || !isCurrent()) return;
+      if (isInputOwnedEvent(event) || !isCurrent()) return;
       handleSelectionShortcut(event, binding);
       handleZoomShortcut(event, binding);
     },

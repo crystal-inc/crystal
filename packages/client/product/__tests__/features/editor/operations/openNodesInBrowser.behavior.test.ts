@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { JSDOM } from 'jsdom';
 
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -53,7 +54,11 @@ async function open(nodeIds: readonly string[]): Promise<string> {
   const openPreview = vi.fn((_document: BrowserHtmlDocument) => true);
   const result = await openNodesInBrowser({ nodeIds, openPreview });
   expect(result.ok).toBe(true);
-  return openPreview.mock.calls[0]![0].html;
+  const html = openPreview.mock.calls[0]![0].html;
+  const dom = new JSDOM(html);
+  const source = dom.window.document.querySelector('iframe')?.srcdoc ?? html;
+  dom.window.close();
+  return source;
 }
 
 describe('Open in browser — behavior', () => {

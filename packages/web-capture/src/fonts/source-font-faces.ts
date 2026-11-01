@@ -1,5 +1,7 @@
 import type { CaptureHost, LoadedStyleSheet } from '../capture-host';
 
+export const MAX_SOURCE_FONT_FACES = 256;
+
 export interface SourceFontFace {
   family: string;
   /** The `font-weight` descriptor as declared, or `'auto'` when the rule declares none. */
@@ -28,7 +30,24 @@ export function collectSourceFontFaces(
           loaded.add(stripQuotes(font.family).toLowerCase());
       });
       const faces: SourceFontFace[] = [];
-      const seen = new Set<string>();
+      const seen = new Map<string, SourceFontFace>();
+      const readableUrls = new Set<string>();
+      const sourceUrl = (value: string): string => {
+        try {
+          const url = new URL(value, document.baseURI);
+          url.hash = '';
+          return url.href;
+        } catch {
+          return value;
+        }
+      };
+      const sourceBodies = new Map(
+        sheets.map((source) => [sourceUrl(source.url), source]),
+      );
+      const consumedBodies = new Set<string>();
+      // Call-local parsing scratch: each host-bounded body is parsed once,
+      // then its rules are replayed at every actual source-sheet occurrence.
+      const parsedBodies = new Map<string, CSSStyleSheet>();
       const readRules = (rules: CSSRuleList, base: string): void => {
         for (const rule of Array.from(rules)) {
           if (rule instanceof CSSFontFaceRule) {
@@ -66,10 +85,11 @@ export function collectSourceFontFaces(
               urls,
             };
             const key = JSON.stringify(face);
-            if (seen.has(key)) continue;
-            if (faces.length >= maxFaces)
+            const previous = seen.get(key);
+            if (previous) faces.splice(faces.indexOf(previous), 1);
+            else if (faces.length >= maxFaces)
               throw new Error('CRYSTAL_CAPTURE_FONT_FACE_LIMIT');
-            seen.add(key);
+            seen.set(key, face);
             faces.push(face);
           } else if (rule instanceof CSSImportRule && rule.styleSheet) {
             readSheet(rule.styleSheet, rule.href || base);
@@ -96,18 +116,42 @@ export function collectSourceFontFaces(
         try {
           rules = sheet.cssRules;
         } catch {
+          // The same URL can occur as both a readable CORS sheet and a later
+          // protected sheet. Its protected occurrence still participates here,
+          // at this position in the font-face source order.
+          if (sheet.href) readSourceBody(sheet.href);
           return;
         }
+        // Live CSSOM includes script edits made since the response was loaded.
+        // Parsing that response again would append stale faces after current ones
+        // and make font matching prefer the old resource.
+        if (sheet.href) readableUrls.add(sourceUrl(sheet.href));
         readRules(rules, sheet.href || base);
+      };
+      const readSourceBody = (url: string): void => {
+        const key = sourceUrl(url);
+        const source = sourceBodies.get(key);
+        if (!source) return;
+        consumedBodies.add(key);
+        let sheet = parsedBodies.get(key);
+        if (!sheet) {
+          sheet = new CSSStyleSheet();
+          sheet.replaceSync(source.text);
+          parsedBodies.set(key, sheet);
+        }
+        readRules(sheet.cssRules, source.url);
       };
       for (const sheet of Array.from(document.styleSheets))
         readSheet(sheet, document.baseURI);
       for (const sheet of document.adoptedStyleSheets)
         readSheet(sheet, document.baseURI);
       for (const source of sheets) {
-        const sheet = new CSSStyleSheet();
-        sheet.replaceSync(source.text);
-        readSheet(sheet, source.url);
+        const key = sourceUrl(source.url);
+        if (readableUrls.has(key) || consumedBodies.has(key)) continue;
+        // Loaded descendants of a wholly protected @import graph cannot be
+        // reached through its CSSOM. Keep the existing bounded discovery of
+        // those faces without appending stale copies of readable sheets.
+        readSourceBody(source.url);
       }
       return faces;
     },

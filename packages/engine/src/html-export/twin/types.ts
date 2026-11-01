@@ -13,6 +13,8 @@ export interface TwinBehaviorEntry {
   readonly enabled: boolean;
   /** The entry's typed param values by key; absent when it has none. */
   readonly params?: Readonly<Record<string, TwinBehaviorParamValue>>;
+  /** Declared structural targets, exposed to the bound entry as `crystal.refs`. */
+  readonly nodeRefs?: Readonly<Record<string, string>>;
 }
 
 /** Everything the live twin swaps in on an update. */
