@@ -329,7 +329,7 @@ impl LocalAiProcessState {
         // and receipt settlement must not queue behind CLI verification/delivery.
         if assignment["settlementOnly"] != true && matches!(
             assignment["command"]["kind"].as_str(),
-            Some("session.open" | "session.run-turn")
+            Some("session.open" | "session.run-turn" | "agent-turn")
         ) {
             self.refresh_provider_binaries().await?;
         }
@@ -659,6 +659,8 @@ mod tests {
                 json!({"kind":"browser.execute","workspaceId":"workspace","operationId":"browser","input":{"action":"list"}}),
                 json!({"kind":"project.execute","workspaceId":"workspace","operationId":"project","input":{"action":"list"}}),
                 json!({"kind":"session.close","sessionHandle":"session"}),
+                json!({"kind":"agent-turn.steer","inputId":"input","messageId":"message","userContent":[]}),
+                json!({"kind":"agent-turn.cancel","inputId":"input"}),
             ].into_iter().enumerate() {
                 let mut next = assignment.clone();
                 next["command"] = command;
@@ -671,6 +673,7 @@ mod tests {
             for command in [
                 json!({"kind":"session.open","workspaceId":"workspace","continuity":{"kind":"ephemeral"},"interaction":"bounded-turn"}),
                 json!({"kind":"session.run-turn","sessionHandle":"session"}),
+                json!({"kind":"agent-turn","sessionId":"session","inputId":"input"}),
             ] {
                 let mut inference = assignment.clone();
                 inference["command"] = command;
