@@ -3,6 +3,10 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "exports": {
+    "./register-server": "./src/registerServer.ts",
+    "./request-handler": "./src/handleRequest.ts"
+  },
   "scripts": {
     "build": "node --import tsx scripts/build.ts",
     "dev": "node --env-file-if-exists=.env.local --import tsx src/server.ts",
