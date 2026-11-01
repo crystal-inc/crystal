@@ -10,6 +10,7 @@ import { COLOR_PERCENT_SCALE } from './metrics';
 import { sliderValueFromKey } from './sliderKeyboard';
 import { COLOR_SLIDER_FOCUS_CLASS_NAME } from './styles';
 import { usePointerOwnership } from './usePointerOwnership';
+import { paintToCss } from './paintToCss';
 
 const GRADIENT_STOP_KEYBOARD_STEP = 0.01;
 
@@ -18,6 +19,7 @@ interface GradientStopBarProps {
   selectedId: string;
   onChange: (stops: ColorStop[]) => void;
   onSelectStop: (id: string) => void;
+  onRemoveStop: (id: string) => void;
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
   onInteractionCancel?: () => void;
@@ -28,18 +30,13 @@ export function GradientStopBar({
   selectedId,
   onChange,
   onSelectStop,
+  onRemoveStop,
   onInteractionStart,
   onInteractionEnd,
   onInteractionCancel,
 }: GradientStopBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const draggingId = useRef<string | null>(null);
-  const gradientCss = stops
-    .map(
-      (stop) =>
-        `${rgbaToCss(stop.color)} ${stop.position * COLOR_PERCENT_SCALE}%`,
-    )
-    .join(', ');
 
   const moveStop = useCallback(
     (stopId: string, position: number) => {
@@ -113,26 +110,8 @@ export function GradientStopBar({
     [addStop],
   );
 
-  const removeStop = useCallback(
-    (stopId: string) => {
-      if (stops.length <= 2) return;
-      const index = stops.findIndex((stop) => stop.id === stopId);
-      if (index < 0) return;
-      const next = stops.filter((stop) => stop.id !== stopId);
-      onChange(next);
-      onSelectStop(next[Math.min(index, next.length - 1)]!.id);
-    },
-    [stops, onChange, onSelectStop],
-  );
-
   const handleStopKeyDown = useCallback(
     (stop: ColorStop, event: React.KeyboardEvent<HTMLElement>) => {
-      if (event.key === 'Delete' || event.key === 'Backspace') {
-        event.preventDefault();
-        removeStop(stop.id);
-        return;
-      }
-
       const next = sliderValueFromKey(event.key, stop.position, {
         min: 0,
         max: 1,
@@ -147,7 +126,7 @@ export function GradientStopBar({
       moveStop(stop.id, next);
       onInteractionEnd?.();
     },
-    [moveStop, onInteractionEnd, onInteractionStart, onSelectStop, removeStop],
+    [moveStop, onInteractionEnd, onInteractionStart, onSelectStop],
   );
 
   return (
@@ -156,7 +135,7 @@ export function GradientStopBar({
       data-testid='gradient-stop-bar'
       className='relative h-7 w-full cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10'
       style={{
-        background: `linear-gradient(to right, ${gradientCss})`,
+        background: paintToCss({ type: 'linear-gradient', angle: 90, stops }),
         touchAction: 'none',
       }}
     >
@@ -200,7 +179,7 @@ export function GradientStopBar({
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => {
             event.stopPropagation();
-            removeStop(stop.id);
+            onRemoveStop(stop.id);
           }}
         />
       ))}

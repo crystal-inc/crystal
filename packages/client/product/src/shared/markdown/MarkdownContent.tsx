@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { createContext, memo, use, useMemo, useState } from 'react';
+import { cjk } from '@streamdown/cjk';
 import { defaultUrlTransform } from 'react-markdown';
 import {
   Block,
   Streamdown,
   createAnimatePlugin,
+  defaultRemarkPlugins,
   type AnimateOptions,
   type BlockProps,
   type Components,
@@ -37,6 +39,16 @@ const COMPONENTS: Components = {
   hr: 'hr',
   pre: 'pre',
   code: 'code',
+  table: ({ children }) => (
+    <div className='markdown-table'>
+      <table>{children}</table>
+    </div>
+  ),
+  thead: 'thead',
+  tbody: 'tbody',
+  tr: 'tr',
+  th: 'th',
+  td: 'td',
   a: ({ children, href }) =>
     href ? (
       <a href={href} target='_blank' rel='noopener noreferrer'>
@@ -152,12 +164,13 @@ function rehypeImageResults() {
   };
 }
 
-const REMARK_PLUGINS = [remarkSkipHtml];
+const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkSkipHtml];
+const PLUGINS = { cjk };
 const REHYPE_PLUGINS: [] = [];
 const ARTIFACT_REHYPE_PLUGINS = [rehypeImageResults];
 const MessageStreaming = createContext(false);
 
-// A message is one CommonMark document. Streamdown's GFM block splitter can
+// A message is one Markdown document. Splitting blocks independently can
 // change setext headings, list boundaries and reference-definition scope.
 function messageDocument(content: string) {
   return [content];
@@ -222,6 +235,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       <Streamdown
         className={`markdown-content space-y-0 ${className ?? ''}`}
         components={components}
+        plugins={PLUGINS}
         remarkPlugins={REMARK_PLUGINS}
         rehypePlugins={
           renderArtifact ? ARTIFACT_REHYPE_PLUGINS : REHYPE_PLUGINS
@@ -229,7 +243,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         urlTransform={transform}
         skipHtml
         controls={false}
-        parseIncompleteMarkdown={false}
+        parseIncompleteMarkdown={streaming}
         isAnimating={streaming}
         BlockComponent={MessageBlock}
         parseMarkdownIntoBlocksFn={messageDocument}

@@ -5,7 +5,11 @@ import {
   type BaseNode,
   type TransformComponent,
 } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import {
+  componentNodeAddressKey,
+  type ComponentNodeAddress,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import {
@@ -13,6 +17,10 @@ import {
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
+import {
+  visibleSceneRead,
+  EVALUATED_SCENE_PRESENCE,
+} from '../../rendering/helpers/visibleSceneRead';
 import {
   eligibleForLabel,
   structurallyEligibleForLabel,
@@ -42,6 +50,7 @@ interface Topology {
   readonly hasInstances: boolean;
   readonly candidates: readonly Candidate[];
   readonly forest: ReadonlyMap<string, Dependency>;
+  readonly componentSources: ReadonlyMap<string, ComponentNodeAddress>;
 }
 interface LabelSource {
   readonly graph: SceneGraphLike;
@@ -126,17 +135,8 @@ export class ContainerLabelPreparation {
       });
       const candidates: Candidate[] = [],
         forest = new Map<string, Dependency>();
-      let hasInstances = false;
-      for (const [id, concrete] of effective.getAllNodes()) {
-        hasInstances ||= hasComponent(concrete, 'instance');
-        // Resolving an instance root keeps its type and parent: only a node
-        // its type admits is worth resolving (most instances sit in a frame).
-        if (!structurallyEligibleForLabel(concrete, effective)) continue;
-        const node = graph.getNode(id);
-        if (node === undefined || !eligibleForLabel(node, graph)) continue;
-        const ordinal = candidates.length;
-        candidates.push({ id, node, ordinal });
-        // Keep collapsed/nonfinite candidates: a future pose may give them an edge.
+      const componentSources = new Map<string, ComponentNodeAddress>();
+      const ensureBranch = (id: string) => {
         let current: string | null = id;
         const added: Dependency[] = [];
         while (current !== null && !forest.has(current)) {
@@ -149,8 +149,38 @@ export class ContainerLabelPreparation {
         for (const dependency of added)
           if (dependency.parent !== null)
             forest.get(dependency.parent)!.children.push(dependency.id);
+      };
+      let hasInstances = false;
+      for (const [id, concrete] of effective.getAllNodes()) {
+        if (hasComponent(concrete, 'instance')) {
+          hasInstances = true;
+          const source = components.resolveComponentSet({
+            pageId: page,
+            nodeId: concrete.components.instance.componentSetId,
+          });
+          if (source?.address.pageId === page) {
+            componentSources.set(source.address.nodeId, source.address);
+            const variantId =
+              concrete.components.instance.variantId ??
+              source.node.components.componentSet?.defaultVariantId;
+            if (variantId) componentSources.set(variantId, source.address);
+          }
+        }
+        // Resolving an instance root keeps its type and parent: only a node
+        // its type admits is worth resolving (most instances sit in a frame).
+        if (!structurallyEligibleForLabel(concrete, effective)) continue;
+        const node = graph.getNode(id);
+        if (node === undefined || !eligibleForLabel(node, graph)) continue;
+        const ordinal = candidates.length;
+        candidates.push({ id, node, ordinal });
+        // Keep collapsed/nonfinite candidates: a future pose may give them an edge.
+        ensureBranch(id);
         forest.get(id)!.labelOrdinal = ordinal;
       }
+      // Same-page variant poses can resize dependent instance names without a
+      // committed graph/index notification. Observe their source roots once;
+      // the canonical reverse index supplies exact consumers during a change.
+      for (const id of componentSources.keys()) ensureBranch(id);
       topology = {
         committed,
         version,
@@ -161,6 +191,7 @@ export class ContainerLabelPreparation {
         hasInstances,
         candidates,
         forest,
+        componentSources,
       };
       this.topology.current = topology;
       this.pose.current = null;
@@ -197,6 +228,23 @@ export class ContainerLabelPreparation {
       affected = new Set();
       const visited = new Set<string>();
       const pending = [...changed];
+      if (prior && topology.componentSources.size > 0) {
+        const sourceSets = new Set<string>();
+        for (const id of changed) {
+          const source = topology.componentSources.get(id);
+          if (!source) continue;
+          const key = componentNodeAddressKey(source);
+          if (sourceSets.has(key)) continue;
+          sourceSets.add(key);
+          for (const instance of components.getInstances(source)) {
+            if (
+              instance.pageId === page &&
+              topology.forest.has(instance.nodeId)
+            )
+              pending.push(instance.nodeId);
+          }
+        }
+      }
       while (pending.length) {
         const id = pending.pop()!;
         if (visited.has(id)) continue;
@@ -213,14 +261,18 @@ export class ContainerLabelPreparation {
     }
     const signatures =
       nextSignatures ?? prior?.signatures ?? new Map<string, Signature>();
-    const frame = createEffectiveTransformFrame(presence),
+    const sceneRead = visibleSceneRead(ctx, presence);
+    const poseGraph = topology.hasInstances
+      ? effectiveInstanceRootGraph(sceneRead)
+      : sceneRead.graph;
+    const frame = createEffectiveTransformFrame(null),
       records = new Map(prior?.records);
     for (const ordinal of affected ?? []) {
       const candidate = topology.candidates[ordinal]!;
       const box = effectiveWorldBox(
-        topology.graph,
+        poseGraph,
         ctx.worldTransformCache,
-        ctx.presence,
+        EVALUATED_SCENE_PRESENCE,
         candidate.id,
         frame,
       );

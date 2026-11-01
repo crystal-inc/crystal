@@ -1,4 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
+import { markInputDismissal, type CanvasClickAction } from '@repo/shared';
 import {
   InteractionLayer,
   BaseInputHandler,
@@ -63,7 +64,7 @@ class MockHandler extends BaseInputHandler {
   canHandle(): boolean {
     return this.shouldHandle;
   }
-  onPointerDown(): void {
+  onPointerDown(_event?: PointerEvent): void {
     this.handleCalled = true;
     this.active = true;
   }
@@ -181,6 +182,7 @@ function context(options: ContextOptions = {}) {
     canvas,
     state: {
       getActivePageId: () => pageId,
+      getViewport: () => ({ scale: 1 }),
       isEditable: () => true,
       getGraph: () => graph,
       getActiveTool: () => activeTool,
@@ -1588,3 +1590,160 @@ it('routes viewer Hand pan and wheel zoom through the actual navigation handler'
   );
   expect(viewport.scale).toBeGreaterThan(1);
 });
+
+class ClickActionHandler extends MockHandler {
+  downs: PointerEvent[] = [];
+  constructor(private readonly action: CanvasClickAction) {
+    super(10, true);
+  }
+  clickAction() {
+    return this.action;
+  }
+  override onPointerDown(event: PointerEvent): void {
+    this.downs.push(event);
+    super.onPointerDown();
+  }
+}
+
+function dismissalPress(pointerId = 41) {
+  const event = new PointerEvent('pointerdown', {
+    pointerId,
+    clientX: 20,
+    clientY: 30,
+    buttons: 1,
+  });
+  markInputDismissal(event);
+  return event;
+}
+
+it('ignores only a creation click on an input-dismissal press and accepts the next ordinary click', () => {
+  const layer = createLayer();
+  const handler = new ClickActionHandler('create-element');
+  const ctx = context();
+  layer.register(handler);
+  layer.initAll(ctx as any);
+  const down = dismissalPress();
+  layer.route(down, ctx.canvas);
+  layer.route(
+    new PointerEvent('pointerup', {
+      pointerId: down.pointerId,
+      clientX: 20,
+      clientY: 30,
+    }),
+    ctx.canvas,
+  );
+  expect(handler.downs).toEqual([]);
+  expect(handler.ups).toEqual([]);
+  layer.route(pointer('pointerdown', 42, 1), ctx.canvas);
+  layer.route(pointer('pointerup', 42), ctx.canvas);
+  expect(handler.downs).toHaveLength(1);
+  expect(handler.ups).toEqual([42]);
+});
+
+it.each(['select-element', 'edit-element'] as const)(
+  'does not defer a %s click when dismissing an input',
+  (action) => {
+    const layer = createLayer();
+    const handler = new ClickActionHandler(action);
+    const ctx = context();
+    layer.register(handler);
+    layer.initAll(ctx as any);
+    const down = dismissalPress();
+    layer.route(down, ctx.canvas);
+    expect(handler.downs).toEqual([down]);
+    layer.route(pointer('pointerup', down.pointerId), ctx.canvas);
+    expect(handler.ups).toEqual([down.pointerId]);
+  },
+);
+
+it('starts creation from the original press on the first real drag movement', () => {
+  const layer = createLayer();
+  const handler = new ClickActionHandler('create-element');
+  const ctx = context();
+  layer.register(handler);
+  layer.initAll(ctx as any);
+  const down = dismissalPress();
+  layer.route(down, ctx.canvas);
+  layer.route(
+    new PointerEvent('pointermove', {
+      pointerId: down.pointerId,
+      clientX: 22,
+      clientY: 30,
+      buttons: 1,
+    }),
+    ctx.canvas,
+  );
+  expect(handler.downs).toEqual([]);
+  layer.route(
+    new PointerEvent('pointermove', {
+      pointerId: down.pointerId,
+      clientX: 40,
+      clientY: 50,
+      buttons: 1,
+    }),
+    ctx.canvas,
+  );
+  expect(handler.downs).toEqual([down]);
+  expect(handler.moves).toEqual([down.pointerId]);
+  layer.route(pointer('pointerup', down.pointerId), ctx.canvas);
+  expect(handler.ups).toEqual([down.pointerId]);
+});
+
+it.each([
+  'pointercancel',
+  'lostpointercapture',
+  'window-blur',
+  'context-changed',
+] as const)(
+  'retires a deferred dismissal press on %s without a later accidental creation',
+  (reason) => {
+    const layer = createLayer();
+    const handler = new ClickActionHandler('create-element');
+    const ctx = context();
+    layer.register(handler);
+    layer.initAll(ctx as any);
+    const press = dismissalPress();
+    layer.route(press, ctx.canvas);
+    if (reason === 'window-blur') window.dispatchEvent(new Event('blur'));
+    else if (reason === 'context-changed') ctx.swapPage();
+    else
+      layer.route(
+        new PointerEvent(reason, { pointerId: press.pointerId, buttons: 1 }),
+        ctx.canvas,
+      );
+    layer.route(pointer('pointerup', press.pointerId), ctx.canvas);
+    expect(handler.downs).toEqual([]);
+    expect(handler.ups).toEqual([]);
+    layer.route(pointer('pointerdown', 51, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 51), ctx.canvas);
+    expect(handler.downs).toHaveLength(1);
+    expect(handler.ups).toEqual([51]);
+  },
+);
+
+it.each(['tool', 'viewport'] as const)(
+  'retires an unstarted dismissal press when the %s changes',
+  (changed) => {
+    const layer = createLayer();
+    const handler = new ClickActionHandler('create-element');
+    const ctx = context();
+    layer.register(handler);
+    layer.initAll(ctx as any);
+    const press = dismissalPress();
+    layer.route(press, ctx.canvas);
+    if (changed === 'tool') ctx.state.setActiveSubTool('shapes', 'ellipse');
+    else vi.spyOn(ctx.state, 'getViewport').mockReturnValue({ scale: 2 });
+    layer.route(
+      new PointerEvent('pointermove', {
+        pointerId: press.pointerId,
+        clientX: 80,
+        clientY: 90,
+        buttons: 1,
+      }),
+      ctx.canvas,
+    );
+    layer.route(pointer('pointerup', press.pointerId), ctx.canvas);
+    expect(handler.downs).toEqual([]);
+    expect(handler.ups).toEqual([]);
+  },
+);

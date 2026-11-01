@@ -72,7 +72,7 @@ export function createViewportStore(selection = useSelectionStore) {
       // tick uses `set` directly — going through `setViewport` would cancel
       // the animation on every frame.
       const tick = (now: number) => {
-        const p = Math.min(1, (now - start) / durationMs);
+        const p = Math.max(0, Math.min(1, (now - start) / durationMs));
         const e = easeOutCubic(p);
         set({
           x: from.x + (target.x - from.x) * e + animationOriginX,

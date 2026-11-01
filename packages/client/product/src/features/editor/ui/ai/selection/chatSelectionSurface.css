@@ -1,0 +1,20 @@
+[data-chat-selection-surface] {
+  position: relative;
+  isolation: isolate;
+}
+[data-chat-selection-surface]::selection,
+[data-chat-selection-surface] *::selection {
+  background: transparent !important;
+  color: var(--text-selection-foreground);
+}
+[data-chat-selection-layer] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+}
+[data-chat-selection-layer] > span {
+  position: absolute;
+  background-color: var(--text-selection-background);
+}

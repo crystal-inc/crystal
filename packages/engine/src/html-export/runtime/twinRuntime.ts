@@ -42,7 +42,6 @@ export interface TwinRuntimeEnv {
   readonly previous?: HTMLElement;
 }
 
-
 /** The `<style>` carrying `attribute`, created in `<head>` when missing. */
 function styleElement(doc: Document, attribute: string): HTMLStyleElement {
   const found = doc.querySelector<HTMLStyleElement>(`style[${attribute}]`);
@@ -209,9 +208,9 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
         queued = null;
       }
     },
-    setViewport(width, height) {
+    setViewport(_width, height) {
       if (disposed) return;
-      main.style.width = `${width}px`;
+      main.style.width = '100%';
       main.style.minHeight = `${height}px`;
       if (responsive) {
         responsive.relayout();

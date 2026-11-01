@@ -31,6 +31,7 @@ import type {
   SelectionColor,
   SelectionColorOccurrence,
 } from './collectSelectionColors';
+import { selectionColorStopId } from './selectionColorStopId';
 
 interface SelectionColorEditOptions {
   readonly doc: WorkspaceDoc;
@@ -51,15 +52,11 @@ function paintForOccurrence(
     entry.paint.type === 'solid'
   )
     return paint;
-  const originalStops = entry.paint.stops;
   return {
     ...paint,
     stops: paint.stops.map((stop) => {
-      const index = originalStops.findIndex(
-        (original) => original.id === stop.id,
-      );
-      const id = occurrence.gradientStopIds?.[index];
-      return id === undefined ? stop : { ...stop, id };
+      const id = selectionColorStopId(entry, occurrence, stop.id);
+      return id === stop.id ? stop : { ...stop, id };
     }),
   };
 }
@@ -293,16 +290,11 @@ export async function bindSelectionColor(options: {
       for (const occurrence of options.entry.occurrences) {
         let bindingTarget: BindingTarget = occurrence.paintBinding;
         if (options.stopId !== undefined) {
-          const stopIndex =
-            options.entry.paint.type === 'solid'
-              ? -1
-              : options.entry.paint.stops.findIndex(
-                  (stop) => stop.id === options.stopId,
-                );
-          const stopId =
-            stopIndex >= 0
-              ? (occurrence.gradientStopIds?.[stopIndex] ?? options.stopId)
-              : options.stopId;
+          const stopId = selectionColorStopId(
+            options.entry,
+            occurrence,
+            options.stopId,
+          );
           if (bindingTarget.kind !== 'fill' && bindingTarget.kind !== 'stroke')
             throw new Error('The sampled gradient stop is no longer available');
           bindingTarget = { ...bindingTarget, stopId };

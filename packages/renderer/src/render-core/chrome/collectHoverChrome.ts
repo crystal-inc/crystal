@@ -23,7 +23,7 @@
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   projectAuthoredEditNode,
@@ -39,7 +39,7 @@ export interface CollectHoverChromeInputs {
   /** The active tool — hover only shows under 'move' (other tools own their UX). */
   tool: string;
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
   transformFrame?: ReturnType<typeof createEffectiveTransformFrame>;
 }

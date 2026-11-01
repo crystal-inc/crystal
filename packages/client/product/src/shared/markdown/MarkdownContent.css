@@ -144,3 +144,23 @@
 .markdown-content.inherit-font-size {
   font-size: inherit;
 }
+
+.markdown-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.markdown-table :is(th, td) {
+  padding: 0.5em 0.75em;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.markdown-table th {
+  font-weight: 600;
+}

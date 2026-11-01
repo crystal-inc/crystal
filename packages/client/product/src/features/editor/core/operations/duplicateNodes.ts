@@ -71,12 +71,13 @@ function placeCopiesAfterOriginals(
   graph: SceneGraphLike,
   forest: PreparedDuplicateForest,
 ): DuplicateForestPlacement {
+  const roots = forest.rootsInInsertionOrder;
   const points = insertionPointsAfter(
     graph,
-    forest.roots.map((root) => root.anchorId),
+    roots.map((root) => root.anchorId),
   );
   const placement = new Map<string, DuplicateRootPlacement>();
-  forest.roots.forEach((root, i) => {
+  roots.forEach((root, i) => {
     const point = points[i];
     if (point) placement.set(root.resultId, point);
   });

@@ -29,15 +29,11 @@ function ReadyWorkbook({
   return (
     <DocumentSurface
       onClose={props.onClose}
-      zoom={{
-        fitted: controller.zoomScale === controller.defaultZoomScale,
-        zoomIn: controller.zoomIn,
-        zoomOut: controller.zoomOut,
-        fit: controller.resetZoom,
-      }}
+      contentSelector='.file-preview-workbook'
     >
       <div className='size-full p-4'>
         <XlsxViewer
+          className='file-preview-workbook'
           controller={controller}
           readOnly
           allowResizeInReadOnly={false}

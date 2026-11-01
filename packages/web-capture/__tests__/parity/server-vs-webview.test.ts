@@ -89,18 +89,20 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-const fixtureUrl = () => `${origin}/pages/parity.html`;
+const fixtureUrl = (fixture: string) => `${origin}/pages/${fixture}`;
 const normalizeFont = createFontNormalizer(createNodeFontWasmLoaders());
 
 /** (a) The server's way: Chromium, a CDP reader of what the page loaded. */
-async function captureLikeServer(): Promise<CaptureResult> {
+async function captureLikeServer(
+  fixture = 'parity.html',
+): Promise<CaptureResult> {
   const page = await newPage({
     width: VIEWPORT.width,
     height: VIEWPORT.height,
   });
   const resources = await observeCaptureResources(page, DEFAULT_CAPTURE_LIMITS);
   try {
-    await page.goto(fixtureUrl(), { waitUntil: 'load' });
+    await page.goto(fixtureUrl(fixture), { waitUntil: 'load' });
     const host = playwrightTestHost(page, resources, {
       // The server's region capture (`capture-visual-region.ts`) without its out-of-document
       // padding, which this fixture never needs: isolate, screenshot the document rect, restore.
@@ -132,7 +134,12 @@ async function captureLikeServer(): Promise<CaptureResult> {
         }
       },
     });
-    return await capturePage(host, { viewport: VIEWPORT });
+    return await capturePage(host, {
+      viewport: VIEWPORT,
+      ...(fixture === 'offscreen-lazy.html'
+        ? { limits: { maxEvaluateMs: 1_200, maxCaptureMs: 8_000 } }
+        : {}),
+    });
   } finally {
     resources.dispose();
     await page.close();
@@ -150,7 +157,7 @@ const nodeRaster: RegionRaster = {
 };
 
 /** (b) The app's way: WebKit, driven through the app's own capture host. */
-async function captureLikeApp(): Promise<CaptureResult> {
+async function captureLikeApp(fixture = 'parity.html'): Promise<CaptureResult> {
   webkitBrowser ??= await webkit.launch();
   const context = await webkitBrowser.newContext({
     viewport: { width: VIEWPORT.width, height: VIEWPORT.height },
@@ -158,7 +165,7 @@ async function captureLikeApp(): Promise<CaptureResult> {
   });
   try {
     const page = await context.newPage();
-    await page.goto(fixtureUrl(), { waitUntil: 'load' });
+    await page.goto(fixtureUrl(fixture), { waitUntil: 'load' });
     const host = {
       ...createWebViewCaptureHost(
         captureSessionInvoke(page),
@@ -170,7 +177,12 @@ async function captureLikeApp(): Promise<CaptureResult> {
       // host answers the same fixed size, and the size is not what this test compares.
       imageSize: async () => ({ width: 10, height: 10 }),
     };
-    return await capturePage(host, { viewport: VIEWPORT });
+    return await capturePage(host, {
+      viewport: VIEWPORT,
+      ...(fixture === 'offscreen-lazy.html'
+        ? { limits: { maxEvaluateMs: 1_200, maxCaptureMs: 8_000 } }
+        : {}),
+    });
   } finally {
     await context.close();
   }
@@ -215,6 +227,23 @@ const families = (tree: WebImportLayerTree) =>
   new Set((tree.fonts ?? []).map((font) => font.family));
 
 describe('server and app capture parity', () => {
+  it('retains the same local editable carousel through both hosts without waiting for offscreen lazy images', async () => {
+    const server = await captureLikeServer('offscreen-lazy.html');
+    const app = await captureLikeApp('offscreen-lazy.html');
+    for (const result of [server, app]) {
+      const texts = textBoxes(result.layerTree).map((text) => text.characters);
+      expect(texts).toContain('Card 2');
+      expect(
+        result.warnings.filter((warning) =>
+          /readiness|prepare visual capture/i.test(warning.message),
+        ),
+      ).toEqual([]);
+    }
+    expect(textBoxes(app.layerTree).map((text) => text.characters)).toEqual(
+      textBoxes(server.layerTree).map((text) => text.characters),
+    );
+  }, 30_000);
+
   it('captures the same design from one page through both hosts', async () => {
     const server = await captureLikeServer();
     const app = await captureLikeApp();

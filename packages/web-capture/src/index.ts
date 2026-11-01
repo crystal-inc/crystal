@@ -20,6 +20,7 @@ export {
   type LoadedAssetKind,
   type LoadedStyleSheet,
   type VisualRegionRequest,
+  type VisualRegionSession,
 } from './capture-host';
 export { capturePage, preparePageCapture } from './capture-page';
 export type {
@@ -36,6 +37,8 @@ export { raceAbort, withinMs } from './capture-deadline';
 export { fetchAssetInPage } from './in-page/fetch-asset';
 export { rasterizeSvgFillInPage } from './in-page/rasterize-svg-fill';
 export { releaseCaptureState } from './in-page/release-state';
+export { listProtectedStyleSheetUrls } from './in-page/list-protected-style-sheets';
+export { extractCssImportUrls } from './resources/css-import-urls';
 export {
   isolateVisualRegion,
   restoreVisualRegion,
@@ -45,6 +48,11 @@ export {
   type ShiftVisualRegionArgs,
   type VisualRegionClip,
 } from './in-page/visual-region';
+export {
+  SWITCH_VISUAL_REGION_SCRIPT,
+  RESTORE_VISUAL_REGION_SESSION_SCRIPT,
+  type VisualRegionViewport,
+} from './in-page/visual-region-session';
 export { MAX_CONCURRENT_FONT_JOBS } from './fonts/capture-source-fonts';
 export {
   createFontNormalizer,

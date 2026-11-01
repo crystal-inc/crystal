@@ -102,7 +102,7 @@ export function SignInForm({
       <Button
         type='button'
         variant='ghost'
-        className='-mt-2 self-end text-app-menu underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
+        className='-mt-2 self-end underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
         onClick={onForgotPassword}
       >
         Forgot password?

@@ -25,10 +25,8 @@ function Harness({
 }
 
 describe('useOverlay', () => {
-  // Regression guard for the positioning-loop fix: a null anchor (trigger not
-  // mounted yet) must skip positioning instead of crashing or looping. The
-  // `if (!anchor) return` guard replaced the `?? new DOMRect()` fallback that
-  // re-ran the effect every render ("Maximum update depth exceeded").
+  // A null anchor must remain unpositioned, without synthesizing a fresh
+  // reference every render and causing a positioning loop.
   it('renders without crashing or looping when the anchor is null', () => {
     const { container } = render(<Harness anchor={null} />);
     expect(container.querySelector('[data-overlay]')).not.toBeNull();

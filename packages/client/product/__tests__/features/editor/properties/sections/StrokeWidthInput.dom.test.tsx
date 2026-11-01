@@ -117,7 +117,7 @@ describe('StrokeInputs — width commit', () => {
     const visibility = screen.getByRole('button', { name: 'Hide stroke 1' });
     const remove = screen.getByRole('button', { name: 'Remove stroke 1' });
     const opacity = screen.getByLabelText('Stroke 1 opacity');
-    const hex = screen.getByText('#000000');
+    const hex = screen.getByDisplayValue('#000000');
     const colorSurface = hex.closest('[style*="--panel-input-bg"]');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
 
@@ -154,11 +154,13 @@ describe('StrokeInputs — width commit', () => {
       name: 'Per-side stroke width',
     });
     const more = screen.getByRole('button', { name: 'More stroke options' });
-    const primaryGutter = more.parentElement;
+    const primaryGutter = more.closest('[style*="--panel-gutter"]');
     const primaryControls = primaryGutter?.previousElementSibling;
-    const paintGutter = screen.getByRole('button', {
-      name: 'Hide stroke 1',
-    }).parentElement;
+    const paintGutter = screen
+      .getByRole('button', {
+        name: 'Hide stroke 1',
+      })
+      .closest('[style*="--panel-gutter"]');
 
     expect(primaryControls?.contains(position)).toBe(true);
     expect(primaryControls?.contains(width)).toBe(true);

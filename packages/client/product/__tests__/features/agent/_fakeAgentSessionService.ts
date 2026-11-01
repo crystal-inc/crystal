@@ -103,6 +103,7 @@ export function createFakeAgentSessionService(
       timelines.notePending(sessionId, { turnId, text });
       return { turnId };
     }),
+    registerPickedFile: async () => null,
     readLocalFile: async () => null,
     openLocalFile: async () => undefined,
     cancelTurn: vi.fn(async () => 'requested' as const),

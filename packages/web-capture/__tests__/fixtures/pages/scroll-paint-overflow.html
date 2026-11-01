@@ -1,0 +1,10 @@
+<!doctype html>
+<style>
+body { margin: 0; }
+section { position: absolute; top: 40px; width: 100px; height: 100px; background: conic-gradient(red, blue); }
+#outside { left: 900px; }
+#outside span { position: absolute; left: -900px; white-space: nowrap; }
+#shadow { left: 810px; width: 20px; height: 30px; box-shadow: -30px 0 8px black; }
+</style>
+<section id="outside" aria-label="offscreen ancestor"><span>Visible descendant</span></section>
+<section id="shadow" aria-label="shadow reaches viewport"></section>

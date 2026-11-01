@@ -99,7 +99,7 @@ function parseStops(parts: string[], length: number): Stop[] | null {
         : 0;
     return { r: mix('r'), g: mix('g'), b: mix('b'), a: alpha };
   };
-  const result = stops
+  let result = stops
     .filter((s) => s.position! >= 0 && s.position! <= 1)
     .map((s) => ({ position: s.position!, color: s.color }));
   if (stops[0]!.position! < 0)
@@ -107,10 +107,19 @@ function parseStops(parts: string[], length: number): Stop[] | null {
   if (stops[stops.length - 1]!.position! > 1)
     result.push({ position: 1, color: colorAt(1) });
   if (result.length < 2)
-    return [
+    result = [
       { position: 0, color: colorAt(0) },
       { position: 1, color: colorAt(1) },
     ];
+  // CSS interpolates premultiplied alpha; native gradients interpolate straight
+  // colors. An outer zero-alpha stop has only one visible neighbor, so matching
+  // its RGB preserves that fade exactly without inventing color in the ramp.
+  for (const index of [0, result.length - 1]) {
+    const endpoint = result[index]!,
+      neighbor = result[index === 0 ? 1 : index - 1]!;
+    if (endpoint.color.a === 0 && neighbor.color.a > 0)
+      result[index] = { ...endpoint, color: { ...neighbor.color, a: 0 } };
+  }
   return result;
 }
 

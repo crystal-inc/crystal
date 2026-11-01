@@ -37,13 +37,37 @@ describe('useZoomKeyboard', () => {
     renderHook(() => useZoomKeyboard());
     const input = document.createElement('input');
     document.body.append(input);
-    const event = new KeyboardEvent('keydown', { key: '+', bubbles: true, cancelable: true });
+    const event = new KeyboardEvent('keydown', {
+      key: '+',
+      bubbles: true,
+      cancelable: true,
+    });
 
     act(() => input.dispatchEvent(event));
 
     expect(event.defaultPrevented).toBe(false);
     expect(useViewportStore.getState().scale).toBe(1.25);
     input.remove();
+  });
+
+  it('yields modifier zoom to a focused input even when the key is retargeted', () => {
+    useViewportStore.getState().setViewport({ x: 120, y: 80, scale: 1.25 });
+    renderHook(() => useZoomKeyboard());
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    try {
+      const event = new KeyboardEvent('keydown', {
+        key: '+',
+        ctrlKey: true,
+        cancelable: true,
+      });
+      act(() => window.dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(false);
+      expect(useViewportStore.getState().scale).toBe(1.25);
+    } finally {
+      input.remove();
+    }
   });
 
   it('advances one discrete level per rapid key press', () => {

@@ -2,7 +2,7 @@ import { generateId } from '@repo/shared';
 import type { SceneGraph } from '@repo/engine/scene';
 import { findScenePage } from '../engine/scenePage';
 import { captureSelectionSnapshot } from './captureSelection';
-import { SceneLiveEditSession } from '@repo/renderer';
+import { SceneGeometryProjection, SceneLiveEditSession } from '@repo/renderer';
 import type { CanvasSession } from './canvasSession';
 import type {
   LiveEditOwner,
@@ -64,6 +64,9 @@ export function createCanvasLiveEditBinding(
         const scene = canvas.getLocalScene();
         current = new SceneLiveEditSession({
           state,
+          geometry: new SceneGeometryProjection({
+            getTextLayoutMetrics: canvas.getTextLayoutMetricsProvider,
+          }),
           preview: scene
             ? {
                 kind: 'local-scene',

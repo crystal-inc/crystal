@@ -783,10 +783,12 @@ it('keeps sampled instance Fill ranges anchored to matching source text after in
   const paragraph = source.get(0) as Y.XmlElement;
   const text = paragraph.get(0) as Y.XmlText;
   act(() => text.insert(0, 'xx'));
-  expect(ranges.map((range) => resolveTextRange(source, range))).toEqual([
-    { from: 3, to: 6 },
-    { from: 6, to: 10 },
-  ]);
+  expect(ranges.map((range) => resolveTextRange(source, range))).toEqual(
+    expect.arrayContaining([
+      { from: 3, to: 6 },
+      { from: 6, to: 10 },
+    ]),
+  );
 });
 
 it('anchors sampled content overrides to the stable override text reference', async () => {

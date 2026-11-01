@@ -68,7 +68,10 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
   ],
   optimizeDeps: {
-    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle],
+    // Product owns these dependencies; apps only depend on the product package.
+    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
+      (dependency) => `@repo/product > ${dependency}`,
+    ),
     // Keep the module beside its WASM, which it resolves using import.meta.url.
     exclude: ['harfbuzzjs', ...documentPreviewDependencies],
   },

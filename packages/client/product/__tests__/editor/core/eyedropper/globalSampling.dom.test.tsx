@@ -167,10 +167,18 @@ describe('global sampled color workflow', () => {
     );
   });
 
-  it('macOS Control+C starts sampling while editing text; other platforms retain copy', async () => {
+  it('Control+C preserves native text editing and samples only outside inputs on macOS', async () => {
     const { user } = await renderWithDoc(<ShortcutHost />, { setup: seed });
     const port = sampler();
-    await user.click(screen.getByRole('textbox', { name: 'Text field' }));
+    const input = screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'Text field',
+    });
+    await user.type(input, 'native');
+    await user.keyboard('{Control>}c{/Control}');
+    expect(port.start).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('native');
+    await user.click(document.body);
     await user.keyboard('{Control>}c{/Control}');
     expect(port.start).toHaveBeenCalledOnce();
     await user.keyboard('{Escape}');

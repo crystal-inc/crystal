@@ -20,6 +20,8 @@ interface UseScrubOptions {
   clamp: (v: number) => number;
   step: number;
   precision?: number;
+  /** Absolute result grid while Shift is held; defaults to ten ordinary steps. */
+  shiftSnapStep?: number;
   /** Fires once when a scrub gesture begins (pointer-down on the drag label). */
   onScrubStart?: () => void;
   /** Fires once when a scrub ends normally (pointer released). Pairs with
@@ -45,6 +47,7 @@ export function useScrub({
   clamp,
   step,
   precision,
+  shiftSnapStep = step * 10,
   onScrubStart,
   onScrubEnd,
   onScrubCancel,
@@ -56,6 +59,8 @@ export function useScrub({
   const cancelCallback = useRef(onScrubCancel);
   const scrubStartValue = useRef(value);
   const scrubValue = useRef(value);
+  const lastScrubValue = useRef(value);
+  const scrubShiftKey = useRef(false);
   const scrubElement = useRef<HTMLElement | null>(null);
   const scrubPointerId = useRef<number | null>(null);
   const lastClientX = useRef(0);
@@ -83,6 +88,8 @@ export function useScrub({
       e.preventDefault();
       scrubStartValue.current = displayValue;
       scrubValue.current = displayValue;
+      lastScrubValue.current = displayValue;
+      scrubShiftKey.current = e.shiftKey;
       const element = e.currentTarget as HTMLElement;
       scrubElement.current = element;
       scrubPointerId.current = e.pointerId;
@@ -117,6 +124,12 @@ export function useScrub({
     [displayValue, value, onScrubStart, onScrubCancel],
   );
 
+  const startShiftSegment = useCallback((shiftKey: boolean) => {
+    if (!active.current || scrubShiftKey.current === shiftKey) return;
+    scrubValue.current = lastScrubValue.current;
+    scrubShiftKey.current = shiftKey;
+  }, []);
+
   /** Ask for the feedback this movement earns; ticks are paced, stops are not. */
   const feel = useCallback(
     (shown: number, limited: boolean) => {
@@ -144,16 +157,23 @@ export function useScrub({
     (distance: number, shiftKey: boolean) => {
       if (!active.current) return;
       if (distance === 0) return;
-      const multiplier = shiftKey ? 10 : 1;
-      // Constrain the accumulator itself so reversing at a bound responds to
-      // the very next movement. Keep sub-step motion until display rounding.
-      const unconstrained = scrubValue.current + distance * step * multiplier;
+      // Modifier changes start a new segment at the displayed result. Earlier
+      // movement is never reinterpreted, and releasing Shift keeps the snap.
+      startShiftSegment(shiftKey);
+      // Keep unsnapped motion within this segment; rounding every event would
+      // otherwise discard small movements. Shift never changes sensitivity.
+      const unconstrained = scrubValue.current + distance * step;
       scrubValue.current = clamp(unconstrained);
-      const next =
+      const projected = shiftKey
+        ? Math.round(scrubValue.current / shiftSnapStep) * shiftSnapStep
+        : scrubValue.current;
+      const rounded =
         precision === undefined
-          ? scrubValue.current
-          : Number(scrubValue.current.toFixed(precision));
-      feel(next, scrubValue.current !== unconstrained);
+          ? projected
+          : Number(projected.toFixed(precision));
+      const next = clamp(rounded);
+      lastScrubValue.current = next;
+      feel(next, scrubValue.current !== unconstrained || next !== rounded);
       // React batches continuous-event updates. Flush only this tiny input
       // subtree before the external preview path does renderer/IPC work, so the
       // user sees the value in the same movement frame.
@@ -165,7 +185,16 @@ export function useScrub({
       });
       onChange(next);
     },
-    [step, precision, onChange, clamp, value, feel],
+    [
+      step,
+      shiftSnapStep,
+      precision,
+      onChange,
+      clamp,
+      value,
+      startShiftSegment,
+      feel,
+    ],
   );
 
   const handleLockedMove = useCallback(
@@ -257,9 +286,10 @@ export function useScrub({
   const handleBlur = useCallback(() => finish(true), [finish]);
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
+      if (e.key === 'Shift') startShiftSegment(e.shiftKey);
       if (e.key === 'Escape') finish(true);
     },
-    [finish],
+    [finish, startShiftSegment],
   );
   const handlePointerLockChange = useEffectEvent(() => {
     if (
@@ -285,6 +315,7 @@ export function useScrub({
   useWindowEvent('mousemove', handleLockedMove);
   useWindowEvent('mouseup', handleLockedUp);
   useWindowEvent('keydown', handleKey);
+  useWindowEvent('keyup', handleKey);
   useWindowEvent('blur', handleBlur);
   useMountEffect(() => {
     const onPointerLockChange = () => {

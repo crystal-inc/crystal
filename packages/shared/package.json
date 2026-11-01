@@ -31,6 +31,7 @@
     "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",
     "react": "catalog:react-19",
+    "react-dom": "catalog:react-19",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"
   }

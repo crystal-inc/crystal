@@ -56,7 +56,6 @@ export function AccountSettings() {
               variant='ghost'
               disabled={!profile || isLoading || !!error}
               onClick={() => setDeleting(true)}
-              className='text-danger hover:text-danger'
             >
               Delete account
             </Button>

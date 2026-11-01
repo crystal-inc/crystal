@@ -120,7 +120,7 @@ describe('standalone pages', () => {
       }),
     );
     expect(html).toContain(
-      `<main data-crystal-root="${B.id}" style="width:320px;height:200px;overflow:hidden" hidden>`,
+      `<main data-crystal-root="${B.id}" style="width:320px;height:200px;overflow:clip" hidden>`,
     );
     expect(html).not.toContain(
       '<script type="application/json" data-crystal-layout-root',

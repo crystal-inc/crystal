@@ -26,7 +26,7 @@ import {
   computeGridLines,
   computeGridLinesWithSourceSummary,
 } from '@repo/engine/layout';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
   getEffectiveLocalSize,
   getEffectiveWorldTransform,
@@ -36,7 +36,7 @@ import type { FlatLayoutGrid } from './encodeChrome';
 
 export interface CollectLayoutGridsChromeInputs {
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
 }
 

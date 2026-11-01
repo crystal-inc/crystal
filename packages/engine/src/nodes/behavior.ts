@@ -75,6 +75,8 @@ export interface BehaviorEntry {
   readonly description?: string;
   /** At most `MAX_BEHAVIOR_PARAMS`, keys unique within the entry. */
   readonly params?: readonly BehaviorParam[];
+  /** Named structural targets, remapped with a copied forest and exposed as `crystal.refs`. */
+  readonly nodeRefs?: Readonly<Record<string, string>>;
   readonly css?: string;
   readonly js?: string;
   readonly html?: string;
@@ -104,6 +106,9 @@ export const MAX_BEHAVIOR_DESCRIPTION_LENGTH = 500;
 export const MAX_BEHAVIOR_PARAMS = 8;
 export const MAX_BEHAVIOR_PARAM_LABEL_LENGTH = 40;
 export const MAX_BEHAVIOR_SELECT_OPTIONS = 12;
+/** Fits a captured scene's 128 controls, 24 variants and owner without unbounded metadata. */
+export const MAX_BEHAVIOR_NODE_REFS = 160;
+export const MAX_BEHAVIOR_NODE_REF_ID_LENGTH = 256;
 
 export const BEHAVIOR_PARAM_TYPES: readonly BehaviorParamType[] = [
   'number',
@@ -137,6 +142,7 @@ const ENTRY_KEYS: ReadonlySet<string> = new Set([
   'enabled',
   'description',
   'params',
+  'nodeRefs',
   'css',
   'js',
   'html',
@@ -187,6 +193,35 @@ function validateNavigate(value: unknown): { frameId: string } | null {
   const { frameId } = value;
   if (typeof frameId !== 'string' || frameId.length === 0) return null;
   return { frameId };
+}
+
+/** A bounded plain record of slug aliases and structural node IDs, copied without shared state. Never throws. */
+export function readBehaviorNodeRefs(
+  value: unknown,
+): Record<string, string> | null {
+  try {
+    if (!isPlainObject(value)) return null;
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > MAX_BEHAVIOR_NODE_REFS) return null;
+    const refs: Record<string, string> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string' || !BEHAVIOR_PARAM_KEY_PATTERN.test(key))
+        return null;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor?.enumerable || !('value' in descriptor)) return null;
+      const target: unknown = descriptor.value;
+      if (
+        typeof target !== 'string' ||
+        target.length === 0 ||
+        target.length > MAX_BEHAVIOR_NODE_REF_ID_LENGTH
+      )
+        return null;
+      refs[key] = target;
+    }
+    return refs;
+  } catch {
+    return null;
+  }
 }
 
 /** Something `repairBehaviorEntry` dropped or changed while keeping the entry. */
@@ -250,11 +285,16 @@ export function diagnoseBehaviorEntry(value: unknown): BehaviorEntryValidation {
 }
 
 function readBehaviorEntry(value: unknown): BehaviorEntryValidation {
-  const fail = (reason: string): BehaviorEntryValidation => ({ ok: false, reason });
+  const fail = (reason: string): BehaviorEntryValidation => ({
+    ok: false,
+    reason,
+  });
   if (!isPlainObject(value)) return fail('not an object');
   for (const key of Object.keys(value)) {
     if (value[key] !== undefined && !ENTRY_KEYS.has(key)) {
-      return fail(`unknown key "${key}" (allowed: ${[...ENTRY_KEYS].join(', ')})`);
+      return fail(
+        `unknown key "${key}" (allowed: ${[...ENTRY_KEYS].join(', ')})`,
+      );
     }
   }
 
@@ -303,7 +343,10 @@ function readBehaviorEntry(value: unknown): BehaviorEntryValidation {
     if (typeof description === 'string') {
       entry.description = description;
       if (description !== value.description) {
-        repairs.push({ field: 'description', message: 'description was trimmed' });
+        repairs.push({
+          field: 'description',
+          message: 'description was trimmed',
+        });
       }
     } else repairs.push({ field: 'description', message: description.reason });
   }
@@ -311,6 +354,15 @@ function readBehaviorEntry(value: unknown): BehaviorEntryValidation {
   if (value.params !== undefined) {
     const params = readParams(value.params, repairs);
     if (params !== null) entry.params = params;
+  }
+
+  if (value.nodeRefs !== undefined) {
+    const nodeRefs = readBehaviorNodeRefs(value.nodeRefs);
+    if (nodeRefs === null)
+      return fail(
+        'nodeRefs must be a bounded record of slug aliases and non-empty node IDs',
+      );
+    entry.nodeRefs = nodeRefs;
   }
 
   return { ok: true, entry, repairs };
@@ -373,14 +425,27 @@ function readParams(
 }
 
 const PARAM_KEYS: Readonly<Record<BehaviorParamType, ReadonlySet<string>>> = {
-  number: new Set(['key', 'label', 'type', 'value', 'unit', 'min', 'max', 'step']),
+  number: new Set([
+    'key',
+    'label',
+    'type',
+    'value',
+    'unit',
+    'min',
+    'max',
+    'step',
+  ]),
   color: new Set(['key', 'label', 'type', 'value']),
   select: new Set(['key', 'label', 'type', 'value', 'options']),
   toggle: new Set(['key', 'label', 'type', 'value']),
 };
 
 export type BehaviorParamValidation =
-  | { readonly ok: true; readonly param: BehaviorParam; readonly clamped: boolean }
+  | {
+      readonly ok: true;
+      readonly param: BehaviorParam;
+      readonly clamped: boolean;
+    }
   | { readonly ok: false; readonly reason: string };
 
 /**
@@ -397,7 +462,10 @@ export function validateBehaviorParam(value: unknown): BehaviorParamValidation {
 }
 
 function readBehaviorParam(value: unknown): BehaviorParamValidation {
-  const fail = (reason: string): BehaviorParamValidation => ({ ok: false, reason });
+  const fail = (reason: string): BehaviorParamValidation => ({
+    ok: false,
+    reason,
+  });
   if (!isPlainObject(value)) return fail('not an object');
   const { key, label, type } = value;
   if (
@@ -420,13 +488,17 @@ function readBehaviorParam(value: unknown): BehaviorParamValidation {
     label.trim().length === 0 ||
     label.length > MAX_BEHAVIOR_PARAM_LABEL_LENGTH
   ) {
-    return fail(`label must be 1..${MAX_BEHAVIOR_PARAM_LABEL_LENGTH} characters`);
+    return fail(
+      `label must be 1..${MAX_BEHAVIOR_PARAM_LABEL_LENGTH} characters`,
+    );
   }
   const raw = value.value;
   switch (paramType) {
     case 'number': {
       if (!isFiniteNumber(raw)) return fail('value is not a finite number');
-      const param: { -readonly [K in keyof BehaviorNumberParam]: BehaviorNumberParam[K] } = {
+      const param: {
+        -readonly [K in keyof BehaviorNumberParam]: BehaviorNumberParam[K];
+      } = {
         key,
         label,
         type: 'number',
@@ -450,11 +522,16 @@ function readBehaviorParam(value: unknown): BehaviorParamValidation {
         if (!isFiniteNumber(max)) return fail('max is not a finite number');
         param.max = max;
       }
-      if (param.min !== undefined && param.max !== undefined && param.min > param.max) {
+      if (
+        param.min !== undefined &&
+        param.max !== undefined &&
+        param.min > param.max
+      ) {
         return fail('min is greater than max');
       }
       if (step !== undefined) {
-        if (!isFiniteNumber(step) || step <= 0) return fail('step is not a positive number');
+        if (!isFiniteNumber(step) || step <= 0)
+          return fail('step is not a positive number');
         param.step = step;
       }
       const clampedValue = clampBehaviorNumber(param, raw);
@@ -465,7 +542,11 @@ function readBehaviorParam(value: unknown): BehaviorParamValidation {
       if (typeof raw !== 'string' || !BEHAVIOR_COLOR_PATTERN.test(raw)) {
         return fail('value is not a #RRGGBB or #RRGGBBAA color');
       }
-      return { ok: true, param: { key, label, type: 'color', value: raw }, clamped: false };
+      return {
+        ok: true,
+        param: { key, label, type: 'color', value: raw },
+        clamped: false,
+      };
     case 'select': {
       const { options } = value;
       if (
@@ -473,11 +554,14 @@ function readBehaviorParam(value: unknown): BehaviorParamValidation {
         options.length === 0 ||
         options.length > MAX_BEHAVIOR_SELECT_OPTIONS
       ) {
-        return fail(`options must hold 1..${MAX_BEHAVIOR_SELECT_OPTIONS} strings`);
+        return fail(
+          `options must hold 1..${MAX_BEHAVIOR_SELECT_OPTIONS} strings`,
+        );
       }
       const copy: string[] = [];
       for (const option of options as readonly unknown[]) {
-        if (!isBehaviorSelectOption(option)) return fail('an option is not a safe CSS value');
+        if (!isBehaviorSelectOption(option))
+          return fail('an option is not a safe CSS value');
         copy.push(option);
       }
       if (typeof raw !== 'string' || !copy.includes(raw)) {
@@ -491,7 +575,11 @@ function readBehaviorParam(value: unknown): BehaviorParamValidation {
     }
     case 'toggle':
       if (typeof raw !== 'boolean') return fail('value is not a boolean');
-      return { ok: true, param: { key, label, type: 'toggle', value: raw }, clamped: false };
+      return {
+        ok: true,
+        param: { key, label, type: 'toggle', value: raw },
+        clamped: false,
+      };
   }
 }
 
@@ -501,7 +589,10 @@ function isFiniteNumber(value: unknown): value is number {
 
 /** Whether `value` may be a select option: the option pattern, parentheses balanced. */
 export function isBehaviorSelectOption(value: unknown): value is string {
-  if (typeof value !== 'string' || !BEHAVIOR_SELECT_OPTION_PATTERN.test(value)) {
+  if (
+    typeof value !== 'string' ||
+    !BEHAVIOR_SELECT_OPTION_PATTERN.test(value)
+  ) {
     return false;
   }
   let depth = 0;
@@ -574,6 +665,8 @@ export function createBehaviorEntry(
   if (init.navigate !== undefined) {
     entry.navigate = { frameId: init.navigate.frameId };
   }
-  if (init.params !== undefined) entry.params = init.params.map(cloneBehaviorParam);
+  if (init.params !== undefined)
+    entry.params = init.params.map(cloneBehaviorParam);
+  if (init.nodeRefs !== undefined) entry.nodeRefs = { ...init.nodeRefs };
   return entry;
 }

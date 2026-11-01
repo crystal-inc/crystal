@@ -84,7 +84,7 @@ export function SegmentedControl<T extends string>({
                 ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
                 : INACTIVE_CLASS,
               showSeparator && 'border-l border-[var(--panel-separator)]',
-              option.disabled && 'cursor-not-allowed opacity-40',
+              option.disabled && 'opacity-40',
             )}
           >
             {option.content}
@@ -103,7 +103,7 @@ export function SegmentedControl<T extends string>({
             options.length > 0 &&
               options.at(-1)?.value !== value &&
               'border-l border-[var(--panel-separator)]',
-            trailingAction.disabled && 'cursor-not-allowed opacity-40',
+            trailingAction.disabled && 'opacity-40',
           )}
         >
           {trailingAction.content}

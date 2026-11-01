@@ -81,6 +81,15 @@ export function capturedResponsiveLayout(
     // Fill on the growing axis creates a dependency cycle. CSS percentage
     // heights in an indefinite parent resolve to their measured/intrinsic size.
     const sizing = { ...flow.sizing };
+    // CSS shrink-to-fit blocks are bounded by available space. Native Hug is
+    // intrinsic; lower a bounded content container to Fill capped at its source
+    // intrinsic width. Text/labels retain their content-sized wrapping contract.
+    const boundedContent =
+      sizing.horizontal === 'hug' &&
+      flow.maxWidth !== undefined &&
+      !!child.components.children &&
+      !sources.get(child.id)?.textFlow;
+    if (boundedContent) sizing.horizontal = 'fill';
     if (layout.sizing.vertical === 'hug' && sizing.vertical === 'fill')
       sizing.vertical = 'hug';
     if (layout.wrap && sizing.vertical === 'fill') sizing.vertical = 'hug';
@@ -95,7 +104,13 @@ export function capturedResponsiveLayout(
       bounds: {
         horizontal: {
           ...(flow.minWidth === undefined ? {} : { min: flow.minWidth }),
-          ...(flow.maxWidth === undefined ? {} : { max: flow.maxWidth }),
+          ...(flow.maxWidth === undefined
+            ? {}
+            : {
+                max: boundedContent
+                  ? Math.min(child.components.transform.width, flow.maxWidth)
+                  : flow.maxWidth,
+              }),
         },
         vertical: {
           ...(flow.minHeight === undefined ? {} : { min: flow.minHeight }),
@@ -166,9 +181,7 @@ export function capturedResponsiveLayout(
   // at a width it only happened to fill.
   const contentSizedText = (id: string) => {
     const source = sources.get(id);
-    return (
-      source?.kind === 'text' && source.flow?.sizing.horizontal === 'hug'
-    );
+    return source?.kind === 'text' && source.flow?.sizing.horizontal === 'hug';
   };
   let sourceFallback = false;
   if (!reproduces()) {
@@ -177,14 +190,32 @@ export function capturedResponsiveLayout(
     layout = fallbackLayout;
     childOrder = snapshot.childOrder;
     sourceFallback = true;
-    items.clear();
-    for (const [id, item] of snapshot.items)
-      items.set(
-        id,
-        contentSizedText(id)
-          ? { ...item, sizing: { ...item.sizing, horizontal: 'hug' } }
-          : item,
-      );
+    // Measured spacing can still keep supported Fill bounds. Do not reinstate
+    // a fixed source width which inference needed to make fluid to reproduce.
+    const sourceItems = new Map(items);
+    const resetItems = (keepFill: boolean) => {
+      items.clear();
+      for (const [id, item] of snapshot.items) {
+        const sourceItem = sourceItems.get(id);
+        items.set(
+          id,
+          contentSizedText(id)
+            ? { ...item, sizing: { ...item.sizing, horizontal: 'hug' } }
+            : keepFill && sourceItem?.sizing.horizontal === 'fill'
+              ? {
+                  ...item,
+                  sizing: { ...item.sizing, horizontal: 'fill' },
+                  bounds: {
+                    ...item.bounds,
+                    horizontal: sourceItem.bounds.horizontal,
+                  },
+                }
+              : item,
+        );
+      }
+    };
+    resetItems(true);
+    if (!reproduces()) resetItems(false);
     if (!reproduces()) {
       const measured = inferSnapshotAutoLayout(frame, children, css?.direction);
       return measured

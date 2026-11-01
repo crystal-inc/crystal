@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body { margin: 0; min-height: 600px; }
+      #shell { width: 800px; height: 60px; }
+      #floating-nav { position: fixed; inset: 0 0 auto; height: 40px; z-index: 1000; background: #123; }
+      #content { position: absolute; inset: 0 0 auto; height: 200px; z-index: 1; background: #abc; }
+    </style>
+  </head>
+  <body>
+    <div id="shell"><header id="floating-nav">Navigation</header></div>
+    <main id="content">Content</main>
+  </body>
+</html>

@@ -18,6 +18,7 @@ import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell
 import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFieldTokenBinding';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import type { NumberEditBinding } from './NumberEditBinding';
+import { propertyScrubSnapStep } from './propertyScrubSnapStep';
 
 const PROPERTY_RESIZE_CURSOR = resizeCursorValue(0);
 
@@ -172,6 +173,7 @@ export function PropertyInput({
       max={max}
       step={step}
       precision={precision}
+      shiftSnapStep={propertyScrubSnapStep(target, step)}
       haptics={haptics}
       readOnly={readOnly}
       mixed={mixed}

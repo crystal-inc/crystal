@@ -50,6 +50,10 @@ export class PencilCreationHandler extends BaseInputHandler {
     return activeTool === 'pen' && activeSubTool === 'pencil';
   }
 
+  clickAction(): 'create-element' {
+    return 'create-element';
+  }
+
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     this.cancelDrawing();
     const worldPoint = this.toWorld(event, canvas);

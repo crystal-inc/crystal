@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { JSDOM } from 'jsdom';
 
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -12,7 +13,13 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { save } from '../../../_setup/clientHost';
 import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
 const openPreview = vi.fn((_preview: BrowserHtmlDocument) => true);
-const openedHtml = () => openPreview.mock.calls[0]![0].html;
+const openedHtml = () => {
+  const html = openPreview.mock.calls[0]![0].html;
+  const dom = new JSDOM(html);
+  const source = dom.window.document.querySelector('iframe')?.srcdoc ?? html;
+  dom.window.close();
+  return source;
+};
 import { notify } from '@repo/ui-kit/feedback/notify';
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -60,6 +67,95 @@ describe('Open in browser', () => {
     });
     expect(save).not.toHaveBeenCalled();
     expect(graph.getVersion()).toBe(version);
+  });
+  it('opens a presentation player with the authored width and a scrollable viewport for long pages', async () => {
+    const { graph, node } = await setup();
+    graph.updateComponent(node.id, 'transform', { width: 1440, height: 5400 });
+    const version = graph.getVersion();
+    const result = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id],
+    });
+    expect(result.ok).toBe(true);
+    const dom = new JSDOM(openPreview.mock.calls[0]![0].html);
+    expect(dom.window.document.querySelector('iframe')?.srcdoc).toBe(
+      result.data?.html,
+    );
+    expect(
+      dom.window.document.querySelector<HTMLInputElement>('#preview-width')
+        ?.value,
+    ).toBe('1440');
+    expect(
+      dom.window.document.querySelector<HTMLInputElement>('#preview-height')
+        ?.value,
+    ).toBe('900');
+    expect(
+      dom.window.document.querySelector<HTMLSelectElement>('#preview-scale')
+        ?.value,
+    ).toBe('fit-viewport');
+    expect(graph.getVersion()).toBe(version);
+    dom.window.close();
+  });
+  it('includes the presentation player in the output byte budget', async () => {
+    const { node } = await setup();
+    const first = await openNodesInBrowser({ openPreview, nodeIds: [node.id] });
+    if (!first.ok || !first.data) throw new Error('export failed');
+    openPreview.mockClear();
+    const result = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id],
+      maxBytes: new TextEncoder().encode(first.data.html).byteLength + 10,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'preview-resource-limit' },
+    });
+    expect(openPreview).not.toHaveBeenCalled();
+  });
+  it('uses the normalized page width when a selected descendant lies outside its parent', async () => {
+    const { graph, node } = await setup();
+    graph.updateComponent(node.id, 'transform', { width: 1200, height: 600 });
+    const child = createNode('rect', {
+      transform: { x: 2000, width: 100, height: 100 },
+    });
+    graph.addNode(child, node.id);
+    const result = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id, child.id],
+    });
+    expect(result.ok).toBe(true);
+    const dom = new JSDOM(openPreview.mock.calls[0]![0].html);
+    expect(
+      dom.window.document.querySelector<HTMLInputElement>('#preview-width')
+        ?.value,
+    ).toBe('1200');
+    dom.window.close();
+  });
+  it('fits the affine page bounds for a rotated multi-root selection', async () => {
+    const { graph, node } = await setup();
+    graph.updateComponent(node.id, 'transform', {
+      x: 0,
+      y: 0,
+      width: 1200,
+      height: 600,
+      rotation: 90,
+    });
+    const other = createNode('rect', {
+      transform: { x: 1300, y: 0, width: 1200, height: 600, rotation: 90 },
+    });
+    graph.addNode(other);
+    const result = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id, other.id],
+    });
+    expect(result.ok).toBe(true);
+    const dom = new JSDOM(openPreview.mock.calls[0]![0].html);
+    expect(
+      dom.window.document.querySelector<HTMLInputElement>('#preview-width')
+        ?.value,
+    ).toBe('1900');
+    expect(openedHtml()).toContain('width:1900px;height:1200px');
+    dom.window.close();
   });
   it('exports document image paints and exact stored source fonts', async () => {
     const { doc, graph, node } = await setup();

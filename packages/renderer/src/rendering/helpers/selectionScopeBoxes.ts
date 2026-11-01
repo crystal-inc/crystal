@@ -24,7 +24,7 @@ import {
   resolveScopes,
   type Scope,
 } from '@repo/engine/selection';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
@@ -49,7 +49,7 @@ export interface SelectionScopeBox {
 export interface SelectionScopeBoxInputs {
   selectedIds: ReadonlySet<string>;
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
   transformFrame?: ReturnType<typeof createEffectiveTransformFrame>;
   /** Effective geometry for concrete instance roots in this selection. */

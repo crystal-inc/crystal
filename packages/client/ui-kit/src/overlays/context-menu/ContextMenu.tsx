@@ -640,8 +640,8 @@ function menuRowClass(options: {
         density: 'comfortable',
         selectionSurface: 'toolbar',
       }),
-      options.destructive && !options.disabled && 'text-red-400',
       !options.disabled && options.highlighted && 'bg-app-control-hover text-foreground',
+      options.destructive && !options.disabled && 'text-red-400',
     );
   }
   return cn(

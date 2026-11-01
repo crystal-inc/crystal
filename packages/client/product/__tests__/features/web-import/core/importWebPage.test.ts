@@ -198,6 +198,50 @@ describe('importWebPage', () => {
   });
 });
 
+it('uses current capture format and display density through the authenticated hosted endpoint', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const fixture = hostedCreatedWorkspaceFixture(
+    signedInProductAuth().session,
+    importLocation,
+  );
+  const pause = new Error('Pause before creating the imported workspace');
+  let input: unknown;
+  fixture.respondToCapture('https://example.com', async (request) => {
+    input = await request.json();
+    return captureResult(sampleTree);
+  });
+  vi.stubGlobal('devicePixelRatio', 1.5);
+  try {
+    await expect(
+      importWebPage('https://example.com', {
+        catalog: fake.catalog,
+        location: importLocation,
+        hosted: {
+          runtime: fixture.runtime,
+          origin: fixture.runtime.links.capture({
+            kind: 'project',
+            id: fakeProjectId,
+          }),
+        },
+        beforeRegister: () => {
+          throw pause;
+        },
+      }),
+    ).rejects.toBe(pause);
+    expect(input).toEqual({
+      json: {
+        url: 'https://example.com',
+        viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
+        formatVersion: 2,
+      },
+    });
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  } finally {
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('registers web import through its original hosted parent and preserves the committed child', async () => {
   const fake = createFakeWorkspaceCatalog();
   const fixture = hostedCreatedWorkspaceFixture(

@@ -1,13 +1,10 @@
+import { isInputOwnedEvent } from '@repo/shared';
 import { isSceneSelectionEditable } from '../selection/selectionEditDecision';
 import { useSelectionStore } from '../stores/selection';
 import { useCallback, useRef } from 'react';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { SHORTCUTS } from '@/features/editor/core/constants';
-import {
-  matchesShortcut,
-  isTypingInInput,
-  isApplePlatform,
-} from '@/shared/utils/keyboard';
+import { matchesShortcut, isApplePlatform } from '@/shared/utils/keyboard';
 import { startSelectedFillSampling } from '../eyedropper/startSelectedFillSampling';
 import { hasColorSamplingShortcutScope } from '../eyedropper/colorSamplingShortcutScope';
 import { useActiveTool } from './useTool';
@@ -29,7 +26,7 @@ export function useToolShortcuts() {
       (e: KeyboardEvent) => {
         if (
           !isApplePlatform ||
-          e.defaultPrevented ||
+          isInputOwnedEvent(e) ||
           e.repeat ||
           e.isComposing ||
           hasColorSamplingShortcutScope() ||
@@ -54,13 +51,7 @@ export function useToolShortcuts() {
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
-        if (
-          e.defaultPrevented ||
-          e.repeat ||
-          e.isComposing ||
-          isTypingInInput(e.target)
-        )
-          return;
+        if (isInputOwnedEvent(e) || e.repeat || e.isComposing) return;
         if (
           e.key.toLowerCase() === 'i' &&
           !e.metaKey &&

@@ -87,7 +87,9 @@ describe('canonical node metadata lifecycle', () => {
     });
     graph.updateComponent('a', 'transform', { x: 10, y: 30 });
     expect(metadata).not.toHaveBeenCalled();
-    expect(component).toHaveBeenCalledExactlyOnceWith('a', 'transform');
+    expect(component).toHaveBeenCalledExactlyOnceWith('a', 'transform', {
+      positionOnly: true,
+    });
   });
 
   it('uses remove/add lifecycle for a same-ID recreation', () => {

@@ -1,8 +1,7 @@
 import type { CanvasStateBinding } from '../engine/canvasStateBinding';
 import { dispatchFocusedEditorKeydown } from '../workspace/currentMainCanvasSession';
-import { hasMod } from '@repo/shared';
+import { hasMod, isInputOwnedEvent } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
-import { isTypingInInput } from '@/shared/utils/keyboard';
 import {
   zoomIn,
   zoomOut,
@@ -38,33 +37,27 @@ interface ZoomShortcut {
   /** True when this event triggers the shortcut. */
   matches: (e: KeyboardEvent) => boolean;
   action: ZoomAction;
-  /** Bare-key shortcuts are skipped while typing (so `-` inserts a character);
-   *  modifier shortcuts leave this off (a modifier is never a typed character). */
-  guardTyping: boolean;
 }
 
 const ZOOM_SHORTCUTS: readonly ZoomShortcut[] = [
-  // Cmd/Ctrl + +/-/0 — fires even inside inputs; blocks the browser's native zoom.
-  { matches: (e) => hasMod(e) && isPlus(e), action: 'in', guardTyping: false },
+  // Cmd/Ctrl + +/-/0, when the canvas owns keyboard input.
+  { matches: (e) => hasMod(e) && isPlus(e), action: 'in' },
   {
     matches: (e) => hasMod(e) && isMinus(e),
     action: 'out',
-    guardTyping: false,
   },
   {
     matches: (e) => hasMod(e) && e.key === '0',
     action: 'reset',
-    guardTyping: false,
   },
   // Bare +/- — only when not typing (bare 0 is just a digit, so it has no row).
-  { matches: (e) => !hasMod(e) && isPlus(e), action: 'in', guardTyping: true },
+  { matches: (e) => !hasMod(e) && isPlus(e), action: 'in' },
   {
     matches: (e) => !hasMod(e) && isMinus(e),
     action: 'out',
-    guardTyping: true,
   },
   // Zoom-to-fit — add a matching 'fit' action to ZOOM_ACTIONS:
-  // { matches: (e) => e.shiftKey && e.key === '1', action: 'fit', guardTyping: true },
+  // { matches: (e) => e.shiftKey && e.key === '1', action: 'fit' },
 ];
 
 // Module-level so `useKeyDown` binds a STABLE handler — an inline closure gets a
@@ -74,16 +67,15 @@ export function handleZoomShortcut(
   e: KeyboardEvent,
   binding?: CanvasStateBinding,
 ): void {
-  if (e.defaultPrevented) return;
+  if (isInputOwnedEvent(e)) return;
   const shortcut = ZOOM_SHORTCUTS.find((s) => s.matches(e));
   if (!shortcut) return;
-  if (shortcut.guardTyping && isTypingInInput(e.target)) return;
   e.preventDefault(); // handled once, and block the browser's native zoom
   ZOOM_ACTIONS[shortcut.action](binding);
 }
 
 function onZoomKeyDown(e: KeyboardEvent): void {
-  if (e.defaultPrevented) return;
+  if (isInputOwnedEvent(e)) return;
   if (dispatchFocusedEditorKeydown(e)) return;
   handleZoomShortcut(e);
 }

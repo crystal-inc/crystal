@@ -9,9 +9,9 @@ const MAX_PARAM_STRING_LENGTH = 48;
 
 /**
  * Whether two runtime entries run the same way: same code, node, enabled flag
- * and param values (absent params equal none). The ONE identity the twin and
- * the behavior runtime diff entries by — a param edit is a change, so the
- * entry re-runs with its new `crystal.params`.
+ * and param/reference values (absent records equal empty ones). The ONE
+ * identity the twin and behavior runtime diff entries by — a value edit
+ * re-runs the entry with its new `crystal.params` and `crystal.refs`.
  */
 export function sameTwinBehaviorEntry(
   a: TwinBehaviorEntry,
@@ -21,11 +21,12 @@ export function sameTwinBehaviorEntry(
     a.js === b.js &&
     a.nodeId === b.nodeId &&
     a.enabled === b.enabled &&
-    sameParams(a.params, b.params)
+    sameValues(a.params, b.params) &&
+    sameValues(a.nodeRefs, b.nodeRefs)
   );
 }
 
-function sameParams(
+function sameValues(
   a: TwinBehaviorEntry['params'],
   b: TwinBehaviorEntry['params'],
 ): boolean {

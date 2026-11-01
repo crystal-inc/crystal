@@ -9,8 +9,8 @@ import {
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { FlatAutoLayoutMark, FlatChromeLabel } from './encodeChrome';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
-import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
+import { visibleSceneRead } from '../../rendering/helpers/visibleSceneRead';
+import type { RendererSceneRead } from '../../selection/projectSceneSelection';
 import {
   isEditableAutoLayoutHandle,
   resolveAutoLayoutCanvasState,
@@ -23,6 +23,7 @@ const LABEL_FONT_PX = 11;
 
 export interface CollectAutoLayoutCanvasChromeInputs {
   readonly context: SharedEngineContext;
+  readonly sceneRead?: RendererSceneRead;
   readonly pointer: Point | null;
   /** Host permission, when present. The current product has no global read-only mode. */
   readonly readOnly?: boolean;
@@ -50,7 +51,7 @@ export function collectAutoLayoutCanvasChrome(
   const parentOutline =
     inputs.readOnly || inputs.focused
       ? null
-      : selectedChildAutoLayoutParentDash(inputs.context);
+      : selectedChildAutoLayoutParentDash(inputs.context, inputs.sceneRead);
   if (parentOutline) result.marks.push(parentOutline.mark);
   const previewLabels: FlatChromeLabel[] = [];
   for (const preview of autoLayoutCanvasPreviewStore(
@@ -102,6 +103,7 @@ export function collectAutoLayoutCanvasChrome(
         inputs.pointer,
         inputs.readOnly,
         inputs.activeHit,
+        inputs.sceneRead,
       );
   if (!state) {
     appendPreviewLabels(
@@ -250,6 +252,7 @@ export function collectAutoLayoutCanvasChrome(
 /** Selection context is independent of hover and can persist off canvas. */
 function selectedChildAutoLayoutParentDash(
   context: SharedEngineContext,
+  preparedRead?: RendererSceneRead,
 ): { mark: FlatAutoLayoutMark; target: SceneTarget } | null {
   const { state } = context;
   const selection = state.getSelection();
@@ -257,30 +260,13 @@ function selectedChildAutoLayoutParentDash(
   if (
     selection.targets.size !== 1 ||
     state.getActiveTool().activeTool !== 'move' ||
-    presence?.kind === 'drag' ||
-    presence?.kind === 'resize' ||
-    presence?.kind === 'rotate' ||
-    presence?.kind === 'scale' ||
     state.getEditingPathId() !== null ||
     state.getEditingState().nodeId !== null
   )
     return null;
   const target = selection.targets.values().next().value;
   if (!target) return null;
-  // Presence and LocalScene both hold in-flight geometry. A gesture's Presence
-  // overrides are decoded from committed nodes; stacking both would apply its
-  // transform twice. Semantic layout edits use LocalScene without Presence.
-  const committed = state.getGraph();
-  const graph = presence?.overrides.size
-    ? presenceSceneGraph(committed, context.worldTransformCache, presence)
-    : context.localScene.isEmpty()
-      ? committed
-      : effectiveSceneGraph(committed, context.localScene);
-  const sceneRead = {
-    pageId: state.getActivePageId(),
-    graph,
-    components: state.getComponentIndex(),
-  };
+  const sceneRead = preparedRead ?? visibleSceneRead(context, presence);
   // An occurrence tree already contains the selected instance layer and its
   // logical parent. Resolve it once rather than walking the instance twice on
   // every chrome frame.
@@ -299,6 +285,21 @@ function selectedChildAutoLayoutParentDash(
       : resolveSceneTarget({ ...sceneRead, target });
   const parentTarget = child?.parentTarget;
   if (!parentTarget) return null;
+  // A move can reparent provisionally. Keep context only while it still names
+  // the same logical parent; insertion chrome owns the destination otherwise.
+  if (presence?.kind === 'drag') {
+    const committed = resolveSceneTarget({
+      pageId: state.getActivePageId(),
+      graph: state.getGraph(),
+      components: state.getComponentIndex(),
+      target,
+    });
+    if (
+      !committed?.parentTarget ||
+      sceneTargetKey(committed.parentTarget) !== sceneTargetKey(parentTarget)
+    )
+      return null;
+  }
   const parent = tree
     ? sceneTargetKey(tree.root.target) === sceneTargetKey(parentTarget)
       ? tree.root

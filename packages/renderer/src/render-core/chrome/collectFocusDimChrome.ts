@@ -19,7 +19,7 @@
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { PresenceProvider } from '../../core/PresenceProvider';
+import type { LocalPresenceReader } from '../../core/PresenceProvider';
 import { FOCUS_DIM_ALPHA } from '../../config';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import { degToRad, type FlatFocusDim } from './encodeChrome';
@@ -33,7 +33,7 @@ export interface FocusDimChrome {
 export interface CollectFocusDimChromeInputs {
   focusFrameId: string | null;
   graph: SceneGraphLike;
-  presence: PresenceProvider;
+  presence: LocalPresenceReader;
   worldTransformCache: WorldTransformCache;
 }
 

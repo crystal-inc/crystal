@@ -18,6 +18,7 @@ describe('Token editor opened from a field value', () => {
       { setup },
     );
     expect((screen.getByLabelText('Value') as HTMLInputElement).value).toBe('257');
+    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
     // Still nameless, so it cannot be created yet.
     expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true);
   });

@@ -10,16 +10,22 @@ import {
   WorkspaceEditDeniedError,
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
-import type {
-  AgentSessionEvent,
-  AgentSessionModelOption,
-  AgentSessionSummary,
+import {
+  LocalFileRequestSchema,
+  type AgentSessionEvent,
+  type AgentSessionModelOption,
+  type AgentSessionSummary,
 } from '@repo/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiDeviceConnection } from '@/features/ai-agent/aiExecutionService';
 import { createAgentSessionService } from '@/features/agent/application/agentSessionService';
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
+import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
+import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
+import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { ApiClient } from '@/shared/api/client';
+import { fakeLocalAgentHost } from '../local/_fakeLocalAgentHost';
 
 const crystal: AgentSessionModelOption = {
   id: 'crystal:e2e:scripted',
@@ -138,6 +144,152 @@ describe('agent session service', () => {
     service.dispose();
     h.service.dispose();
   });
+
+  it('previews a picked native file before any message registers it', async () => {
+    const file = {
+      deviceId: 'mac',
+      path: '/Users/test/Photo ć.png',
+      name: 'Photo ć.png',
+      mediaType: 'image/png',
+      modifiedAt: 1000,
+      byteLength: 100,
+      previewUrl: 'crystal-file://original',
+    };
+    let registered = false;
+    const localFile = vi.fn<
+      NonNullable<import('@/platform').LocalAiHost['localFile']>
+    >(async (request) => {
+      if (request.action === 'register') registered = true;
+      return registered ? file : null;
+    });
+    const { agent, service } = setup(connected, undefined, localFile);
+    const toFile = vi.fn(async (): Promise<File> => {
+      throw new Error('native previews must not copy the file into memory');
+    });
+    const source = await resolveAgentAttachmentPreview(
+      service,
+      { documentId: 'd1', sessionId: null },
+      attachmentFromPickedFile({
+        name: file.name,
+        localReference: {
+          name: file.name,
+          path: file.path,
+          previewUrl: 'asset://picked',
+        },
+        toFile,
+      }),
+    );
+    expect(source).toMatchObject({ kind: 'image', src: file.previewUrl });
+    expect(localFile).toHaveBeenCalledWith({
+      action: 'register',
+      path: file.path,
+    });
+    expect(toFile).not.toHaveBeenCalled();
+    expect(agent.createSession).not.toHaveBeenCalled();
+    expect(agent.sendMessage).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  it.each(['account', 'library', 'edit access', 'service'] as const)(
+    'registers a picked native file in its current library and refuses %s retirement',
+    async (retired) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `picked-local-${crypto.randomUUID()}`,
+      });
+      bindWorkspaceDocumentRef(doc, {
+        workspaceId: doc.id,
+        origin: {
+          kind: 'local',
+          accountId: 'picker-owner',
+          libraryId: 'picked-library',
+        },
+      });
+      const authority = createWorkspaceEditAuthority({
+        capabilities: { canView: true, canEdit: true },
+        authorizationVersion: 'picked-library',
+      });
+      bindWorkspaceEditAuthority(doc, authority);
+      setCurrentDoc(doc);
+      const documents = createLocalAgentDocuments();
+      const release = documents.register(doc, fakeLocalAgentHost(doc.id).host);
+      const owner = new AbortController();
+      const h = setup();
+      h.service.dispose();
+      const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+      const file = {
+        deviceId: 'this-mac',
+        path: '/Users/test/Photo%20ć.png',
+        name: 'Photo%20ć.png',
+        mediaType: 'image/png',
+        modifiedAt: 1000,
+        byteLength: 100,
+        previewUrl: 'crystal-file://picked',
+      };
+      const localFile = vi.fn<
+        NonNullable<import('@/platform').LocalAiHost['localFile']>
+      >(async (request) => {
+        LocalFileRequestSchema.parse(request);
+        return file;
+      });
+      const hostedFile = vi.fn();
+      const connectDevice = vi.fn();
+      const captureRequest = vi.fn((documentId?: string, libraryId?: string) => {
+        const captured = documents.capture(
+          documentId!,
+          'picker-owner',
+          libraryId,
+        );
+        return {
+          api,
+          onDevice: true as const,
+          signal: AbortSignal.any([owner.signal, captured.signal]),
+          getAuthorization: vi.fn(),
+        };
+      });
+      const service = createAgentSessionService({
+        api,
+        captureRequest,
+        localDevice: () => ({ localFile, deviceId: async () => file.deviceId }),
+        localFiles: () => hostedFile,
+        connectDevice,
+        uploadBaseUrl: '',
+        getAuthorization: vi.fn(),
+      });
+      const register = () =>
+        service.registerPickedFile({ documentId: doc.id, path: file.path });
+      try {
+        await expect(register()).resolves.toEqual(file);
+        expect(captureRequest).toHaveBeenCalledWith(doc.id, 'picked-library');
+        expect(localFile).toHaveBeenCalledWith({
+          action: 'register',
+          path: file.path,
+        });
+        localFile.mockImplementationOnce(async (request) => {
+          LocalFileRequestSchema.parse(request);
+          if (retired === 'account') owner.abort();
+          else if (retired === 'library') await release();
+          else if (retired === 'service') service.dispose();
+          else
+            authority.update({
+              capabilities: { canView: true, canEdit: false },
+              authorizationVersion: 'view',
+            });
+          return file;
+        });
+        await expect(register()).rejects.toThrow();
+        localFile.mockClear();
+        await expect(register()).rejects.toThrow();
+        expect(localFile).not.toHaveBeenCalled();
+        expect(hostedFile).not.toHaveBeenCalled();
+        expect(connectDevice).not.toHaveBeenCalled();
+      } finally {
+        service.dispose();
+        setCurrentDoc(null);
+        await release();
+        await doc.destroy();
+      }
+    },
+  );
 
   it('sends a native movie by original reference without reading or uploading it', async () => {
     const file = {

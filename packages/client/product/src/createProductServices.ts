@@ -472,8 +472,7 @@ export function createProductServices(options: {
         context.kind === 'local-library' ? context.libraryId : undefined,
       );
     assertFull();
-    if (env.VITE_HOSTED_WORKSPACE_CATALOG !== 'true')
-      return createLocalWorkspaceCatalog();
+    // Full creation and editor access share the authenticated server catalog.
     const opened = await openHostedWorkspaceCatalog({
       baseUrl: env.VITE_API_URL,
       session,

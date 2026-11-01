@@ -29,7 +29,7 @@ describe('app-wide text selection', () => {
   });
 
   it('is restored on every surface meant to be typed into', () => {
-    // The set `isTypingInInput` recognises in shared/utils/keyboard.ts.
+    // The set `isInputTarget` recognises in @repo/shared.
     for (const html of [
       '<input type="text" />',
       '<textarea></textarea>',

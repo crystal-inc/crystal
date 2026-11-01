@@ -829,8 +829,11 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         });
         graph.moveNode('al', 'instance');
       }
+      // Passive parent context is allowed; structural controls remain hidden.
       expect(
-        collectAutoLayoutCanvasChrome({ context, pointer: null }).marks,
+        collectAutoLayoutCanvasChrome({ context, pointer: null }).marks.filter(
+          (mark) => mark.kind !== 'content-dash',
+        ),
       ).toEqual([]);
       drag.onPointerMove(pmove(100, 50), { x: 100, y: 50 }, canvasRect);
       expect(readAutoLayoutInsertion(context)).toBeNull();
@@ -1365,6 +1368,61 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
 });
 
 describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => {
+  it.each(['horizontal', 'vertical'] as const)(
+    'keeps %s source flow order when an Alt-dragged Auto Layout selection was built in reverse',
+    async (direction) => {
+      const { drag, graph, localScene, canvasRect, context } = setup({
+        autoLayout: true,
+        select: ['c2', 'c1'],
+      });
+      const frame = graph.getNode('al')!;
+      graph.updateComponent('al', 'children', {
+        ...frame.components.children!,
+        flexLayout: { ...frame.components.children!.flexLayout!, direction },
+      });
+      graph.updateComponent('al', 'transform', { height: 500 });
+      materializeSceneGeometry(graph, ['al']);
+      reconcileSpatialIndex(graph, context.spatialIndex, new Set(['__all__']));
+      graph.updateComponent('c2', 'appearance', { opacity: 0.5 });
+      const sourceIds = new Set(['c1', 'c2', 'c3']);
+      const opacity = (id: string) =>
+        localScene.getEffectiveNode(id)!.components.appearance.opacity;
+      const start =
+        direction === 'horizontal' ? { x: 150, y: 50 } : { x: 50, y: 150 };
+      const first = { x: start.x + 10, y: start.y + 10 };
+      const end =
+        direction === 'horizontal' ? { x: 350, y: 60 } : { x: 60, y: 350 };
+      press(drag, 'c2', start.x, start.y, {
+        rootIds: ['c2', 'c1'],
+        altKey: true,
+      });
+      drag.onPointerMove(
+        pmove(first.x, first.y, { altKey: true }),
+        first,
+        canvasRect,
+      );
+      drag.onPointerMove(
+        pmove(end.x, end.y, { altKey: true }),
+        end,
+        canvasRect,
+      );
+      const copies = localScene
+        .getEffectiveChildIds('al')
+        .filter((id) => !sourceIds.has(id));
+      expect(copies.map(opacity)).toEqual([1, 0.5]);
+      await drag.onPointerUp(pup());
+      expect(
+        graph
+          .getChildIds('al')
+          .filter((id) => !sourceIds.has(id))
+          .map((id) => graph.getNode(id)!.components.appearance.opacity),
+      ).toEqual([1, 0.5]);
+      expect(graph.getChildIds('al').filter((id) => sourceIds.has(id))).toEqual(
+        ['c1', 'c2', 'c3'],
+      );
+    },
+  );
+
   it('Alt-drag multi-selection commits the merged preview order', async () => {
     const { drag, localScene, graph, rec, canvasRect } = setup({
       autoLayout: true,
@@ -1613,6 +1671,99 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
 });
 
 describe('NodeDragInteraction — alt-duplicate', () => {
+  it.each(['horizontal', 'vertical'] as const)(
+    'preserves a duplicated %s Auto Layout frame and its child hierarchy',
+    async (direction) => {
+      const { drag, graph, localScene, canvasRect, context } = setup({
+        autoLayout: true,
+        select: ['al'],
+      });
+      const layout = {
+        ...graph.getNode('al')!.components.children!.flexLayout!,
+        direction,
+      };
+      graph.updateComponent('al', 'children', {
+        clipContent: false,
+        flexLayout: layout,
+      });
+      graph.updateComponent('c2', 'appearance', { opacity: 0.5 });
+      materializeSceneGeometry(graph, ['al']);
+      reconcileSpatialIndex(graph, context.spatialIndex, new Set(['__all__']));
+      press(drag, 'al', 20, 20, { altKey: true });
+      drag.onPointerMove(
+        pmove(30, 30, { altKey: true }),
+        { x: 30, y: 30 },
+        canvasRect,
+      );
+      drag.onPointerMove(
+        pmove(500, 300, { altKey: true }),
+        { x: 500, y: 300 },
+        canvasRect,
+      );
+      const copy = localScene
+        .getEffectiveChildIds(null)
+        .find((id) => id !== 'al')!;
+      expect(copy).toBeDefined();
+      const children = localScene.getEffectiveChildIds(copy);
+      expect(children).toHaveLength(3);
+      expect(
+        children.map(
+          (id) =>
+            localScene.getEffectiveNode(id)!.components.appearance.opacity,
+        ),
+      ).toEqual([1, 0.5, 1]);
+      expect(
+        localScene.getEffectiveNode(copy)!.components.children!.flexLayout!
+          .direction,
+      ).toBe(direction);
+      await drag.onPointerUp(pup());
+      expect(graph.getChildIds(copy)).toEqual(children);
+      expect(children.every((id) => graph.getNode(id)!.parentId === copy)).toBe(
+        true,
+      );
+      expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+      expect(
+        graph.getNode(copy)!.components.children!.flexLayout!.direction,
+      ).toBe(direction);
+    },
+  );
+
+  it('preserves source sibling order when Alt-dragging a selection made in reverse order', async () => {
+    const { drag, graph, localScene, canvasRect } = setup({
+      second: true,
+      select: ['r2', 'r1'],
+    });
+    graph.updateComponent('r2', 'transform', { width: 60 });
+    const sourceIds = new Set(['r1', 'r2']);
+    const widths = (ids: readonly string[]) =>
+      ids.map(
+        (id) => localScene.getEffectiveNode(id)!.components.transform.width,
+      );
+    expect(widths(graph.getChildIds(null))).toEqual([100, 60]);
+    press(drag, 'r2', 250, 50, { rootIds: ['r2', 'r1'], altKey: true });
+    drag.onPointerMove(
+      pmove(260, 60, { altKey: true }),
+      { x: 260, y: 60 },
+      canvasRect,
+    );
+    drag.onPointerMove(
+      pmove(300, 150, { altKey: true }),
+      { x: 300, y: 150 },
+      canvasRect,
+    );
+    const copies = localScene
+      .getEffectiveChildIds(null)
+      .filter((id) => !sourceIds.has(id));
+    expect(widths(copies)).toEqual([100, 60]);
+    await drag.onPointerUp(pup());
+    expect(
+      graph
+        .getChildIds(null)
+        .filter((id) => !sourceIds.has(id))
+        .map((id) => graph.getNode(id)!.components.transform.width),
+    ).toEqual([100, 60]);
+  });
+
   it('Alt-drags text through a transient ghost and materializes an independent document', async () => {
     const { drag, graph, localScene, rec, canvasRect } = setup({
       select: ['r1'],

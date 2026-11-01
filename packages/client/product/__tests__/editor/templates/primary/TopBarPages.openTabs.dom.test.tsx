@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import {
@@ -21,10 +21,19 @@ const renderPages = () =>
   });
 
 describe('tabs are the open views', () => {
-  it('closes a tab without deleting its document page', async () => {
-    const { user, doc } = await renderPages();
-    await user.click(screen.getByRole('button', { name: 'Close Home' }));
-    expect(tabNames()).toEqual(['Page 1', 'About']);
+  it('closes a foreign page space without deleting pages from the current document', async () => {
+    const { user, doc, tabs } = await renderPages();
+    act(() => {
+      tabs().open(
+        { kind: 'canvas', workspaceId: 'other', pageId: 'other-home' },
+        'Home',
+        'Other',
+      );
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Close Other / Home' }),
+    );
+    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
     expect(doc.getPages().map((page) => page.name)).toEqual([
       'Page 1',
       'Home',
@@ -32,31 +41,51 @@ describe('tabs are the open views', () => {
     ]);
   });
 
-  it('activates the neighbouring tab when the active view closes', async () => {
-    const { user } = await renderPages();
-    await user.click(within(strip()).getByRole('tab', { name: 'Home' }));
-    await user.click(screen.getByRole('button', { name: 'Close Home' }));
+  it('activates the neighbouring tab when the active space closes', async () => {
+    const { user, tabs } = await renderPages();
+    act(() => {
+      tabs().open(
+        { kind: 'canvas', workspaceId: 'other', pageId: 'other-home' },
+        'Home',
+        'Other',
+      );
+    });
+    expect(
+      within(strip()).getByRole('tab', {
+        name: 'Other / Home',
+        selected: true,
+      }),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Close Other / Home' }),
+    );
     expect(
       within(strip()).getByRole('tab', { name: 'About', selected: true }),
     ).toBeTruthy();
   });
 
-  it('returns to the dashboard when the final tab closes', async () => {
+  it('keeps the final document page open and disables deleting it', async () => {
     const { user, doc } = await renderTopBar();
-    await user.click(screen.getByRole('button', { name: 'Close Page 1' }));
-    expect(tabNames()).toEqual([]);
-    expect(screen.getByLabelText('Current screen').textContent).toBe(
-      'dashboard',
-    );
+    expect(screen.queryByRole('button', { name: 'Close Page 1' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Page 1 options' }));
+    const remove = await screen.findByRole('menuitem', { name: 'Delete page' });
+    expect(remove.hasAttribute('disabled')).toBe(true);
+    await user.click(remove);
+    expect(tabNames()).toEqual(['Page 1']);
     expect(doc.getPages()).toHaveLength(1);
   });
 
-  it('reopens a closed page from the pages dialog and appends its tab', async () => {
-    const { user } = await renderPages();
-    await user.click(screen.getByRole('button', { name: 'Close Home' }));
+  it('reopens a previously closed page from the pages dialog in document order', async () => {
+    const { user, tabs } = await renderPages();
+    // Closing a page tab is still supported by the tab controller (for example
+    // through a stored group's Close pages action), while page tabs themselves
+    // expose Rename and Delete page rather than a close control.
+    const home = within(strip()).getByRole('tab', { name: 'Home' });
+    act(() => tabs().close([home.dataset.pageTabId!]));
+    expect(tabNames()).toEqual(['Page 1', 'About']);
     const dialog = await openDocumentPages(user);
     await user.click(within(dialog).getByRole('button', { name: 'Home' }));
-    expect(tabNames()).toEqual(['Page 1', 'About', 'Home']);
+    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
     expect(
       within(strip()).getByRole('tab', { name: 'Home', selected: true }),
     ).toBeTruthy();

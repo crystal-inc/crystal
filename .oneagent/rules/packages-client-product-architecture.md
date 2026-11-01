@@ -31,6 +31,13 @@ apps/web · apps/native  — composition roots: install a ClientHost, render Pro
 
 ## Realtime collaboration ownership
 
+The browser/native service composition opens the workspace catalog through the
+authenticated server bootstrap. The server selects capability 1 (an account-scoped
+legacy catalog) or capability 2 (the authoritative catalog); a client environment
+flag must never select an independent device catalog. File creation/import and
+editor access must use the same account and server authority. Bootstrap failure
+remains a connection failure rather than creating files the editor cannot access.
+
 `workspace/collaboration` owns typed ephemeral room state for the exact acquired
 `WorkspaceDoc`; its view adapters isolate page, pointer, selection and live-edit
 sessions. The authenticated document socket negotiates v3 collaboration while
@@ -76,11 +83,16 @@ The realtime socket continues its own fresh permission checks.
 
 Document sync retains the first preparation error until its exact source is
 ready. A retained foreign-source seed releases only its prerequisite; the new
-source must probe independently. The outbox freezes immutable bytes and reserves
-queue order before hashing. WebKit Blob-storage rejection retries once with the
-existing byte-array format under the same operation identity. Reservation lanes
-are transient, shared by the actual database factory/name, and exclude hashing
-and network work. Quota and unrelated database errors remain failures.
+source must probe independently. The outbox snapshots the exact input view and
+reserves queue order before hashing. Version 3 writes immutable byte arrays once
+in a payload store; status and upload-ticket changes update separate metadata.
+The upgrade preserves legacy inline records, and a successful legacy read
+promotes its exact bytes atomically while preserving concurrent metadata changes.
+An unreadable legacy Blob remains retained for retry. Reservation lanes are
+transient, shared by the actual database factory/name, and exclude hashing and
+network work. Quota and unrelated database errors remain failures. A workspace
+retry reports that workspace's blocked lanes; account-wide drains still report
+their first blocked lane, and account/auth/network failures still reject.
 
 ## Public surface
 
@@ -120,7 +132,7 @@ interface ClientHost {
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
-  sessionCarrier: SessionCarrier; // { kind: 'cookie' } | { kind: 'bearer', load/save/clearRefreshToken }
+  sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
   /** Present only when the shell can place native glass below the webview. */
@@ -147,7 +159,7 @@ A LOCAL document's agent runs on the device instead (see "The agent under the
 AI panel"), for Free and Pro alike, and only ever offers device models.
 
 `sessionCarrier` is how the signed-in session reaches the server. The browser
-host and `native:dev` (a document served over `http://`) use `cookie`: the
+host and a bare native browser preview (a document served over `http://`) use `cookie`: the
 HttpOnly cookie pair plus the in-memory CSRF proof. The packaged native app,
 whose document is served from `tauri://`, uses `bearer`: the server answers
 that origin with a token pair in the body, the access token lives only in the
@@ -236,6 +248,13 @@ of the page." and the selection stays, since it is still on the live page.
 step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
 canvas clipboard for an ordinary paste. Only the native host provides
 `capturePage` today.
+
+`web-import/api/captureClient.createWebLayersCaptureRequest` owns API capture
+format and viewport defaults for both authenticated scoped requests and the
+default client: format 2, 1440 × 900 and the shared display density policy.
+Omitting format 2 selects the server's older paint/effect unions and removes
+gradients and blur effects. Scoped request authorization remains with the
+original catalog runtime.
 
 Both are answered ahead of the click where they can be
 (`browserCaptureSource`, created per tab by `useBrowserCaptureActions`):
@@ -635,7 +654,7 @@ still navigate its own frame, and that request cannot be prevented from inside
 an iframe; Focus restores the twin when the frame loads something it did not
 ask for.
 
-The `focusMode` store holds `{ frameId, device, history }`. `history` is the
+The `focusMode` store holds `{ frameId, device, customWidth, history }`. `history` is the
 frames navigated away from in this session: a twin's `crystal.navigate` pushes,
 `crystal.back` pops, and a navigate target that is not a focusable top-level
 frame on the page becomes a diagnostic instead. The device is one of
@@ -644,6 +663,18 @@ frame on the page becomes a diagnostic instead. The device is one of
 switch through `installFocusModeDocumentScope`, installed by
 `useBootstrapWorkspace`, and on page removal or deletion of the focused frame
 through `FocusTwin`.
+
+The **W** field and right-edge resize handle set a session-local custom preview
+width, shown as **Custom** in the device picker. The existing Auto Layout,
+Fill/Hug, bounds, horizontal Wrap, text sizing and constraints reflow at that
+width; no breakpoint rules are inferred. This changes the viewport only: it
+does not resize authored nodes, write document history, or replace the live
+iframe and its behavior state. The handle accounts for canvas zoom/rotation;
+Escape, lost capture and blur cancel its active drag. Arrow keys adjust width
+while it is focused, and other editor shortcuts remain suspended. Choosing a
+preset or entering/exiting Focus clears the custom width; in-session navigation
+retains it. Height still follows the chosen preset or Full frame. The inner
+main follows actual iframe width even when the session started at a preset.
 
 `FocusTwin` owns one twin session. The iframe is keyed on doc, page, frame and
 device, so entry, a device change and navigate / back REMOUNT it with a fresh
@@ -742,7 +773,15 @@ selected subtrees or a component source they render.
   editability rule.
 - **Open in browser** exports the selection as a standalone document whose
   extra pages are `collectNavigateClosure` of it, so navigate entries work
-  there too.
+  there too. `browserPreviewDocument` presents that document in a sandboxed
+  iframe with view-local 100%, Fit width and Fit viewport (default) modes.
+  The player snapshots the app's chrome theme roles when opened, keeping its
+  compact controls and typography consistent with the surrounding Browser.
+  The export's normalized initial viewport supplies W/H; resizing the Browser
+  pane scales the preview without changing its logical width or reloading its
+  behaviors. W explicitly changes the layout viewport (including Auto Layout
+  and Fill); H is editable in Fit viewport, automatic in the other modes.
+  The wrapped document is charged against the same preview byte budget.
 
 ## The three layers, and the rule that keeps them apart
 
