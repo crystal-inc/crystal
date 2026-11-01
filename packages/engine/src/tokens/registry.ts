@@ -292,6 +292,13 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
           required: true,
         },
         {
+          key: 'opacity',
+          sourceProperty: 'appearance.opacity',
+          visibleFor: ['dropShadow', 'innerShadow'],
+          type: 'opacity',
+          required: false,
+        },
+        {
           key: 'x',
           visibleFor: ['dropShadow', 'innerShadow'],
           type: 'dimension',

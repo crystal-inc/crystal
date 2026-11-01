@@ -4,9 +4,9 @@ import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import { Properties } from '../index';
-import { PropertyInput, ColorInput } from '../inputs';
+import { PropertyInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { ShadowColorOpacityInput } from '../../values/color/ShadowColorOpacityInput';
 import { EffectTypeSelect } from '../../values/effect/EffectTypeSelect';
 import {
   EffectFields,
@@ -129,19 +129,13 @@ export function EffectRow({
             renderField={(field) => {
               if (field === 'color')
                 return (
-                  <InputRow>
-                    <ColorInput
-                      paint={{ type: 'solid', color: effectColor }}
-                      opacity={1}
-                      onPaintChange={(paint) => {
-                        if (paint.type === 'solid')
-                          onUpdate({ color: paint.color });
-                      }}
-                      nodeId={nodeId}
-                      target={target('color')}
-                      ariaLabel={`Effect ${position} color`}
-                    />
-                  </InputRow>
+                  <ShadowColorOpacityInput
+                    nodeId={nodeId}
+                    target={target('color')}
+                    color={effectColor}
+                    label={`Effect ${position}`}
+                    onColorChange={(color) => onUpdate({ color })}
+                  />
                 );
               if (field === 'radius') return radiusInput;
               if (field === 'spread')

@@ -69,9 +69,20 @@ function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
  * re-query it per field — and fails loudly if the registry no longer declares
  * the key a test names, rather than quietly finding nothing.
  */
-async function compositeFields(type: 'typography' | 'effect' | 'stroke') {
+async function compositeFields(
+  type: 'typography' | 'effect' | 'stroke',
+  user: Awaited<ReturnType<typeof renderPanel>>['user'],
+) {
   const fields = registryFields(type);
   const group = await valueGroup();
+  if (type === 'typography') {
+    const advanced = within(group).queryByRole('button', {
+      name: 'Show advanced typography options',
+    });
+    if (advanced) {
+      await user.click(advanced);
+    }
+  }
   return (key: string) => {
     const field = fields.find((candidate) => candidate.key === key);
     if (type === 'effect') {
@@ -119,7 +130,15 @@ async function fillFields(
   // No `clear` first: these are the parts a NEW Token opens blank, and this
   // file's cost is per keystroke — see `renderPanel`.
   for (const [key, source] of entries) {
-    await user.type(field(key), source);
+    const control = field(key);
+    if (key === 'fontWeight' && control.tagName === 'BUTTON') {
+      await user.click(control);
+      await user.click(
+        await screen.findByRole('option', {
+          name: source === '400' ? 'Regular' : source,
+        }),
+      );
+    } else await user.type(control, source);
   }
 }
 
@@ -165,9 +184,11 @@ async function openCreate(
   await user.click(screen.getByRole('button', { name: 'Add token' }));
   const dialog = await screen.findByRole('dialog', { name: 'New Token' });
   if (within(dialog).queryByRole('radio', { name: type }) === null) {
-    await user.click(within(dialog).getByRole('button', { name: 'More' }));
-  }
-  await user.click(within(dialog).getByRole('radio', { name: type }));
+    await user.click(
+      within(dialog).getByRole('combobox', { name: 'More token types' }),
+    );
+    await user.click(await screen.findByRole('option', { name: type }));
+  } else await user.click(within(dialog).getByRole('radio', { name: type }));
   return dialog;
 }
 
@@ -336,7 +357,7 @@ describe('Tokens panel — composite value editors', () => {
     const { user } = await renderPanel();
 
     await openCreate(user, 'Typography');
-    const field = await compositeFields('typography');
+    const field = await compositeFields('typography', user);
 
     const fields = registryFields('typography');
     expect(fields.map((entry) => entry.key)).toContain('paragraphIndent');
@@ -377,7 +398,7 @@ describe('Tokens panel — composite value editors', () => {
     await user.keyboard('type.plain');
     await fillFields(
       user,
-      await compositeFields('typography'),
+      await compositeFields('typography', user),
       TYPOGRAPHY_REQUIRED,
     );
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
@@ -404,13 +425,10 @@ describe('Tokens panel — composite value editors', () => {
     const { user, doc } = await renderPanel();
 
     const dialog = await openCreate(user, 'Effect');
-    const field = await compositeFields('effect');
+    const field = await compositeFields('effect', user);
 
-    // The registry default is already translucent, so the control must SHOW the
-    // alpha rather than present an opaque value the user cannot get back. A
-    // COLOUR part still opens on its default — a swatch has to paint something
-    // — where the numbers beside it now open blank.
-    expect((field('color') as HTMLInputElement).value).toBe('#00000040');
+    // RGB is shown separately from alpha; the persisted source retains both.
+    expect((field('color') as HTMLInputElement).value).toBe('#000000');
 
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('shadow.card');
@@ -436,7 +454,7 @@ describe('Tokens panel — composite value editors', () => {
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.heading');
 
-    const byKey = await compositeFields('typography');
+    const byKey = await compositeFields('typography', user);
 
     // The three parts this case does not otherwise touch are still required,
     // and a new Token opens with them blank.
@@ -476,7 +494,7 @@ describe('Tokens panel — composite value editors', () => {
     // The pill's accessible name is the leaf segment followed by its preview,
     // so anchor on the leaf, don't bound it.
     const editDialog = await openEdit(user, /^heading/);
-    const editField = await compositeFields('typography');
+    const editField = await compositeFields('typography', user);
     await user.clear(editField('fontSize'));
     await user.type(editField('fontSize'), '32');
     await closeEditor(user, editDialog);
@@ -519,7 +537,7 @@ describe('Tokens panel — composite value editors', () => {
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.display');
     const fields = registryFields('typography');
-    const field = await compositeFields('typography');
+    const field = await compositeFields('typography', user);
     await fillFields(user, field, [
       ['fontFamily', 'Inter'],
       ['fontSize', '16'],
@@ -564,7 +582,7 @@ describe('Tokens panel — composite value editors', () => {
 
     // UPDATE the Token; the bound layer follows, still complete.
     const editDialog = await openEdit(user, /^display/);
-    const editField = await compositeFields('typography');
+    const editField = await compositeFields('typography', user);
     await user.clear(editField('paragraphIndent'));
     await user.type(editField('paragraphIndent'), '24');
     await closeEditor(user, editDialog);

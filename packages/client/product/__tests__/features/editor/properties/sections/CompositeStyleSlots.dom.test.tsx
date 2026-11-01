@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { createDefaultStroke } from '@repo/paint';
 import { createTestNode } from '@repo/engine/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { propagateValueSources, type WorkspaceDoc } from '@repo/workspace';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
   attachLiveTestScene,
   clearLiveTestScene,
@@ -111,6 +112,124 @@ describe('composite style slots on section headers', () => {
         .getAttribute('value'),
     ).toBe('shadow.lg');
   });
+
+  it.each(['effect', 'color'] as const)(
+    'overrides %s token alpha independently and restores it after clearing opacity',
+    async (kind) => {
+      const { doc, user } = await renderSections();
+      await doc.atomic('Add opacity', () => {
+        setTestToken(doc.tokenStore, 'styles', 'alpha.soft', {
+          name: 'alpha.soft',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.2' },
+        });
+        setTestToken(doc.tokenStore, 'styles', 'palette.ink', {
+          name: 'palette.ink',
+          type: 'color',
+          value: { type: 'color', source: '#ff000040' },
+        });
+      });
+      if (kind === 'effect') await pickStyle(user, 'Effect 1', 'shadow.lg');
+      await user.click(
+        screen.getByRole('button', { name: 'Effect 1 details' }),
+      );
+      if (kind === 'color') {
+        await user.click(
+          screen.getByRole('button', { name: 'Token binding: Effect 1 color' }),
+        );
+        await user.click(
+          await screen.findByRole('button', { name: 'palette.ink' }),
+        );
+        await user.keyboard('{Escape}');
+      }
+      const expectedSource =
+        kind === 'effect' ? '{shadow.lg}' : '{palette.ink}';
+      expect(
+        screen.getByRole('textbox', { name: 'Effect 1 opacity' }),
+      ).toHaveProperty('value', '25%');
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Use token reference for Effect 1 opacity',
+        }),
+      );
+      await user.click(
+        await screen.findByRole('button', { name: 'alpha.soft' }),
+      );
+      await waitFor(() =>
+        expect(node(doc).components.effects?.effects[0]?.color?.a).toBe(0.2),
+      );
+      const source = () =>
+        Object.values(node(doc).components.valueSources!.sources).find(
+          (s) =>
+            s.source === expectedSource &&
+            (kind === 'color' || s.subField === 'color'),
+        );
+      expect(source()).toMatchObject({
+        source: expectedSource,
+        modifier: { type: 'alpha', value: '{alpha.soft}' },
+      });
+      await runWorkspaceAction(doc, 'Change opacity', (mutation) => {
+        setTestToken(doc.tokenStore, 'styles', 'alpha.soft', {
+          name: 'alpha.soft',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.4' },
+        });
+        propagateValueSources(doc, mutation, new Set(['alpha.soft']));
+      });
+      await waitFor(() =>
+        expect(node(doc).components.effects?.effects[0]?.color?.a).toBe(0.4),
+      );
+      expect(source()?.source).toBe(expectedSource);
+      await runWorkspaceAction(doc, 'Change color source', (mutation) => {
+        const path = kind === 'effect' ? 'shadow.lg' : 'palette.ink';
+        setTestToken(
+          doc.tokenStore,
+          'styles',
+          path,
+          kind === 'effect'
+            ? {
+                name: path,
+                type: 'effect',
+                value: {
+                  type: 'effect',
+                  parts: {
+                    type: 'dropShadow',
+                    color: '#0000ff80',
+                    x: '0',
+                    y: '8',
+                    radius: '24',
+                    spread: '0',
+                  },
+                },
+              }
+            : {
+                name: path,
+                type: 'color',
+                value: { type: 'color', source: '#0000ff80' },
+              },
+        );
+        propagateValueSources(doc, mutation, new Set([path]));
+      });
+      await waitFor(() =>
+        expect(node(doc).components.effects?.effects[0]?.color).toMatchObject({
+          r: 0,
+          g: 0,
+          b: 1,
+          a: 0.4,
+        }),
+      );
+      const input = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
+      await user.clear(input);
+      await user.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(node(doc).components.effects?.effects[0]?.color?.a).toBe(
+          128 / 255,
+        ),
+      );
+      expect(source()).toMatchObject({ source: expectedSource });
+      expect(source()).not.toHaveProperty('modifier');
+    },
+  );
 
   it('the Stroke header offers no style slot — stroke settings live in the section', async () => {
     await renderSections();

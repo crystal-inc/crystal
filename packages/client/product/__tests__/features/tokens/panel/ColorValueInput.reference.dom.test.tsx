@@ -72,6 +72,25 @@ function storedSource(doc: WorkspaceDoc): string | undefined {
 describe('Token editor — a colour authored as a reference', () => {
   afterEach(() => cleanup());
 
+  it('shows six-digit hex without changing stored alpha when focused and blurred', async () => {
+    const { user, doc } = await openModal('#11223380');
+    expect(colorField().value).toBe('#112233');
+    await user.click(colorField());
+    await user.tab();
+    expect(storedSource(doc)).toBe('#11223380');
+  });
+
+  it('editing RGB keeps the separately authored alpha', async () => {
+    const { user, doc } = await openModal('#11223380');
+    await user.clear(colorField());
+    await user.type(colorField(), '#445566');
+    await user.keyboard('{Enter}');
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
+    expect(storedSource(doc)).toBe('#44556680');
+  });
+
   it('typing a {token} reference persists it verbatim', async () => {
     const { user, doc } = await openModal('#000000ff');
 
@@ -122,7 +141,7 @@ describe('Token editor — a colour authored as a reference', () => {
     await openModal(`{${BASE_PATH}}`);
 
     expect(
-      screen.getByRole('img', { name: `Resolved color ${BASE_HEX}` }),
+      screen.getByRole('img', { name: `Resolved color #ff6d00` }),
     ).toBeTruthy();
   });
 

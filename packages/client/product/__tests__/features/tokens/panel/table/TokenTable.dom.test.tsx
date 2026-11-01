@@ -134,7 +134,7 @@ describe('TokenTable', () => {
       table()
         .getByRole('button', { name: 'Value of ink' })
         .getAttribute('title'),
-    ).toBe('Resolved: #0000ffff');
+    ).toBe('Resolved: #0000ff');
   });
 
   it('edits a value cell on click and commits on Enter', async () => {
@@ -195,7 +195,7 @@ describe('TokenTable', () => {
       name: 'Value of accent',
     });
     expect(document.activeElement).toBe(value);
-    expect((value as HTMLInputElement).value).toBe('#3b5bfdff');
+    expect((value as HTMLInputElement).value).toBe('#3b5bfd');
     expect(doc.tokenStore.getTokenLocation(BRAND)).toMatchObject({
       kind: 'Found',
       location: { path: 'accent' },

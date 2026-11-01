@@ -85,6 +85,8 @@ export interface TokenAtomicValueSchema {
  */
 export interface TokenCompositeField {
   readonly key: string;
+  /** Source policy for a computed part with no separate scene Property leg. */
+  readonly sourceProperty?: TokenPropertyTarget;
   readonly type?: TokenType;
   readonly required: boolean;
   readonly options?: readonly string[];

@@ -1,5 +1,7 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { TokenType } from '@repo/engine/tokens';
+import { Select } from '@repo/ui-kit/inputs/Select';
+import { MoreHorizontal } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { TOKEN_TYPE_ICONS } from '../../shared/domain/tokenTypeIcons';
 import type { TokenTypeCatalogEntry } from '../../shared/domain/tokenTypeGroups';
@@ -12,16 +14,11 @@ interface TokenTypeGridProps {
   readonly onChange: (type: TokenType) => void;
 }
 
-/**
- * The type a new Token is created as (spec §4.5): the common types first, the
- * rest of the registry behind "More". Opens already expanded when the chosen
- * type is one of the rest, so the selection is never hidden.
- */
+/** Five common types and one select for the remaining registry entries. */
 export function TokenTypeGrid({ value, onChange }: TokenTypeGridProps) {
   const labelId = useId();
-  const [showMore, setShowMore] = useState(
-    () => value !== null && MORE.some((entry) => entry.type === value),
-  );
+  const other = MORE.find((entry) => entry.type === value);
+  const OtherIcon = other ? TOKEN_TYPE_ICONS[other.type] : MoreHorizontal;
 
   const option = (entry: TokenTypeCatalogEntry) => {
     const Icon = TOKEN_TYPE_ICONS[entry.type];
@@ -52,24 +49,34 @@ export function TokenTypeGrid({ value, onChange }: TokenTypeGridProps) {
       <span id={labelId} className='text-property-label text-app-label-muted'>
         Type
       </span>
-      <div
-        role='radiogroup'
-        aria-labelledby={labelId}
-        className='grid grid-cols-3 gap-1'
-      >
-        {COMMON.map(option)}
-        {showMore ? MORE.map(option) : null}
+      <div className='grid grid-cols-3 gap-1'>
+        <div role='radiogroup' aria-labelledby={labelId} className='contents'>
+          {COMMON.map(option)}
+        </div>
+        <Select
+          aria-label='More token types'
+          value={other?.type ?? ''}
+          placeholder='More'
+          options={MORE.map((entry) => ({
+            value: entry.type,
+            label: entry.label,
+          }))}
+          onChange={(type) => {
+            const entry = MORE.find((candidate) => candidate.type === type);
+            if (entry) onChange(entry.type);
+          }}
+          leadingIcon={
+            <OtherIcon aria-hidden='true' size={12} strokeWidth={1.5} />
+          }
+          menuMinWidth={184}
+          menuZIndex={60}
+          menuSurface='floating'
+          className={cn(
+            'h-7 min-w-0 gap-1 px-1.5 text-caption',
+            other && 'bg-foreground! text-primary-foreground',
+          )}
+        />
       </div>
-      {showMore ? null : (
-        <button
-          type='button'
-          aria-expanded={false}
-          onClick={() => setShowMore(true)}
-          className='self-start text-caption text-app-label-muted hover:text-foreground'
-        >
-          More
-        </button>
-      )}
     </div>
   );
 }

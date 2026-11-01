@@ -29,6 +29,10 @@ function Typography() {
 
 it('displays a referenced enum part and lets the user replace it with a literal option', async () => {
   const { user } = await renderWithDoc(<Typography />);
+  expect(screen.queryByRole('combobox', { name: 'Text case' })).toBeNull();
+  await user.click(
+    screen.getByRole('button', { name: 'Show advanced typography options' }),
+  );
   const input = screen.getByRole('combobox', { name: 'Text case' });
   expect(input).toHaveProperty('value', '{case.upper}');
   await user.selectOptions(input, 'lower');

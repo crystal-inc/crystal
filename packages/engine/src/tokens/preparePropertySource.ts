@@ -914,6 +914,8 @@ function prepareEffect(
   );
   const overridden = new Set<string>();
   for (const field of compositeFieldsForParts('effect', part)) {
+    // Opacity is the color's alpha override, not a separate rendered effect leg.
+    if (field.key === 'opacity') continue;
     const authoredPart = part[field.key];
     if (authoredPart === undefined) {
       if (field.required)
@@ -952,17 +954,38 @@ function prepareEffect(
       overridden.add(field.key);
       continue;
     }
+    const propertyModifier =
+      field.key === 'color'
+        ? (input.modifier ??
+          (input.preserveOverrides ? existingSource?.modifier : undefined))
+        : undefined;
     const result = preparePropertySourceValue({
       ...input,
       currentNode: evaluationNode,
       bindingTarget,
       authoredSource: authoredPart,
-      modifier: field.key === 'color' ? input.modifier : undefined,
+      modifier:
+        field.key === 'color'
+          ? (propertyModifier ??
+            (part.opacity === undefined
+              ? undefined
+              : {
+                  type: 'alpha',
+                  value: part.opacity,
+                  space: 'srgb',
+                }))
+          : undefined,
     });
     if (!result.ok)
       return compositePartFailure(propertyTarget, field.key, result);
     prepared.set(field.key, result.value);
-    sourceIntents.push(compositeSourceIntent(input, bindingTarget, field.key));
+    sourceIntents.push(
+      compositeSourceIntent(
+        { ...input, modifier: propertyModifier },
+        bindingTarget,
+        field.key,
+      ),
+    );
   }
   const values = Object.fromEntries(
     [...prepared].map(([key, value]) => [key, value.resolvedValue]),

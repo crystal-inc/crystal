@@ -13,6 +13,82 @@ import {
 } from '../../src/tokens/serialization/valueCodec';
 
 describe('Effect tokens', () => {
+  it.each([undefined, '20%', '{alpha.soft}'])(
+    'inherits color alpha unless opacity %s overrides it',
+    (opacity) => {
+      const value = {
+        type: 'effect' as const,
+        parts: {
+          type: 'dropShadow' as const,
+          color: '{ink}',
+          x: '0',
+          y: '4',
+          radius: '8',
+          spread: '0',
+          ...(opacity === undefined ? {} : { opacity }),
+        },
+      };
+      const values = new Map<string, TokenValue>([
+        ['ink', { type: 'color', source: '#ff000080' }],
+        ['alpha.soft', { type: 'opacity', source: '0.2' }],
+        ['effects.card', value],
+      ]);
+      expect(
+        TOKEN_DOMAIN.prepare({ type: 'effect', value }, { values }).ok,
+      ).toBe(true);
+      expect(
+        parseTokenValue(serializeTokenValue(value, 'effect'), 'effect'),
+      ).toEqual(value);
+      const alpha = opacity === undefined ? 128 / 255 : 0.2;
+      expect(
+        resolveTokenValue(
+          value,
+          'effect',
+          new Map(
+            [...values].map(([name, tokenValue]) => [
+              name,
+              { name, type: tokenValue.type, value: tokenValue },
+            ]),
+          ),
+        ),
+      ).toMatchObject({
+        kind: 'Resolved',
+        value: { color: { r: 1, g: 0, b: 0, a: alpha } },
+      });
+      const node = createTestNode('rect', {
+        effects: {
+          effects: [
+            {
+              referenceId: 'shadow',
+              type: 'dropShadow',
+              radius: 0,
+              visible: true,
+            },
+          ],
+        },
+      });
+      const result = preparePropertySource({
+        sceneTarget: { kind: 'node', nodeId: node.id },
+        bindingTarget: {
+          kind: 'composite',
+          property: 'effect.all',
+          effectKey: 'shadow',
+        },
+        authoredSource: '{effects.card}',
+        tokenSnapshot: { values, enabledPaths: new Set(values.keys()) },
+        environment: { baseFontSize: 16 },
+        currentNode: node,
+      });
+      expect(result.ok).toBe(true);
+      if (result.ok)
+        expect(
+          result.value.intents.find((i) => i.kind === 'replace-collection'),
+        ).toMatchObject({
+          items: [{ color: { r: 1, g: 0, b: 0, a: alpha } }],
+        });
+    },
+  );
+
   it.each(['number', 'dimension', 'spacing'] as const)(
     'authors and applies a Blur radius referencing a %s token',
     (type) => {

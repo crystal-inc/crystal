@@ -81,6 +81,8 @@ export type ResolvedEffectValue =
   | { readonly type: 'blur' | 'backgroundBlur'; readonly radius: number }
   | {
       readonly type: 'dropShadow' | 'innerShadow';
+      /** Omitted inherits the color alpha; a source overrides it. */
+      readonly opacity?: string;
       readonly radius: number;
       readonly color: RGBA;
       readonly x: number;
@@ -187,6 +189,8 @@ export type EffectPart =
   | { readonly type: 'blur' | 'backgroundBlur'; readonly radius: string }
   | {
       readonly type: 'dropShadow' | 'innerShadow';
+      /** Omitted inherits the color alpha; a source overrides it. */
+      readonly opacity?: string;
       readonly radius: string;
       readonly color: string;
       readonly x: string;
