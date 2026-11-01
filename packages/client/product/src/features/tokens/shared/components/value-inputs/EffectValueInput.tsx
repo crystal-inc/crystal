@@ -39,6 +39,15 @@ export function EffectValueInput({
   const color = useResolvedColor({ type: 'color', source: entry?.color ?? '' });
   const fields = compositeFieldsForParts('effect', { ...entry, type });
 
+  function changeOpacity(opacity: string | undefined) {
+    const parts = { ...entry };
+    delete parts.opacity;
+    onChange({
+      type: 'effect',
+      parts: { ...parts, type, ...(opacity === undefined ? {} : { opacity }) },
+    });
+  }
+
   function changeType(nextType: typeof type) {
     const defaults = getDefaultTokenValue('effect');
     const seed = 'parts' in defaults ? defaults.parts : {};
@@ -90,18 +99,8 @@ export function EffectValueInput({
                 <OpacitySourceInput
                   source={entry?.opacity}
                   opacity={color?.kind === 'color' ? color.rgba.a : 1}
-                  onChange={(opacity) => {
-                    const parts = { ...entry };
-                    delete parts.opacity;
-                    onChange({
-                      type: 'effect',
-                      parts: {
-                        ...parts,
-                        type,
-                        ...(opacity === undefined ? {} : { opacity }),
-                      },
-                    });
-                  }}
+                  onDraftChange={changeOpacity}
+                  onChange={changeOpacity}
                 />
               }
             />

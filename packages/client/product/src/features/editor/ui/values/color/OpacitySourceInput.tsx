@@ -10,11 +10,14 @@ export function OpacitySourceInput({
   source,
   opacity,
   onChange,
+  onDraftChange,
   label = 'Opacity',
 }: {
   readonly source: string | undefined;
   readonly opacity: number;
   readonly onChange: (source: string | undefined) => void;
+  /** Token forms validate the live draft before permitting submission. */
+  readonly onDraftChange?: (source: string | undefined) => void;
   readonly label?: string;
 }) {
   const doc = useWorkspaceDoc();
@@ -69,7 +72,10 @@ export function OpacitySourceInput({
       >
         <ValueSourceInput
           text={draft ?? display}
-          onTextChange={setDraft}
+          onTextChange={(text) => {
+            setDraft(text);
+            onDraftChange?.(text.trim() || undefined);
+          }}
           onCommit={(text) => {
             if (draft !== null) commit(text);
           }}
