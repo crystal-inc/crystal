@@ -195,13 +195,15 @@ jobs:
       - name: Test deployment contracts with isolated fixtures
         run: node --test deploy/ovh/__tests__/*.test.mjs
 
-      - name: Controlled fresh release build and provenance
-        run: node deploy/ovh/build-release.mjs
-
       - name: Typecheck the server
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter server check-types
+
+      # Typechecking can write incremental state under dist; clear it before
+      # recording the final release artifacts and their provenance.
+      - name: Controlled fresh release build and provenance
+        run: node deploy/ovh/build-release.mjs
 
       - name: Package the release
         id: package
