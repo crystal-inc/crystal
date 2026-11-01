@@ -125,3 +125,5 @@ export * from './agent/artifacts';
 export * from './local-ai/files';
 
 export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';
+
+export { NativeTurnEventSchema, NativeUserContentPartSchema, type NativeTurnEvent, type NativeUserContentPart } from './local-ai/native-turn';
