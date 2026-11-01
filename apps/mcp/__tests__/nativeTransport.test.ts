@@ -36,6 +36,7 @@ function textOf(result: CallToolResult): string {
 }
 
 // Exercises the distributed executable and real MCP/host HTTP transports.
+// Serial reconnect grace periods need a cumulative budget beyond 60 seconds.
 test('packaged native and stdio transports preserve discovery, ownership and reconnects', async () => {
   const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-io-'));
   const hostOrigin = 'tauri://localhost';
@@ -997,7 +998,7 @@ syncBuiltinESMExports();
     await closeServer(backend);
     await rm(home, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);
 
 test('native control pipe mints scoped proofs only for an authenticated installation relay', async () => {
   const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-local-proof-'));
