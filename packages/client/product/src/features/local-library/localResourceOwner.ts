@@ -1,4 +1,4 @@
-import { createCacheScope, sha256 } from '@repo/shared';
+import { createCacheScope, devTrace, sha256 } from '@repo/shared';
 import {
   scanTextNodeFontUsages,
   type UsedFontUsage,
@@ -19,10 +19,16 @@ export interface LocalFontSource extends Omit<WorkspaceFontResource, 'id'> {
   readonly hash: string;
   readonly variable?: boolean;
 }
+/**
+ * What a load attempt established. `unknown-family` is permanent: the font
+ * catalog has no such family, so nothing can ever be fetched for it (a
+ * catalog family that fails to load rejects instead).
+ */
+export type LocalFontLoadOutcome = 'loaded' | 'unknown-family';
 interface FontPorts {
   initialize?(): Promise<void>;
   current(): readonly LocalFontSource[];
-  load(usage: UsedFontUsage): Promise<void>;
+  load(usage: UsedFontUsage): Promise<LocalFontLoadOutcome>;
   restore(resource: WorkspaceFontResource): Promise<void>;
 }
 const defaultFonts: FontPorts = {
@@ -43,6 +49,7 @@ const defaultFonts: FontPorts = {
     })),
   async load(usage) {
     const loader = getSharedFontLoader();
+    if (!loader.knowsFamily(usage.family)) return 'unknown-family';
     if (
       !getAllRegistered().some(
         (font) =>
@@ -62,6 +69,7 @@ const defaultFonts: FontPorts = {
         ),
       ),
     );
+    return 'loaded';
   },
   async restore(resource) {
     await registerFont(
@@ -224,13 +232,25 @@ export function createLocalResourceOwner(
             ([from, to]) => codepoint >= from && codepoint <= to,
           ),
       );
+    let outcome: LocalFontLoadOutcome = 'loaded';
     if (
       !exact.length ||
       usage.codepoints.some((codepoint) => !covers(codepoint))
     )
-      await fonts.load(usage);
+      outcome = await fonts.load(usage);
     const current = fonts.current(),
       used = current.filter((font) => match(font, usage));
+    // A family neither the catalog nor this file has is not a storage
+    // failure: nothing could ever be stored for it, so the usage finishes
+    // degraded and the renderer keeps drawing its fallback face.
+    if (!used.length && outcome === 'unknown-family') {
+      devTrace('workspace.local-font-unknown-family', () => ({
+        family: usage.family,
+        weight: usage.weight,
+        italic: usage.italic,
+      }));
+      return;
+    }
     if (!used.length)
       throw new LocalResourceUnavailableError(
         `The required font “${usage.family}” is unavailable. Connect to the internet and retry.`,
