@@ -15,9 +15,9 @@ import {
   type CompositePropertySourceDefinition,
   type TokenPropertyContractDefinition,
   type TokenResolvedKind,
-  type CompositePropertyProjectionTarget,
 } from './propertyContracts';
 import type {
+  TokenPropertyTarget,
   TokenAuthoringSchema,
   TokenStandardMapping,
   TokenValue,
@@ -33,6 +33,7 @@ type UntrustedTokenValueSchema =
       readonly cardinality: 'one' | 'one-or-many';
       readonly fields: readonly {
         readonly key: string;
+        readonly sourceProperty?: TokenPropertyTarget;
         readonly type?: string;
         readonly required: boolean;
         readonly options?: readonly string[];
@@ -256,14 +257,20 @@ function validatesColorModifier(
 export type TokenValueSourceExpectation = readonly [
   source: string,
   expectedType: string,
-  property?: CompositePropertyProjectionTarget,
+  property?: TokenPropertyTarget,
 ];
 
 /** A composite part uses the same Property contract as its inspector field. */
 export function compositeFieldProperty(
-  definition: Pick<TokenRegistryDefinition, 'appliesTo'>,
+  definition: Pick<TokenRegistryDefinition, 'appliesTo' | 'value'>,
   key: string,
-): CompositePropertyProjectionTarget | null {
+): TokenPropertyTarget | null {
+  if (definition.value.kind === 'composite') {
+    const field = definition.value.fields.find(
+      (candidate) => candidate.key === key,
+    );
+    if (field?.sourceProperty) return field.sourceProperty;
+  }
   const contracts: Readonly<Record<string, TokenPropertyContractDefinition>> =
     TOKEN_PROPERTY_CONTRACTS;
   for (const target of definition.appliesTo) {
@@ -386,7 +393,10 @@ function validateCompositeProjection(
     }
     projectedFields.set(field.key, field);
   }
-  const registeredKeys = [...registeredFields.keys()].sort();
+  const registeredKeys = [...registeredFields]
+    .filter(([, field]) => field.sourceProperty === undefined)
+    .map(([key]) => key)
+    .sort();
   const projectedKeys = [...projectedFields.keys()].sort();
   if (registeredKeys.join('\0') !== projectedKeys.join('\0')) {
     fail(
@@ -395,7 +405,12 @@ function validateCompositeProjection(
     );
   }
 
-  for (const [key, projection] of projectedFields) {
+  const sourceFields = definition.value.fields.flatMap((field) =>
+    field.sourceProperty === undefined
+      ? []
+      : [[field.key, { property: field.sourceProperty }] as const],
+  );
+  for (const [key, projection] of [...projectedFields, ...sourceFields]) {
     const field = registeredFields.get(key)!;
     const fieldResolvedKind = compositeFieldResolvedKind(field, byType);
     const legContract = (

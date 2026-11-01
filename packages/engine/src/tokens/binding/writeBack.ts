@@ -594,8 +594,17 @@ export function resolveAndWriteSource(
       subField
     ];
     if (part === undefined) return false;
-    const literal = resolvedValueToParsedLiteral(part as ResolvedValue);
+    let literal = resolvedValueToParsedLiteral(part as ResolvedValue);
     if (!literal) return false;
+    if (modifier && literal.type === 'color') {
+      const color = applyColorModifier(
+        literal.rgba,
+        modifier,
+        makeEvalContext(context, new Set(), undefined, baseFontSize),
+      );
+      if (!color) return false;
+      literal = { type: 'color', rgba: color };
+    }
     writeResolvedValue(graph, nodeId, target, literal, baseFontSize, path);
     return true;
   }

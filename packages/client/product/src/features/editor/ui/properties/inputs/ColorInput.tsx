@@ -208,7 +208,13 @@ export function ColorInput({
           sceneTarget: { kind: 'node', nodeId },
           bindingTarget: sampleTarget,
           authoredSource: source?.source ?? null,
-          modifier: source?.modifier,
+          modifier:
+            source?.modifier ??
+            (source &&
+            sampleTarget.kind === 'effect' &&
+            binding?.modifier?.type === 'alpha'
+              ? binding.modifier
+              : undefined),
           ...(sampleTarget.kind === 'fill' &&
           requireGraph().getNode(nodeId)?.components.text
             ? { textFillScope: true }

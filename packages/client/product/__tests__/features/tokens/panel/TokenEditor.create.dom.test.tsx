@@ -2,7 +2,7 @@
  * Integration test — the create flow of the anchored Token editor.
  *
  * The type arrives preselected from the type Section whose `+` opened the
- * editor (a create may still re-pick it on the type grid until it is saved).
+ * editor; a group-specific create keeps that type fixed.
  * What this file pins is that whatever type the form was opened for is the type
  * that gets stored — composites included, with no specialization step and no
  * scope selection on the way.
@@ -55,15 +55,45 @@ async function typeValue(user: UserEvent, value: string) {
 async function typeField(user: UserEvent, label: string, value: string) {
   const field = screen.getByLabelText(label) as HTMLInputElement;
   await user.click(field);
-  await user.clear(field);
-  await user.keyboard(value);
+  if (field.tagName === 'BUTTON') {
+    await user.click(
+      await screen.findByRole('option', {
+        name: value === '400' ? 'Regular' : value,
+      }),
+    );
+  } else {
+    await user.clear(field);
+    await user.keyboard(value);
+  }
 }
 
 describe('Token editor — create flow', () => {
   afterEach(() => cleanup());
 
+  it('offers five common types and creates another type through the sixth select tile', async () => {
+    const { user, doc } = await openCreateModal();
+    expect(
+      screen.getAllByRole('radio').map((option) => option.textContent),
+    ).toEqual(['Color', 'Sizing', 'Spacing', 'Typography', 'Effect']);
+    await user.click(
+      screen.getByRole('combobox', { name: 'More token types' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'Number' }));
+    expect(
+      screen.getByRole('combobox', { name: 'More token types' }).textContent,
+    ).toContain('Number');
+    await typeName(user, 'count');
+    await typeValue(user, '12');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(getTestToken(doc.tokenStore, SET_ID, 'count')?.type).toBe('number');
+  });
+
   it('stores the type the form was opened for', async () => {
     const { user, doc } = await openCreateModal('spacing');
+    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'More token types' }),
+    ).toBeNull();
 
     await typeName(user, 'gap');
     await typeValue(user, '8');
@@ -143,8 +173,8 @@ describe('Token editor — create flow', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(
-      within(dialog).getByRole('radiogroup', { name: 'Type' }),
-    ).toBeTruthy();
+      within(dialog).queryByRole('radiogroup', { name: 'Type' }),
+    ).toBeNull();
     expect(within(dialog).queryByText('Scoping')).toBeNull();
     expect(within(dialog).queryByText(/scope/i)).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Stroke' })).toBeNull();

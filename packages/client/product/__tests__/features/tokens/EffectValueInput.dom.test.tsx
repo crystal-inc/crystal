@@ -29,6 +29,46 @@ function Harness() {
 }
 
 describe('Effect token editor', () => {
+  it('inherits shadow alpha and overrides it with an opacity token without replacing color', async () => {
+    const { user } = await renderWithDoc(<Harness />, {
+      setup: (doc) => {
+        doc.tokenStore.addSet({ id: 'alpha', name: 'Alpha', tokens: {} });
+        setTestToken(doc.tokenStore, 'alpha', 'alpha.soft', {
+          name: 'alpha.soft',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.2' },
+        });
+      },
+    });
+    expect(screen.getByRole('textbox', { name: 'Opacity' })).toHaveProperty(
+      'value',
+      '25%',
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Use token reference for Opacity' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'alpha.soft' }));
+    expect(
+      screen.getByRole('status', { name: 'Authored effect' }).textContent,
+    ).toContain('"opacity":"{alpha.soft}"');
+    expect(
+      screen.getByRole('status', { name: 'Authored effect' }).textContent,
+    ).toContain('"color":"#00000040"');
+    await user.type(screen.getByRole('textbox', { name: 'Opacity' }), ' + ');
+    await user.click(
+      screen.getByRole('button', { name: 'Use token reference for Opacity' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'alpha.soft' }));
+    expect(
+      screen.getByRole('status', { name: 'Authored effect' }).textContent,
+    ).toContain('"opacity":"{alpha.soft} + {alpha.soft}"');
+    await user.clear(screen.getByRole('textbox', { name: 'Opacity' }));
+    await user.keyboard('{Enter}');
+    expect(
+      screen.getByRole('status', { name: 'Authored effect' }).textContent,
+    ).not.toContain('"opacity":');
+  });
+
   it('offers Number, Dimension and Spacing for Blur, excluding unrelated types', async () => {
     const { user } = await renderWithDoc(<Harness />, {
       setup: (doc) => {

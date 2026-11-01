@@ -679,7 +679,7 @@ const HEX_COLOR = 'Hex color';
 const SAVE_TOKEN = 'Create';
 const CANCEL_TOKEN = 'Cancel';
 const CLOSE_TOKEN_EDITOR = 'Close token editor';
-const MORE_TYPES = 'More';
+const MORE_TYPES = 'More token types';
 const MORE_MENU = 'More token options';
 const VIEW_TABLE = 'Table';
 const VIEW_LIST = 'List';
@@ -705,10 +705,10 @@ const EDIT_TOKEN_ROW = 'Edit';
 /** The type-grid entries visible before "More" (spec §4.5). */
 const COMMON_TYPE_LABELS: ReadonlySet<string> = new Set([
   'Color',
+  'Sizing',
   'Spacing',
-  'Border radius',
-  'Font size',
   'Typography',
+  'Effect',
 ]);
 
 /**
@@ -1487,8 +1487,8 @@ export async function openNewTokenForm(
   const label = TOKEN_TYPE_LABEL[type];
   if (!COMMON_TYPE_LABELS.has(label)) {
     await (await form.property(MORE_TYPES)).click();
-  }
-  await (await form.property(label)).click();
+    await (await listboxOption(label)).click();
+  } else await (await form.property(label)).click();
   return form;
 }
 

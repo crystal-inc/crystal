@@ -136,6 +136,8 @@ function serializeSingleEffectPart(part: EffectPart): Record<string, unknown> {
   };
   if (part.type === 'dropShadow' || part.type === 'innerShadow') {
     out.color = serializeColorSource(part.color);
+    if (part.opacity !== undefined)
+      out.opacity = serializeDimensionSource(part.opacity);
     out.x = serializeDimensionSource(part.x);
     out.y = serializeDimensionSource(part.y);
     out.spread = serializeDimensionSource(part.spread);
@@ -291,6 +293,9 @@ function parseSingleEffectPart(obj: Record<string, unknown>): EffectPart {
     type,
     radius,
     color: valueToSource(obj.color, 'color'),
+    ...(obj.opacity === undefined
+      ? {}
+      : { opacity: valueToSource(obj.opacity, 'opacity') }),
     x: valueToSource(obj.x, 'dimension'),
     y: valueToSource(obj.y, 'dimension'),
     spread: valueToSource(obj.spread, 'dimension'),

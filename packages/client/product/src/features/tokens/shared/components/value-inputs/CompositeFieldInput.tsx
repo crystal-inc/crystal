@@ -1,4 +1,4 @@
-import { useId, type ReactElement } from 'react';
+import { useId, type ReactElement, type ReactNode } from 'react';
 import {
   type TokenCompositeField,
   type TokenType,
@@ -34,6 +34,8 @@ interface CompositeFieldInputProps {
   labelWidth?: string;
   label?: string;
   layout?: 'row' | 'inline' | 'control';
+  children?: ReactNode;
+  labelAdornment?: ReactNode;
 }
 
 /**
@@ -52,19 +54,24 @@ export function CompositeFieldInput({
   labelWidth = 'w-24',
   label = compositeFieldLabel(field.key),
   layout = 'row',
+  children,
+  labelAdornment,
 }: CompositeFieldInputProps) {
   const id = useId();
   const control = compositeFieldControl(field);
   const contract = compositeFieldContract(compositeType, field.key);
-  const rawControl = renderControl({
-    control,
-    field,
-    id,
-    source,
-    onChange,
-    compatibleTypes: contract?.types ?? [],
-    inline: layout === 'inline',
-  });
+  const rawControl =
+    children ??
+    renderControl({
+      control,
+      field,
+      id,
+      label,
+      source,
+      onChange,
+      compatibleTypes: contract?.types ?? [],
+      inline: layout === 'inline',
+    });
 
   const controlInput =
     contract && contract.types.length > 0 ? (
@@ -88,7 +95,7 @@ export function CompositeFieldInput({
     return (
       <InputRow>
         <label htmlFor={id} className='text-caption text-app-label-muted'>
-          {label}
+          {labelAdornment ?? label}
         </label>
         {controlInput}
       </InputRow>
@@ -99,7 +106,7 @@ export function CompositeFieldInput({
         htmlFor={id}
         className={`text-caption text-[var(--foreground-muted)] ${labelWidth} shrink-0`}
       >
-        {label}
+        {labelAdornment ?? label}
       </label>
       {controlInput}
     </div>
@@ -121,6 +128,7 @@ function renderControl({
   control,
   field,
   id,
+  label,
   source,
   onChange,
   compatibleTypes,
@@ -130,6 +138,7 @@ function renderControl({
   control: CompositeFieldControl;
   field: TokenCompositeField;
   id: string;
+  label: string;
   source: string;
   onChange: (source: string) => void;
   compatibleTypes: readonly TokenType[];
@@ -142,6 +151,7 @@ function renderControl({
       return (
         <TokenSelect
           id={id}
+          aria-label={label}
           className={inputClass}
           value={source}
           onChange={(event) => onChange(event.target.value)}
@@ -176,6 +186,7 @@ function renderControl({
       return (
         <ValueSourceInput
           id={id}
+          ariaLabel={label}
           className={cn(TOKEN_INPUT_CLASS, 'w-full', inputClass)}
           containerClassName='min-w-0 flex-1'
           text={source}

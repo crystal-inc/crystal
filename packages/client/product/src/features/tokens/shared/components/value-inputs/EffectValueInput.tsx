@@ -8,6 +8,9 @@ import {
 } from '@/features/editor/ui/values/effect/EffectFields';
 import { EffectTypeSelect } from '@/features/editor/ui/values/effect/EffectTypeSelect';
 import { isEffectType } from '@/features/editor/ui/values/effect/effectPresentation';
+import { useResolvedColor } from '@/features/editor/core/values/hooks';
+import { ColorOpacityRow } from '@/features/editor/ui/values/color/ColorOpacityRow';
+import { OpacitySourceInput } from '@/features/editor/ui/values/color/OpacitySourceInput';
 import { CompositeFieldInput } from './CompositeFieldInput';
 import {
   type CompositeEntry,
@@ -33,6 +36,7 @@ export function EffectValueInput({
   const entry = value.parts as CompositeEntry | undefined;
   const type =
     entry?.type && isEffectType(entry.type) ? entry.type : 'dropShadow';
+  const color = useResolvedColor({ type: 'color', source: entry?.color ?? '' });
   const fields = compositeFieldsForParts('effect', { ...entry, type });
 
   function changeType(nextType: typeof type) {
@@ -41,6 +45,7 @@ export function EffectValueInput({
     const next: Record<string, string> = { type: nextType };
     for (const field of compositeFieldsForParts('effect', next)) {
       if (field.key === 'type') continue;
+      if (!field.required && entry?.[field.key] === undefined) continue;
       next[field.key] =
         entry?.[field.key] ??
         (seed as CompositeEntry)[field.key] ??
@@ -51,7 +56,9 @@ export function EffectValueInput({
 
   return (
     <div className='flex flex-col gap-1.5'>
-      <EffectTypeSelect type={type} onChange={changeType} />
+      <div className='flex min-w-0 items-center'>
+        <EffectTypeSelect type={type} onChange={changeType} />
+      </div>
       <EffectFields
         type={type}
         renderField={(key) => {
@@ -59,7 +66,7 @@ export function EffectValueInput({
             (candidate) => candidate.key === FIELD_KEYS[key],
           );
           if (!field) return null;
-          return (
+          const input = (
             <CompositeFieldInput
               key={field.key}
               compositeType='effect'
@@ -72,6 +79,30 @@ export function EffectValueInput({
                   type: 'effect',
                   parts: { ...entry, type, [field.key]: source },
                 })
+              }
+            />
+          );
+          if (key !== 'color') return input;
+          return (
+            <ColorOpacityRow
+              color={input}
+              opacity={
+                <OpacitySourceInput
+                  source={entry?.opacity}
+                  opacity={color?.kind === 'color' ? color.rgba.a : 1}
+                  onChange={(opacity) => {
+                    const parts = { ...entry };
+                    delete parts.opacity;
+                    onChange({
+                      type: 'effect',
+                      parts: {
+                        ...parts,
+                        type,
+                        ...(opacity === undefined ? {} : { opacity }),
+                      },
+                    });
+                  }}
+                />
               }
             />
           );

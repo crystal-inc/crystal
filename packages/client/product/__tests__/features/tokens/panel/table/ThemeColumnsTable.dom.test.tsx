@@ -120,12 +120,12 @@ describe('ThemeColumnsTable', () => {
       table()
         .getByRole('button', { name: 'Light value of bg' })
         .getAttribute('title'),
-    ).toBe('#ffffffff\nSet: light-colors');
+    ).toBe('#ffffff\nSet: light-colors');
     expect(
       table()
         .getByRole('button', { name: 'Dark value of bg' })
         .getAttribute('title'),
-    ).toBe('#000000ff\nSet: dark-colors');
+    ).toBe('#000000\nSet: dark-colors');
   });
 
   it('shows the actual shared value in both theme columns', async () => {

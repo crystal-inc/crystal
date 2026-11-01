@@ -1,4 +1,8 @@
 import { useState, type AriaAttributes } from 'react';
+import {
+  formatColorSource,
+  formatResolved,
+} from '@/features/editor/core/values/resolve/format';
 import { rgbaToHex8, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch } from '@repo/ui-kit/color';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
@@ -200,7 +204,7 @@ function ColorSourceInput({
   >({
     external: value,
     format: colorSourceText,
-    parse: parseColorSource,
+    parse: (input) => parseColorSource(input, cssToRgba(value.source)?.a),
     onCommit: (source) => onChange({ ...value, source }),
   });
 
@@ -217,19 +221,9 @@ function ColorSourceInput({
   );
 }
 
-/**
- * What the field shows when idle.
- *
- * A reference is shown VERBATIM — it is the thing the author wrote, and there
- * is no normal form of it to prefer. A literal is normalized to eight-digit
- * hex, alpha included, the same way a composite's colour part is. Anything that
- * is neither is also shown verbatim, so a typo stays on screen to be corrected
- * instead of being replaced by the black it does not mean.
- */
+/** Presentation omits alpha; the persisted source remains untouched until edited. */
 function colorSourceText(value: PrimitiveTokenValue<'color'>): string {
-  if (containsReference(value.source)) return value.source;
-  const rgba = cssToRgba(value.source);
-  return rgba ? rgbaToHex8(rgba) : value.source;
+  return formatColorSource(value.source);
 }
 
 /**
@@ -242,11 +236,19 @@ function colorSourceText(value: PrimitiveTokenValue<'color'>): string {
  * field shows, which is the whole difference from the silent discard this
  * replaces.
  */
-function parseColorSource(input: string): ParseResult<string> {
+function parseColorSource(input: string, alpha?: number): ParseResult<string> {
   const trimmed = input.trim();
   if (containsReference(trimmed)) return { ok: true, value: trimmed };
   const rgba = cssToRgba(trimmed);
-  if (rgba) return { ok: true, value: rgbaToHex8(rgba) };
+  if (rgba) {
+    const rgbOnly = /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(trimmed);
+    return {
+      ok: true,
+      value: rgbaToHex8(
+        rgbOnly && alpha !== undefined ? { ...rgba, a: alpha } : rgba,
+      ),
+    };
+  }
   return { ok: false, error: 'Not a colour or a {token} reference' };
 }
 
@@ -269,7 +271,7 @@ function ResolvedColorPreview({
     return (
       <span
         role='img'
-        aria-label={`Resolved color ${rgbaToHex8(color.rgba)}`}
+        aria-label={`Resolved color ${formatResolved(color.rgba)}`}
         className='flex shrink-0'
       >
         <ColorSwatch paint={{ type: 'solid', color: color.rgba }} size={24} />

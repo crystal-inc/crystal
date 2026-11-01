@@ -264,7 +264,9 @@ export function TokenEditorPopover({
                 {draft.resolutionError}
               </InlineNotice>
             ) : null}
-            {target.mode === 'create' && target.value === null ? (
+            {target.mode === 'create' &&
+            target.type === null &&
+            target.value === null ? (
               <TokenTypeGrid
                 value={typeChosen ? draft.type : null}
                 onChange={(type) => {

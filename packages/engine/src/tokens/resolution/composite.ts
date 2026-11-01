@@ -10,6 +10,7 @@ import type {
   StrokeParts,
   EffectPart,
 } from '../types';
+import { applyColorModifier } from './modifier';
 import type { RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
 import {
@@ -294,12 +295,22 @@ function resolveEffectParts(
   if (y.kind !== 'Resolved') return y;
   if (spread.kind !== 'Resolved') return spread;
   if (color.kind !== 'Resolved') return color;
+  const shadowColor =
+    part.opacity === undefined
+      ? color.value
+      : applyColorModifier(
+          color.value,
+          { type: 'alpha', value: part.opacity, space: 'srgb' },
+          ctx,
+        );
+  if (!shadowColor)
+    return { kind: 'Invalid', reason: 'Cannot resolve shadow opacity' };
   return {
     kind: 'Resolved',
     value: {
       type: part.type,
       radius: radius.value,
-      color: color.value,
+      color: shadowColor,
       x: x.value,
       y: y.value,
       spread: spread.value,
