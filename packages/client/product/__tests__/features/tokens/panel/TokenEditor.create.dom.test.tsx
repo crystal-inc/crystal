@@ -10,7 +10,7 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import type { TokenType } from '@repo/engine/tokens';
+import { getDefaultTokenValue, type TokenType } from '@repo/engine/tokens';
 import { getTestToken } from '../../../_tokenTestUtils';
 import { createTarget, renderTokenEditor } from './_tokenEditorHarness';
 
@@ -86,6 +86,27 @@ describe('Token editor — create flow', () => {
     await typeValue(user, '12');
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(getTestToken(doc.tokenStore, SET_ID, 'count')?.type).toBe('number');
+  });
+
+  it('saves the last shadow opacity draft when Create is clicked directly', async () => {
+    const { doc, user } = await renderTokenEditor(
+      createTarget({ type: 'effect', value: getDefaultTokenValue('effect') }),
+      {
+        setup: (doc) => {
+          doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
+        },
+      },
+    );
+    await typeName(user, 'shadow.card');
+    await user.clear(screen.getByRole('textbox', { name: 'Opacity' }));
+    await user.type(screen.getByRole('textbox', { name: 'Opacity' }), '30%');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'shadow.card')?.value,
+    ).toMatchObject({
+      type: 'effect',
+      parts: { opacity: '30%' },
+    });
   });
 
   it('stores the type the form was opened for', async () => {
