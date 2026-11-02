@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import {
-  resolveInstanceCollectionItemsFromSource,
+  resolveInstanceCollectionSource,
   sceneTargetKey,
   type CollectionItem,
   type CollectionKey,
@@ -24,6 +24,10 @@ export function useInstanceCollections<K extends CollectionKey>(
   /** The EFFECTIVE items each selected node displays — its own override when it
    *  has one, else the collection inherited from its active variant. */
   readonly itemsByTarget: ReadonlyMap<string, readonly CollectionItem<K>[]>;
+  readonly sourceNodesByTarget: ReadonlyMap<
+    string,
+    ResolvedSceneTarget['node']
+  >;
   /** Stable handles allocated only when a semantic collection edit needs them. */
   readonly itemId: (targetKey: string, index: number) => string | undefined;
   readonly collapseId: (targetKey: string) => string;
@@ -47,18 +51,15 @@ export function useInstanceCollections<K extends CollectionKey>(
   );
   const nodes = targets.map(({ node }) => node);
 
-  const itemsByTarget = useMemo(() => {
+  const collections = useMemo(() => {
+    const sources = new Map<string, ResolvedSceneTarget['node']>();
     const resolved = new Map<string, readonly CollectionItem<K>[]>();
     for (const target of targets) {
-      const items =
+      const source =
         target.target.kind === 'instance-layer'
-          ? ((
-              target.node.components[key] as
-                | Record<K, readonly CollectionItem<K>[]>
-                | undefined
-            )?.[key] ?? undefined)
+          ? target.node
           : graph && pageId
-            ? resolveInstanceCollectionItemsFromSource(
+            ? resolveInstanceCollectionSource(
                 {
                   pageId,
                   graph,
@@ -68,16 +69,28 @@ export function useInstanceCollections<K extends CollectionKey>(
                 key,
               )
             : undefined;
-      if (items !== undefined) {
-        resolved.set(sceneTargetKey(target.target), items);
+      const items = (
+        source?.components[key] as
+          | Record<K, readonly CollectionItem<K>[]>
+          | undefined
+      )?.[key];
+      if (items !== undefined && source !== undefined) {
+        const targetKey = sceneTargetKey(target.target);
+        resolved.set(targetKey, items);
+        sources.set(targetKey, source);
       }
     }
-    return resolved;
+    return { items: resolved, sources };
     // The registry object is stable; its scalar revision represents source-page
     // node changes that can alter an inherited collection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [componentIndexRevision, doc, graph, key, pageId, targets]);
 
-  const identities = useCollectionIntentIdentities(itemsByTarget, targets);
-  return { nodes, itemsByTarget, ...identities };
+  const identities = useCollectionIntentIdentities(collections.items, targets);
+  return {
+    nodes,
+    itemsByTarget: collections.items,
+    sourceNodesByTarget: collections.sources,
+    ...identities,
+  };
 }

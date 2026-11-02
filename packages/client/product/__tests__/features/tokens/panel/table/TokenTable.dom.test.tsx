@@ -159,6 +159,45 @@ describe('TokenTable', () => {
     ).toBeNull();
   });
 
+  it('editing visible RGB in the table preserves token alpha for consumers', async () => {
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: (workspace) => {
+        seed(workspace);
+        workspace.tokenStore.setTokenSetStatus('core', 'enabled');
+        setTestToken(workspace.tokenStore, 'core', 'brand.primary', {
+          id: BRAND,
+          name: 'brand.primary',
+          type: 'color',
+          value: { type: 'color', source: '#11223380' },
+        });
+      },
+    });
+    await user.click(
+      table().getByRole('button', { name: 'Value of brand.primary' }),
+    );
+    const field = screen.getByRole('textbox', {
+      name: 'Value of brand.primary',
+    });
+    expect(field).toHaveProperty('value', '#112233');
+    await user.clear(field);
+    await user.type(field, '#445566');
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(doc.tokenStore.getToken(BRAND)?.value).toEqual({
+        type: 'color',
+        source: '#44556680',
+      }),
+    );
+    expect(doc.tokenStore.resolve('brand.primary')).toMatchObject({
+      kind: 'Resolved',
+      value: { r: 68 / 255, g: 85 / 255, b: 102 / 255, a: 128 / 255 },
+    });
+    expect(
+      table().getByRole('button', { name: 'Value of brand.primary' })
+        .textContent,
+    ).toBe('#445566');
+  });
+
   it('returns focus to the cell after Enter commits or Escape cancels', async () => {
     const { user } = await renderWithDoc(<Harness />, { setup: seed });
     await user.click(

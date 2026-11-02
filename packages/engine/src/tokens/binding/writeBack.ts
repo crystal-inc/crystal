@@ -556,9 +556,38 @@ export function resolveAndWriteSource(
   modifier?: ColorModifier,
   subField?: string,
 ): boolean {
+  const literal = resolveBindingSourceLiteral(
+    target,
+    source,
+    context,
+    baseFontSize,
+    modifier,
+    subField,
+  );
+  if (!literal) return false;
+  writeResolvedValue(
+    graph,
+    nodeId,
+    target,
+    literal,
+    baseFontSize,
+    asPureReference(source),
+  );
+  return true;
+}
+
+/** Resolve an authored binding once, before either graph writes or semantic edit planning. */
+export function resolveBindingSourceLiteral(
+  target: BindingTarget,
+  source: string,
+  context: ReadonlyMap<string, Token>,
+  baseFontSize = DEFAULT_BASE_FONT_SIZE,
+  modifier?: ColorModifier,
+  subField?: string,
+): ParsedLiteral | null {
   if (subField) {
     const path = asPureReference(source);
-    if (!path) return false;
+    if (!path) return null;
     const authoredTypographyPart = resolveTypographyPartSource(
       path,
       subField,
@@ -566,16 +595,15 @@ export function resolveAndWriteSource(
     );
     if (authoredTypographyPart !== null) {
       const partType = expectedTypeForTarget(target);
-      if (partType === 'boolean' || partType === 'keyword') return false;
+      if (partType === 'boolean' || partType === 'keyword') return null;
       const literal = resolvePrimitiveSourceLiteral(
         authoredTypographyPart,
         partType,
         context,
         baseFontSize,
       );
-      if (literal === null) return false;
-      writeResolvedValue(graph, nodeId, target, literal, baseFontSize, path);
-      return true;
+      if (literal === null) return null;
+      return literal;
     }
     // The composite is read AS this document reads it: the context is a bare
     // map, so the base font size has to be attached or every `rem` part
@@ -589,51 +617,41 @@ export function resolveAndWriteSource(
       typeof resolved.value !== 'object' ||
       Array.isArray(resolved.value)
     )
-      return false;
+      return null;
     const part = (resolved.value as unknown as Record<string, unknown>)[
       subField
     ];
-    if (part === undefined) return false;
+    if (part === undefined) return null;
     let literal = resolvedValueToParsedLiteral(part as ResolvedValue);
-    if (!literal) return false;
+    if (!literal) return null;
     if (modifier && literal.type === 'color') {
       const color = applyColorModifier(
         literal.rgba,
         modifier,
         makeEvalContext(context, new Set(), undefined, baseFontSize),
       );
-      if (!color) return false;
+      if (!color) return null;
       literal = { type: 'color', rgba: color };
     }
-    writeResolvedValue(graph, nodeId, target, literal, baseFontSize, path);
-    return true;
+    return literal;
   }
 
   const type = expectedTypeForTarget(target) as TokenType;
   const ctx = makeEvalContext(context, new Set(), undefined, baseFontSize);
-  const pureReference = asPureReference(source);
   let literal = resolvePrimitiveSourceLiteral(
     source,
     type,
     context,
     baseFontSize,
   );
-  if (literal === null) return false;
+  if (literal === null) return null;
   if (modifier && literal.type === 'color') {
     const modified = applyColorModifier(literal.rgba, modifier, ctx);
-    if (!modified) return false;
+    if (!modified) return null;
     literal = { type: 'color', rgba: modified };
   }
 
-  writeResolvedValue(
-    graph,
-    nodeId,
-    target,
-    literal,
-    baseFontSize,
-    pureReference,
-  );
-  return true;
+  return literal;
 }
 
 function resolveTypographyPartSource(

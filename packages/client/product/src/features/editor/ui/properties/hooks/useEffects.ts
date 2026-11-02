@@ -2,7 +2,13 @@ import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
-import { BLACK, type Effect } from '@repo/paint';
+import { BLACK, rgbaToHex8, type Effect } from '@repo/paint';
+import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useScenePageId } from '@/features/editor/core/hooks';
+import { planEffectOpacity } from '@/features/editor/core/operations/values/planEffectOpacity';
+import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import { generateId } from '@repo/shared';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
 
@@ -43,10 +49,13 @@ const isShadow = (type: Effect['type']) =>
  */
 export function useEffects(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
-  const { itemsByTarget, itemId: getItemId } = useInstanceCollections(
-    targets,
-    'effects',
-  );
+  const doc = useWorkspaceDoc();
+  const pageId = useScenePageId();
+  const {
+    itemsByTarget,
+    sourceNodesByTarget,
+    itemId: getItemId,
+  } = useInstanceCollections(targets, 'effects');
 
   const effects = useMemo(
     () =>
@@ -58,6 +67,63 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
 
   return {
     effects,
+    opacitySource: (index: number) => {
+      const effect = effects[index];
+      const first = targets[0];
+      const node = first
+        ? sourceNodesByTarget.get(sceneTargetKey(first.target))
+        : undefined;
+      if (!effect?.referenceId || !node) return undefined;
+      const entry = getBindingForTarget(
+        node.components.valueSources?.sources ?? {},
+        {
+          kind: 'effect',
+          effectKey: effect.referenceId,
+          itemIndex: index,
+          field: 'color',
+        },
+      );
+      return entry?.modifier?.type === 'alpha'
+        ? entry.modifier.value
+        : undefined;
+    },
+    updateOpacity: (index: number, source: string | undefined) => {
+      if (!pageId) return;
+      try {
+        edit(EDIT_LABEL.effect, (resolved) => {
+          const effect = itemsByTarget.get(sceneTargetKey(resolved.target))?.[
+            index
+          ];
+          const itemId = getItemId(sceneTargetKey(resolved.target), index);
+          if (!effect || !itemId || !isShadow(effect.type)) return undefined;
+          const planned = planEffectOpacity({
+            sceneTarget: resolved.target,
+            node:
+              sourceNodesByTarget.get(sceneTargetKey(resolved.target)) ??
+              resolved.node,
+            effectKey: itemId,
+            itemIndex: index,
+            source,
+            baseSource: rgbaToHex8(effect.color ?? BLACK),
+            context: getNodeAwareResolutionSnapshot(
+              doc,
+              pageId,
+              resolved.target,
+            ).flatContext,
+            baseFontSize: doc.tokenStore.getBaseFontSize(),
+          });
+          if (!planned.ok) throw new Error(planned.error.message);
+          return planned.intents;
+        });
+      } catch (error) {
+        notify(
+          error instanceof Error
+            ? error.message
+            : 'Could not change shadow opacity',
+          { severity: 'error' },
+        );
+      }
+    },
     addEffect: (type: Effect['type']) => {
       const effect = makeDefaultEffect(type);
       edit('Add effect', ({ target }) => ({

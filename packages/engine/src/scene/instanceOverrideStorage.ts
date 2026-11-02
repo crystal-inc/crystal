@@ -75,6 +75,12 @@ function compareOverrides(
       left.property.kind === 'text-field' && left.property.field === 'fills',
     );
   if (textFillOrder !== 0) return textFillOrder;
+  // Materialize collection bodies before their item fields. Canonical address
+  // ordering alone places collection-item-field before component-field.
+  const collectionOrder =
+    Number(left.property.kind === 'collection-item-field') -
+    Number(right.property.kind === 'collection-item-field');
+  if (collectionOrder !== 0) return collectionOrder;
   const stopOrder =
     Number('stopId' in left.property) - Number('stopId' in right.property);
   if (stopOrder !== 0) return stopOrder;

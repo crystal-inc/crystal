@@ -29,6 +29,8 @@ export function EffectRow({
   index,
   effect,
   onUpdate,
+  opacitySource,
+  onOpacityChange,
   onTypeChange,
   onRemove,
 }: {
@@ -36,6 +38,8 @@ export function EffectRow({
   index: number;
   effect: Effect;
   onUpdate: (patch: Partial<Effect>) => void;
+  opacitySource?: string;
+  onOpacityChange: (source: string | undefined) => void;
   onTypeChange: (type: Effect['type']) => void;
   onRemove: () => void;
 }) {
@@ -133,6 +137,8 @@ export function EffectRow({
                     nodeId={nodeId}
                     target={target('color')}
                     color={effectColor}
+                    opacitySource={opacitySource}
+                    onOpacityChange={onOpacityChange}
                     label={`Effect ${position}`}
                     onColorChange={(color) => onUpdate({ color })}
                   />
