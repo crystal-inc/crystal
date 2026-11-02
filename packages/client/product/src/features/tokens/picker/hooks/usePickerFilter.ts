@@ -4,12 +4,7 @@ import {
   bindingTargetKey,
 } from '@repo/engine/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
-import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
-import { useTokenVersion } from '@/features/editor/core/tokens';
-import {
-  useScenePageId,
-  useSceneWithVersion,
-} from '@/features/editor/core/hooks';
+import { useTokenResolutionSnapshot } from '@/features/editor/core/tokens/useTokenResolutionSnapshot';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { buildPickerGroups, type PickerAccepts } from '../domain/pickerGroups';
 
@@ -18,9 +13,7 @@ export function usePickerFilter(
   sceneTarget?: SceneTarget,
 ) {
   const doc = useWorkspaceDoc();
-  const pageId = useScenePageId();
-  const tokenVersion = useTokenVersion();
-  const { version: sceneVersion } = useSceneWithVersion();
+  const snapshot = useTokenResolutionSnapshot(sceneTarget);
   const [search, setSearch] = useState('');
   const acceptsKey =
     accepts.kind === 'binding'
@@ -28,11 +21,7 @@ export function usePickerFilter(
       : `${accepts.kind}:${accepts.property}`;
 
   const filtered = useMemo(() => {
-    if (sceneTarget && !pageId) return { groups: [], context: undefined };
-    const snapshot =
-      sceneTarget && pageId
-        ? getNodeAwareResolutionSnapshot(doc, pageId, sceneTarget)
-        : doc.tokenStore.getResolutionSnapshot();
+    if (!snapshot) return { groups: [], context: undefined };
     const sets = doc.tokenStore.getSets();
     const groups = buildPickerGroups({
       accepts,
@@ -51,18 +40,9 @@ export function usePickerFilter(
         doc.tokenStore.getBaseFontSize(),
       ),
     };
-    // Store versions intentionally invalidate reads from stable doc/graph refs;
-    // `acceptsKey` stands in for the freshly allocated `accepts` object.
+    // `acceptsKey` represents the freshly allocated picker contract.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    doc,
-    pageId,
-    sceneTarget,
-    sceneVersion,
-    search,
-    acceptsKey,
-    tokenVersion,
-  ]);
+  }, [doc, snapshot, search, acceptsKey]);
 
   return { ...filtered, search, setSearch };
 }

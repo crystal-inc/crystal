@@ -28,8 +28,8 @@ export function TokensView() {
   const hasTokens = [...tokenSets.values()].some((set) => set.tokens.size > 0);
   const table = panelView.view === 'table';
   const management = panelView.managementOpen;
-  const createToken = (anchor: DOMRect) =>
-    void editor.openCreate({ type: null, prefix: null, anchor });
+  const createToken = (anchor: DOMRect, trigger: HTMLElement) =>
+    void editor.openCreate({ type: null, prefix: null, anchor, trigger });
   // Settle a live edit before moving away from the view that opened it.
   const navigate = async (next: () => void) => {
     if (!(await editor.close())) return;

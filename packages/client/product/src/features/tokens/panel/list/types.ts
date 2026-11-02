@@ -14,7 +14,11 @@ export interface TokenPillActions {
   readonly apply: (entry: EffectiveTokenEntry) => void;
   readonly applyTo: (entry: EffectiveTokenEntry, item: ApplyMenuItem) => void;
   readonly unbind: (entry: EffectiveTokenEntry) => void;
-  readonly edit: (entry: EffectiveTokenEntry, anchor: DOMRect) => void;
+  readonly edit: (
+    entry: EffectiveTokenEntry,
+    anchor: DOMRect,
+    trigger: HTMLElement | null,
+  ) => void;
   readonly duplicate: (entry: EffectiveTokenEntry) => void;
   readonly moveTo: (entry: EffectiveTokenEntry, setId: string) => void;
   readonly remove: (entry: EffectiveTokenEntry) => void;
@@ -25,10 +29,15 @@ export interface TokenCreateRequest {
   readonly type: TokenType | null;
   readonly prefix: string | null;
   readonly anchor: DOMRect;
+  readonly trigger: HTMLElement;
 }
 
 export interface TokenGroupActions {
-  readonly rename: (setId: string, oldPrefix: string, newPrefix: string) => Promise<boolean>;
+  readonly rename: (
+    setId: string,
+    oldPrefix: string,
+    newPrefix: string,
+  ) => Promise<boolean>;
   readonly duplicate: (setId: string, prefix: string) => void;
   readonly remove: (setId: string, prefix: string) => void;
 }

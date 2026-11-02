@@ -45,6 +45,7 @@ export function useBindingSurfaces(input: {
             type: currentValue.type,
             prefix: null,
             anchor,
+            trigger: triggerRef.current,
             value: currentValue,
             onCreated: bind,
             // A caller that wired no trigger keeps the default return.

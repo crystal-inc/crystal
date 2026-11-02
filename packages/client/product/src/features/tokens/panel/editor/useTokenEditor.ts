@@ -47,7 +47,7 @@ export type TokenEditorFlush = () => Promise<boolean>;
 export interface TokenEditorController {
   readonly target: TokenEditorTarget | null;
   readonly openCreate: (input: {
-    trigger?: HTMLElement | null;
+    trigger: HTMLElement | null;
     type: TokenType | null;
     prefix: string | null;
     anchor: DOMRect | null;
@@ -61,7 +61,7 @@ export interface TokenEditorController {
     setId?: string | null;
   }) => Promise<void>;
   readonly openEdit: (input: {
-    trigger?: HTMLElement | null;
+    trigger: HTMLElement | null;
     setId: string;
     tokenId: TokenId;
     path: string;
@@ -133,8 +133,7 @@ export function useTokenEditor(): TokenEditorController {
 
   const openCreate = useCallback<TokenEditorController['openCreate']>(
     async (input) => {
-      const trigger =
-        input.trigger ?? input.returnFocus?.current ?? activeTrigger();
+      const trigger = input.trigger;
       const current = currentTarget.current;
       const identity = JSON.stringify([
         'create',
@@ -177,7 +176,7 @@ export function useTokenEditor(): TokenEditorController {
   );
   const openEdit = useCallback<TokenEditorController['openEdit']>(
     async (input) => {
-      const trigger = input.trigger ?? activeTrigger();
+      const trigger = input.trigger;
       const current = currentTarget.current;
       if (
         current?.mode === 'edit' &&
@@ -219,13 +218,4 @@ export function useTokenEditor(): TokenEditorController {
     return true;
   }, [settle, publish]);
   return { target, openCreate, openEdit, close, registerFlush };
-}
-
-function activeTrigger(): HTMLElement | null {
-  const element = document.activeElement;
-  return element instanceof HTMLElement &&
-    element !== document.body &&
-    element !== document.documentElement
-    ? element
-    : null;
 }

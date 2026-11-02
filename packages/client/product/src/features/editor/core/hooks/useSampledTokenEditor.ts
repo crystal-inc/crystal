@@ -35,6 +35,7 @@ export function useSampledTokenEditor() {
       requestRef.current = request;
       void openCreate({
         type: 'color',
+        trigger: null,
         prefix: null,
         anchor: request.sample
           ? new DOMRect(request.sample.clientX, request.sample.clientY, 1, 1)

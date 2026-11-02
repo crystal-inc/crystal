@@ -69,6 +69,7 @@ export function EffectsInputs({
           <EffectRow
             key={i}
             nodeId={nodeId}
+            sceneTarget={selection.targets[0]?.target}
             index={i}
             effect={effect}
             opacitySource={opacitySource(i)}

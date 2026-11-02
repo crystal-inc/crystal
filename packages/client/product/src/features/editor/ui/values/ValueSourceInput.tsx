@@ -2,19 +2,24 @@ import { useState, useRef, useMemo, type AriaAttributes } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
+import { useParticipatingTokenSets } from '@/features/editor/core/tokens';
+import type { SceneTarget } from '@repo/engine/scene';
+import { useTokenResolutionSnapshot } from '@/features/editor/core/tokens/useTokenResolutionSnapshot';
 import {
-  useEnabledTokenPaths,
-  useParticipatingTokenSets,
-  useTokenVersion,
-} from '@/features/editor/core/tokens';
+  asTokenResolutionContext,
+  type TokenType,
+  type TokenSourceGrammar,
+  type Token,
+} from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { TokenType, TokenSourceGrammar } from '@repo/engine/tokens';
 import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
 import { insertTokenReference } from '@/features/editor/core/values/autocomplete/insertTokenReference';
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
+const EMPTY_CONTEXT: ReadonlyMap<string, Token> = new Map();
+const EMPTY_PATHS: ReadonlySet<string> = new Set();
 
 interface ValueSourceInputProps extends Pick<
   AriaAttributes,
@@ -24,6 +29,8 @@ interface ValueSourceInputProps extends Pick<
   id?: string;
   /** Current text value of the input */
   text: string;
+  /** Omitted for token authoring; Properties sources follow this exact occurrence. */
+  sceneTarget?: SceneTarget;
   /** Called on every keystroke */
   onTextChange: (text: string) => void;
   /** Called when user commits (Enter/blur) */
@@ -74,6 +81,7 @@ interface ValueSourceInputProps extends Pick<
 export function ValueSourceInput({
   id,
   text,
+  sceneTarget,
   onTextChange,
   onCommit,
   compatibleTypes,
@@ -93,10 +101,12 @@ export function ValueSourceInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const sets = useParticipatingTokenSets();
-  const enabledPaths = useEnabledTokenPaths();
-  const wsVersion = useTokenVersion();
   const doc = useWorkspaceDoc();
+  const snapshot = useTokenResolutionSnapshot(sceneTarget);
+  const sets = useParticipatingTokenSets(
+    snapshot?.flatContext ?? EMPTY_CONTEXT,
+  );
+  const enabledPaths = snapshot?.enabledPaths ?? EMPTY_PATHS;
 
   // An Enter (or suggestion-select) commit already fires `onCommit` and then
   // blurs the input. The blur path schedules its OWN debounced commit, which
@@ -152,11 +162,16 @@ export function ValueSourceInput({
 
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
-    if (!showResolvedHint) return null;
-    const context = doc.tokenStore.getFlatResolutionContext();
-    return resolveRawTextToDisplay(text, tokenType, context);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, tokenType, wsVersion, doc, showResolvedHint]);
+    if (!showResolvedHint || !snapshot) return null;
+    return resolveRawTextToDisplay(
+      text,
+      tokenType,
+      asTokenResolutionContext(
+        snapshot.flatContext,
+        doc.tokenStore.getBaseFontSize(),
+      ),
+    );
+  }, [text, tokenType, snapshot, doc, showResolvedHint]);
 
   function handleSelect(path: string) {
     if (partialRef === null) return;

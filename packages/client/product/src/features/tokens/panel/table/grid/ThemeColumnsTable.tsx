@@ -187,6 +187,7 @@ export function ThemeColumnsTable({
                               tokenId: found.token.id,
                               path: found.token.path,
                               anchor,
+                              trigger: event.currentTarget,
                             });
                             return;
                           }

@@ -93,6 +93,7 @@ export function TokenListPane({
             type: request.type,
             prefix: request.prefix,
             anchor: request.anchor,
+            trigger: request.trigger,
           })
         }
       />

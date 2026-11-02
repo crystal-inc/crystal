@@ -4,6 +4,7 @@ import {
   OverlayProvider,
   useOverlayDismissCapture,
 } from '@repo/ui-kit/overlays';
+import { AddTokenButton } from '@/features/tokens/panel/header/AddTokenButton';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import { useTokenEditor } from '@/features/tokens/panel/editor/useTokenEditor';
 import { renderWithDoc } from '../../../_test-utils';
@@ -27,6 +28,7 @@ function Editor({ onOutsideClick }: { onOutsideClick?: () => void }) {
             type: 'color',
             prefix: null,
             anchor: event.currentTarget.getBoundingClientRect(),
+            trigger: event.currentTarget,
           })
         }
       >
@@ -37,6 +39,34 @@ function Editor({ onOutsideClick }: { onOutsideClick?: () => void }) {
       </div>
       <div {...capture}>
         <button onClick={onOutsideClick}>Canvas surface</button>
+      </div>
+      {editor.target && (
+        <TokenEditorPopover
+          key={editor.target.key}
+          target={editor.target}
+          registerFlush={editor.registerFlush}
+          onClose={() => void editor.close()}
+        />
+      )}
+    </>
+  );
+}
+
+function NativeLikeEditor() {
+  const editor = useTokenEditor();
+  return (
+    <>
+      <div onMouseDown={(event) => event.preventDefault()}>
+        <AddTokenButton
+          onCreate={(anchor, trigger) =>
+            void editor.openCreate({
+              type: 'color',
+              prefix: null,
+              anchor,
+              trigger,
+            })
+          }
+        />
       </div>
       {editor.target && (
         <TokenEditorPopover
@@ -71,6 +101,7 @@ function EditTokens() {
               tokenId: path === 'alpha' ? ALPHA_ID : BETA_ID,
               path,
               anchor: event.currentTarget.getBoundingClientRect(),
+              trigger: event.currentTarget,
             })
           }
         >
@@ -226,6 +257,22 @@ describe('token editor overlay interactions', () => {
     const betaName = screen.getByLabelText('Name');
     await user.click(screen.getByRole('button', { name: 'Edit beta' }));
     expect(screen.getByLabelText('Name')).toBe(betaName);
+  });
+
+  it('keeps the draft when the real Add token opener does not receive mouse focus', async () => {
+    const { user } = await renderWithDoc(
+      <OverlayProvider>
+        <NativeLikeEditor />
+      </OverlayProvider>,
+    );
+    const opener = screen.getByRole('button', { name: 'Add token' });
+    await user.click(opener);
+    const name = await screen.findByLabelText('Name');
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await user.type(name, 'pending.color');
+    await user.click(opener);
+    expect(screen.getByLabelText('Name')).toBe(name);
+    expect(name).toHaveProperty('value', 'pending.color');
   });
 
   it('keeps the same creation form and draft on another press of its opener', async () => {
