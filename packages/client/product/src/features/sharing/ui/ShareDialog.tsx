@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type MutableRefObject } from 'react';
 import type {
   AccessLevel,
   ContentResourceRef,
@@ -21,9 +21,11 @@ import {
 export function ShareDialog({
   resource,
   onClose,
+  returnFocus,
 }: {
   resource: ResourceRef;
   onClose(): void;
+  returnFocus?: MutableRefObject<HTMLElement | null>;
 }) {
   const { hosted } = useWorkspaceCatalog();
   if (resource.kind === 'team') return null;
@@ -32,15 +34,18 @@ export function ShareDialog({
       key={`${hosted?.scope.key}:${resource.kind}:${resource.id}`}
       resource={{ kind: resource.kind, id: resource.id }}
       onClose={onClose}
+      returnFocus={returnFocus}
     />
   );
 }
 function ResourceShareDialog({
   resource,
   onClose,
+  returnFocus,
 }: {
   resource: ContentResourceRef;
   onClose(): void;
+  returnFocus?: MutableRefObject<HTMLElement | null>;
 }) {
   const query = useResourceSharing(resource);
   const actions = useSharingActions(resource);
@@ -53,6 +58,7 @@ function ResourceShareDialog({
       open
       onClose={close}
       ariaLabel='Share'
+      returnFocus={returnFocus}
       className='w-[520px] max-w-[calc(100vw-32px)] max-h-[calc(100dvh-48px)] overflow-y-auto p-5'
     >
       <header className='mb-4 flex items-center justify-between gap-3'>
