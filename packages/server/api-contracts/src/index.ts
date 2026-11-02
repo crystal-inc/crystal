@@ -10,7 +10,9 @@ import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
 import { appUsageContract } from './app-usage/contract';
+import { imageSearchContract } from './image-search/contract';
 
+export * from './image-search/contract';
 export * from './auth/refresh';
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
@@ -60,6 +62,7 @@ type ApiContract = {
   profile: typeof profileContract;
   onboarding: typeof onboardingContract;
   appUsage: typeof appUsageContract;
+  imageSearch: typeof imageSearchContract;
 };
 
 export const apiContract: ApiContract = {
@@ -74,6 +77,7 @@ export const apiContract: ApiContract = {
   profile: profileContract,
   onboarding: onboardingContract,
   appUsage: appUsageContract,
+  imageSearch: imageSearchContract,
 };
 export {
   boundCanvasWorkReport,
@@ -124,3 +128,4 @@ export * from './local-ai/files';
 export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';
 
 export { agentModelInputId, agentTurnIdFromModelInputId } from './agent/modelInputIdentity';
+export { NativeTurnEventSchema, NativeUserContentPartSchema, type NativeTurnEvent, type NativeUserContentPart } from './local-ai/native-turn';

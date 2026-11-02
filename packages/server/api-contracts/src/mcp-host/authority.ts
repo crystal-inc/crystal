@@ -43,3 +43,32 @@ export const verifiedMcpHostSchema = z
 export type McpHostBinding = z.infer<typeof mcpHostBindingSchema>;
 export type McpHostGrant = z.infer<typeof mcpHostGrantSchema>;
 export type VerifiedMcpHost = z.infer<typeof verifiedMcpHostSchema>;
+
+/** Native-only, document-bound admission; carries no hosted capability. */
+export const localMcpHostScopeSchema = z
+  .object({
+    userId: z.string().min(1).max(512),
+    sessionId: z.string().min(1).max(512),
+    libraryId: z.string().min(1).max(512),
+    documentId: z.string().min(1).max(512),
+  })
+  .strict();
+export const localMcpHostAuthorizationSchema = z
+  .object({
+    kind: z.literal('local'),
+    claims: z
+      .object({
+        binding: mcpHostBindingSchema,
+        scope: localMcpHostScopeSchema,
+        expiresAt: z.number().int().positive(),
+      })
+      .strict(),
+    proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  })
+  .strict();
+export type LocalMcpHostScope = Readonly<
+  z.infer<typeof localMcpHostScopeSchema>
+>;
+export type LocalMcpHostAuthorization = Readonly<
+  z.infer<typeof localMcpHostAuthorizationSchema>
+>;

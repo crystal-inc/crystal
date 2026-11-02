@@ -126,3 +126,23 @@ it.each([
     expect(trigger.textContent).not.toContain('/');
   },
 );
+
+
+it('names local engines and their sign-in while preserving distinct model variants', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(<AiModelSelect value='device:claude-code-cli:sonnet' onChange={onChange} models={[
+    { id: 'device:claude-code-cli:sonnet', displayName: 'Claude Sonnet', executionLocation: 'device', availability: 'available' },
+    { id: 'device:claude-code-cli:opus', displayName: 'Claude Opus', executionLocation: 'device', availability: 'available' },
+    { id: 'device:codex-cli:gpt-test', displayName: 'GPT Test', executionLocation: 'device', availability: 'available' },
+  ]} />);
+  await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+  const list = within(screen.getByRole('listbox'));
+  expect(list.getByText('Claude')).toBeTruthy();
+  expect(list.getByText('Codex')).toBeTruthy();
+  expect(list.getByText('via your Claude Code sign-in')).toBeTruthy();
+  expect(list.getByText('via your Codex sign-in')).toBeTruthy();
+  expect(list.getByRole('option', { name: 'Claude Sonnet' })).toBeTruthy();
+  await user.click(list.getByRole('option', { name: 'Claude Opus' }));
+  expect(onChange).toHaveBeenCalledWith('device:claude-code-cli:opus');
+});

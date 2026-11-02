@@ -9,6 +9,7 @@ import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import {
   createMcpServer,
   type DesignMcpRuntime,
+  type DesignMcpCallContext,
 } from '../src/registerServer.js';
 import { createImageResourceRuntime } from '../src/imageResources.js';
 
@@ -32,7 +33,17 @@ const base: DesignMcpRuntime = {
 
 test('MCP image output keeps image bytes and exposes a file and resource on its own connection', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'crystal-image-resource-'));
-  const images = createImageResourceRuntime(base, directory);
+  const calls: DesignMcpCallContext[] = [];
+  const images = createImageResourceRuntime(
+    {
+      ...base,
+      call(name, input, context) {
+        calls.push(context);
+        return base.call(name, input, context);
+      },
+    },
+    directory,
+  );
   const clients: Client[] = [];
   const servers: Awaited<ReturnType<typeof createMcpServer>>[] = [];
   async function connect(connectionId: string) {
@@ -53,8 +64,16 @@ test('MCP image output keeps image bytes and exposes a file and resource on its 
     assert.ok(first.getServerCapabilities()?.resources);
     assert.deepEqual(await first.listResources(), { resources: [] });
     const result = CallToolResultSchema.parse(
-      await first.callTool({ name: 'capture' }),
+      await first.callTool({
+        name: 'capture',
+        _meta: { 'claudecode/toolUseId': 'native-image-call' },
+      }),
     );
+    assert.equal(calls[0]?.connectionId, 'first');
+    assert.deepEqual(calls[0]?.request?.meta, {
+      'claudecode/toolUseId': 'native-image-call',
+    });
+    assert.ok(['number', 'string'].includes(typeof calls[0]?.request?.id));
     assert.deepEqual(result.content[0], image);
     assert.deepEqual(result.structuredContent, { width: 1 });
     const pathText = result.content.find((item) => item.type === 'text');

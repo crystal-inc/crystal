@@ -1,6 +1,5 @@
 import { LocalLibraryRecovery } from '@/features/local-library/LocalLibraryRecovery';
 import { LocalLibraryFailure } from '@/features/local-library/LocalLibraryFailure';
-import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { LocalWorkspaceTransportScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -94,17 +93,15 @@ function LocalWorkspaceAcquisition({
     );
   if (!result) return fallback ?? null;
   return (
-    <AgentSessionProvider service={null}>
-      <WorkspaceDocumentBindingProvider
-        value={{ ref: result.ref, storage: result.storage }}
-      >
-        <LocalWorkspaceTransportScope>
-          <WorkspaceDocProvider value={result.doc}>
-            {children}
-            <LocalLibraryFailure doc={result.doc} reference={result.ref} />
-          </WorkspaceDocProvider>
-        </LocalWorkspaceTransportScope>
-      </WorkspaceDocumentBindingProvider>
-    </AgentSessionProvider>
+    <WorkspaceDocumentBindingProvider
+      value={{ ref: result.ref, storage: result.storage }}
+    >
+      <LocalWorkspaceTransportScope>
+        <WorkspaceDocProvider value={result.doc}>
+          {children}
+          <LocalLibraryFailure doc={result.doc} reference={result.ref} />
+        </WorkspaceDocProvider>
+      </LocalWorkspaceTransportScope>
+    </WorkspaceDocumentBindingProvider>
   );
 }

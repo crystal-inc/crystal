@@ -1,9 +1,9 @@
-import { createFullServicesRuntime } from './host/fullServicesRuntime';
+import { createDeviceServicesRuntime } from './host/deviceServicesRuntime';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProductApp } from '@repo/product/ProductApp';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
-import { installClientHost, type ClientHost } from '@repo/product/platform';
+import { installClientHost } from '@repo/product/platform';
 import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
@@ -18,39 +18,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { nativeProductComposition } from './productComposition';
 import { subscribeAppUpdateNotice } from './host/appUpdateNotice';
 import { env } from '@repo/product/env';
-
-async function startLocalMcp(): Promise<ClientHost['mcp']> {
-  const parameters = {
-    apiOrigin: env.VITE_API_URL,
-    hostOrigin: window.location.origin,
-    webOrigin: import.meta.env.VITE_MCP_WEB_ORIGIN,
-  };
-  try {
-    const result = await invoke<{
-      origin: string;
-      clients: { client: string; status: string }[];
-    }>('local_mcp_start', parameters);
-    for (const client of result.clients) {
-      if (client.status === 'failed' || client.status === 'conflict')
-        console.warn(
-          `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
-        );
-    }
-    return {
-      relayOrigin: result.origin,
-      async resolveRelayOrigin() {
-        const current = await invoke<{ origin: string }>(
-          'local_mcp_start',
-          parameters,
-        );
-        return current.origin;
-      },
-    };
-  } catch (error: unknown) {
-    console.warn('[crystal-native] Local MCP unavailable', error);
-    return undefined;
-  }
-}
+import { startNativeMcpHost } from './host/localMcpHost';
 
 setIdGenerator(() => nanoid());
 
@@ -78,16 +46,21 @@ async function startNativeApp(): Promise<void> {
     enableLocalAi,
   });
   if (enableLocalAi) {
-    const fullRuntime = createFullServicesRuntime({
+    const deviceRuntime = createDeviceServicesRuntime({
       async start() {
-        host.mcp = await startLocalMcp();
+        host.mcp = await startNativeMcpHost({
+          invoke,
+          apiOrigin: env.VITE_API_URL,
+          hostOrigin: window.location.origin,
+          webOrigin: import.meta.env.VITE_MCP_WEB_ORIGIN,
+        });
       },
       async stop() {
         host.mcp = undefined;
         await invoke('local_mcp_stop');
       },
     });
-    host.startFullServices = (signal) => fullRuntime.acquire(signal);
+    host.startDeviceServices = (signal) => deviceRuntime.acquire(signal);
   }
   const cleanupHost = installClientHost(host);
   const invitationReceiver = receiveNativeInvitations({

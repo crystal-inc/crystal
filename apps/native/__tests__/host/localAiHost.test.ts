@@ -121,13 +121,41 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
   expect(events.map(({ sequence }) => sequence)).toEqual([2, 3]);
 });
 
-it.each([
-  'publication-response-lost',
-  'helper-ack-failed',
-  'consumer-return',
-] as const)(
-  'cancels only the terminal reader when its consumer stops after %s',
-  async (failure) => {
+it.each(
+  (
+    [
+      'publication-response-lost',
+      'helper-ack-failed',
+      'consumer-return',
+    ] as const
+  ).flatMap((failure) =>
+    ['bounded-turn', 'native-turn'].map((mode) => ({ failure, mode })),
+  ),
+)(
+  'cancels only the $mode terminal reader when its consumer stops after $failure',
+  async ({ failure, mode }) => {
+    const ownedAssignment =
+      mode === 'bounded-turn'
+        ? assignment
+        : {
+            ...assignment,
+            command: {
+              kind: 'agent-turn' as const,
+              workspaceId: 'agent',
+              sessionId: 'session',
+              inputId: 'native-input',
+              deadlineAtMs: Date.now() + 60_000,
+              userContent: [
+                { kind: 'text' as const, text: 'Edit the document' },
+              ],
+              appendInstructions: 'Use Crystal tools',
+              model: 'native-model',
+              toolSession: {
+                url: 'https://api.example.test/agent-turn-tools/turn/mcp',
+                bearer: 'turn-token',
+              },
+            },
+          };
     const error = new Error(failure);
     const invoke = vi.fn(
       async (command: string, args?: Record<string, unknown>) => {
@@ -156,7 +184,7 @@ it.each([
     }));
     const consume = async () => {
       for await (const publication of host.execute(
-        assignment,
+        ownedAssignment,
         new AbortController().signal,
       )) {
         if (failure === 'consumer-return') return;

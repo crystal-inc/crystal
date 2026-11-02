@@ -1,3 +1,8 @@
+import type {
+  McpHostBinding,
+  LocalMcpHostScope,
+  LocalMcpHostAuthorization,
+} from '@repo/api-contracts/mcp-host/authority';
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { HapticFeedback } from '@repo/ui-kit/feedback/haptics';
 import type { LocalLibraryHost } from './localLibrary';
@@ -13,6 +18,10 @@ import type {
   TraceProbeId,
 } from '@repo/renderer/render-core/trace';
 import type { RGBA } from '@repo/paint';
+import type {
+  LocalAgentEditorRequest,
+  LocalAgentEditorResult,
+} from '@repo/api-contracts/local-ai/helper';
 import type {
   AgentModelDiscovery,
   ManagedProvider,
@@ -33,9 +42,7 @@ export type ProviderPreparationProgress =
 
 export interface LocalAiHost {
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
-  localFile?(
-    request: import('@repo/api-contracts').LocalFileRequest,
-  ): Promise<
+  localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
     | (import('@repo/api-contracts').AgentLocalFile & {
         previewUrl: string;
         /** Desktop association lookup; absent on platforms without native file opening. */
@@ -57,6 +64,19 @@ export interface LocalAiHost {
     principalId: string,
     execute: import('@repo/api-contracts').BrowserExecute,
   ): () => void;
+  executeBrowserWorkspace?(
+    workspaceId: string,
+    principalId: string,
+    input: import('@repo/api-contracts').BrowserInput,
+    operationId: string,
+    signal?: AbortSignal,
+  ): Promise<import('@repo/api-contracts').BrowserExecution>;
+  openCodeProjectPreview?(
+    workspaceId: string,
+    principalId: string,
+    project: import('@repo/api-contracts').CodeProject,
+    signal?: AbortSignal,
+  ): Promise<void>;
   codeProject?(
     workspaceId: string,
     input: import('@repo/api-contracts').CodeProjectLocalInput,
@@ -484,6 +504,76 @@ export interface HapticsHost {
   perform(feedback: HapticFeedback): void;
 }
 
+/** An agent write into an open document, or word that one was lost and the document must be re-sent. */
+export type LocalAgentUpdate =
+  | { kind: 'legacy-history-retained'; documentId: string; libraryId?: string }
+  | {
+      kind: 'update';
+      documentId: string;
+      libraryId?: string;
+      update: Uint8Array;
+    }
+  | { kind: 'resync'; documentId: string; libraryId?: string };
+
+/**
+ * The on-device design agent behind the local helper: its RPC contract and the editor's
+ * document replicas it writes into. Bind a principal before first use. Binding the principal
+ * already bound is a no-op that keeps its session (agent, replicas, running turns); binding
+ * another principal ends the previous one's session.
+ *
+ * Agent writes are never lost silently: a listener is sent `resync` for every document whose
+ * writes it may have missed (none listening, or a subscription gap), and answers with
+ * `syncDocument` — a two-way catch-up that never replaces the helper's replica — falling back
+ * to `openDocument` only when the helper holds no replica (`code: 'NOT_OPEN'`).
+ *
+ * Failures reject with an `Error` whose `code` is the helper's (`TOO_LARGE`, `NOT_OPEN`,
+ * `UNAVAILABLE`, …).
+ */
+export interface LocalAgentHost {
+  /** `null` unbinds: the helper ends the session, and every document is resynced on the next bind. */
+  bindPrincipal(principalId: string | null): Promise<void>;
+  /** Serves an agent RPC request (`…/rpc/<procedure>`); aborting its signal cancels it. */
+  fetch(request: Request): Promise<Response>;
+  openDocument(
+    documentId: string,
+    snapshot: Uint8Array,
+    libraryId?: string,
+  ): Promise<void>;
+  /** Any size up to the document bound: the host parts what one frame cannot carry. */
+  pushEditorUpdate(
+    documentId: string,
+    update: Uint8Array,
+    libraryId?: string,
+  ): Promise<void>;
+  /**
+   * Sends the editor's state vector; the helper streams what the editor lacks as agent
+   * updates and answers its own state vector, against which the editor pushes what the
+   * replica lacks. Rejects `NOT_OPEN` when the helper holds no replica of the document.
+   */
+  syncDocument(
+    documentId: string,
+    stateVector: Uint8Array,
+    libraryId?: string,
+  ): Promise<Uint8Array>;
+  closeDocument(documentId: string, libraryId?: string): Promise<void>;
+  subscribeAgentUpdates(
+    listener: (update: LocalAgentUpdate) => void,
+  ): () => void;
+  /**
+   * Answers what the agent asks of the editor (a design's geometry, a rendered look) on the
+   * agent-updates subscription. One handler: a second registration replaces the first, and
+   * the returned function removes it only while it is still the registered one. Without a
+   * handler a request is answered `unavailable` at once; a throw is answered `failed`. The
+   * signal aborts when the subscription that carried the request ends.
+   */
+  handleEditorRequests(
+    handler: (
+      request: LocalAgentEditorRequest,
+      signal: AbortSignal,
+    ) => Promise<LocalAgentEditorResult>,
+  ): () => void;
+}
+
 export interface CloseBarrierHandlers {
   beforeClose(): void;
   drain(): Promise<void>;
@@ -492,8 +582,10 @@ export interface CloseBarrierHandlers {
 
 export interface ClientHost {
   registerCloseBarrier?(handlers: CloseBarrierHandlers): Promise<() => void>;
-  /** Acquire full-only native integrations after product access is verified. */
-  startFullServices?(signal: AbortSignal): Promise<() => void | Promise<void>>;
+  /** Acquire native device integrations after product access is verified. */
+  startDeviceServices?(
+    signal: AbortSignal,
+  ): Promise<() => void | Promise<void>>;
   /** Present only when the host owns a durable local file library. */
   localLibrary?: LocalLibraryHost;
   localLibraryIdentity?: LocalLibraryIdentityStore;
@@ -513,10 +605,17 @@ export interface ClientHost {
   colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */
   localAi?: LocalAiHost;
+  /** Only the macOS app runs the design agent on the device, through the same helper. */
+  localAgent?: LocalAgentHost;
   /** Local MCP started and owned by the desktop shell. */
   mcp?: {
     readonly relayOrigin: string;
     resolveRelayOrigin?(): Promise<string>;
+    authorizeLocalHost?(
+      binding: McpHostBinding,
+      scope: LocalMcpHostScope,
+      expiresAt: number,
+    ): Promise<LocalMcpHostAuthorization>;
   };
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;

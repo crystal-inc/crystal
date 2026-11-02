@@ -31,9 +31,7 @@ import {
   nativeWork,
   setupProductCanvasHarness,
   showSideLayers,
-  sideViewMenu,
   closeActiveSideView,
-  showMainLayers,
   persistedProduct,
   type ProductCanvasHostFactory,
 } from '../../../../packages/client/product/__tests__/editor/core/workspace/_productCanvasHarness';
@@ -48,7 +46,12 @@ const createHost: ProductCanvasHostFactory = ({
   setResourceTarget,
 }) => {
   let canvasActivation = 0;
+  const outputId =
+    nativeWork.indexOf(work) === 0
+      ? 'main-canvas'
+      : `native-test-output-${nativeWork.indexOf(work)}`;
   const host = createTauriRenderCoreHost({
+    outputId,
     textMeasurement: inertTextMeasurement(),
     invoke: async (command, args) => {
       nativeBoundary.push({
@@ -151,10 +154,23 @@ const createHost: ProductCanvasHostFactory = ({
     ...transport,
     ...(fixture.useProductionResourceBudget ? { resourceBudget } : {}),
     whenReady: fixture.prepareNativeHost,
+    teardown() {
+      host.teardown();
+      if (outputId !== 'main-canvas') {
+        // The production composition closes each secondary Metal output after
+        // retiring its transport. A later mount receives a new output.
+        nativeBoundary.push({
+          owner: nativeWork.indexOf(work),
+          command: 'close_canvas_output',
+          args: { id: outputId },
+        });
+        work.closed = true;
+      }
+    },
   } satisfies NativeRenderCoreHost;
 };
 setupProductCanvasHarness(createHost);
-it('maximizes Side in the same window and restores its partition, cards, cameras and first edit', async () => {
+it('closes a hidden split output and restores its partition, cameras and first edit on a new output', async () => {
   fixture.useProductionResourceBudget = true;
   const reconcile = measuredSplitGeometry();
   const doc = await WorkspaceTesting.open({ workspaceId: 'maximize-split' });
@@ -174,7 +190,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
     target: screen.getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -199,9 +215,17 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
     expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
   );
   const camera = nativeViewportCalls[1]!.at(-1)!;
-  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
-  await waitFor(() => expect(nativeWork[0]!.discards).toBe(1));
-  expect(nativeWork[0]!.budgets.at(-1)).toBe(1024 * 1024);
+  const splitName = screen
+    .getByRole('tab', { selected: true })
+    .getAttribute('aria-label')!;
+  await user.click(screen.getByRole('tab', { name: main.name }));
+  await waitFor(() => expect(nativeWork[1]!.closed).toBe(true));
+  expect(
+    nativeBoundary.filter(
+      (item) => item.owner === 1 && item.command === 'close_canvas_output',
+    ),
+  ).toHaveLength(1);
+  expect(nativeWork[1]!.active.at(-1)).toBe(false);
   expect(
     nativeWork.every((work) =>
       work.budgets.every((bytes) => bytes <= 512 * 1024 * 1024),
@@ -210,15 +234,9 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   expect(
     screen.queryByRole('separator', { name: 'Resize side canvas' }),
   ).toBeNull();
-  expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
-  expect(screen.getByRole('tree', { name: 'Side layers' })).toBeTruthy();
-  expect(
-    document
-      .querySelector('[data-canvas-view="main-canvas"]')
-      ?.closest('[inert]'),
-  ).toBeTruthy();
-  expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Restore split' }));
+  expect(screen.queryByRole('tree', { name: 'Side layers' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Side canvas pane' })).toBeNull();
+  await user.click(screen.getByRole('tab', { name: splitName }));
   expect(
     screen
       .getByRole('separator', { name: 'Resize side canvas' })
@@ -226,16 +244,17 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   ).toBe(partition);
   reconcile();
   await waitFor(() =>
-    expect(nativeWork[0]!.budgets.at(-1)).toBeGreaterThan(1024 * 1024),
+    expect(nativeWork[2]!.budgets.at(-1)).toBeGreaterThan(1024 * 1024),
   );
-  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
-  expect(nativeWork).toHaveLength(2);
-  expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
-  const sideViews = await sideViewMenu(user);
+  expect(document.querySelectorAll('canvas')[0]).toBe(canvases[0]);
+  expect(document.querySelectorAll('canvas')[1]).not.toBe(canvases[1]);
+  expect(nativeWork).toHaveLength(3);
+  expect(nativeWork.map((work) => work.closed)).toEqual([false, true, false]);
+  expect(nativeViewportCalls[2]!.at(-1)).toEqual(camera);
   expect(
-    sideViews.getByRole('button', { name: 'Reference', current: 'page' }),
-  ).toBeTruthy();
-  await user.keyboard('{Escape}');
+    screen.getByRole('tab', { selected: true }).getAttribute('aria-label'),
+  ).toBe(splitName);
+  await showSideLayers(user);
   const width = screen.getByRole('textbox', { name: 'Width' });
   await user.clear(width);
   await user.type(width, '321{Enter}');
@@ -255,7 +274,7 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   expect(main.sceneGraph.getRootIds()).toHaveLength(0);
 });
 
-it('restores before a preceding quota reply and preserves admission, geometry and first edit Undo', async () => {
+it('retires an output before a preceding quota reply and preserves admission, geometry and first edit Undo', async () => {
   fixture.useProductionResourceBudget = true;
   const reconcile = measuredSplitGeometry();
   const doc = await WorkspaceTesting.open({ workspaceId: 'quota-reply-split' });
@@ -282,7 +301,7 @@ it('restores before a preceding quota reply and preserves admission, geometry an
     target: screen.getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -330,10 +349,11 @@ it('restores before a preceding quota reply and preserves admission, geometry an
   const heldOwner = await entered;
   expect(nativeWork[heldOwner]!.budgets.length).toBeGreaterThan(0);
   const restoredPartition = separator.getAttribute('aria-valuenow');
+  const splitName = screen
+    .getByRole('tab', { selected: true })
+    .getAttribute('aria-label')!;
   try {
-    await user.click(
-      screen.getByRole('button', { name: 'Maximize side view' }),
-    );
+    await user.click(screen.getByRole('tab', { name: main.name }));
     expect(
       nativeWork.every((work) =>
         work.budgets.every((bytes) => bytes <= 512 * 1024 * 1024),
@@ -342,26 +362,15 @@ it('restores before a preceding quota reply and preserves admission, geometry an
     expect(
       screen.queryByRole('separator', { name: 'Resize side canvas' }),
     ).toBeNull();
-    expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
-    expect(screen.getByRole('tree', { name: 'Side layers' })).toBeTruthy();
+    expect(screen.queryByRole('tree', { name: 'Side layers' })).toBeNull();
     expect(
-      document
-        .querySelector('[data-canvas-view="main-canvas"]')
-        ?.closest('[inert]'),
-    ).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Restore split' }));
-    expect(
-      document
-        .querySelector('[data-canvas-view="main-canvas"]')
-        ?.closest('[inert]'),
+      screen.queryByRole('region', { name: 'Side canvas pane' }),
     ).toBeNull();
+    await user.click(screen.getByRole('tab', { name: splitName }));
   } finally {
     releaseQuota();
   }
-  await waitFor(() =>
-    expect(nativeWork[0]!.active.slice(-2)).toEqual([false, true]),
-  );
+  await waitFor(() => expect(nativeWork[2]!.active.at(-1)).toBe(true));
   expect(
     screen
       .getByRole('separator', { name: 'Resize side canvas' })
@@ -389,10 +398,11 @@ it('restores before a preceding quota reply and preserves admission, geometry an
     mainAdmission!.reservationBytes,
   );
   expect(mainAdmission?.expansionDeferred).toBe(true);
-  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
-  expect(nativeWork).toHaveLength(2);
-  const returnedCamera = nativeViewportCalls[1]!.at(-1)!;
-  const returnedRect = nativeWork[1]!.rects.at(-1)!;
+  expect(document.querySelectorAll('canvas')[0]).toBe(canvases[0]);
+  expect(document.querySelectorAll('canvas')[1]).not.toBe(canvases[1]);
+  expect(nativeWork).toHaveLength(3);
+  const returnedCamera = nativeViewportCalls[2]!.at(-1)!;
+  const returnedRect = nativeWork[2]!.rects.at(-1)!;
   expect(returnedCamera[2]).toBe(camera[2]);
   expect(returnedRect.x + returnedCamera[0] * returnedCamera[2]).toBeCloseTo(
     cameraOrigin.x + camera[0] * camera[2],
@@ -402,18 +412,17 @@ it('restores before a preceding quota reply and preserves admission, geometry an
     cameraOrigin.y + camera[1] * camera[2],
     4,
   );
-  expect(nativeWork[1]!.rects.at(-1)?.width).toBe(
-    canvases[1]!.getBoundingClientRect().width,
+  expect(nativeWork[2]!.rects.at(-1)?.width).toBe(
+    document.querySelectorAll('canvas')[1]!.getBoundingClientRect().width,
   );
-  expect(nativeWork[1]!.sizes.at(-1)).toEqual([
-    Math.round(canvases[1]!.clientWidth),
-    Math.round(canvases[1]!.clientHeight),
+  expect(nativeWork[2]!.sizes.at(-1)).toEqual([
+    Math.round(document.querySelectorAll('canvas')[1]!.clientWidth),
+    Math.round(document.querySelectorAll('canvas')[1]!.clientHeight),
   ]);
-  const sideViews = await sideViewMenu(user);
   expect(
-    sideViews.getByRole('button', { name: 'Reference', current: 'page' }),
-  ).toBeTruthy();
-  await user.keyboard('{Escape}');
+    screen.getByRole('tab', { selected: true }).getAttribute('aria-label'),
+  ).toBe(splitName);
+  await showSideLayers(user);
   const width = screen.getByRole('textbox', { name: 'Width' });
   await user.clear(width);
   await user.type(width, '321{Enter}');
@@ -437,26 +446,22 @@ it('restores before a preceding quota reply and preserves admission, geometry an
       doc.getPages().map((page) => [...page.sceneGraph.getAllNodes().values()]),
     ),
   ).toBe(canonical);
-  const mainBoundary = nativeBoundary.filter((item) => item.owner === 0);
-  const hiddenIndex = mainBoundary.findIndex(
+  const hiddenBoundary = nativeBoundary.filter((item) => item.owner === 1);
+  const hiddenIndex = hiddenBoundary.findIndex(
     (item) =>
       item.command === 'set_canvas_active' &&
       (item.args as { active: boolean }).active === false,
   );
-  const returnedIndex = mainBoundary.findIndex(
-    (item, index) =>
-      index > hiddenIndex &&
-      item.command === 'set_canvas_active' &&
-      (item.args as { active: boolean }).active === true,
-  );
   expect(hiddenIndex).toBeGreaterThan(-1);
-  expect(returnedIndex).toBeGreaterThan(hiddenIndex);
   expect(
-    mainBoundary
-      .slice(hiddenIndex + 1, returnedIndex)
+    hiddenBoundary
+      .slice(hiddenIndex + 1)
       .some((item) => item.command === 'frame_commit'),
   ).toBe(false);
-  expect(nativeWork.every((work) => !work.closed)).toBe(true);
+  expect(
+    hiddenBoundary.filter((item) => item.command === 'close_canvas_output'),
+  ).toHaveLength(1);
+  expect(nativeWork.map((work) => work.closed)).toEqual([false, true, false]);
   expect(
     spaces[0]!.resourceBudgets
       .read()
@@ -467,8 +472,8 @@ it('restores before a preceding quota reply and preserves admission, geometry an
           owner.appliedBytes <= owner.reservationBytes,
       ),
   ).toBe(true);
-  // Returning before the quota barrier resolves cancels the obsolete hidden trim.
-  expect(nativeWork[0]!.discards).toBe(0);
+  // An obsolete quota acknowledgement cannot revive a closed output.
+  expect(nativeWork[1]!.discards).toBe(0);
 });
 
 it('reconciles rapid split resize through the real native transport while a camera frame is pending', async () => {
@@ -501,7 +506,7 @@ it('reconciles rapid split resize through the real native transport while a came
     target: screen.getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open beside main' }),
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
   );
   await waitFor(() => expect(nativeScenes[1]?.sortedIds().length).toBe(100));
   await waitFor(() =>
@@ -620,7 +625,7 @@ it('reconciles rapid split resize through the real native transport while a came
   expect(main.sceneGraph.getRootIds()).toHaveLength(100);
 });
 
-it('keeps copied canonical content through persistent hidden-source discard, then restores first edit Undo and closes to one host', async () => {
+it('keeps copied canonical content through hidden-source output closure, then restores first edit Undo and closes to one host', async () => {
   fixture.useProductionResourceBudget = true;
   const a = await WorkspaceDoc.open({
     workspaceId: `discard-a-${crypto.randomUUID()}`,
@@ -629,8 +634,8 @@ it('keeps copied canonical content through persistent hidden-source discard, the
     workspaceId: `discard-b-${crypto.randomUUID()}`,
   });
   documents.push(a, b);
-  const source = a.getPages()[0]!;
-  const target = b.getPages()[0]!;
+  const source = b.getPages()[0]!;
+  const target = a.getPages()[0]!;
   const shape = createNode('rect', {
     transform: { x: 40, y: 50, width: 120, height: 80, rotation: 0 },
   });
@@ -645,14 +650,8 @@ it('keeps copied canonical content through persistent hidden-source discard, the
   await screen.findByText(`Ready ${a.id}`);
   expect(nativeWork).toHaveLength(1);
   expect(nativeWork[0]!.budgets).toEqual([]);
-  const mainCanvas = document.querySelector('canvas')!;
-  await user.click(mainCanvas);
-  await user.keyboard('{Control>}a{/Control}');
-  window.getSelection()!.selectAllChildren(screen.getByText(`Ready ${a.id}`));
-  const copied = await user.copy();
-  if (!copied) throw new Error('No public clipboard');
   await user.click(
-    screen.getByRole('button', { name: 'Main project / Main document' }),
+    await screen.findByRole('button', { name: 'Main project / Main document' }),
   );
   await user.click(
     await screen.findByRole('menuitem', {
@@ -663,29 +662,47 @@ it('keeps copied canonical content through persistent hidden-source discard, the
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
   reconcile();
+  await showSideLayers(user);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+  );
+  window.getSelection()!.selectAllChildren(screen.getByText(`Ready ${a.id}`));
+  const copied = await user.copy();
+  if (!copied) throw new Error('No public clipboard');
+  const splitName = screen
+    .getByRole('tab', { selected: true })
+    .getAttribute('aria-label')!;
   const sourceSnapshot = JSON.stringify([
     ...source.sceneGraph.getAllNodes().values(),
   ]);
-  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
-  await waitFor(() => expect(nativeWork[0]!.discards).toBe(1));
-  expect(nativeWork[0]!.budgets.at(-1)).toBe(1024 * 1024);
+  await user.click(screen.getByRole('tab', { name: target.name }));
+  await waitFor(() => expect(nativeWork[1]!.closed).toBe(true));
+  expect(
+    nativeBoundary.filter(
+      (item) => item.owner === 1 && item.command === 'close_canvas_output',
+    ),
+  ).toHaveLength(1);
   expect(JSON.stringify([...source.sceneGraph.getAllNodes().values()])).toBe(
     sourceSnapshot,
   );
-  await user.click(document.querySelectorAll('canvas')[1]!);
+  await user.click(
+    document.querySelector('[data-canvas-view="main-canvas"] canvas')!,
+  );
   await user.paste(copied);
   await waitFor(() => expect(target.sceneGraph.getRootIds()).toHaveLength(1));
   expect(
     target.sceneGraph.getNode(target.sceneGraph.getRootIds()[0]!)!.components
       .transform,
   ).toMatchObject({ x: 40, y: 50, width: 120, height: 80 }); // pasted in place
-  await user.keyboard('{Control>}z{/Control}');
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+  );
   await waitFor(() => expect(target.sceneGraph.getRootIds()).toHaveLength(0));
-  await user.click(screen.getByRole('button', { name: 'Restore split' }));
+  await user.click(screen.getByRole('tab', { name: splitName }));
   reconcile();
-  await showMainLayers(user);
+  await showSideLayers(user);
   await user.click(
-    within(screen.getByRole('tree', { name: 'Main layers' })).getByRole(
+    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
       'treeitem',
       { name: 'Protected source' },
     ),
@@ -698,8 +715,10 @@ it('keeps copied canonical content through persistent hidden-source discard, the
       source.sceneGraph.getNode(shape.id)!.components.transform.width,
     ).toBe(321),
   );
-  await user.keyboard('{Control>}z{/Control}');
-  await awaitWorkspaceActionsIdle(a);
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+  );
+  await awaitWorkspaceActionsIdle(b);
   await waitFor(() =>
     expect(
       source.sceneGraph.getNode(shape.id)!.components.transform.width,
@@ -710,7 +729,9 @@ it('keeps copied canonical content through persistent hidden-source discard, the
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
   expect(nativeWork[0]!.closed).toBe(false);
-  expect(nativeWork).toHaveLength(2);
+  expect(nativeWork).toHaveLength(3);
+  expect(nativeWork[1]!.closed).toBe(true);
+  expect(nativeWork[2]!.closed).toBe(true);
   // Quotas and JS ownership are source checks, not physical GPU reclaim evidence.
   expect(JSON.stringify([...source.sceneGraph.getAllNodes().values()])).toBe(
     sourceSnapshot,

@@ -12,6 +12,82 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fixture, run } from './fixture.mjs';
+test('deployment workflow packages provenance after the full incremental server typecheck', (t) => {
+  const f = fixture(t);
+  f.file('apps/server/src/main/api.ts', "export const api = 'fixture';\n");
+  f.file(
+    'apps/server/scripts/migrate-resource-catalog.ts',
+    "export const migration = 'fixture';\n",
+  );
+  f.file('apps/server/__tests__/api.test.ts', 'export const checked = true;\n');
+  f.file(
+    'apps/server/tsconfig.json',
+    JSON.stringify({
+      compilerOptions: {
+        incremental: true,
+        rootDir: '.',
+        outDir: 'dist',
+        target: 'ES2022',
+        module: 'ESNext',
+        types: [],
+      },
+      include: ['src', '__tests__', 'scripts'],
+    }),
+  );
+  f.file(
+    'apps/server/tsconfig.build.json',
+    JSON.stringify({
+      extends: './tsconfig.json',
+      compilerOptions: { rootDir: 'src' },
+      include: ['src'],
+    }),
+  );
+  f.git(f.server, ['add', '.']);
+  f.git(f.server, ['commit', '-qm', 'full incremental typecheck fixture']);
+  const serverSha = f.git(f.server, ['rev-parse', 'HEAD']);
+  f.git(f.root, [
+    'update-index',
+    '--cacheinfo',
+    `160000,${serverSha},.private/crystal-server`,
+  ]);
+  f.git(f.root, ['commit', '-qm', 'pin full typecheck fixture']);
+  const tsc = createRequire(
+    new URL('../../../apps/server/package.json', import.meta.url),
+  ).resolve('typescript/lib/tsc.js');
+  const steps = {
+    'Controlled fresh release build and provenance': () =>
+      f.build({ CRYSTAL_RELEASE_FIXTURE_TSC: tsc }),
+    'Typecheck the server': () => {
+      const result = run(join(f.root, 'apps/server'), process.execPath, [
+        tsc,
+        '--noEmit',
+      ]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.ok(
+        existsSync(join(f.root, 'apps/server/dist/tsconfig.tsbuildinfo')),
+      );
+      return result;
+    },
+    'Package the release': () => f.pack(),
+  };
+  const workflow = readFileSync(
+    new URL('../../../.github/workflows/deploy-ovh.yml', import.meta.url),
+    'utf8',
+  );
+  const releaseSteps = [...workflow.matchAll(/^      - name: (.+)$/gm)]
+    .map((match) => match[1])
+    .filter((name) => Object.hasOwn(steps, name));
+  assert.equal(releaseSteps.length, 3, 'must exercise all release steps');
+  for (const name of releaseSteps) {
+    const result = steps[name]();
+    assert.equal(result.status, 0, `${name}: ${result.stdout}${result.stderr}`);
+  }
+  assert.equal(
+    existsSync(join(f.root, 'apps/server/dist/tsconfig.tsbuildinfo')),
+    false,
+    'controlled build must remove the typecheck cache before stamping provenance',
+  );
+});
 test('repeated controlled builds re-emit API with a real incremental TypeScript cache', (t) => {
   const f = fixture(t);
   f.file(

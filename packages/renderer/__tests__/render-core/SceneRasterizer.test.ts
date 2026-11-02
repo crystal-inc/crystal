@@ -863,6 +863,49 @@ describe('preflightSceneRasterizerRequest', () => {
     });
   });
 
+  it('admits a viewport by the device pixels it draws, not its world size', () => {
+    const tall = validRequest();
+    tall.viewport.scale = 2000 / 9000;
+    tall.viewport.width = 1_440;
+    tall.viewport.height = 9_000;
+    expect(preflightSceneRasterizerRequest(tall)).toMatchObject({ ok: true });
+
+    const oversized = validRequest();
+    oversized.viewport.scale = 1;
+    oversized.viewport.width = 1_440;
+    oversized.viewport.height = 9_000;
+    expect(preflightSceneRasterizerRequest(oversized)).toMatchObject({
+      ok: false,
+      error: { kind: 'resource-limit', limit: 'dimension', actual: 9_000 },
+    });
+  });
+
+  it('accepts the optional font subset tag and fallback flag the resource bundle defines', () => {
+    const request = validRequest();
+    request.materialization.resources = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: [
+        { id: 'inter', family: 'Inter', weight: 400, style: 'normal', bytes: [1], subsetTag: 'latin' },
+        { id: 'fallback', family: 'Fallback', weight: 400, style: 'normal', bytes: [2], isFallback: true },
+      ],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    });
+    expect(preflightSceneRasterizerRequest(request)).toMatchObject({ ok: true });
+
+    const badTag = JSON.parse(JSON.stringify(request.materialization.resources));
+    badTag.fonts[0].subsetTag = 7;
+    const badTagRequest = validRequest();
+    badTagRequest.materialization.resources = badTag;
+    expect(preflightSceneRasterizerRequest(badTagRequest)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+  });
+
   it('preserves codec rejection for content hashes, duplicate ids/tuples, MIME types, and styles', () => {
     const duplicateTuple = validRequest();
     duplicateTuple.materialization.resources = createNativeSceneResourceBundle({

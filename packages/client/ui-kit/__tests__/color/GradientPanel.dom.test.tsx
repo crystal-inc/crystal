@@ -44,9 +44,11 @@ function Harness({
   onSelectedStopChange?: (stopId: string) => void;
 }) {
   const [paint, setPaint] = useState(initial);
+  const [selectedStopId, setSelectedStopId] = useState(initial.stops[0]?.id);
   return (
     <GradientPanel
       paint={paint}
+      selectedStopId={selectedStopId}
       capabilities={GRADIENT_CAPABILITIES}
       documentColors={documentColors}
       onTypeChange={noopTypeChange}
@@ -54,7 +56,10 @@ function Harness({
         setPaint(p);
         onPaint(p);
       }}
-      onSelectedStopChange={onSelectedStopChange}
+      onSelectedStopChange={(id) => {
+        setSelectedStopId(id);
+        onSelectedStopChange?.(id);
+      }}
     />
   );
 }
@@ -116,6 +121,8 @@ describe('<GradientPanel> single rotation control per kind', () => {
     render(
       <GradientPanel
         paint={linear}
+        selectedStopId='red'
+        onSelectedStopChange={noop}
         capabilities={GRADIENT_CAPABILITIES}
         onTypeChange={noopTypeChange}
         onChange={noop}
@@ -136,6 +143,8 @@ describe('<GradientPanel> single rotation control per kind', () => {
     render(
       <GradientPanel
         paint={angular}
+        selectedStopId='red'
+        onSelectedStopChange={noop}
         capabilities={GRADIENT_CAPABILITIES}
         onTypeChange={noopTypeChange}
         onChange={noop}
@@ -156,6 +165,8 @@ describe('<GradientPanel> single rotation control per kind', () => {
     render(
       <GradientPanel
         paint={radial}
+        selectedStopId='red'
+        onSelectedStopChange={noop}
         capabilities={GRADIENT_CAPABILITIES}
         onTypeChange={noopTypeChange}
         onChange={noop}
@@ -176,6 +187,8 @@ describe('<GradientPanel> single rotation control per kind', () => {
     render(
       <GradientPanel
         paint={diamond}
+        selectedStopId='red'
+        onSelectedStopChange={noop}
         capabilities={GRADIENT_CAPABILITIES}
         onTypeChange={noopTypeChange}
         onChange={noop}

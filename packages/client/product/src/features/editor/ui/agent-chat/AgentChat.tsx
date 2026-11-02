@@ -749,6 +749,7 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 
 function Composer() {
   const { state, actions, meta, composerRef } = useAgentChatContext();
+  const attachable = state.attachmentsAvailable !== false;
   return (
     <>
       <AiNotices
@@ -765,7 +766,7 @@ function Composer() {
         id='editor-ai-chat-composer'
         resolveAttachmentPreview={meta.resolveAttachmentPreview}
         editorRef={composerRef}
-        onAttachFiles={actions.addPickedFiles}
+        onAttachFiles={attachable ? actions.addPickedFiles : undefined}
         onDraftAttachmentsChange={actions.syncDraftAttachments}
         value={state.draft}
         onValueChange={actions.setDraft}
@@ -782,10 +783,13 @@ function Composer() {
         cancelOnDoubleEscape={state.running}
         submitDisabled={state.sending || state.selectedModelId === ''}
         attachments={state.attachments}
-        onAddAttachments={() =>
-          void actions.addAttachments((files) =>
-            composerRef.current?.insertAttachments(files),
-          )
+        onAddAttachments={
+          attachable
+            ? () =>
+                void actions.addAttachments((files) =>
+                  composerRef.current?.insertAttachments(files),
+                )
+            : undefined
         }
         onRemoveAttachment={actions.removeAttachment}
         actionLeading={

@@ -10,10 +10,11 @@ import {
   WorkspaceEditDeniedError,
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
-import type {
-  AgentSessionEvent,
-  AgentSessionModelOption,
-  AgentSessionSummary,
+import {
+  LocalFileRequestSchema,
+  type AgentSessionEvent,
+  type AgentSessionModelOption,
+  type AgentSessionSummary,
 } from '@repo/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiDeviceConnection } from '@/features/ai-agent/aiExecutionService';
@@ -21,8 +22,11 @@ import { createAgentSessionService } from '@/features/agent/application/agentSes
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
 import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
 import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
+import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { ApiClient } from '@/shared/api/client';
 import { fakeAgentEventsMany } from '../_agentEventsMany';
+import { fakeLocalAgentHost } from '../local/_fakeLocalAgentHost';
 
 const crystal: AgentSessionModelOption = {
   id: 'crystal:e2e:scripted',
@@ -188,6 +192,109 @@ describe('agent session service', () => {
     expect(agent.sendMessage).not.toHaveBeenCalled();
     service.dispose();
   });
+
+  it.each(['account', 'library', 'edit access', 'service'] as const)(
+    'registers a picked native file in its current library and refuses %s retirement',
+    async (retired) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `picked-local-${crypto.randomUUID()}`,
+      });
+      bindWorkspaceDocumentRef(doc, {
+        workspaceId: doc.id,
+        origin: {
+          kind: 'local',
+          accountId: 'picker-owner',
+          libraryId: 'picked-library',
+        },
+      });
+      const authority = createWorkspaceEditAuthority({
+        capabilities: { canView: true, canEdit: true },
+        authorizationVersion: 'picked-library',
+      });
+      bindWorkspaceEditAuthority(doc, authority);
+      setCurrentDoc(doc);
+      const documents = createLocalAgentDocuments();
+      const release = documents.register(doc, fakeLocalAgentHost(doc.id).host);
+      const owner = new AbortController();
+      const h = setup();
+      h.service.dispose();
+      const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+      const file = {
+        deviceId: 'this-mac',
+        path: '/Users/test/Photo%20ć.png',
+        name: 'Photo%20ć.png',
+        mediaType: 'image/png',
+        modifiedAt: 1000,
+        byteLength: 100,
+        previewUrl: 'crystal-file://picked',
+      };
+      const localFile = vi.fn<
+        NonNullable<import('@/platform').LocalAiHost['localFile']>
+      >(async (request) => {
+        LocalFileRequestSchema.parse(request);
+        return file;
+      });
+      const hostedFile = vi.fn();
+      const connectDevice = vi.fn();
+      const captureRequest = vi.fn(
+        (documentId?: string, libraryId?: string) => {
+          const captured = documents.capture(
+            documentId!,
+            'picker-owner',
+            libraryId,
+          );
+          return {
+            api,
+            onDevice: true as const,
+            signal: AbortSignal.any([owner.signal, captured.signal]),
+            getAuthorization: vi.fn(),
+          };
+        },
+      );
+      const service = createAgentSessionService({
+        api,
+        captureRequest,
+        localDevice: () => ({ localFile, deviceId: async () => file.deviceId }),
+        localFiles: () => hostedFile,
+        connectDevice,
+        uploadBaseUrl: '',
+        getAuthorization: vi.fn(),
+      });
+      const register = () =>
+        service.registerPickedFile({ documentId: doc.id, path: file.path });
+      try {
+        await expect(register()).resolves.toEqual(file);
+        expect(captureRequest).toHaveBeenCalledWith(doc.id, 'picked-library');
+        expect(localFile).toHaveBeenCalledWith({
+          action: 'register',
+          path: file.path,
+        });
+        localFile.mockImplementationOnce(async (request) => {
+          LocalFileRequestSchema.parse(request);
+          if (retired === 'account') owner.abort();
+          else if (retired === 'library') await release();
+          else if (retired === 'service') service.dispose();
+          else
+            authority.update({
+              capabilities: { canView: true, canEdit: false },
+              authorizationVersion: 'view',
+            });
+          return file;
+        });
+        await expect(register()).rejects.toThrow();
+        localFile.mockClear();
+        await expect(register()).rejects.toThrow();
+        expect(localFile).not.toHaveBeenCalled();
+        expect(hostedFile).not.toHaveBeenCalled();
+        expect(connectDevice).not.toHaveBeenCalled();
+      } finally {
+        service.dispose();
+        setCurrentDoc(null);
+        await release();
+        await doc.destroy();
+      }
+    },
+  );
 
   it('sends a native movie by original reference without reading or uploading it', async () => {
     const file = {
@@ -899,5 +1006,293 @@ it('R172 real bound View document rejects launch and direct create/send with a f
     service.dispose();
     setCurrentDoc(null);
     await doc.destroy();
+  }
+});
+
+it('uploads picked local files through request transport and refuses oversized files before upload', async () => {
+  const { agent, service: unused } = setup();
+  unused.dispose();
+  const prepareAttachmentUpload = vi.fn(async () => ({
+    uploadId: 'up',
+    uploadUrl: '/rpc/local-agent/uploads/12345678-1234-4234-8234-123456789abc',
+    maxBodyBytes: 10485760,
+    creationWithUpload: false,
+  }));
+  const completeAttachmentUpload = vi.fn(async () => ({
+    attachmentId: 'stored',
+  }));
+  const api = {
+    agent: { ...agent, prepareAttachmentUpload, completeAttachmentUpload },
+  } as unknown as Pick<ApiClient, 'agent'>;
+  const upload = vi.fn(async () => {});
+  const hostedUpload = vi.fn();
+  const connectDevice = vi.fn();
+  const service = createAgentSessionService({
+    api,
+    captureRequest: () => ({
+      api,
+      onDevice: true,
+      upload,
+      uploadBaseUrl: 'http://local-agent',
+      getAuthorization: vi.fn(),
+    }),
+    connectDevice,
+    upload: hostedUpload,
+    uploadBaseUrl: 'https://hosted.test',
+    getAuthorization: vi.fn(),
+  });
+  try {
+    await service.sendMessage({
+      documentId: 'd1',
+      sessionId: 's1',
+      text: 'file',
+      editorContext,
+      attachments: [
+        {
+          id: 'picked',
+          name: 'brief.txt',
+          kind: 'file',
+          path: '/picked/brief.txt',
+          file: {
+            name: 'brief.txt',
+            toFile: async () =>
+              new File(['hello'], 'brief.txt', { type: 'text/plain' }),
+          },
+        },
+      ],
+    });
+    expect(upload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'http://local-agent/rpc/local-agent/uploads/12345678-1234-4234-8234-123456789abc',
+      }),
+    );
+    expect(agent.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ attachmentIds: ['stored'] }),
+    );
+    expect(hostedUpload).not.toHaveBeenCalled();
+    expect(connectDevice).not.toHaveBeenCalled();
+    upload.mockClear();
+    agent.sendMessage.mockClear();
+    await expect(
+      service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'large',
+        editorContext,
+        attachments: [
+          {
+            id: 'large',
+            name: 'large.txt',
+            kind: 'file',
+            file: {
+              name: 'large.txt',
+              toFile: async () =>
+                new File([new Uint8Array(10485761)], 'large.txt', {
+                  type: 'text/plain',
+                }),
+            },
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: 'too-large' });
+    expect(upload).not.toHaveBeenCalled();
+    expect(agent.sendMessage).not.toHaveBeenCalled();
+  } finally {
+    service.dispose();
+  }
+});
+
+it.each(['toFile', 'hash', 'put', 'complete'] as const)(
+  'never sends through a local service retired during %s',
+  async (stage) => {
+    const h = setup();
+    h.service.dispose();
+    const controller = new AbortController();
+    const getAuthorization = vi.fn();
+    const upload = vi.fn(async () => {
+      if (stage === 'put') controller.abort();
+    });
+    const prepareAttachmentUpload = vi.fn(async () => ({
+      uploadId: 'up',
+      uploadUrl:
+        'http://local-agent/rpc/local-agent/uploads/12345678-1234-4234-8234-123456789abc',
+      maxBodyBytes: 10485760,
+      creationWithUpload: false,
+    }));
+    const completeAttachmentUpload = vi.fn(async () => {
+      if (stage === 'complete') controller.abort();
+      return { attachmentId: 'stored' };
+    });
+    const api = {
+      agent: { ...h.agent, prepareAttachmentUpload, completeAttachmentUpload },
+    } as unknown as Pick<ApiClient, 'agent'>;
+    const service = createAgentSessionService({
+      api,
+      captureRequest: () => ({
+        api,
+        onDevice: true,
+        upload,
+        uploadBaseUrl: 'http://local-agent',
+        signal: controller.signal,
+        getAuthorization,
+      }),
+      connectDevice: vi.fn(),
+      uploadBaseUrl: 'https://hosted.test',
+      getAuthorization,
+    });
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const spy = vi
+      .spyOn(crypto.subtle, 'digest')
+      .mockImplementation(async (...args) => {
+        const result = await digest(...args);
+        if (stage === 'hash') controller.abort();
+        return result;
+      });
+    try {
+      await expect(
+        service.sendMessage({
+          documentId: 'd1',
+          sessionId: 's1',
+          text: 'old',
+          editorContext,
+          attachments: [
+            {
+              id: 'file',
+              name: 'brief.txt',
+              kind: 'file',
+              file: {
+                name: 'brief.txt',
+                toFile: async () => {
+                  if (stage === 'toFile') controller.abort();
+                  return new File(['hello'], 'brief.txt', {
+                    type: 'text/plain',
+                  });
+                },
+              },
+            },
+          ],
+        }),
+      ).rejects.toThrow();
+      expect(h.agent.sendMessage).not.toHaveBeenCalled();
+      if (stage === 'toFile' || stage === 'hash')
+        expect(prepareAttachmentUpload).not.toHaveBeenCalled();
+      if (stage !== 'complete')
+        expect(completeAttachmentUpload).not.toHaveBeenCalled();
+      expect(getAuthorization).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      service.dispose();
+    }
+  },
+);
+
+it.each(['deviceId', 'localFile'] as const)(
+  'resolves helper-produced files on their matching local device and refuses retirement during %s',
+  async (stage) => {
+    const h = setup();
+    h.service.dispose();
+    const controller = new AbortController();
+    let retiring = false;
+    const localFile = vi.fn(async () => ({
+      deviceId: 'this-mac',
+      path: '/project/image.png',
+      name: 'image.png',
+      mediaType: 'image/png',
+      modifiedAt: 1,
+      byteLength: 10,
+      previewUrl: 'asset://image',
+    }));
+    const connectDevice = vi.fn();
+    const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+    const service = createAgentSessionService({
+      api,
+      captureRequest: () => ({
+        api,
+        onDevice: true,
+        signal: controller.signal,
+        getAuthorization: vi.fn(),
+      }),
+      connectDevice,
+      uploadBaseUrl: '',
+      getAuthorization: vi.fn(),
+      localDevice: () => ({
+        localFile,
+        deviceId: async () => {
+          if (retiring && stage === 'deviceId') controller.abort();
+          return 'this-mac';
+        },
+      }),
+    });
+    try {
+      const reference = { path: '/project/image.png', deviceId: 'this-mac' };
+      expect(
+        await service.readLocalFile({ documentId: 'd1', reference }),
+      ).toMatchObject({ previewUrl: 'asset://image' });
+      await service.openLocalFile({ documentId: 'd1', reference });
+      expect(localFile).toHaveBeenCalledWith({
+        action: 'resolve',
+        workspaceId: 'd1',
+        path: reference.path,
+      });
+      expect(localFile).toHaveBeenCalledWith({
+        action: 'open',
+        workspaceId: 'd1',
+        path: reference.path,
+      });
+      localFile.mockClear();
+      expect(
+        await service.readLocalFile({
+          documentId: 'd1',
+          reference: { ...reference, deviceId: 'other-mac' },
+        }),
+      ).toBeNull();
+      expect(localFile).not.toHaveBeenCalled();
+      retiring = true;
+      localFile.mockImplementationOnce(async () => {
+        controller.abort();
+        return {
+          deviceId: 'this-mac',
+          path: reference.path,
+          name: 'image.png',
+          mediaType: 'image/png',
+          modifiedAt: 1,
+          byteLength: 10,
+          previewUrl: 'asset://old',
+        };
+      });
+      await expect(
+        service.readLocalFile({ documentId: 'd1', reference }),
+      ).rejects.toThrow();
+      if (stage === 'deviceId') expect(localFile).not.toHaveBeenCalled();
+      expect(connectDevice).not.toHaveBeenCalled();
+      expect(h.agent.listSessions).not.toHaveBeenCalled();
+    } finally {
+      service.dispose();
+    }
+  },
+);
+
+it('does not resolve a helper-produced file without an installed native host', async () => {
+  const h = setup();
+  h.service.dispose();
+  const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+  const connectDevice = vi.fn();
+  const service = createAgentSessionService({
+    api,
+    captureRequest: () => ({ api, onDevice: true, getAuthorization: vi.fn() }),
+    connectDevice,
+    uploadBaseUrl: '',
+    getAuthorization: vi.fn(),
+  });
+  try {
+    expect(
+      await service.readLocalFile({
+        documentId: 'd1',
+        reference: { path: '/project/file.png' },
+      }),
+    ).toBeNull();
+    expect(connectDevice).not.toHaveBeenCalled();
+  } finally {
+    service.dispose();
   }
 });

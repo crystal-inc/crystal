@@ -1,0 +1,161 @@
+import {
+  LOCAL_AGENT_EDITOR_TIMEOUTS,
+  type LocalAgentEditorRequest,
+  type LocalAgentEditorResult,
+} from '@repo/api-contracts/local-ai/helper';
+import { createSceneRasterizer, type SceneRasterizerV1 } from '@repo/renderer';
+import {
+  getActiveTextLayoutMetricsProvider,
+  type TextLayoutMetricsProvider,
+} from '@repo/renderer/text-metrics';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { getClientHost, LocalAgentEditorRequestError } from '@/platform';
+import { getWorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import {
+  editorFontResourceSource,
+  type FontResourceSource,
+} from './localEditorFonts';
+import { measureLocalGeometry } from './measureLocalGeometry';
+import { renderLocalLook } from './renderLocalLook';
+import { captureLocalPage } from './captureLocalPage';
+import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import type { BrowserHost } from '@/platform';
+import type { FontFamilyResolver } from '@repo/workspace/web-import';
+
+export type LocalAgentEditorRequestHandler = (
+  request: LocalAgentEditorRequest,
+  signal: AbortSignal,
+) => Promise<LocalAgentEditorResult>;
+
+export interface LocalAgentEditorRequestDeps {
+  /** The open local document with this id, if any. */
+  findDocument(documentId: string): WorkspaceDoc | undefined;
+  /** The canvas's canonical text metrics, read per request; `null` until it is ready. */
+  provider(): TextLayoutMetricsProvider | null;
+  rasterizer(): SceneRasterizerV1;
+  readonly fonts: FontResourceSource;
+  readonly browser?: BrowserHost;
+  readonly resolveFontFamily?: FontFamilyResolver;
+}
+
+/**
+ * Answers one thing the on-device agent asks of the editor. The request names an open local
+ * document (an unknown one is `unavailable`), but what is measured or drawn is the design text
+ * the request carries; the document only serves its images.
+ *
+ * The work stops when `signal` aborts (the subscription ended) or once the helper's own budget
+ * for the op has passed: the helper answers the agent `timeout` then and ignores a late answer,
+ * so going on would only hold the shared renderer. Past the budget this rejects `timeout`.
+ */
+export async function handleLocalAgentEditorRequest(
+  request: LocalAgentEditorRequest,
+  signal: AbortSignal,
+  deps: LocalAgentEditorRequestDeps,
+): Promise<LocalAgentEditorResult> {
+  const budgetMs =
+    request.op === 'geometry'
+      ? LOCAL_AGENT_EDITOR_TIMEOUTS.geometryMs
+      : request.op === 'capture-page'
+        ? LOCAL_AGENT_EDITOR_TIMEOUTS.captureMs
+        : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () =>
+      deadline.abort(
+        new LocalAgentEditorRequestError(
+          'timeout',
+          `the editor did not answer within ${budgetMs} ms`,
+        ),
+      ),
+    budgetMs,
+  );
+  const bounded = AbortSignal.any([signal, deadline.signal]);
+  try {
+    return await untilAborted(answer(request, bounded, deps), bounded);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `work`, or the signal's reason once it aborts, whichever comes first. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void work.catch(() => undefined);
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+async function answer(
+  request: LocalAgentEditorRequest,
+  signal: AbortSignal,
+  deps: LocalAgentEditorRequestDeps,
+): Promise<LocalAgentEditorResult> {
+  if (
+    request.op === 'browser' ||
+    request.op === 'project-preview' ||
+    request.op === 'image-search'
+  )
+    throw new LocalAgentEditorRequestError(
+      'unavailable',
+      'Native workspace tools are unavailable.',
+    );
+  const doc = deps.findDocument(request.documentId);
+  if (!doc)
+    throw new LocalAgentEditorRequestError(
+      'unavailable',
+      'the document is not open in the editor',
+    );
+  signal.throwIfAborted();
+  if (request.op === 'capture-page') {
+    if (!deps.browser)
+      throw new LocalAgentEditorRequestError(
+        'unavailable',
+        'Native page capture is unavailable.',
+      );
+    return captureLocalPage(request, {
+      browser: deps.browser,
+      signal,
+      resolveFontFamily: deps.resolveFontFamily ?? resolveAvailableFontFamily,
+    });
+  }
+  if (request.op === 'geometry')
+    return measureLocalGeometry(request, {
+      provider: deps.provider(),
+      fonts: deps.fonts,
+      signal,
+    });
+  const reader = getWorkspaceDocumentImageReader(doc);
+  return renderLocalLook(request, {
+    provider: deps.provider(),
+    rasterizer: deps.rasterizer(),
+    fonts: deps.fonts,
+    signal,
+    images: async (key) =>
+      (await (reader ? reader(key) : doc.loadImage(key))) ?? undefined,
+  });
+}
+
+/** The editor's handler over its open local documents: canvas metrics, fonts and renderer. */
+export function createLocalAgentEditorRequestHandler(
+  findDocument: (documentId: string) => WorkspaceDoc | undefined,
+): LocalAgentEditorRequestHandler {
+  let rasterizer: SceneRasterizerV1 | undefined;
+  const deps: LocalAgentEditorRequestDeps = {
+    findDocument,
+    provider: getActiveTextLayoutMetricsProvider,
+    rasterizer: () =>
+      (rasterizer ??= createSceneRasterizer(getClientHost().detachedRenderer)),
+    fonts: editorFontResourceSource,
+    browser: getClientHost().browser,
+    resolveFontFamily: resolveAvailableFontFamily,
+  };
+  return (request, signal) =>
+    handleLocalAgentEditorRequest(request, signal, deps);
+}

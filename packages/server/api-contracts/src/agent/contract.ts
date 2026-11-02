@@ -250,6 +250,7 @@ export const AGENT_TURN_FAILURE_CODES = [
   'no-progress',
   'document-unavailable',
   'retries-exhausted',
+  'interrupted',
   'internal',
 ] as const;
 export const AgentTurnFailureCodeSchema = z.enum(AGENT_TURN_FAILURE_CODES);

@@ -859,7 +859,7 @@ it('shows connection Retry for a running turn without resending the prompt or de
   expect(h.result.current.state.running).toBe(true);
   expect(h.result.current.state.turns[0]?.phase).toBe('running');
   act(() => h.result.current.actions.retryConnection());
-  expect(h.fake.service.retryConnection).toHaveBeenCalledWith('s1');
+  expect(h.fake.service.retryConnection).toHaveBeenCalledWith('s1', 'doc-1');
   expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
   h.fake.service.dispose();
 });

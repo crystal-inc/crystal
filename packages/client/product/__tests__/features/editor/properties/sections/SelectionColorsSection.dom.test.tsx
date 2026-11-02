@@ -14,7 +14,7 @@ import {
   textSchema,
 } from '@repo/engine/nodes';
 import { nodeSceneTarget } from '@repo/engine/scene';
-import { parseTokenId } from '@repo/engine/tokens';
+import { bindingTargetKey, parseTokenId } from '@repo/engine/tokens';
 import { rgbaToHex, type Fill, type Paint, type Stroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import {
@@ -43,7 +43,7 @@ afterEach(() => {
   useSelectionStore.setState({ selection: createSceneSelection() });
 });
 
-async function setup() {
+async function setup({ gradient = false } = {}) {
   return renderWithDoc(<SelectionColorsSection />, {
     setup: (doc) => {
       const page = attachLiveTestScene(doc);
@@ -88,6 +88,36 @@ async function setup() {
           },
         },
       });
+      if (gradient) {
+        for (const nodeId of ['first', 'second']) {
+          const fillKey = graph.ensureCollectionItemId(nodeId, 'fills', 0)!;
+          const stopId = `${nodeId}-green`;
+          graph.updateCollectionItem(nodeId, 'fills', fillKey, {
+            paint: {
+              type: 'linear-gradient',
+              angle: 30,
+              stops: [
+                {
+                  id: `${nodeId}-red`,
+                  position: 0,
+                  color: { r: 1, g: 0, b: 0, a: 1 },
+                },
+                { id: stopId, position: 1, color: { r: 0, g: 1, b: 0, a: 1 } },
+              ],
+            },
+          });
+          graph.updateComponent(nodeId, 'valueSources', {
+            sources: {
+              [bindingTargetKey({
+                kind: 'fill',
+                fillKey,
+                field: 'paint',
+                stopId,
+              })]: { source: '{brand.green}' },
+            },
+          });
+        }
+      }
       useActivePageStore.setState({ activePageId: page.id });
       useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]);
     },
@@ -95,6 +125,84 @@ async function setup() {
 }
 
 describe('Selection colors inspector', () => {
+  it('keeps the selected stop token after deleting an earlier stop with occurrence-local IDs', async () => {
+    const { doc, user } = await setup({ gradient: true });
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color Gradient' }),
+    );
+    await user.click(screen.getByRole('slider', { name: 'Gradient stop 1' }));
+    await user.keyboard('{Backspace}');
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(
+      screen
+        .getByRole('button', { name: 'brand.green' })
+        .getAttribute('aria-current'),
+    ).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Detach' }));
+    await waitFor(() => {
+      for (const nodeId of ['first', 'second']) {
+        const node = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!;
+        const key = bindingTargetKey({
+          kind: 'fill',
+          fillKey: node.components.fills!.fills[0]!.referenceId!,
+          field: 'paint',
+          stopId: `${nodeId}-green`,
+        });
+        expect(node.components.valueSources?.sources[key]).toBeUndefined();
+        expect(node.components.fills!.fills[0]!.paint).toMatchObject({
+          type: 'linear-gradient',
+          stops: [
+            {
+              id: `${nodeId}-green`,
+              position: 1,
+              color: { r: 0, g: 1, b: 0, a: 1 },
+            },
+          ],
+        });
+      }
+    });
+  });
+
+  it('offers Tokens for the selected gradient stop across matching fill and stroke slots', async () => {
+    const { doc, user } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color FF0000' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Gradient' }));
+    await waitFor(() =>
+      expect(
+        graph.getNode('second')!.components.fills!.fills[0]!.paint.type,
+      ).toBe('linear-gradient'),
+    );
+    const original = graph.getNode('second')!.components.fills!.fills[0]!.paint;
+    if (original.type === 'solid' || original.type === 'image')
+      throw new Error('Expected gradient');
+    await user.click(screen.getByRole('slider', { name: 'Gradient stop 2' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    await user.click(screen.getByRole('button', { name: 'brand.green' }));
+    await waitFor(() => {
+      for (const paint of [
+        graph.getNode('first')!.components.fills!.fills[0]!.paint,
+        graph.getNode('first')!.components.strokes!.strokes[0]!.paint,
+        graph.getNode('second')!.components.fills!.fills[0]!.paint,
+      ])
+        expect(paint).toEqual({
+          ...original,
+          stops: [
+            original.stops[0],
+            { ...original.stops[1], color: { r: 0, g: 1, b: 0, a: 1 } },
+          ],
+        });
+    });
+    expect(graph.getNode('first')!.components.fills!.fills[1]!.paint).toEqual(
+      blue,
+    );
+    expect(graph.getNode('outside')!.components.fills!.fills[0]!.paint).toEqual(
+      red,
+    );
+  });
+
   it('is offered across layers, not for one layer whose colours are its own Fill / Stroke', async () => {
     const { doc } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;

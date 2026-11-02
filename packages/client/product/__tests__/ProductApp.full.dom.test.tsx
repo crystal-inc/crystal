@@ -28,6 +28,8 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 it('full_keeps_agent_startup and exposes the explicit local library entry', async () => {
+  const stopDeviceServices = vi.fn(async () => {});
+  const startDeviceServices = vi.fn(async () => stopDeviceServices);
   const host = platform.getClientHost();
   const lib = localLibraryFixture('library-a');
   const models = vi.fn(async () => []);
@@ -60,6 +62,7 @@ it('full_keeps_agent_startup and exposes the explicit local library entry', asyn
     ...host,
     localLibrary: lib.host,
     localAi,
+    startDeviceServices,
   });
   const base = signedInProductAuth();
   const auth = {
@@ -115,7 +118,7 @@ it('full_keeps_agent_startup and exposes the explicit local library entry', asyn
     />,
   );
   await screen.findByRole('button', { name: 'On this device' });
-  // The deterministic native startup fixture is completed with the real host port below.
+  expect(startDeviceServices).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(discoverModels).toHaveBeenCalledTimes(1));
   await waitFor(() =>
     expect(screen.getAllByLabelText('Runtime inspector')).toHaveLength(1),
@@ -125,15 +128,20 @@ it('full_keeps_agent_startup and exposes the explicit local library entry', asyn
       'full:agent',
     ),
   );
+  cleanup();
+  await waitFor(() => expect(stopDeviceServices).toHaveBeenCalledTimes(1));
 });
 
 it('returns from a native local library to the existing full catalog', async () => {
+  const startDeviceServices = vi.fn(async () => () => {});
   const { fireEvent } = await import('@testing-library/react');
   const host = platform.getClientHost();
   const lib = localLibraryFixture();
+  const { catalog } = createFakeWorkspaceCatalog();
   vi.spyOn(platform, 'getClientHost').mockReturnValue({
     ...host,
     localLibrary: lib.host,
+    startDeviceServices,
   });
   const base = signedInProductAuth();
   const auth = {
@@ -157,24 +165,44 @@ it('returns from a native local library to the existing full catalog', async () 
       composition={{
         screens: {},
         auth,
-        createServices: (context) => ({
-          ...createProductServices({
+        createServices: (context) => {
+          const services = createProductServices({
             context,
             session: auth.session,
             localLibraryHost: lib.host,
-          }),
-          workspacePreview: {
-            createRenderer: () => null,
-            createSource: vi.fn(),
-            queryOptions: {
-              networkMode: 'always',
-              staleTime: Infinity,
-              refetchOnWindowFocus: false,
-              retry: false,
+          });
+          return {
+            ...services,
+            workspaceCatalog: {
+              ...services.workspaceCatalog,
+              createWorkspaceCatalog: async (signal, selection) =>
+                selection?.kind === 'local'
+                  ? services.workspaceCatalog.createWorkspaceCatalog(
+                      signal,
+                      selection,
+                    )
+                  : catalog,
+              queryOptions: {
+                networkMode: 'always',
+                staleTime: Infinity,
+                refetchOnWindowFocus: false,
+                retry: false,
+              },
+              mutationOptions: { networkMode: 'always', retry: false },
             },
-            mutationOptions: { networkMode: 'always', retry: false },
-          },
-        }),
+            workspacePreview: {
+              createRenderer: () => null,
+              createSource: vi.fn(),
+              queryOptions: {
+                networkMode: 'always',
+                staleTime: Infinity,
+                refetchOnWindowFocus: false,
+                retry: false,
+              },
+              mutationOptions: { networkMode: 'always', retry: false },
+            },
+          };
+        },
       }}
     />,
   );
@@ -182,6 +210,7 @@ it('returns from a native local library to the existing full catalog', async () 
     await screen.findByRole('button', { name: 'Cloud projects' }),
   );
   await waitFor(() => expect(window.location.pathname).toBe('/'));
+  expect(startDeviceServices).toHaveBeenCalledTimes(1);
   expect(
     await screen.findByRole('button', { name: 'On this device' }),
   ).toBeTruthy();

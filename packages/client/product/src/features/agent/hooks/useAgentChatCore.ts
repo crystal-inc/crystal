@@ -2,6 +2,7 @@ import {
   AGENT_MAX_SELECTED_IDS,
   type AgentEditorContext,
 } from '@repo/api-contracts';
+import { useAgentDocumentKey } from './useAgentDocumentKey';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
@@ -52,6 +53,7 @@ import {
   useAgentTimeline,
   useAgentTimelineReplaying,
 } from './useAgentTimeline';
+import { useLocalAgentDocumentStatus } from './useLocalAgentDocumentStatus';
 
 export interface UseAgentChatInput {
   readonly documentId: string;
@@ -77,14 +79,19 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(input.documentId);
+  // Showing the panel is what mirrors a local document into the on-device agent.
+  const onDeviceStatus = useLocalAgentDocumentStatus(input.documentId);
+  const attachmentsAvailable =
+    service.attachmentsAvailable?.(input.documentId) ?? true;
   const snapshot = useAgentTimeline(input.sessionId, input.documentId);
   const replaying = useAgentTimelineReplaying(input.sessionId);
   const { activePageId } = usePages();
   const selectedIds = useSelectedIds();
   const graph = useSceneGraph();
   const { setSelection } = useSelectionActions();
+  const documentKey = useAgentDocumentKey(input.documentId);
   const composer = service.drafts.get(
-    input.documentId,
+    documentKey,
     input.sessionId,
     input.initialDraft,
   );
@@ -132,7 +139,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     () => activeTurnId !== undefined && service.isStopping(activeTurnId),
   );
   const deviceConnection = useSyncExternalStore(service.subscribeStatus, () =>
-    service.getConnectionStatus(input.sessionId),
+    service.getConnectionStatus(input.sessionId, input.documentId),
   );
   const connectionLost =
     snapshot.connection === 'lost' || deviceConnection === 'lost';
@@ -250,6 +257,13 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       imageAttachmentsInvisible:
         attachments.some((attachment) => attachment.kind === 'image') &&
         models.find((model) => model.id === selectedModelId)?.vision === false,
+      ...(onDeviceStatus === 'legacy-history-retained'
+        ? { onDeviceDocument: 'legacy-history-retained' as const }
+        : onDeviceStatus === 'too-large'
+          ? { onDeviceDocument: 'too-large' as const }
+          : onDeviceStatus === 'recovering'
+            ? { onDeviceDocument: 'unavailable' as const }
+            : {}),
     }),
     ...(stopping ? [AGENT_TURN_STOPPING_NOTICE] : []),
     ...(connectionLost ? [AGENT_CONNECTION_LOST_NOTICE] : []),
@@ -274,6 +288,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       sending,
       draft,
       attachments,
+      attachmentsAvailable,
       notices,
       title: session?.title ?? null,
       loading: replaying,
@@ -366,7 +381,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       },
       retryConnection() {
         void service
-          .retryConnection(input.sessionId)
+          .retryConnection(input.sessionId, input.documentId)
           .then(() => modelsQuery.refetch())
           .catch((error: unknown) =>
             setSubmissionError(agentFailureMessage(error)),

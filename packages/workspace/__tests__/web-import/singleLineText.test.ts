@@ -8,10 +8,11 @@
  * letter spacing between letters only while the CSS box also carries it after
  * the last one, shaping differs by hundredths of a pixel, and a substituted
  * font is wider outright. Filling that column made every such label wrap
- * ("Overvie / w"). Its width is the content's, so a start-aligned one is
- * imported as content-sized text. A centred or end-aligned line, a column the
- * line does NOT reach, and every multi-line paragraph keep their fill width
- * and wrap exactly as before.
+ * ("Overvie / w"). Its width is the content's, so it is imported as
+ * content-sized text — centred or not, when the column itself is
+ * shrink-to-fit. A centred or end-aligned line in a column something else
+ * sizes, a column the line does NOT reach, and every multi-line paragraph keep
+ * their fill width and wrap exactly as before.
  */
 import { expect, it } from 'vitest';
 import type {
@@ -162,10 +163,22 @@ it('imports a content-sized one-line paragraph as content-sized text', () => {
   expect(text!.flow?.sizing.horizontal).toBe('hug');
 });
 
-it('keeps a centred one-line paragraph placed by its column', () => {
-  // Crystal's line can also come out narrower than the browser's (WebKit's
-  // synthesized bold): a content-sized box would then sit off centre.
+it('imports a centred one-line label in a shrink-to-fit column as content-sized text', () => {
+  // The column is as wide as its line, so centring inside it places nothing;
+  // filling it froze the browser's width and wrapped the label ("Canva / s")
+  // whenever Crystal's face came out wider.
   const [text] = coalesceCapturedText(centered());
+  expect(text!.flow?.sizing.horizontal).toBe('hug');
+});
+
+it('keeps a centred one-line paragraph placed by a column something else sizes', () => {
+  // Crystal's line can come out narrower than the browser's (WebKit's
+  // synthesized bold): a content-sized box would then sit off centre.
+  const source = centered();
+  const [text] = coalesceCapturedText({
+    ...source,
+    flow: { ...source.flow!, sizing: { horizontal: 'fill', vertical: 'hug' } },
+  });
   expect(text!.flow?.sizing.horizontal).toBe('fill');
 });
 
@@ -185,14 +198,14 @@ it('gives a one-line label a non-wrapping text mode through the whole conversion
   const { nodes } = await convertWebLayers(
     tree([overview(), centered(), constrained(), wrapped(), spanningFragment()]),
   );
-  for (const name of ['tab']) {
+  for (const name of ['tab', 'heading']) {
     const text = textOf(nodes, name);
     // `auto-width` lays out unbounded: whatever width Crystal's shaping
     // arrives at, the browser's one line stays one line.
     expect(text.components.text!.autoResize).toBe('auto-width');
     expect(text.components.layoutChild?.sizing.horizontal).not.toBe('fill');
   }
-  for (const name of ['heading', 'cell', 'copy', 'h2']) {
+  for (const name of ['cell', 'copy', 'h2']) {
     const text = textOf(nodes, name);
     expect(text.components.text!.autoResize).toBe('auto-height');
     expect(text.components.layoutChild?.sizing.horizontal).toBe('fill');
@@ -254,6 +267,47 @@ it('keeps a content-sized label from wrapping when its container falls back to m
     }),
   );
   const text = textOf(nodes, 'a');
+  expect(text.components.text!.autoResize).toBe('auto-width');
+  expect(text.components.layoutChild?.sizing.horizontal).not.toBe('fill');
+});
+
+/** An inline label: a shrink-to-fit span holding one measured text fragment. */
+const inlineLabel = (): Frame => ({
+  kind: 'frame',
+  name: 'label',
+  rect: { x: 0, y: 0, width: 37.265625, height: 15 },
+  opacity: 1,
+  fills: [],
+  cornerRadius: 0,
+  flow: {
+    participation: 'flow',
+    sizing: { horizontal: 'hug', vertical: 'hug' },
+  },
+  children: [
+    {
+      kind: 'text',
+      name: 'Page 1',
+      rect: { x: 0, y: 0, width: 37.265625, height: 15 },
+      opacity: 1,
+      fills: [],
+      cornerRadius: 0,
+      text: {
+        measured: true,
+        characters: 'Page 1',
+        fontFamily: 'Inter',
+        fontSize: 12,
+        lineHeight: { unit: 'px', value: 15 },
+        color: { r: 0, g: 0, b: 0, a: 1 },
+      },
+    },
+  ],
+});
+
+it('keeps a measured label content-sized inside the span the source sizes by it', async () => {
+  // Filling the span made its width the browser's, and a wider face wrapped
+  // the label inside it ("Page / 1").
+  const { nodes } = await convertWebLayers(tree([inlineLabel()]));
+  const text = textOf(nodes, 'label');
   expect(text.components.text!.autoResize).toBe('auto-width');
   expect(text.components.layoutChild?.sizing.horizontal).not.toBe('fill');
 });

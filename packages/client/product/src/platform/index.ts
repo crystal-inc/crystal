@@ -23,6 +23,8 @@ export type {
   LocalFileDragEvent,
   LocalFileReference,
   LocalAiHost,
+  LocalAgentHost,
+  LocalAgentUpdate,
   ManagedProvider,
   ProviderPreparationProgress,
   NativeRenderCoreHost,
@@ -51,6 +53,7 @@ export {
   isProfileRecordingTerminalError,
   ProfileRecordingTerminalError,
 } from './ClientHost';
+export { LocalAgentEditorRequestError } from './localAgentEditorRequestError';
 export { getClientHost, installClientHost } from './clientHostRegistry';
 export { pickFiles } from './pickFiles';
 

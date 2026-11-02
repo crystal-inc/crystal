@@ -10,6 +10,7 @@ import { createHostBridge } from './hostBridge.js';
 import { createHostAuthority } from './access.js';
 import { createMcpRequestHandler } from './handleRequest.js';
 import { relayClientToken } from './relayAuthentication.js';
+import { RELAY_PROTOCOL_VERSION } from './relayProtocol.js';
 export async function startLocalServer(options: {
   port: number;
   dataDirectory?: string;
@@ -24,6 +25,7 @@ export async function startLocalServer(options: {
     origin: () => origin,
     allowedOrigins: () => options.hostOrigins,
     verify: createHostAuthority(() => options.apiOrigin),
+    localCredential: options.credential,
   });
   const clientToken = options.credential
     ? relayClientToken(options.credential, bridge.relayId)
@@ -104,6 +106,7 @@ export async function startLocalServer(options: {
         apiOrigin: options.apiOrigin,
         hostOrigins: options.hostOrigins,
         relayId: bridge.relayId,
+        protocolVersion: RELAY_PROTOCOL_VERSION,
       };
       const proof =
         options.credential && challenge && /^[\w-]{43}$/.test(challenge)

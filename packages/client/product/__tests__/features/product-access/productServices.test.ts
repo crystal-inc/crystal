@@ -4,6 +4,9 @@ import { createLocalWorkspaceCatalog } from '@repo/workspace';
 import { localLibraryFixture } from '../workspace-runtime/_library';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { getSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import { installEmptyClientHost } from './_unitClientHost';
+
+installEmptyClientHost();
 it('Local owns its render-mirror cache without creating cloud sync', async () => {
   const lib = localLibraryFixture();
   const previous = getSceneMirrorStore();

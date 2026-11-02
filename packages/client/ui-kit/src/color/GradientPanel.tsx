@@ -1,4 +1,5 @@
-import { useState, useCallback } from 'react';
+import { useCallback } from 'react';
+import { useOwnedKeyDown } from '@repo/shared/react';
 import {
   rgbaToHsva,
   hsvaToRgba,
@@ -61,12 +62,14 @@ export function rotationFromGradientTransform(
 
 interface GradientPanelProps {
   paint: GradientPaint;
+  selectedStopId: string | undefined;
+  deletionDisabled?: boolean;
   capabilities: ColorPickerCapabilities;
   menuZIndex?: number;
   onTypeChange: (type: GradientPaint['type']) => void;
   onChange: (paint: GradientPaint) => void;
   documentColors?: readonly RGBA[];
-  onSelectedStopChange?: (stopId: string) => void;
+  onSelectedStopChange: (stopId: string) => void;
   /** Threaded onto every drag surface (stop bar + stop-color SB/Hue/Alpha) so a
    *  drag on any of them opens ONE batch-on-release write session upstream. */
   onInteractionStart?: () => void;
@@ -76,6 +79,8 @@ interface GradientPanelProps {
 
 export function GradientPanel({
   paint,
+  selectedStopId,
+  deletionDisabled = false,
   capabilities,
   menuZIndex,
   onTypeChange,
@@ -86,9 +91,6 @@ export function GradientPanel({
   onInteractionEnd,
   onInteractionCancel,
 }: GradientPanelProps) {
-  const [selectedStopId, setSelectedStopId] = useState(
-    () => paint.stops[0]!.id,
-  );
   const currentStop =
     paint.stops.find((stop) => stop.id === selectedStopId) ?? paint.stops[0]!;
   const stopHsva = rgbaToHsva(currentStop.color);
@@ -115,12 +117,32 @@ export function GradientPanel({
     [handleStopColorChange],
   );
 
-  const handleSelectedStopChange = useCallback(
+  const removeStop = useCallback(
     (stopId: string) => {
-      setSelectedStopId(stopId);
-      onSelectedStopChange?.(stopId);
+      if (deletionDisabled || paint.stops.length <= 1) return;
+      const index = paint.stops.findIndex((stop) => stop.id === stopId);
+      if (index < 0) return;
+      const next = paint.stops.filter((stop) => stop.id !== stopId);
+      handleStopsChange(next);
+      onSelectedStopChange(next[Math.min(index, next.length - 1)]!.id);
     },
-    [onSelectedStopChange],
+    [deletionDisabled, paint.stops, handleStopsChange, onSelectedStopChange],
+  );
+
+  useOwnedKeyDown(
+    useCallback(
+      (event: KeyboardEvent) => {
+        if (
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          (event.key !== 'Backspace' && event.key !== 'Delete')
+        )
+          return null;
+        return () => removeStop(currentStop.id);
+      },
+      [currentStop.id, removeStop],
+    ),
   );
 
   const handleAngleChange = useCallback(
@@ -155,7 +177,8 @@ export function GradientPanel({
         stops={paint.stops}
         selectedId={currentStop.id}
         onChange={handleStopsChange}
-        onSelectStop={handleSelectedStopChange}
+        onSelectStop={onSelectedStopChange}
+        onRemoveStop={removeStop}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
         onInteractionCancel={onInteractionCancel}
