@@ -65,6 +65,9 @@ export const localAiContract = {
   started: oc
     .input(LocalAiAssignmentFenceSchema)
     .output(LocalAiAssignmentStatusSchema),
+  executionFailed: oc
+    .input(LocalAiAssignmentFenceSchema)
+    .output(LocalAiAssignmentStatusSchema),
   publish: oc
     .input(LocalAiPublicationSchema)
     .output(z.object({ lastSequence: counter }).strict()),

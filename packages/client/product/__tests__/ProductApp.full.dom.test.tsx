@@ -34,6 +34,9 @@ it('full_keeps_agent_startup and exposes the explicit local library entry', asyn
   const ai = {
     discoverDeviceModels: models,
     connectDevice: vi.fn(),
+    retryDeviceConnection: vi.fn(),
+    getConnectionStatus: () => 'idle' as const,
+    subscribeConnectionStatus: () => () => undefined,
     subscribeConnected: () => () => {},
     dispose: async () => {},
   };

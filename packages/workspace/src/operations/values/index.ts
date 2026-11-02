@@ -37,3 +37,5 @@ export {
   planValueSourcePreviews,
   type ValueSourcePreviewOptions,
 } from './planValueSourcePreviews';
+
+export { reconcileValueSources, type ValueSourceInvalidation } from './reconcileValueSources';

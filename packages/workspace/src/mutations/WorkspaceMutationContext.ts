@@ -16,7 +16,7 @@ interface WorkspaceMutationScope {
   close(): void;
 }
 
-/** @internal WorkspaceActionRunner is the only lifecycle owner. */
+/** @internal Action runners and atomic document reconciliation own the scope lifecycle. */
 export function createWorkspaceMutationContext(
   doc: WorkspaceDoc,
 ): WorkspaceMutationScope {

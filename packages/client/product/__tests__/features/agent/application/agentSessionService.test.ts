@@ -22,6 +22,7 @@ import { startAgentChat } from '@/features/agent/application/startAgentChat';
 import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
 import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
 import type { ApiClient } from '@/shared/api/client';
+import { fakeAgentEventsMany } from '../_agentEventsMany';
 
 const crystal: AgentSessionModelOption = {
   id: 'crystal:e2e:scripted',
@@ -57,6 +58,7 @@ function setup(
   discoverDeviceModels?: () => Promise<readonly []>,
   localFile?: import('@/platform').LocalAiHost['localFile'],
 ) {
+  const events = vi.fn();
   const agent = {
     listModels: vi.fn(
       async (input: {
@@ -88,7 +90,8 @@ function setup(
       width: null,
       height: null,
     })),
-    events: vi.fn(),
+    events,
+    eventsMany: fakeAgentEventsMany(events),
   };
   const service = createAgentSessionService({
     api: { agent } as unknown as Pick<ApiClient, 'agent'>,
@@ -599,6 +602,7 @@ describe('agent session service', () => {
       rebindSession: vi.fn(async () => ({ connected: true })),
       sendMessage: vi.fn(),
       events: vi.fn(),
+      eventsMany: vi.fn(),
     };
     const service = createAgentSessionService({
       api: { agent } as unknown as Pick<ApiClient, 'agent'>,
@@ -648,6 +652,7 @@ describe('agent session service', () => {
         .mockRejectedValueOnce(new Error('network unavailable'))
         .mockResolvedValue({ connected: true }),
       events: vi.fn(),
+      eventsMany: vi.fn(),
     };
     const service = createAgentSessionService({
       api: { agent } as unknown as Pick<ApiClient, 'agent'>,

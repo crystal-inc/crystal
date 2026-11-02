@@ -14,7 +14,6 @@ import type {
   ResolvedComponentSet,
   ComponentVariantAddress,
   NodeLifecycleHooks,
-  SceneGraph,
   SceneGraphLike,
 } from '@repo/engine/scene';
 
@@ -106,7 +105,7 @@ export class ComponentRegistry
   /** Authoritative per-page instance presence after complete index hydration.
    * Unknown, incomplete, or replaced graphs return undefined so callers retain
    * full invalidation. Reads only this registry's maintained instance map. */
-  getPageInstanceCount(pageId: string, graph: SceneGraph): number | undefined {
+  getPageInstanceCount(pageId: string, graph: SceneGraphLike): number | undefined {
     const page = this.pages.get(pageId);
     return page?.graph === graph && page.complete
       ? page.instanceComponentSetIdByNodeId.size
@@ -331,7 +330,7 @@ export class ComponentRegistry
 
   createHooksForPage(
     pageId: string,
-    getGraph: () => SceneGraph,
+    getGraph: () => SceneGraphLike,
   ): NodeLifecycleHooks {
     this.ensurePage(pageId, getGraph());
     const parentOf = (id: string) => getGraph().getParent(id);
@@ -403,7 +402,7 @@ export class ComponentRegistry
   }
 
   /** Replace one page's complete index from its hydrated graph. */
-  rebuildPage(pageId: string, graph: SceneGraph): void {
+  rebuildPage(pageId: string, graph: SceneGraphLike): void {
     this.pages.delete(pageId);
     const page = this.ensurePage(pageId, graph);
     for (const node of graph.getAllNodes().values()) this.indexNode(page, node);
@@ -414,7 +413,7 @@ export class ComponentRegistry
 
   /** Replace every page index in one clear-first hydration pass. */
   rebuildPages(
-    pages: Iterable<{ readonly pageId: string; readonly graph: SceneGraph }>,
+    pages: Iterable<{ readonly pageId: string; readonly graph: SceneGraphLike }>,
   ): void {
     const pageEntries = [...pages];
     this.pages.clear();
@@ -560,7 +559,7 @@ export class ComponentRegistry
     }
   }
 
-  private ensurePage(pageId: string, graph: SceneGraph): PageComponentIndex {
+  private ensurePage(pageId: string, graph: SceneGraphLike): PageComponentIndex {
     const existing = this.pages.get(pageId);
     if (existing) {
       if (existing.graph !== graph) {
@@ -593,7 +592,7 @@ export class ComponentRegistry
 
   private reindexSubtree(
     pageId: string,
-    graph: SceneGraph,
+    graph: SceneGraphLike,
     rootId: string,
   ): void {
     const root = graph.getNode(rootId);
@@ -784,7 +783,7 @@ function resolvedPageId(
 }
 
 function componentSetAncestors(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   node: BaseNode | undefined,
 ): Set<string> {
   const result = new Set<string>();
@@ -795,7 +794,7 @@ function componentSetAncestors(
 }
 
 function addEnclosingComponentSet(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   parentId: string | null,
   result: Set<string>,
 ): void {

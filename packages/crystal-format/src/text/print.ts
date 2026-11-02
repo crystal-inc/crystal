@@ -3,10 +3,13 @@ import { childrenOf, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { printRichText } from './richText';
+import { compactInlineReferences } from './inlineReferences';
 import { printThemes, printTokenSets } from './tokensSection';
 import { inertJson, printAttrValue } from './values';
 
 export interface PrintOptions {
+  /** Short agent view; parse with sourceDocuments to retain hidden identities and fallback values. */
+  readonly inlineReferences?: boolean;
   /** Print this node collapsed: attributes with a `collapsedSummary` print their summary, and a container prints as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
   readonly collapse?: (node: CrystalNode) => boolean;
   /** Restrict to these pages, printed in the given order (default: all, in document order). */
@@ -26,7 +29,8 @@ function orderedAttrKeys(node: CrystalNode): string[] {
  * `<Tag id="…" name="…" x={…} …` — no closing `>`; attribute order is `ATTR_SPECS` order.
  * `collapsed`: an attribute with a `collapsedSummary` prints its summary in the same position.
  */
-export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: boolean } = {}): string {
+export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: boolean; readonly inlineReferences?: boolean } = {}): string {
+  if (options.inlineReferences) node = { ...node, attrs: compactInlineReferences(node.attrs) };
   const parts = [`<${tagForNode(node)} id=${printAttrValue(node.id)}`];
   if (node.attrs.name !== undefined) parts.push(`name=${printAttrValue(node.attrs.name)}`);
   for (const key of orderedAttrKeys(node)) {
@@ -47,7 +51,7 @@ export function printSubtree(doc: CrystalDocument, id: string, indent: string, o
   const node = doc.nodes.get(id);
   if (!node) return '';
   const collapsed = options.collapse?.(node) === true;
-  const open = `${indent}${printOpenTag(node, { collapsed })}`;
+  const open = `${indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences })}`;
   const tag = tagForNode(node);
   if (node.type === 'text') {
     return `${open}>${node.text ? printRichText(node.text) : ''}</${tag}>\n`;

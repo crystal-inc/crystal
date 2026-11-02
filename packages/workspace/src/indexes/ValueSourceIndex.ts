@@ -2,7 +2,7 @@ import {
   getOrCreateSet,
   sceneTargetKey,
   type NodeLifecycleHooks,
-  type SceneGraph,
+  type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
 import {
@@ -76,6 +76,13 @@ export class ValueSourceIndex {
     this.consumerKeysByNode.delete(key);
   }
 
+  /** Refresh one transaction-visible node before deferred graph lifecycle hooks run. */
+  refreshNode(pageId: string, nodeId: string, graph: SceneGraphLike | undefined): void {
+    const node = graph?.getNode(nodeId);
+    if (node) this.reconcileConsumersForNode(pageId, node);
+    else this.untrackNode(pageId, nodeId);
+  }
+
   getConsumersForToken(tokenPath: string): readonly ConsumerAddress[] {
     return [...(this.consumersByPath.get(tokenPath)?.entries() ?? [])]
       .sort(([left], [right]) => left.localeCompare(right))
@@ -120,7 +127,7 @@ export class ValueSourceIndex {
   }
 
   /** Full rebuild for a page — scan all nodes in the graph. */
-  rebuildPage(pageId: string, graph: SceneGraph): void {
+  rebuildPage(pageId: string, graph: SceneGraphLike): void {
     this.removePage(pageId);
     for (const [, node] of graph.getAllNodes()) {
       this.reconcileConsumersForNode(pageId, node);
@@ -141,7 +148,7 @@ export class ValueSourceIndex {
    */
   createHooksForPage(
     pageId: string,
-    getGraph: () => SceneGraph,
+    getGraph: () => SceneGraphLike,
   ): NodeLifecycleHooks {
     return {
       onNodeAdded: (node) => {

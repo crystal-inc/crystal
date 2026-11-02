@@ -14,11 +14,11 @@ pub fn activate(app: &tauri::AppHandle) {
     crate::local_ai::provider_tools::start_prefetch(app);
     crate::local_ai::start_auth_discovery(app);
 }
-pub fn deactivate(app: &tauri::AppHandle) {
+pub async fn deactivate(app: &tauri::AppHandle) -> Result<(), String> {
     app.state::<crate::local_ai::file_previews::FilePreviewState>().bind(None);
     app.state::<FullStartupState>()
         .0
         .store(false, Ordering::Release);
     app.state::<crate::local_ai::LocalAiProcessState>()
-        .shutdown();
+        .shutdown_async().await
 }

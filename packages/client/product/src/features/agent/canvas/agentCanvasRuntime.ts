@@ -21,23 +21,45 @@ export function createAgentCanvasRuntime(input: {
   const now = input.now ?? Date.now;
   const listeners = new Set<() => void>();
   let state: AgentCanvasActivityState = EMPTY_AGENT_CANVAS_ACTIVITY;
-  let visible: readonly AgentCanvasActivityItem[] = EMPTY_AGENT_CANVAS_ACTIVITY.items;
+  let visible: readonly AgentCanvasActivityItem[] =
+    EMPTY_AGENT_CANVAS_ACTIVITY.items;
   let frozen: readonly AgentCanvasActivityItem[] | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let releases: readonly (() => void)[] = [];
 
-  const publish = (next: AgentCanvasActivityState): void => {
-    const changed = next.items !== state.items || next.ready !== state.ready;
+  const publish = (
+    next: AgentCanvasActivityState,
+    visibilityChanged = false,
+  ): void => {
+    const changed =
+      visibilityChanged ||
+      next.items !== state.items ||
+      next.ready !== state.ready;
     state = next;
     if (!changed) return;
-    visible = frozen === null
-      ? (state.ready ? visibleAgentCanvasActivity(state) : EMPTY_AGENT_CANVAS_ACTIVITY.items)
-      : [...frozen, ...state.items.filter((item) => item.phase === 'awaiting-commit' && item.operation === 'remove')];
+    visible =
+      frozen === null
+        ? state.ready
+          ? visibleAgentCanvasActivity(state)
+          : EMPTY_AGENT_CANVAS_ACTIVITY.items
+        : [
+            ...frozen,
+            ...state.items.filter(
+              (item) =>
+                item.phase === 'awaiting-commit' && item.operation === 'remove',
+            ),
+          ];
     for (const listener of listeners) listener();
   };
   const advance = (): void => {
     const current = expireAgentCanvasActivity(state, now());
-    publish(commitAgentCanvasActivity(current, input.head?.getSnapshot().serverSequence ?? null, now()));
+    publish(
+      commitAgentCanvasActivity(
+        current,
+        input.head?.getSnapshot().serverSequence ?? null,
+        now(),
+      ),
+    );
   };
   const scheduleExpiry = (): void => {
     clearTimeout(timer);
@@ -47,16 +69,34 @@ export function createAgentCanvasRuntime(input: {
       return deadline === undefined ? [] : [deadline];
     });
     if (deadlines.length === 0) return;
-    timer = setTimeout(() => { advance(); scheduleExpiry(); }, Math.max(0, Math.min(...deadlines) - now()));
+    timer = setTimeout(
+      () => {
+        advance();
+        scheduleExpiry();
+      },
+      Math.max(0, Math.min(...deadlines) - now()),
+    );
   };
   const hydrate = (): AgentCanvasActivityState => {
     const snapshot = input.timelines.getSnapshot(input.sessionId);
     // Closed streams cannot produce another state transition to drain hydrated
     // work. Late page/session subscribers must start empty at that terminal boundary.
-    if (snapshot.connection === 'closed') return { ...EMPTY_AGENT_CANVAS_ACTIVITY, lastSeq: snapshot.timeline.lastSeq };
+    if (snapshot.connection === 'closed')
+      return {
+        ...EMPTY_AGENT_CANVAS_ACTIVITY,
+        lastSeq: snapshot.timeline.lastSeq,
+      };
     let next = EMPTY_AGENT_CANVAS_ACTIVITY;
-    for (const event of snapshot.activeCanvasTargets ?? []) next = projectAgentCanvasEvent(next, event, { pageId: input.pageId, nowMs: now() });
-    return { ...next, lastSeq: snapshot.timeline.lastSeq, ready: snapshot.readyAtMs !== undefined };
+    for (const event of snapshot.activeCanvasTargets ?? [])
+      next = projectAgentCanvasEvent(next, event, {
+        pageId: input.pageId,
+        nowMs: now(),
+      });
+    return {
+      ...next,
+      lastSeq: snapshot.timeline.lastSeq,
+      ready: snapshot.readyAtMs !== undefined,
+    };
   };
 
   return {
@@ -72,25 +112,56 @@ export function createAgentCanvasRuntime(input: {
           if (snapshot.connection === 'closed') {
             frozen = null;
             publish({ ...state, ready: false, items: [] });
+          } else if (snapshot.connection === 'lost') {
+            // Progress is unknown until replay is ready; retain scopes without claiming live work.
+            const wasFrozen = frozen !== null;
+            frozen = null;
+            publish({ ...state, ready: false }, wasFrozen);
           } else if (snapshot.readyAtMs === undefined && state.ready) {
             // Keep live work and locally received receipts while replay updates
             // the private model. Replayed completions cannot start fresh pulses;
             // known removals stay visible until their workspace head or deadline.
             frozen = visible.filter((item) => item.phase === 'working');
-            publish({ ...state, ready: false, items: state.items.filter((item) => item.phase === 'working' || item.phase === 'awaiting-commit') });
+            publish({
+              ...state,
+              ready: false,
+              items: state.items.filter(
+                (item) =>
+                  item.phase === 'working' || item.phase === 'awaiting-commit',
+              ),
+            });
           }
           scheduleExpiry();
         });
-        const events = input.timelines.subscribeEvents(input.sessionId, (event) => {
-          if (event.payload.kind === 'stream.ready') {
-            frozen = null;
-            const working = hydrate();
-            publish({ ...working, ready: true, items: [...state.items.filter((item) => item.phase !== 'working'), ...working.items] });
-          } else publish(projectAgentCanvasEvent(state, event, { pageId: input.pageId, nowMs: now() }));
+        const events = input.timelines.subscribeEvents(
+          input.sessionId,
+          (event) => {
+            if (event.payload.kind === 'stream.ready') {
+              frozen = null;
+              const working = hydrate();
+              publish({
+                ...working,
+                ready: true,
+                items: [
+                  ...state.items.filter((item) => item.phase !== 'working'),
+                  ...working.items,
+                ],
+              });
+            } else
+              publish(
+                projectAgentCanvasEvent(state, event, {
+                  pageId: input.pageId,
+                  nowMs: now(),
+                }),
+              );
+            advance();
+            scheduleExpiry();
+          },
+        );
+        const head = input.head?.subscribe(() => {
           advance();
           scheduleExpiry();
         });
-        const head = input.head?.subscribe(() => { advance(); scheduleExpiry(); });
         releases = head ? [connection, events, head] : [connection, events];
         advance();
         scheduleExpiry();

@@ -1,4 +1,6 @@
-import type { Fill } from '@repo/paint';
+import { hexToRgba, solidFill, type Fill } from '@repo/paint';
+import { asPureReference } from '@repo/engine/tokens';
+import { lowerRichTextReferences } from './richTextReferences';
 import { fillsFromAttrValue, fillsToAttrValue } from '../model/attrs';
 import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
 import { readTag } from './tokenizer';
@@ -6,7 +8,7 @@ import { escapeText, printAttrValue, unescapeText } from './values';
 
 type Mark = {
   type: string;
-  attrs: { value: unknown; tokenRef: string | null };
+  attrs: { value: unknown; tokenRef: string | null; inlineSource?: string };
 };
 type Run = { type: 'text'; text: string; marks?: Mark[] };
 type Paragraph = {
@@ -364,7 +366,9 @@ function marksFromSpan(
   const marks: Mark[] = [];
   for (const [attr, value] of Object.entries(attrs)) {
     if (attr === 'fillRef') {
-      errors.push('span: use a range Fill binding on the Text node instead of fillRef');
+      errors.push(
+        'span: use a range Fill binding on the Text node instead of fillRef',
+      );
       continue;
     }
     if (attr.endsWith('Ref')) continue;
@@ -374,14 +378,46 @@ function marksFromSpan(
       continue;
     }
     const ref = attrs[`${attr}Ref`];
-    const parsed = type === 'fills' ? fillsFromAttrValue(value) : null;
+    const inline =
+      typeof value === 'string' &&
+      value.trim().startsWith('{') &&
+      asPureReference(value) !== null;
+    if (inline && ref !== undefined) {
+      errors.push(`span: ${attr} reference conflicts with ${attr}Ref`);
+      continue;
+    }
+    const defaults: Record<string, unknown> = {
+      fontSize: 16,
+      fontFamily: 'Inter',
+      fontWeight: 400,
+      lineHeight: { unit: 'auto' },
+      letterSpacing: { unit: 'px', value: 0 },
+      textCase: 'none',
+      textDecoration: 'none',
+      fills: [solidFill(hexToRgba('#000000'))],
+    };
+    if (inline && !(type in defaults)) {
+      errors.push(`span: ${attr} does not support token references`);
+      continue;
+    }
+    const parsed =
+      type === 'fills' && !inline ? fillsFromAttrValue(value) : null;
     if (parsed?.error !== undefined) {
       errors.push(`span: ${parsed.error}`);
       continue;
     }
     marks.push({
       type,
-      attrs: { value: parsed?.fills ?? value, tokenRef: typeof ref === 'string' ? ref : null },
+      attrs: {
+        value: inline ? defaults[type] : (parsed?.fills ?? value),
+        tokenRef:
+          inline && type !== 'fills'
+            ? asPureReference(value as string)
+            : typeof ref === 'string'
+              ? ref
+              : null,
+        ...(inline ? { inlineSource: value as string } : {}),
+      },
     });
   }
   return marks;
@@ -440,7 +476,13 @@ function mergeMarks(outer: Mark[], inner: Mark[]): Mark[] {
 export function parseRichText(
   raw: string,
   lenient: boolean,
-): { doc: CrystalTextDoc; errors: string[] } {
+  fallback?: CrystalTextDoc,
+  fallbackFills?: readonly Fill[],
+): {
+  doc: CrystalTextDoc;
+  errors: string[];
+  bindings?: Record<string, CrystalAttrValue>;
+} {
   const errors: string[] = [];
   const root: Frame = {
     tag: 'root',
@@ -584,5 +626,15 @@ export function parseRichText(
   const blocks: Block[] = root.runs.length
     ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks]
     : root.blocks;
-  return { doc: canonicalizeTextDoc({ type: 'doc', content: blocks }), errors };
+  const lowered = lowerRichTextReferences(
+    { type: 'doc', content: blocks } as CrystalTextDoc,
+    fallback,
+    fallbackFills,
+  );
+  errors.push(...lowered.errors);
+  return {
+    doc: canonicalizeTextDoc(lowered.doc),
+    errors,
+    bindings: lowered.bindings,
+  };
 }

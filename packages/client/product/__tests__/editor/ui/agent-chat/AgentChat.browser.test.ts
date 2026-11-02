@@ -50,6 +50,7 @@ function conversationValue(
       attachLink: vi.fn(),
       removeAttachment: vi.fn(),
       undoTurn: vi.fn(async () => {}),
+      retryConnection: vi.fn(),
       retryTurn: vi.fn(async () => true),
       selectModel: vi.fn(),
       selectLayers: vi.fn(),

@@ -185,8 +185,10 @@ function Timeline() {
 }
 
 function Turn({ turn }: { turn: AgentChatTurnView }) {
+  const { state } = useAgentChatContext();
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
+  const showRunning = running && !state.connectionLost;
   const currentInBlock = !!activity.current && activity.liveWorkKey !== null;
   return (
     <article data-agent-turn={turn.turnId} className='flex flex-col gap-[18px]'>
@@ -199,13 +201,18 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
         />
       ) : null}
       <div className='flex min-w-0 flex-col gap-1.5'>
-        <AgentChatWork phase={turn.phase} timing={turn.timing}>
+        <AgentChatWork
+          phase={turn.phase}
+          timing={turn.timing}
+          recovering={turn.recovering}
+          connectionLost={state.connectionLost}
+        >
           {activity.work.map((block) =>
             block.kind === 'activity-group' ? (
               <WorkBlock
                 key={block.key}
                 block={block}
-                running={running}
+                running={showRunning}
                 currentKey={activity.current?.key}
                 current={
                   currentInBlock && block.key === activity.liveWorkKey
@@ -217,13 +224,16 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
               <Item
                 key={block.key}
                 item={block}
-                showRunning={running}
+                showRunning={showRunning}
                 currentKey={activity.current?.key}
               />
             ),
           )}
           {activity.current && !currentInBlock ? (
-            <AgentChatActivity label={activity.current.label} active />
+            <AgentChatActivity
+              label={activity.current.label}
+              active={showRunning}
+            />
           ) : null}
         </AgentChatWork>
         {turn.outcome ? (
@@ -747,6 +757,7 @@ function Composer() {
         notices={state.notices}
         handlers={{
           'reload-models': actions.reloadModels,
+          'retry-connection': actions.retryConnection,
           dismiss: actions.dismissNotice,
         }}
       />

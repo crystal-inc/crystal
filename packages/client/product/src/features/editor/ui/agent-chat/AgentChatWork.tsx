@@ -14,21 +14,30 @@ const WORK_LABELS = {
 function WorkDuration({
   timing,
   phase,
-}: Pick<AgentChatTurnView, 'timing' | 'phase'>) {
+  connectionLost,
+  recovering,
+}: Pick<AgentChatTurnView, 'timing' | 'phase' | 'recovering'> & {
+  connectionLost?: boolean;
+}) {
   const [now, setNow] = useState(Date.now);
   useMountEffect(() => {
-    if (phase !== 'running' || !timing) return;
+    if (phase !== 'running' || !timing || connectionLost || recovering) return;
     const interval = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(interval);
   });
   const stopped = phase === 'failed' || phase === 'cancelled';
-  const label = WORK_LABELS[phase];
-  const seconds = timing
-    ? Math.max(
-        0,
-        Math.floor(((timing.endedAtMs ?? now) - timing.startedAtMs) / 1_000),
-      )
-    : null;
+  const label = connectionLost
+    ? 'Connection lost'
+    : recovering
+      ? 'Recovering connection'
+      : WORK_LABELS[phase];
+  const seconds =
+    timing && !connectionLost && !recovering
+      ? Math.max(
+          0,
+          Math.floor(((timing.endedAtMs ?? now) - timing.startedAtMs) / 1_000),
+        )
+      : null;
   const duration =
     seconds === null
       ? null
@@ -37,7 +46,7 @@ function WorkDuration({
         : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   return (
     <span
-      role={timing ? 'timer' : undefined}
+      role={timing && !connectionLost && !recovering ? 'timer' : undefined}
       aria-live='off'
       className='flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted'
     >
@@ -58,16 +67,21 @@ function WorkDuration({
 export function AgentChatWork({
   phase,
   timing,
+  connectionLost,
+  recovering,
   children,
-}: Pick<AgentChatTurnView, 'phase' | 'timing'> & {
+}: Pick<AgentChatTurnView, 'phase' | 'timing' | 'recovering'> & {
   children: ReactNode;
+  connectionLost?: boolean;
 }) {
   const running = phase === 'running' || phase === 'queued';
   const label = (
     <WorkDuration
-      key={`${phase}:${timing?.startedAtMs ?? ''}`}
+      key={`${phase}:${timing?.startedAtMs ?? ''}:${running && !!connectionLost}:${!!recovering}`}
       phase={phase}
       timing={timing}
+      recovering={phase === 'running' && recovering}
+      connectionLost={running && connectionLost}
     />
   );
   if (running)

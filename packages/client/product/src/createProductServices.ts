@@ -1,3 +1,4 @@
+import { agentTurnIdFromModelInputId } from '@repo/api-contracts';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
 import { getClientHost } from './platform';
@@ -353,6 +354,15 @@ export function createProductServices(options: {
       : undefined;
     return {
       api: createHostedCatalogApi(scope, origin),
+      // Share only identical captured access contexts; never log this in-memory key.
+      eventScope: JSON.stringify([
+        scope.endpoint,
+        scope.userId,
+        scope.sessionId,
+        origin?.resource.kind ?? null,
+        origin?.resource.id ?? null,
+        origin?.linkId ?? null,
+      ]),
       getAuthorization: async () => {
         assertFull();
         const proof = await session.getRequestAuthorization();
@@ -364,6 +374,17 @@ export function createProductServices(options: {
   };
   const aiExecution = createAiExecutionService({
     localHost: options.localHost,
+    beforeAssignment: (assignment) => {
+      if (
+        assignment.settlementOnly ||
+        assignment.command.kind !== 'session.run-turn'
+      )
+        return true;
+      const turnId = agentTurnIdFromModelInputId(
+        assignment.command.turn.requestId,
+      );
+      return turnId === null || !agent.isStopping(turnId);
+    },
     session,
     api,
   });
@@ -379,6 +400,13 @@ export function createProductServices(options: {
       assertFull();
       return aiExecution.discoverDeviceModels();
     },
+    retryDeviceConnection: () => {
+      assertFull();
+      return aiExecution.retryDeviceConnection();
+    },
+    getDeviceConnectionStatus: () => aiExecution.getConnectionStatus(),
+    subscribeDeviceConnectionStatus: (listener) =>
+      aiExecution.subscribeConnectionStatus(listener),
     subscribeDeviceConnected: (listener) =>
       aiExecution.subscribeConnected(listener),
     uploadBaseUrl: env.VITE_API_URL,

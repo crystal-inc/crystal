@@ -2,6 +2,9 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  ListResourcesRequestSchema,
+  ReadResourceRequestSchema,
+  type ReadResourceResult,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import { isJsonObject, toolError } from '@repo/api-contracts/mcp-host/relay';
@@ -11,6 +14,10 @@ import type {
   JsonObject,
 } from '@repo/api-contracts/mcp-host/relay';
 export interface DesignMcpRuntime {
+  readResource?(
+    uri: string,
+    context: McpCallContext,
+  ): Promise<ReadResourceResult>;
   describe(
     context: McpCallContext,
   ): Promise<{ tools: Tool[]; instructions: string }>;
@@ -30,7 +37,13 @@ export async function createMcpServer(
     initialCatalog ?? (await runtime.describe({ connectionId, signal }));
   const mcp = new Server(
     { name: 'Crystal', version: '0.1.0' },
-    { instructions: initial.instructions, capabilities: { tools: {} } },
+    {
+      instructions: initial.instructions,
+      capabilities: {
+        tools: {},
+        ...(runtime.readResource ? { resources: {} } : {}),
+      },
+    },
   );
   mcp.setRequestHandler(ListToolsRequestSchema, async (_, extra) => {
     const described = await runtime.describe({
@@ -50,5 +63,16 @@ export async function createMcpServer(
       })),
     };
   });
+  if (runtime.readResource) {
+    // Image resources are advertised in tool results and remain scoped to that
+    // connection. They need no installation-wide discovery catalogue.
+    mcp.setRequestHandler(ListResourcesRequestSchema, async () => ({
+      resources: [],
+    }));
+    const readResource = runtime.readResource.bind(runtime);
+    mcp.setRequestHandler(ReadResourceRequestSchema, (request, extra) =>
+      readResource(request.params.uri, { connectionId, signal: extra.signal }),
+    );
+  }
   return mcp;
 }
