@@ -262,7 +262,7 @@ export function createWdioConfig(
     suites: targetSuites,
     waitforTimeout: 10_000,
     mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
-    reporters: ['spec'],
+    reporters: [['spec', { realtimeReporting: true }]],
     outputDir: executionArtifactRoot(e2eRoot, execution),
     services: [
       [FontFixtureService, {}],
