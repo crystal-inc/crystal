@@ -26,6 +26,7 @@ import {
   findReferences,
   isPropertySourceTarget,
   preparePropertySource,
+  resolvePropertySourceNode,
   type PropertySourceResult,
   resolveAndWriteSource,
   asPureReference,
@@ -337,12 +338,22 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
       doc.propertySourceDiagnostics.resolve(address);
       continue;
     }
-    const currentNode = resolveSceneTarget({
+    const resolvedNode = resolveSceneTarget({
       pageId: address.pageId,
       graph: page.sceneGraph,
       components: doc.componentIndex,
       target: address.sceneTarget,
-    })?.node;
+    });
+    const currentNode =
+      resolvedNode &&
+      resolvePropertySourceNode(
+        {
+          pageId: address.pageId,
+          graph: page.sceneGraph,
+          components: doc.componentIndex,
+        },
+        resolvedNode,
+      );
     const result = preparePropertySource({
       sceneTarget: address.sceneTarget,
       bindingTarget: propertyTarget,

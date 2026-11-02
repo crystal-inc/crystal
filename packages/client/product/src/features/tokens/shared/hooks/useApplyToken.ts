@@ -17,7 +17,8 @@ import {
   applyToken,
   isTokenApplied,
 } from '@/features/editor/core/operations/values';
-import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
+import { useScenePageId } from '@/features/editor/core/hooks';
+import { useTokenTargetSelection } from './useTokenTargetSelection';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
@@ -60,7 +61,7 @@ export interface ApplyOptions {
  * selection or no compatible nodes exist (caller can show a hint).
  */
 export function useApplyToken() {
-  const { targets: selectedTargets } = useSelectedScene();
+  const selectedTargets = useTokenTargetSelection();
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   return useCallback(

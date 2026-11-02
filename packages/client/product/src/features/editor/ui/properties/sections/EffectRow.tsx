@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { PaintEditBinding } from '../inputs/PaintEditBinding';
 import { Eye, EyeOff, Minus, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/tokens';
@@ -30,6 +31,7 @@ export function EffectRow({
   effect,
   onUpdate,
   opacitySource,
+  colorEditBinding,
   onOpacityChange,
   onTypeChange,
   onRemove,
@@ -39,6 +41,7 @@ export function EffectRow({
   effect: Effect;
   onUpdate: (patch: Partial<Effect>) => void;
   opacitySource?: string;
+  colorEditBinding: PaintEditBinding;
   onOpacityChange: (source: string | undefined) => void;
   onTypeChange: (type: Effect['type']) => void;
   onRemove: () => void;
@@ -138,6 +141,7 @@ export function EffectRow({
                     target={target('color')}
                     color={effectColor}
                     opacitySource={opacitySource}
+                    editBinding={colorEditBinding}
                     onOpacityChange={onOpacityChange}
                     label={`Effect ${position}`}
                     onColorChange={(color) => onUpdate({ color })}

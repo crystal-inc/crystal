@@ -37,10 +37,7 @@ import {
   getInstancePropertyOverride,
   setInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
-import {
-  resolveInstanceCollectionItemsFromSource,
-  resolveInstanceCollectionSource,
-} from '../scene/instanceAppearance';
+import { resolveInstanceCollectionSource } from '../scene/instanceAppearance';
 import { collectionItemIndexByIdentity } from '../scene/collectionItemIdentity';
 import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
 import {
@@ -49,7 +46,11 @@ import {
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
 } from '../scene/resolveSceneTarget';
-import type { CollectionItem, CollectionKey } from '../scene/SceneGraphLike';
+import {
+  COLLECTION_KEYS,
+  type CollectionItem,
+  type CollectionKey,
+} from '../scene/SceneGraphLike';
 import type {
   CollectionEditIntent,
   BindingEditIntent,
@@ -62,7 +63,7 @@ import {
   planVariantSwitch,
   type PlannedInstanceSourceSwitchWrite,
 } from './planVariantSwitch';
-import { sceneTargetKey } from '../scene/targets';
+import { sceneTargetKey, type SceneTarget } from '../scene/targets';
 import {
   bindingTargetKey,
   bindingTargetToPropertyTarget,
@@ -283,11 +284,11 @@ function planBindingIntent(
   if (
     property.kind === 'collection-item-field' &&
     resolved.rootInstance !== undefined &&
-    resolved.layerPath.length === 0 &&
     effectiveNode.components[property.component] === undefined
   ) {
-    const source = resolveInstanceCollectionSource(
+    const source = inheritedCollectionOwner(
       context,
+      resolved,
       effectiveNode,
       property.component,
     );
@@ -317,6 +318,40 @@ function planBindingIntent(
       return decision.enabled
         ? { ok: true, decision, plan: null }
         : { ok: false, decision };
+    }
+    if (intent.kind === 'clear-binding' && current !== undefined) {
+      // Detach inheritance by capturing the collection's current values locally.
+      // The batch planner retains sources on unchanged, unaddressed rows.
+      const captured = withEffectiveCollectionSource(
+        context,
+        resolved,
+        effectiveNode,
+        property.component,
+      );
+      const decision = resolveEditDecision({
+        property,
+        targets: [
+          {
+            target: intent.target,
+            node: captured,
+            ...(context.readOnly === undefined
+              ? {}
+              : { readOnly: context.readOnly }),
+          },
+        ],
+      });
+      if (!decision.enabled) return { ok: false, decision };
+      return planPropertyValue(
+        context,
+        intent,
+        COLLECTION_PROPERTIES[property.component],
+        collectionItems(
+          captured.components[property.component],
+          property.component,
+        ),
+        resolved,
+        effectiveNode,
+      );
     }
   }
   const clearsOrphanNodeBinding =
@@ -445,15 +480,15 @@ function planBindingIntent(
   ) {
     return { ok: true, decision, plan: null };
   }
-  // A prior intent in the same composite batch may already have materialized
-  // this exact instance override. Prefer that canonical serialized value when
-  // attaching its source metadata. Text fields are document-backed and do not
-  // have a scalar `readPropertyValue`, so reading only the effective node
-  // would incorrectly turn their value into `undefined`.
+  // Collection replacement may have changed this row earlier in the batch;
+  // attach its source to the current row, not a prior field override's value.
+  // Text fields remain document-backed and need their serialized override.
   const value =
-    existing?.value.kind === 'value'
-      ? existing.value.value
-      : readPropertyValue(effectiveNode, property, reference);
+    property.kind === 'collection-item-field'
+      ? readPropertyValue(effectiveNode, property, reference)
+      : existing?.value.kind === 'value'
+        ? existing.value.value
+        : readPropertyValue(effectiveNode, property, reference);
   return planPropertyValue(
     context,
     intent,
@@ -476,7 +511,6 @@ function planSetPropertyIntent(
   if (
     intent.property.kind === 'collection-item-field' &&
     resolved.rootInstance !== undefined &&
-    resolved.layerPath.length === 0 &&
     effectiveNode.components[intent.property.component] === undefined
   ) {
     const collection = intent.property.component;
@@ -769,6 +803,17 @@ function withPreservedValueSources(node: BaseNode, source: BaseNode): BaseNode {
   return { ...node, components };
 }
 
+function inheritedCollectionOwner(
+  context: EditIntentPlanningContext,
+  resolved: ResolvedSceneTarget,
+  node: BaseNode,
+  collection: CollectionKey,
+): BaseNode | undefined {
+  return resolved.target.kind === 'instance-layer'
+    ? resolved.activeVariant
+    : resolveInstanceCollectionSource(context, node, collection);
+}
+
 function withEffectiveCollectionSource(
   context: EditIntentPlanningContext,
   resolved: ResolvedSceneTarget,
@@ -776,18 +821,12 @@ function withEffectiveCollectionSource(
   collection: CollectionKey,
 ): BaseNode {
   if (node.components[collection] !== undefined) return node;
-  const inheritedItems =
-    resolved.target.kind === 'node'
-      ? resolveInstanceCollectionItemsFromSource(
-          context,
-          resolved.sourceNode,
-          collection,
-        )
-      : undefined;
-  const inherited =
-    inheritedItems === undefined
-      ? undefined
-      : collectionComponent(collection, inheritedItems);
+  const inherited = inheritedCollectionOwner(
+    context,
+    resolved,
+    node,
+    collection,
+  )?.components[collection];
   const component = inherited ?? NODE_PROPERTY_SCHEMA[collection].create?.();
   return component === undefined
     ? node
@@ -795,13 +834,6 @@ function withEffectiveCollectionSource(
         ...node,
         components: { ...node.components, [collection]: component },
       };
-}
-
-function collectionComponent<Key extends CollectionKey>(
-  key: Key,
-  items: readonly CollectionItem<Key>[],
-): NonNullable<NodeComponents[Key]> {
-  return { [key]: items } as unknown as NonNullable<NodeComponents[Key]>;
 }
 
 function normalizeEffectTypeChange(
@@ -999,6 +1031,68 @@ function readPropertyValue(
   }
 }
 
+function bindingAddressKey(target: SceneTarget, bindingKey: string): string {
+  return JSON.stringify([sceneTargetKey(target), bindingKey]);
+}
+
+/** A first collection override retains the drivers of its unchanged rows. */
+function inheritedCollectionSourceIntents(
+  context: EditIntentPlanningContext,
+  resolved: ResolvedSceneTarget,
+  before: BaseNode,
+  after: BaseNode,
+  addressedBindings: ReadonlySet<string>,
+): BindingEditIntent[] {
+  if (resolved.rootInstance === undefined) return [];
+  const inherited: BindingEditIntent[] = [];
+  for (const collection of COLLECTION_KEYS) {
+    if (
+      before.components[collection] !== undefined ||
+      after.components[collection] === undefined
+    )
+      continue;
+    const owner = inheritedCollectionOwner(
+      context,
+      resolved,
+      before,
+      collection,
+    );
+    if (owner === undefined) continue;
+    for (const [key, source] of Object.entries(
+      owner.components.valueSources?.sources ?? {},
+    )) {
+      let binding: BindingTarget;
+      try {
+        binding = parseBindingTargetKey(key);
+      } catch {
+        continue;
+      }
+      const property = bindingTargetToPropertyTarget(binding);
+      if (
+        property.kind !== 'collection-item-field' ||
+        property.component !== collection
+      )
+        continue;
+      if (addressedBindings.has(bindingAddressKey(resolved.target, key)))
+        continue;
+      const previous = readPropertyValue(owner, property);
+      const next = readPropertyValue(after, property);
+      if (
+        next === undefined ||
+        canonicalJsonStringify(previous) !== canonicalJsonStringify(next)
+      )
+        continue;
+      inherited.push({
+        kind: 'set-binding-source',
+        target: resolved.target,
+        binding,
+        source,
+      });
+    }
+  }
+  return inherited;
+}
+
 function unsupported(): PlanEditIntentResult {
   return {
     ok: false,
@@ -1020,6 +1114,13 @@ export function planEditIntents(
     string,
     NonNullable<ResolveSceneTargetInput['projection']>
   >();
+  const addressedBindings = new Set(
+    intents.flatMap((intent) =>
+      intent.kind === 'set-binding-source' || intent.kind === 'clear-binding'
+        ? [bindingAddressKey(intent.target, bindingTargetKey(intent.binding))]
+        : [],
+    ),
+  );
   const pending = [...intents];
   for (let index = 0; index < pending.length; index++) {
     const intent = pending[index]!;
@@ -1050,7 +1151,6 @@ export function planEditIntents(
       intent.kind === 'set-property' &&
       intent.property.kind === 'collection-item-field' &&
       resolved.rootInstance !== undefined &&
-      resolved.layerPath.length === 0 &&
       effectiveNode.components[intent.property.component] === undefined &&
       (nextIntent?.kind === 'set-binding-source' ||
         nextIntent?.kind === 'clear-binding') &&
@@ -1058,8 +1158,9 @@ export function planEditIntents(
       propertyTargetKey(bindingTargetToPropertyTarget(nextIntent.binding)) ===
         propertyTargetKey(intent.property)
     ) {
-      const collectionSource = resolveInstanceCollectionSource(
+      const collectionSource = inheritedCollectionOwner(
         context,
+        resolved,
         effectiveNode,
         intent.property.component,
       );
@@ -1090,6 +1191,10 @@ export function planEditIntents(
       ...detachedEffectBindings(intent, before, result.plan.effectiveNode),
     ];
     if (cleanup.length > 0) {
+      for (const binding of cleanup)
+        addressedBindings.add(
+          bindingAddressKey(intent.target, bindingTargetKey(binding)),
+        );
       pending.splice(
         index,
         1,
@@ -1104,6 +1209,20 @@ export function planEditIntents(
       );
       index--;
       continue;
+    }
+    const inheritedSources = inheritedCollectionSourceIntents(
+      context,
+      resolved,
+      before,
+      result.plan.effectiveNode,
+      addressedBindings,
+    );
+    if (inheritedSources.length > 0) {
+      for (const source of inheritedSources)
+        addressedBindings.add(
+          bindingAddressKey(source.target, bindingTargetKey(source.binding)),
+        );
+      pending.splice(index + 1, 0, ...inheritedSources);
     }
     provisional.push(result.plan);
     effectiveByTarget.set(key, result.plan.effectiveNode);

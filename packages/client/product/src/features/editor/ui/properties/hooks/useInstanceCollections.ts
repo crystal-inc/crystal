@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
+import { resolvePropertySourceNode } from '@repo/engine/tokens';
 import {
-  resolveInstanceCollectionSource,
   sceneTargetKey,
   type CollectionItem,
   type CollectionKey,
@@ -56,19 +56,12 @@ export function useInstanceCollections<K extends CollectionKey>(
     const resolved = new Map<string, readonly CollectionItem<K>[]>();
     for (const target of targets) {
       const source =
-        target.target.kind === 'instance-layer'
-          ? target.node
-          : graph && pageId
-            ? resolveInstanceCollectionSource(
-                {
-                  pageId,
-                  graph,
-                  components: doc.componentRegistry,
-                },
-                target.node,
-                key,
-              )
-            : undefined;
+        graph && pageId
+          ? resolvePropertySourceNode(
+              { pageId, graph, components: doc.componentRegistry },
+              target,
+            )
+          : target.node;
       const items = (
         source?.components[key] as
           | Record<K, readonly CollectionItem<K>[]>
