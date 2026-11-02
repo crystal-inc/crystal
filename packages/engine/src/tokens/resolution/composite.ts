@@ -11,10 +11,11 @@ import type {
   EffectPart,
 } from '../types';
 import { applyColorModifier } from './modifier';
-import type { RGBA } from '@repo/paint';
+import { isRGBA, type RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
 import {
   resolveTokenSource,
+  resolveTokenValue,
   literalToResolvedValue,
   type TokenResolutionMemo,
 } from './references';
@@ -128,9 +129,9 @@ function resolveCompositeTokenValueInternal(
         case 'typography':
           return resolveTypographyParts(parts as TypographyParts, ctx);
         case 'effect':
-          return resolveEffectParts(parts as EffectPart, ctx);
+          return resolveEffectParts(parts as EffectPart, ctx, context, memo);
         case 'stroke':
-          return resolveStrokeParts(parts as StrokeParts, ctx);
+          return resolveStrokeParts(parts as StrokeParts, ctx, context, memo);
       }
     }
   } finally {
@@ -174,15 +175,23 @@ function resolvePartAsString(
 
 function resolvePartAsColor(
   src: string | undefined,
-  ctx: EvalContext,
+  context: TokenResolutionContextInput,
+  visited: Set<string>,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<RGBA> {
   if (src === undefined)
     return { kind: 'Invalid', reason: 'Missing color part' };
-  const result = resolveTokenSource(src, 'color', ctx);
+  const result = resolveTokenValue(
+    { type: 'color', source: src },
+    'color',
+    context,
+    visited,
+    memo,
+  );
   if (result.kind !== 'Resolved') return result;
-  if (result.value.type !== 'color')
+  if (!isRGBA(result.value))
     return { kind: 'Invalid', reason: 'Expected color part' };
-  return { kind: 'Resolved', value: result.value.rgba };
+  return { kind: 'Resolved', value: result.value };
 }
 
 function resolvePartAsNumberOrString(
@@ -275,6 +284,8 @@ function resolveTypographyParts(
 function resolveEffectParts(
   part: EffectPart,
   ctx: EvalContext,
+  context: TokenResolutionContextInput,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedEffectValue> {
   const radius = resolvePartAsNumber(part.radius, 'dimension', ctx);
   if (radius.kind !== 'Resolved') return radius;
@@ -290,7 +301,7 @@ function resolveEffectParts(
   const x = resolvePartAsNumber(part.x, 'dimension', ctx);
   const y = resolvePartAsNumber(part.y, 'dimension', ctx);
   const spread = resolvePartAsNumber(part.spread, 'dimension', ctx);
-  const color = resolvePartAsColor(part.color, ctx);
+  const color = resolvePartAsColor(part.color, context, ctx.visited, memo);
   if (x.kind !== 'Resolved') return x;
   if (y.kind !== 'Resolved') return y;
   if (spread.kind !== 'Resolved') return spread;
@@ -321,8 +332,10 @@ function resolveEffectParts(
 function resolveStrokeParts(
   parts: StrokeParts,
   ctx: EvalContext,
+  context: TokenResolutionContextInput,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedStrokeValue> {
-  const color = resolvePartAsColor(parts.color, ctx);
+  const color = resolvePartAsColor(parts.color, context, ctx.visited, memo);
   const width = resolvePartAsNumber(parts.width, 'strokeWidth', ctx);
 
   if (color.kind !== 'Resolved') return color;
