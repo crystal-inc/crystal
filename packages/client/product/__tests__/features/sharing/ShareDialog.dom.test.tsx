@@ -11,6 +11,10 @@ import {
   act,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { TopBarShare } from '@/features/editor/templates/primary/TopBarShare';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type {
@@ -120,6 +124,7 @@ function fixture(
     | 'denied-editor'
     | 'project'
     | 'invitation' = 'share',
+  shareSurface?: ReactNode,
 ) {
   const fake = createFakeWorkspaceCatalog();
   let eventListener: () => void = () => {};
@@ -289,7 +294,9 @@ function fixture(
           >
             <RequireWorkspaceCatalog>
               {surface === 'share' ? (
-                <ShareDialog resource={resource} onClose={vi.fn()} />
+                (shareSurface ?? (
+                  <ShareDialog resource={resource} onClose={vi.fn()} />
+                ))
               ) : (
                 <AccessRequestScreen resource={resource} />
               )}{' '}
@@ -945,6 +952,40 @@ it('a clipboard completion after the configured public origin changes cannot rep
   );
   expect(screen.queryByText('Link copied')).toBeNull();
   expect(screen.queryByText(/Could not copy/)).toBeNull();
+});
+
+it('editor Share restores its actual trigger after nested Escape when opening did not focus the button', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: resource.id });
+  const f = fixture(
+    'share',
+    <WorkspaceDocProvider value={doc}>
+      <TopBarShare />
+    </WorkspaceDocProvider>,
+  );
+  try {
+    const trigger = await screen.findByRole('button', { name: 'Share' });
+    expect(document.activeElement).toBe(document.body);
+    // Safari pointer activation opens buttons without giving them DOM focus.
+    act(() => trigger.click());
+    const invite = await screen.findByRole('button', {
+      name: 'Invite by email',
+    });
+    await f.user.click(invite);
+    expect(
+      screen.getByRole('dialog', { name: 'Invite to resource' }),
+    ).toBeTruthy();
+    await f.user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(invite));
+    expect(screen.getByRole('dialog', { name: 'Share' })).toBeTruthy();
+    await f.user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Share' })).toBeNull(),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  } finally {
+    f.view.unmount();
+    await doc.destroy();
+  }
 });
 
 it('nested invite traps eight Tabs, Escape preserves Share and returns focus to the real Invite trigger', async () => {
