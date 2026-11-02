@@ -144,8 +144,11 @@ function SharingControls({
           <h3 className='text-label font-semibold'>People with access</h3>
           <Button
             variant='primary'
-            disabled={disabled}
+            // Refreshing authority cannot retire the nested dialog's return target.
+            aria-disabled={disabled || undefined}
+            className='aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
             onClick={(event) => {
+              if (disabled) return;
               inviteTrigger.current = event.currentTarget;
               setInviting(true);
             }}
