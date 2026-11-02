@@ -1,12 +1,17 @@
 import { _setGlobal } from '@wdio/globals';
 import { teamsUi } from '../../../harness/teams/catalog.ts';
 import {
+  createTeamsOwner,
+  nativeTeamsVisible,
+} from '../../../harness/teams/accounts.ts';
+import {
   MACOS_TARGET,
   WEB_TARGET,
   configureTarget,
 } from '../../../harness/core/runtime/target.ts';
 import {
   MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
   configureAutomationProfile,
 } from '../../../harness/core/runtime/automationProfile.ts';
@@ -102,12 +107,16 @@ test('handoff transport tightens every existing script directive and preserves d
   );
 });
 
-function nativeLinkFixture() {
+function nativeLinkFixture(
+  profile:
+    | typeof MACOS_EMBEDDED_PROFILE
+    | typeof MACOS_MAC2_PROFILE = MACOS_EMBEDDED_PROFILE,
+) {
   configureTarget(MACOS_TARGET);
-  configureAutomationProfile(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+  configureAutomationProfile(MACOS_TARGET, profile);
   configureExecution(
     createExecutionContext(
-      createTargetExecutionProfile(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, {
+      createTargetExecutionProfile(MACOS_TARGET, profile, {
         deviceName: 'test',
         osVersion: 'test',
         execution: 'local',
@@ -259,4 +268,171 @@ test('a permanently focused guard fails the bounded transfer wait', async () => 
   } finally {
     f.restore();
   }
+});
+
+test('owner registration waits for visible signed-out state before requesting an auth route', async () => {
+  configureTarget(WEB_TARGET);
+  configureAutomationProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  configureExecution(
+    createExecutionContext(
+      createTargetExecutionProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE, {
+        deviceName: 'test',
+        osVersion: 'test',
+        execution: 'local',
+      }),
+    ),
+  );
+  let signingOut = false;
+  let signedOut = false;
+  let committedRoute = '/';
+  const registrationReached = new Error('registration reached after sign-out');
+  _setGlobal(
+    'browser',
+    {
+      getWindowHandle: async () => 'primary',
+      switchToWindow: async () => undefined,
+      browsingContextActivate: async () => undefined,
+      async execute(_script: unknown, path: string) {
+        if (path === '/auth/sign-up') {
+          // The actual AuthBoundary redirects auth routes while the old session
+          // is still authenticated. Sign-out finishes asynchronously after click.
+          if (signedOut) throw registrationReached;
+          committedRoute = '/';
+        } else committedRoute = path;
+      },
+      $$(selector: string) {
+        assert.equal(selector, "//*[@aria-label='Welcome to Crystal']");
+        return {
+          getElements: async () => [
+            {
+              isDisplayed: async () => {
+                assert.equal(signingOut, true);
+                signedOut = true;
+                return true;
+              },
+            },
+          ],
+        };
+      },
+      $(selector: string) {
+        const element = {
+          getValue: async () => committedRoute,
+          getAttribute: async () => null,
+          waitForDisplayed: async () => undefined,
+          waitForEnabled: async () => undefined,
+          getElement: async () => element,
+          async click() {
+            if (selector.includes('Sign out')) signingOut = true;
+          },
+          async isDisplayed() {
+            if (selector.includes('Welcome to Crystal')) {
+              if (signingOut) signedOut = true;
+              return signedOut;
+            }
+            return selector.includes('Dashboard navigation') && !signingOut;
+          },
+        };
+        return element;
+      },
+      async waitUntil(check: () => Promise<boolean>) {
+        assert.equal(await check(), true, 'requested route must commit');
+      },
+    },
+    false,
+  );
+  await assert.rejects(
+    createTeamsOwner({ email: 'fixture@crystal.test', password: 'fixture' }),
+    (error: unknown) => error === registrationReached,
+  );
+  assert.equal(signedOut, true);
+});
+
+test('native Teams visibility observes landmarks and buttons without requiring a form value', async () => {
+  for (const profile of [MACOS_EMBEDDED_PROFILE, MACOS_MAC2_PROFILE]) {
+    nativeLinkFixture(profile);
+    for (const name of [
+      'Dashboard navigation',
+      'Get started with Crystal',
+      'Go to dashboard',
+    ]) {
+      _setGlobal(
+        'browser',
+        {
+          $$(selector: string) {
+            assert.ok(selector.includes(name));
+            return {
+              getElements: async () => [{ isDisplayed: async () => true }],
+            };
+          },
+        },
+        false,
+      );
+      assert.equal(await nativeTeamsVisible(name), true);
+    }
+    _setGlobal(
+      'browser',
+      {
+        $$: () => ({
+          getElements: async () => [{ isDisplayed: async () => false }],
+        }),
+      },
+      false,
+    );
+    assert.equal(await nativeTeamsVisible('Dashboard navigation'), false);
+    _setGlobal(
+      'browser',
+      {
+        $$: () => ({ getElements: async () => [] }),
+      },
+      false,
+    );
+    assert.equal(await nativeTeamsVisible('Dashboard navigation'), false);
+  }
+});
+
+test('click waits for a focusable aria-disabled action to become available before its sole activation', async () => {
+  configureTarget(WEB_TARGET);
+  configureAutomationProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  configureExecution(
+    createExecutionContext(
+      createTargetExecutionProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE, {
+        deviceName: 'test',
+        osVersion: 'test',
+        execution: 'local',
+      }),
+    ),
+  );
+  let unavailable = true;
+  let clicks = 0;
+  let observations = 0;
+  const element = {
+    waitForDisplayed: async () => undefined,
+    waitForEnabled: async () => undefined,
+    getAttribute: async (name: string) => {
+      assert.equal(name, 'aria-disabled');
+      observations++;
+      return unavailable ? 'true' : null;
+    },
+    getElement: async () => element,
+    click: async () => {
+      assert.equal(unavailable, false);
+      clicks++;
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      $: () => element,
+      async waitUntil(check: () => Promise<boolean>) {
+        assert.equal(await check(), false);
+        assert.equal(clicks, 0);
+        unavailable = false;
+        assert.equal(await check(), true);
+      },
+    },
+    false,
+  );
+  await teamsUi().click('Invite by email');
+  assert.equal(observations, 2);
+  assert.equal(clicks, 1);
 });

@@ -9,14 +9,27 @@ import { createMacOsShell } from '../native/macosShell.ts';
 import { WORKSPACE_SUBPROTOCOLS } from '../../../../packages/server/api-contracts/src/workspace-realtime/protocol.ts';
 import { browser } from '@wdio/globals';
 import { createHarness } from '../index.ts';
+import { clearFocusedField } from '../core/input/clearFocusedField.ts';
+import { inputAdapterKey } from '../core/runtime/adapters.ts';
+import { observedValue, retryableObservation } from '../core/wait.ts';
 import { createFileTransport, inputDocumentPath } from '../core/files.ts';
-import { domElementBounds } from '../core/accessibility/element.ts';
+import {
+  domElementBounds,
+  isRetryableElementLookupError,
+} from '../core/accessibility/element.ts';
 import { remote } from 'webdriverio';
 import { selectOptionByVisibleText } from '../editor/properties.ts';
 import { resolveWebE2EServer } from '../../config/webServer.ts';
 
+import { TEAMS_TIMEOUT } from './constants.ts';
+import {
+  focusNativeCanvas,
+  readTeamsCanvasReadiness,
+  waitForTeamsCanvasReady,
+} from './canvasReadiness.ts';
+
 export type TeamsBrowser = WebdriverIO.Browser;
-export const TEAMS_TIMEOUT = 30_000;
+export { TEAMS_TIMEOUT } from './constants.ts';
 
 export function xpathLiteral(value: string): string {
   if (!value.includes("'")) return `'${value}'`;
@@ -78,6 +91,15 @@ export function teamsUi(driver: TeamsBrowser = browser) {
     async click(name: string) {
       await control(name).waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       await control(name).waitForEnabled({ timeout: TEAMS_TIMEOUT });
+      // Focusable unavailable actions retain native focus but cannot activate yet.
+      await driver.waitUntil(
+        async () =>
+          (await control(name).getAttribute('aria-disabled')) !== 'true',
+        {
+          timeout: TEAMS_TIMEOUT,
+          timeoutMsg: `Product action ${name} must become available`,
+        },
+      );
       await activate(await control(name));
     },
     async fill(name: string, value: string) {
@@ -102,9 +124,28 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       const input = found;
       await activate(driver.$(fieldSelector(name)));
       if (native) {
-        await createHarness().input.keyboard.press('Meta+a');
-        await createHarness().input.keyboard.press('Backspace');
-        await createHarness().input.keyboard.type(value);
+        const harness = createHarness();
+        const read = () => field(name).getValue();
+        await clearFocusedField(
+          harness.input,
+          inputAdapterKey(
+            harness.target,
+            harness.automationProfile,
+            'keyboard',
+          ),
+          read,
+          async () => {
+            try {
+              return observedValue(await read());
+            } catch (error) {
+              if (isRetryableElementLookupError(error))
+                return retryableObservation(error);
+              throw error;
+            }
+          },
+          `field ${JSON.stringify(name)}`,
+        );
+        await harness.input.keyboard.type(value);
         return;
       }
       await driver.keys(['Meta', 'a']);
@@ -748,38 +789,56 @@ export async function createTeamsRectangle(
 ): Promise<void> {
   const h = createHarness();
   const ui = teamsUi();
-  await h.editor.selectTool('rectangle');
+  const renderer = h.target.renderer === 'metal' ? 'Metal' : 'WASM';
+  await waitForTeamsCanvasReady(ui.driver, { renderer });
   // Real hosted files render the public canvas without the E2E fixture's scene mirror.
   // Use that actual visible canvas for physical input and the real inspector for evidence.
   const canvas = await ui.driver.$('canvas');
   await canvas.waitForDisplayed({ timeout: TEAMS_TIMEOUT });
   const bounds = await domElementBounds(await canvas.getElement());
+  const points = [
+    { x: bounds.x + bounds.width * 0.4, y: bounds.y + bounds.height * 0.35 },
+    { x: bounds.x + bounds.width * 0.6, y: bounds.y + bounds.height * 0.55 },
+  ];
+  if (h.target.os === 'macos') await focusNativeCanvas(points[0]!);
+  await h.editor.selectTool('rectangle');
+  await waitForTeamsCanvasReady(ui.driver, { renderer, points });
   await h.input.dragBounds({
     bounds,
     from: { x: 0.4, y: 0.35 },
     to: { x: 0.6, y: 0.55 },
   });
   let rectangle: WebdriverIO.Element | undefined;
-  await ui.driver.waitUntil(
-    async () => {
-      const layers = await ui.driver.$$('[role="treeitem"]').getElements();
-      const rectangles: WebdriverIO.Element[] = [];
-      for (const layer of layers)
-        if (
-          /^Rectangle(?: \d+)?$/.test(
-            (await layer.getAttribute('aria-label')) ?? '',
+  try {
+    await ui.driver.waitUntil(
+      async () => {
+        const layers = await ui.driver.$$('[role="treeitem"]').getElements();
+        const rectangles: WebdriverIO.Element[] = [];
+        for (const layer of layers)
+          if (
+            /^Rectangle(?: \d+)?$/.test(
+              (await layer.getAttribute('aria-label')) ?? '',
+            )
           )
-        )
-          rectangles.push(layer);
-      if (rectangles.length > 1)
-        throw new Error(
-          'Physical creation must expose one actual new Rectangle layer',
-        );
-      rectangle = rectangles[0];
-      return rectangle !== undefined;
-    },
-    { timeout: TEAMS_TIMEOUT },
-  );
+            rectangles.push(layer);
+        if (rectangles.length > 1)
+          throw new Error(
+            'Physical creation must expose one actual new Rectangle layer',
+          );
+        rectangle = rectangles[0];
+        return rectangle !== undefined;
+      },
+      { timeout: TEAMS_TIMEOUT },
+    );
+  } catch (error) {
+    const readiness = await readTeamsCanvasReadiness(ui.driver, points).catch(
+      () => 'unavailable',
+    );
+    throw new Error(
+      `Physical creation must expose its actual Rectangle layer; readiness=${JSON.stringify(readiness)}`,
+      { cause: error },
+    );
+  }
   await ui.activate(rectangle!);
   await ui
     .control('Rename selected layer')

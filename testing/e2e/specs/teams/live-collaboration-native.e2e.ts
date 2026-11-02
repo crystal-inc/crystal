@@ -1,3 +1,4 @@
+import { focusNativeCanvas } from '../../harness/teams/canvasReadiness.ts';
 import { browser, expect } from '@wdio/globals';
 import { readE2EAccount } from '../../config/e2eAccount.ts';
 import { currentWebTopLevelContext } from '../../harness/core/input/transport/webContext.ts';
@@ -22,7 +23,6 @@ import {
   waitForNativePaint,
   captureNativeCanvas,
   continueNativeHeld,
-  focusNativeCanvas,
   saveNativeEvidence,
 } from '../../harness/teams/nativeCollaboration.ts';
 

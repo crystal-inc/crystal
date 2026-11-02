@@ -1,8 +1,14 @@
-import { productAccessSchema } from '@repo/api-contracts/product-access';
+import {
+  productAccessSchema,
+  type ProductAccess,
+} from '@repo/api-contracts/product-access';
 import { grantFullE2EActor } from '../../services/authStack/actorProductAccess.ts';
-import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import { createHarness } from '../index.ts';
-import { waitForUniqueByAccessibleName } from '../core/accessibility/element.ts';
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
+import {
+  findAllByAccessibleName,
+  waitForUniqueByAccessibleName,
+} from '../core/accessibility/element.ts';
 import { randomUUID } from 'node:crypto';
 import { browser } from '@wdio/globals';
 import { readE2EAccount } from '../../config/e2eAccount.ts';
@@ -18,11 +24,16 @@ export interface AccountCredentials {
   readonly password: string;
 }
 
+/** Identity verified during actual confirmation, carried into later account switches. */
+export interface ConfirmedE2EAccount extends AccountCredentials {
+  readonly userId: string;
+}
+
 /** Register and confirm through visible product forms and the actual delivered SMTP link. */
 export async function createConfirmedE2EAccount(
   credentials: AccountCredentials,
   driver: TeamsBrowser = browser,
-): Promise<AccountCredentials> {
+): Promise<ConfirmedE2EAccount> {
   const ui = teamsUi(driver);
   await ui.navigate('/auth/sign-up');
   await ui.screen('Create your Crystal account');
@@ -42,17 +53,19 @@ export async function createConfirmedE2EAccount(
   await ui.fill('Password', credentials.password);
   await ui.fill('Repeat password', credentials.password);
   await ui.click('Set password');
-  await grantConfirmedActorFull(credentials.email, driver);
+  const access = await grantConfirmedActorFull(credentials.email, driver);
   await finishE2EOnboarding(driver);
   await ui.screen('Dashboard navigation');
-  return credentials;
+  return { ...credentials, userId: access.userId };
 }
 
 /** Same profile, real logout/new session; deliberately preserves IndexedDB and outbox. */
 export async function switchE2EAccount(
-  credentials: AccountCredentials,
+  credentials: ConfirmedE2EAccount,
   driver: TeamsBrowser = browser,
 ): Promise<void> {
+  if (!credentials.userId)
+    throw new Error('Account switch requires a confirmed actor identity');
   const ui = teamsUi(driver);
   await ui.click('Account menu');
   await ui.activate(
@@ -64,25 +77,29 @@ export async function switchE2EAccount(
   await ui.click('Sign in');
   await driver.waitUntil(
     async () => {
-      const signed = await driver.execute(
-        async (origin: string, email: string) => {
-          const response = await fetch(`${origin}/auth/session`, {
-            credentials: 'include',
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!response.ok) {
-            await response.body?.cancel();
-            return false;
-          }
-          const session = await response.json();
-          return (
-            typeof session.principal?.email === 'string' &&
-            session.principal.email.toLowerCase() === email.toLowerCase()
+      const signed = nativeTeamsActor(driver)
+        ? (await readNativeTeamsAccess(driver)).userId === credentials.userId
+        : await driver.execute(
+            async (origin: string, email: string, userId: string) => {
+              const response = await fetch(`${origin}/auth/session`, {
+                credentials: 'include',
+                signal: AbortSignal.timeout(10000),
+              });
+              if (!response.ok) {
+                await response.body?.cancel();
+                return false;
+              }
+              const session = await response.json();
+              return (
+                typeof session.principal?.email === 'string' &&
+                session.principal.email.toLowerCase() === email.toLowerCase() &&
+                session.principal.userId === userId
+              );
+            },
+            readE2EAccount().apiOrigin,
+            credentials.email,
+            credentials.userId,
           );
-        },
-        readE2EAccount().apiOrigin,
-        credentials.email,
-      );
       return (
         signed &&
         ((await ui.control('Share').isDisplayed()) ||
@@ -219,7 +236,7 @@ export async function finishE2EOnboarding(
 /** Independent scenario owner; every account begins with actual UI logout/registration. */
 export async function createTeamsOwner(
   credentials?: AccountCredentials,
-): Promise<AccountCredentials> {
+): Promise<ConfirmedE2EAccount> {
   const ui = teamsUi();
   await ui.navigate('/');
   await ui.driver.waitUntil(
@@ -240,6 +257,9 @@ export async function createTeamsOwner(
   await ui.activate(
     ui.driver.$('//*[@role="menuitem"][normalize-space(.)="Sign out"]'),
   );
+  // The physical activation can finish before async session revocation. An
+  // auth route requested while still authenticated is correctly resumed to '/'.
+  await ui.screen('Welcome to Crystal');
   const id = randomUUID();
   return createConfirmedE2EAccount(
     credentials ?? {
@@ -257,15 +277,20 @@ export async function nativeTeamsClick(name: string): Promise<void> {
       harness.target,
       harness.automationProfile,
       name,
-      { timeout: TEAMS_TIMEOUT },
+      { timeout: TEAMS_TIMEOUT, roles: ['button', 'menuitem'] },
     ),
   );
 }
 export async function nativeTeamsVisible(name: string): Promise<boolean> {
   try {
-    requireNativeRuntimeCommand(browser, 'crystalReadAccessibleControlValue');
-    await browser.crystalReadAccessibleControlValue(name);
-    return true;
+    const harness = createHarness();
+    const matches = await findAllByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      name,
+    );
+    for (const match of matches) if (await match.isDisplayed()) return true;
+    return false;
   } catch {
     return false;
   }
@@ -325,38 +350,152 @@ export async function signInTeamsAccount(
   await finishE2EOnboarding(driver);
 }
 
+function nativeTeamsActor(driver: TeamsBrowser): boolean {
+  return driver === browser && createHarness().target.os === 'macos';
+}
+
+/** The product has already authenticated this snapshot through its host's own carrier. */
+async function readNativeTeamsAccess(
+  driver: TeamsBrowser,
+): Promise<ProductAccess> {
+  requireNativeRuntimeCommand(driver, 'crystalReadAccessibleControlValue');
+  let access: ProductAccess | undefined;
+  await driver.waitUntil(
+    async () => {
+      const output =
+        await driver.crystalReadAccessibleControlValue('E2E product access');
+      const value: unknown = JSON.parse(output.value);
+      if (
+        typeof value !== 'object' ||
+        value === null ||
+        !('offline' in value) ||
+        value.offline !== false ||
+        !('access' in value)
+      )
+        return false;
+      const verified = productAccessSchema.parse(value.access);
+      if (
+        !('userId' in value) ||
+        value.userId !== verified.userId ||
+        !('edition' in value) ||
+        value.edition !== verified.edition
+      )
+        throw new Error(
+          'Native Teams identity summary disagrees with verified access',
+        );
+      access = verified;
+      return true;
+    },
+    {
+      timeout: TEAMS_TIMEOUT,
+      timeoutMsg: 'Native Teams actor must have verified online product access',
+    },
+  );
+  if (!access) throw new Error('Native Teams verified access disappeared');
+  return access;
+}
+
+async function readNativeTeamsActor(
+  email: string,
+  driver: TeamsBrowser,
+): Promise<ProductAccess> {
+  const ui = teamsUi(driver);
+  const before = await readNativeTeamsAccess(driver);
+  await ui.click('Account menu');
+  try {
+    await driver.waitUntil(
+      async () => {
+        const candidates = await driver
+          .$$('//*[@role="menu"]//p[@title]')
+          .getElements();
+        const visible = [];
+        for (const candidate of candidates)
+          if (await candidate.isDisplayed()) visible.push(candidate);
+        if (visible.length !== 1) return false;
+        const title = await visible[0]!.getAttribute('title');
+        const text = await visible[0]!.getText();
+        return (
+          title?.toLowerCase() === email.toLowerCase() &&
+          text.trim().toLowerCase() === email.toLowerCase()
+        );
+      },
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg:
+          'The public Account menu must identify the confirmed mailbox',
+      },
+    );
+  } finally {
+    await ui.press('Escape');
+  }
+  const after = await readNativeTeamsAccess(driver);
+  if (after.userId !== before.userId)
+    throw new Error('Teams account changed while verifying its mailbox');
+  return after;
+}
+
 /** Match the actual authenticated mailbox before granting this throwaway actor. */
 export async function grantConfirmedActorFull(
   email: string,
   driver: TeamsBrowser = browser,
-): Promise<void> {
-  let access: unknown;
-  await driver.waitUntil(
-    async () => {
-      access = await driver.execute(
-        async (origin: string, email: string) => {
-          const response = await fetch(`${origin}/auth/session`, {
-            credentials: 'include',
-          });
-          if (!response.ok) return null;
-          const session = await response.json();
-          if (session.principal?.email?.toLowerCase() !== email.toLowerCase())
-            return null;
-          const granted = await fetch(`${origin}/auth/product-access`, {
-            credentials: 'include',
-          });
-          return granted.ok ? granted.json() : null;
-        },
-        readE2EAccount().apiOrigin,
-        email,
-      );
-      return access !== null;
-    },
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'The confirmed actor must own its actual session',
-    },
-  );
-  await grantFullE2EActor(productAccessSchema.parse(access));
-  await driver.execute(() => window.dispatchEvent(new Event('focus')));
+): Promise<ProductAccess> {
+  const native = nativeTeamsActor(driver);
+  let access: ProductAccess;
+  if (native) access = await readNativeTeamsActor(email, driver);
+  else {
+    let observed: unknown;
+    await driver.waitUntil(
+      async () => {
+        observed = await driver.execute(
+          async (origin: string, email: string) => {
+            const response = await fetch(`${origin}/auth/session`, {
+              credentials: 'include',
+            });
+            if (!response.ok) return null;
+            const session = await response.json();
+            if (session.principal?.email?.toLowerCase() !== email.toLowerCase())
+              return null;
+            const granted = await fetch(`${origin}/auth/product-access`, {
+              credentials: 'include',
+            });
+            if (!granted.ok) return null;
+            const access = await granted.json();
+            return access.userId === session.principal.userId ? access : null;
+          },
+          readE2EAccount().apiOrigin,
+          email,
+        );
+        return observed !== null;
+      },
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg: 'The confirmed actor must own its actual session',
+      },
+    );
+    access = productAccessSchema.parse(observed);
+  }
+  const granted = await grantFullE2EActor(access);
+  if (native) {
+    requireNativeRuntimeCommand(driver, 'crystalActivateAccessibleControl');
+    await driver.crystalActivateAccessibleControl({
+      controlName: 'Revalidate E2E product access',
+      textInput: null,
+    });
+    await driver.waitUntil(
+      async () => {
+        const current = await readNativeTeamsAccess(driver);
+        return (
+          current.userId === granted.userId &&
+          current.edition === 'pro' &&
+          BigInt(current.revision) >= BigInt(granted.revision)
+        );
+      },
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg:
+          'The same native actor must receive its actual server grant',
+      },
+    );
+  } else await driver.execute(() => window.dispatchEvent(new Event('focus')));
+  return granted;
 }
