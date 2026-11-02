@@ -1,4 +1,7 @@
-import { focusNativeCanvas, waitForTeamsCanvasReady } from './canvasReadiness.ts';
+import {
+  focusNativeCanvas,
+  waitForTeamsCanvasReady,
+} from './canvasReadiness.ts';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -12,7 +15,10 @@ import { NATIVE_E2E_PROFILE } from '../../config/nativeE2EArtifact.ts';
 import { artifactPath } from '../../config/paths.ts';
 import { currentExecution } from '../core/runtime/execution.ts';
 import { requireNativePointerCommand } from '../../services/nativeRuntime/pointerCommands.ts';
-import { parseNativeHeldPointerProgramRequest } from '../../services/nativeRuntime/pointerProtocol.ts';
+import {
+  NATIVE_POINTER_PROTOCOL_VERSION,
+  parseNativeHeldPointerProgramRequest,
+} from '../../services/nativeRuntime/pointerProtocol.ts';
 import {
   createConfirmedE2EAccount,
   finishNativeTeamsOnboarding,
@@ -131,7 +137,7 @@ export async function continueNativeHeld(
 ) {
   requireNativePointerCommand(browser, 'crystalBeginNativePointer');
   const request = parseNativeHeldPointerProgramRequest({
-    protocolVersion: 4,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     coordinateSpace: 'viewport-css-pixels',
     programId: label,
     ticks: [
