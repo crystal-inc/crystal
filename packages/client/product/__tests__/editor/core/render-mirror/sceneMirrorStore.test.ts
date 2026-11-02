@@ -16,6 +16,39 @@ const recording = (byte: number): SceneMirrorRecording => ({
 const frame = { x: 0, y: 0, width: 800, height: 600 };
 
 describe('openSceneMirrorStore', () => {
+  it('releases its connection when application storage is deleted', async () => {
+    const indexedDB = new IDBFactory();
+    const name = 'scene-mirror-lifecycle';
+    const store = openSceneMirrorStore({ accountId: 'a', indexedDB, name });
+    await store.write({
+      workspaceId: 'w',
+      pageId: 'p',
+      savedAt: 1,
+      recording: recording(7),
+    });
+    try {
+      await expect(
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.deleteDatabase(name);
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+          request.onblocked = () =>
+            reject(new Error('Scene mirror store blocked storage deletion'));
+        }),
+      ).resolves.toBeUndefined();
+      expect(await store.read('w')).toBeNull();
+      await store.write({
+        workspaceId: 'w',
+        pageId: 'p',
+        savedAt: 2,
+        recording: recording(8),
+      });
+      expect(await indexedDB.databases()).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
   it('reads back what it kept, for the account that kept it only', async () => {
     const indexedDB = new IDBFactory();
     const mine = openSceneMirrorStore({ accountId: 'a', indexedDB });
