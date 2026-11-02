@@ -165,6 +165,8 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
         read,
         context.localScene,
       );
+      // A preview boundary measured from unsolved geometry would be a guess.
+      if (!projected.converged) return [];
       for (const [id, value] of projected.nodes) patches.set(id, value);
       const previewGraph = projectedSceneGraph(
         graph,

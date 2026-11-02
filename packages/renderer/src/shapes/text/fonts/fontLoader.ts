@@ -54,6 +54,13 @@ export interface FontLoader {
     italic: boolean,
   ): Promise<void>;
   /**
+   * Whether the manifest knows `family` — i.e. whether `ensureFontLoaded`
+   * can ever produce bytes for it. `false` means the no-op above is
+   * permanent (no network or retry will change it), as opposed to a
+   * catalog family that failed to load.
+   */
+  knowsFamily(family: string): boolean;
+  /**
    * Lazy-load the subset whose `unicode-range` covers `codepoint`. Called
    * by the renderer's run segmenter when a non-Latin character appears in
    * a run whose font has cached subset descriptors but hasn't fetched the
@@ -1017,6 +1024,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
 
   return {
     ensureFontLoaded,
+    knowsFamily: (family) => manifestByFamily.has(family),
     ensureSubsetForCodepoint,
     getLoadState: getState,
     onFontLoaded,

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { WorkspaceDocumentBindingProvider, useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { AgentSessionSummary } from '@repo/api-contracts';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -534,4 +536,21 @@ it('captures the original recovery launch before sync and does not send after na
   expect(fake.service.createSession).not.toHaveBeenCalled();
   expect(fake.service.sendMessage).not.toHaveBeenCalled();
   setCurrentDoc(doc);
+});
+
+
+it('resets the selected chat when a restored library retains the physical document ID', async () => {
+  function ScopedPanel() {
+    const doc = useWorkspaceDoc();
+    const [libraryId, setLibraryId] = useState('original');
+    return <WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: doc.id, origin: { kind: 'local', accountId: 'owner', libraryId } } }}>
+      <button onClick={() => setLibraryId('restored')}>Restore library</button>
+      <WorkSpaceHarness initialSessionId="original-session"><WorkSpaceProbe /></WorkSpaceHarness>
+    </WorkspaceDocumentBindingProvider>;
+  }
+  const fake = createFakeAgentSessionService();
+  const { user } = await renderWithProductData(<ScopedPanel />, { agentService: fake.service });
+  expect(view()).toBe('chat:original-session');
+  await user.click(screen.getByRole('button', { name: 'Restore library' }));
+  expect(view()).toBe('tokens');
 });

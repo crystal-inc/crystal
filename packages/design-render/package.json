@@ -1,0 +1,34 @@
+{
+  "name": "@repo/design-render",
+  "sideEffects": false,
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./rasterScene": "./src/rasterScene.ts",
+    "./geometryEnvironment": "./src/geometryEnvironment.ts",
+    "./measureSceneGeometry": "./src/measureSceneGeometry.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "eslint": "catalog:eslint-9",
+    "fake-indexeddb": "^6.0.0",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  },
+  "dependencies": {
+    "@repo/crystal-format": "workspace:*",
+    "@repo/engine": "workspace:*",
+    "@repo/renderer": "workspace:*",
+    "@repo/shared": "workspace:*",
+    "@repo/workspace": "workspace:*"
+  }
+}

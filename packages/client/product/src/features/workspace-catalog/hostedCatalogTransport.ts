@@ -146,13 +146,23 @@ export function createHostedCatalogScope(input: {
     const request = new Request(url, init);
     if (new URL(request.url).origin !== new URL(endpoint).origin)
       throw new Error('Hosted credentials cannot leave the server origin.');
-    return guard(() =>
-      authorized(
-        new Request(request, {
-          signal: AbortSignal.any([controller.signal, request.signal]),
-        }),
-      ),
+    const response = await authorized(
+      new Request(request, {
+        signal: AbortSignal.any([controller.signal, request.signal]),
+      }),
     );
+    try {
+      assertActive();
+    } catch (error) {
+      // A late response still belongs to this retired scope until handed off.
+      try {
+        await response.body?.cancel();
+      } catch {
+        // Cleanup must preserve the original retirement error.
+      }
+      throw error;
+    }
+    return response;
   };
   return {
     endpoint,

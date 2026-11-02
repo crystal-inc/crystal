@@ -8,6 +8,7 @@ import {
   LocalFileRequestSchema,
   AgentModelDiscoverySchema,
   BrowserExecutionSchema,
+  BrowserInputSchema,
   type BrowserExecute,
   type BrowserInput,
   type CodeProject,
@@ -98,6 +99,45 @@ export function createNativeLocalAiHost(
     if (disposed) throw nativeError('DISPOSED');
   };
 
+  const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+      work
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', abort));
+    });
+  const executeBrowserWorkspace = async (
+    workspaceId: string,
+    ownerId: string,
+    input: BrowserInput,
+    operationId: string,
+    signal?: AbortSignal,
+  ) => {
+    available();
+    const entry = browsers.get(workspaceId);
+    if (!entry || principal !== ownerId || entry.principalId !== ownerId)
+      throw new Error(
+        'workspace-unavailable: open this workspace in Crystal with this account',
+      );
+    LocalAiIdSchema.parse(operationId);
+    const checked = BrowserInputSchema.parse(input);
+    const active = AbortSignal.any([
+      identityLifetime.signal,
+      entry.lifetime.signal,
+      AbortSignal.timeout(30_000),
+      ...(signal ? [signal] : []),
+    ]);
+    active.throwIfAborted();
+    const result = await untilAborted(
+      entry.execute(checked, operationId, active),
+      active,
+    );
+    active.throwIfAborted();
+    available();
+    return BrowserExecutionSchema.parse(result);
+  };
   const openProjectPreview = async (
     workspaceId: string,
     projectId: string,
@@ -130,12 +170,27 @@ export function createNativeLocalAiHost(
       ...(signal ? [signal] : []),
     ]);
     active.throwIfAborted();
-    await entry.open(result.project, active);
+    await untilAborted(
+      Promise.resolve(entry.open(result.project, active)),
+      active,
+    );
     active.throwIfAborted();
     available();
   };
 
   return {
+    executeBrowserWorkspace,
+    async openCodeProjectPreview(workspaceId, principalId, project, signal) {
+      await openProjectPreview(
+        workspaceId,
+        project.id,
+        { project },
+        principalId,
+        identityLifetime.signal,
+        projectWorkspaces.get(workspaceId),
+        signal,
+      );
+    },
     async localFile(input) {
       available();
       const identitySignal = identityLifetime.signal;
@@ -451,30 +506,13 @@ export function createNativeLocalAiHost(
                 | null = null;
               let failure: string | null = null;
               try {
-                const entry = browsers.get(request.workspaceId);
-                if (
-                  !entry ||
-                  entry.principalId !== principal ||
-                  entry.principalId !== assignment.principalId
-                )
-                  throw new Error(
-                    'workspace-unavailable: open this workspace in Crystal with this account',
-                  );
-                const bounded = AbortSignal.any([
-                  signal,
-                  identitySignal,
-                  entry.lifetime.signal,
-                  AbortSignal.timeout(30_000),
-                ]);
-                bounded.throwIfAborted();
-                result = BrowserExecutionSchema.parse(
-                  await entry.execute(
-                    request.input,
-                    request.operationId,
-                    bounded,
-                  ),
+                result = await executeBrowserWorkspace(
+                  request.workspaceId,
+                  assignment.principalId,
+                  request.input,
+                  request.operationId,
+                  AbortSignal.any([signal, identitySignal]),
                 );
-                bounded.throwIfAborted();
               } catch (cause) {
                 failure =
                   cause instanceof Error

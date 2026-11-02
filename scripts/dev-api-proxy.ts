@@ -52,6 +52,7 @@ export function devApiProxy(apiOrigin: string, publicOrigin: string) {
     }),
     '/rpc': httpProxy(),
     '/mcp': httpProxy(),
+    '/agent-turn-tools': httpProxy(),
     '/design-assets': httpProxy(),
     '/realtime': { target: apiOrigin, ws: true },
   };

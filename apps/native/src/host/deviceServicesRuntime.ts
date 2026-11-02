@@ -1,5 +1,5 @@
-/** One native integration owner shared by full application views; starts only after admission. */
-export function createFullServicesRuntime(ports: {
+/** One native integration owner shared by admitted product views; starts only after admission. */
+export function createDeviceServicesRuntime(ports: {
   start(): Promise<void>;
   stop(): Promise<void>;
 }) {

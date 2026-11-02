@@ -64,13 +64,13 @@ const turboJson = JSON.parse(
 };
 
 describe('native composition root', () => {
-  it('registers managed tool and helper state before admitting full startup', () => {
+  it('registers managed tool and helper state before admitting device startup', () => {
     const tools = nativeLibSource.indexOf('app.manage(provider_tools.clone())');
     const helper = nativeLibSource.indexOf(
       'app.manage(local_ai::LocalAiProcessState::new(',
     );
     const startup = nativeLibSource.indexOf(
-      'app.manage(startup::FullStartupState::default())',
+      'app.manage(startup::DeviceStartupState::default())',
     );
     expect(tools).toBeGreaterThanOrEqual(0);
     expect(helper).toBeGreaterThan(tools);
@@ -273,7 +273,7 @@ describe('native composition root', () => {
     expect(dependencies).not.toContain('@repo/render-core#build:wasm');
   });
 });
-it('starts provider tools and provider credential discovery only after full services are admitted', () => {
+it('starts provider tools and provider credential discovery only after device services are admitted', () => {
   expect(nativeLibSource).not.toContain('startup::start(app.handle())');
   const mcp = readFileSync(
     join(process.cwd(), 'src-tauri/src/local_mcp.rs'),

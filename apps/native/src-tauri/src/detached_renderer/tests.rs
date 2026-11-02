@@ -1395,6 +1395,67 @@ fn pure_validators_reject_boundaries_before_host_work() {
 }
 
 #[test]
+fn a_viewport_is_bounded_by_device_pixels_and_its_world_size_only_by_the_world_limit() {
+    let fixture = wire_fixture();
+    let world = &fixture["limits"]["viewportWorldDimension"];
+    let sealed = || {
+        let registry = registry(Arc::new(FakeFacts::default()));
+        let id = registry.create_session().unwrap();
+        registry.seal_resources(id).unwrap();
+        (registry, id)
+    };
+
+    // A tall page: 10 000 world units drawn at 0.15. The surface is sized in
+    // f32 by both halves: 800 x 0.15 is 120.00001 -> 121.
+    for (width, height, device) in [
+        (800.0, 10_000.0, (121, 1_500)),
+        (10_000.0, 800.0, (1_500, 121)),
+    ] {
+        let (registry, id) = sealed();
+        registry.resize_surface(id, device.0, device.1).unwrap();
+        registry
+            .set_viewport(id, 0.0, 0.0, 0.15, width, height, 1.0)
+            .unwrap();
+    }
+
+    for value in world["accepted"].as_array().unwrap() {
+        let value = value.as_f64().unwrap() as f32;
+        let scale = 0.000_001_f32;
+        let (registry, id) = sealed();
+        registry
+            .resize_surface(id, (value * scale).ceil() as u32, 1)
+            .unwrap();
+        registry
+            .set_viewport(id, 0.0, 0.0, scale, value, 1.0 / scale, 1.0)
+            .unwrap();
+    }
+    for value in world["rejected"].as_array().unwrap() {
+        let (registry, id) = sealed();
+        registry.resize_surface(id, 2, 1).unwrap();
+        assert_eq!(
+            registry.set_viewport(
+                id,
+                0.0,
+                0.0,
+                0.000_001,
+                value.as_f64().unwrap() as f32,
+                1.0,
+                1.0,
+            ),
+            Err(INVALID_PAYLOAD.to_owned())
+        );
+    }
+
+    // Device pixels: an axis past 8 192 at scale 1 is refused before any host call.
+    let (registry, id) = sealed();
+    registry.resize_surface(id, 8_000, 800).unwrap();
+    assert_eq!(
+        registry.set_viewport(id, 0.0, 0.0, 1.0, 10_000.0, 800.0, 1.0),
+        Err(INVALID_PAYLOAD.to_owned())
+    );
+}
+
+#[test]
 fn shared_fixture_drives_production_viewport_and_export_limit_validators() {
     let fixture = wire_fixture();
     let scales = &fixture["limits"]["viewportScale"];

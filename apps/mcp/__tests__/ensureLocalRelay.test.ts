@@ -7,6 +7,8 @@ import { test, type TestContext } from 'vitest';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import { ensureLocalRelay } from '../src/ensureLocalRelay.js';
 import { startLocalServer } from '../src/localServer.js';
+import { RELAY_PROTOCOL_VERSION } from '../src/relayProtocol.js';
+import { fakeRelay } from './_fakeRelay';
 
 const credential = () => randomBytes(32).toString('base64url');
 const config = (origin: string) => ({
@@ -113,6 +115,27 @@ for (const mismatch of ['credential', 'backend', 'editor origins']) {
     );
     t.onTestFinished(() => relay.close());
     assert.notEqual(relay.origin, owner.origin);
+    assert.equal(relay.owned, true);
+  });
+}
+
+for (const [name, version] of [
+  ['an older', RELAY_PROTOCOL_VERSION - 1],
+  ['a newer', RELAY_PROTOCOL_VERSION + 1],
+  ['no (pre-versioning)', undefined],
+] as const) {
+  test(`skips a same-installation relay speaking ${name} protocol`, async (t) => {
+    const key = credential();
+    const requested = config('http://127.0.0.1:0');
+    const stale = await fakeRelay(t, {
+      credential: key,
+      apiOrigin: requested.apiOrigin,
+      hostOrigins: requested.hostOrigins,
+      signed: version,
+    });
+    const relay = await ensureLocalRelay(config(stale), key, saveCatalog);
+    t.onTestFinished(() => relay.close());
+    assert.notEqual(relay.origin, stale);
     assert.equal(relay.owned, true);
   });
 }

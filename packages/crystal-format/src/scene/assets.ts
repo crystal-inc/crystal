@@ -3,7 +3,7 @@ import type { CrystalBundle, CrystalFontAsset } from '../container/container';
 import type { CrystalDocument } from '../model/types';
 
 /** Image keys referenced by `Image.src` and by image paints inside `fill` / `stroke` JSON. */
-function referencedImageKeys(doc: CrystalDocument): Set<string> {
+export function referencedImageKeys(doc: CrystalDocument): Set<string> {
   const keys = new Set<string>();
   const scan = (value: unknown): void => {
     if (Array.isArray(value)) {

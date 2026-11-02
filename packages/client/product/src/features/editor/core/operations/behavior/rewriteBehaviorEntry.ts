@@ -56,7 +56,7 @@ export async function chooseBehaviorRewriteModel(
   documentId: string,
 ): Promise<AgentSessionModelOption | null> {
   const [catalog, sessions] = await Promise.all([
-    service.listModels(),
+    service.listModels(documentId),
     service.listSessions(documentId).catch(() => []),
   ]);
   const available = catalog.models.filter(

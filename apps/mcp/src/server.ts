@@ -13,6 +13,12 @@ import {
   type ToolCatalog,
 } from './localConfiguration.js';
 import { startStdio } from './stdio.js';
+import {
+  mcpHostBindingSchema,
+  localMcpHostScopeSchema,
+} from '@repo/api-contracts/mcp-host/authority';
+import { authenticateRelay } from './relayAuthentication.js';
+import { signLocalHostAuthorization } from './localHostAuthorization.js';
 
 async function start() {
   if (process.argv.includes('--stdio')) {
@@ -140,7 +146,64 @@ async function start() {
         .then(async () => {
           if (closing) return;
           const request: unknown = JSON.parse(line);
-          if (!isJsonObject(request) || request.action !== 'resolve')
+          if (!isJsonObject(request))
+            throw new Error('MCP_PROCESS_INPUT_INVALID');
+          if (request.action === 'authorize-local-host') {
+            if (
+              typeof request.id !== 'string' ||
+              !mcpHostBindingSchema.shape.hostId.safeParse(request.id).success
+            )
+              throw new Error('MCP_PROCESS_INPUT_INVALID');
+            try {
+              if (
+                Object.keys(request).some(
+                  (key) =>
+                    !['id', 'action', 'binding', 'scope', 'expiresAt'].includes(
+                      key,
+                    ),
+                )
+              )
+                throw new Error('MCP_PROCESS_INPUT_INVALID');
+              const binding = mcpHostBindingSchema.parse(request.binding);
+              const scope = localMcpHostScopeSchema.parse(request.scope);
+              if (typeof request.expiresAt !== 'number')
+                throw new Error('MCP_PROCESS_INPUT_INVALID');
+              const identity = await authenticateRelay(
+                localRelay!.config,
+                localRelay!.credential,
+                binding.relayOrigin,
+              );
+              if (!identity || identity.relayId !== binding.relayId)
+                throw new Error('MCP_RELAY_IDENTITY_FAILED');
+              const result = signLocalHostAuthorization(
+                localRelay!.credential,
+                binding,
+                scope,
+                request.expiresAt,
+              );
+              process.stdout.write(
+                JSON.stringify({ id: request.id, result }) + '\n',
+              );
+            } catch {
+              process.stdout.write(
+                JSON.stringify({
+                  id: request.id,
+                  error: 'MCP_LOCAL_AUTHORIZATION_FAILED',
+                }) + '\n',
+              );
+            }
+            return;
+          }
+          if (
+            request.action !== 'resolve' ||
+            Object.keys(request).some(
+              (key) => !['id', 'action'].includes(key),
+            ) ||
+            (request.id !== undefined &&
+              (typeof request.id !== 'string' ||
+                !mcpHostBindingSchema.shape.hostId.safeParse(request.id)
+                  .success))
+          )
             throw new Error('MCP_PROCESS_INPUT_INVALID');
           if (!localRelay!.owned) {
             localRelay = await acquireLocalRelay(connectionPath!, saveCatalog, {
@@ -148,8 +211,10 @@ async function start() {
               useSavedOrigin: true,
             });
           }
+          const result = { origin: localRelay!.origin, clients };
           process.stdout.write(
-            JSON.stringify({ origin: localRelay!.origin, clients }) + '\n',
+            JSON.stringify(request.id ? { id: request.id, result } : result) +
+              '\n',
           );
         })
         .catch(close);
