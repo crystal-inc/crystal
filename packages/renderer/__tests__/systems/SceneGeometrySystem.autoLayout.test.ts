@@ -10,7 +10,11 @@ import {
   createInstanceTreeWorkBudget,
 } from '@repo/engine/scene';
 import { createTestNode as createNode } from '@repo/engine/testing';
-import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexLayout,
+} from '@repo/engine/layout';
 import {
   SceneGeometryProjection,
   SceneGeometrySystem,
@@ -127,6 +131,95 @@ describe('SceneGeometrySystem dependency graph lifecycle', () => {
     );
     system.destroy();
   });
+
+  it.each(['reparent', 'absolute'] as const)(
+    'shrinks the departed Hug parent after a flow departure via %s',
+    (departure) => {
+      const g = createStandaloneSceneGraph();
+      const layout = {
+        ...SYSTEM_LAYOUT,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        distribution: { mode: 'packed', gap: 10 },
+        padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      } as const;
+      const first = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
+        children: { clipContent: false, flexLayout: layout },
+      });
+      first.id = 'first';
+      g.addNode(first);
+      const second = createNode('frame', {
+        transform: { x: 300, y: 0, width: 80, height: 70, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: { ...layout, direction: 'vertical' },
+        },
+      });
+      second.id = 'second';
+      g.addNode(second);
+      for (const [parentId, width, height] of [
+        [first.id, 80, 40],
+        [second.id, 60, 50],
+      ] as const) {
+        g.addNode(
+          createNode('rect', {
+            transform: { x: 10, y: 10, width, height, rotation: 0 },
+          }),
+          parentId,
+        );
+      }
+      const child = createNode('rect', {
+        transform: { x: 180, y: 150, width: 40, height: 30, rotation: 0 },
+        layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+      });
+      child.id = 'child';
+      g.addNode(child);
+      const system = new SceneGeometrySystem();
+      system.init(makeContext(g));
+      const width = (id: string) =>
+        geometryTestScene(g).getEffectiveNode(id)!.components.transform.width;
+      const reparent = (parentId: string | null) => {
+        g.batchUpdate(() => {
+          g.moveNode(child.id, parentId);
+          g.updateComponent(child.id, 'transform', { x: 100, y: 10 });
+        });
+        const moved = emptyDirty();
+        moved.nodes.add(child.id);
+        moved.nodeTouches.set(child.id, new Set(['transform']));
+        system.update(moved);
+      };
+      try {
+        system.update(emptyDirty());
+        expect(width(first.id)).toBe(100);
+        reparent(first.id);
+        expect(width(first.id)).toBe(150);
+        if (departure === 'reparent') {
+          reparent(second.id);
+          expect(width(first.id)).toBe(100);
+          expect(
+            geometryTestScene(g).getEffectiveNode(second.id)!.components
+              .transform.height,
+          ).toBe(110);
+          reparent(null);
+          expect(
+            geometryTestScene(g).getEffectiveNode(second.id)!.components
+              .transform.height,
+          ).toBe(70);
+        } else {
+          g.updateComponent(child.id, 'layoutChild', {
+            participation: 'absolute',
+          });
+          const changed = emptyDirty();
+          changed.nodes.add(child.id);
+          changed.nodeTouches.set(child.id, new Set(['layoutChild']));
+          system.update(changed);
+          expect(width(first.id)).toBe(100);
+        }
+      } finally {
+        system.destroy();
+      }
+    },
+  );
 
   it('still reflows a fill child when a cached frame graph sees a width change', () => {
     const g = createStandaloneSceneGraph();

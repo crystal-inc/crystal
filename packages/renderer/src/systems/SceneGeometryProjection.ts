@@ -256,7 +256,7 @@ export function geometryInvalidationsForDirty(
   graph: SceneGraphLike,
   dirty: DirtyFlags | undefined,
   allowTranslation = false,
-  /** Where a deleted node used to take part in layout; see `indexedFlowParent`. */
+  /** The node's previous flow container; see `indexedFlowParent`. */
   formerFlowParent?: (nodeId: string) => string | null | undefined,
 ): readonly GeometryInvalidationFact[] | undefined {
   if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
@@ -270,7 +270,8 @@ export function geometryInvalidationsForDirty(
     for (const quantity of quantities) facts.push({ nodeId, quantity, reason });
   };
   for (const nodeId of dirty.nodes) {
-    if (!graph.getNode(nodeId)) {
+    const node = graph.getNode(nodeId);
+    if (!node) {
       // A deleted node has no quantities left; what changes is the flow of
       // the container it left. A node no index ever placed stays unknown.
       const parentId = formerFlowParent?.(nodeId);
@@ -278,6 +279,23 @@ export function geometryInvalidationsForDirty(
       if (parentId !== null && graph.getNode(parentId))
         facts.push(...departureInvalidations(parentId));
       continue;
+    }
+    // After topology is rebuilt, a moved or newly absolute child no longer
+    // has an edge to the container it left. Seed that container from the
+    // retained index before following the child's new dependencies.
+    const previousParentId = formerFlowParent?.(nodeId);
+    if (
+      previousParentId != null &&
+      (previousParentId !== node.parentId ||
+        node.components.layoutChild?.participation === 'absolute') &&
+      graph.getNode(previousParentId)
+    ) {
+      facts.push(
+        ...departureInvalidations(
+          previousParentId,
+          previousParentId !== node.parentId ? 'reparent' : 'participation',
+        ),
+      );
     }
     const touched = dirty.nodeTouches.get(nodeId);
     if (!touched || touched.size === 0) {
@@ -1593,8 +1611,8 @@ export class SceneGeometrySystem implements EngineSystem {
               this.dependencyStructuralVersion !== undefined &&
               this.dependencyStructuralVersion ===
                 graph.getStructuralVersion?.(),
-            // The retained index was built before this frame's deletions
-            // (every topology change rebuilds it), so it still places them.
+            // The retained index predates this frame's topology changes, so
+            // it still places deleted, reparented, or newly absolute children.
             this.dependencyGraph
               ? (nodeId) => indexedFlowParent(this.dependencyGraph!, nodeId)
               : undefined,
