@@ -6,7 +6,6 @@ import {
   readCanonicalWorkspace,
   waitForCanonicalWorkspace,
   TEAMS_TIMEOUT,
-  xpathLiteral,
 } from '../../harness/teams/catalog.ts';
 import {
   captureCanvas,
@@ -58,6 +57,7 @@ describe('Native and web collaboration through real server and Metal canvas', ()
         start,
         ownerStart,
         collaboratorColour,
+        subject,
         recordWireStage,
       }) => {
         const canonical = () =>
@@ -168,11 +168,7 @@ describe('Native and web collaboration through real server and Metal canvas', ()
         await guest.browsingContextActivate({
           context: await currentWebTopLevelContext(guest),
         });
-        await peer.activate(
-          guest.$(
-            `//*[@role='tree'][@aria-label='Layer tree']//*[@role='treeitem'][@aria-label=${xpathLiteral('Rectangle')}]`,
-          ),
-        );
+        await peer.activate(guest.$(subject.layerSelector));
         await peer.click('Fill 1 color');
         await peer.fill('Hex color', '#00C853');
         await peer.press('Enter');
@@ -275,11 +271,7 @@ describe('Native and web collaboration through real server and Metal canvas', ()
         );
 
         // The existing physical modifier transport retains Option across move-only calls.
-        await ui.activate(
-          browser.$(
-            "//*[@role='tree'][@aria-label='Layer tree']//*[@role='treeitem'][@aria-label='Rectangle']",
-          ),
-        );
+        await ui.activate(browser.$(subject.layerSelector));
         const copyPoint = { x: point.x + 140, y: point.y };
         await focusNativeCanvas(copyPoint);
         await h.input.keyboard.press('v');
@@ -372,13 +364,7 @@ describe('Native and web collaboration through real server and Metal canvas', ()
         await saveNativeEvidence('canonical-option-release', copied);
         await guest.waitUntil(
           async () =>
-            (
-              await guest
-                .$$(
-                  "//*[@role='tree'][@aria-label='Layer tree']//*[@role='treeitem'][@aria-label='Rectangle']",
-                )
-                .getElements()
-            ).length === 2,
+            (await guest.$$(subject.layersSelector).getElements()).length === 2,
           { timeout: TEAMS_TIMEOUT },
         );
         await waitCopies('web-native-option-settled-first', finalCopyBody);
@@ -392,13 +378,8 @@ describe('Native and web collaboration through real server and Metal canvas', ()
           async () => {
             const paint = await captureCanvas(guest, 'web-native-option-undo');
             return (
-              (
-                await guest
-                  .$$(
-                    "//*[@role='tree'][@aria-label='Layer tree']//*[@role='treeitem'][@aria-label='Rectangle']",
-                  )
-                  .getElements()
-              ).length === 1 &&
+              (await guest.$$(subject.layersSelector).getElements()).length ===
+                1 &&
               coverage(paint, originalBody) > 0.9 &&
               coverage(paint, finalCopyBody) < 0.01
             );

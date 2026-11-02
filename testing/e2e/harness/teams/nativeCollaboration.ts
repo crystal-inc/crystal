@@ -1,4 +1,8 @@
 import {
+  readCollaborationSubject,
+  type CollaborationSubject,
+} from './collaborationSubject.ts';
+import {
   focusNativeCanvas,
   waitForTeamsCanvasReady,
 } from './canvasReadiness.ts';
@@ -45,7 +49,6 @@ import {
   type Colour,
 } from './liveCollaboration.ts';
 import { decodeRgbaImage } from '../editor/visual/pngComparison.ts';
-import { MAIN_LAYERS_ACCESSIBLE_NAME } from '../editor/inspector.ts';
 import { observeCollaborationWire } from './collaborationWireEvidence.ts';
 import {
   nativeCaptureRequest,
@@ -171,6 +174,7 @@ export async function withNativeCollaboration(
     start: Bounds;
     ownerStart: Bounds;
     collaboratorColour: Colour;
+    subject: CollaborationSubject;
     recordWireStage?: (label: string) => Promise<void>;
   }) => Promise<void>,
 ) {
@@ -378,7 +382,8 @@ export async function withNativeCollaboration(
       width: 2,
       height: 2,
     });
-    await h.editor.selectLayerPath(['Rectangle 1']);
+    const subject = await readCollaborationSubject(ui);
+    await h.editor.selectLayerPath([subject.name]);
     expect(await (await h.editor.property('Width')).value()).toBe('100');
     expect(await (await h.editor.property('Height')).value()).toBe('100');
     await browser.waitUntil(
@@ -482,9 +487,7 @@ export async function withNativeCollaboration(
       await peer.openLink(editLink);
       await peer.control('Share').waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       await guest
-        .$(
-          `//*[@role='tree'][@aria-label='${MAIN_LAYERS_ACCESSIBLE_NAME}']//*[@role='treeitem'][@aria-label='Rectangle 1']`,
-        )
+        .$(subject.layerSelector)
         .waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       const roster = guest.$('[aria-label="Collaborators"] [aria-label="E2E"]');
       await roster.waitForDisplayed({ timeout: TEAMS_TIMEOUT });
@@ -538,6 +541,7 @@ export async function withNativeCollaboration(
         start,
         ownerStart,
         collaboratorColour,
+        subject,
         recordWireStage: diagnostics
           ? async (label) => {
               // execute and BiDi readback are passive: never activate or refocus
