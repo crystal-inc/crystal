@@ -19,6 +19,7 @@ import type {
 } from '@repo/api-contracts';
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { OverlayProvider } from '@repo/ui-kit/overlays';
 import {
   WorkspaceCatalogProvider,
   RequireWorkspaceCatalog,
@@ -270,31 +271,33 @@ function fixture(
     };
   }
   const view = render(
-    <QueryClientProvider client={client}>
-      <RouterProvider>
-        <WorkspaceCatalogProvider
-          service={{
-            createWorkspaceCatalog: async () => fake.catalog,
-            getHostedRuntime: () => runtime,
-            queryOptions: {
-              retry: false,
-              networkMode: 'always',
-              staleTime: Infinity,
-              refetchOnWindowFocus: false,
-            },
-            mutationOptions: { retry: false, networkMode: 'always' },
-          }}
-        >
-          <RequireWorkspaceCatalog>
-            {surface === 'share' ? (
-              <ShareDialog resource={resource} onClose={vi.fn()} />
-            ) : (
-              <AccessRequestScreen resource={resource} />
-            )}{' '}
-          </RequireWorkspaceCatalog>
-        </WorkspaceCatalogProvider>
-      </RouterProvider>
-    </QueryClientProvider>,
+    <OverlayProvider>
+      <QueryClientProvider client={client}>
+        <RouterProvider>
+          <WorkspaceCatalogProvider
+            service={{
+              createWorkspaceCatalog: async () => fake.catalog,
+              getHostedRuntime: () => runtime,
+              queryOptions: {
+                retry: false,
+                networkMode: 'always',
+                staleTime: Infinity,
+                refetchOnWindowFocus: false,
+              },
+              mutationOptions: { retry: false, networkMode: 'always' },
+            }}
+          >
+            <RequireWorkspaceCatalog>
+              {surface === 'share' ? (
+                <ShareDialog resource={resource} onClose={vi.fn()} />
+              ) : (
+                <AccessRequestScreen resource={resource} />
+              )}{' '}
+            </RequireWorkspaceCatalog>
+          </WorkspaceCatalogProvider>
+        </RouterProvider>
+      </QueryClientProvider>
+    </OverlayProvider>,
   );
   return {
     view,
@@ -965,6 +968,55 @@ it('nested invite traps eight Tabs, Escape preserves Share and returns focus to 
   );
   expect(screen.getByRole('dialog', { name: 'Share' })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+it('nested invitation returns focus to its unavailable trigger while sharing refreshes', async () => {
+  const f = fixture();
+  const trigger = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Invite by email',
+  });
+  await f.user.click(trigger);
+  let finishRefresh!: () => void;
+  const refreshing = new Promise<void>((resolve) => {
+    finishRefresh = resolve;
+  });
+  const readDetails = f.handlers.get('sharing/details')!;
+  f.handlers.set('sharing/details', async () => {
+    await refreshing;
+    return readDetails(undefined);
+  });
+  act(() => f.emit());
+  await waitFor(() =>
+    expect(trigger.getAttribute('aria-disabled')).toBe('true'),
+  );
+  await f.user.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Invite to resource' }),
+    ).toBeNull(),
+  );
+  expect(screen.getByRole('dialog', { name: 'Share' })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await f.user.keyboard('{Enter}');
+  expect(
+    screen.queryByRole('dialog', { name: 'Invite to resource' }),
+  ).toBeNull();
+  await f.user.click(trigger);
+  expect(
+    screen.queryByRole('dialog', { name: 'Invite to resource' }),
+  ).toBeNull();
+  expect(
+    f.calls.some((call) => call.path === 'sharing/invitations/create'),
+  ).toBe(false);
+  await act(async () => finishRefresh());
+  await waitFor(() =>
+    expect(trigger.hasAttribute('aria-disabled')).toBe(false),
+  );
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await f.user.click(trigger);
+  expect(
+    screen.getByRole('dialog', { name: 'Invite to resource' }),
+  ).toBeTruthy();
 });
 
 it('labels a project grant as direct on that project and inherited only on a child file', async () => {
