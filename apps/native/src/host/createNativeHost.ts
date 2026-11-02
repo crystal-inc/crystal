@@ -33,6 +33,7 @@ import {
   type ProviderSignInPorts,
 } from './providerSignIn';
 import { createNativeLocalAiHost } from './localAiHost';
+import { createNativeLocalAgentHost } from './localAgent';
 import { createNativeBrowserHost } from './browserHost';
 import { createNativeColorSampler } from './colorSampler';
 import { createNativeHaptics } from './haptics';
@@ -372,6 +373,10 @@ export function createNativeHost(
             (onmessage) => new Channel<unknown>(onmessage),
             (url) => openUrl(url),
             (listener) => listen('crystal://provider-tools-ready', listener),
+          ),
+          localAgent: createNativeLocalAgentHost(
+            (command, args) => invoke(command, args),
+            (onmessage) => new Channel<unknown>(onmessage),
           ),
         }
       : {}),

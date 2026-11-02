@@ -53,3 +53,21 @@ describe('uploadAgentAttachments', () => {
     expect(attachmentMediaType('notes', 'application/octet-stream')).toBeNull();
   });
 });
+
+it.each(['toFile', 'bytes', 'prepare', 'put', 'complete'] as const)('stops an attachment retired during %s before the next async stage', async (stage) => {
+  const controller = new AbortController();
+  const g = gateway();
+  const upload = vi.fn(async () => { if (stage === 'put') controller.abort(); });
+  const file = new File(['hello'], 'brief.txt', { type: 'text/plain' });
+  const read = file.arrayBuffer.bind(file);
+  vi.spyOn(file, 'arrayBuffer').mockImplementation(async () => { const bytes = await read(); if (stage === 'bytes') controller.abort(); return bytes; });
+  const prepare = vi.mocked(g.prepareAttachmentUpload).getMockImplementation()!;
+  vi.mocked(g.prepareAttachmentUpload).mockImplementation(async (input) => { const grant = await prepare(input); if (stage === 'prepare') controller.abort(); return grant; });
+  const complete = vi.mocked(g.completeAttachmentUpload).getMockImplementation()!;
+  vi.mocked(g.completeAttachmentUpload).mockImplementation(async (input) => { const result = await complete(input); if (stage === 'complete') controller.abort(); return result; });
+  const fileRef = { name: 'brief.txt', toFile: async () => { if (stage === 'toFile') controller.abort(); return file; } };
+  await expect(uploadAgentAttachments({ sessionId: 's-1', attachments: [{ id: 'a', name: file.name, kind: 'file', file: fileRef }], gateway: g, baseUrl: 'https://api.crystal.design', getAuthorization, upload, signal: controller.signal })).rejects.toThrow();
+  if (stage === 'toFile' || stage === 'bytes') expect(g.prepareAttachmentUpload).not.toHaveBeenCalled();
+  if (stage === 'toFile' || stage === 'bytes' || stage === 'prepare') expect(upload).not.toHaveBeenCalled();
+  if (stage !== 'complete') expect(g.completeAttachmentUpload).not.toHaveBeenCalled();
+});

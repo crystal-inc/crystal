@@ -131,7 +131,12 @@ describe('composite style slots on section headers', () => {
       name: 'Token binding: Effect 1 color',
     });
     expect(colour.getAttribute('value')).toBe('shadow.lg');
-    expect(colour.textContent).toBe('#000000');
+    expect(colour.textContent).toBe('');
+    expect(
+      screen
+        .getByRole('textbox', { name: 'Hex color: Effect 1 color' })
+        .getAttribute('value'),
+    ).toBe('#000000');
     expect(
       screen.queryByRole('button', {
         name: 'Detach token from Effect 1 color',

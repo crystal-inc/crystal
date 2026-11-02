@@ -157,13 +157,15 @@ export function coalesceCapturedText(
         leaf.rect.height < lineHeight(leaf) * 1.5 &&
         Math.abs(centre(leaf) - centre(first)) < lineHeight(first) / 2,
     );
-  // Only a start-aligned line: a centred or end-aligned one is placed by its
-  // column, and Crystal's line can come out NARROWER than the browser's too
-  // (WebKit's synthesized bold is wider), which a content-sized box would
-  // push off centre.
+  // A centred or end-aligned line is placed by its column, and Crystal's line
+  // can come out NARROWER than the browser's too (WebKit's synthesized bold is
+  // wider), which a content-sized box would push off centre — unless the
+  // column is itself shrink-to-fit: then it is exactly as wide as the line,
+  // aligning inside it places nothing, and its parent places the column.
+  const shrinkToFit = !anonymous && frame.flow?.sizing.horizontal === 'hug';
   const contentSized =
     paragraph.wrap &&
-    paragraph.textAlign === 'left' &&
+    (paragraph.textAlign === 'left' || shrinkToFit) &&
     oneLine &&
     maxX - minX >= width - CONTENT_WIDTH_SLACK;
   return [

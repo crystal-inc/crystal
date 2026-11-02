@@ -15,6 +15,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   useWorkspaceDoc: () => ({ getPages: () => [] }),
+  useOptionalWorkspaceDocumentBinding: () => null,
 }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });

@@ -53,7 +53,22 @@ export function AiModelSelect({
       ? [
           {
             label: 'On this device',
-            options: local.map(toOption),
+            options: [
+              ...(['claude-code-cli', 'codex-cli'] as const).flatMap((adapterId) => {
+                const engineModels = local.filter((model) =>
+                  model.deviceModel?.adapterId === adapterId || model.id.startsWith(`device:${adapterId}:`),
+                );
+                if (!engineModels.length) return [];
+                return [{
+                  label: adapterId === 'codex-cli' ? 'Codex' : 'Claude',
+                  note: adapterId === 'codex-cli' ? 'via your Codex sign-in' : 'via your Claude Code sign-in',
+                  options: engineModels.map(toOption),
+                }];
+              }),
+              ...local.filter((model) =>
+                !model.deviceModel && !/^device:(?:claude-code-cli|codex-cli):/.test(model.id),
+              ).map(toOption),
+            ],
             ...(localNote ? { note: localNote } : {}),
           },
         ]

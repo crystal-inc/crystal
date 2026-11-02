@@ -51,6 +51,7 @@ import {
   buildResizeSurfaceRequest,
   buildSessionRequest,
   buildViewportRequest,
+  detachedViewportDeviceSize,
   buildWaitRequest,
   DETACHED_RENDERER_COMMANDS,
   extractDetachedSessionId,
@@ -725,10 +726,7 @@ export function createDetachedRenderCoreHostNative(
           if (!Number.isFinite(deadline)) throw deadlineError();
           const nextSerializer = serializer;
           const bulk = new Uint8Array(nextSerializer.serializeBulk());
-          const width = Math.ceil(input.viewport.width * input.viewport.scale);
-          const height = Math.ceil(
-            input.viewport.height * input.viewport.scale,
-          );
+          const { width, height } = detachedViewportDeviceSize(input.viewport);
           if (
             !Number.isSafeInteger(width) ||
             !Number.isSafeInteger(height) ||

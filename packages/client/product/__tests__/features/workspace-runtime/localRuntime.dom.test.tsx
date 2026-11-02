@@ -1,3 +1,8 @@
+import {
+  AgentSessionProvider,
+  useOptionalAgentSessionService,
+} from '@/features/agent/context/AgentSessionContext';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { WorkspaceDoc } from '@repo/workspace';
 import {
   DocumentSyncProvider,
@@ -226,4 +231,25 @@ it('reopening an imported document while its handoff is warm reuses its local au
   );
   await editor.close();
   await warm.destroy();
+});
+it('a local document inherits the account agent service instead of clearing it', async () => {
+  const lib = localLibraryFixture(),
+    service = createWorkspaceDocumentService({ localLibrary: lib.host });
+  const agent = {} as AgentSessionService;
+  function AgentProbe() {
+    useWorkspaceDoc();
+    return (
+      <p data-testid='agent'>
+        {useOptionalAgentSessionService() === agent ? 'same' : 'different'}
+      </p>
+    );
+  }
+  render(
+    <AgentSessionProvider service={agent}>
+      <WorkspaceRuntimeProvider reference={lib.ref} service={service}>
+        <AgentProbe />
+      </WorkspaceRuntimeProvider>
+    </AgentSessionProvider>,
+  );
+  expect((await screen.findByTestId('agent')).textContent).toBe('same');
 });

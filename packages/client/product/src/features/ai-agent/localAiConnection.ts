@@ -2,6 +2,7 @@ import { devTrace, nextUntilAborted, traceAgentTransport } from '@repo/shared';
 import type { ApiClient } from '@/shared/api/client';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { LocalAiHost } from '@/platform';
+import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import {
   LocalAiAssignmentSchema,
   LocalAiDeviceFrameSchema,
@@ -23,15 +24,26 @@ export function createLocalAiConnection({
   api,
   onDisconnected,
   beforeAssignment,
+  principals,
 }: {
   host: LocalAiHost;
   session: BrowserAuthSession;
   api: ApiClient;
   onDisconnected?: () => void;
   beforeAssignment?(assignment: LocalAiAssignment): boolean;
+  /** Shared with the on-device agent: the helper stays bound while it holds the principal. */
+  principals?: HelperPrincipalLease;
 }): LocalAiConnection {
   let disposed = false;
   let boundUser: string | null = null;
+  let releasePrincipal: (() => Promise<void>) | undefined;
+  /** Retire this connection's principal; with a lease, only once no other holder remains. */
+  const unbind = async (): Promise<void> => {
+    const release = releasePrincipal;
+    releasePrincipal = undefined;
+    if (release) await release();
+    else if (!principals || principals.idle()) await host.bindPrincipal(null);
+  };
   let active: ConnectionBinding | null = null;
   let opening: Promise<ConnectionBinding> | null = null;
   let controller: AbortController | null = null;
@@ -155,7 +167,9 @@ export function createLocalAiConnection({
             throw new Error('LOCAL_AI_LOGIN_REQUIRED');
           const { userId, sessionId } = snapshot.principal;
           if (boundUser !== userId) {
+            releasePrincipal ??= principals?.hold(userId);
             await host.bindPrincipal(userId);
+            principals?.noteBound(userId);
             boundUser = userId;
           }
           if (disposed || !samePrincipal(userId, sessionId))
@@ -230,7 +244,7 @@ export function createLocalAiConnection({
           controller?.abort();
           controller = null;
           active = null;
-          await host.bindPrincipal(null).catch(() => undefined);
+          await unbind().catch(() => undefined);
           boundUser = null;
           throw error;
         }
@@ -246,14 +260,14 @@ export function createLocalAiConnection({
       disposed = true;
       controller?.abort();
       active = null;
-      await host.bindPrincipal(null).catch(() => undefined);
+      await unbind().catch(() => undefined);
       await Promise.allSettled(
         [opening, processing, ...owned.values()].filter(
           (value) => value !== null,
         ),
       );
       // A bind already in flight may finish after the first retirement.
-      await host.bindPrincipal(null).catch(() => undefined);
+      await unbind().catch(() => undefined);
       boundUser = null;
     },
   };

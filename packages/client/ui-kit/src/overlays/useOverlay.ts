@@ -30,11 +30,8 @@ type Interactions = ReturnType<typeof useInteractions>;
  * can't name across the pnpm symlink layout when inferring.
  */
 export interface UseOverlayReturn {
-  refs: UseFloatingReturn['refs'];
   /** Callback ref for the floating element. Use `ref={setFloating}` directly. */
   setFloating: UseFloatingReturn['refs']['setFloating'];
-  /** Callback ref for an element anchor (when not using the `anchor` option). */
-  setReference: UseFloatingReturn['refs']['setReference'];
   floatingStyles: UseFloatingReturn['floatingStyles'];
   context: UseFloatingReturn['context'];
   getReferenceProps: Interactions['getReferenceProps'];
@@ -100,25 +97,25 @@ export function useOverlay({
 
   const { refs } = floating;
 
-  // Element anchors use the live reference; virtual/rect/point anchors go
-  // through setPositionReference. A null anchor (trigger not mounted yet)
-  // skips positioning — without this guard a `?? new DOMRect()` fallback in a
-  // caller would loop the effect.
+  // Floating UI keeps DOM interaction and positioning references separately.
+  // Reconcile both: setReference alone cannot replace an old virtual anchor.
   useLayoutEffect(() => {
-    if (!anchor) return;
-    if (anchor instanceof HTMLElement) {
-      refs.setReference(anchor);
-      return;
+    let positionReference: HTMLElement | OverlayVirtualAnchor | null = null;
+    if (anchor && 'getBoundingClientRect' in anchor) {
+      positionReference = anchor;
+    } else if (anchor) {
+      const rect =
+        anchor instanceof DOMRect
+          ? anchor
+          : new DOMRect(anchor.x, anchor.y, 0, 0);
+      positionReference = { getBoundingClientRect: () => rect };
     }
-    if ('getBoundingClientRect' in anchor) {
-      refs.setPositionReference(anchor);
-      return;
-    }
-    const rect =
-      anchor instanceof DOMRect
-        ? anchor
-        : new DOMRect(anchor.x, anchor.y, 0, 0);
-    refs.setPositionReference({ getBoundingClientRect: () => rect });
+    const domReference =
+      positionReference instanceof HTMLElement
+        ? positionReference
+        : (positionReference?.contextElement ?? null);
+    refs.setReference(domReference);
+    refs.setPositionReference(positionReference);
   }, [anchor, refs]);
 
   const dismissInteraction = useDismiss(floating.context, {
@@ -130,9 +127,7 @@ export function useOverlay({
   const interactions = useInteractions([dismissInteraction, roleInteraction]);
 
   return {
-    refs: floating.refs,
     setFloating: floating.refs.setFloating,
-    setReference: floating.refs.setReference,
     floatingStyles: floating.floatingStyles,
     context: floating.context,
     getReferenceProps: interactions.getReferenceProps,

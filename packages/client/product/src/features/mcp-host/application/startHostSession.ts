@@ -1,5 +1,9 @@
 import {
   mcpHostBindingSchema,
+  localMcpHostAuthorizationSchema,
+  type McpHostBinding,
+  type LocalMcpHostScope,
+  type LocalMcpHostAuthorization,
   mcpHostGrantSchema,
 } from '@repo/api-contracts/mcp-host/authority';
 import {
@@ -17,7 +21,17 @@ import { createAuthorizedFetch } from '../../auth/authorizedFetch';
 export function startHostSession(options: {
   relayOrigin: string;
   resolveRelayOrigin?(): Promise<string>;
-  apiOrigin: string;
+  authorization:
+    | { kind: 'hosted'; apiOrigin: string }
+    | {
+        kind: 'local';
+        scope: LocalMcpHostScope;
+        authorize(
+          binding: McpHostBinding,
+          scope: LocalMcpHostScope,
+          expiresAt: number,
+        ): Promise<LocalMcpHostAuthorization>;
+      };
   session: BrowserAuthSession;
   execution: McpExecutionPort;
   surface?: 'app' | 'plugin';
@@ -43,14 +57,19 @@ export function startHostSession(options: {
       !closed &&
       snapshot.status === 'authenticated' &&
       snapshot.principal.userId === actor.userId &&
-      snapshot.principal.sessionId === actor.sessionId
+      snapshot.principal.sessionId === actor.sessionId &&
+      (options.authorization.kind !== 'local' ||
+        snapshot.expiresAt > Date.now())
     );
   };
-  const backend = createAuthorizedFetch(options.session, {
-    beforeSend() {
-      if (!active()) throw new Error('Crystal MCP account changed.');
-    },
-  });
+  const backend =
+    options.authorization.kind === 'hosted'
+      ? createAuthorizedFetch(options.session, {
+          beforeSend() {
+            if (!active()) throw new Error('Crystal MCP account changed.');
+          },
+        })
+      : undefined;
   const relay = (path: string, init: RequestInit = {}) =>
     fetch(new URL(path, relayOrigin), {
       ...init,
@@ -79,27 +98,62 @@ export function startHostSession(options: {
     if (binding.relayOrigin !== relayOrigin)
       throw new Error('Crystal MCP relay origin mismatch.');
     options.onStatus?.('authorize');
-    const issued = await backend(
-      new URL('/rpc/mcp/host-grants', options.apiOrigin),
-      {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(binding),
-      },
-    );
-    if (!issued.ok)
-      throw new Error('Crystal MCP host authorization is unavailable.');
-    const grant = mcpHostGrantSchema.parse(await issued.json());
-    if (!active()) throw new Error('Crystal MCP account changed.');
+    let authority:
+      | { grant: string }
+      | { authorization: LocalMcpHostAuthorization };
+    if (options.authorization.kind === 'local') {
+      if (!active()) throw new Error('Crystal MCP account changed.');
+      const current = options.session.getSnapshot();
+      if (current.status !== 'authenticated' || current.expiresAt <= Date.now())
+        throw new Error('Crystal MCP authentication expired.');
+      const { scope } = options.authorization;
+      if (scope.userId !== actor.userId || scope.sessionId !== actor.sessionId)
+        throw new Error('Crystal MCP account changed.');
+      const expiresAt = Math.min(current.expiresAt, Date.now() + 120_000);
+      const authorization = localMcpHostAuthorizationSchema.parse(
+        await options.authorization.authorize(binding, scope, expiresAt),
+      );
+      if (!active()) throw new Error('Crystal MCP account changed.');
+      const latest = options.session.getSnapshot();
+      if (
+        latest.status !== 'authenticated' ||
+        latest.expiresAt <= Date.now() ||
+        authorization.claims.expiresAt >
+          Math.min(latest.expiresAt, expiresAt) ||
+        authorization.claims.expiresAt <= Date.now() ||
+        JSON.stringify(authorization.claims.binding) !==
+          JSON.stringify(binding) ||
+        authorization.claims.scope.userId !== scope.userId ||
+        authorization.claims.scope.sessionId !== scope.sessionId ||
+        authorization.claims.scope.libraryId !== scope.libraryId ||
+        authorization.claims.scope.documentId !== scope.documentId
+      )
+        throw new Error('Invalid Crystal MCP local authorization.');
+      authority = { authorization };
+    } else {
+      const issued = await backend!(
+        new URL('/rpc/mcp/host-grants', options.authorization.apiOrigin),
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(binding),
+        },
+      );
+      if (!issued.ok)
+        throw new Error('Crystal MCP host authorization is unavailable.');
+      const grant = mcpHostGrantSchema.parse(await issued.json());
+      if (!active()) throw new Error('Crystal MCP account changed.');
+      authority = { grant: grant.token };
+    }
     options.onStatus?.('register');
     const response = await relay(renew ? '/host/renew' : '/host/register', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(
         renew
-          ? { grant: grant.token }
-          : { hostId, surface: options.surface ?? 'app', grant: grant.token },
+          ? authority
+          : { hostId, surface: options.surface ?? 'app', ...authority },
       ),
     });
     if (!response.ok)
@@ -114,7 +168,9 @@ export function startHostSession(options: {
     if (!renew && typeof registered.hostToken === 'string')
       hostToken = registered.hostToken;
     options.onStatus?.('connected');
-    return registered.expiresAt;
+    return 'authorization' in authority
+      ? Math.min(registered.expiresAt, authority.authorization.claims.expiresAt)
+      : registered.expiresAt;
   }
   async function execute(
     command: Extract<ReturnType<typeof parseHostCommand>, { kind: 'call' }>,

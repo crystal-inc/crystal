@@ -713,7 +713,7 @@ describe('PropertiesPanel — live authored edits', () => {
     await waitFor(() => {
       expect(inputValue('Width')).toBe('100');
       expect(inputValue('Height')).toBe('100');
-      expect(screen.getByText('#FFFFFF')).toBeTruthy();
+      expect(screen.getByDisplayValue('#FFFFFF')).toBeTruthy();
     });
     expect(graph.getNode('contained')?.parentId).toBeNull();
     expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
@@ -945,7 +945,7 @@ describe('PropertiesPanel — live authored edits', () => {
       ).toBe('true');
       expect(inputValue('Width')).toBe('100');
       expect(inputValue('Height')).toBe('100');
-      expect(screen.getByText('#FFFFFF')).toBeTruthy();
+      expect(screen.getByDisplayValue('#FFFFFF')).toBeTruthy();
     });
     expect(graph.getNode('nested-section')?.parentId).toBeNull();
     expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
@@ -1062,7 +1062,10 @@ describe('PropertiesPanel — live authored edits', () => {
       expect(primary?.bbox.y).toBeCloseTo(axis.y, 10);
       expect(primary?.bbox.w).toBeCloseTo(axis.width, 10);
       expect(primary?.bbox.h).toBe(0);
-      expect(primary?.bbox.rotation).toBeCloseTo(axis.rotation * Math.PI / 180, 10);
+      expect(primary?.bbox.rotation).toBeCloseTo(
+        (axis.rotation * Math.PI) / 180,
+        10,
+      );
       expect(outlines).toHaveLength(0);
 
       if (terminal === 'release') {

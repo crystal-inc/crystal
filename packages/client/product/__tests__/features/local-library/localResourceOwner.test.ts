@@ -33,6 +33,7 @@ it('persists exact subsets before acknowledgement and reopens with caches and ne
         bytes: new Uint8Array([2, 0, 255]),
       },
     ];
+    return 'loaded' as const;
   });
   const restored: WorkspaceFontResource[] = [];
   const ports = {
@@ -119,7 +120,7 @@ it('does no eager graph scan on an ordinary durable reopen and inspects only lat
   });
   const graph = reopened.getPages()[0]!.sceneGraph;
   const all = vi.spyOn(graph, 'getAllNodes');
-  const load = vi.fn(async () => {
+  const load = vi.fn(async (): Promise<'loaded'> => {
     throw new Error('Reopen must not scan every text');
   });
   const owner = createLocalResourceOwner(reopened, {
@@ -164,6 +165,7 @@ it('does not publish a font loaded after its native resource owner retires', asy
         bytes: new Uint8Array([1]),
       },
     ];
+    return 'loaded' as const;
   });
   const owner = createLocalResourceOwner(doc, {
     current: () => registered,
@@ -202,7 +204,7 @@ it('rejects a missing required image without acknowledging a dependent atomic ed
   });
   const owner = createLocalResourceOwner(doc, {
     current: () => [],
-    load: async () => {},
+    load: async () => 'loaded' as const,
     restore: async () => {},
   });
   doc.setPersistencePreparation(owner);
@@ -216,4 +218,57 @@ it('rejects a missing required image without acknowledging a dependent atomic ed
   await doc.flushPersistence();
   await doc.destroy();
   owner.dispose();
+});
+it('finishes a font family the catalog does not know as degraded, without blocking the write', async () => {
+  const lib = localLibraryFixture();
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const load = vi.fn(async () => 'unknown-family' as const);
+  const owner = createLocalResourceOwner(doc, {
+    current: () => [],
+    load,
+    restore: async () => {},
+  });
+  doc.setPersistencePreparation(owner);
+  const phases: string[] = [];
+  const stop = doc.subscribePersistence(() =>
+    phases.push(doc.getPersistenceSnapshot().phase),
+  );
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: 'Gabarito',
+      },
+      content: { textContent: 'Uncatalogued' },
+    },
+  );
+  await doc.atomic('Text', () => doc.getPages()[0]!.sceneGraph.addNode(text));
+  await owner.prepare('direct');
+  expect(owner.pending()).toBe(false);
+  expect(load).toHaveBeenCalled();
+  expect(doc.getFonts()).toEqual([]);
+  await doc.flushPersistence();
+  // A later, unrelated edit still journals.
+  const frame = createNode('frame');
+  await doc.atomic('Frame', () => doc.getPages()[0]!.sceneGraph.addNode(frame));
+  await doc.flushPersistence();
+  stop();
+  expect(phases).not.toContain('blocked');
+  expect(doc.getPersistenceSnapshot().phase).not.toBe('blocked');
+  doc.setPersistencePreparation(undefined);
+  await doc.destroy();
+  owner.dispose();
+  const reopened = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const graph = reopened.getPages()[0]!.sceneGraph;
+  expect(graph.getNode(text.id)).toBeDefined();
+  expect(graph.getNode(frame.id)).toBeDefined();
+  await reopened.destroy();
 });

@@ -78,11 +78,13 @@ const layoutChildArb = fc.record({
   vertical: fc.constantFrom('fixed', 'hug', 'fill') as fc.Arbitrary<'fixed' | 'hug' | 'fill'>,
   absolute: fc.boolean(),
   minW: fc.option(fc.integer({ min: 0, max: 200 }), { nil: undefined }),
+  wrapBasis: fc.option(fc.integer({ min: 0, max: 400 }), { nil: undefined }),
 });
 const flexLayoutArb = fc.record({
   direction: fc.constantFrom('horizontal', 'vertical') as fc.Arbitrary<'horizontal' | 'vertical'>,
   gap: fc.integer({ min: 0, max: 40 }),
   padding: fc.integer({ min: 0, max: 40 }),
+  wrap: fc.constantFrom('none', 'per-line', 'equal') as fc.Arbitrary<'none' | 'per-line' | 'equal'>,
 });
 const subPathArb = fc
   .array(fc.tuple(finite(0, 100), finite(0, 100)), { minLength: 2, maxLength: 4 })
@@ -213,6 +215,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
           sizing: { horizontal: layoutChild.horizontal, vertical: layoutChild.vertical },
           participation: layoutChild.absolute ? 'absolute' : 'flow',
           bounds: { horizontal: layoutChild.minW === undefined ? {} : { min: layoutChild.minW }, vertical: { ...DEFAULT_FLEX_ITEM_LAYOUT.bounds.vertical } },
+          ...(layoutChild.wrapBasis === undefined ? {} : { wrapBasis: layoutChild.wrapBasis }),
         };
       }
       if (kind === 'frame' && flexLayout !== undefined) {
@@ -223,6 +226,8 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
             direction: flexLayout.direction,
             distribution: { ...DEFAULT_FLEX_LAYOUT.distribution, gap: flexLayout.gap },
             padding: { top: flexLayout.padding, right: flexLayout.padding, bottom: flexLayout.padding, left: flexLayout.padding },
+            wrap: flexLayout.wrap !== 'none',
+            ...(flexLayout.wrap === 'equal' ? { wrapTrackSizing: 'equal' as const } : {}),
           },
         };
       }

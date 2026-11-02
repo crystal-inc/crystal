@@ -8,6 +8,7 @@ import {
 import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
+import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import {
   createLocalAiConnection,
   type LocalAiConnection,
@@ -55,12 +56,15 @@ export function createAiExecutionService({
   session,
   api,
   beforeAssignment,
+  principals,
   reconnectDelaysMs = [250, 1_000, 2_000, 5_000],
 }: {
   localHost?: () => LocalAiHost | undefined;
   session: BrowserAuthSession;
   api: ApiClient;
   beforeAssignment?(assignment: LocalAiAssignment): boolean;
+  /** The helper principal shared with the on-device agent. */
+  principals?: HelperPrincipalLease;
   reconnectDelaysMs?: readonly number[];
 }): AiExecutionService {
   let connection: LocalAiConnection | null = null;
@@ -156,6 +160,7 @@ export function createAiExecutionService({
         session,
         api,
         beforeAssignment,
+        principals,
         onDisconnected: () => {
           if (connection === created) scheduleReconnect();
         },

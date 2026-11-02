@@ -1,3 +1,4 @@
+import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import {
@@ -74,6 +75,7 @@ interface WorkSpacePanelControls {
 }
 
 interface WorkSpacePresentation {
+  readonly documentKey: string;
   readonly open: boolean;
   readonly documentId: string;
   readonly view: WorkSpaceView;
@@ -89,6 +91,7 @@ export function useWorkSpaceValue({
   documentId,
   initialSessionId,
 }: WorkSpacePanelControls): WorkSpaceValue {
+  const documentKey = useAgentDocumentKey(documentId);
   const service = useOptionalAgentSessionService();
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
@@ -103,13 +106,21 @@ export function useWorkSpaceValue({
     () => ({
       open,
       documentId,
+      documentKey,
       view:
         service && initialSessionId
           ? { kind: 'chat', sessionId: initialSessionId }
           : { kind: 'tokens' },
     }),
   );
-  if (presentation.open !== open || presentation.documentId !== documentId)
+  if (presentation.documentKey !== documentKey)
+    setPresentation({
+      open,
+      documentId,
+      documentKey,
+      view: { kind: 'tokens' },
+    });
+  else if (presentation.open !== open || presentation.documentId !== documentId)
     setPresentation({ ...presentation, open, documentId });
   const view = presentation.view;
   const setView = useCallback((view: WorkSpaceView) => {
@@ -192,6 +203,7 @@ export function useWorkSpaceValue({
         const admission: WorkSpacePresentation = {
           open: true,
           documentId,
+          documentKey,
           view: { kind: 'new-chat', modelId: model.id },
         };
         setPresentation(admission);
@@ -245,6 +257,7 @@ export function useWorkSpaceValue({
       },
     };
   }, [
+    documentKey,
     open,
     toggle,
     view,

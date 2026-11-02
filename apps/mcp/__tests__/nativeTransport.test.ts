@@ -71,6 +71,7 @@ function textOf(result: CallToolResult): string {
 }
 
 // Exercises the distributed executable and real MCP/host HTTP transports.
+// Serial reconnect grace periods need a cumulative budget beyond 60 seconds.
 test('packaged native and stdio transports preserve discovery, ownership and reconnects', async () => {
   const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-io-'));
   const hostOrigin = 'tauri://localhost';
@@ -1050,4 +1051,114 @@ syncBuiltinESMExports();
     await closeServer(backend);
     await rm(home, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);
+
+test('native control pipe mints scoped proofs only for an authenticated installation relay', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-local-proof-'));
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url)), '--native'],
+    { env: { HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  const lines = createInterface({ input: child.stdout });
+  const replies: unknown[] = [];
+  lines.on('line', (line) => replies.push(JSON.parse(line)));
+  async function next(): Promise<any> {
+    const deadline = Date.now() + 10_000;
+    while (!replies.length) {
+      if (child.exitCode !== null) throw new Error('native helper exited');
+      if (Date.now() > deadline)
+        throw new Error('native control reply timeout');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return replies.shift();
+  }
+  try {
+    child.stdin.write(
+      JSON.stringify({
+        apiOrigin: 'https://api.example.test',
+        hostOrigin: 'tauri://localhost',
+        dataDirectory: join(home, 'data'),
+        clientName: 'crystal-test',
+        configureClients: false,
+        port: 0,
+      }) + '\n',
+    );
+    const connection = await next();
+    assert.deepEqual(connection.clients, []);
+    const challenge = await (
+      await fetch(connection.origin + '/host/challenge')
+    ).json();
+    const binding = { ...challenge, hostId: randomUUID() };
+    const scope = {
+      userId: 'user',
+      sessionId: 'session',
+      libraryId: 'library',
+      documentId: 'document',
+    };
+    const id = randomUUID();
+    child.stdin.write(
+      JSON.stringify({
+        id,
+        action: 'authorize-local-host',
+        binding,
+        scope,
+        expiresAt: Date.now() + 60_000,
+      }) + '\n',
+    );
+    const reply = await next();
+    assert.equal(reply.id, id);
+    assert.equal(reply.result.kind, 'local');
+    assert.deepEqual(reply.result.claims.scope, scope);
+    const registered = await fetch(connection.origin + '/host/register', {
+      method: 'POST',
+      headers: {
+        Origin: 'tauri://localhost',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        hostId: binding.hostId,
+        surface: 'app',
+        authorization: reply.result,
+      }),
+    });
+    assert.equal(registered.status, 200);
+    const credential = (
+      await readFile(join(home, 'data/client-token'), 'utf8')
+    ).trim();
+    assert.ok(!JSON.stringify(reply).includes(credential));
+    assert.ok(
+      !(await readFile(join(home, 'data/connection.json'), 'utf8')).includes(
+        reply.result.proof,
+      ),
+    );
+    for (const invalid of [
+      { ...binding, relayId: randomUUID() },
+      { ...binding, relayOrigin: 'http://127.0.0.1:1' },
+    ]) {
+      const badId = randomUUID();
+      child.stdin.write(
+        JSON.stringify({
+          id: badId,
+          action: 'authorize-local-host',
+          binding: invalid,
+          scope,
+          expiresAt: Date.now() + 60_000,
+        }) + '\n',
+      );
+      assert.deepEqual(await next(), {
+        id: badId,
+        error: 'MCP_LOCAL_AUTHORIZATION_FAILED',
+      });
+    }
+    const resolveId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({ id: resolveId, action: 'resolve' }) + '\n',
+    );
+    assert.deepEqual(await next(), { id: resolveId, result: connection });
+  } finally {
+    lines.close();
+    child.kill('SIGKILL');
+    await rm(home, { recursive: true, force: true });
+  }
+}, 20_000);

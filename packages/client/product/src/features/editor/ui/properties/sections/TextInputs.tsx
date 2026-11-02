@@ -586,6 +586,7 @@ export function TextInputs({
                       textDecoration,
                     )}
                     placement='after'
+                    surface='panel'
                   />
                 </span>
               }
@@ -609,6 +610,7 @@ export function TextInputs({
                     fieldLabel='Text case'
                     currentValue={textTokenValue(TEXT_CASE_TARGET, textCase)}
                     placement='after'
+                    surface='panel'
                   />
                 </span>
               }
