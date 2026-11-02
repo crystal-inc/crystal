@@ -6,13 +6,13 @@ import {
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
+  matchesAccessibleRole,
   readElementSelected,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { PointerInput } from '../core/input/input.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
-import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
 
 export function createPageActions(
   target: Readonly<E2ETarget>,
@@ -31,20 +31,12 @@ export function createPageActions(
       name,
       pages,
     );
-    const actionable = (
-      await Promise.all(
-        matches.map(async (match) => ({
-          match,
-          isTab:
-            accessibilityAdapterKey(target, automationProfile) === 'web-aria'
-              ? (await match.getAttribute('role')) === 'tab'
-              : (await match.getTagName()).toLowerCase() ===
-                'xcuielementtypetab',
-        })),
-      )
-    )
-      .filter(({ isTab }) => isTab)
-      .map(({ match }) => match);
+    const retained = await Promise.all(
+      matches.map((match) =>
+        matchesAccessibleRole(target, automationProfile, match, ['tab']),
+      ),
+    );
+    const actionable = matches.filter((_, index) => retained[index] === true);
     if (actionable.length !== 1 || actionable[0] === undefined) {
       throw new Error(
         `Expected one page tab ${JSON.stringify(name)}, found ${actionable.length}`,

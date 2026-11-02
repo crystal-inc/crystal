@@ -221,9 +221,13 @@ export async function finishE2EOnboarding(
     );
     await ui.activate(skip);
     await driver.waitUntil(
-      async () =>
-        (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed()) ||
-        (await currentQuestion().getAttribute('aria-label')) !== before,
+      async () => {
+        if (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed())
+          return true;
+        const next = await currentQuestion().getAttribute('aria-label');
+        // Retiring the final panel is not a new question: wait for dashboard.
+        return next !== null && next.length > 0 && next !== before;
+      },
       {
         timeout: TEAMS_TIMEOUT,
         timeoutMsg: 'Onboarding Skip must advance or open dashboard',
@@ -296,24 +300,20 @@ export async function nativeTeamsVisible(name: string): Promise<boolean> {
   }
 }
 export async function finishNativeTeamsOnboarding(): Promise<void> {
-  for (let step = 0; step < 7; step++) {
-    await browser.waitUntil(
-      async () =>
-        (await nativeTeamsVisible('Dashboard navigation')) ||
-        (await nativeTeamsVisible('Get started with Crystal')) ||
-        (await nativeTeamsVisible('Go to dashboard')),
-      { timeout: TEAMS_TIMEOUT },
-    );
-    if (await nativeTeamsVisible('Dashboard navigation')) return;
-    // A preceding editor scenario is already onboarded. Return through the
-    // actual navigation control instead of waiting for a questionnaire again.
-    if (await nativeTeamsVisible('Go to dashboard')) {
-      await nativeTeamsClick('Go to dashboard');
-      continue;
-    }
-    await nativeTeamsClick('Skip');
-  }
-  throw new Error('Visible native onboarding must finish');
+  await browser.waitUntil(
+    async () =>
+      (await nativeTeamsVisible('Dashboard navigation')) ||
+      (await nativeTeamsVisible('Get started with Crystal')) ||
+      (await nativeTeamsVisible('Go to dashboard')),
+    { timeout: TEAMS_TIMEOUT },
+  );
+  if (await nativeTeamsVisible('Dashboard navigation')) return;
+  // Already-onboarded editor actors return through their actual public control.
+  if (await nativeTeamsVisible('Go to dashboard'))
+    await nativeTeamsClick('Go to dashboard');
+  // The questionnaire needs the same question retirement and physical-settle
+  // observations as registration, rather than repeated clicks on its shell.
+  await finishE2EOnboarding();
 }
 export async function signInNativeTeams(
   credentials: AccountCredentials,

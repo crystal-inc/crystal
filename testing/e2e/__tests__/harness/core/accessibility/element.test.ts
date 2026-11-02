@@ -487,8 +487,8 @@ test("checkbox state routes to the registered accessibility adapter (ios/android
 
 
 test('a Mac2 action-role query selects the actual button beside a same-named form', async () => {
-  const form = { getTagName: async () => 'XCUIElementTypeGroup' };
-  const button = { getTagName: async () => 'XCUIElementTypeButton' };
+  const form = { getTagName: async () => '', getAttribute: async () => '3' };
+  const button = { getTagName: async () => '', getAttribute: async () => '9' };
   _setGlobal('browser', {
     $$: () => ({ getElements: async () => [form, button] }),
     async waitUntil(check: () => Promise<boolean>) {

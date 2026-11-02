@@ -2,6 +2,8 @@ import { _setGlobal } from '@wdio/globals';
 import { teamsUi } from '../../../harness/teams/catalog.ts';
 import {
   createTeamsOwner,
+  finishE2EOnboarding,
+  finishNativeTeamsOnboarding,
   nativeTeamsVisible,
 } from '../../../harness/teams/accounts.ts';
 import {
@@ -111,6 +113,7 @@ function nativeLinkFixture(
   profile:
     | typeof MACOS_EMBEDDED_PROFILE
     | typeof MACOS_MAC2_PROFILE = MACOS_EMBEDDED_PROFILE,
+  commit: (path: string) => string = (path) => path,
 ) {
   configureTarget(MACOS_TARGET);
   configureAutomationProfile(MACOS_TARGET, profile);
@@ -130,7 +133,7 @@ function nativeLinkFixture(
     {
       async execute(_script: unknown, path: string) {
         calls.push(['route', path]);
-        committedRoute = path;
+        committedRoute = commit(path);
       },
       $(selector: string) {
         assert.equal(selector, '[aria-label="E2E committed route"]');
@@ -160,6 +163,31 @@ test('mailed and shared native links retain packaged app and their exact path/qu
     ['route', '/auth/confirm?token=actual%2Bvalue'],
     ['route', '/editor/file?linkId=grant#selected'],
   ]);
+});
+test('native shared aliases wait for the canonical route of the exact resource and link authority', async () => {
+  for (const [alias, canonical] of [
+    ['/workspace/file-id?linkId=grant', '/editor/file-id?linkId=grant'],
+    ['/project/project-id?linkId=grant', '/projects/project-id?linkId=grant'],
+  ]) {
+    const calls = nativeLinkFixture(MACOS_EMBEDDED_PROFILE, () => canonical!);
+    await teamsUi().openLink(`${resolveWebE2EServer().baseUrl}${alias}`);
+    assert.deepEqual(calls, [['route', alias]]);
+  }
+});
+test('native shared route commit refuses another resource, authority or missing link', async () => {
+  for (const committed of [
+    '/editor/other-file?linkId=grant',
+    '/editor/file-id?linkId=other-grant',
+    '/editor/file-id',
+    '/',
+  ]) {
+    nativeLinkFixture(MACOS_EMBEDDED_PROFILE, () => committed);
+    await assert.rejects(
+      teamsUi().openLink(
+        `${resolveWebE2EServer().baseUrl}/workspace/file-id?linkId=grant`,
+      ),
+    );
+  }
 });
 test('native link setup rejects an unrelated origin without navigation', async () => {
   const calls = nativeLinkFixture();
@@ -435,4 +463,98 @@ test('click waits for a focusable aria-disabled action to become available befor
   await teamsUi().click('Invite by email');
   assert.equal(observations, 2);
   assert.equal(clicks, 1);
+});
+
+test('onboarding waits through a retired final question before observing dashboard instead of finding Skip again', async () => {
+  nativeLinkFixture(MACOS_MAC2_PROFILE);
+  let phase: 'question' | 'retiring' | 'dashboard' = 'question';
+  let clicks = 0;
+  const skip = {
+    async waitForEnabled() {
+      assert.equal(
+        phase,
+        'question',
+        'Skip must not be looked up after its question retires',
+      );
+    },
+    async scrollIntoView() {},
+    async getElement() {
+      return skip;
+    },
+    async click() {
+      clicks++;
+      phase = 'retiring';
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      $(selector: string) {
+        if (selector.includes('Dashboard navigation'))
+          return { isDisplayed: async () => phase === 'dashboard' };
+        if (selector.includes('Get started with Crystal'))
+          return { isDisplayed: async () => phase === 'question' };
+        if (selector.includes('Onboarding progress'))
+          return {
+            getAttribute: async () =>
+              phase === 'question' ? 'Question 5: What will you create?' : null,
+          };
+        assert.ok(selector.includes('Skip'));
+        return skip;
+      },
+      async execute() {
+        return true;
+      },
+      async waitUntil(check: () => Promise<boolean>) {
+        if (await check()) return;
+        assert.equal(phase, 'retiring');
+        phase = 'dashboard';
+        assert.equal(await check(), true);
+      },
+    },
+    false,
+  );
+  await finishE2EOnboarding();
+  assert.equal(phase, 'dashboard');
+  assert.equal(clicks, 1);
+});
+
+test('native onboarding reobserves terminal dashboard before looking up a retired Skip', async () => {
+  nativeLinkFixture(MACOS_MAC2_PROFILE);
+  let dashboard = false;
+  let skipLookups = 0;
+  _setGlobal(
+    'browser',
+    {
+      $$(selector: string) {
+        if (selector.includes('Dashboard navigation'))
+          return {
+            getElements: async () => [{ isDisplayed: async () => dashboard }],
+          };
+        if (selector.includes('Get started with Crystal'))
+          return {
+            getElements: async () => [{ isDisplayed: async () => !dashboard }],
+          };
+        if (selector.includes('Go to dashboard')) {
+          // The final answer commits while the old questionnaire shell retires.
+          dashboard = true;
+          return { getElements: async () => [] };
+        }
+        assert.ok(selector.includes('Skip'));
+        skipLookups++;
+        throw new Error('Skip is not materialized after terminal dashboard');
+      },
+      $(selector: string) {
+        assert.ok(selector.includes('Dashboard navigation'));
+        return { isDisplayed: async () => dashboard };
+      },
+      async waitUntil(check: () => Promise<boolean>) {
+        assert.equal(await check(), true);
+      },
+    },
+    false,
+  );
+  await finishNativeTeamsOnboarding();
+  assert.equal(dashboard, true);
+  assert.equal(skipLookups, 0);
 });

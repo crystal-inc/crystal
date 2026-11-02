@@ -195,10 +195,17 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       // History changes synchronously, but React has not necessarily committed
       // the requested route. An old page can expose the same Share/New file
       // control and must not receive this navigation's next action.
+      // Public links use workspace/project aliases; the committed product route
+      // uses editor/projects. Preserve the exact resource, query and fragment.
+      const committedPath = path.replace(
+        /^\/(workspace|project)\/([^/?#]+)(?=[?#]|$)/,
+        (_match, kind: string, id: string) =>
+          `/${kind === 'workspace' ? 'editor' : 'projects'}/${id}`,
+      );
       await driver.waitUntil(
         async () =>
           (await driver.$('[aria-label="E2E committed route"]').getValue()) ===
-          path,
+          committedPath,
         {
           timeout: TEAMS_TIMEOUT,
           timeoutMsg:
@@ -440,12 +447,14 @@ export async function readCanonicalWorkspace(
         'x-crystal-csrf': session.csrfToken,
       };
       if (link) headers['x-crystal-resource-link'] = link;
-      const read = async (path: string) => {
+      const read = async (path: string, fencedSnapshot = false) => {
         const response = await fetch(`${origin}${path}`, {
           credentials: 'include',
           headers,
           signal: AbortSignal.timeout(15000),
         });
+        if (fencedSnapshot && response.status === 409)
+          throw new Error('Canonical document advanced during observation');
         if (!response.ok)
           throw new Error(
             `Canonical observer ${path.split('?')[0]} HTTP ${response.status}`,
@@ -477,7 +486,7 @@ export async function readCanonicalWorkspace(
           generation: number;
           currentServerSeq: number;
           stateHash: string;
-          snapshotUpdateDigest: string;
+          snapshotUpdateDigest?: string;
           sync?: string;
           snapshot?: string;
           url?: string;
@@ -612,7 +621,7 @@ export async function readCanonicalWorkspace(
               'Canonical snapshot pointer left the exact authenticated document route',
             );
           bytes = await (
-            await read(`${pointer.pathname}${pointer.search}`)
+            await read(`${pointer.pathname}${pointer.search}`, true)
           ).arrayBuffer();
         } else {
           const encoded =
@@ -625,7 +634,42 @@ export async function readCanonicalWorkspace(
         }
         const hash = await crypto.subtle.digest('SHA-256', bytes);
         const snapshotSha256 = `sha256:${Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')}`;
-        if (snapshotSha256 !== frame.snapshotUpdateDigest)
+        if (
+          frame.kind === 'accepted' &&
+          frame.snapshotUpdateDigest === undefined
+        ) {
+          // Hello requested the empty state vector, so accepted.sync must be
+          // the whole snapshot. New servers omit its raw digest; verify those
+          // exact bytes independently through the authenticated head fence.
+          const query = new URLSearchParams({
+            generation: String(frame.generation),
+            serverSeq: String(frame.currentServerSeq),
+            digest: snapshotSha256,
+          });
+          const proof = await read(
+            `/rpc/documents/${encodeURIComponent(id)}/snapshot?${query}`,
+            true,
+          );
+          // CORS may hide ETag; the authenticated route still verifies the
+          // requested digest, and its bytes must match below in either case.
+          const advertisedProofDigest = proof.headers.get('ETag');
+          if (
+            advertisedProofDigest !== null &&
+            advertisedProofDigest !== `"${snapshotSha256}"`
+          )
+            throw new Error(
+              'Canonical snapshot proof disagrees with actual raw snapshot digest',
+            );
+          const confirmed = new Uint8Array(await proof.arrayBuffer());
+          const observed = new Uint8Array(bytes);
+          if (
+            confirmed.byteLength !== observed.byteLength ||
+            confirmed.some((byte, index) => byte !== observed[index])
+          )
+            throw new Error(
+              'Canonical snapshot proof disagrees with observed snapshot bytes',
+            );
+        } else if (snapshotSha256 !== frame.snapshotUpdateDigest)
           throw new Error(
             'Canonical snapshot bytes disagree with actual raw snapshot digest',
           );
