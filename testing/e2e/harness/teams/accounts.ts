@@ -4,6 +4,11 @@ import {
 } from '@repo/api-contracts/product-access';
 import { grantFullE2EActor } from '../../services/authStack/actorProductAccess.ts';
 import { createHarness } from '../index.ts';
+import {
+  observeOnboardingState,
+  parseOnboardingState,
+  type OnboardingState,
+} from '../../services/nativeRuntime/onboardingState.ts';
 import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import {
   findAllByAccessibleName,
@@ -121,120 +126,60 @@ export async function switchE2EAccount(
 export async function finishE2EOnboarding(
   driver: TeamsBrowser = browser,
 ): Promise<void> {
-  const ui = teamsUi(driver);
-  await driver.waitUntil(
-    async () =>
-      (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed()) ||
-      (await driver.$('[aria-label="Get started with Crystal"]').isDisplayed()),
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'Confirmed account must enter onboarding or dashboard',
-    },
-  );
+  const native =
+    driver === browser && createHarness().automationProfile.id === 'macos-mac2';
+  if (native) {
+    requireNativeRuntimeCommand(driver, 'crystalActivateMainWindow');
+    await driver.crystalActivateMainWindow();
+    requireNativeRuntimeCommand(driver, 'crystalObserveOnboardingState');
+  }
+  const observe = async (): Promise<OnboardingState> => {
+    if (native) {
+      requireNativeRuntimeCommand(driver, 'crystalObserveOnboardingState');
+      return parseOnboardingState(await driver.crystalObserveOnboardingState());
+    }
+    return parseOnboardingState(await driver.execute(observeOnboardingState));
+  };
+  let state: OnboardingState = {
+    kind: 'onboarding-state',
+    dashboard: false,
+    question: null,
+    skipReady: false,
+  };
   for (let step = 0; step < 6; step++) {
-    if (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed())
-      return;
-    const currentQuestion = () =>
-      driver.$(
-        '[aria-label="Onboarding progress"] button[aria-current="step"]',
-      );
-    const before = await currentQuestion().getAttribute('aria-label');
-    // The stable footer is outside AnimatePresence. Observe the semantic question
-    // marker, because exiting/entering question text can change without a new step.
-    const skip = ui.control('Skip');
-    await skip.waitForEnabled({ timeout: TEAMS_TIMEOUT });
-    // Scroll the real public control into view before checking its physical hit target.
-    await skip.scrollIntoView({ block: 'center', inline: 'nearest' });
-    // The footer uses real layout animation. Wait for its physical hit box,
-    // rather than treating the already-updated progress marker as settled pixels.
     await driver.waitUntil(
-      () =>
-        driver.execute(async () => {
-          const button = Array.from(document.querySelectorAll('button')).find(
-            (element) => element.textContent?.trim() === 'Skip',
-          );
-          if (!button) return false;
-          // AnimatePresence updates the progress marker before replacing its old
-          // panel. Two stable RAFs can otherwise sample the preceding footer.
-          const form = button.closest('form');
-          const panels = form?.querySelectorAll('fieldset:not([inert])');
-          const current = document
-            .querySelector(
-              '[aria-label="Onboarding progress"] button[aria-current="step"]',
-            )
-            ?.getAttribute('aria-label');
-          if (
-            !panels ||
-            panels.length !== 1 ||
-            !current ||
-            panels[0]?.querySelector('h1')?.textContent?.trim() !==
-              current.replace(/^Question \d+: /, '')
-          )
-            return false;
-          // Footer position is the only motion relevant to the click. Its
-          // layout projection must finish; do not disable product animation.
-          for (
-            let ancestor = button.parentElement;
-            ancestor && ancestor !== form;
-            ancestor = ancestor.parentElement
-          ) {
-            const transform = getComputedStyle(ancestor).transform;
-            if (
-              transform !== 'none' &&
-              !new DOMMatrixReadOnly(transform).isIdentity
-            )
-              return false;
-          }
-          // A later question can grow after the preceding progress marker changed.
-          // Reestablish the physical visibility precondition before measuring its hit target.
-          const buttonRect = button.getBoundingClientRect();
-          if (buttonRect.y < 0 || buttonRect.bottom > innerHeight)
-            button.scrollIntoView({ block: 'center', inline: 'nearest' });
-          const measure = () => {
-            const r = button.getBoundingClientRect();
-            return [r.x, r.y, r.width, r.height].join(',');
-          };
-          const first = measure();
-          await new Promise<void>((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-          );
-          const r = button.getBoundingClientRect();
-          const hit = document.elementFromPoint(
-            r.x + r.width / 2,
-            r.y + r.height / 2,
-          );
-          return (
-            first === measure() &&
-            button.matches(':enabled') &&
-            r.width > 0 &&
-            r.height > 0 &&
-            r.y >= 0 &&
-            r.bottom <= innerHeight &&
-            (hit === button || (hit !== null && button.contains(hit)))
-          );
-        }),
+      async () => {
+        state = await observe();
+        return state.dashboard || state.skipReady;
+      },
       {
         timeout: TEAMS_TIMEOUT,
         timeoutMsg:
-          'Visible Skip physical hit box must settle after the real question layout transition',
+          'Onboarding question and public Skip must settle, or dashboard must open',
       },
     );
-    await ui.activate(skip);
+    if (state.dashboard) return;
+    const before = state.question;
+    if (native) await nativeTeamsClick('Skip');
+    else await teamsUi(driver).activate(teamsUi(driver).control('Skip'));
     await driver.waitUntil(
       async () => {
-        if (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed())
-          return true;
-        const next = await currentQuestion().getAttribute('aria-label');
-        // Retiring the final panel is not a new question: wait for dashboard.
-        return next !== null && next.length > 0 && next !== before;
+        state = await observe();
+        return (
+          state.dashboard ||
+          (state.question !== null && state.question !== before)
+        );
       },
       {
         timeout: TEAMS_TIMEOUT,
         timeoutMsg: 'Onboarding Skip must advance or open dashboard',
       },
     );
+    if (state.dashboard) return;
   }
-  await ui.screen('Dashboard navigation');
+  throw new Error(
+    'Visible onboarding did not reach dashboard after its public steps',
+  );
 }
 
 /** Independent scenario owner; every account begins with actual UI logout/registration. */
@@ -311,6 +256,7 @@ export async function finishNativeTeamsOnboarding(): Promise<void> {
   // Already-onboarded editor actors return through their actual public control.
   if (await nativeTeamsVisible('Go to dashboard'))
     await nativeTeamsClick('Go to dashboard');
+  if (await nativeTeamsVisible('Dashboard navigation')) return;
   // The questionnaire needs the same question retirement and physical-settle
   // observations as registration, rather than repeated clicks on its shell.
   await finishE2EOnboarding();
