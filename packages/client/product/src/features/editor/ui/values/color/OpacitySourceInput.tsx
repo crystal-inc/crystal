@@ -22,7 +22,10 @@ export function OpacitySourceInput({
 }) {
   const doc = useWorkspaceDoc();
   const contract = compositeFieldContract('effect', 'opacity');
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{
+    readonly text: string;
+    readonly originalSource: string | undefined;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const numeric = source === undefined ? opacity : Number(source);
   const display =
@@ -59,7 +62,7 @@ export function OpacitySourceInput({
   return (
     <InputRow className='w-24 shrink-0 !gap-0.5 !px-2'>
       <SourceReferencePicker
-        source={draft ?? source ?? ''}
+        source={draft?.text ?? source ?? ''}
         grammar='opacity'
         property={contract.property}
         label={label}
@@ -71,15 +74,20 @@ export function OpacitySourceInput({
         }}
       >
         <ValueSourceInput
-          text={draft ?? display}
+          text={draft?.text ?? display}
           onTextChange={(text) => {
-            setDraft(text);
+            setDraft((previous) => ({
+              text,
+              originalSource:
+                previous === null ? source : previous.originalSource,
+            }));
             onDraftChange?.(text.trim() || undefined);
           }}
           onCommit={(text) => {
             if (draft !== null) commit(text);
           }}
           onCancel={() => {
+            if (draft !== null) onDraftChange?.(draft.originalSource);
             setDraft(null);
             setError(null);
           }}

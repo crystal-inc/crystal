@@ -592,15 +592,15 @@ function tokenReferenceFixture() {
         tokens: {
           'composite.shadow': {
             name: 'Shadow',
-            type: 'shadow',
+            type: 'effect',
             value: {
-              type: 'shadow',
+              type: 'effect',
               parts: {
                 type: 'dropShadow',
                 color: '{dep.color}',
                 x: '0',
                 y: '0',
-                blur: '4',
+                radius: '4',
                 spread: '0',
               },
             },

@@ -297,6 +297,31 @@ describe('resolveCompositeTokenValue — shadow', () => {
 });
 
 describe('resolveCompositeTokenValue — border', () => {
+  it('preserves Color modifiers through a Stroke color alias', () => {
+    const context = makeContext({
+      ink: {
+        name: 'ink',
+        type: 'color',
+        value: {
+          type: 'color',
+          source: '#ff0000ff',
+          modifier: { type: 'alpha', value: '25%', space: 'srgb' },
+        },
+      },
+      alias: refVar('alias', 'color', 'ink'),
+    });
+    expect(
+      resolveTokenValue(
+        {
+          type: 'stroke',
+          parts: { color: '{alias}', width: '1', style: 'solid' },
+        },
+        'stroke',
+        context,
+      ),
+    ).toMatchObject({ color: { r: 1, g: 0, b: 0, a: 0.25 } });
+  });
+
   it('resolves border', () => {
     const parts: StrokeParts = {
       color: '#000000ff',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestNode } from '../../src/testing';
+import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import {
   TOKEN_DOMAIN,
   preparePropertySource,
@@ -11,8 +11,83 @@ import {
   serializeTokenValue,
   parseTokenValue,
 } from '../../src/tokens/serialization/valueCodec';
+import { resolveAndWriteSource } from '../../src/tokens/binding/writeBack';
 
 describe('Effect tokens', () => {
+  it.each([undefined, '20%'])(
+    'inherits referenced Color modifiers unless opacity %s overrides them',
+    (opacity) => {
+      const value: TokenValue = {
+        type: 'effect',
+        parts: {
+          type: 'dropShadow',
+          color: '{ink.alias}',
+          x: '0',
+          y: '4',
+          radius: '8',
+          spread: '0',
+          ...(opacity === undefined ? {} : { opacity }),
+        },
+      };
+      const values = new Map<string, TokenValue>([
+        [
+          'ink',
+          {
+            type: 'color',
+            source: '#ff0000ff',
+            modifier: { type: 'alpha', value: '25%', space: 'srgb' },
+          },
+        ],
+        ['ink.alias', { type: 'color', source: '{ink}' }],
+      ]);
+      const context = new Map(
+        [...values].map(([name, tokenValue]) => [
+          name,
+          { name, type: tokenValue.type, value: tokenValue },
+        ]),
+      );
+      expect(resolveTokenValue(value, 'effect', context)).toMatchObject({
+        kind: 'Resolved',
+        value: { color: { r: 1, g: 0, b: 0, a: opacity ? 0.2 : 0.25 } },
+      });
+      context.set('effects.card', {
+        name: 'effects.card',
+        type: 'effect',
+        value,
+      });
+      const graph = createStandaloneSceneGraph();
+      const node = createTestNode('rect', {
+        effects: {
+          effects: [
+            {
+              referenceId: 'shadow',
+              type: 'dropShadow',
+              radius: 8,
+              color: { r: 1, g: 0, b: 0, a: 0.8 },
+              visible: true,
+            },
+          ],
+        },
+      });
+      graph.addNode(node);
+      expect(
+        resolveAndWriteSource(
+          graph,
+          node.id,
+          { kind: 'effect', effectKey: 'shadow', field: 'color' },
+          '{effects.card}',
+          context,
+          16,
+          undefined,
+          'color',
+        ),
+      ).toBe(true);
+      expect(
+        graph.getNode(node.id)?.components.effects?.effects[0]?.color,
+      ).toMatchObject({ r: 1, g: 0, b: 0, a: opacity ? 0.2 : 0.25 });
+    },
+  );
+
   it.each([undefined, '20%', '{alpha.soft}'])(
     'inherits color alpha unless opacity %s overrides it',
     (opacity) => {

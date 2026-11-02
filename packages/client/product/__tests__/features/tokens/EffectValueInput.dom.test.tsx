@@ -8,7 +8,7 @@ import { setTestToken } from '../../_tokenTestUtils';
 
 afterEach(cleanup);
 
-function Harness() {
+function Harness({ opacity }: { opacity?: string } = {}) {
   const [value, setValue] = useState<TokenValue>({
     type: 'effect',
     parts: {
@@ -18,6 +18,7 @@ function Harness() {
       y: '4',
       radius: '8',
       spread: '0',
+      ...(opacity === undefined ? {} : { opacity }),
     },
   });
   return (
@@ -29,6 +30,27 @@ function Harness() {
 }
 
 describe('Effect token editor', () => {
+  it.each([undefined, '0.5'])(
+    'restores the original opacity source %s when a live draft is cancelled',
+    async (opacity) => {
+      const { user } = await renderWithDoc(<Harness opacity={opacity} />);
+      const input = screen.getByRole('textbox', { name: 'Opacity' });
+      const original = screen.getByRole('status', {
+        name: 'Authored effect',
+      }).textContent;
+      await user.clear(input);
+      await user.type(input, 'invalid opacity');
+      expect(
+        screen.getByRole('status', { name: 'Authored effect' }).textContent,
+      ).toContain('"opacity":"invalid opacity"');
+      await user.keyboard('{Escape}');
+      expect(
+        screen.getByRole('status', { name: 'Authored effect' }).textContent,
+      ).toBe(original);
+      expect(input).toHaveProperty('value', opacity === undefined ? '25%' : '50%');
+    },
+  );
+
   it('inherits shadow alpha and overrides it with an opacity token without replacing color', async () => {
     const { user } = await renderWithDoc(<Harness />, {
       setup: (doc) => {
