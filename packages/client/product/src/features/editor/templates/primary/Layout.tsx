@@ -61,8 +61,6 @@ import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { AgentChatPanel } from './AgentChatPanel';
-import { AgentCanvasActivity } from '@/features/agent/canvas/AgentCanvasActivity';
-import { useCanvasActivitySessions } from '@/features/agent/hooks/useCanvasActivitySessions';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
@@ -331,10 +329,6 @@ function PrimaryEditorBody({
     ...(initialSessionId ? { initialSessionId } : {}),
   });
   const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
-  const canvasActivity = useCanvasActivitySessions(
-    workSpace.sessions,
-    chatView?.kind === 'chat' ? chatView.sessionId : null,
-  );
   const chatTitle =
     chatView?.kind === 'chat'
       ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)
@@ -390,12 +384,7 @@ function PrimaryEditorBody({
           <EditorCanvases
             main={
               <>
-                <Editor.Canvas>
-                  <AgentCanvasActivity
-                    sessionIds={canvasActivity.sessionIds}
-                    onActivityChange={canvasActivity.onActivityChange}
-                  />
-                </Editor.Canvas>
+                <Editor.Canvas />
                 <MainCanvasLoadingPlaceholder
                   workspaceId={doc.id}
                   reference={getWorkspaceDocumentRef(doc)}
