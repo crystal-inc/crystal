@@ -1,17 +1,17 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
 import {
   accessibilityAdapterKey,
   type AccessibilityAdapterKey,
-} from "../runtime/adapters.ts";
-import type { E2ETarget } from "../runtime/target.ts";
-import type { AutomationProfile } from "../runtime/automationProfile.ts";
+} from '../runtime/adapters.ts';
+import type { E2ETarget } from '../runtime/target.ts';
+import type { AutomationProfile } from '../runtime/automationProfile.ts';
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitUntilValueOptions,
-} from "../wait.ts";
+} from '../wait.ts';
 
 interface AccessibleNameResults<Element> {
   readonly length: number;
@@ -42,7 +42,7 @@ export function isRetryableElementLookupError(error: unknown): boolean {
 function isWdioQuery<Element>(
   query: AccessibleNameQuery<Element>,
 ): query is WdioAccessibleNameQuery<Element> {
-  return "getElements" in query;
+  return 'getElements' in query;
 }
 
 /**
@@ -53,18 +53,18 @@ function isWdioQuery<Element>(
  * live, proven consumer.
  */
 function escapeMac2PredicateString(value: string): string {
-  if (value.includes("\0")) {
-    throw new Error("Mac2 accessible names cannot contain NUL (U+0000)");
+  if (value.includes('\0')) {
+    throw new Error('Mac2 accessible names cannot contain NUL (U+0000)');
   }
 
   return value
-    .replaceAll("\\", "\\\\")
+    .replaceAll('\\', '\\\\')
     .replaceAll("'", "\\'")
-    .replaceAll("\b", "\\b")
-    .replaceAll("\f", "\\f")
-    .replaceAll("\n", "\\n")
-    .replaceAll("\r", "\\r")
-    .replaceAll("\t", "\\t");
+    .replaceAll('\b', '\\b')
+    .replaceAll('\f', '\\f')
+    .replaceAll('\n', '\\n')
+    .replaceAll('\r', '\\r')
+    .replaceAll('\t', '\\t');
 }
 
 /**
@@ -73,15 +73,15 @@ function escapeMac2PredicateString(value: string): string {
  * UNVERIFIED without an Android device.
  */
 function escapeUiAutomatorString(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }
 
 async function readXcTestCheckboxValue(
   element: WebdriverIO.Element,
 ): Promise<boolean> {
-  const value = await element.getAttribute("value");
-  if (value === "1") return true;
-  if (value === "0") return false;
+  const value = await element.getAttribute('value');
+  if (value === '1') return true;
+  if (value === '0') return false;
   throw new Error(
     `Mac2 checkbox value must be "0" or "1"; received ${JSON.stringify(value)}`,
   );
@@ -90,8 +90,8 @@ async function readXcTestCheckboxValue(
 async function readWebCheckboxChecked(
   element: WebdriverIO.Element,
 ): Promise<boolean> {
-  const checked = await element.getProperty("checked");
-  if (typeof checked === "boolean") return checked;
+  const checked = await element.getProperty('checked');
+  if (typeof checked === 'boolean') return checked;
   throw new Error(
     `Web checkbox checked property must be boolean; received ${JSON.stringify(checked)}`,
   );
@@ -100,7 +100,7 @@ async function readWebCheckboxChecked(
 async function readWebEnabled(element: WebdriverIO.Element): Promise<boolean> {
   const disabled = await browser.execute(
     (control: Element) =>
-      control.matches(":disabled") ||
+      control.matches(':disabled') ||
       control.closest('[aria-disabled="true"]') !== null,
     element,
   );
@@ -110,16 +110,16 @@ async function readWebEnabled(element: WebdriverIO.Element): Promise<boolean> {
 async function readUiAutomatorChecked(
   element: WebdriverIO.Element,
 ): Promise<boolean> {
-  const checked = await element.getAttribute("checked");
-  if (checked === "true") return true;
-  if (checked === "false") return false;
+  const checked = await element.getAttribute('checked');
+  if (checked === 'true') return true;
+  if (checked === 'false') return false;
   throw new Error(
     `UiAutomator2 checkbox checked attribute must be "true" or "false"; received ${JSON.stringify(checked)}`,
   );
 }
 
 /** The label-able form controls a `<label>` can name in this product. */
-const LABELLABLE_CONTROLS = ["input", "select", "textarea"] as const;
+const LABELLABLE_CONTROLS = ['input', 'select', 'textarea'] as const;
 
 function xpathStringLiteral(value: string): string {
   // An XPath 1.0 string literal has no escape sequence, so a name carrying the
@@ -268,7 +268,7 @@ function labelledControlSelector(name: string): string {
     `.//${control}[ancestor::label[normalize-space(.) = ${literal}]]`,
     `.//${control}[ancestor::label[.//*[normalize-space(text()) = ${literal}]]]`,
     `.//${control}[@id = (//label[normalize-space(.) = ${literal}]/@for)]`,
-  ]).join(" | ");
+  ]).join(' | ');
 }
 
 /**
@@ -299,67 +299,67 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   // property. The query is WDIO's own `aria/` union, expanded here so its two
   // quadratic clauses can be made linear without changing what they match —
   // see {@link webAccessibleNameSelector}.
-  "web-aria": {
+  'web-aria': {
     accessibleNameSelector: webAccessibleNameSelector,
     labelledControlSelector,
     selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
-    accessibleNameAttribute: "aria-label",
+    accessibleNameAttribute: 'aria-label',
     isChecked: readWebCheckboxChecked,
     isEnabled: readWebEnabled,
     isFocused: (element) => element.isFocused(),
     isSelected: async (element) =>
-      (await element.getAttribute("aria-selected")) === "true",
+      (await element.getAttribute('aria-selected')) === 'true',
   },
   // macOS (live, proven): Appium Mac2 exposes the accessible name as the
   // XCUIElement `title`, WAI-ARIA selection as the supported native `selected`
   // state, and checkbox state as a "0"/"1" `value`.
-  "macos-xctest": {
+  'macos-xctest': {
     accessibleNameSelector: (name) =>
       `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`,
     // The native trees expose a control's own name, so nothing is missing.
     labelledControlSelector: () => null,
-    selectedMarkerSelector: () => "-ios predicate string:selected == 1",
-    accessibleNameAttribute: "title",
+    selectedMarkerSelector: () => '-ios predicate string:selected == 1',
+    accessibleNameAttribute: 'title',
     isChecked: readXcTestCheckboxValue,
     isEnabled: (element) => element.isEnabled(),
     isFocused: async (element) =>
-      (await element.getAttribute("focused")) === "true",
+      (await element.getAttribute('focused')) === 'true',
     isSelected: async (element) =>
-      (await element.getAttribute("selected")) === "true",
+      (await element.getAttribute('selected')) === 'true',
   },
   // iOS: XCUITest exposes the accessible name as `name`/`label` (NOT the Mac2
   // `title`) and a switch's state as a "0"/"1" `value` like Mac2. UNVERIFIED
   // without a device — no iOS run has exercised it yet.
-  "ios-xctest": {
+  'ios-xctest': {
     accessibleNameSelector: (name) =>
       `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
     // The native trees expose a control's own name, so nothing is missing.
     labelledControlSelector: () => null,
-    selectedMarkerSelector: () => "-ios predicate string:selected == 1",
-    accessibleNameAttribute: "name",
+    selectedMarkerSelector: () => '-ios predicate string:selected == 1',
+    accessibleNameAttribute: 'name',
     isChecked: readXcTestCheckboxValue,
     isEnabled: (element) => element.isEnabled(),
     isFocused: async (element) =>
-      (await element.getAttribute("focused")) === "true",
+      (await element.getAttribute('focused')) === 'true',
     isSelected: async (element) =>
-      (await element.getAttribute("selected")) === "true",
+      (await element.getAttribute('selected')) === 'true',
   },
   // Android: UiAutomator2 matches the accessibility content-description and
   // reports the checked state as a "true"/"false" `checked` attribute.
   // UNVERIFIED without a device.
-  "android-uiautomator": {
+  'android-uiautomator': {
     accessibleNameSelector: (name) =>
       `android=new UiSelector().description("${escapeUiAutomatorString(name)}")`,
     // The native trees expose a control's own name, so nothing is missing.
     labelledControlSelector: () => null,
-    selectedMarkerSelector: () => "android=new UiSelector().selected(true)",
-    accessibleNameAttribute: "content-desc",
+    selectedMarkerSelector: () => 'android=new UiSelector().selected(true)',
+    accessibleNameAttribute: 'content-desc',
     isChecked: readUiAutomatorChecked,
     isEnabled: (element) => element.isEnabled(),
     isFocused: async (element) =>
-      (await element.getAttribute("focused")) === "true",
+      (await element.getAttribute('focused')) === 'true',
     isSelected: async (element) =>
-      (await element.getAttribute("selected")) === "true",
+      (await element.getAttribute('selected')) === 'true',
   },
 };
 
@@ -410,8 +410,8 @@ export async function readAccessibleName(
   const name = await element.getAttribute(
     locatorStrategyFor(target, automationProfile).accessibleNameAttribute,
   );
-  if (typeof name !== "string" || name.length === 0) {
-    throw new Error("Element is missing its accessible name");
+  if (typeof name !== 'string' || name.length === 0) {
+    throw new Error('Element is missing its accessible name');
   }
   return name;
 }
@@ -459,7 +459,7 @@ export function dedupeElements<Element>(
   const unique: Element[] = [];
   for (const element of elements) {
     const id = (element as { readonly elementId?: unknown }).elementId;
-    if (typeof id === "string") {
+    if (typeof id === 'string') {
       if (seen.has(id)) continue;
       seen.add(id);
     }
@@ -554,20 +554,25 @@ async function dedupeElementsByNodeIdentity(
   const byId = dedupeElements(elements);
   if (byId.length <= 1) return byId;
   try {
-    const firstOccurrences = await browser.execute((...nodes: unknown[]) => {
-      const seen: unknown[] = [];
-      const indexes: number[] = [];
-      nodes.forEach((node, index) => {
-        if (seen.some((other) => other === node)) return;
-        seen.push(node);
-        indexes.push(index);
-      });
-      return indexes;
-    }, ...(byId as unknown as unknown[]));
+    const firstOccurrences = await browser.execute(
+      (...nodes: unknown[]) => {
+        const seen: unknown[] = [];
+        const indexes: number[] = [];
+        nodes.forEach((node, index) => {
+          if (seen.some((other) => other === node)) return;
+          seen.push(node);
+          indexes.push(index);
+        });
+        return indexes;
+      },
+      ...(byId as unknown as unknown[]),
+    );
     if (!Array.isArray(firstOccurrences)) return byId;
     const distinct = firstOccurrences
       .map((index) => byId[index])
-      .filter((element): element is WebdriverIO.Element => element !== undefined);
+      .filter(
+        (element): element is WebdriverIO.Element => element !== undefined,
+      );
     return distinct.length === 0 ? byId : distinct;
   } catch {
     return byId;
@@ -601,10 +606,12 @@ export async function findAllFormControlsByAccessibleName(
     root,
   );
   const tags = await Promise.all(
-    candidates.map(async (element) => (await element.getTagName()).toLowerCase()),
+    candidates.map(async (element) =>
+      (await element.getTagName()).toLowerCase(),
+    ),
   );
   const formControls: ReadonlySet<string> = new Set(LABELLABLE_CONTROLS);
-  return candidates.filter((_, index) => formControls.has(tags[index] ?? ""));
+  return candidates.filter((_, index) => formControls.has(tags[index] ?? ''));
 }
 
 export async function findAllElements<Element>(
@@ -644,11 +651,46 @@ export async function findUniqueByAccessibleName<Element>(
   return match;
 }
 
-/** Poll knobs for the accessible-name waits — everything `waitUntilValue` takes bar its self-composed `description`. */
-export type WaitForAccessibleNameOptions = Omit<
+export type AccessibleActivationRole = 'button' | 'menuitem';
+
+/** Poll knobs and optional action roles for a named-control wait. */
+export interface WaitForAccessibleNameOptions extends Omit<
   WaitUntilValueOptions,
-  "description"
->;
+  'description'
+> {
+  /** Constrain the intended action when a landmark shares its name. */
+  readonly roles?: readonly AccessibleActivationRole[];
+}
+
+async function matchesActivationRole(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+  roles: readonly AccessibleActivationRole[],
+): Promise<boolean> {
+  const tag = (await element.getTagName()).toLowerCase();
+  if (accessibilityAdapterKey(target, automationProfile) === 'web-aria') {
+    const explicit = (await element.getAttribute('role'))?.split(/\s+/)[0];
+    if (explicit) return roles.some((role) => role === explicit);
+    if (tag === 'button') return roles.includes('button');
+    return (
+      tag === 'input' &&
+      roles.includes('button') &&
+      ['button', 'submit', 'reset', 'image'].includes(
+        (await element.getAttribute('type')) ?? 'text',
+      )
+    );
+  }
+  return roles.some((role) =>
+    role === 'button'
+      ? [
+          'xcuielementtypebutton',
+          'android.widget.button',
+          'android.widget.imagebutton',
+        ].includes(tag)
+      : tag === 'xcuielementtypemenuitem',
+  );
+}
 
 /**
  * Wait until EXACTLY ONE element with accessible `name` (document-scoped) is
@@ -677,6 +719,15 @@ export async function waitForUniqueByAccessibleName(
           name,
           browser,
         );
+        const roles = options.roles;
+        if (roles !== undefined) {
+          const retained = await Promise.all(
+            matches.map((element) =>
+              matchesActivationRole(target, automationProfile, element, roles),
+            ),
+          );
+          matches = matches.filter((_, index) => retained[index]);
+        }
       } catch (error: unknown) {
         if (isRetryableElementLookupError(error)) {
           return retryableObservation(error);
@@ -763,16 +814,16 @@ export async function domElementBounds(
     });
   });
   const parsed: unknown = JSON.parse(serialized);
-  if (parsed === null || typeof parsed !== "object") {
-    throw new Error("DOM element returned a non-object bounding rect");
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new Error('DOM element returned a non-object bounding rect');
   }
   const candidate = parsed as Readonly<Record<string, unknown>>;
   const { x, y, width, height } = candidate;
   if (
-    typeof x !== "number" ||
-    typeof y !== "number" ||
-    typeof width !== "number" ||
-    typeof height !== "number" ||
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
     !Number.isFinite(x) ||
     !Number.isFinite(y) ||
     !Number.isFinite(width) ||

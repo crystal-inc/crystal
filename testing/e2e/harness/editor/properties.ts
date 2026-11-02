@@ -1,5 +1,6 @@
 import { browser } from '@wdio/globals';
 import { inspectorScrollContainer } from './inspector.ts';
+import { clearFocusedField } from '../core/input/clearFocusedField.ts';
 
 import {
   domElementBounds,
@@ -16,11 +17,7 @@ import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { Input } from '../core/input/input.ts';
 import { KEYBOARD_SEQUENCE_INTERVAL_MS } from '../core/input/motionProfile.ts';
-import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
-import {
-  inputAdapterKey,
-  type InputAdapterKey,
-} from '../core/runtime/adapters.ts';
+import { accessibilityAdapterKey, inputAdapterKey } from '../core/runtime/adapters.ts';
 import {
   observedValue,
   retryableObservation,
@@ -117,43 +114,6 @@ const WEB_PROPERTY_OPTION_ROLES = new Set([
 
 const WEB_PROPERTY_OPTION_SELECTOR =
   '[role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"]';
-
-const PROPERTY_VALUE_REPLACEMENT = {
-  'web-bidi': 'selection',
-  'macos-native-pointer': 'explicit-clear',
-  'macos-w3c': 'explicit-clear',
-  'appium-touch': 'explicit-clear',
-} as const satisfies Record<InputAdapterKey, 'selection' | 'explicit-clear'>;
-
-/**
- * Empty the focused text field so the next typing replaces its value. Native
- * macOS key injection inserts at the caret without replacing a selection, so
- * those adapters delete the text explicitly after selecting it.
- */
-export async function clearFocusedField(
-  input: Pick<Input, 'keyboard'>,
-  adapter: InputAdapterKey,
-  read: () => Promise<string>,
-  observe: () => Promise<WaitObservation<string>>,
-  description: string,
-): Promise<void> {
-  await input.keyboard.press('Meta+a');
-  if (PROPERTY_VALUE_REPLACEMENT[adapter] !== 'explicit-clear') return;
-  await input.keyboard.press('Backspace');
-  const remainder = await read();
-  if (remainder.length === 0) return;
-  const characterCount = [...remainder].length;
-  await input.keyboard.pressSequence(
-    [
-      ...Array.from({ length: characterCount }, () => 'ArrowRight'),
-      ...Array.from({ length: characterCount }, () => 'Backspace'),
-    ],
-    { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
-  );
-  await waitUntilValue(observe, (visible) => visible.length === 0, {
-    description: `${description} to clear before replacement`,
-  });
-}
 
 async function filterWebInteractiveElements(
   elements: readonly WebdriverIO.Element[],

@@ -399,10 +399,11 @@ describe('Auto Layout current-contract product conformance', () => {
         y: wrapped.y + 220,
       });
     });
+    await select(h, ['AL Text Parent', 'AL Text Auto Height']);
+    await fitSelectedAt100(h);
     const parentBefore = await size(h, 'AL Text Parent');
     const siblingBefore = await bounds(h, 'AL Text Fixed');
-    await select(h, ['AL Text Parent', 'AL Text Auto Height']);
-    await h.input.keyboard.press('Enter');
+    await (await h.editor.node('AL Text Auto Height')).doubleClick();
     await h.editor.text.waitForActive();
     await h.editor.text.selectAll();
     const text =

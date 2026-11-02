@@ -1,3 +1,4 @@
+import { focusNativeCanvas, waitForTeamsCanvasReady } from './canvasReadiness.ts';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -7,10 +8,7 @@ import { encode } from 'fast-png';
 import { browser, expect } from '@wdio/globals';
 import { createHarness } from '../index.ts';
 import { readE2EAccount } from '../../config/e2eAccount.ts';
-import {
-  NATIVE_E2E_PROFILE,
-  NATIVE_E2E_APP_BUNDLE_PATH,
-} from '../../config/nativeE2EArtifact.ts';
+import { NATIVE_E2E_PROFILE } from '../../config/nativeE2EArtifact.ts';
 import { artifactPath } from '../../config/paths.ts';
 import { currentExecution } from '../core/runtime/execution.ts';
 import { requireNativePointerCommand } from '../../services/nativeRuntime/pointerCommands.ts';
@@ -153,39 +151,6 @@ export async function continueNativeHeld(
   await saveNativeEvidence(label, { request, result });
   expect(result.finalPointerState.pressedButtons).toEqual(['primary']);
   return result;
-}
-
-export async function focusNativeCanvas(point: { x: number; y: number }) {
-  // Request OS activation at this explicit focus boundary. AppKit's in-app
-  // activation request can be refused after a browser handoff. Held pointer
-  // continuations never call this helper and still cancel on real window blur.
-  await promisify(execFile)(
-    '/usr/bin/open',
-    ['-a', NATIVE_E2E_APP_BUNDLE_PATH],
-    { timeout: 10_000 },
-  );
-  await createHarness().input.movePointerTo({
-    x: point.x - 1,
-    y: point.y - 1,
-    width: 2,
-    height: 2,
-  });
-  await browser.waitUntil(() => browser.execute(() => document.hasFocus()), {
-    timeout: TEAMS_TIMEOUT,
-    timeoutMsg: 'Actual native window must own input focus',
-  });
-  await browser.waitUntil(
-    () =>
-      browser.execute(
-        (p: { x: number; y: number }) =>
-          document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS',
-        point,
-      ),
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'Native input must hit exposed product canvas',
-    },
-  );
 }
 
 /** Native uses the runner's real product bearer/Keychain session; canonical observation belongs to guest. */
@@ -376,30 +341,11 @@ export async function withNativeCollaboration(
     };
     await recordPending('native-pending-before-ready');
     try {
-      await browser.waitUntil(
-        () =>
-          browser.execute(
-            () =>
-              !Array.from(document.querySelectorAll('[role="status"]')).some(
-                (el) =>
-                  /Connecting to verify this file|Editing is paused|View only/.test(
-                    el.textContent ?? '',
-                  ),
-              ),
-          ),
-        {
-          timeout: TEAMS_TIMEOUT,
-          timeoutMsg:
-            'Hosted native edit authority must become ready before physical authoring',
-        },
-      );
+      await waitForTeamsCanvasReady(browser, { renderer: 'Metal' });
     } catch (error) {
       await recordPending('native-pending-readiness-failure');
       throw error;
     }
-    await browser
-      .$('[aria-label="Canvas renderer: Metal"]')
-      .waitForExist({ timeout: TEAMS_TIMEOUT });
     const canvas = await canvasBounds(browser);
     const point = {
       x: Math.round(canvas.x + canvas.width * 0.5),

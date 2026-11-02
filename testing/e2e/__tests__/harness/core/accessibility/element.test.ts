@@ -484,3 +484,18 @@ test("checkbox state routes to the registered accessibility adapter (ios/android
   );
   assert.deepEqual(reads, ["attribute:value", "attribute:checked"]);
 });
+
+
+test('a Mac2 action-role query selects the actual button beside a same-named form', async () => {
+  const form = { getTagName: async () => 'XCUIElementTypeGroup' };
+  const button = { getTagName: async () => 'XCUIElementTypeButton' };
+  _setGlobal('browser', {
+    $$: () => ({ getElements: async () => [form, button] }),
+    async waitUntil(check: () => Promise<boolean>) {
+      assert.equal(await check(), true);
+    },
+  }, false);
+  assert.equal(await waitForUniqueByAccessibleName(
+    MACOS_TARGET, MACOS_MAC2_PROFILE, 'Sign in', { roles: ['button'] },
+  ), button);
+});

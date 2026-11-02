@@ -49,6 +49,52 @@ for (const [target, profile] of [
     );
   });
 
+  test(`${profile.id} waits for the first virtual row after scrolling back to the beginning`, async () => {
+    const f = layerWindowFixture(uiRoots(62), { profile, height: 654 });
+    f.state.top = 600;
+    // Scroll metrics update synchronously; the scroll event that changes the
+    // virtualizer's mounted range is delivered in a later rendering turn.
+    f.state.mountedTop = 600;
+    const wait = f.driver.waitUntil.bind(f.driver);
+    let observedPendingMount = false;
+    f.driver.waitUntil = (condition, options) =>
+      wait(async () => {
+        const matched = await condition();
+        if (!matched && !observedPendingMount) {
+          const pending = f.read();
+          assert.equal(pending.scrollTop, 0);
+          assert.equal(pending.rows[0]?.position, 5);
+          assert.equal(pending.rows.length, 17);
+          assert.deepEqual(f.clicks, []);
+          observedPendingMount = true;
+          f.state.mountedTop = null;
+          f.state.generation++;
+        }
+        return matched;
+      }, options);
+    const viewport = createLayerViewport(target, profile);
+    const window = await viewport.scrollTo(0);
+    assert.equal(window.scrollTop, 0);
+    assert.equal(window.rows[0]?.position, 1);
+    assert.equal(observedPendingMount, true);
+    assert.deepEqual(f.clicks, []);
+  });
+
+  test(`${profile.id} refuses input when the first virtual row never materializes`, async () => {
+    const f = layerWindowFixture(uiRoots(62), { profile, height: 654 });
+    f.state.top = 600;
+    f.state.mountedTop = 600;
+    await assert.rejects(
+      () =>
+        createLayerActions(target, profile, f.input).addLayerPathToSelection([
+          'Root 39',
+        ]),
+      /first visible Main layers row after scrolling to zero/,
+    );
+    assert.deepEqual(f.clicks, []);
+    assert.deepEqual(f.physicalClicks, []);
+  });
+
   test(`${profile.id} finds and physically selects a virtualized row outside the first viewport`, async () => {
     const f = layerWindowFixture(uiRoots(35), { profile });
     await createLayerActions(target, profile, f.input).selectLayerPath([

@@ -151,10 +151,12 @@ export async function resolveLayerPaths(
 
   const first = await adapter.scrollTo(0);
   let window: LayerWindow | undefined;
+  let lastStart: LayerWindow | undefined;
   for (let attempt = 0; attempt < readAttempts; attempt++) {
     window = validate(
       attempt === 0 && first ? first : await adapter.readWindow(),
     );
+    lastStart = window;
     if (
       window.scrollTop === 0 &&
       (window.rows[0]?.position === 1 ||
@@ -165,7 +167,10 @@ export async function resolveLayerPaths(
     window = undefined;
   }
   if (!window)
-    fail('START_NOT_AT_TOP', 'Could not observe the beginning of Main layers');
+    fail(
+      'START_NOT_AT_TOP',
+      `Could not observe the beginning of Main layers (scroll ${lastStart?.scrollTop}, first ordinal ${lastStart?.rows[0]?.position}, rows ${lastStart?.rows.length})`,
+    );
   const size = window.rows[0]?.setSize ?? 0;
   const height = window.clientHeight;
   const extent = window.scrollHeight;
