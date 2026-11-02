@@ -874,7 +874,7 @@ function prepareEffect(
     );
   }
   const currentEffects = input.currentNode?.components.effects?.effects ?? [];
-  const addressedIndex = effectTargetIndex(currentEffects, target);
+  const addressedIndex = effectTargetIndex(currentEffects, target, type);
   const createsEffect =
     addressedIndex < 0 &&
     target.effectKey === undefined &&

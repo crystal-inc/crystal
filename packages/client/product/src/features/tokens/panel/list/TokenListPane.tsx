@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useSelectedScene } from '@/features/editor/core/hooks';
-import { useOrderedSets } from '@/features/editor/core/tokens';
+import { useOrderedSets, useTokenVersion } from '@/features/editor/core/tokens';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useAppliedTokenPaths } from '../../shared/hooks';
 import { buildTokenSections } from '../domain/tokenSections';
 import type { TokenEditorController } from '../editor/useTokenEditor';
@@ -24,9 +25,18 @@ export function TokenListPane({
   readonly listActions: UseTokenPanelActions;
 }) {
   const entries = useEffectiveTokens();
+  const doc = useWorkspaceDoc();
+  const version = useTokenVersion();
   const sections = useMemo(
-    () => buildTokenSections(entries, query),
-    [entries, query],
+    () =>
+      buildTokenSections(
+        entries,
+        query,
+        doc.tokenStore.getFlatResolutionContext(),
+      ),
+    // `version` stands in for the flat context, which is read, not subscribed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [entries, query, doc, version],
   );
   const { targets } = useSelectedScene();
   const appliedPaths = useAppliedTokenPaths();

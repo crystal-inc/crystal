@@ -212,9 +212,18 @@ export function TokenTable({
   const pillActions = useTokenPillActions(editor, listActions);
   const set = setId === null ? undefined : sets.get(setId);
   const entries = useSetTableEntries(setId);
+  const doc = useWorkspaceDoc();
+  const version = useTokenVersion();
   const sections = useMemo(
-    () => buildTokenTableSections(entries, query),
-    [entries, query],
+    () =>
+      buildTokenTableSections(
+        entries,
+        query,
+        doc.tokenStore.getFlatResolutionContext(),
+      ),
+    // `version` stands in for the flat context, which is read, not subscribed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [entries, query, doc, version],
   );
   const rowKeys = tokenRowKeys(sections);
   const byKey = new Map<string, EffectiveTokenEntry>(

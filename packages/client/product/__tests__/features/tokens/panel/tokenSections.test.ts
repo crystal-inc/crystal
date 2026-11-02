@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { EffectType } from '@repo/paint';
 import type {
   MaterializedToken,
   TokenId,
@@ -31,6 +32,30 @@ function entry(
   };
 }
 
+function effectEntry(path: string, type: EffectType): EffectiveTokenEntry {
+  const base = entry(path, 'effect', '');
+  return {
+    ...base,
+    token: {
+      ...base.token,
+      value: {
+        type: 'effect',
+        parts:
+          type === 'blur' || type === 'backgroundBlur'
+            ? { type, radius: '8' }
+            : {
+                type,
+                radius: '8',
+                color: '#000000ff',
+                x: '0',
+                y: '4',
+                spread: '0',
+              },
+      },
+    },
+  };
+}
+
 const ENTRIES = [
   entry('spacing.md', 'spacing', '16'),
   entry('brand.primary', 'color', '#3b5bfdff'),
@@ -40,6 +65,69 @@ const ENTRIES = [
 ];
 
 describe('buildTokenSections', () => {
+  it('orders effect kinds only within their existing parent groups and keeps each kind stable', () => {
+    const entries = [
+      effectEntry('z.deep.background', 'backgroundBlur'),
+      effectEntry('a.blur', 'blur'),
+      effectEntry('z.deep.blur', 'blur'),
+      effectEntry('z.deep.shadow-z', 'dropShadow'),
+      effectEntry('root-blur', 'blur'),
+      effectEntry('z.deep.inner', 'innerShadow'),
+      effectEntry('z.deep.shadow-a', 'dropShadow'),
+      effectEntry('root-shadow', 'dropShadow'),
+      effectEntry('a.inner', 'innerShadow'),
+    ];
+    expect(
+      buildTokenSections(entries, '')[0]!.groups.map((group) => [
+        group.prefix,
+        group.entries.map((member) => member.token.path),
+      ]),
+    ).toEqual([
+      ['', ['root-shadow', 'root-blur']],
+      [
+        'z.deep',
+        [
+          'z.deep.shadow-z',
+          'z.deep.shadow-a',
+          'z.deep.inner',
+          'z.deep.blur',
+          'z.deep.background',
+        ],
+      ],
+      ['a', ['a.inner', 'a.blur']],
+    ]);
+    expect(entries[0]!.token.path).toBe('z.deep.background');
+  });
+
+  it('uses the current resolved effect kind for aliases and keeps unresolved entries last', () => {
+    const entries = [
+      entry('effects.missing-z', 'effect', '{missing.z}'),
+      effectEntry('effects.inner', 'innerShadow'),
+      entry('effects.alias', 'effect', '{theme.effect}'),
+      entry('effects.missing-a', 'effect', '{missing.a}'),
+    ];
+    const pathsWithTarget = (type: EffectType) => {
+      const target = effectEntry('theme.effect', type).token;
+      return buildTokenSections(
+        entries,
+        '',
+        new Map([[target.path, target]]),
+      )[0]!.groups[0]!.entries.map((member) => member.token.path);
+    };
+    expect(pathsWithTarget('dropShadow')).toEqual([
+      'effects.alias',
+      'effects.inner',
+      'effects.missing-z',
+      'effects.missing-a',
+    ]);
+    expect(pathsWithTarget('backgroundBlur')).toEqual([
+      'effects.inner',
+      'effects.alias',
+      'effects.missing-z',
+      'effects.missing-a',
+    ]);
+  });
+
   it('orders Sections by the registry and omits empty types', () => {
     const sections = buildTokenSections(ENTRIES, '');
     expect(sections.map((s) => s.type)).toEqual(['color', 'spacing']);
