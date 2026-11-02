@@ -20,16 +20,37 @@ export function openDocumentImageCache(input: {
   name?: string;
 }): DocumentImageCache {
   const factory = input.indexedDB ?? globalThis.indexedDB;
+  // Deletion/upgrading retires this session handle just like explicit close;
+  // it must not reopen the database while another owner is resetting storage.
+  let closed = false;
   const opened: Promise<IDBDatabase | null> = factory
     ? new Promise((resolve) => {
-        const request = factory.open(input.name ?? 'crystal-document-images', 1);
+        const request = factory.open(
+          input.name ?? 'crystal-document-images',
+          1,
+        );
         request.onupgradeneeded = () => {
           request.result.createObjectStore(STORE);
         };
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => {
+          const database = request.result;
+          if (closed) {
+            database.close();
+            resolve(null);
+            return;
+          }
+          database.onversionchange = () => {
+            closed = true;
+            database.close();
+          };
+          resolve(database);
+        };
         // A cache that cannot open degrades to the network, never to a failure.
         request.onerror = () => resolve(null);
-        request.onblocked = () => resolve(null);
+        request.onblocked = () => {
+          closed = true;
+          resolve(null);
+        };
       })
     : Promise.resolve(null);
   const id = (workspaceId: string, key: string) =>
@@ -40,7 +61,7 @@ export function openDocumentImageCache(input: {
     fallback: T,
   ): Promise<T> => {
     const database = await opened;
-    if (!database) return fallback;
+    if (closed || !database) return fallback;
     return new Promise<T>((resolve) => {
       try {
         const transaction = database.transaction(STORE, mode);
@@ -64,9 +85,14 @@ export function openDocumentImageCache(input: {
       return value instanceof Uint8Array ? value : null;
     },
     async write(workspaceId, key, bytes) {
-      await run('readwrite', (store) => store.put(bytes, id(workspaceId, key)), undefined);
+      await run(
+        'readwrite',
+        (store) => store.put(bytes, id(workspaceId, key)),
+        undefined,
+      );
     },
     close() {
+      closed = true;
       void opened.then((database) => database?.close());
     },
   };
