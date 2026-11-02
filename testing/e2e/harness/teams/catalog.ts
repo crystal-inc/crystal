@@ -890,16 +890,9 @@ export async function createTeamsRectangle(
   const selected = await ui.control('Rename selected layer').getText();
   if (selected !== (await rectangle!.getAttribute('aria-label')))
     throw new Error(`Actual newly created layer is ${selected}`);
-  await ui.click('Rename selected layer');
-  await ui.fill('Node name', name);
-  await ui.press('Enter');
-  await ui.driver.waitUntil(
-    async () => (await ui.control('Rename selected layer').getText()) === name,
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'Actual inspector must reflect the named created rectangle',
-    },
-  );
+  // The shared editor rename owns input focus, native typing, commit, and
+  // observation. A second hand-written form flow can type before focus settles.
+  await h.editor.renameSelectedLayer(name);
   const id = new URL(await ui.driver.getUrl()).pathname.split('/').at(-1)!;
   if (options.waitForReceipt === false) return;
   await ui.driver.waitUntil(
@@ -1531,57 +1524,63 @@ export async function captureTeamsCatalogFailure(
   resource: { kind: 'project' | 'team'; id: string },
   label: string,
 ) {
-  const evidence = await driver.execute(
-    async (
-      origin: string,
-      selection: { kind: 'project' | 'team'; id: string },
-    ) => {
-      const sessionResponse = await fetch(`${origin}/auth/session`, {
-        credentials: 'include',
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!sessionResponse.ok)
+  const evidence = await driver
+    .execute(
+      async (
+        origin: string,
+        selection: { kind: 'project' | 'team'; id: string },
+      ) => {
+        const sessionResponse = await fetch(`${origin}/auth/session`, {
+          credentials: 'include',
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!sessionResponse.ok)
+          return {
+            sessionStatus: sessionResponse.status,
+            body: document.body.innerText,
+          };
+        const session = await sessionResponse.json();
+        const path =
+          selection.kind === 'project'
+            ? '/rpc/catalog/projects/get'
+            : '/rpc/teams/get';
+        const input =
+          selection.kind === 'project'
+            ? { projectId: selection.id }
+            : { teamId: selection.id };
+        const response = await fetch(`${origin}${path}`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-crystal-csrf': session.csrfToken,
+          },
+          body: JSON.stringify({ json: input }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const hash = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(session.principal.userId),
+        );
         return {
           sessionStatus: sessionResponse.status,
+          actorHash: Array.from(new Uint8Array(hash), (n) =>
+            n.toString(16).padStart(2, '0'),
+          ).join(''),
+          resourceStatus: response.status,
+          resource: await response.json(),
+          path: location.pathname,
           body: document.body.innerText,
         };
-      const session = await sessionResponse.json();
-      const path =
-        selection.kind === 'project'
-          ? '/rpc/catalog/projects/get'
-          : '/rpc/teams/get';
-      const input =
-        selection.kind === 'project'
-          ? { projectId: selection.id }
-          : { teamId: selection.id };
-      const response = await fetch(`${origin}${path}`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-crystal-csrf': session.csrfToken,
-        },
-        body: JSON.stringify({ json: input }),
-        signal: AbortSignal.timeout(15000),
-      });
-      const hash = await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(session.principal.userId),
-      );
-      return {
-        sessionStatus: sessionResponse.status,
-        actorHash: Array.from(new Uint8Array(hash), (n) =>
-          n.toString(16).padStart(2, '0'),
-        ).join(''),
-        resourceStatus: response.status,
-        resource: await response.json(),
-        path: location.pathname,
-        body: document.body.innerText,
-      };
-    },
-    apiOrigin,
-    resource,
-  );
+      },
+      apiOrigin,
+      resource,
+    )
+    .catch(() => ({ observationUnavailable: true }));
   console.log(`[Teams catalog evidence ${label}]`, JSON.stringify(evidence));
-  await driver.saveScreenshot(`/tmp/task19-${label}-${Date.now()}.png`);
+  await driver
+    .saveScreenshot(`/tmp/task19-${label}-${Date.now()}.png`)
+    .catch(() => {
+      console.warn(`[Teams catalog evidence ${label}] screenshot unavailable`);
+    });
 }
