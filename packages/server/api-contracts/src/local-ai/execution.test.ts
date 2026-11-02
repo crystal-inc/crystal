@@ -204,3 +204,20 @@ it.each(['session.run-turn', 'session.steer'] as const)('accepts native WebP but
     expect(LocalAiCommandSchema.safeParse(command).success).toBe(accepted);
   }
 });
+
+
+it('accepts native agent turns without a task deadline and keeps legacy deadline input compatible', () => {
+  const turn = {
+    kind: 'agent-turn',
+    workspaceId: 'doc',
+    sessionId: 'session',
+    inputId: 'input',
+    userContent: [{ kind: 'text', text: 'Draw' }],
+    appendInstructions: 'Use Crystal tools',
+    model: 'gpt',
+    toolSession: { url: 'https://api.example.com/mcp', bearer: 'synthetic' },
+  };
+  expect(LocalAiCommandSchema.parse(turn)).toEqual(turn);
+  const legacy = { ...turn, deadlineAtMs: 1 };
+  expect(LocalAiCommandSchema.parse(legacy)).toEqual(legacy);
+});
