@@ -1011,6 +1011,75 @@ it('nested invite traps eight Tabs, Escape preserves Share and returns focus to 
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
+it.each(['Email address', 'Access', 'Send invitation'])(
+  'sharing refresh preserves focused invitation %s and refuses submission until authority settles',
+  async (focusedName) => {
+    const f = fixture();
+    const trigger = await screen.findByRole('button', {
+      name: 'Invite by email',
+    });
+    await f.user.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Invite to resource' });
+    const email = within(dialog).getByRole('textbox', {
+      name: 'Email address',
+    });
+    const access = within(dialog).getByRole('combobox', { name: 'Access' });
+    const send = within(dialog).getByRole('button', {
+      name: 'Send invitation',
+    });
+    await f.user.type(email, 'invited@example.test');
+    const focused =
+      focusedName === 'Email address'
+        ? email
+        : focusedName === 'Access'
+          ? access
+          : send;
+    act(() => focused.focus());
+    let finishRefresh!: () => void;
+    const refreshing = new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    });
+    const readDetails = f.handlers.get('sharing/details')!;
+    f.handlers.set('sharing/details', async () => {
+      await refreshing;
+      return readDetails(undefined);
+    });
+    act(() => f.emit());
+    await waitFor(() =>
+      expect(trigger.getAttribute('aria-disabled')).toBe('true'),
+    );
+    // Real browsers retire focus to BODY when the focused control becomes disabled.
+    expect(focused.matches(':disabled')).toBe(false);
+    expect(document.activeElement).toBe(focused);
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    for (let tab = 0; tab < 8; tab++) {
+      await f.user.tab();
+      await waitFor(() =>
+        expect(dialog.contains(document.activeElement)).toBe(true),
+      );
+    }
+    await f.user.click(send);
+    await f.user.keyboard('{Enter}');
+    act(() => {
+      dialog
+        .querySelector('form')!
+        .dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(
+      f.calls.some((call) => call.path === 'sharing/invitations/create'),
+    ).toBe(false);
+    expect(
+      within(dialog)
+        .getByRole('textbox', { name: 'Email address' })
+        .getAttribute('value'),
+    ).toBe('invited@example.test');
+    await act(async () => finishRefresh());
+    await waitFor(() => expect(send.hasAttribute('aria-disabled')).toBe(false));
+  },
+);
+
 it('nested invitation returns focus to its unavailable trigger while sharing refreshes', async () => {
   const f = fixture();
   const trigger = await screen.findByRole<HTMLButtonElement>('button', {
