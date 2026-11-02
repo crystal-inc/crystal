@@ -5,7 +5,7 @@ import {
 } from '@/features/editor/core/values/resolve/format';
 import { rgbaToHex8, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch } from '@repo/ui-kit/color';
-import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 import {
   type ColorModifier,
   type PrimitiveTokenValue,
@@ -19,6 +19,7 @@ import {
 } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { TokenInput } from '@/features/editor/ui/values/TokenInput';
 import { useResolvedColor } from '@/features/editor/core/values/hooks';
+import { parseColorSource } from '../../domain/colorSource';
 
 /**
  * A Token's colour is edited exactly like a node's: the modifier lives behind
@@ -204,7 +205,7 @@ function ColorSourceInput({
   >({
     external: value,
     format: colorSourceText,
-    parse: (input) => parseColorSource(input, cssToRgba(value.source)?.a),
+    parse: (input) => parseColorSource(input, value.source),
     onCommit: (source) => onChange({ ...value, source }),
   });
 
@@ -224,32 +225,6 @@ function ColorSourceInput({
 /** Presentation omits alpha; the persisted source remains untouched until edited. */
 function colorSourceText(value: PrimitiveTokenValue<'color'>): string {
   return formatColorSource(value.source);
-}
-
-/**
- * What the field accepts.
- *
- * References pass through untouched: the engine resolves them at read time, and
- * a colour Token's registry entry declares `reference` as one of the two things
- * it can be written as. Any CSS colour — a named one, `rgb(...)`, six-digit hex
- * — normalizes to eight digits. Everything else is refused with a reason the
- * field shows, which is the whole difference from the silent discard this
- * replaces.
- */
-function parseColorSource(input: string, alpha?: number): ParseResult<string> {
-  const trimmed = input.trim();
-  if (containsReference(trimmed)) return { ok: true, value: trimmed };
-  const rgba = cssToRgba(trimmed);
-  if (rgba) {
-    const rgbOnly = /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(trimmed);
-    return {
-      ok: true,
-      value: rgbaToHex8(
-        rgbOnly && alpha !== undefined ? { ...rgba, a: alpha } : rgba,
-      ),
-    };
-  }
-  return { ok: false, error: 'Not a colour or a {token} reference' };
 }
 
 /**

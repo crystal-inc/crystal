@@ -15,8 +15,15 @@ export function EffectsInputs({
 }: {
   selection: PropertyPanelSelection;
 }) {
-  const { effects, addEffect, removeEffect, updateEffect, changeEffectType } =
-    useEffects(selection.targets);
+  const {
+    effects,
+    addEffect,
+    removeEffect,
+    updateEffect,
+    changeEffectType,
+    opacitySource,
+    updateOpacity,
+  } = useEffects(selection.targets);
   const nodeId = selection.bindingNodeId ?? '';
 
   return (
@@ -63,6 +70,8 @@ export function EffectsInputs({
             nodeId={nodeId}
             index={i}
             effect={effect}
+            opacitySource={opacitySource(i)}
+            onOpacityChange={(source) => updateOpacity(i, source)}
             onUpdate={(patch) => updateEffect(i, patch)}
             onTypeChange={(type) => changeEffectType(i, type)}
             onRemove={() => removeEffect(i)}

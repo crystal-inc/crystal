@@ -876,6 +876,130 @@ describe('semantic edit intent planning', () => {
     ]);
   });
 
+  it('keeps inherited item no-ops unowned, rejects missing items, and captures equal-valued binding edits', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+        valueSources: {
+          sources: { 'effect:shadow:color': { source: '#ff000033' } },
+        },
+        effects: {
+          effects: [
+            {
+              referenceId: 'shadow',
+              type: 'dropShadow',
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.2 },
+              offset: { x: 0, y: 4 },
+              radius: 8,
+              spread: 0,
+            },
+          ],
+        },
+      }),
+      id: 'variant',
+    };
+    const instance = {
+      ...createTestNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+      }),
+      id: 'instance',
+    };
+    delete instance.components.effects;
+    graph.addNode(set);
+    graph.addNode(variant, 'set');
+    graph.addNode(instance);
+    const components: ComponentIndexReader = {
+      ...emptyComponents,
+      resolveComponentSet: () => ({
+        address: { pageId: PAGE_ID, nodeId: 'set' },
+        node: set,
+        scene: graph,
+      }),
+      getVariant: () => variant,
+    };
+    const context = { pageId: PAGE_ID, graph, components };
+    const intent = {
+      kind: 'set-property',
+      target: { kind: 'node', nodeId: 'instance' },
+      property: {
+        kind: 'collection-item-field',
+        component: 'effects',
+        itemId: 'shadow',
+        field: 'color',
+      },
+      value: { r: 1, g: 0, b: 0, a: 0.2 },
+    } as const;
+    expect(planEditIntent(context, intent)).toMatchObject({
+      ok: true,
+      plan: null,
+    });
+    expect(
+      planEditIntent(context, {
+        ...intent,
+        property: { ...intent.property, itemId: 'missing' },
+      }).ok,
+    ).toBe(false);
+    expect(
+      planEditIntents(context, [
+        intent,
+        {
+          kind: 'set-binding-source',
+          target: intent.target,
+          binding: { kind: 'effect', effectKey: 'shadow', field: 'color' },
+          source: { source: '#ff000033' },
+        },
+      ]),
+    ).toMatchObject({ ok: true, plans: [] });
+    const cleared = planEditIntents(context, [
+      intent,
+      {
+        kind: 'clear-binding',
+        target: intent.target,
+        binding: { kind: 'effect', effectKey: 'shadow', field: 'color' },
+      },
+    ]);
+    expect(cleared.ok).toBe(true);
+    if (!cleared.ok) throw new Error('expected inherited binding clear');
+    expect(cleared.plans.length).toBeGreaterThan(0);
+    expect(
+      cleared.plans.at(-1)!.effectiveNode.components.valueSources?.sources[
+        'effect:shadow:color'
+      ],
+    ).toBeUndefined();
+    const bound = planEditIntents(context, [
+      intent,
+      {
+        kind: 'set-binding-source',
+        target: intent.target,
+        binding: { kind: 'effect', effectKey: 'shadow', field: 'color' },
+        source: {
+          source: '#ff0000',
+          modifier: { type: 'alpha', value: '{soft}', space: 'srgb' },
+        },
+      },
+    ]);
+    expect(bound.ok).toBe(true);
+    if (!bound.ok) throw new Error('expected inherited binding edit');
+    expect(bound.plans).toHaveLength(2);
+    expect(
+      bound.plans.at(-1)!.effectiveNode.components.valueSources!.sources[
+        'effect:shadow:color'
+      ],
+    ).toMatchObject({
+      source: '#ff0000',
+      modifier: { value: '{soft}' },
+    });
+    expect(graph.getNode('instance')!.components.effects).toBeUndefined();
+  });
+
   it('produces no plan when a collection update changes no semantic value', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect', {

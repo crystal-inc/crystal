@@ -138,6 +138,62 @@ describe('normalized instance override storage', () => {
     });
   });
 
+  it.each([true, false])(
+    'applies item overrides after their collection regardless of input order (%s)',
+    (collectionFirst) => {
+      const collection = {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'effects',
+          path: ['effects'],
+        },
+        value: {
+          kind: 'value',
+          value: [
+            {
+              referenceId: 'shadow',
+              type: 'dropShadow',
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.2 },
+              offset: { x: 0, y: 4 },
+              radius: 8,
+              spread: 0,
+            },
+          ],
+        },
+      } as const satisfies InstancePropertyOverride;
+      const item = {
+        layerPath: [],
+        property: {
+          kind: 'collection-item-field',
+          component: 'effects',
+          itemId: 'shadow',
+          field: 'color',
+        },
+        value: {
+          kind: 'value',
+          value: { r: 1, g: 0, b: 0, a: 0.5 },
+          valueSource: { source: '{red}' },
+        },
+      } as const satisfies InstancePropertyOverride;
+      const node = materializeInstancePropertyOverrides(
+        createTestNode('rect'),
+        [],
+        collectionFirst ? [collection, item] : [item, collection],
+      );
+      expect(node.components.effects!.effects[0]!.color).toEqual({
+        r: 1,
+        g: 0,
+        b: 0,
+        a: 0.5,
+      });
+      expect(
+        node.components.valueSources!.sources['effect:shadow:color'],
+      ).toEqual({ source: '{red}' });
+    },
+  );
+
   it('materializes binding ownership together with its resolved value', () => {
     const node = createTestNode('rect', {
       valueSources: {
