@@ -9,7 +9,7 @@ pub use process::LocalAiProcessState;
 pub(crate) use process::{stop_child, verify_manifest};
 
 use serde_json::{json, Value};
-use tauri::{ipc::Channel, State};
+use tauri::{ipc::Channel, Manager, State};
 
 async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str) -> Result<Value, String> {
     let result = state.request(payload).await?;
@@ -86,9 +86,15 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub fn local_ai_dispose(files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) {
-    files.bind(None);
-    state.shutdown();
+pub async fn local_ai_dispose(app: tauri::AppHandle) -> Result<(), String> {
+    // Shutdown takes process locks and waits for child exit; keep those waits
+    // off AppKit while preserving completion as the disposal barrier.
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<file_previews::FilePreviewState>().bind(None);
+        app.state::<LocalAiProcessState>().shutdown();
+    })
+    .await
+    .map_err(|_| "LOCAL_AI_DISPOSE_FAILED".to_owned())
 }
 
 #[tauri::command]
