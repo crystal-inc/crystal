@@ -654,11 +654,13 @@ export async function findUniqueByAccessibleName<Element>(
 export type AccessibleRole = 'button' | 'menuitem' | 'tab';
 
 // WebDriverAgentMac's /name returns identifier; its public elementType is the role.
-const MACOS_ELEMENT_TYPES: Readonly<Record<AccessibleRole, string>> = {
-  button: '9',
-  menuitem: '54',
-  tab: '80',
-};
+const MACOS_ELEMENT_TYPES: Readonly<Record<AccessibleRole, readonly string[]>> =
+  {
+    // XCTest exposes a semantic menu-trigger button as PopUpButton, not Button.
+    button: ['9', '14'],
+    menuitem: ['54'],
+    tab: ['80'],
+  };
 
 /** Poll knobs and optional action roles for a named-control wait. */
 export interface WaitForAccessibleNameOptions extends Omit<
@@ -678,7 +680,7 @@ export async function matchesAccessibleRole(
   const adapter = accessibilityAdapterKey(target, automationProfile);
   if (adapter === 'macos-xctest') {
     const type = await element.getAttribute('elementType');
-    return roles.some((role) => MACOS_ELEMENT_TYPES[role] === type);
+    return roles.some((role) => MACOS_ELEMENT_TYPES[role].includes(type ?? ''));
   }
   if (adapter === 'web-aria') {
     // Observe lifetime and role in one page task. The embedded provider turns
