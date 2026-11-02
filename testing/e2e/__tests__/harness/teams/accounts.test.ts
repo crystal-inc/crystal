@@ -320,7 +320,14 @@ test('owner registration waits for visible signed-out state before requesting an
       getWindowHandle: async () => 'primary',
       switchToWindow: async () => undefined,
       browsingContextActivate: async () => undefined,
-      async execute(_script: unknown, path: string) {
+      async execute(_script: unknown, path?: string) {
+        if (path === undefined)
+          return {
+            kind: 'onboarding-state',
+            dashboard: !signingOut,
+            question: null,
+            skipReady: false,
+          };
         if (path === '/auth/sign-up') {
           // The actual AuthBoundary redirects auth routes while the old session
           // is still authenticated. Sign-out finishes asynchronously after click.
@@ -466,7 +473,17 @@ test('click waits for a focusable aria-disabled action to become available befor
 });
 
 test('onboarding waits through a retired final question before observing dashboard instead of finding Skip again', async () => {
-  nativeLinkFixture(MACOS_MAC2_PROFILE);
+  configureTarget(WEB_TARGET);
+  configureAutomationProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  configureExecution(
+    createExecutionContext(
+      createTargetExecutionProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE, {
+        deviceName: 'test',
+        osVersion: 'test',
+        execution: 'local',
+      }),
+    ),
+  );
   let phase: 'question' | 'retiring' | 'dashboard' = 'question';
   let clicks = 0;
   const skip = {
@@ -503,7 +520,13 @@ test('onboarding waits through a retired final question before observing dashboa
         return skip;
       },
       async execute() {
-        return true;
+        return {
+          kind: 'onboarding-state',
+          dashboard: phase === 'dashboard',
+          question:
+            phase === 'question' ? 'Question 5: What will you create?' : null,
+          skipReady: phase === 'question',
+        };
       },
       async waitUntil(check: () => Promise<boolean>) {
         if (await check()) return;
@@ -557,4 +580,101 @@ test('native onboarding reobserves terminal dashboard before looking up a retire
   await finishNativeTeamsOnboarding();
   assert.equal(dashboard, true);
   assert.equal(skipLookups, 0);
+});
+
+test('Mac2 completes real questionnaire steps through the native observation bridge and physical Skip clicks', async () => {
+  nativeLinkFixture(MACOS_MAC2_PROFILE);
+  let question = 1;
+  let settling = true;
+  let retiring = false;
+  let clicks = 0;
+  let ready = false;
+  const skip = {
+    elementId: 'native-skip',
+    isDisplayed: async () => true,
+    getAttribute: async (name: string) => {
+      assert.equal(name, 'elementType');
+      return '9';
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      $() {
+        throw new Error('Mac2 cannot query DOM selectors');
+      },
+      $$(selector: string) {
+        assert.ok(selector.startsWith('-ios predicate string:'));
+        if (selector.includes('Skip')) {
+          assert.equal(
+            ready,
+            true,
+            'Skip is addressed only after layout and availability settle',
+          );
+          return { getElements: async () => [skip] };
+        }
+        return {
+          getElements: async () => [
+            {
+              isDisplayed: async () =>
+                selector.includes(
+                  question > 2
+                    ? 'Dashboard navigation'
+                    : 'Get started with Crystal',
+                ),
+            },
+          ],
+        };
+      },
+      async crystalActivateMainWindow() {},
+      async crystalObserveOnboardingState() {
+        if (question > 2)
+          return {
+            kind: 'onboarding-state',
+            dashboard: true,
+            question: null,
+            skipReady: false,
+          };
+        if (retiring) {
+          retiring = false;
+          settling = true;
+          return {
+            kind: 'onboarding-state',
+            dashboard: false,
+            question: null,
+            skipReady: false,
+          };
+        }
+        ready = !settling;
+        settling = false;
+        return {
+          kind: 'onboarding-state',
+          dashboard: false,
+          question: `Question ${question}: Question title`,
+          skipReady: ready,
+        };
+      },
+      async execute(script: unknown, args: { elementId: string }) {
+        assert.equal(
+          script,
+          'macos: click',
+          'Mac2 receives native commands, never page JavaScript',
+        );
+        assert.equal(args.elementId, skip.elementId);
+        assert.equal(ready, true);
+        clicks++;
+        question++;
+        retiring = true;
+        ready = false;
+      },
+      async waitUntil(check: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 8; attempt++) if (await check()) return;
+        assert.fail('Native questionnaire did not settle or advance');
+      },
+    },
+    false,
+  );
+  await finishNativeTeamsOnboarding();
+  assert.equal(clicks, 2);
+  assert.equal(question, 3);
 });
