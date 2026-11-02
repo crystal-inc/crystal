@@ -74,7 +74,7 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
     },
     {
       inspectNode: async () => ({
-        version: 'v22.1.0',
+        version: 'v22.13.0',
         arch: 'arm64',
         portable: true,
       }),
@@ -249,3 +249,26 @@ it('keeps global npm installs and configuration outside the signed resources whi
     await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('requires Node 22.13 or later, where node:sqlite needs no flag', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-version-'));
+  const input = {
+    artifactDirectory: root,
+    nodeBinary: join(root, 'node'),
+    targetArch: 'arm64' as const,
+    destination: join(root, 'bundle'),
+  };
+  const withVersion = (version: string) =>
+    prepareLocalAi(input, {
+      inspectNode: async () => ({ version, arch: 'arm64', portable: true }),
+    });
+  for (const version of ['v21.7.0', 'v22.1.0', 'v22.12.0'])
+    await expect(withVersion(version)).rejects.toThrow(
+      'LOCAL_AI_NODE_RUNTIME_INCOMPATIBLE',
+    );
+  // A supported runtime passes the check and fails later, on the missing artifact.
+  for (const version of ['v22.13.0', 'v22.15.1', 'v23.0.0', 'v24.21.0'])
+    await expect(withVersion(version)).rejects.not.toThrow(
+      'LOCAL_AI_NODE_RUNTIME_INCOMPATIBLE',
+    );
+});

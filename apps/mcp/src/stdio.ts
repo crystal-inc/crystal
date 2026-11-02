@@ -250,6 +250,9 @@ export async function startStdio(connectionPath: string): Promise<void> {
     }
     await server.close();
     await relay.close();
+    // The session is over; nothing else may keep this helper (and any relay
+    // it owned) alive behind a client that still holds the pipe open.
+    process.exit(0);
   }
   server.onclose = () => {
     void close();

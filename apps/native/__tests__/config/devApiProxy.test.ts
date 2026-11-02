@@ -118,6 +118,56 @@ it('serves auth, original assets and RPC through one origin without trusting for
   });
 });
 
+it('forwards hosted turn MCP requests to the API with their credentials and body intact', async () => {
+  const backend = createHttpServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    response.setHeader('Content-Type', 'application/json');
+    response.end(
+      JSON.stringify({
+        path: request.url,
+        method: request.method,
+        authorization: request.headers.authorization,
+        body,
+      }),
+    );
+  });
+  const apiOrigin = await listen(backend);
+  const frontend = createHttpServer();
+  const publicOrigin = await listen(frontend);
+  const vite = await createViteServer({
+    configFile: false,
+    envDir: false,
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
+    server: {
+      middlewareMode: true,
+      hmr: false,
+      proxy: devApiProxy(apiOrigin, publicOrigin),
+    },
+  });
+  cleanups.push(() => vite.close());
+  frontend.on('request', (request, response) =>
+    vite.middlewares(request, response),
+  );
+
+  const response = await fetch(`${publicOrigin}/agent-turn-tools/turn-1/mcp`, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer test-turn-token',
+      'Content-Type': 'application/json',
+    },
+    body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    path: '/agent-turn-tools/turn-1/mcp',
+    method: 'POST',
+    authorization: 'Bearer test-turn-token',
+    body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+  });
+});
+
 it.each(['/rpc/probe', '/mcp/probe', '/auth/probe', '/design-assets/probe'])(
   'closes an interrupted upstream response on %s so consumers can reconnect',
   async (path) => {

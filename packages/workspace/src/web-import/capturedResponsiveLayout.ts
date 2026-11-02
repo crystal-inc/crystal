@@ -125,6 +125,22 @@ export function capturedResponsiveLayout(
         : {}),
     });
   }
+  // A column the source sizes by its content (shrink-to-fit) is exactly as
+  // wide as its text. Filling it is circular — the column hugs what fills it —
+  // and settles at the browser's width, so a wider face wraps the text inside.
+  const shrinkToFit = source?.flow?.sizing.horizontal === 'hug';
+  const keepTextContentSized = () => {
+    if (!shrinkToFit) return;
+    for (const child of children) {
+      const item = items.get(child.id);
+      if (!child.components.text || item?.sizing.horizontal !== 'fill') continue;
+      items.set(child.id, {
+        ...item,
+        sizing: { ...item.sizing, horizontal: 'hug' },
+      });
+    }
+  };
+  keepTextContentSized();
   let childOrder = structured
     ? css.reverse
       ? children.map((child) => child.id).reverse()
@@ -215,7 +231,11 @@ export function capturedResponsiveLayout(
       }
     };
     resetItems(true);
-    if (!reproduces()) resetItems(false);
+    keepTextContentSized();
+    if (!reproduces()) {
+      resetItems(false);
+      keepTextContentSized();
+    }
     if (!reproduces()) {
       const measured = inferSnapshotAutoLayout(frame, children, css?.direction);
       return measured

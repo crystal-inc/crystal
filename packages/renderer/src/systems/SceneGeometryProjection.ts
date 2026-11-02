@@ -126,7 +126,12 @@ import {
 } from './sceneGeometry/causalGeometry';
 
 export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
-import { EditGeometryRejectedError } from './sceneGeometry/editGeometryResult';
+import {
+  blockingCommitDiagnostics,
+  EditGeometryRejectedError,
+  isUnsettledLayoutDiagnostic,
+  traceUnsettledLayout,
+} from './sceneGeometry/editGeometryResult';
 import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
 export {
   EditGeometryRejectedError,
@@ -1157,13 +1162,16 @@ export function materializeSceneGeometry(
     });
     if (!result) return NOTHING_MATERIALIZED;
     // A resize keeps its layout semantics, so an admitted text prefix may
-    // continue privately on later frames. Destructive callers require completion.
+    // continue privately on later frames. Destructive callers require
+    // completion — except of a layout that never settles, which keeps its
+    // stored geometry rather than refusing the action.
     if (
-      result.diagnostics.length > 0 &&
-      (!outputs || !isWritableGeometry(result))
+      blockingCommitDiagnostics(result, { defersText: outputs !== undefined })
+        .length > 0
     ) {
       throw new Error('Scene geometry projection did not converge');
     }
+    traceUnsettledLayout(result, 'commit');
     if (!outputs) {
       writeGeometryPlan(graph, result.patches);
       return result;
@@ -1506,8 +1514,9 @@ export class SceneGeometrySystem implements EngineSystem {
     } else {
       const projected = projectCommit(graph, change, this.projection);
       if (!projected) return NOTHING_MATERIALIZED;
-      if (!isWritableGeometry(projected))
+      if (blockingCommitDiagnostics(projected, { defersText: true }).length > 0)
         throw new Error('Scene geometry projection did not converge');
+      traceUnsettledLayout(projected, 'commit');
       writeGeometryPlan(graph, projected.patches);
       result = projected;
     }
@@ -2593,7 +2602,11 @@ class LayoutLiveEditProjection implements LiveEditProjection<
         source.patches,
         source.affectedNodeIds,
       );
-      if (derived.diagnostics.length > 0) {
+      if (
+        derived.diagnostics.some(
+          (diagnostic) => !isUnsettledLayoutDiagnostic(diagnostic),
+        )
+      ) {
         valid = false;
         return;
       }
@@ -2615,9 +2628,10 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       source.patches,
       source.affectedNodeIds,
     );
-    if (geometry.diagnostics.length > 0) {
+    const blocking = blockingCommitDiagnostics(geometry, { defersText: false });
+    if (blocking.length > 0) {
       throw new Error(
-        `Scene geometry projection did not converge: ${geometry.diagnostics
+        `Scene geometry projection did not converge: ${blocking
           .map((diagnostic) => {
             const inputs = diagnostic.inputDiagnostics
               ?.map(({ code, path }) => `${code}@${path}`)
@@ -2627,6 +2641,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
           .join(', ')}`,
       );
     }
+    traceUnsettledLayout(geometry, 'commit');
     return {
       overrides: mergeGeometryPlans(source.patches, geometry.patches),
       sourcePlanCount: source.planCount,

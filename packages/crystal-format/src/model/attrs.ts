@@ -625,6 +625,7 @@ const layoutSpec: AttrSpec<'children'> = {
       'wrapAlign',
       DEFAULT_FLEX_LAYOUT.counterAxis.mode,
     );
+    const wrapTracks = attrs.wrapTracks === 'equal' ? 'equal' : undefined;
     const wrapGapRaw = attrs.wrapGap;
     const wrapGap =
       wrapGapRaw !== undefined && isNum(wrapGapRaw) ? wrapGapRaw : undefined;
@@ -648,6 +649,9 @@ const layoutSpec: AttrSpec<'children'> = {
       alignment,
       distribution: { mode: distribute, gap },
       wrap,
+      ...(wrap && wrapTracks !== undefined
+        ? { wrapTrackSizing: wrapTracks }
+        : {}),
       counterAxis:
         wrapGap === undefined
           ? { mode: wrapAlign }
@@ -678,6 +682,7 @@ const LAYOUT_COMPANION_GUARDS: Readonly<
   wrap: isBool,
   wrapAlign: oneOf(COUNTER_AXIS_MODES),
   wrapGap: isNum,
+  wrapTracks: oneOf(['equal'] as const),
   strokeInLayout: isBool,
   wSizing: oneOf(CONTAINER_SIZINGS),
   hSizing: oneOf(CONTAINER_SIZINGS),
@@ -751,6 +756,17 @@ const wrapAlignCompanion = layoutCompanion('wrapAlign', (l) =>
     : l.counterAxis.mode,
 );
 const wrapGapCompanion = layoutCompanion('wrapGap', (l) => l.counterAxis.gap);
+/** Equal outer-width tracks across wrapped rows; meaningless without `wrap`. */
+const wrapTracksCompanion: AttrSpec<'children'> = {
+  ...layoutCompanion('wrapTracks', (l) => l.wrapTrackSizing),
+  write(value, _draft, attrs) {
+    if (attrs.layout === undefined)
+      return 'wrapTracks: requires layout="row" or "column"';
+    if (!LAYOUT_COMPANION_GUARDS.wrapTracks!(value))
+      return `wrapTracks: unexpected value ${JSON.stringify(value)}`;
+    return attrs.wrap === true ? undefined : 'wrapTracks: requires wrap={true}';
+  },
+};
 const strokeInLayoutCompanion = layoutCompanion('strokeInLayout', (l) =>
   l.strokesIncludedInLayout === DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout
     ? undefined
@@ -828,6 +844,20 @@ const minHSpec = nestedField<'layoutChild'>(
     c.bounds.vertical.min = v as number;
   },
   isNum,
+  seeds.layoutChild,
+);
+
+/** The Fill item's untransformed width for wrapped line membership — kept
+ * apart from the width the last solve allocated, so line breaks do not depend
+ * on the previous layout. */
+const wrapBasisSpec = nestedField<'layoutChild'>(
+  'wrapBasis',
+  'layoutChild',
+  (c) => c.wrapBasis,
+  (c, v) => {
+    c.wrapBasis = v as number;
+  },
+  (v) => isNum(v) && v >= 0,
   seeds.layoutChild,
 );
 
@@ -937,6 +967,7 @@ export const ATTR_SPECS = [
   wrapCompanion,
   wrapAlignCompanion,
   wrapGapCompanion,
+  wrapTracksCompanion,
   strokeInLayoutCompanion,
   wSizingCompanion,
   hSizingCompanion,
@@ -947,6 +978,7 @@ export const ATTR_SPECS = [
   maxWSpec,
   minHSpec,
   maxHSpec,
+  wrapBasisSpec,
   field(
     'hConstraint',
     'constraints',

@@ -370,8 +370,12 @@ async function processNode(
         node.components.transform.height = lineHeight;
     }
     node.components.text = convertText(layer, options.resolveFontFamily);
+    // A paragraph's own column decides its text mode: one it fills wraps at
+    // that width, one sized by its line never wraps.
     if (layer.flow?.sizing.horizontal === 'fill')
       node.components.text.autoResize = 'auto-height';
+    else if (layer.flow?.sizing.horizontal === 'hug')
+      node.components.text.autoResize = 'auto-width';
     const sourceFamily = layer.text.fontFamily;
     if (options.resolveFontFamily && sourceFamily) {
       const resolved = options.resolveFontFamily(sourceFamily);

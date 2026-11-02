@@ -23,6 +23,7 @@ describe('agent event vocabulary', () => {
     { kind: 'turn.started', ordinal: 1 },
     { kind: 'turn.completed' },
     { kind: 'turn.failed', code: 'model-rate-limited' },
+    { kind: 'turn.failed', code: 'interrupted' },
     { kind: 'turn.cancelled' },
     { kind: 'stream.ready' },
     { kind: 'message.delta', step: 0, attempt: 1, delta: 'Hel' },

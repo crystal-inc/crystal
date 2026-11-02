@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-design-render-architecture.md

@@ -467,7 +467,7 @@ pub fn run() {
                     app.config().identifier.clone(),
                     app.config().main_binary_name.clone(),
                 ));
-                app.manage(startup::FullStartupState::default());
+                app.manage(startup::DeviceStartupState::default());
             }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -747,10 +747,19 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::local_ai_execute,
             #[cfg(target_os = "macos")]
+            local_ai::local_agent_rpc,
+            #[cfg(target_os = "macos")]
+            local_ai::local_agent_rpc_cancel,
+            #[cfg(target_os = "macos")]
+            local_ai::local_agent_document,
+            #[cfg(target_os = "macos")]
+            local_ai::local_agent_document_subscribe,
+            #[cfg(target_os = "macos")]
+            local_ai::local_agent_editor_response,
+            #[cfg(target_os = "macos")]
             local_ai::local_ai_browser_response,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_cancel,
-            #[cfg(target_os = "macos")]
             #[cfg(target_os = "macos")]
             local_ai::local_ai_acknowledge,
             #[cfg(target_os = "macos")]
@@ -765,6 +774,8 @@ pub fn run() {
             local_ai::local_ai_dispose,
             #[cfg(target_os = "macos")]
             local_mcp::local_mcp_start,
+            #[cfg(target_os = "macos")]
+            local_mcp::local_mcp_authorize_host,
             #[cfg(target_os = "macos")]
             local_mcp::local_mcp_stop,
             #[cfg(debug_assertions)]

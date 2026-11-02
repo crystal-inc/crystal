@@ -47,8 +47,9 @@ function fontPorts() {
   let current: resourceOwners.LocalFontSource[] = [];
   const ports = {
     current: () => current,
-    load: vi.fn(async () => {
+    load: vi.fn(async (): Promise<'loaded' | 'unknown-family'> => {
       current = [source];
+      return 'loaded';
     }),
     restore: vi.fn(async (font: WorkspaceFontResource) => {
       current.push({ ...font, hash: font.id });
@@ -62,6 +63,7 @@ function fontPorts() {
     goOnline() {
       ports.load.mockImplementation(async () => {
         current = [source];
+        return 'loaded';
       });
     },
     goOffline() {

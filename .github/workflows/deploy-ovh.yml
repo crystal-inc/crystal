@@ -49,11 +49,11 @@ concurrency:
 permissions:
   contents: read
 
-# Temporarily paused to conserve GitHub Actions minutes.
-# To resume this workflow, change false to true in each job's if condition below.
+# Production deployment runs only on explicit manual dispatch.
+# Unrelated automated workflows remain paused to conserve Actions minutes.
 jobs:
   deploy:
-    if: false
+    if: github.event_name == 'workflow_dispatch'
     name: Build and deploy to OVH
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -195,13 +195,15 @@ jobs:
       - name: Test deployment contracts with isolated fixtures
         run: node --test deploy/ovh/__tests__/*.test.mjs
 
-      - name: Controlled fresh release build and provenance
-        run: node deploy/ovh/build-release.mjs
-
       - name: Typecheck the server
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter server check-types
+
+      # Typechecking can write incremental state under dist; clear it before
+      # recording the final release artifacts and their provenance.
+      - name: Controlled fresh release build and provenance
+        run: node deploy/ovh/build-release.mjs
 
       - name: Package the release
         id: package

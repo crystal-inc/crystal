@@ -26,15 +26,26 @@ struct Manifest {
 }
 
 enum Pending {
+    /// One reply; a helper `error` becomes a native error code.
     Single(mpsc::Sender<Result<Value, String>>),
+    /// One reply passed through as the helper's payload, its error code included.
+    Raw(mpsc::Sender<Result<Value, String>>),
+    /// Every frame of the request, until a terminal one (see `is_terminal`).
     Stream(Channel<Value>),
+    /// A request native made on its own (the principal replayed into a respawned helper),
+    /// whose one reply nobody waits for.
+    Discard,
 }
 
 struct Inner {
     generation: u64,
     child: Option<Child>,
-    stdin: Option<ChildStdin>,
+    /// Its own lock, so a large frame being written never holds up routing.
+    stdin: Option<Arc<Mutex<ChildStdin>>>,
     pending: HashMap<String, Pending>,
+    /// The principal the helper was last bound to. A helper that exits loses its binding, so a
+    /// respawn is bound to it again before any other frame reaches the new process.
+    principal: Option<String>,
 }
 
 struct ProcessLaunch {
@@ -117,7 +128,8 @@ fn fail_pending(inner: &Arc<Mutex<Inner>>, code: &str, generation: Option<u64>) 
     state.generation = state.generation.wrapping_add(1);
     for (request_id, pending) in state.pending.drain() {
         match pending {
-            Pending::Single(sender) => { let _ = sender.send(Err(code.to_owned())); }
+            Pending::Single(sender) | Pending::Raw(sender) => { let _ = sender.send(Err(code.to_owned())); }
+            Pending::Discard => {}
             Pending::Stream(channel) => {
                 let _ = channel.send(json!({"version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"error","code":"UNAVAILABLE"}}));
             }
@@ -130,17 +142,28 @@ fn fail_pending(inner: &Arc<Mutex<Inner>>, code: &str, generation: Option<u64>) 
     }
 }
 
+/// Frames after which the helper sends nothing more for a request.
+fn is_terminal(payload: &Value) -> bool {
+    matches!(payload["kind"].as_str(), Some("error" | "agent-rpc-end" | "document-subscription-end")) ||
+        (payload["kind"] == "publication" && payload["publication"]["event"]["kind"] == "completed")
+}
+
 fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Result<(), String> {
     let id = frame["requestId"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?.to_owned();
-    let kind = frame["payload"]["kind"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?;
+    let kind = frame["payload"]["kind"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?.to_owned();
     let mut state = lock(inner);
     if generation != state.generation { return Ok(()); }
-    let terminal = kind == "error" || (kind == "publication" && frame["payload"]["publication"]["event"]["kind"] == "completed");
-    let pending = state.pending.get(&id).ok_or("LOCAL_AI_UNCORRELATED_FRAME")?;
-    match pending {
-        Pending::Single(_) if frame["sequence"] != 0 => return Err("LOCAL_AI_FRAME_ORDER".into()),
-        Pending::Single(_) => {
-            let Pending::Single(sender) = state.pending.remove(&id).unwrap() else { unreachable!() };
+    if let Pending::Stream(channel) = state.pending.get(&id).ok_or("LOCAL_AI_UNCORRELATED_FRAME")? {
+        let channel = channel.clone();
+        if is_terminal(&frame["payload"]) { state.pending.remove(&id); }
+        // Only this reader routes, so a request's frames stay in order without the lock,
+        // and a large frame's delivery holds up no writer.
+        drop(state);
+        return channel.send(frame).map_err(|_| "LOCAL_AI_CHANNEL_CLOSED".to_owned());
+    }
+    if frame["sequence"] != 0 { return Err("LOCAL_AI_FRAME_ORDER".into()); }
+    match state.pending.remove(&id) {
+        Some(Pending::Single(sender)) => {
             let result = if kind == "error" {
                 match frame["payload"]["code"].as_str() {
                     Some("AUTH_STORE_UNAVAILABLE") => Err("LOCAL_AI_AUTH_STORE_UNAVAILABLE".into()),
@@ -150,17 +173,16 @@ fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Resu
             } else { Ok(frame["payload"].clone()) };
             let _ = sender.send(result);
         }
-        Pending::Stream(channel) => {
-            channel.send(frame).map_err(|_| "LOCAL_AI_CHANNEL_CLOSED")?;
-            if terminal { state.pending.remove(&id); }
-        }
+        Some(Pending::Raw(sender)) => { let _ = sender.send(Ok(frame["payload"].clone())); }
+        Some(Pending::Discard) => {}
+        _ => unreachable!("only single replies remain"),
     }
     Ok(())
 }
 
 fn read_stdout(inner: Arc<Mutex<Inner>>, generation: u64, mut output: impl Read) {
     let mut decoder = FrameDecoder::new();
-    let mut chunk = [0u8; 16 * 1024];
+    let mut chunk = vec![0u8; 256 * 1024];
     loop {
         match output.read(&mut chunk) {
             Ok(0) => break,
@@ -186,7 +208,7 @@ impl LocalAiProcessState {
     pub fn new(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
         Self {
             launch: Arc::new(ProcessLaunch { root, data, providers }),
-            inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new() })),
+            inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new(), principal: None })),
             next_request: AtomicU64::new(1),
             binary_refresh: tokio::sync::Mutex::new(()),
         }
@@ -203,18 +225,23 @@ impl LocalAiProcessState {
         fail_pending(&self.inner, "LOCAL_AI_UNAVAILABLE", None);
     }
 
-    fn request_id(&self) -> String {
+    /// Records the principal a `bind-principal` request bound, for replay into a respawned helper.
+    pub(super) fn note_principal(&self, principal: Option<String>) {
+        lock(&self.inner).principal = principal;
+    }
+
+    pub(super) fn request_id(&self) -> String {
         format!("native-{}-{}", std::process::id(), self.next_request.fetch_add(1, Ordering::Relaxed))
     }
 
     fn write(&self, frame: &Value) -> Result<(), String> {
         validate_frame(frame)?;
-        let encoded = serde_json::to_vec(frame).map_err(|_| "LOCAL_AI_INVALID_FRAME")?;
+        let mut encoded = serde_json::to_vec(frame).map_err(|_| "LOCAL_AI_INVALID_FRAME")?;
         if encoded.len() > MAX_FRAME_BYTES { return Err("LOCAL_AI_FRAME_TOO_LARGE".into()); }
-        let mut state = lock(&self.inner);
-        let stdin = state.stdin.as_mut().ok_or("LOCAL_AI_UNAVAILABLE")?;
-        stdin.write_all(&encoded).and_then(|_| stdin.write_all(b"\n"))
-            .map_err(|_| "LOCAL_AI_IO_FAILED".to_owned())
+        encoded.push(b'\n');
+        let stdin = lock(&self.inner).stdin.clone().ok_or("LOCAL_AI_UNAVAILABLE")?;
+        let mut stdin = stdin.lock().unwrap_or_else(|error| error.into_inner());
+        stdin.write_all(&encoded).map_err(|_| "LOCAL_AI_IO_FAILED".to_owned())
     }
 
     pub(super) async fn refresh_provider_binaries(&self) -> Result<(), String> {
@@ -246,11 +273,21 @@ impl LocalAiProcessState {
     }
 
     async fn request_frame(&self, payload: Value) -> Result<Value, String> {
+        self.request_with(payload, false).await
+    }
+
+    /// One request whose reply is the helper's payload as sent, an `error` and its code included.
+    pub async fn request_raw(&self, payload: Value) -> Result<Value, String> {
+        self.request_with(payload, true).await
+    }
+
+    async fn request_with(&self, payload: Value, raw: bool) -> Result<Value, String> {
         self.ensure().await?;
         let project_creation = payload["kind"] == "local-project-create";
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();
-        lock(&self.inner).pending.insert(request_id.clone(), Pending::Single(sender));
+        let pending = if raw { Pending::Raw(sender) } else { Pending::Single(sender) };
+        lock(&self.inner).pending.insert(request_id.clone(), pending);
         if let Err(error) = self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload})) {
             lock(&self.inner).pending.remove(&request_id);
             return Err(error);
@@ -263,15 +300,8 @@ impl LocalAiProcessState {
         }).await.map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned())??
     }
 
-    pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
-        // Only inference can launch a provider. Host operations, session teardown
-        // and receipt settlement must not queue behind CLI verification/delivery.
-        if assignment["settlementOnly"] != true && matches!(
-            assignment["command"]["kind"].as_str(),
-            Some("session.open" | "session.run-turn")
-        ) {
-            self.refresh_provider_binaries().await?;
-        }
+    /// Sends a request whose every frame goes to `channel` until a terminal one.
+    pub async fn stream(&self, request_id: String, payload: Value, channel: Channel<Value>) -> Result<(), String> {
         self.ensure().await?;
         if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
         {
@@ -279,11 +309,31 @@ impl LocalAiProcessState {
             if state.pending.contains_key(&request_id) { return Err("LOCAL_AI_REQUEST_COLLISION".into()); }
             state.pending.insert(request_id.clone(), Pending::Stream(channel));
         }
-        if let Err(error) = self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"execute","assignment":assignment}})) {
+        if let Err(error) = self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload})) {
             lock(&self.inner).pending.remove(&request_id);
             return Err(error);
         }
         Ok(())
+    }
+
+    /// One on-device agent request, streamed until a terminal frame. The helper's
+    /// in-process agent lists models and opens provider sessions while serving it,
+    /// so the current verified bindings are delivered first, as for `discover`.
+    pub async fn agent_rpc(&self, request_id: String, payload: Value, channel: Channel<Value>) -> Result<(), String> {
+        self.refresh_provider_binaries().await?;
+        self.stream(request_id, payload, channel).await
+    }
+
+    pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
+        // Only inference can launch a provider. Host operations, session teardown
+        // and receipt settlement must not queue behind CLI verification/delivery.
+        if assignment["settlementOnly"] != true && matches!(
+            assignment["command"]["kind"].as_str(),
+            Some("session.open" | "session.run-turn" | "agent-turn")
+        ) {
+            self.refresh_provider_binaries().await?;
+        }
+        self.stream(request_id, json!({"kind":"execute","assignment":assignment}), channel).await
     }
 
 }
@@ -313,15 +363,34 @@ impl ProcessLaunch {
         let mut child = command.spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        state.stdin = Some(stdin);
+        state.stdin = Some(Arc::new(Mutex::new(stdin)));
         state.child = Some(child);
         state.generation = state.generation.wrapping_add(1);
         let generation = state.generation;
+        replay_principal(&mut state, generation);
         let inner = Arc::clone(inner);
         std::thread::spawn(move || read_stdout(inner, generation, stdout));
         Ok(())
     }
 
+}
+
+/// Binds a freshly spawned helper to the principal its predecessor served. The helper handles
+/// frames in order, so this is in effect before any request written after it. A failed write
+/// leaves the helper unbound; its requests then answer `UNAUTHORIZED` / `UNAVAILABLE` and the
+/// product binds again.
+fn replay_principal(state: &mut Inner, generation: u64) {
+    let Some(principal) = state.principal.clone() else { return };
+    let Some(stdin) = state.stdin.clone() else { return };
+    let request_id = format!("native-rebind-{}-{generation}", std::process::id());
+    let mut line = match serde_json::to_vec(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"bind-principal","principalId":principal}})) {
+        Ok(line) => line,
+        Err(_) => return,
+    };
+    line.push(b'\n');
+    state.pending.insert(request_id.clone(), Pending::Discard);
+    let written = stdin.lock().unwrap_or_else(|error| error.into_inner()).write_all(&line);
+    if written.is_err() { state.pending.remove(&request_id); }
 }
 
 impl Drop for LocalAiProcessState {
@@ -371,16 +440,168 @@ mod tests {
         assert_eq!(response, json!({"kind":"ok"}));
     }
 
+    /// A verified helper runtime whose `node` is `script` (a shell script).
+    fn fake_runtime(directory: &Path, script: &str) -> PathBuf {
+        let root = directory.join("runtime");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("executor.mjs"), "").unwrap();
+        fs::write(root.join("bin/node"), script).unwrap();
+        fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
+        let assets: HashMap<_, _> = ["bin/node", "executor.mjs"].into_iter().map(|name| {
+            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+        }).collect();
+        fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
+            "protocolVersion": 1, "runtimeVersion": "v24.21.0",
+            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+            "assets": assets,
+        })).unwrap()).unwrap();
+        root
+    }
+
+    #[test]
+    fn a_respawned_helper_is_bound_to_the_last_principal_before_anything_else() {
+        let directory = tempfile::tempdir().unwrap();
+        let capture = directory.path().join("first-line");
+        // Records the first frame it is sent, then answers it so the reply is consumed.
+        let root = fake_runtime(directory.path(), &format!(
+            "#!/bin/sh\nread -r input\nprintf '%s' \"$input\" > '{}'\nread -r more\n", capture.display()
+        ));
+        let helper = LocalAiProcessState::new(root, directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
+        helper.note_principal(Some("alice".into()));
+        helper.launch.ensure(&helper.inner).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !capture.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(20)); }
+        let first: Value = serde_json::from_slice(&fs::read(&capture).expect("helper received a frame")).unwrap();
+        helper.shutdown();
+        assert_eq!(first["payload"], json!({"kind":"bind-principal","principalId":"alice"}));
+        assert!(first["requestId"].as_str().unwrap().starts_with("native-rebind-"));
+    }
+
+    #[test]
+    fn a_helper_spawned_without_a_principal_is_sent_nothing() {
+        let mut state = Inner { generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None };
+        replay_principal(&mut state, 1);
+        assert!(state.pending.is_empty());
+    }
+
+    #[test]
+    fn the_replayed_bind_reply_is_consumed_without_a_waiter() {
+        let mut pending = HashMap::new();
+        pending.insert("native-rebind-1-2".to_owned(), Pending::Discard);
+        let inner = Arc::new(Mutex::new(Inner { generation: 2, child: None, stdin: None, pending, principal: Some("alice".into()) }));
+        route_frame(&inner, 2, frame("native-rebind-1-2", 0, json!({"kind":"ok"}))).unwrap();
+        assert!(lock(&inner).pending.is_empty());
+    }
+
+    fn recording_channel() -> (Channel<Value>, Arc<Mutex<Vec<Value>>>) {
+        let frames = Arc::new(Mutex::new(Vec::new()));
+        let sink = frames.clone();
+        let channel = Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                sink.lock().unwrap().push(serde_json::from_str(&json).unwrap());
+            }
+            Ok(())
+        });
+        (channel, frames)
+    }
+
+    fn frame(request_id: &str, sequence: u64, payload: Value) -> Value {
+        json!({"version":1,"requestId":request_id,"sequence":sequence,"payload":payload})
+    }
+
+    #[test]
+    fn agent_rpc_stream_is_routed_by_request_until_its_end() {
+        let (channel, frames) = recording_channel();
+        let mut pending = HashMap::new();
+        pending.insert("rpc".to_owned(), Pending::Stream(channel));
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending, principal: None }));
+        route_frame(&inner, 1, frame("rpc", 0, json!({"kind":"agent-rpc-head","status":200,"headers":{}}))).unwrap();
+        route_frame(&inner, 1, frame("rpc", 1, json!({"kind":"agent-rpc-chunk","data":"AA=="}))).unwrap();
+        assert!(lock(&inner).pending.contains_key("rpc"), "a chunk does not end the stream");
+        route_frame(&inner, 1, frame("rpc", 2, json!({"kind":"agent-rpc-end"}))).unwrap();
+        assert!(!lock(&inner).pending.contains_key("rpc"), "agent-rpc-end is terminal");
+        let kinds: Vec<_> = frames.lock().unwrap().iter().map(|f| f["payload"]["kind"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(kinds, ["agent-rpc-head", "agent-rpc-chunk", "agent-rpc-end"]);
+        assert_eq!(route_frame(&inner, 1, frame("rpc", 3, json!({"kind":"agent-rpc-end"}))), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
+    }
+
+    #[test]
+    fn agent_rpc_error_and_subscription_end_are_terminal() {
+        let (rpc, _) = recording_channel();
+        let (subscription, frames) = recording_channel();
+        let mut pending = HashMap::new();
+        pending.insert("rpc".to_owned(), Pending::Stream(rpc));
+        pending.insert("sub".to_owned(), Pending::Stream(subscription));
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending, principal: None }));
+        route_frame(&inner, 1, frame("rpc", 0, json!({"kind":"error","code":"UNAVAILABLE"}))).unwrap();
+        assert!(!lock(&inner).pending.contains_key("rpc"));
+        route_frame(&inner, 1, frame("sub", 0, json!({"kind":"document-agent-update","documentId":"d","update":"AA=="}))).unwrap();
+        route_frame(&inner, 1, frame("sub", 1, json!({"kind":"document-resync-required","documentId":"d"}))).unwrap();
+        route_frame(&inner, 1, frame("sub", 2, json!({"kind":"editor-request","requestToken":"t","request":{"op":"geometry"}}))).unwrap();
+        assert!(lock(&inner).pending.contains_key("sub"), "an editor request does not end the subscription");
+        route_frame(&inner, 1, frame("sub", 3, json!({"kind":"document-subscription-end"}))).unwrap();
+        assert!(!lock(&inner).pending.contains_key("sub"));
+        assert_eq!(frames.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn raw_reply_keeps_the_helpers_error_code() {
+        let (sender, receiver) = mpsc::channel();
+        let mut pending = HashMap::new();
+        pending.insert("doc".to_owned(), Pending::Raw(sender));
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending, principal: None }));
+        route_frame(&inner, 1, frame("doc", 0, json!({"kind":"error","code":"TOO_LARGE"}))).unwrap();
+        assert_eq!(receiver.try_recv().unwrap(), Ok(json!({"kind":"error","code":"TOO_LARGE"})));
+        assert!(lock(&inner).pending.is_empty());
+    }
+
+    #[test]
+    fn a_large_write_does_not_hold_up_routing() {
+        let root = tempfile::tempdir().unwrap();
+        let helper = Arc::new(LocalAiProcessState::new(
+            root.path().into(), root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
+        ));
+        // A child that never reads: a frame larger than the pipe buffer blocks its writer.
+        let mut child = Command::new("/bin/sleep").arg("30")
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+            .process_group(0).spawn().unwrap();
+        let (channel, frames) = recording_channel();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = Some(Arc::new(Mutex::new(child.stdin.take().unwrap())));
+            inner.child = Some(child);
+            inner.pending.insert("sub".into(), Pending::Stream(channel));
+        }
+        let writer = helper.clone();
+        let blocked = std::thread::spawn(move || {
+            let update = "A".repeat(4 * 1024 * 1024);
+            let _ = writer.write(&frame("native-big", 0, json!({"kind":"document-update","documentId":"d","update":update})));
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        let (done, finished) = mpsc::channel();
+        let inner = helper.inner.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(route_frame(&inner, 0, frame("sub", 0, json!({"kind":"document-resync-required","documentId":"d"}))));
+        });
+        let routed = finished.recv_timeout(Duration::from_secs(5));
+        helper.shutdown();
+        blocked.join().unwrap();
+        assert_eq!(routed.expect("routing waited for a blocked stdin write"), Ok(()));
+        assert_eq!(frames.lock().unwrap()[0]["payload"]["kind"], "document-resync-required");
+    }
+
     #[test]
     fn canvas_request_from_an_old_helper_is_uncorrelated() {
-        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new() }));
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
         let frame = json!({"version":1,"requestId":"helper-canvas-1","sequence":0,"payload":{"kind":"canvas-request","request":{}}});
         assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
     }
 
     #[test]
     fn wrong_request_id_fails_closed() {
-        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new() }));
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
         let frame = json!({"version":1,"requestId":"foreign","sequence":0,"payload":{"kind":"ok"}});
         assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
     }
@@ -390,7 +611,7 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut pending = HashMap::new();
         pending.insert("new-request".into(), Pending::Single(sender));
-        let inner = Arc::new(Mutex::new(Inner { generation: 2, child: None, stdin: None, pending }));
+        let inner = Arc::new(Mutex::new(Inner { generation: 2, child: None, stdin: None, pending, principal: None }));
         let stale_frame = json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
         assert!(route_frame(&inner, 1, stale_frame).is_ok());
         fail_pending(&inner, "LOCAL_AI_PREMATURE_EOF", Some(1));
@@ -424,7 +645,7 @@ mod tests {
             .process_group(0).spawn().unwrap();
         {
             let mut inner = lock(&helper.inner);
-            inner.stdin = child.stdin.take();
+            inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
             inner.child = Some(child);
         }
         tauri::async_runtime::block_on(async {
@@ -438,6 +659,8 @@ mod tests {
                 json!({"kind":"browser.execute","workspaceId":"workspace","operationId":"browser","input":{"action":"list"}}),
                 json!({"kind":"project.execute","workspaceId":"workspace","operationId":"project","input":{"action":"list"}}),
                 json!({"kind":"session.close","sessionHandle":"session"}),
+                json!({"kind":"agent-turn.steer","inputId":"input","messageId":"message","userContent":[]}),
+                json!({"kind":"agent-turn.cancel","inputId":"input"}),
             ].into_iter().enumerate() {
                 let mut next = assignment.clone();
                 next["command"] = command;
@@ -450,6 +673,7 @@ mod tests {
             for command in [
                 json!({"kind":"session.open","workspaceId":"workspace","continuity":{"kind":"ephemeral"},"interaction":"bounded-turn"}),
                 json!({"kind":"session.run-turn","sessionHandle":"session"}),
+                json!({"kind":"agent-turn","sessionId":"session","inputId":"input"}),
             ] {
                 let mut inference = assignment.clone();
                 inference["command"] = command;
@@ -462,6 +686,56 @@ mod tests {
                 ).await.expect("receipt settlement must not verify providers").unwrap();
             }
             drop(refresh);
+        });
+        helper.shutdown();
+    }
+
+    #[test]
+    fn agent_rpc_delivers_provider_binaries_before_the_request() {
+        // The on-device agent lists models and opens provider sessions from an
+        // agent-rpc request, so the helper must hold the current bindings first.
+        let root = tempfile::tempdir().unwrap();
+        let written = root.path().join("written");
+        let helper = Arc::new(LocalAiProcessState::new(
+            root.path().into(), root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
+        ));
+        let mut child = Command::new("/usr/bin/tee").arg(&written)
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+            .process_group(0).spawn().unwrap();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
+            inner.child = Some(child);
+        }
+        let read_kinds = || -> Vec<String> {
+            fs::read_to_string(&written).unwrap_or_default().lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap()["payload"]["kind"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        tauri::async_runtime::block_on(async {
+            let rpc_helper = helper.clone();
+            let rpc = tokio::spawn(async move {
+                rpc_helper.agent_rpc("rpc-1".into(),
+                    json!({"kind":"agent-rpc","method":"POST","path":"/rpc/agent/listModels","headers":{},"body":""}),
+                    Channel::new(|_| Ok(()))).await
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while lock(&helper.inner).pending.is_empty() && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            let refresh_id = lock(&helper.inner).pending.keys().next().cloned().expect("a binding refresh was sent");
+            assert_ne!(refresh_id, "rpc-1", "the agent request must wait for the bindings");
+            route_frame(&helper.inner, 0, json!({
+                "version":1,"requestId":refresh_id,"sequence":0,"payload":{"kind":"ok"}
+            })).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), rpc).await.unwrap().unwrap().unwrap();
+            assert!(matches!(lock(&helper.inner).pending.get("rpc-1"), Some(Pending::Stream(_))));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while read_kinds().len() < 2 && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert_eq!(read_kinds(), ["provider-binaries", "agent-rpc"]);
         });
         helper.shutdown();
     }
@@ -489,7 +763,7 @@ mod tests {
             .unwrap();
         {
             let mut inner = lock(&helper.inner);
-            inner.stdin = child.stdin.take();
+            inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
             inner.child = Some(child);
         }
         tauri::async_runtime::block_on(async {

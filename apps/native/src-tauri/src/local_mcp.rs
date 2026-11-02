@@ -9,20 +9,112 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
 #[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClientConfiguration {
     client: String,
     status: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct McpConnection {
     pub origin: String,
     pub clients: Vec<ClientConfiguration>,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostBinding {
+    relay_id: String,
+    host_id: String,
+    relay_origin: String,
+}
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostScope {
+    user_id: String,
+    session_id: String,
+    library_id: String,
+    document_id: String,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalHostClaims {
+    binding: HostBinding,
+    scope: HostScope,
+    expires_at: u64,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum LocalKind {
+    Local,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalHostAuthorization {
+    kind: LocalKind,
+    claims: LocalHostClaims,
+    proof: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlResult<T> {
+    id: String,
+    result: T,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlError {
+    id: String,
+    error: String,
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ControlReply {
+    Startup(McpConnection),
+    Resolve(ControlResult<McpConnection>),
+    Authorization(ControlResult<LocalHostAuthorization>),
+    Error(ControlError),
+}
+fn resolve_reply(reply: ControlReply, id: &str) -> Result<McpConnection, &'static str> {
+    match reply {
+        ControlReply::Resolve(reply) if reply.id == id => {
+            validate_connection(&reply.result)?;
+            Ok(reply.result)
+        }
+        _ => Err("MCP_PROCESS_OUTPUT_INVALID"),
+    }
+}
+fn authorization_reply(
+    reply: ControlReply,
+    id: &str,
+) -> Result<LocalHostAuthorization, &'static str> {
+    match reply {
+        ControlReply::Authorization(reply) if reply.id == id => Ok(reply.result),
+        ControlReply::Error(reply)
+            if reply.id == id && reply.error == "MCP_LOCAL_AUTHORIZATION_FAILED" =>
+        {
+            Err("MCP_LOCAL_AUTHORIZATION_FAILED")
+        }
+        _ => Err("MCP_PROCESS_OUTPUT_INVALID"),
+    }
+}
+fn exchange(running: &mut Running, input: serde_json::Value) -> Result<ControlReply, &'static str> {
+    let stdin = running
+        .child
+        .stdin
+        .as_mut()
+        .ok_or("MCP_PROCESS_INPUT_MISSING")?;
+    writeln!(stdin, "{input}").map_err(|_| "MCP_PROCESS_INPUT_FAILED")?;
+    running
+        .output
+        .recv_timeout(Duration::from_secs(15))
+        .map_err(|_| "MCP_PROCESS_REPLY_TIMEOUT")?
+}
+
 struct Running {
     child: Child,
-    output: mpsc::Receiver<Result<McpConnection, &'static str>>,
+    output: mpsc::Receiver<Result<ControlReply, &'static str>>,
 }
 
 fn validate_connection(connection: &McpConnection) -> Result<(), &'static str> {
@@ -45,9 +137,17 @@ fn client_name(application_id: &str, binary_name: Option<&str>) -> Result<String
     }
     let suffix = application_id
         .strip_prefix(&format!("{canonical}.dev."))
-        .filter(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
+        .filter(|suffix| {
+            !suffix.is_empty()
+                && suffix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
         .ok_or("MCP_APPLICATION_ID_INVALID")?;
-    if suffix.strip_prefix('s').is_some_and(|slot| !slot.is_empty() && slot.bytes().all(|byte| byte.is_ascii_digit())) {
+    if suffix
+        .strip_prefix('s')
+        .is_some_and(|slot| !slot.is_empty() && slot.bytes().all(|byte| byte.is_ascii_digit()))
+    {
         let port = binary_name
             .and_then(|name| name.strip_prefix("Crystal "))
             .and_then(|port| port.parse::<u16>().ok())
@@ -67,7 +167,12 @@ pub struct LocalMcpState {
 }
 
 impl LocalMcpState {
-    pub fn new(root: PathBuf, data: PathBuf, application_id: String, binary_name: Option<String>) -> Self {
+    pub fn new(
+        root: PathBuf,
+        data: PathBuf,
+        application_id: String,
+        binary_name: Option<String>,
+    ) -> Self {
         Self {
             root,
             data,
@@ -97,13 +202,9 @@ impl LocalMcpState {
                     .is_none()
                 {
                     let refreshed = (|| -> Result<McpConnection, &'static str> {
-                        let stdin = existing.child.stdin.as_mut().ok_or("MCP_PROCESS_INPUT_MISSING")?;
-                        writeln!(stdin, "{{\"action\":\"resolve\"}}")
-                            .map_err(|_| "MCP_PROCESS_INPUT_FAILED")?;
-                        let connection = existing.output
-                            .recv_timeout(Duration::from_secs(15))
-                            .map_err(|_| "MCP_PROCESS_START_TIMEOUT")??;
-                        validate_connection(&connection)?;
+                        let id = uuid::Uuid::new_v4().to_string();
+                        let reply = exchange(existing, serde_json::json!({"id": id, "action": "resolve"}))?;
+                        let connection = resolve_reply(reply, &id)?;
                         Ok(connection)
                     })();
                     if let Ok(connection) = refreshed {
@@ -166,14 +267,17 @@ impl LocalMcpState {
                         if matches!(read, Ok(0)) { break; }
                         let result = read
                             .map_err(|_| "MCP_PROCESS_OUTPUT_FAILED")
-                            .and_then(|_| serde_json::from_str::<McpConnection>(&line)
+                            .and_then(|_| serde_json::from_str::<ControlReply>(&line)
                                 .map_err(|_| "MCP_PROCESS_OUTPUT_INVALID"));
                         if send.send(result).is_err() { break; }
                     }
                 });
-                let connection = receive
+                let reply = receive
                     .recv_timeout(Duration::from_secs(15))
                     .map_err(|_| "MCP_PROCESS_START_TIMEOUT")??;
+                let ControlReply::Startup(connection) = reply else {
+                    return Err("MCP_PROCESS_OUTPUT_INVALID");
+                };
                 validate_connection(&connection)?;
                 Ok((connection, receive))
             })();
@@ -193,6 +297,37 @@ impl LocalMcpState {
         })
         .await
         .map_err(|_| "MCP_PROCESS_START_FAILED")?
+    }
+
+    async fn authorize_host(
+        &self,
+        binding: HostBinding,
+        scope: HostScope,
+        expires_at: u64,
+    ) -> Result<LocalHostAuthorization, String> {
+        let running = self.running.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut state = running.lock().unwrap_or_else(|error| error.into_inner());
+            let result = (|| -> Result<LocalHostAuthorization, &'static str> {
+                let existing = state.as_mut().ok_or("MCP_PROCESS_NOT_RUNNING")?;
+                let id = uuid::Uuid::new_v4().to_string();
+                let reply = exchange(existing, serde_json::json!({
+                    "id": id, "action": "authorize-local-host", "binding": binding,
+                    "scope": scope, "expiresAt": expires_at,
+                }))?;
+                let authorization = authorization_reply(reply, &id)?;
+                if authorization.claims.binding != binding || authorization.claims.scope != scope || authorization.claims.expires_at != expires_at || authorization.proof.len() != 43 || !authorization.proof.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+                    return Err("MCP_PROCESS_OUTPUT_INVALID");
+                }
+                Ok(authorization)
+            })();
+            // A timed out/malformed exchange poisons this byte stream. Stop it
+            // before another command can accidentally consume its late reply.
+            if matches!(result, Err(error) if error != "MCP_LOCAL_AUTHORIZATION_FAILED" && error != "MCP_PROCESS_NOT_RUNNING") {
+                if let Some(previous) = state.take() { crate::local_ai::stop_child(previous.child); }
+            }
+            result.map_err(str::to_owned)
+        }).await.map_err(|_| "MCP_PROCESS_REPLY_FAILED")?
     }
 
     pub fn shutdown(&self) {
@@ -226,6 +361,16 @@ pub async fn local_mcp_start(
 }
 
 #[tauri::command]
+pub async fn local_mcp_authorize_host(
+    binding: HostBinding,
+    scope: HostScope,
+    expires_at: u64,
+    state: State<'_, LocalMcpState>,
+) -> Result<LocalHostAuthorization, String> {
+    state.authorize_host(binding, scope, expires_at).await
+}
+
+#[tauri::command]
 pub async fn local_mcp_stop(app: tauri::AppHandle) -> Result<(), String> {
     // Process retirement can wait for an in-flight startup or child exit. The
     // AppKit thread must remain free to process WebKit mouse acknowledgements.
@@ -251,7 +396,10 @@ mod tests {
             ("s12", Some("Crystal 4211"), "crystal-dev-4211"),
             ("wabc123", None, "crystal-dev-wabc123"),
         ] {
-            assert_eq!(client_name(&format!("{canonical}.dev.{suffix}"), label), Ok(expected.into()));
+            assert_eq!(
+                client_name(&format!("{canonical}.dev.{suffix}"), label),
+                Ok(expected.into())
+            );
         }
         for (identifier, label) in [
             (format!("{canonical}.dev."), None),
@@ -262,5 +410,31 @@ mod tests {
         ] {
             assert!(client_name(&identifier, label).is_err());
         }
+    }
+    #[test]
+    fn control_replies_require_matching_ids_and_result_kinds() {
+        let connection: super::ControlReply = serde_json::from_value(serde_json::json!({"id":"request", "result":{"origin":"http://127.0.0.1:23589", "clients":[]}})).unwrap();
+        assert!(super::resolve_reply(connection, "different").is_err());
+        let wrong_kind: super::ControlReply = serde_json::from_value(serde_json::json!({"id":"request", "result":{"origin":"http://127.0.0.1:23589", "clients":[]}})).unwrap();
+        assert!(super::authorization_reply(wrong_kind, "request").is_err());
+        let proof = serde_json::json!({"kind":"local", "claims": {"binding":{"relayId":"relay", "hostId":"host", "relayOrigin":"http://127.0.0.1:23589"}, "scope":{"userId":"user", "sessionId":"session", "libraryId":"library", "documentId":"document"}, "expiresAt": 123}, "proof":"a".repeat(43)});
+        let wrong_id: super::ControlReply =
+            serde_json::from_value(serde_json::json!({"id":"other", "result":proof})).unwrap();
+        assert!(super::authorization_reply(wrong_id, "request").is_err());
+        let wrong_kind: super::ControlReply =
+            serde_json::from_value(serde_json::json!({"id":"request", "result":proof})).unwrap();
+        assert!(super::resolve_reply(wrong_kind, "request").is_err());
+        let mut leaked = proof;
+        leaked["credential"] = serde_json::json!("secret");
+        assert!(serde_json::from_value::<super::ControlReply>(
+            serde_json::json!({"id":"request", "result":leaked})
+        )
+        .is_err());
+        let raw: super::ControlReply = serde_json::from_value(
+            serde_json::json!({"origin":"http://127.0.0.1:23589", "clients":[]}),
+        )
+        .unwrap();
+        assert!(super::resolve_reply(raw, "request").is_err());
+        assert!(serde_json::from_value::<super::ControlReply>(serde_json::json!({"id":"request", "result":{"origin":"http://127.0.0.1:23589", "clients":[], "credential":"secret"}})).is_err());
     }
 }

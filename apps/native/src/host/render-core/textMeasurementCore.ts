@@ -4,6 +4,7 @@
  * same render-core implementation and font bytes. Font registration is fanned
  * out by `TauriRenderCoreHost.registerFont` so both instances stay equivalent.
  */
+import renderCoreWasmUrl from '@repo/render-core/dist/render_core.wasm?url';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 import {
   createRenderCoreTextLayoutMetricsTransport,
@@ -166,7 +167,38 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
   // NOTE the absence of an `init_gl` here, and keep it absent: this instance
   // measures and must never acquire a surface. Emscripten's `main` is a no-op,
   // so the factory resolving is the whole of the initialization.
-  return createModule();
+  // Native WKWebView exceeded the look deadline with implicit streaming and
+  // with byte-only instantiation. Consume the body while compiling its stream,
+  // as the native loader requires, before constructing the isolated instance.
+  const response = await fetch(renderCoreWasmUrl, {
+    credentials: 'same-origin',
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Could not load the text measurement core: HTTP ${response.status}.`,
+    );
+  }
+  const bytes = response.clone().arrayBuffer();
+  const compiled = WebAssembly.compileStreaming(response).catch(async () =>
+    WebAssembly.compile(await bytes),
+  );
+  const [wasmModule] = await Promise.all([compiled, bytes]);
+  return createModule({
+    // Keep this hook synchronous: Emscripten cannot propagate an asynchronously
+    // rejected instantiateWasm callback. Fetch/compile failures reject above.
+    // Every host still receives its own instance, heap and font store.
+    instantiateWasm(
+      imports: WebAssembly.Imports,
+      receiveInstance: (
+        instance: WebAssembly.Instance,
+        module: WebAssembly.Module,
+      ) => void,
+    ) {
+      const instance = new WebAssembly.Instance(wasmModule, imports);
+      receiveInstance(instance, wasmModule);
+      return instance.exports;
+    },
+  });
 };
 
 /** Fail a wedged measurement boot without penalizing an ordinary cold load. */

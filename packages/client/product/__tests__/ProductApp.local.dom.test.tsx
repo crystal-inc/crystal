@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import axios from 'axios';
@@ -18,6 +19,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { localLibraryFixture } from './features/workspace-runtime/_library';
 import { signedInProductAuth } from './features/auth/_testProductRuntime';
 import type { ProductComposition } from '@/composition';
+import { fakeLocalAgentHost } from './features/agent/local/_fakeLocalAgentHost';
 vi.mock('@/features/workspace-preview/generation/previewRenderer', () => ({
   createWorkspacePreviewRenderer: () => null,
 }));
@@ -46,12 +48,34 @@ function LocalEditor() {
     </>
   );
 }
-it('local_boot_has_no_product_requests, including focus and direct gated navigation', async () => {
+it('Free acquires device integrations before rendering a local editor', async () => {
   const lib = localLibraryFixture('library-' + crypto.randomUUID());
   const host = platform.getClientHost();
+  const fakeAgent = fakeLocalAgentHost('same-id');
+  const unsupported = vi.fn(async () => {
+    throw new Error('Unexpected native operation');
+  });
+  const localAi: platform.LocalAiHost = {
+    bindPrincipal: vi.fn(async () => {}),
+    deviceId: unsupported,
+    publicKey: unsupported,
+    signDeviceChallenge: unsupported,
+    discover: unsupported,
+    execute: () => {
+      throw new Error('Unexpected inference');
+    },
+    acknowledge: unsupported,
+    status: unsupported,
+    dispose: async () => {},
+  };
+  const stopDeviceServices = vi.fn(async () => {});
+  const startDeviceServices = vi.fn(async () => stopDeviceServices);
   vi.spyOn(platform, 'getClientHost').mockReturnValue({
     ...host,
     localLibrary: lib.host,
+    startDeviceServices,
+    localAgent: fakeAgent.host,
+    localAi,
   });
   const profile = vi.spyOn(profileQueries, 'useProfileData');
   const productRequests: string[] = [];
@@ -80,15 +104,18 @@ it('local_boot_has_no_product_requests, including focus and direct gated navigat
       })),
     },
   };
-  const composition: ProductComposition = {
-    screens: { editor: LocalEditor },
-    auth,
-    createServices: (context) =>
+  const createServices = vi.fn(
+    (context: Parameters<ProductComposition['createServices']>[0]) =>
       createProductServices({
         context,
         session: auth.session,
         localLibraryHost: lib.host,
       }),
+  );
+  const composition: ProductComposition = {
+    screens: { editor: LocalEditor },
+    auth,
+    createServices,
   };
   window.history.replaceState(
     null,
@@ -106,7 +133,6 @@ it('local_boot_has_no_product_requests, including focus and direct gated navigat
   for (const path of [
     '/teams/foreign-team',
     '/invitations#token=proof',
-    '/settings/agents',
     '/shared-with-me',
   ]) {
     window.history.pushState(null, '', path);
@@ -120,7 +146,81 @@ it('local_boot_has_no_product_requests, including focus and direct gated navigat
   expect(accountRpc.record).not.toHaveBeenCalled();
   expect(profile).not.toHaveBeenCalled();
   expect(productRequests).toEqual([]);
+  await waitFor(() => expect(fakeAgent.order).toContain('rpc:listModels'));
+  expect(unsupported).not.toHaveBeenCalled();
+  expect(startDeviceServices).toHaveBeenCalledTimes(1);
+  expect(startDeviceServices.mock.invocationCallOrder[0]).toBeLessThan(
+    createServices.mock.invocationCallOrder[0]!,
+  );
+  cleanup();
+  await waitFor(() => expect(stopDeviceServices).toHaveBeenCalledTimes(1));
 });
+it('offers Settings › Agents on Free when this device runs the design agent', async () => {
+  const lib = localLibraryFixture('library-' + crypto.randomUUID());
+  const host = platform.getClientHost();
+  vi.spyOn(platform, 'getClientHost').mockReturnValue({
+    ...host,
+    localLibrary: lib.host,
+    localAi: {
+      prepareProvider: vi.fn(async () => {}),
+      connectProvider: vi.fn(async () => ({
+        phase: 'connected' as const,
+        method: 'subscription' as const,
+        accountLabel: null,
+      })),
+    } as never,
+    localAgent: {
+      bindPrincipal: vi.fn(async () => {}),
+      fetch: vi.fn(async () => {
+        throw new Error('No helper in this test');
+      }),
+      openDocument: vi.fn(async () => {}),
+      pushEditorUpdate: vi.fn(async () => {}),
+      syncDocument: vi.fn(async () => new Uint8Array()),
+      closeDocument: vi.fn(async () => {}),
+      subscribeAgentUpdates: () => () => {},
+      handleEditorRequests: () => () => {},
+    },
+  });
+  const base = signedInProductAuth();
+  const auth = {
+    ...base,
+    access: {
+      read: vi.fn(async () => ({
+        schemaVersion: 1 as const,
+        userId: 'test-user',
+        edition: 'free' as const,
+        revision: '1',
+      })),
+    },
+  };
+  window.history.replaceState(null, '', '/settings/profile');
+  render(
+    <ProductApp
+      composition={{
+        screens: { editor: LocalEditor },
+        auth,
+        createServices: (context) =>
+          createProductServices({
+            context,
+            session: auth.session,
+            localLibraryHost: lib.host,
+          }),
+      }}
+    />,
+  );
+  const nav = await screen.findByRole('navigation', {
+    name: 'Settings navigation',
+  });
+  await userEvent.click(within(nav).getByRole('button', { name: 'Agents' }));
+  expect(window.location.pathname).toBe('/settings/agents');
+  const agents = await screen.findByRole('region', { name: 'Agents' });
+  expect(
+    within(agents).getByText('Connect your accounts to use agents in Crystal.'),
+  ).toBeTruthy();
+  expect(screen.queryByText(/requires full access/i)).toBeNull();
+});
+
 it('offers an unavailable-host path for a local account without native storage', async () => {
   const base = signedInProductAuth();
   const host = platform.getClientHost();
