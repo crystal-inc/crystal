@@ -9,6 +9,7 @@ import {
 import {
   asPureReference,
   preparePropertySource,
+  resolvePropertySourceNode,
   replaceReference,
   resolveAndWriteSource,
   type TokenResolutionSnapshot,
@@ -143,13 +144,17 @@ export function planValueSourcePreviews(
               if (composites.has(key)) continue;
               composites.add(key);
             }
-            const currentNode = resolveSceneTarget({
+            const resolvedNode = resolveSceneTarget({
               pageId,
               graph,
               components: doc.componentIndex,
               target: address.sceneTarget,
-            })?.node;
-            if (!currentNode) continue;
+            });
+            if (!resolvedNode) continue;
+            const currentNode = resolvePropertySourceNode(
+              { pageId, graph, components: doc.componentIndex },
+              resolvedNode,
+            );
             const prepared = preparePropertySource({
               sceneTarget: address.sceneTarget,
               bindingTarget,

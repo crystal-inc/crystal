@@ -8,7 +8,7 @@ import {
 } from '@repo/engine/tokens';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { useSelectedScene } from '@/features/editor/core/hooks';
+import { useTokenTargetSelection } from '../hooks/useTokenTargetSelection';
 import { useApplyToken } from '../hooks';
 import {
   useResolvedColor,
@@ -191,7 +191,7 @@ export function TokenRow({
   // applies this token to the selection via the best-match binding target.
   // With no selection, falls back to the provided `onClick` (typically opens
   // edit form).
-  const { targets: selectedTargets } = useSelectedScene();
+  const selectedTargets = useTokenTargetSelection();
   const applyToken = useApplyToken();
   // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
   // a token to several explicit targets in ONE labeled transaction. Each

@@ -10,6 +10,124 @@ import { setPropertySource } from '../../src/operations/values/setPropertySource
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
 
 describe('setPropertySource composite lifecycle', () => {
+  it.each([false, true])(
+    'adds a default Effect to an empty layer (absent collection: %s) and undoes the value and sources together',
+    async (absent) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: 'empty-effect-apply',
+      });
+      try {
+        const page = doc.getPages()[0]!;
+        const graph = page.sceneGraph;
+        const runner = new WorkspaceActionRunner(doc);
+        const rect = createTestNode('rect', { effects: { effects: [] } });
+        rect.id = 'empty-card';
+        if (absent) delete rect.components.effects;
+        doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+        doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+        doc.tokenStore.setToken('tokens', parseTokenId('empty-card-effect'), {
+          path: 'effects.card',
+          name: 'effects.card',
+          type: 'effect',
+          value: {
+            type: 'effect',
+            parts: {
+              type: 'dropShadow',
+              color: '#ff000080',
+              x: '1',
+              y: '2',
+              radius: '3',
+              spread: '-1',
+            },
+          },
+        });
+        await doc.atomic('Add empty card', () => graph.addNode(rect));
+        const applied = await runner.run('Apply Effect', (mutation) =>
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: rect.id },
+            bindingTarget: { kind: 'composite', property: 'effect.all' },
+            authoredSource: '{effects.card}',
+          }),
+        );
+        expect(applied.ok && applied.value.ok, JSON.stringify(applied)).toBe(
+          true,
+        );
+        const node = graph.getNode(rect.id)!;
+        expect(node.components.effects!.effects).toMatchObject([
+          {
+            type: 'dropShadow',
+            color: { r: 1, g: 0, b: 0, a: 128 / 255 },
+            offset: { x: 1, y: 2 },
+            radius: 3,
+            spread: -1,
+            visible: true,
+          },
+        ]);
+        const effectKey = node.components.effects!.effects[0]!.referenceId;
+        expect(effectKey).toBeTruthy();
+        expect(
+          node.components.valueSources!.sources[`effect:${effectKey}:radius`],
+        ).toEqual({ source: '{effects.card}', subField: 'radius' });
+        await doc.undo.undoAsync();
+        expect(graph.getNode(rect.id)!.components.effects).toEqual(
+          absent ? undefined : { effects: [] },
+        );
+        expect(
+          graph.getNode(rect.id)!.components.valueSources?.sources ?? {},
+        ).toEqual({});
+      } finally {
+        await doc.destroy();
+      }
+    },
+  );
+
+  it.each([
+    { kind: 'composite', property: 'effect.all', effectKey: 'removed-effect' },
+    { kind: 'composite', property: 'effect.all', itemIndex: 0 },
+  ] as const)(
+    'refuses an explicitly addressed absent Effect: %j',
+    async (bindingTarget) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: 'invalid-explicit-effect',
+      });
+      try {
+        const page = doc.getPages()[0]!;
+        const rect = createTestNode('rect');
+        await doc.atomic('Add empty card', () => page.sceneGraph.addNode(rect));
+        doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+        doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
+        doc.tokenStore.setToken('tokens', parseTokenId('explicit-effect'), {
+          path: 'blur',
+          name: 'blur',
+          type: 'effect',
+          value: { type: 'effect', parts: { type: 'blur', radius: '4' } },
+        });
+        const runner = new WorkspaceActionRunner(doc);
+        const result = await runner.run('Apply missing Effect', (mutation) =>
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: rect.id },
+            bindingTarget,
+            authoredSource: '{blur}',
+          }),
+        );
+        expect(result.ok && result.value).toMatchObject({
+          ok: false,
+          error: { code: 'incompatible-target-shape' },
+        });
+        expect(
+          page.sceneGraph.getNode(rect.id)!.components.effects!.effects,
+        ).toEqual([]);
+        expect(
+          page.sceneGraph.getNode(rect.id)!.components.valueSources,
+        ).toBeUndefined();
+      } finally {
+        await doc.destroy();
+      }
+    },
+  );
+
   it('scopes Effect bindings, propagates kind changes to each item and preserves detach and undo', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'composite-effects',
@@ -87,17 +205,15 @@ describe('setPropertySource composite lifecycle', () => {
       await bind('first', '{effects.card}');
       const getAllConsumers = vi.spyOn(doc.valueSourceIndex, 'getAllConsumers');
       const update = await runner.run('Change Effect kind', (mutation) => {
-        mutation
-          .tokens()
-          .setToken('tokens', tokenId, {
-            path: 'effects.card',
-            name: 'effects.card',
+        mutation.tokens().setToken('tokens', tokenId, {
+          path: 'effects.card',
+          name: 'effects.card',
+          type: 'effect',
+          value: {
             type: 'effect',
-            value: {
-              type: 'effect',
-              parts: { type: 'backgroundBlur', radius: '12' },
-            },
-          });
+            parts: { type: 'backgroundBlur', radius: '12' },
+          },
+        });
         return propagateValueSources(doc, mutation, new Set(['effects.card']));
       });
       expect(update.ok).toBe(true);

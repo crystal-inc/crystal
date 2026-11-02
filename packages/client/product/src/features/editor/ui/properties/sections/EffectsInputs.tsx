@@ -23,6 +23,7 @@ export function EffectsInputs({
     changeEffectType,
     opacitySource,
     updateOpacity,
+    colorEditBinding,
   } = useEffects(selection.targets);
   const nodeId = selection.bindingNodeId ?? '';
 
@@ -71,6 +72,7 @@ export function EffectsInputs({
             index={i}
             effect={effect}
             opacitySource={opacitySource(i)}
+            colorEditBinding={colorEditBinding(i)}
             onOpacityChange={(source) => updateOpacity(i, source)}
             onUpdate={(patch) => updateEffect(i, patch)}
             onTypeChange={(type) => changeEffectType(i, type)}

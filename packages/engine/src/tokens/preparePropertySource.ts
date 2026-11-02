@@ -26,6 +26,7 @@ import type {
   UpdateCollectionItemIntent,
 } from '../operations/editIntents';
 import type { BaseNode, ValueSource } from '../nodes/types';
+import { canNodeTypeCarryComponent } from '../nodes/typeConfig/accessors';
 import type { LineHeightValue, LetterSpacingValue } from '../nodes/text/schema';
 import { sceneTargetKey, type SceneTarget } from '../scene/targets';
 import {
@@ -872,10 +873,21 @@ function prepareEffect(
       'Effect requires an effect target',
     );
   }
-  const currentEffects = input.currentNode?.components.effects?.effects;
-  const index = effectTargetIndex(currentEffects ?? [], target);
-  const previous = currentEffects?.[index];
-  if (!input.currentNode || !currentEffects || !previous) {
+  const currentEffects = input.currentNode?.components.effects?.effects ?? [];
+  const addressedIndex = effectTargetIndex(currentEffects, target);
+  const createsEffect =
+    addressedIndex < 0 &&
+    target.effectKey === undefined &&
+    target.itemIndex === undefined;
+  const index = createsEffect ? currentEffects.length : addressedIndex;
+  const previous: Effect | undefined =
+    currentEffects[index] ??
+    (createsEffect ? { type, radius: 0, visible: true } : undefined);
+  if (
+    !input.currentNode ||
+    !canNodeTypeCarryComponent(input.currentNode.type, 'effects') ||
+    !previous
+  ) {
     return failure(
       propertyTarget,
       'incompatible-target-shape',
@@ -899,9 +911,11 @@ function prepareEffect(
     components: {
       ...input.currentNode.components,
       effects: {
-        effects: currentEffects.map((effect, i) =>
-          i === index ? { ...effect, type } : effect,
-        ),
+        effects: createsEffect
+          ? [...currentEffects, previous]
+          : currentEffects.map((effect, i) =>
+              i === index ? { ...effect, type } : effect,
+            ),
       },
     },
   };
@@ -1023,7 +1037,9 @@ function prepareEffect(
       kind: 'replace-collection',
       target: input.sceneTarget,
       collection: 'effects',
-      items: currentEffects.map((effect, i) => (i === index ? next : effect)),
+      items: createsEffect
+        ? [...currentEffects, next]
+        : currentEffects.map((effect, i) => (i === index ? next : effect)),
     },
     ...sourceIntents,
   ]);

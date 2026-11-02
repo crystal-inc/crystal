@@ -4,6 +4,7 @@ import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailur
 import {
   asPureReference,
   bindingTargetKey,
+  parseBindingTargetKey,
   compositePropertySourceTargetForToken,
   compositePropertySourceTargetForBinding,
   isPropertySourceTarget,
@@ -22,7 +23,8 @@ import {
   isTokenApplied,
   removeToken,
 } from '@/features/editor/core/operations/values';
-import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
+import { useScenePageId } from '@/features/editor/core/hooks';
+import { useTokenTargetSelection } from './useTokenTargetSelection';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
@@ -61,21 +63,24 @@ function planUnbind(
   const steps: UnbindStep[] = [];
   const composite = compositePropertySourceTargetForToken(token.type);
   for (const { node, target: sceneTarget } of selected) {
+    const bindings = Object.entries(
+      node.components.valueSources?.sources ?? {},
+    ).flatMap(([key, source]) => {
+      try {
+        return [{ bindingTarget: parseBindingTargetKey(key), source }];
+      } catch {
+        return [];
+      }
+    });
     if (composite?.property === 'effect.all') {
       const seen = new Set<string>();
-      for (const address of doc.valueSourceIndex.getConsumersForSceneTarget(
-        pageId,
-        sceneTarget,
-      )) {
-        const source = doc.valueSourceIndex.getSource(address);
+      for (const { bindingTarget, source } of bindings) {
         if (
           source?.subField === undefined ||
           asPureReference(source.source) !== token.name
         )
           continue;
-        const target = compositePropertySourceTargetForBinding(
-          address.bindingTarget,
-        );
+        const target = compositePropertySourceTargetForBinding(bindingTarget);
         if (
           target?.property !== 'effect.all' ||
           target.effectKey === undefined ||
@@ -95,31 +100,27 @@ function planUnbind(
     }
     const only = options?.target?.(node);
     let matched = false;
-    for (const address of doc.valueSourceIndex.getConsumersForSceneTarget(
-      pageId,
-      sceneTarget,
-    )) {
-      const source = doc.valueSourceIndex.getSource(address);
+    for (const { bindingTarget, source } of bindings) {
       if (source === undefined || source.subField !== undefined) continue;
       if (asPureReference(source.source) !== token.name) continue;
       if (
         only !== undefined &&
-        bindingTargetKey(only) !== bindingTargetKey(address.bindingTarget)
+        bindingTargetKey(only) !== bindingTargetKey(bindingTarget)
       ) {
         continue;
       }
       matched = true;
-      if (isPropertySourceTarget(address.bindingTarget)) {
+      if (isPropertySourceTarget(bindingTarget)) {
         steps.push({
           kind: 'property-source',
           sceneTarget,
-          target: address.bindingTarget,
+          target: bindingTarget,
         });
       } else if (sceneTarget.kind === 'node') {
         steps.push({
           kind: 'legacy',
           nodeId: sceneTarget.nodeId,
-          target: address.bindingTarget,
+          target: bindingTarget,
         });
       }
     }
@@ -145,7 +146,7 @@ function planUnbind(
  * carries nothing writes nothing.
  */
 export function useUnbindToken() {
-  const { targets: selectedTargets } = useSelectedScene();
+  const selectedTargets = useTokenTargetSelection();
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   return useCallback(

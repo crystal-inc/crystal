@@ -91,7 +91,8 @@ const effect = (doc: WorkspaceDoc, id: string) =>
   doc.getPages()[0]!.sceneGraph.getNode(id)!.components.effects!.effects[0]!;
 const source = (doc: WorkspaceDoc, id: string) =>
   Object.values(
-    doc.getPages()[0]!.sceneGraph.getNode(id)!.components.valueSources!.sources,
+    doc.getPages()[0]!.sceneGraph.getNode(id)!.components.valueSources
+      ?.sources ?? {},
   )[0];
 
 function TargetEffects({ target }: { target: SceneTarget }) {
@@ -277,6 +278,39 @@ describe('shadow opacity in Properties', () => {
         }),
       );
       expect(doc.undo.undoStackLength).toBe(before + 1);
+      const hex = screen.getByRole('textbox', {
+        name: 'Hex color: Effect 1 color',
+      });
+      await user.clear(hex);
+      await user.type(hex, '#00FF00{Enter}');
+      await waitFor(() =>
+        expect(resolvedEffect('instance').color).toEqual({
+          r: 0,
+          g: 1,
+          b: 0,
+          a: 0.2,
+        }),
+      );
+      expect(resolvedEffect('peer').color).toEqual({
+        r: 1,
+        g: 0,
+        b: 0,
+        a: 64 / 255,
+      });
+      expect(
+        Object.values(resolve('instance').components.valueSources!.sources),
+      ).toContainEqual(
+        expect.objectContaining({
+          modifier: { type: 'alpha', value: '{soft}', space: 'srgb' },
+        }),
+      );
+      await act(async () => doc.undo.undo());
+      expect(resolvedEffect('instance').color).toEqual({
+        r: 1,
+        g: 0,
+        b: 0,
+        a: 0.2,
+      });
       const opacity = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
       await user.clear(opacity);
       await user.keyboard('{Enter}');
@@ -290,6 +324,103 @@ describe('shadow opacity in Properties', () => {
       expect(resolvedEffect('peer').color?.a).toBe(64 / 255);
     },
   );
+
+  it.each([{ ids: ['a'] }, { ids: ['a', 'b'] }])(
+    'keeps the independent opacity source when editing RGB for selection $ids',
+    async ({ ids }) => {
+      const { doc, user } = await renderWithDoc(
+        <PropertyPanelSelectionHarness ids={ids} component={EffectsInputs} />,
+        { setup: seed },
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Effect 1 details' }),
+      );
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Use token reference for Effect 1 opacity',
+        }),
+      );
+      await user.click(await screen.findByRole('button', { name: 'soft' }));
+      await waitFor(() => expect(effect(doc, 'a').color?.a).toBe(0.2));
+      const before = doc.undo.undoStackLength;
+      const hex = screen.getByRole('textbox', {
+        name: 'Hex color: Effect 1 color',
+      });
+      await user.clear(hex);
+      await user.type(hex, '#00FF00{Enter}');
+      await waitFor(() => {
+        for (const id of ids) {
+          expect(effect(doc, id).color).toEqual({ r: 0, g: 1, b: 0, a: 0.2 });
+          expect(source(doc, id)).toMatchObject({
+            modifier: { type: 'alpha', value: '{soft}' },
+          });
+        }
+      });
+      expect(doc.undo.undoStackLength).toBe(before + 1);
+      await act(async () => doc.undo.undo());
+      expect(effect(doc, 'a').color).toEqual({ r: 1, g: 0, b: 0, a: 0.2 });
+      await act(async () => doc.undo.redo());
+      await act(async () =>
+        runWorkspaceAction(doc, 'Update opacity', (mutation) => {
+          setTestToken(doc.tokenStore, 'colors', 'soft', {
+            name: 'soft',
+            type: 'opacity',
+            value: { type: 'opacity', source: '0.6' },
+          });
+          propagateValueSources(doc, mutation, new Set(['soft']));
+        }),
+      );
+      await waitFor(() => {
+        for (const id of ids)
+          expect(effect(doc, id).color).toEqual({ r: 0, g: 1, b: 0, a: 0.6 });
+      });
+      await user.clear(
+        screen.getByRole('textbox', { name: 'Effect 1 opacity' }),
+      );
+      await user.keyboard('{Enter}');
+      await waitFor(() => {
+        expect(effect(doc, 'a').color?.a).toBe(64 / 255);
+        if (ids.includes('b'))
+          expect(effect(doc, 'b').color?.a).toBe(128 / 255);
+      });
+    },
+  );
+
+  it('lets RGB replace an unresolved color source while keeping an opacity token', async () => {
+    const { doc, user } = await renderWithDoc(
+      <PropertyPanelSelectionHarness ids={['a']} component={EffectsInputs} />,
+      { setup: seed },
+    );
+    await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Use token reference for Effect 1 opacity',
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'soft' }));
+    await waitFor(() => expect(effect(doc, 'a').color?.a).toBe(0.2));
+    await act(async () =>
+      runWorkspaceAction(doc, 'Break color reference', (mutation) => {
+        setTestToken(doc.tokenStore, 'colors', 'red', {
+          name: 'red',
+          type: 'color',
+          value: { type: 'color', source: '{missing}' },
+        });
+        propagateValueSources(doc, mutation, new Set(['red']));
+      }),
+    );
+    const hex = screen.getByRole('textbox', {
+      name: 'Hex color: Effect 1 color',
+    });
+    await user.clear(hex);
+    await user.type(hex, '#00FF00{Enter}');
+    await waitFor(() =>
+      expect(effect(doc, 'a').color).toEqual({ r: 0, g: 1, b: 0, a: 0.2 }),
+    );
+    expect(source(doc, 'a')).toMatchObject({
+      modifier: { type: 'alpha', value: '{soft}' },
+    });
+  });
 
   it('edits all selected shadows while keeping each color binding in one undo step', async () => {
     const { doc, user } = await renderWithDoc(

@@ -1,5 +1,6 @@
 import { effectTargetIndex } from './effectTargetIndex';
 import type { BaseNode } from '../nodes/types';
+import { canNodeTypeCarryComponent } from '../nodes/typeConfig/accessors';
 import type { BindingTarget } from './binding/targets';
 import type { TokenType } from './types';
 import { TOKEN_DOMAIN } from './TokenDomain';
@@ -67,5 +68,9 @@ export function nodeAcceptsCompositePropertySource(
     return (node.components.strokes?.strokes.length ?? 0) > 0;
   }
   if (target.property !== 'effect.all') return false;
-  return effectTargetIndex(node.components.effects?.effects ?? [], target) >= 0;
+  return (
+    canNodeTypeCarryComponent(node.type, 'effects') &&
+    ((target.effectKey === undefined && target.itemIndex === undefined) ||
+      effectTargetIndex(node.components.effects?.effects ?? [], target) >= 0)
+  );
 }

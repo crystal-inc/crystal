@@ -1,4 +1,5 @@
 import type { RGBA } from '@repo/paint';
+import type { PaintEditBinding } from '../../properties/inputs/PaintEditBinding';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ColorInput } from '../../properties/inputs/ColorInput';
@@ -12,6 +13,7 @@ export function ShadowColorOpacityInput({
   label,
   onColorChange,
   opacitySource,
+  editBinding,
   onOpacityChange,
 }: {
   readonly nodeId: string;
@@ -19,6 +21,7 @@ export function ShadowColorOpacityInput({
   readonly color: RGBA;
   readonly label: string;
   readonly onColorChange: (color: RGBA) => void;
+  readonly editBinding: PaintEditBinding;
   readonly opacitySource: string | undefined;
   readonly onOpacityChange: (source: string | undefined) => void;
 }) {
@@ -27,6 +30,7 @@ export function ShadowColorOpacityInput({
       color={
         <InputRow className='min-w-0 flex-1 gap-0'>
           <ColorInput
+            editBinding={editBinding}
             paint={{ type: 'solid', color }}
             opacity={1}
             onPaintChange={(paint) => {

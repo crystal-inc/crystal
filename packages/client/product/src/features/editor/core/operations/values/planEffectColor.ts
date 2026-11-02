@@ -1,3 +1,4 @@
+import { rgbaToHex8, type RGBA } from '@repo/paint';
 import type { BaseNode, ValueSource } from '@repo/engine/nodes';
 import {
   createSetPropertyIntent,
@@ -12,14 +13,19 @@ import {
 } from '@repo/engine/tokens';
 import { getBindingForTarget } from '../../values/sources/valueSources';
 
-/** Shadow alpha and its source remain one semantic edit for every selected occurrence. */
-export function planEffectOpacity(input: {
+export type EffectColorEdit =
+  | { readonly kind: 'opacity'; readonly source: string | undefined }
+  | { readonly kind: 'rgb'; readonly color: Pick<RGBA, 'r' | 'g' | 'b'> }
+  | { readonly kind: 'color'; readonly color: RGBA };
+
+/** Color channels and their authored drivers are one semantic selection edit. */
+export function planEffectColor(input: {
   readonly sceneTarget: SceneTarget;
   readonly node: BaseNode;
   readonly effectKey: string;
   readonly itemIndex: number;
-  readonly source: string | undefined;
-  readonly baseSource?: string;
+  readonly edit: EffectColorEdit;
+  readonly currentColor: RGBA;
   readonly context: ReadonlyMap<string, Token>;
   readonly baseFontSize: number;
 }):
@@ -35,37 +41,48 @@ export function planEffectOpacity(input: {
     itemIndex: input.itemIndex,
     field: 'color' as const,
   };
-  const modifier: ColorModifier | null =
-    input.source === undefined
-      ? null
-      : { type: 'alpha', value: input.source, space: 'srgb' };
   const entry = getBindingForTarget(
     input.node.components.valueSources?.sources ?? {},
     target,
   );
-  if (modifier === null && !entry?.modifier) return { ok: true, intents: [] };
+  const { edit } = input;
+  const modifier: ColorModifier | undefined =
+    edit.kind === 'opacity'
+      ? edit.source === undefined
+        ? undefined
+        : { type: 'alpha', value: edit.source, space: 'srgb' }
+      : entry?.modifier;
+  if (edit.kind === 'opacity' && modifier === undefined && !entry?.modifier)
+    return { ok: true, intents: [] };
   if (
-    modifier &&
+    edit.kind === 'opacity' &&
+    modifier?.type === 'alpha' &&
     entry?.modifier?.type === 'alpha' &&
     entry.modifier.value === modifier.value
   )
     return { ok: true, intents: [] };
-  const source = entry?.source ?? input.baseSource;
-  if (!source)
-    return {
-      ok: false,
-      error: {
-        code: 'no-base',
-        message: 'No bound color or base source at this target',
-      },
-    };
+  let source = entry?.source ?? rgbaToHex8(input.currentColor);
+  if (edit.kind === 'rgb') {
+    const base = resolveBindingSourceLiteral(
+      target,
+      source,
+      input.context,
+      input.baseFontSize,
+      undefined,
+      entry?.subField,
+    );
+    // Replacing an unresolved RGB driver remains possible using its last rendered alpha.
+    const alpha = base?.type === 'color' ? base.rgba.a : input.currentColor.a;
+    source = rgbaToHex8({ ...edit.color, a: alpha });
+  } else if (edit.kind === 'color') source = rgbaToHex8(edit.color);
+  const subField = edit.kind === 'opacity' ? entry?.subField : undefined;
   const literal = resolveBindingSourceLiteral(
     target,
     source,
     input.context,
     input.baseFontSize,
-    modifier ?? undefined,
-    entry?.subField,
+    modifier,
+    subField,
   );
   if (literal?.type !== 'color')
     return {
@@ -77,8 +94,8 @@ export function planEffectOpacity(input: {
     };
   const nextSource: ValueSource = {
     source,
-    ...(entry?.subField === undefined ? {} : { subField: entry.subField }),
-    ...(modifier === null ? {} : { modifier }),
+    ...(subField === undefined ? {} : { subField }),
+    ...(modifier === undefined ? {} : { modifier }),
   };
   return {
     ok: true,
@@ -93,7 +110,7 @@ export function planEffectOpacity(input: {
         },
         literal.rgba,
       ),
-      modifier === null && asPureReference(source) === null
+      modifier === undefined && asPureReference(source) === null
         ? { kind: 'clear-binding', target: sceneTarget, binding: target }
         : {
             kind: 'set-binding-source',

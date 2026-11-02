@@ -1,5 +1,6 @@
 import {
   preparePropertySource,
+  resolvePropertySourceNode,
   type BindingTarget,
   type PreparedPropertySource,
   type PropertySourceError,
@@ -65,12 +66,18 @@ export function setPropertySources(
 ): PropertySourcesResult {
   const tokens = mutation.tokens();
   const graph = mutation.scene(input.pageId);
-  const currentNode = resolveSceneTarget({
+  const resolvedNode = resolveSceneTarget({
     pageId: input.pageId,
     graph,
     components: doc.componentIndex,
     target: input.sceneTarget,
-  })?.node;
+  });
+  const currentNode =
+    resolvedNode &&
+    resolvePropertySourceNode(
+      { pageId: input.pageId, graph, components: doc.componentIndex },
+      resolvedNode,
+    );
   const tokenSnapshot = toPropertySourceTokenSnapshot(
     getNodeAwareResolutionSnapshot(doc, input.pageId, input.sceneTarget),
   );
@@ -137,7 +144,12 @@ export function setPropertySource(
     components: doc.componentIndex,
     target: input.sceneTarget,
   });
-  const currentNode = resolvedTarget?.node;
+  const currentNode =
+    resolvedTarget &&
+    resolvePropertySourceNode(
+      { pageId: input.pageId, graph, components: doc.componentIndex },
+      resolvedTarget,
+    );
   const tokenSnapshot =
     input.tokenSnapshot ??
     toPropertySourceTokenSnapshot(

@@ -1,5 +1,6 @@
 import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useRef, useState } from 'react';
+import type { PaintEditBinding } from './PaintEditBinding';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import {
   cssToRgba,
@@ -64,6 +65,8 @@ const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
 };
 
 interface ColorInputProps {
+  /** A domain-owned source writer, e.g. for a selection of appearance items. */
+  editBinding?: PaintEditBinding;
   paint: Paint;
   opacity: number;
   onPaintChange: (paint: Paint, opacity: number) => void;
@@ -101,6 +104,7 @@ export function ColorInput({
   valueAlign = 'right',
   ariaLabel = 'Edit color',
   opacityBinding,
+  editBinding,
 }: ColorInputProps) {
   const setColorBase = useWorkspaceOperation(setColorBaseRaw);
   const doc = useWorkspaceDoc();
@@ -154,7 +158,12 @@ export function ColorInput({
   // editing through the picker detaches (current behavior).
   const literalModifier =
     binding && binding.modifier && boundPath === null ? binding.source : null;
-  const baseRgba = literalModifier ? cssToRgba(literalModifier) : undefined;
+  const baseRgba =
+    editBinding?.paint.type === 'solid'
+      ? editBinding.paint.color
+      : literalModifier
+        ? cssToRgba(literalModifier)
+        : undefined;
   const pickerPaint: Paint = baseRgba
     ? { type: 'solid', color: baseRgba }
     : paint;
@@ -270,7 +279,19 @@ export function ColorInput({
     };
   }
 
-  function handlePaintChange(p: Paint, o: number) {
+  function handlePaintChange(
+    p: Paint,
+    o: number,
+    channel: 'paint' | 'rgb' = 'paint',
+  ) {
+    if (editBinding) {
+      editBinding.write(
+        channel === 'rgb' && p.type === 'solid'
+          ? { kind: 'rgb', color: p.color }
+          : { kind: 'paint', paint: p, opacity: o },
+      );
+      return;
+    }
     if (literalModifier && target && nodeId && p.type === 'solid') {
       if (interactionActive.current && binding?.modifier) {
         // During a drag, both halves are overlay patches: the literal source and
@@ -463,6 +484,7 @@ export function ColorInput({
                 color: hexToRgba(value, (baseRgba ?? paint.color).a),
               },
               opacity,
+              'rgb',
             )
           }
           className={cn(

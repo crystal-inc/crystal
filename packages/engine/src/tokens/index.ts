@@ -1,3 +1,4 @@
+export { resolvePropertySourceNode } from './resolvePropertySourceNode';
 /**
  * `@repo/engine/tokens` — the whole Token domain: the type registry and the
  * Property contracts derived from it, plus the CRDT-backed `TokenStore` that
