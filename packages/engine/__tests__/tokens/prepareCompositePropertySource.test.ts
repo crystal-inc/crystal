@@ -175,68 +175,71 @@ describe('preparePropertySource composite plans', () => {
     );
   });
 
-  it('prepares one effect with stable identity and unprefixed part selectors', () => {
-    const rect = createTestNode('rect', {
-      effects: {
-        effects: [
-          {
-            referenceId: 'effect-existing',
-            type: 'blur',
-            radius: 4,
-            visible: true,
-          },
-        ],
-      },
-    });
-    const result = preparePropertySource({
-      sceneTarget: { kind: 'node', nodeId: rect.id },
-      bindingTarget: { kind: 'composite', property: 'effect.all' },
-      authoredSource: '{effect.card}',
-      tokenSnapshot: {
-        values: new Map([
-          [
-            'effect.card',
+  it.each([{ effectKey: 'effect-existing' }, { itemIndex: 0 }])(
+    'prepares an explicitly selected effect with stable identity and unprefixed part selectors: %j',
+    (target) => {
+      const rect = createTestNode('rect', {
+        effects: {
+          effects: [
             {
-              type: 'effect',
-              parts: {
-                type: 'innerShadow',
-                color: '#ff000080',
-                x: '1px',
-                y: '2px',
-                radius: '3px',
-                spread: '-1px',
-              },
+              referenceId: 'effect-existing',
+              type: 'blur',
+              radius: 4,
+              visible: true,
             },
           ],
-        ]),
-        enabledPaths: new Set(['effect.card']),
-      },
-      environment: { baseFontSize: 16 },
-      currentNode: rect,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(
-      result.value.intents.find(
-        (intent) => intent.kind === 'replace-collection',
-      ),
-    ).toMatchObject({
-      items: [
-        {
-          referenceId: 'effect-existing',
-          type: 'innerShadow',
-          offset: { x: 1, y: 2 },
-          radius: 3,
-          spread: -1,
         },
-      ],
-    });
-    expect(
-      result.value.intents
-        .filter((intent) => intent.kind === 'set-binding-source')
-        .map((intent) => intent.source.subField),
-    ).toEqual(['type', 'color', 'x', 'y', 'radius', 'spread']);
-  });
+      });
+      const result = preparePropertySource({
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: { kind: 'composite', property: 'effect.all', ...target },
+        authoredSource: '{effect.card}',
+        tokenSnapshot: {
+          values: new Map([
+            [
+              'effect.card',
+              {
+                type: 'effect',
+                parts: {
+                  type: 'innerShadow',
+                  color: '#ff000080',
+                  x: '1px',
+                  y: '2px',
+                  radius: '3px',
+                  spread: '-1px',
+                },
+              },
+            ],
+          ]),
+          enabledPaths: new Set(['effect.card']),
+        },
+        environment: { baseFontSize: 16 },
+        currentNode: rect,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(
+        result.value.intents.find(
+          (intent) => intent.kind === 'replace-collection',
+        ),
+      ).toMatchObject({
+        items: [
+          {
+            referenceId: 'effect-existing',
+            type: 'innerShadow',
+            offset: { x: 1, y: 2 },
+            radius: 3,
+            spread: -1,
+          },
+        ],
+      });
+      expect(
+        result.value.intents
+          .filter((intent) => intent.kind === 'set-binding-source')
+          .map((intent) => intent.source.subField),
+      ).toEqual(['type', 'color', 'x', 'y', 'radius', 'spread']);
+    },
+  );
 
   it('rejects a broken required composite part before returning any plan', () => {
     const rect = createTestNode('rect');

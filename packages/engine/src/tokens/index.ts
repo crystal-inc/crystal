@@ -250,3 +250,5 @@ export {
   compositeFieldsForParts,
   compositeFieldContract,
 } from './compositeFields';
+
+export { effectTargetIndex } from './effectTargetIndex';

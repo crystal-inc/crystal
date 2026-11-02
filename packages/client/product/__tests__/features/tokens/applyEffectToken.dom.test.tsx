@@ -356,3 +356,142 @@ it('Unbind detaches an inherited Effect only on the selected instance and undo r
     await doc.destroy();
   }
 });
+
+it('default Apply replaces the first matching effect kind and appends a missing kind', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'effect-type-defaults',
+  });
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  const detach = attachSceneGraph(page.sceneGraph);
+  useActivePageStore.getState().setActivePageId(page.id);
+  try {
+    addTestSet(doc.tokenStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      tokens: {
+        shadowA: {
+          name: 'shadowA',
+          type: 'effect',
+          value: {
+            type: 'effect',
+            parts: {
+              type: 'dropShadow',
+              color: '#ff0000',
+              x: '1',
+              y: '2',
+              radius: '7',
+              spread: '0',
+            },
+          },
+        },
+        shadowB: {
+          name: 'shadowB',
+          type: 'effect',
+          value: { type: 'effect', source: '{shadowA}' },
+        },
+        inner: {
+          name: 'inner',
+          type: 'effect',
+          value: {
+            type: 'effect',
+            parts: {
+              type: 'innerShadow',
+              color: '#0000ff',
+              x: '0',
+              y: '1',
+              radius: '9',
+              spread: '0',
+            },
+          },
+        },
+      },
+    });
+    const rect = createNode('rect');
+    rect.components.effects = {
+      effects: [
+        { referenceId: 'blur', type: 'blur', radius: 3, visible: true },
+        {
+          referenceId: 'shadow',
+          type: 'dropShadow',
+          radius: 5,
+          visible: false,
+          color: { r: 0, g: 0, b: 0, a: 1 },
+          offset: { x: 0, y: 4 },
+          spread: 0,
+        },
+        {
+          referenceId: 'duplicate',
+          type: 'dropShadow',
+          radius: 15,
+          visible: true,
+          color: { r: 0, g: 0, b: 0, a: 1 },
+          offset: { x: 0, y: 4 },
+          spread: 0,
+        },
+      ],
+    };
+    await doc.atomic('Seed effects', () => page.sceneGraph.addNode(rect));
+    useSelectionStore.getState().setSelection([nodeSceneTarget(rect.id)]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const hook = renderHook(() => useApplyToken(), { wrapper });
+    const effects = () =>
+      page.sceneGraph.getNode(rect.id)!.components.effects!.effects;
+    const source = () =>
+      page.sceneGraph.getNode(rect.id)!.components.valueSources!.sources[
+        'effect:shadow:radius'
+      ];
+    await act(async () => {
+      await hook.result.current({ name: 'shadowA', type: 'effect' });
+    });
+    expect(effects()).toMatchObject([
+      { referenceId: 'blur', type: 'blur', radius: 3 },
+      { referenceId: 'shadow', type: 'dropShadow', radius: 7, visible: false },
+      { referenceId: 'duplicate', type: 'dropShadow', radius: 15 },
+    ]);
+    expect(effects()).toHaveLength(3);
+    expect(source()).toEqual({ source: '{shadowA}', subField: 'radius' });
+    await act(async () => {
+      await hook.result.current({ name: 'inner', type: 'effect' });
+    });
+    expect(effects()).toHaveLength(4);
+    expect(effects()[3]).toMatchObject({
+      type: 'innerShadow',
+      radius: 9,
+      visible: true,
+    });
+    const innerKey = effects()[3]!.referenceId;
+    await act(async () => {
+      await hook.result.current({ name: 'shadowB', type: 'effect' });
+    });
+    expect(effects()).toHaveLength(4);
+    expect(effects()[0]).toMatchObject({ referenceId: 'blur', radius: 3 });
+    expect(effects()[2]).toMatchObject({
+      referenceId: 'duplicate',
+      radius: 15,
+    });
+    expect(effects()[3]).toMatchObject({
+      referenceId: innerKey,
+      type: 'innerShadow',
+      radius: 9,
+    });
+    expect(source()).toEqual({ source: '{shadowB}', subField: 'radius' });
+    const before = doc.undo.undoStackLength;
+    let repeated: Awaited<ReturnType<typeof hook.result.current>> | undefined;
+    await act(async () => {
+      repeated = await hook.result.current({ name: 'shadowB', type: 'effect' });
+    });
+    expect(repeated).toMatchObject({ alreadyApplied: true, applied: 0 });
+    expect(doc.undo.undoStackLength).toBe(before);
+    await act(async () => doc.undo.undoAsync());
+    expect(source()).toEqual({ source: '{shadowA}', subField: 'radius' });
+    expect(effects()).toHaveLength(4);
+    hook.unmount();
+  } finally {
+    detach();
+    setCurrentDoc(null);
+    await doc.destroy();
+  }
+});

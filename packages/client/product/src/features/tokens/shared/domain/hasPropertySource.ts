@@ -1,5 +1,7 @@
 import {
   asPureReference,
+  asTokenResolutionContext,
+  effectTargetIndex,
   bindingTargetKey,
   compositePropertySourceTargetForBinding,
   parseBindingTargetKey,
@@ -7,7 +9,11 @@ import {
   type PropertySourceTarget,
 } from '@repo/engine/tokens';
 import { resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  getNodeAwareResolutionSnapshot,
+  type WorkspaceDoc,
+} from '@repo/workspace';
+import { resolveEffectTokenType } from './effectTokenType';
 
 /** Whether the effective Property is already driven by this pure reference. */
 export function hasPropertySource(
@@ -33,11 +39,29 @@ export function hasPropertySource(
       tokenPath
     );
   }
-  const effectKey =
-    target.property === 'effect.all'
-      ? (target.effectKey ??
-        node?.components.effects?.effects[target.itemIndex ?? 0]?.referenceId)
-      : undefined;
+  let effectKey: string | undefined;
+  if (target.property === 'effect.all') {
+    const effects = node?.components.effects?.effects ?? [];
+    if (target.effectKey === undefined && target.itemIndex === undefined) {
+      const snapshot = getNodeAwareResolutionSnapshot(doc, pageId, sceneTarget);
+      const token = snapshot.flatContext.get(tokenPath);
+      const type =
+        token &&
+        resolveEffectTokenType(
+          token.value,
+          asTokenResolutionContext(
+            snapshot.flatContext,
+            doc.tokenStore.getBaseFontSize(),
+          ),
+        );
+      if (type === undefined) return false;
+      effectKey =
+        effects[effectTargetIndex(effects, target, type)]?.referenceId;
+    } else {
+      effectKey = effects[effectTargetIndex(effects, target)]?.referenceId;
+    }
+    if (effectKey === undefined) return false;
+  }
   return Object.entries(sources).some(([key, source]) => {
     let owner;
     try {
