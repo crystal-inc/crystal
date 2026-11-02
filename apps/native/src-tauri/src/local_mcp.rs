@@ -226,9 +226,9 @@ pub async fn local_mcp_start(
 }
 
 #[tauri::command]
-pub fn local_mcp_stop(app: tauri::AppHandle, state: State<'_, LocalMcpState>) {
-    crate::startup::deactivate(&app);
+pub async fn local_mcp_stop(app: tauri::AppHandle, state: State<'_, LocalMcpState>) -> Result<(), String> {
     state.shutdown();
+    crate::startup::deactivate(&app).await
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ export * from './capture/diagnostics';
 export * from './capture/contract';
 export * from './agent/contract';
 export * from './agent/context-compaction';
+export * from './agent/device-recovery';
 export * from './agent/attachments';
 export * from './plugin-network/contract';
 export * from './local-ai/discovery';
@@ -121,3 +122,5 @@ export * from './agent/artifacts';
 export * from './local-ai/files';
 
 export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';
+
+export { agentModelInputId, agentTurnIdFromModelInputId } from './agent/modelInputIdentity';

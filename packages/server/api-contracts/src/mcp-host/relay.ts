@@ -3,7 +3,13 @@ export type JsonValue = CanonicalJsonValue;
 export type JsonObject = { [key: string]: CanonicalJsonValue };
 export type McpContent =
   | { type: 'text'; text: string }
-  | { type: 'image'; mimeType: string; data: string };
+  | { type: 'image'; mimeType: string; data: string }
+  | {
+      type: 'resource_link';
+      uri: string;
+      name: string;
+      mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+    };
 export interface McpToolResult {
   content: McpContent[];
   structuredContent?: JsonObject;
@@ -99,13 +105,36 @@ export function parseHostResult(value: unknown): McpToolResult {
       return { type: 'text', text: item.text };
     if (
       item.type === 'image' &&
-      (item.mimeType === 'image/png' || item.mimeType === 'image/jpeg') &&
+      (item.mimeType === 'image/png' ||
+        item.mimeType === 'image/jpeg' ||
+        item.mimeType === 'image/webp') &&
       typeof item.data === 'string' &&
       /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
         item.data,
       )
     )
       return { type: 'image', mimeType: item.mimeType, data: item.data };
+    if (
+      item.type === 'resource_link' &&
+      Object.keys(item).every((key) =>
+        ['type', 'uri', 'name', 'mimeType'].includes(key),
+      ) &&
+      typeof item.uri === 'string' &&
+      /^crystal-image:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(
+        item.uri,
+      ) &&
+      typeof item.name === 'string' &&
+      item.uri.endsWith('/' + item.name) &&
+      ((item.mimeType === 'image/png' && item.name.endsWith('.png')) ||
+        (item.mimeType === 'image/jpeg' && item.name.endsWith('.jpg')) ||
+        (item.mimeType === 'image/webp' && item.name.endsWith('.webp')))
+    )
+      return {
+        type: 'resource_link',
+        uri: item.uri,
+        name: item.name,
+        mimeType: item.mimeType,
+      };
     throw new Error('Invalid host content');
   });
   return {

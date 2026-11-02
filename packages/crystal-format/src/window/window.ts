@@ -176,8 +176,8 @@ export function readWindow(source: CrystalDocument, options: WindowOptions): Win
       const node = doc.nodes.get(id);
       if (!node || (node.parentId !== null && added.has(node.parentId))) continue;
       const indent = indentFor(doc, node);
-      const before = pageSeen.has(node.pageId) ? printSubtree(doc, id, indent, { collapse }).length : 0;
-      cost += printSubtree(doc, id, indent, { collapse: after }).length - before;
+      const before = pageSeen.has(node.pageId) ? printSubtree(doc, id, indent, { collapse, inlineReferences: true }).length : 0;
+      cost += printSubtree(doc, id, indent, { collapse: after, inlineReferences: true }).length - before;
       if (!pageSeen.has(node.pageId) && !newPages.has(node.pageId)) {
         newPages.add(node.pageId);
         const page = doc.pages.find((p) => p.id === node.pageId);
@@ -190,7 +190,7 @@ export function readWindow(source: CrystalDocument, options: WindowOptions): Win
   // The mandatory render is the only render before the loop, and it seeds `used` — every
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
-  let used = print(doc, { pageIds: pages, collapse }).length;
+  let used = print(doc, { inlineReferences: true, pageIds: pages, collapse }).length;
 
   // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
   // stop condition — so a farther, cheaper candidate still gets its chance. A candidate is
@@ -209,7 +209,7 @@ export function readWindow(source: CrystalDocument, options: WindowOptions): Win
     used += marginal;
   }
 
-  const text = print(doc, { pageIds: pages, collapse });
+  const text = print(doc, { inlineReferences: true, pageIds: pages, collapse });
 
   const collapsedIds = new Set<string>();
   for (const pageId of pages) {

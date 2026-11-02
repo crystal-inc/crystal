@@ -1,5 +1,6 @@
 import { AgentFileMentionSchema } from './fileMentions';
 import { ContextCompactionActivitySchema } from './context-compaction';
+import { DeviceRecoveryActivitySchema } from './device-recovery';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
 import { AgentLocalFileSchema } from '../local-ai/files';
@@ -235,6 +236,7 @@ export const AGENT_TURN_FAILURE_CODES = [
   'model-unavailable',
   'device-not-bound',
   'device-unreachable',
+  'device-recovery-unavailable',
   'model-rate-limited',
   'model-overloaded',
   'model-refused',
@@ -295,12 +297,18 @@ export const AgentSessionEventPayloadSchema = z
     z.object({ kind: z.literal('stream.ready') }).strict(),
     AgentCanvasActivitySchema,
     ContextCompactionActivitySchema,
+    DeviceRecoveryActivitySchema,
     z
       .object({
         kind: z.literal('turn.queued'),
+        editorContext: AgentEditorContextSchema.optional(),
         ordinal: z.number().int().min(1),
         text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
-        fileMentions: z.array(AgentFileMentionSchema).max(8).readonly().optional(),
+        fileMentions: z
+          .array(AgentFileMentionSchema)
+          .max(8)
+          .readonly()
+          .optional(),
         localFiles: z
           .array(AgentLocalFileSchema)
           .max(AGENT_MAX_ATTACHMENTS)
@@ -315,7 +323,11 @@ export const AgentSessionEventPayloadSchema = z
         kind: z.literal('message.received'),
         messageId: AgentTurnIdSchema,
         text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
-        fileMentions: z.array(AgentFileMentionSchema).max(8).readonly().optional(),
+        fileMentions: z
+          .array(AgentFileMentionSchema)
+          .max(8)
+          .readonly()
+          .optional(),
         localFiles: z
           .array(AgentLocalFileSchema)
           .max(AGENT_MAX_ATTACHMENTS)
@@ -545,6 +557,62 @@ export type AgentSessionStreamItem = z.infer<
   typeof AgentSessionStreamItemSchema
 >;
 
+/** One request captures one API/resource authority; each root retains its own cursor. */
+export const AgentSessionsEventsInputSchema = z
+  .object({
+    sessions: z
+      .array(
+        z
+          .object({
+            sessionId: AgentSessionIdSchema,
+            sinceSeq: z.number().int().min(0),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(200),
+  })
+  .strict()
+  .superRefine(({ sessions }, context) => {
+    const seen = new Set<string>();
+    sessions.forEach(({ sessionId }, index) => {
+      if (seen.has(sessionId))
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['sessions', index, 'sessionId'],
+          message: 'Each root session may appear only once',
+        });
+      seen.add(sessionId);
+    });
+  });
+export type AgentSessionsEventsInput = z.infer<
+  typeof AgentSessionsEventsInputSchema
+>;
+
+export const AgentSessionsStreamItemSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('event'),
+      sessionId: AgentSessionIdSchema,
+      item: AgentSessionStreamItemSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('error'),
+      sessionId: AgentSessionIdSchema,
+      code: z.enum([
+        'AGENT_ACCESS_DENIED',
+        'AGENT_NOT_FOUND',
+        'INTERNAL_SERVER_ERROR',
+      ]),
+    })
+    .strict(),
+]);
+export type AgentSessionsStreamItem = z.infer<
+  typeof AgentSessionsStreamItemSchema
+>;
+
 export const AgentLookImageSchema = z
   .object({
     mediaType: z.enum(['image/png', 'image/jpeg']),
@@ -597,6 +665,9 @@ export const agentContract = {
         .strict(),
     )
     .output(eventIterator(AgentSessionStreamItemSchema)),
+  eventsMany: oc
+    .input(AgentSessionsEventsInputSchema)
+    .output(eventIterator(AgentSessionsStreamItemSchema)),
   cancelTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
     .output(

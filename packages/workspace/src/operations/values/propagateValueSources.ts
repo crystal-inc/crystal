@@ -134,10 +134,20 @@ export function propagateAllValueSources(
   mutation: WorkspaceMutationContext,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
+  return propagateConsumerValueSources(doc, mutation, doc.valueSourceIndex.getAllConsumers(), options);
+}
+
+/** Settle only the authored slots touched by an external document write. */
+export function propagateConsumerValueSources(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  consumers: readonly ConsumerAddress[],
+  options: ValueSourcePropagationOptions = {},
+): readonly PropertySourceResult[] {
   const { tokenStore } = doc;
   const propertySourceResults: PropertySourceResult[] = [];
   const consumersByPage = new Map<string, ConsumerAddress[]>();
-  for (const address of doc.valueSourceIndex.getAllConsumers()) {
+  for (const address of consumers) {
     const consumers = consumersByPage.get(address.pageId);
     if (consumers) consumers.push(address);
     else consumersByPage.set(address.pageId, [address]);
@@ -481,7 +491,7 @@ function updateCompositeDiagnostics(
     ) {
       continue;
     }
-    if (result.ok) doc.propertySourceDiagnostics.resolve(address);
+    if (result.ok || result.error.code === 'no-op') doc.propertySourceDiagnostics.resolve(address);
     else doc.propertySourceDiagnostics.record(address, candidate, result.error);
   }
 }

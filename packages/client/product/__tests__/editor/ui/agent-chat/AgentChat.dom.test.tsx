@@ -34,10 +34,11 @@ const actions: AgentChatContextValue['actions'] = {
   stop: vi.fn(),
   addAttachments: vi.fn(async () => {}),
   addPickedFiles: vi.fn(),
-      syncDraftAttachments: vi.fn(),
+  syncDraftAttachments: vi.fn(),
   attachLink: vi.fn(),
   removeAttachment: vi.fn(),
   undoTurn: vi.fn(async () => {}),
+  retryConnection: vi.fn(),
   retryTurn: vi.fn(async () => true),
   selectModel: vi.fn(),
   selectLayers: vi.fn(),
@@ -80,7 +81,8 @@ afterEach(() => {
 
 beforeAll(() => {
   if (!document.elementFromPoint) document.elementFromPoint = () => null;
-  Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null });
+  Range.prototype.getClientRects ??= () =>
+    Object.assign([], { item: () => null });
   Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 });
 
@@ -1156,7 +1158,9 @@ describe('AgentChat compounds', () => {
         lint: null,
       });
       view.rerender(content());
-      expect(group.querySelector('summary')?.textContent).toBe(firstLabel === 'Running command' ? 'Ran command' : firstLabel);
+      expect(group.querySelector('summary')?.textContent).toBe(
+        firstLabel === 'Running command' ? 'Ran command' : firstLabel,
+      );
       append({
         kind: 'tool.started',
         step: 0,
@@ -1200,10 +1204,14 @@ describe('AgentChat compounds', () => {
       });
       await user.click(finished.querySelector('summary')!);
       expect(
-        within(finished).getByRole('group', { name: firstLabel === 'Running command' ? 'Ran command' : firstLabel }),
+        within(finished).getByRole('group', {
+          name: firstLabel === 'Running command' ? 'Ran command' : firstLabel,
+        }),
       ).toBeTruthy();
       expect(
-        within(finished).getByRole('group', { name: secondLabel === 'Running command' ? 'Ran command' : secondLabel }),
+        within(finished).getByRole('group', {
+          name: secondLabel === 'Running command' ? 'Ran command' : secondLabel,
+        }),
       ).toBeTruthy();
       expect(finished.textContent).not.toContain('Done');
       expect(
@@ -2560,4 +2568,83 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
       )
       .closest('details'),
   ).toBeNull();
+});
+
+it('binds the lost-connection Retry button to connection recovery', async () => {
+  const user = userEvent.setup();
+  const base = value();
+  render(
+    <AgentChat.Provider
+      value={{
+        ...base,
+        state: {
+          ...base.state,
+          running: true,
+          notices: [
+            {
+              id: 'agent-connection:lost',
+              severity: 'warning',
+              message:
+                'Connection lost. The agent’s current progress is unknown.',
+              action: 'retry-connection',
+            },
+          ],
+        },
+      }}
+    >
+      <AgentChat.Composer />
+    </AgentChat.Provider>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(actions.retryConnection).toHaveBeenCalledOnce();
+  expect(actions.retryTurn).not.toHaveBeenCalled();
+  expect(actions.send).not.toHaveBeenCalled();
+});
+
+it('shows unknown progress without a working timer while connection is lost, then restores the same running turn', () => {
+  const chat = value();
+  const turn: AgentChatContextValue['state']['turns'][number] = {
+    turnId: 'running-turn',
+    userText: 'Make a hero',
+    attachmentCount: 0,
+    pending: false,
+    phase: 'running',
+    outcome: null,
+    items: [],
+    timing: { startedAtMs: Date.now(), endedAtMs: null },
+  };
+  const view = render(
+    <AgentChat.Provider
+      value={{
+        ...chat,
+        state: {
+          ...chat.state,
+          running: true,
+          connectionLost: true,
+          turns: [turn],
+        },
+      }}
+    >
+      <AgentChat.Timeline />
+    </AgentChat.Provider>,
+  );
+  expect(screen.getByText('Connection lost')).toBeTruthy();
+  expect(screen.queryByRole('timer')).toBeNull();
+  expect(screen.queryByText('Worked for')).toBeNull();
+  view.rerender(
+    <AgentChat.Provider
+      value={{
+        ...chat,
+        state: {
+          ...chat.state,
+          running: true,
+          connectionLost: false,
+          turns: [turn],
+        },
+      }}
+    >
+      <AgentChat.Timeline />
+    </AgentChat.Provider>,
+  );
+  expect(screen.getByRole('timer').textContent).toContain('Working for');
 });

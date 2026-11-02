@@ -86,9 +86,9 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub fn local_ai_dispose(files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) {
+pub async fn local_ai_dispose(files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     files.bind(None);
-    state.shutdown();
+    state.shutdown_async().await
 }
 
 #[tauri::command]
@@ -110,7 +110,7 @@ pub fn start_auth_discovery(app: &tauri::AppHandle) {
             .request(json!({"kind":"provider-auth-startup"}))
             .await;
         if !crate::startup::is_active(&app) {
-            app.state::<LocalAiProcessState>().shutdown();
+            let _ = app.state::<LocalAiProcessState>().shutdown_async().await;
         }
     });
 }

@@ -1,5 +1,6 @@
 import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
+  AgentEditorContext,
   AgentSessionEvent,
   AgentSessionEventPayload,
   AgentSessionNoticeCode,
@@ -76,6 +77,7 @@ export interface AgentChildItem {
   readonly brief: string | null;
   readonly frameId: string | null;
   readonly done: boolean;
+  readonly recovering?: boolean;
   readonly status: AgentSubagentStatus;
   readonly code: AgentTurnFailureCode | null;
   readonly items: readonly AgentTimelineItem[];
@@ -91,11 +93,13 @@ export interface AgentTimelineTurn {
   readonly turnId: string;
   readonly ordinal: number | null;
   readonly userText: string | null;
+  readonly editorContext?: AgentEditorContext;
   readonly fileDeviceId?: string;
   readonly attachmentIds: readonly string[];
   readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
   readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   readonly phase: AgentTurnPhase;
+  readonly recovering?: boolean;
   readonly startedAtMs: number | null;
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
@@ -462,6 +466,7 @@ function applyItem(
           ? {
               ...item,
               done: true,
+              recovering: false,
               status: payload.status,
               code: payload.code,
               frameId: payload.frameId,
@@ -490,7 +495,8 @@ function applyToChild(
     index < 0 ? newChild(childSessionId) : (items[index] as AgentChildItem);
   if (
     child.done &&
-    (payload.kind === 'context.compaction' ||
+    (payload.kind === 'device.recovery' ||
+      payload.kind === 'context.compaction' ||
       (path.length === 1 &&
         (payload.kind === 'message.delta' ||
           payload.kind === 'message.completed')))
@@ -516,6 +522,7 @@ function applyToChild(
         ? {
             ...child,
             done: true,
+            recovering: false,
             status:
               child.status === 'running'
                 ? payload.kind === 'turn.completed'
@@ -529,6 +536,9 @@ function applyToChild(
           }
         : {
             ...child,
+            ...(payload.kind === 'device.recovery'
+              ? { recovering: payload.status === 'running' }
+              : {}),
             items: applyItem(child.items, payload, seq, artifactSeq),
           };
   return index < 0 ? [...items, next] : replaceAt(items, index, next);
@@ -548,15 +558,22 @@ function applyToTurn(
 ): AgentTimelineTurn {
   if (
     isTerminalPhase(turn.phase) &&
-    (payload.kind === 'message.delta' || payload.kind === 'message.completed')
+    (payload.kind === 'device.recovery' ||
+      payload.kind === 'message.delta' ||
+      payload.kind === 'message.completed')
   )
     return turn;
   switch (payload.kind) {
+    case 'device.recovery':
+      return { ...turn, recovering: payload.status === 'running' };
     case 'turn.queued':
       return {
         ...turn,
         ordinal: payload.ordinal,
         userText: payload.text,
+        ...(payload.editorContext
+          ? { editorContext: payload.editorContext }
+          : {}),
         attachmentIds: payload.attachmentIds,
         ...(payload.fileMentions?.length
           ? { fileMentions: payload.fileMentions }
@@ -577,6 +594,7 @@ function applyToTurn(
       return {
         ...turn,
         phase: 'completed',
+        recovering: false,
         endedAtMs: eventTimeMs(createdAt),
         items: settleItems(turn.items),
       };
@@ -584,6 +602,7 @@ function applyToTurn(
       return {
         ...turn,
         phase: 'failed',
+        recovering: false,
         endedAtMs: eventTimeMs(createdAt),
         failureCode: payload.code,
         items: settleItems(turn.items),
@@ -592,6 +611,7 @@ function applyToTurn(
       return {
         ...turn,
         phase: 'cancelled',
+        recovering: false,
         endedAtMs: eventTimeMs(createdAt),
         items: settleItems(turn.items),
       };
@@ -658,7 +678,8 @@ export function foldAgentEvent(
   const current = index < 0 ? newTurn(event.turnId) : timeline.turns[index];
   if (
     isTerminalPhase(current.phase) &&
-    event.payload.kind === 'context.compaction'
+    (event.payload.kind === 'context.compaction' ||
+      event.payload.kind === 'device.recovery')
   )
     return { ...timeline, lastSeq: event.seq };
   const projected =
