@@ -22,14 +22,20 @@ for (const [target, profile] of [
   test(`${profile.id} selects the page tab from the current Open views strip, ignoring same-named controls`, async () => {
     const native = profile.id === 'macos-mac2';
     let selectionReads = 0;
+    let tagNameReads = 0;
     let clickedOnce = false;
     const page = {
       elementId: 'page-tab',
+      async execute() {
+        return { tag: 'button', role: 'tab', type: null };
+      },
       async getTagName() {
-        return native ? 'XCUIElementTypeTab' : 'button';
+        tagNameReads++;
+        return native ? '' : 'button';
       },
       async getAttribute(name: string) {
-        if (name === 'role') return 'tab';
+        if (name === 'role') return native ? null : 'tab';
+        if (name === 'elementType') return native ? '80' : null;
         if (name === 'aria-selected' || name === 'selected') {
           assert.equal(clickedOnce, true);
           return ++selectionReads >= 3 ? 'true' : 'false';
@@ -39,11 +45,14 @@ for (const [target, profile] of [
     };
     const unrelated = {
       elementId: 'other-control',
+      async execute() {
+        return { tag: 'button', role: null, type: null };
+      },
       async getTagName() {
         return native ? 'XCUIElementTypeButton' : 'button';
       },
-      async getAttribute() {
-        return null;
+      async getAttribute(name: string) {
+        return name === 'elementType' && native ? '9' : null;
       },
     };
     const strip = {
@@ -81,6 +90,11 @@ for (const [target, profile] of [
     await createPageActions(target, profile, input).selectPage('Page 2');
     assert.deepEqual(clicked, [page]);
     assert.equal(
+      tagNameReads,
+      0,
+      'Mac2 tag-name lookup is not its supported type API',
+    );
+    assert.equal(
       selectionReads,
       3,
       'waits for actual selected state without another click',
@@ -90,6 +104,9 @@ for (const [target, profile] of [
 
 test('page selection rejects duplicate actual tabs without clicking or changing a page', async () => {
   const page = {
+    async execute() {
+      return { tag: 'button', role: 'tab', type: null };
+    },
     async getTagName() {
       return 'button';
     },

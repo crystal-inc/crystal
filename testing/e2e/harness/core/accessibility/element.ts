@@ -651,7 +651,14 @@ export async function findUniqueByAccessibleName<Element>(
   return match;
 }
 
-export type AccessibleActivationRole = 'button' | 'menuitem';
+export type AccessibleRole = 'button' | 'menuitem' | 'tab';
+
+// WebDriverAgentMac's /name returns identifier; its public elementType is the role.
+const MACOS_ELEMENT_TYPES: Readonly<Record<AccessibleRole, string>> = {
+  button: '9',
+  menuitem: '54',
+  tab: '80',
+};
 
 /** Poll knobs and optional action roles for a named-control wait. */
 export interface WaitForAccessibleNameOptions extends Omit<
@@ -659,28 +666,42 @@ export interface WaitForAccessibleNameOptions extends Omit<
   'description'
 > {
   /** Constrain the intended action when a landmark shares its name. */
-  readonly roles?: readonly AccessibleActivationRole[];
+  readonly roles?: readonly AccessibleRole[];
 }
 
-async function matchesActivationRole(
+export async function matchesAccessibleRole(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   element: WebdriverIO.Element,
-  roles: readonly AccessibleActivationRole[],
-): Promise<boolean> {
-  const tag = (await element.getTagName()).toLowerCase();
-  if (accessibilityAdapterKey(target, automationProfile) === 'web-aria') {
-    const explicit = (await element.getAttribute('role'))?.split(/\s+/)[0];
+  roles: readonly AccessibleRole[],
+): Promise<boolean | null> {
+  const adapter = accessibilityAdapterKey(target, automationProfile);
+  if (adapter === 'macos-xctest') {
+    const type = await element.getAttribute('elementType');
+    return roles.some((role) => MACOS_ELEMENT_TYPES[role] === type);
+  }
+  if (adapter === 'web-aria') {
+    // Observe lifetime and role in one page task. The embedded provider turns
+    // detached getAttribute requests into an unclassified WebKit exception.
+    const state = await element.execute((control) => {
+      if (!control.isConnected) return null;
+      return {
+        tag: control.tagName.toLowerCase(),
+        role: control.getAttribute('role'),
+        type: control.getAttribute('type'),
+      };
+    });
+    if (state === null) return null;
+    const explicit = state.role?.split(/\s+/)[0];
     if (explicit) return roles.some((role) => role === explicit);
-    if (tag === 'button') return roles.includes('button');
+    if (state.tag === 'button') return roles.includes('button');
     return (
-      tag === 'input' &&
+      state.tag === 'input' &&
       roles.includes('button') &&
-      ['button', 'submit', 'reset', 'image'].includes(
-        (await element.getAttribute('type')) ?? 'text',
-      )
+      ['button', 'submit', 'reset', 'image'].includes(state.type ?? 'text')
     );
   }
+  const tag = (await element.getTagName()).toLowerCase();
   return roles.some((role) =>
     role === 'button'
       ? [
@@ -688,7 +709,9 @@ async function matchesActivationRole(
           'android.widget.button',
           'android.widget.imagebutton',
         ].includes(tag)
-      : tag === 'xcuielementtypemenuitem',
+      : role === 'menuitem'
+        ? tag === 'xcuielementtypemenuitem'
+        : tag === 'xcuielementtypetab',
   );
 }
 
@@ -723,9 +746,13 @@ export async function waitForUniqueByAccessibleName(
         if (roles !== undefined) {
           const retained = await Promise.all(
             matches.map((element) =>
-              matchesActivationRole(target, automationProfile, element, roles),
+              matchesAccessibleRole(target, automationProfile, element, roles),
             ),
           );
+          if (retained.some((match) => match === null))
+            return retryableObservation(
+              new Error('Accessible action detached during role observation'),
+            );
           matches = matches.filter((_, index) => retained[index]);
         }
       } catch (error: unknown) {

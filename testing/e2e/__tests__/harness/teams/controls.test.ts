@@ -50,10 +50,27 @@ function controlsFixture(options: { duplicateButton?: boolean } = {}) {
       reads++;
       return value;
     },
-    execute: async (_script: unknown, question: unknown) =>
-      isPointerAimQuestion(question)
-        ? unobstructedAim(bounds)
-        : JSON.stringify(bounds),
+    async execute(
+      this: { elementId: string },
+      script: unknown,
+      question: unknown,
+    ) {
+      if (isPointerAimQuestion(question)) return unobstructedAim(bounds);
+      if (question !== undefined) return JSON.stringify(bounds);
+      if (typeof script !== 'function')
+        throw Error('Role observation must be a function');
+      return script({
+        isConnected: true,
+        tagName:
+          this.elementId === 'form'
+            ? 'FORM'
+            : this.elementId === 'menuitem'
+              ? 'DIV'
+              : 'BUTTON',
+        getAttribute: (name: string) =>
+          this.elementId === 'menuitem' && name === 'role' ? 'menuitem' : null,
+      });
+    },
     waitForStable: async () => undefined,
     getElement: async () => input,
   };
@@ -64,6 +81,7 @@ function controlsFixture(options: { duplicateButton?: boolean } = {}) {
     getAttribute: async () => null,
   };
   const form = {
+    ...input,
     elementId: 'form',
     getTagName: async () => 'form',
     getAttribute: async () => null,
@@ -85,6 +103,7 @@ function controlsFixture(options: { duplicateButton?: boolean } = {}) {
             getElements: async () => [
               {
                 ...button,
+                elementId: 'menuitem',
                 getTagName: async () => 'div',
                 getAttribute: async () => 'menuitem',
               },
