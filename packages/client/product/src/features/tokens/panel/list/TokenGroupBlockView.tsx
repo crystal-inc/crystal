@@ -100,6 +100,7 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
                   type,
                   prefix: block.prefix,
                   anchor: event.currentTarget.getBoundingClientRect(),
+                  trigger: event.currentTarget,
                 })
               }
             />

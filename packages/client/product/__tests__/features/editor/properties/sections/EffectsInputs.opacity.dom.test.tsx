@@ -101,6 +101,75 @@ function TargetEffects({ target }: { target: SceneTarget }) {
 }
 
 describe('shadow opacity in Properties', () => {
+  it('uses the layer theme for choosing and authoring an opacity reference', async () => {
+    const { doc, user } = await renderWithDoc(
+      <PropertyPanelSelectionHarness ids={['a']} component={EffectsInputs} />,
+      {
+        setup: (doc) => {
+          seed(doc);
+          addTestSet(doc.tokenStore, {
+            id: 'dark',
+            name: 'Dark',
+            tokens: {
+              'local.opacity': {
+                name: 'local.opacity',
+                type: 'opacity',
+                value: { type: 'opacity', source: '0.4' },
+              },
+            },
+          });
+          doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+          doc.tokenThemeStore.createTokenTheme({
+            id: 'light',
+            name: 'Light',
+            groupId: 'scheme',
+            sets: [
+              { setId: 'colors', status: 'enabled' },
+              { setId: 'dark', status: 'disabled' },
+            ],
+          });
+          doc.tokenThemeStore.createTokenTheme({
+            id: 'dark',
+            name: 'Dark',
+            groupId: 'scheme',
+            sets: [
+              { setId: 'colors', status: 'enabled' },
+              { setId: 'dark', status: 'enabled' },
+            ],
+          });
+          doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
+          doc.getPages()[0]!.sceneGraph.updateComponent('a', 'themeOverrides', {
+            overrides: { scheme: 'dark' },
+          });
+        },
+      },
+    );
+    await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Use token reference for Effect 1 opacity',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'local.opacity' }),
+    );
+    await waitFor(() => expect(effect(doc, 'a').color?.a).toBe(0.4));
+    expect(source(doc, 'a')).toMatchObject({
+      source: '{red}',
+      modifier: { type: 'alpha', value: '{local.opacity}' },
+    });
+    const input = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
+    await user.clear(input);
+    await user.type(input, '{{local');
+    expect(
+      await screen.findByRole('button', { name: /local\.opacity/ }),
+    ).toBeTruthy();
+    await user.clear(input);
+    await user.type(input, '{{local.opacity} * 0.5{Enter}');
+    await waitFor(() => expect(effect(doc, 'a').color?.a).toBe(0.2));
+    expect(source(doc, 'a')?.source).toBe('{red}');
+  });
+
   it('edits fresh unbound shadows through the same collection path', async () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness

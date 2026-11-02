@@ -72,6 +72,7 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
         prefix: null,
         anchor: rowRef.current?.getBoundingClientRect() ?? null,
         setId,
+        trigger: null,
       });
       onDone(null);
       return;

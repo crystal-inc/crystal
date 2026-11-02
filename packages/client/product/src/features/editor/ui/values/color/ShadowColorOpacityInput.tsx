@@ -1,4 +1,5 @@
 import type { RGBA } from '@repo/paint';
+import type { SceneTarget } from '@repo/engine/scene';
 import type { PaintEditBinding } from '../../properties/inputs/PaintEditBinding';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
@@ -8,6 +9,7 @@ import { OpacitySourceInput } from './OpacitySourceInput';
 
 export function ShadowColorOpacityInput({
   nodeId,
+  sceneTarget,
   target,
   color,
   label,
@@ -17,6 +19,7 @@ export function ShadowColorOpacityInput({
   onOpacityChange,
 }: {
   readonly nodeId: string;
+  readonly sceneTarget?: SceneTarget;
   readonly target: BindingTarget;
   readonly color: RGBA;
   readonly label: string;
@@ -44,6 +47,7 @@ export function ShadowColorOpacityInput({
       }
       opacity={
         <OpacitySourceInput
+          sceneTarget={sceneTarget}
           label={`${label} opacity`}
           opacity={color.a}
           source={opacitySource}

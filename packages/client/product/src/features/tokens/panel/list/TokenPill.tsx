@@ -87,12 +87,20 @@ export function TokenPill({
     const gesture = pressOf(event);
     if (gesture === 'apply') actions.apply(entry);
     else if (gesture === 'edit')
-      actions.edit(entry, event.currentTarget.getBoundingClientRect());
+      actions.edit(
+        entry,
+        event.currentTarget.getBoundingClientRect(),
+        event.currentTarget,
+      );
   };
 
   const onDoubleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (pressOf(event) === 'edit') return;
-    actions.edit(entry, event.currentTarget.getBoundingClientRect());
+    actions.edit(
+      entry,
+      event.currentTarget.getBoundingClientRect(),
+      event.currentTarget,
+    );
   };
 
   return (
@@ -155,6 +163,7 @@ export function TokenPill({
         moveTargets={moveTargets}
         actions={actions}
         anchor={anchor}
+        trigger={() => buttonRef.current}
       />
     </ContextMenu>
   );

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
 import type { PaintEditBinding } from '../inputs/PaintEditBinding';
 import { Eye, EyeOff, Minus, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { BLACK, type Effect } from '@repo/paint';
@@ -27,6 +28,7 @@ import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
  */
 export function EffectRow({
   nodeId,
+  sceneTarget,
   index,
   effect,
   onUpdate,
@@ -37,6 +39,7 @@ export function EffectRow({
   onRemove,
 }: {
   nodeId: string;
+  sceneTarget?: SceneTarget;
   index: number;
   effect: Effect;
   onUpdate: (patch: Partial<Effect>) => void;
@@ -137,6 +140,7 @@ export function EffectRow({
               if (field === 'color')
                 return (
                   <ShadowColorOpacityInput
+                    sceneTarget={sceneTarget}
                     nodeId={nodeId}
                     target={target('color')}
                     color={effectColor}

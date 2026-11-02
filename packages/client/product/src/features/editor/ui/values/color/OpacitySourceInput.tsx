@@ -1,26 +1,29 @@
 import { useState } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
+import { useTokenResolutionSnapshot } from '@/features/editor/core/tokens/useTokenResolutionSnapshot';
 import { compositeFieldContract, resolveTokenValue } from '@repo/engine/tokens';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { SourceReferencePicker } from '../SourceReferencePicker';
 import { ValueSourceInput } from '../ValueSourceInput';
 
 /** An absent source follows the color alpha; authoring a source overrides it. */
 export function OpacitySourceInput({
   source,
+  sceneTarget,
   opacity,
   onChange,
   onDraftChange,
   label = 'Opacity',
 }: {
   readonly source: string | undefined;
+  readonly sceneTarget?: SceneTarget;
   readonly opacity: number;
   readonly onChange: (source: string | undefined) => void;
   /** Token forms validate the live draft before permitting submission. */
   readonly onDraftChange?: (source: string | undefined) => void;
   readonly label?: string;
 }) {
-  const doc = useWorkspaceDoc();
+  const snapshot = useTokenResolutionSnapshot(sceneTarget);
   const contract = compositeFieldContract('effect', 'opacity');
   const [draft, setDraft] = useState<{
     readonly text: string;
@@ -38,10 +41,14 @@ export function OpacitySourceInput({
     if (next === '') {
       onChange(undefined);
     } else {
+      if (!snapshot) {
+        setError('The layer is not in the active page');
+        return;
+      }
       const resolved = resolveTokenValue(
         { type: 'opacity', source: next },
         'opacity',
-        doc.tokenStore.getFlatResolutionContext(),
+        snapshot.flatContext,
       );
       if (
         resolved.kind !== 'Resolved' ||
@@ -63,6 +70,7 @@ export function OpacitySourceInput({
     <InputRow className='w-24 shrink-0 !gap-0.5 !px-2'>
       <SourceReferencePicker
         source={draft?.text ?? source ?? ''}
+        sceneTarget={sceneTarget}
         grammar='opacity'
         property={contract.property}
         label={label}
@@ -75,6 +83,7 @@ export function OpacitySourceInput({
       >
         <ValueSourceInput
           text={draft?.text ?? display}
+          sceneTarget={sceneTarget}
           onTextChange={(text) => {
             setDraft((previous) => ({
               text,

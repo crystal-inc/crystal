@@ -78,9 +78,9 @@ function Harness({
         query={query}
         editor={editor}
         newRow={newRow}
-        onAddRow={(type: TokenType | null, anchor) => {
+        onAddRow={(type: TokenType | null, anchor, trigger) => {
           if (type !== null && !editsValueInline({ type })) {
-            void editor.openCreate({ type, prefix: null, anchor });
+            void editor.openCreate({ type, prefix: null, anchor, trigger });
             return;
           }
           next.current += 1;

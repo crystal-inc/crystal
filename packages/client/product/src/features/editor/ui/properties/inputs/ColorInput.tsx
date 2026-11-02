@@ -250,6 +250,7 @@ export function ColorInput({
         type: 'color',
         prefix: null,
         anchor,
+        trigger: rootRef.current,
         value: { type: 'color', source: rgbaToHex8(color) },
         returnFocus: field.triggerRef,
         onCreated: (token) => {

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
 import {
   asPureReference,
   parseSource,
@@ -12,6 +13,7 @@ import { insertTokenReference } from '@/features/editor/core/values/autocomplete
 /** The ordinary source input stays editable while its picker inserts references. */
 export function SourceReferencePicker({
   source,
+  sceneTarget,
   grammar,
   property,
   label,
@@ -20,6 +22,7 @@ export function SourceReferencePicker({
   children,
 }: {
   readonly source: string;
+  readonly sceneTarget?: SceneTarget;
   readonly grammar: TokenSourceGrammar;
   readonly property: TokenPropertyTarget;
   readonly label: string;
@@ -53,6 +56,7 @@ export function SourceReferencePicker({
         <TokenPicker
           anchorRect={picker.anchor}
           triggerElement={picker.trigger}
+          sceneTarget={sceneTarget}
           accepts={{ kind: 'source', property }}
           currentPath={asPureReference(source)}
           onPick={({ name }) => {
