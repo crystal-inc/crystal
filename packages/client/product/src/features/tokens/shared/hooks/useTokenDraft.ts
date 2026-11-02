@@ -23,9 +23,9 @@ import {
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { TokenLiveEditSession } from '@/features/editor/core/workspace/projections/TokenLiveEditProjection';
 import {
-  emptyTokenValue,
+  initialTokenValue,
   firstEmptyValueLabel,
-} from '../domain/emptyTokenValue';
+} from '../domain/initialTokenValue';
 import { DEFAULT_CREATE_TOKEN_TYPE } from '../domain/tokenTypeGroups';
 import { useUsageCount } from './useUsageCount';
 
@@ -39,13 +39,8 @@ function computeValidation(
   if (isEmpty) return null;
   const nameCheck = validateName(name);
   if (!nameCheck.ok) return { field: 'name', message: nameCheck.reason };
-  // A Token opens with NO value (`emptyTokenValue`), so the "say what this is
-  // before it can be saved" the name already enforces has to cover the value
-  // too. Without it the form that starts empty would simply ship `''` where it
-  // used to ship `0` — an unresolvable source in the store instead of a wrong
-  // number, which is strictly worse. This runs BEFORE the structural check
-  // because an empty `source` is structurally fine: `validateTokenValue` asks
-  // whether the value has the right SHAPE, not whether anyone filled it in.
+  // Structural validation allows empty sources; required fields must still
+  // be filled, including fields the author clears after receiving defaults.
   const emptySlot = firstEmptyValueLabel(type, value);
   if (emptySlot !== null)
     return { field: 'value', message: `${emptySlot} cannot be empty` };
@@ -61,7 +56,7 @@ interface DraftInit {
   defaultType: TokenType | null;
   /** Group the new Token joins — its path prefix, without a trailing dot. */
   namePrefix?: string | null;
-  /** CREATE only: what the value field opens holding instead of an empty value. */
+  /** CREATE only: what the value field opens holding instead of the type’s initial value. */
   defaultValue?: TokenValue | null;
 }
 
@@ -91,7 +86,7 @@ export interface TokenDraft {
   setName: (name: string) => void;
   setValue: (value: TokenValue) => void;
   setDescription: (description: string) => void;
-  /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's empty value. */
+  /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's initial value. */
   setType: (type: TokenType) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
   /**
@@ -213,10 +208,9 @@ export function useTokenDraft(
   const targetSetId =
     isEditMode && editSetId !== null ? editSetId : (setId ?? '');
   const destinationLookup = useTokenAtPath(targetSetId, path);
-  // EDIT opens on the Token's real value; CREATE opens on the value it was
-  // handed, else on nothing the author has not chosen (`emptyTokenValue`).
+  // Existing values and explicit create prefills take precedence over defaults.
   const initialValue =
-    existing?.value ?? init.defaultValue ?? emptyTokenValue(type);
+    existing?.value ?? init.defaultValue ?? initialTokenValue(type);
   const [value, setValue] = useState<TokenValue>(initialValue);
   const [description, setDescription] = useState(existing?.description ?? '');
   const [updateConsumers, setUpdateConsumers] = useState(true);
@@ -402,10 +396,10 @@ export function useTokenDraft(
     (nextType: TokenType) => {
       // Re-choosing the selected type is not a switch: keep what was typed.
       if (isEditMode || nextType === createType) return;
-      const empty = emptyTokenValue(nextType);
-      draftRef.current.value = empty;
+      const initial = initialTokenValue(nextType);
+      draftRef.current.value = initial;
       setCreateType(nextType);
-      setValue(empty);
+      setValue(initial);
       // A failure reported for the previous type no longer describes the draft.
       setSaveError(null);
     },
@@ -533,7 +527,7 @@ export function useTokenDraft(
   return {
     type,
     name: resolutionError ? (editPath ?? '') : name,
-    value: resolutionError ? emptyTokenValue(type) : value,
+    value: resolutionError ? initialTokenValue(type) : value,
     description: resolutionError ? '' : description,
     updateConsumers,
     isEditMode,

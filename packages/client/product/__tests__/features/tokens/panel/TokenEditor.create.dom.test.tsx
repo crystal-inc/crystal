@@ -10,7 +10,7 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import { getDefaultTokenValue, type TokenType } from '@repo/engine/tokens';
+import type { TokenType } from '@repo/engine/tokens';
 import { getTestToken } from '../../../_tokenTestUtils';
 import { createTarget, renderTokenEditor } from './_tokenEditorHarness';
 
@@ -39,32 +39,12 @@ async function typeName(user: UserEvent, name: string) {
   await user.keyboard(name);
 }
 
-/**
- * A new Token opens with its Value EMPTY, so every case that only cares about
- * the type landing has to say what the Token is worth before Create is offered —
- * the same way it has to say what it is called.
- */
+/** Numeric tokens require an explicit value before Create is offered. */
 async function typeValue(user: UserEvent, value: string) {
   const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
   await user.click(valueInput);
   await user.clear(valueInput);
   await user.keyboard(value);
-}
-
-/** One composite field of the open dialog, addressed by its rendered label. */
-async function typeField(user: UserEvent, label: string, value: string) {
-  const field = screen.getByLabelText(label) as HTMLInputElement;
-  await user.click(field);
-  if (field.tagName === 'BUTTON') {
-    await user.click(
-      await screen.findByRole('option', {
-        name: value === '400' ? 'Regular' : value,
-      }),
-    );
-  } else {
-    await user.clear(field);
-    await user.keyboard(value);
-  }
 }
 
 describe('Token editor — create flow', () => {
@@ -90,7 +70,7 @@ describe('Token editor — create flow', () => {
 
   it('saves the last shadow opacity draft when Create is clicked directly', async () => {
     const { doc, user } = await renderTokenEditor(
-      createTarget({ type: 'effect', value: getDefaultTokenValue('effect') }),
+      createTarget({ type: 'effect' }),
       {
         setup: (doc) => {
           doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
@@ -123,27 +103,69 @@ describe('Token editor — create flow', () => {
     expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.type).toBe('spacing');
   });
 
-  it('stores a composite type directly — there is no grouping to specialize', async () => {
-    const { user, doc } = await openCreateModal('typography');
-
-    await typeName(user, 'heading');
-    // Every required part is blank on open, so the composite is saveable only
-    // once each has been authored.
-    await typeField(user, 'Font family', 'Inter');
-    await typeField(user, 'Font size', '16');
-    await typeField(user, 'Font weight', '400');
-    await typeField(user, 'Line height', '24');
-    await typeField(user, 'Letter spacing', '0');
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Create' })
-        .disabled,
-    ).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Create' }));
-
-    expect(getTestToken(doc.tokenStore, SET_ID, 'heading')?.type).toBe(
-      'typography',
-    );
-  });
+  it.each([
+    {
+      type: 'typography',
+      name: 'heading',
+      expected: {
+        type: 'typography',
+        parts: {
+          fontFamily: 'Inter',
+          fontSize: '16',
+          fontWeight: '400',
+          lineHeight: '24',
+          letterSpacing: '0',
+        },
+      },
+    },
+    {
+      type: 'effect',
+      name: 'shadow.card',
+      expected: {
+        type: 'effect',
+        parts: {
+          type: 'dropShadow',
+          color: '#00000040',
+          x: '0',
+          y: '4',
+          radius: '8',
+          spread: '0',
+        },
+      },
+    },
+  ] as const)(
+    'creates $type with its displayed defaults after naming it',
+    async ({ type, name, expected }) => {
+      const { user, doc } = await openCreateModal(type);
+      expect(screen.getByLabelText('Name')).toHaveProperty('value', '');
+      expect(screen.getByRole('button', { name: 'Create' })).toHaveProperty(
+        'disabled',
+        true,
+      );
+      if (type === 'typography') {
+        expect(screen.getByLabelText('Font family')).toHaveProperty(
+          'value',
+          'Inter',
+        );
+        expect(screen.getByLabelText('Line height')).toHaveProperty(
+          'value',
+          '24',
+        );
+      } else {
+        expect(screen.getByLabelText('X')).toHaveProperty('value', '0');
+        expect(screen.getByLabelText('Y')).toHaveProperty('value', '4');
+      }
+      await typeName(user, name);
+      expect(screen.getByRole('button', { name: 'Create' })).toHaveProperty(
+        'disabled',
+        false,
+      );
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      expect(getTestToken(doc.tokenStore, SET_ID, name)?.value).toEqual(
+        expected,
+      );
+    },
+  );
 
   it('numeric value typed then Create (without Enter/blur-commit) persists the typed value', async () => {
     const { user, doc } = await openCreateModal('spacing');
