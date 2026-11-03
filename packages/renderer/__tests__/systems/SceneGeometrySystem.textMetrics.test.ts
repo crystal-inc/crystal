@@ -24,6 +24,7 @@ import {
 } from '@repo/engine/layout';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
+  materializeSceneGeometry,
   MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
   SceneGeometryProjection,
   SceneGeometrySystem,
@@ -565,6 +566,50 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
           .sort(),
       }),
     ]);
+  });
+
+  it('completes a commit whose text exceeds one interactive pass instead of refusing it', () => {
+    // A commit cannot leave a tail for a later frame, so it may not inherit the
+    // interactive frame's 4,096-byte ceiling: a token Theme switch that recolours
+    // strokes across a page failed whole ("did not converge") at exactly this.
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const nodeIds: string[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      const node = createNode('text', {
+        transform: { x: 0, y: index * 100, width: 300, height: 80, rotation: 0 },
+      });
+      graph.addNode(node);
+      graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+      writeContent(graph, node.id, paragraphJSON('a'.repeat(500)));
+      nodeIds.push(node.id);
+    }
+
+    const result = materializeSceneGeometry(graph, nodeIds);
+
+    expect(result.diagnostics).toEqual([]);
+    expect(provider.requests).toHaveLength(10);
+    for (const id of nodeIds)
+      expect(graph.getNode(id)!.components.transform.width).toBe(130);
+  });
+
+  it('still refuses a commit with text no single synchronous request may measure', () => {
+    const graph = createStandaloneSceneGraph();
+    install(constantProvider({ logicalSize: CANONICAL.logicalSize, firstLine: CANONICAL.firstLine }));
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 300, height: 80, rotation: 0 },
+    });
+    graph.addNode(node);
+    graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+    writeContent(graph, node.id, paragraphJSON('a'.repeat(5000)));
+
+    expect(() => materializeSceneGeometry(graph, [node.id])).toThrow(
+      'Scene geometry projection did not converge',
+    );
   });
 
   it('lets an off-thread caller raise the per-pass text budget, within a hard ceiling', () => {
