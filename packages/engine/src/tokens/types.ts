@@ -1,4 +1,9 @@
 import type { RGBA } from '@repo/paint';
+import type { z } from 'zod';
+import type {
+  colorModifierSchema,
+  colorSpaceSchema,
+} from './tokenValueSchemas';
 
 export type TokenId = string & { readonly __tokenId: unique symbol };
 
@@ -117,7 +122,7 @@ export type ResolvedValue =
  * produces better-looking results across the board) and ignore `space`.
  * Only `mix` honours the requested space via culori.interpolate.
  */
-export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
+export type ColorSpace = z.infer<typeof colorSpaceSchema>;
 
 /**
  * A post-processing modifier applied to a base color token to produce a
@@ -129,28 +134,7 @@ export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
  * tokens (e.g. a "hover" alpha token: `{opacity.hover}`).
  * `color` (for `mix`) is a source string for the mix color.
  */
-export type ColorModifier =
-  | {
-      readonly type: 'lighten';
-      readonly value: string;
-      readonly space: ColorSpace;
-    }
-  | {
-      readonly type: 'darken';
-      readonly value: string;
-      readonly space: ColorSpace;
-    }
-  | {
-      readonly type: 'alpha';
-      readonly value: string;
-      readonly space: ColorSpace;
-    }
-  | {
-      readonly type: 'mix';
-      readonly value: string;
-      readonly space: ColorSpace;
-      readonly color: string;
-    };
+export type ColorModifier = Readonly<z.infer<typeof colorModifierSchema>>;
 
 export type ModifiableType = 'color';
 

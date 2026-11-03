@@ -130,6 +130,7 @@ export {
 } from './resolution';
 export { DEFAULT_BASE_FONT_SIZE } from './narrowing';
 export { parseSource, type ParsedSource } from './source/parseSource';
+export { authoredSourceSchema } from './source/authoredSourceSchema';
 export {
   formatNumberLiteral,
   type ParsedLiteral,

@@ -1,4 +1,3 @@
-import { compositeFieldApplies } from './compositeFieldApplicability';
 import * as Y from 'yjs';
 
 import { parseTokenId } from './identity';
@@ -10,14 +9,9 @@ import {
   TOKEN_TYPE,
   TOKEN_VALUE,
 } from './keys';
-import type {
-  TokenValue,
-  EffectPart,
-  ColorModifier,
-  Token,
-  TokenType,
-} from './types';
+import type { TokenValue, Token, TokenType } from './types';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
+import { persistedTokenValueSchema } from './tokenValueSchemas';
 
 const TOKEN_TYPES = COMPILED_TOKEN_REGISTRY.byType;
 const RECORD_FIELDS = new Set([
@@ -26,19 +20,13 @@ const RECORD_FIELDS = new Set([
   TOKEN_DESCRIPTION,
   TOKEN_VALUE,
 ]);
-const TYPOGRAPHY_FIELDS = new Set([
-  'fontFamily',
-  'fontSize',
-  'fontWeight',
-  'lineHeight',
-  'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
-  'textCase',
-  'textDecoration',
-]);
-const STROKE_FIELDS = new Set(['color', 'width', 'style']);
-const COLOR_SPACES = new Set(['srgb', 'hsl', 'lch', 'p3']);
+// Fixed catalogue, derived once from the immutable compiled Token registry.
+const VALUE_SCHEMAS = new Map(
+  COMPILED_TOKEN_REGISTRY.definitions.map((definition) => [
+    definition.type,
+    persistedTokenValueSchema(definition),
+  ]),
+);
 
 export interface PersistedTokenDecodeBudget {
   visitValueNode(depth: number): void;
@@ -111,7 +99,8 @@ export function decodePersistedTokenRecord(
   accountString(type, options.budget);
 
   const value = clonePersistedValue(record.get(TOKEN_VALUE), options.budget);
-  validateTokenValueShape(type, value);
+  const parsed = VALUE_SCHEMAS.get(type)!.safeParse(value);
+  if (!parsed.success) fail(parsed.error.issues[0]?.message ?? 'invalid value');
 
   const token: Token = {
     ...(id === undefined ? {} : { id }),
@@ -195,106 +184,6 @@ function parseId(value: string) {
     return parseTokenId(value);
   } catch {
     return fail('invalid token id');
-  }
-}
-
-function validateTokenValueShape(type: TokenType, value: unknown): void {
-  const object = requirePlainObject(value, 'value');
-  requireExactString(object, 'type', type);
-  if (type === 'typography' || type === 'stroke' || type === 'effect') {
-    validateCompositeValue(type, object);
-  } else {
-    validatePrimitiveValue(type, object);
-  }
-}
-
-function validatePrimitiveValue(
-  type: TokenType,
-  value: Record<string, unknown>,
-): void {
-  requireExactKeys(
-    value,
-    type === 'color'
-      ? new Set(['type', 'source', 'modifier'])
-      : new Set(['type', 'source']),
-  );
-  requireString(value.source, 'source', true);
-  if (type === 'color' && value.modifier !== undefined)
-    validateColorModifier(value.modifier);
-}
-
-function validateColorModifier(value: unknown): asserts value is ColorModifier {
-  const modifier = requirePlainObject(value, 'color modifier');
-  if (!['lighten', 'darken', 'alpha', 'mix'].includes(String(modifier.type))) {
-    fail('unknown color modifier');
-  }
-  const isMix = modifier.type === 'mix';
-  requireExactKeys(
-    modifier,
-    new Set(
-      isMix ? ['type', 'value', 'space', 'color'] : ['type', 'value', 'space'],
-    ),
-  );
-  requireString(modifier.value, 'modifier value');
-  requireString(modifier.space, 'modifier space');
-  if (!COLOR_SPACES.has(modifier.space)) fail('unknown modifier color space');
-  if (isMix) requireString(modifier.color, 'modifier color');
-}
-
-function validateCompositeValue(
-  type: 'typography' | 'stroke' | 'effect',
-  value: Record<string, unknown>,
-): void {
-  const hasSource = Object.prototype.hasOwnProperty.call(value, 'source');
-  const hasParts = Object.prototype.hasOwnProperty.call(value, 'parts');
-  if (hasSource === hasParts)
-    fail('composite requires exactly one of source or parts');
-  requireExactKeys(
-    value,
-    new Set(hasSource ? ['type', 'source'] : ['type', 'parts']),
-  );
-  if (hasSource) {
-    requireString(value.source, 'source', true);
-    return;
-  }
-  if (type === 'typography')
-    validateStringParts(value.parts, TYPOGRAPHY_FIELDS, 'typography');
-  else if (type === 'stroke')
-    validateStringParts(value.parts, STROKE_FIELDS, 'stroke');
-  else validateEffectParts(value.parts);
-}
-
-function validateStringParts(
-  value: unknown,
-  allowed: ReadonlySet<string>,
-  label: string,
-): void {
-  const parts = requirePlainObject(value, `${label} parts`);
-  requireExactKeys(parts, allowed);
-  for (const part of Object.values(parts)) requireString(part, `${label} part`);
-}
-
-function validateEffectParts(value: unknown): void {
-  validateEffectPart(value);
-}
-
-function validateEffectPart(value: unknown): asserts value is EffectPart {
-  const part = requirePlainObject(value, 'effect part');
-  const schema = TOKEN_TYPES.get('effect')?.value;
-  if (schema?.kind !== 'composite') fail('missing effect schema');
-  const fields = schema.fields.filter((field) =>
-    compositeFieldApplies(field, part),
-  );
-  requireExactKeys(part, new Set(fields.map((field) => field.key)));
-  if (
-    !['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'].includes(
-      String(part.type),
-    )
-  )
-    fail('unknown effect type');
-  for (const field of fields) {
-    if (field.required || part[field.key] !== undefined)
-      requireString(part[field.key], `effect ${field.key}`);
   }
 }
 
@@ -419,34 +308,6 @@ function cloneScalar(
     fail('non-finite number');
   if (typeof value === 'string') accountString(value, budget);
   return value;
-}
-
-function requirePlainObject(
-  value: unknown,
-  label: string,
-): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    fail(`invalid ${label}`);
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null)
-    fail(`invalid ${label}`);
-  return value as Record<string, unknown>;
-}
-
-function requireExactKeys(
-  value: Record<string, unknown>,
-  allowed: ReadonlySet<string>,
-): void {
-  for (const key of Object.keys(value))
-    if (!allowed.has(key)) fail('unknown value field');
-}
-
-function requireExactString(
-  value: Record<string, unknown>,
-  key: string,
-  expected: string,
-): void {
-  if (value[key] !== expected) fail(`mismatched ${key}`);
 }
 
 function requireString(
