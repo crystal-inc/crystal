@@ -1,6 +1,7 @@
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { useCallback, useMemo } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
@@ -19,7 +20,7 @@ import {
   compositeBindingPath,
   type CompositeProperty,
 } from '@/features/editor/core/values/binding';
-import { useNodeValueSources } from '@/features/editor/core/values/hooks';
+import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { PickedToken } from '@/features/tokens/picker/components/TokenPickerBody';
 import { useBindingSurfaces, type BindingSurfaces } from './useBindingSurfaces';
@@ -47,12 +48,15 @@ export function useCompositeTokenBinding({
   effectKey,
   itemIndex,
   currentValue,
+  sourceNode,
 }: {
   readonly nodeId: string | undefined;
   readonly property: CompositeProperty;
   readonly effectKey?: string;
   readonly itemIndex?: number;
   readonly currentValue: TokenValue | null;
+  /** The existing effective property snapshot, supplied by collection readers. */
+  readonly sourceNode?: BaseNode;
 }): CompositeTokenBinding {
   const scene = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
@@ -70,7 +74,10 @@ export function useCompositeTokenBinding({
         : { kind: 'composite', property },
     [property, effectKey, itemIndex],
   );
-  const sources = useNodeValueSources(nodeId ?? '');
+  const ownSources = useNodeValueSources(nodeId ?? '');
+  const sources = sourceNode
+    ? (sourceNode.components.valueSources?.sources ?? {})
+    : ownSources;
   const available = !!nodeId;
   const boundPath = compositeBindingPath(sources, property, effectKey);
 
