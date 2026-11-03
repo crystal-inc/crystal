@@ -59,6 +59,8 @@ export {
 export {
   isPropertySourceTarget,
   preparePropertySource,
+  prepareNumericPropertyValue,
+  type PrepareNumericPropertyValueInput,
   type PreparePropertySourceInput,
   type PreparedPropertySource,
   type PropertySourceEnvironment,

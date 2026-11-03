@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
 import { useTokenResolutionSnapshot } from '@/features/editor/core/tokens/useTokenResolutionSnapshot';
-import { compositeFieldContract, resolveTokenValue } from '@repo/engine/tokens';
+import {
+  compositeFieldContract,
+  prepareNumericPropertyValue,
+} from '@repo/engine/tokens';
+import { toPropertySourceTokenSnapshot } from '@repo/workspace';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { useDraftFieldValidation } from '@repo/ui-kit/hooks';
 import { SourceReferencePicker } from '../SourceReferencePicker';
 import { ValueSourceInput } from '../ValueSourceInput';
 
@@ -23,6 +29,8 @@ export function OpacitySourceInput({
   readonly onDraftChange?: (source: string | undefined) => void;
   readonly label?: string;
 }) {
+  const reportValidation = useDraftFieldValidation();
+  const doc = useWorkspaceDoc();
   const snapshot = useTokenResolutionSnapshot(sceneTarget);
   const contract = compositeFieldContract('effect', 'opacity');
   const [draft, setDraft] = useState<{
@@ -36,32 +44,34 @@ export function OpacitySourceInput({
       ? `${Math.round(numeric * 100)}%`
       : (source ?? `${Math.round(opacity * 100)}%`);
 
-  function commit(text: string) {
+  function validate(text: string): string | null {
     const next = text.trim();
-    if (next === '') {
-      onChange(undefined);
-    } else {
-      if (!snapshot) {
-        setError('The layer is not in the active page');
-        return;
-      }
-      const resolved = resolveTokenValue(
-        { type: 'opacity', source: next },
-        'opacity',
-        snapshot.flatContext,
-      );
-      if (
-        resolved.kind !== 'Resolved' ||
-        typeof resolved.value !== 'number' ||
-        resolved.value < 0 ||
-        resolved.value > 1
-      ) {
-        setError('Expected opacity from 0% to 100% or an opacity token');
-        return;
-      }
-      onChange(next);
-    }
-    setError(null);
+    if (next === '') return null;
+    if (!snapshot) return 'The layer is not in the active page';
+    if (contract === null) return 'Opacity has no Property source contract';
+    const tokenSnapshot = toPropertySourceTokenSnapshot(snapshot);
+    const prepared = prepareNumericPropertyValue({
+      propertyTarget: contract.property,
+      authoredSource: next,
+      grammar: 'opacity',
+      tokenSnapshot:
+        sceneTarget === undefined
+          ? {
+              ...tokenSnapshot,
+              enabledPaths: new Set(tokenSnapshot.values.keys()),
+            }
+          : tokenSnapshot,
+      environment: { baseFontSize: doc.tokenStore.getBaseFontSize() },
+    });
+    return prepared.ok ? null : prepared.error.message;
+  }
+
+  function commit(text: string) {
+    const nextError = validate(text);
+    reportValidation?.(nextError);
+    setError(nextError);
+    if (nextError !== null) return;
+    onChange(text.trim() || undefined);
     setDraft(null);
   }
 
@@ -76,6 +86,7 @@ export function OpacitySourceInput({
         label={label}
         onChange={commit}
         onClearReference={() => {
+          reportValidation?.(null);
           setDraft(null);
           setError(null);
           onChange(undefined);
@@ -85,6 +96,11 @@ export function OpacitySourceInput({
           text={draft?.text ?? display}
           sceneTarget={sceneTarget}
           onTextChange={(text) => {
+            if (reportValidation) {
+              const nextError = validate(text);
+              reportValidation(nextError);
+              setError(nextError);
+            }
             setDraft((previous) => ({
               text,
               originalSource:
@@ -96,6 +112,7 @@ export function OpacitySourceInput({
             if (draft !== null) commit(text);
           }}
           onCancel={() => {
+            reportValidation?.(null);
             if (draft !== null) onDraftChange?.(draft.originalSource);
             setDraft(null);
             setError(null);
