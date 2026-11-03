@@ -107,12 +107,19 @@ const nonNegativeLength = numeric({
   materialization: 'number',
   range: { min: 0 },
 });
-const opacity = numeric({
+/** Ratio sources share the same unit and range contract across Properties and modifiers. */
+export const RATIO_SOURCE_POLICY = {
+  kind: 'numeric',
+  functions: NUMBER_FUNCTIONS,
   units: RATIO_UNITS,
   percentageBasis: 'ratio',
   materialization: 'number',
   range: { min: 0, max: 1 },
-});
+} as const satisfies NumericPropertySourceDefinition;
+const opacity: TokenPropertyContractDefinition = {
+  resolvedKind: 'number',
+  source: RATIO_SOURCE_POLICY,
+};
 
 const atomic = (
   resolvedKind: 'color' | 'boolean' | 'string',

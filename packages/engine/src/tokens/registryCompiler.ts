@@ -15,6 +15,7 @@ import { validateTokenValue } from './validation';
 import type { TokenType } from './types';
 import {
   TOKEN_PROPERTY_CONTRACTS,
+  RATIO_SOURCE_POLICY,
   type CompositePropertySourceDefinition,
   type TokenPropertyContractDefinition,
   type TokenResolvedKind,
@@ -188,8 +189,8 @@ function validatesColorModifier(
   const modifier = parsed.data;
   const numericAuthoring: TokenAuthoringSchema = {
     kind: 'number-source',
-    units: ['unitless', '%'],
-    functions: ['reference', 'arithmetic'],
+    units: RATIO_SOURCE_POLICY.units,
+    functions: RATIO_SOURCE_POLICY.functions,
   };
   if (!validateAuthoredSource('number', modifier.value, numericAuthoring)) {
     return false;

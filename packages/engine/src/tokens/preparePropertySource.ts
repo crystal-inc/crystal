@@ -27,7 +27,6 @@ import type {
 } from '../operations/editIntents';
 import type { BaseNode, ValueSource } from '../nodes/types';
 import { canNodeTypeCarryComponent } from '../nodes/typeConfig/accessors';
-import type { LineHeightValue, LetterSpacingValue } from '../nodes/text/schema';
 import { sceneTargetKey, type SceneTarget } from '../scene/targets';
 import {
   bindingTargetKey,
@@ -37,7 +36,12 @@ import {
 } from './binding/targets';
 import { expectedTypeForTarget } from './binding/scoping';
 import { valueSourceReferences } from './binding/valueSourceEntries';
-import { narrowBoolean, narrowNumber, narrowString } from './narrowing';
+import { narrowBoolean, narrowString } from './narrowing';
+import {
+  materializeNumericPropertyValue,
+  type MaterializedNumericPropertyValue,
+  type NumericPropertyValueIssue,
+} from './numericPropertyValue';
 import { makeEvalContext } from './resolution/context';
 import { applyColorModifier } from './resolution/modifier';
 import {
@@ -57,7 +61,6 @@ import {
   propertyContractForSourceTarget,
   type CompositePropertySourceDefinition,
   type CompositePropertyProjectionTarget,
-  type NumericPropertySourceDefinition,
   type PropertySourceTarget,
 } from './propertyContracts';
 import type {
@@ -96,18 +99,10 @@ export interface PreparePropertySourceInput {
   readonly preserveOverrides?: boolean;
 }
 
-export type MaterializedNumericPropertyValue =
-  | number
-  | LineHeightValue
-  | LetterSpacingValue;
 export type MaterializedAtomicPropertyValue = Paint | RGBA | boolean | string;
 export type MaterializedCompositePropertyValue = Readonly<
   Record<string, unknown>
 >;
-type NumericLiteral =
-  | Extract<ParsedLiteral, { readonly type: 'dimension' }>
-  | Extract<ParsedLiteral, { readonly type: 'fontWeight' }>;
-
 export interface PreparedPropertySource {
   readonly propertyTarget: TokenPropertyTarget;
   readonly bindingTarget: PropertySourceTarget;
@@ -527,55 +522,53 @@ export function prepareNumericPropertyValue(
       input.authoredSource,
       resolution,
     );
-  const resolved = resolution.value;
-  if (!isNumericLiteral(resolved))
-    return failure(
-      input.propertyTarget,
-      'invalid-source',
-      `Cannot resolve '${input.authoredSource}' for '${input.propertyTarget}'`,
-    );
-  const unit = literalUnit(resolved);
-  if (!policy.units.includes(unit)) {
-    return failure(
-      input.propertyTarget,
-      'unsupported-unit',
-      `Unit '${unit}' is not supported for '${input.propertyTarget}'`,
-    );
-  }
-  if (unit === '%' && policy.percentageBasis === 'none') {
-    return failure(
-      input.propertyTarget,
-      'missing-basis',
-      `Raw percentages have no basis for '${input.propertyTarget}'`,
-    );
-  }
+  const materialized = materializeNumericPropertyValue(
+    resolution.value,
+    policy,
+    input.environment.baseFontSize,
+  );
+  if (!materialized.ok)
+    return numericPropertyFailure(input, materialized.error);
+  return { ok: true, value: { resolvedValue: materialized.value, parsed } };
+}
 
-  const materialized = materialize(resolved, policy, input.environment);
-  const comparable =
-    typeof materialized === 'number'
-      ? materialized
-      : 'value' in materialized
-        ? materialized.value
-        : undefined;
-  if (comparable === undefined || !Number.isFinite(comparable)) {
-    return failure(
-      input.propertyTarget,
-      'non-finite',
-      `Source '${input.authoredSource}' produced a non-finite value`,
-    );
+function numericPropertyFailure(
+  input: PrepareNumericPropertyValueInput,
+  error: NumericPropertyValueIssue,
+): Extract<PropertySourceResult, { readonly ok: false }> {
+  const property = input.propertyTarget;
+  switch (error.code) {
+    case 'invalid-source':
+      return failure(
+        property,
+        error.code,
+        `Cannot resolve '${input.authoredSource}' for '${property}'`,
+      );
+    case 'unsupported-unit':
+      return failure(
+        property,
+        error.code,
+        `Unit '${error.unit}' is not supported for '${property}'`,
+      );
+    case 'missing-basis':
+      return failure(
+        property,
+        error.code,
+        `Raw percentages have no basis for '${property}'`,
+      );
+    case 'non-finite':
+      return failure(
+        property,
+        error.code,
+        `Source '${input.authoredSource}' produced a non-finite value`,
+      );
+    case 'out-of-range':
+      return failure(
+        property,
+        error.code,
+        `Source '${input.authoredSource}' is outside the range for '${property}'`,
+      );
   }
-  if (
-    (policy.range?.min !== undefined && comparable < policy.range.min) ||
-    (policy.range?.max !== undefined && comparable > policy.range.max)
-  ) {
-    return failure(
-      input.propertyTarget,
-      'out-of-range',
-      `Source '${input.authoredSource}' is outside the range for '${input.propertyTarget}'`,
-    );
-  }
-
-  return { ok: true, value: { resolvedValue: materialized, parsed } };
 }
 
 function prepareAtomic(
@@ -1503,35 +1496,6 @@ function sourceResolutionType(
     if (value) return value.type;
   }
   return grammar as TokenType;
-}
-
-function isNumericLiteral(literal: ParsedLiteral): literal is NumericLiteral {
-  return literal.type === 'dimension' || literal.type === 'fontWeight';
-}
-
-function literalUnit(
-  literal: NumericLiteral,
-): NumericPropertySourceDefinition['units'][number] {
-  if (literal.type === 'fontWeight') return 'unitless';
-  return literal.unit ?? 'unitless';
-}
-
-function materialize(
-  literal: NumericLiteral,
-  policy: NumericPropertySourceDefinition,
-  environment: PropertySourceEnvironment,
-): MaterializedNumericPropertyValue {
-  if (
-    literal.type === 'dimension' &&
-    literal.unit === '%' &&
-    policy.percentageBasis === 'text'
-  ) {
-    return { unit: 'percent', value: literal.value };
-  }
-  const value = narrowNumber(literal, environment.baseFontSize);
-  if (policy.materialization === 'line-height') return { unit: 'px', value };
-  if (policy.materialization === 'letter-spacing') return { unit: 'px', value };
-  return value;
 }
 
 function isTrivialLiteral(parsed: ParsedSource): boolean {
