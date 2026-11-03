@@ -85,6 +85,8 @@ export interface TokenDraft {
   // handlers
   setName: (name: string) => void;
   setValue: (value: TokenValue) => void;
+  /** Validation owned by a field whose visible draft has not been committed yet. */
+  setInputError: (fieldId: string, error: string | null) => void;
   setDescription: (description: string) => void;
   /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's initial value. */
   setType: (type: TokenType) => void;
@@ -215,6 +217,19 @@ export function useTokenDraft(
   const [description, setDescription] = useState(existing?.description ?? '');
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [inputErrors, setInputErrors] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
+  const inputErrorsRef = useRef(inputErrors);
+  const setInputError = useCallback((fieldId: string, error: string | null) => {
+    const current = inputErrorsRef.current;
+    if ((current.get(fieldId) ?? null) === error) return;
+    const next = new Map(current);
+    if (error === null) next.delete(fieldId);
+    else next.set(fieldId, error);
+    inputErrorsRef.current = next;
+    setInputErrors(next);
+  }, []);
   const liveEditRef = useRef<TokenLiveEditSession | null>(null);
   const pendingCommit = useRef<Promise<boolean> | null>(null);
   const draftRef = useRef({
@@ -235,6 +250,7 @@ export function useTokenDraft(
    * flush time from the store, so it never depends on a stale render.
    */
   const isPendingEditCommittable = useCallback((): boolean => {
+    if (inputErrorsRef.current.size > 0) return false;
     if (editSetId === null || editPath === null || editTokenId === null)
       return false;
     const located = doc.tokenStore.getTokenLocation(editTokenId);
@@ -431,7 +447,12 @@ export function useTokenDraft(
   // and surface errors via the broken-ref badge. Plain const — the React
   // Compiler memoizes it (a manual useMemo on the derived `type` tripped
   // preserve-manual-memoization).
-  const validation = computeValidation(isEmpty, name, type, value);
+  const inputError = inputErrors.values().next().value;
+  const validation =
+    computeValidation(isEmpty, name, type, value) ??
+    (inputError === undefined
+      ? null
+      : { field: 'value' as const, message: inputError });
 
   const validationError = validation?.message ?? null;
   const validationField = validation?.field ?? null;
@@ -455,6 +476,7 @@ export function useTokenDraft(
     // that submits, before React has re-rendered. Name and description are
     // pushed on every keystroke, so this render already holds them.
     const latestValue = draftRef.current.value;
+    if (inputErrorsRef.current.size > 0) return { invalid: true };
     // An untouched edit has nothing to write, whatever its stored state.
     if (isEditMode && draftRef.current.dirty.size === 0) return {};
     if (
@@ -543,6 +565,7 @@ export function useTokenDraft(
     usageTotal,
     setName: setDraftName,
     setValue: setDraftValue,
+    setInputError,
     setDescription: setDraftDescription,
     setType: setDraftType,
     setUpdateConsumers: setDraftUpdateConsumers,
