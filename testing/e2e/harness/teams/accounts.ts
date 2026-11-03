@@ -23,6 +23,7 @@ import {
   messageLinkForPath,
 } from '../../services/authStack/mailpit.ts';
 import { teamsUi, TEAMS_TIMEOUT, type TeamsBrowser } from './catalog.ts';
+import { scrollOnboardingSkipIntoView } from './onboarding.ts';
 
 export interface AccountCredentials {
   readonly email: string;
@@ -145,12 +146,13 @@ export async function finishE2EOnboarding(
     dashboard: false,
     question: null,
     skipReady: false,
+    skipNeedsScroll: false,
   };
   for (let step = 0; step < 6; step++) {
     await driver.waitUntil(
       async () => {
         state = await observe();
-        return state.dashboard || state.skipReady;
+        return state.dashboard || state.skipReady || state.skipNeedsScroll;
       },
       {
         timeout: TEAMS_TIMEOUT,
@@ -160,6 +162,23 @@ export async function finishE2EOnboarding(
     );
     if (state.dashboard) return;
     const before = state.question;
+    if (state.skipNeedsScroll) {
+      await scrollOnboardingSkipIntoView(driver);
+      await driver.waitUntil(
+        async () => {
+          state = await observe();
+          return state.dashboard || state.skipReady;
+        },
+        {
+          timeout: TEAMS_TIMEOUT,
+          timeoutMsg:
+            'Onboarding Skip must become reachable after explicit scrolling',
+        },
+      );
+      if (state.dashboard) return;
+      if (state.question !== before)
+        throw new Error('Onboarding question changed while preparing its Skip');
+    }
     if (native) await nativeTeamsClick('Skip');
     else await teamsUi(driver).activate(teamsUi(driver).control('Skip'));
     await driver.waitUntil(
