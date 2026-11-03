@@ -1,3 +1,4 @@
+export { resolvePropertySourceNode } from './resolvePropertySourceNode';
 /**
  * `@repo/engine/tokens` — the whole Token domain: the type registry and the
  * Property contracts derived from it, plus the CRDT-backed `TokenStore` that
@@ -58,16 +59,18 @@ export {
 export {
   isPropertySourceTarget,
   preparePropertySource,
+  prepareNumericPropertyValue,
+  type PrepareNumericPropertyValueInput,
   type PreparePropertySourceInput,
   type PreparedPropertySource,
   type PropertySourceEnvironment,
   type PropertySourceError,
   type PropertySourceResult,
   type PropertySourceTokenSnapshot,
-  type MaterializedNumericPropertyValue,
   type MaterializedAtomicPropertyValue,
   type PropertySourceSceneTarget,
 } from './preparePropertySource';
+export type { MaterializedNumericPropertyValue } from './numericPropertyValue';
 export type {
   AtomicTokenType,
   CompositeTokenType,
@@ -127,6 +130,7 @@ export {
 } from './resolution';
 export { DEFAULT_BASE_FONT_SIZE } from './narrowing';
 export { parseSource, type ParsedSource } from './source/parseSource';
+export { authoredSourceSchema } from './source/authoredSourceSchema';
 export {
   formatNumberLiteral,
   type ParsedLiteral,
@@ -242,5 +246,12 @@ export {
   type DuplicateGroupPrefixAllocation,
 } from './pathAllocation';
 export { defaultTargetsForToken, compatibleTargetsForToken } from './apply';
-export { hasSource, hasParts, isMultiShadow } from './predicates';
+export { hasSource, hasParts } from './predicates';
 export { forEachSource, mapSources } from './walk';
+
+export {
+  compositeFieldsForParts,
+  compositeFieldContract,
+} from './compositeFields';
+
+export { effectTargetIndex } from './effectTargetIndex';

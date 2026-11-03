@@ -139,6 +139,11 @@ rfd = { path = "vendor/rfd" }
 # Based on https://github.com/tauri-apps/wry/pull/1716 until the fix ships upstream.
 wry = { path = "vendor/wry" }
 
+# Build-time proc-macro libraries must remain loadable by macOS dyld.
+# Rust 1.96 stripping can misalign LINKEDIT: https://github.com/rust-lang/rust/issues/157750
+[profile.release.build-override]
+strip = "none"
+
 # Managed provider binaries are hundreds of MB. Keep full integrity checks fast
 # in native dev without optimizing away debugging in the application itself.
 [profile.dev.package.sha2]

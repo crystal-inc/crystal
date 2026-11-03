@@ -32,6 +32,7 @@ fontFamily forge.font { body: "Archivo"; }`)).toEqual({
       { path: 'ink', type: 'color', value: { type: 'color', source: '#111' } },
       { path: 'brand.color.soft', type: 'color', value: { type: 'color', source: '{ink}', modifier: { type: 'alpha', value: '0.5', space: 'srgb' } }, description: 'Half; ink' },
       { path: 'brand.type.heading', type: 'typography', value: { type: 'typography', parts: { fontFamily: 'Inter', fontSize: '56' } } },
+      { path: 'brand.effect.blur', type: 'effect', value: { type: 'effect', parts: { type: 'backgroundBlur', radius: '12' } } },
       { path: 'weird:path', type: 'number', value: { type: 'number', source: '2' } },
     ];
     const printed = bodyOf(tokens);

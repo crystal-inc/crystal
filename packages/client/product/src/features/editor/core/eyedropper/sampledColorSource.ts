@@ -54,7 +54,7 @@ function tokenSource(
   return token &&
     (token.type === 'color' ||
       token.type === 'stroke' ||
-      token.type === 'shadow')
+      token.type === 'effect')
     ? { path, type: token.type, source }
     : null;
 }

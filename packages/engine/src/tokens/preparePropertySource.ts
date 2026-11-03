@@ -1,3 +1,5 @@
+import { effectTargetIndex } from './effectTargetIndex';
+import { compositeFieldsForParts } from './compositeFields';
 import type * as Y from 'yjs';
 import {
   remapTextFillScopeSources,
@@ -24,7 +26,7 @@ import type {
   UpdateCollectionItemIntent,
 } from '../operations/editIntents';
 import type { BaseNode, ValueSource } from '../nodes/types';
-import type { LineHeightValue, LetterSpacingValue } from '../nodes/text/schema';
+import { canNodeTypeCarryComponent } from '../nodes/typeConfig/accessors';
 import { sceneTargetKey, type SceneTarget } from '../scene/targets';
 import {
   bindingTargetKey,
@@ -34,7 +36,12 @@ import {
 } from './binding/targets';
 import { expectedTypeForTarget } from './binding/scoping';
 import { valueSourceReferences } from './binding/valueSourceEntries';
-import { narrowBoolean, narrowNumber, narrowString } from './narrowing';
+import { narrowBoolean, narrowString } from './narrowing';
+import {
+  materializeNumericPropertyValue,
+  type MaterializedNumericPropertyValue,
+  type NumericPropertyValueIssue,
+} from './numericPropertyValue';
 import { makeEvalContext } from './resolution/context';
 import { applyColorModifier } from './resolution/modifier';
 import {
@@ -44,14 +51,16 @@ import {
 import type { ResolutionResult } from './resolution/types';
 import { asPureReference, findReferences } from './source/references';
 import { parseSource, type ParsedSource } from './source/parseSource';
-import type { ParsedLiteral } from './source/literalParsers';
+import type {
+  ParsedLiteral,
+  TokenSourceGrammar,
+} from './source/literalParsers';
 import type { ColorModifier, Token, TokenType } from './types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
   propertyContractForSourceTarget,
   type CompositePropertySourceDefinition,
   type CompositePropertyProjectionTarget,
-  type NumericPropertySourceDefinition,
   type PropertySourceTarget,
 } from './propertyContracts';
 import type {
@@ -86,20 +95,14 @@ export interface PreparePropertySourceInput {
   readonly textRangeReference?: Y.XmlFragment;
   /** Property-owned modifier applied after all Token-owned modifiers resolve. */
   readonly modifier?: ColorModifier;
+  /** Refresh follows existing legs; explicit apply/reset replaces overrides. */
+  readonly preserveOverrides?: boolean;
 }
 
-export type MaterializedNumericPropertyValue =
-  | number
-  | LineHeightValue
-  | LetterSpacingValue;
 export type MaterializedAtomicPropertyValue = Paint | RGBA | boolean | string;
 export type MaterializedCompositePropertyValue = Readonly<
   Record<string, unknown>
 >;
-type NumericLiteral =
-  | Extract<ParsedLiteral, { readonly type: 'dimension' }>
-  | Extract<ParsedLiteral, { readonly type: 'fontWeight' }>;
-
 export interface PreparedPropertySource {
   readonly propertyTarget: TokenPropertyTarget;
   readonly bindingTarget: PropertySourceTarget;
@@ -151,6 +154,8 @@ export function isPropertySourceTarget(target: PropertySourceTarget): boolean {
 export function preparePropertySource(
   input: PreparePropertySourceInput,
 ): PropertySourceResult {
+  const modifierResult = validatePropertyAlphaModifier(input);
+  if (!modifierResult.ok) return modifierResult;
   const target = input.bindingTarget;
   const node = input.currentNode;
   if (
@@ -158,11 +163,11 @@ export function preparePropertySource(
     target.kind !== 'fill' ||
     node?.components.text === undefined
   )
-    return preparePropertySourceWithTypes(input);
+    return preparePropertySourceValue(input);
   const contract = propertyContractForSourceTarget(target);
   const reference = input.textRangeReference ?? node.components.text.doc;
   if (input.authoredSource === null) {
-    const prepared = preparePropertySourceWithTypes(input);
+    const prepared = preparePropertySourceValue(input);
     if (!prepared.ok) return prepared;
     return {
       ok: true,
@@ -217,7 +222,7 @@ export function preparePropertySource(
     { kind: 'value', value: fills },
     reference,
   );
-  const prepared = preparePropertySourceWithTypes({
+  const prepared = preparePropertySourceValue({
     ...input,
     bindingTarget: normalizedTarget,
     currentNode: projected,
@@ -253,14 +258,13 @@ export function preparePropertySource(
   };
 }
 
-function preparePropertySourceWithTypes(
+function preparePropertySourceValue(
   input: PreparePropertySourceInput,
-  projectedTypes?: readonly TokenType[],
 ): PropertySourceResult {
   const contract = propertyContractForSourceTarget(input.bindingTarget);
   const domainContract = TOKEN_DOMAIN.forProperty(contract.property);
   const policy = contract.source;
-  if (!policy || (!domainContract && projectedTypes === undefined)) {
+  if (!policy || !domainContract) {
     return failure(
       contract.property,
       'incompatible-property',
@@ -287,43 +291,46 @@ function preparePropertySourceWithTypes(
   }
 
   const authoredSource = input.authoredSource;
-  const sourceDependencies = findReferences(authoredSource);
   const dependencies = valueSourceReferences(sourceMetadata(input));
-  const compatibleTypes = projectedTypes ?? domainContract!.types;
-  const missingDependency = sourceDependencies.find(
-    (path) => !input.tokenSnapshot.values.has(path),
+  if (policy.kind === 'numeric') {
+    const result = prepareNumericPropertyValue({
+      propertyTarget: contract.property,
+      authoredSource,
+      grammar: expectedTypeForTarget(atomicBindingTarget(input)),
+      tokenSnapshot: input.tokenSnapshot,
+      environment: input.environment,
+    });
+    if (!result.ok) return result;
+    const { resolvedValue: materialized, parsed } = result.value;
+    const source = isTrivialLiteral(parsed) ? null : sourceMetadata(input);
+    const bindingIntent: SetBindingSourceIntent | ClearBindingIntent = source
+      ? {
+          kind: 'set-binding-source',
+          target: input.sceneTarget,
+          binding: atomicBindingTarget(input),
+          source,
+        }
+      : clearBindingIntent(input);
+    return {
+      ok: true,
+      value: {
+        propertyTarget: contract.property,
+        bindingTarget: input.bindingTarget,
+        authoredSource,
+        dependencies,
+        resolvedValue: materialized,
+        source,
+        intents: [...materializedIntents(input, materialized), bindingIntent],
+      },
+    };
+  }
+  const admitted = validatePropertySourceReferences(
+    authoredSource,
+    contract.property,
+    input.tokenSnapshot,
   );
-  if (missingDependency !== undefined) {
-    return failure(
-      contract.property,
-      'missing-reference',
-      `Token '${missingDependency}' does not exist`,
-    );
-  }
-  const referenceOnlyDependency = sourceDependencies.find(
-    (path) =>
-      input.tokenSnapshot.values.has(path) &&
-      !input.tokenSnapshot.enabledPaths.has(path),
-  );
-  if (referenceOnlyDependency !== undefined) {
-    return failure(
-      contract.property,
-      'reference-only',
-      `Token '${referenceOnlyDependency}' belongs to a reference-only Set`,
-    );
-  }
-  const incompatibleDependency = sourceDependencies.find((path) => {
-    const value = input.tokenSnapshot.values.get(path);
-    return value !== undefined && !compatibleTypes.includes(value.type);
-  });
-  if (incompatibleDependency !== undefined) {
-    const type = input.tokenSnapshot.values.get(incompatibleDependency)!.type;
-    return failure(
-      contract.property,
-      'incompatible-type',
-      `Token '${incompatibleDependency}' of type '${type}' is incompatible with '${contract.property}'`,
-    );
-  }
+  if (!admitted.ok) return admitted;
+  const { sourceDependencies } = admitted;
 
   if (policy.kind === 'composite') {
     const context = tokenContext(input.tokenSnapshot.values);
@@ -355,7 +362,12 @@ function preparePropertySourceWithTypes(
     return prepareComposite(input, contract.property, dependencies, policy);
   }
 
-  const resolutionType = sourceResolutionType(input, sourceDependencies);
+  const resolutionType = sourceResolutionType(
+    authoredSource,
+    sourceDependencies,
+    input.tokenSnapshot,
+    expectedTypeForTarget(atomicBindingTarget(input)),
+  );
   const parsed = parseSource(authoredSource, resolutionType);
   if (parsed.kind === 'invalid') {
     return failure(
@@ -364,100 +376,199 @@ function preparePropertySourceWithTypes(
       `Cannot parse '${authoredSource}' for '${contract.property}'`,
     );
   }
-
-  const context = tokenContext(input.tokenSnapshot.values);
   const resolution = resolvePrimitiveSourceLiteralResult(
     authoredSource,
     resolutionType,
-    context,
+    tokenContext(input.tokenSnapshot.values),
     input.environment.baseFontSize,
   );
-  if (resolution.kind !== 'Resolved') {
+  if (resolution.kind !== 'Resolved')
     return resolutionFailure(contract.property, authoredSource, resolution);
-  }
-  const resolved = resolution.value;
+  return prepareAtomic(
+    input,
+    contract.property,
+    contract.resolvedKind,
+    policy.options,
+    dependencies,
+    resolution.value,
+  );
+}
 
-  if (policy.kind === 'atomic') {
-    return prepareAtomic(
-      input,
-      contract.property,
-      contract.resolvedKind,
-      policy.options,
-      dependencies,
-      resolved,
+function validatePropertySourceReferences(
+  authoredSource: string,
+  propertyTarget: TokenPropertyTarget,
+  tokenSnapshot: PropertySourceTokenSnapshot,
+):
+  | { readonly ok: true; readonly sourceDependencies: readonly string[] }
+  | Extract<PropertySourceResult, { readonly ok: false }> {
+  const sourceDependencies = findReferences(authoredSource);
+  const compatibleTypes = TOKEN_DOMAIN.forProperty(propertyTarget)?.types ?? [];
+  const missingDependency = sourceDependencies.find(
+    (path) => !tokenSnapshot.values.has(path),
+  );
+  if (missingDependency !== undefined) {
+    return failure(
+      propertyTarget,
+      'missing-reference',
+      `Token '${missingDependency}' does not exist`,
     );
   }
-  if (!isNumericLiteral(resolved)) {
+  const referenceOnlyDependency = sourceDependencies.find(
+    (path) =>
+      tokenSnapshot.values.has(path) && !tokenSnapshot.enabledPaths.has(path),
+  );
+  if (referenceOnlyDependency !== undefined) {
     return failure(
-      contract.property,
+      propertyTarget,
+      'reference-only',
+      `Token '${referenceOnlyDependency}' belongs to a reference-only Set`,
+    );
+  }
+  const incompatibleDependency = sourceDependencies.find((path) => {
+    const value = tokenSnapshot.values.get(path);
+    return value !== undefined && !compatibleTypes.includes(value.type);
+  });
+  if (incompatibleDependency !== undefined) {
+    const type = tokenSnapshot.values.get(incompatibleDependency)!.type;
+    return failure(
+      propertyTarget,
+      'incompatible-type',
+      `Token '${incompatibleDependency}' of type '${type}' is incompatible with '${propertyTarget}'`,
+    );
+  }
+
+  return { ok: true, sourceDependencies };
+}
+
+function validatePropertyAlphaModifier(
+  input: PreparePropertySourceInput,
+):
+  | { readonly ok: true }
+  | Extract<PropertySourceResult, { readonly ok: false }> {
+  if (input.authoredSource === null || input.modifier?.type !== 'alpha')
+    return { ok: true };
+  const result = prepareNumericPropertyValue({
+    propertyTarget: 'appearance.opacity',
+    authoredSource: input.modifier.value,
+    grammar: 'opacity',
+    tokenSnapshot: input.tokenSnapshot,
+    environment: input.environment,
+  });
+  return result.ok
+    ? { ok: true }
+    : failure(
+        propertyContractForSourceTarget(input.bindingTarget).property,
+        result.error.code,
+        result.error.message,
+      );
+}
+
+export interface PrepareNumericPropertyValueInput {
+  readonly propertyTarget: TokenPropertyTarget;
+  readonly authoredSource: string;
+  readonly grammar: TokenSourceGrammar;
+  readonly tokenSnapshot: PropertySourceTokenSnapshot;
+  readonly environment: PropertySourceEnvironment;
+}
+
+/** Prepare a numeric Property's value before scene edit planning or field commits. */
+export function prepareNumericPropertyValue(
+  input: PrepareNumericPropertyValueInput,
+):
+  | {
+      readonly ok: true;
+      readonly value: {
+        readonly resolvedValue: MaterializedNumericPropertyValue;
+        readonly parsed: ParsedSource;
+      };
+    }
+  | Extract<PropertySourceResult, { readonly ok: false }> {
+  const policy = TOKEN_DOMAIN.forProperty(input.propertyTarget)?.source;
+  if (policy?.kind !== 'numeric')
+    return failure(
+      input.propertyTarget,
+      'incompatible-property',
+      'Property has no numeric source contract',
+    );
+  const admitted = validatePropertySourceReferences(
+    input.authoredSource,
+    input.propertyTarget,
+    input.tokenSnapshot,
+  );
+  if (!admitted.ok) return admitted;
+  const { sourceDependencies } = admitted;
+  const resolutionType = sourceResolutionType(
+    input.authoredSource,
+    sourceDependencies,
+    input.tokenSnapshot,
+    input.grammar,
+  );
+  const parsed = parseSource(input.authoredSource, resolutionType);
+  if (parsed.kind === 'invalid')
+    return failure(
+      input.propertyTarget,
       'invalid-source',
-      `Cannot resolve '${authoredSource}' for '${contract.property}'`,
+      `Cannot parse '${input.authoredSource}' for '${input.propertyTarget}'`,
     );
-  }
+  const resolution = resolvePrimitiveSourceLiteralResult(
+    input.authoredSource,
+    resolutionType,
+    tokenContext(input.tokenSnapshot.values),
+    input.environment.baseFontSize,
+  );
+  if (resolution.kind !== 'Resolved')
+    return resolutionFailure(
+      input.propertyTarget,
+      input.authoredSource,
+      resolution,
+    );
+  const materialized = materializeNumericPropertyValue(
+    resolution.value,
+    policy,
+    input.environment.baseFontSize,
+  );
+  if (!materialized.ok)
+    return numericPropertyFailure(input, materialized.error);
+  return { ok: true, value: { resolvedValue: materialized.value, parsed } };
+}
 
-  const unit = literalUnit(resolved);
-  if (!policy.units.includes(unit)) {
-    return failure(
-      contract.property,
-      'unsupported-unit',
-      `Unit '${unit}' is not supported for '${contract.property}'`,
-    );
+function numericPropertyFailure(
+  input: PrepareNumericPropertyValueInput,
+  error: NumericPropertyValueIssue,
+): Extract<PropertySourceResult, { readonly ok: false }> {
+  const property = input.propertyTarget;
+  switch (error.code) {
+    case 'invalid-source':
+      return failure(
+        property,
+        error.code,
+        `Cannot resolve '${input.authoredSource}' for '${property}'`,
+      );
+    case 'unsupported-unit':
+      return failure(
+        property,
+        error.code,
+        `Unit '${error.unit}' is not supported for '${property}'`,
+      );
+    case 'missing-basis':
+      return failure(
+        property,
+        error.code,
+        `Raw percentages have no basis for '${property}'`,
+      );
+    case 'non-finite':
+      return failure(
+        property,
+        error.code,
+        `Source '${input.authoredSource}' produced a non-finite value`,
+      );
+    case 'out-of-range':
+      return failure(
+        property,
+        error.code,
+        `Source '${input.authoredSource}' is outside the range for '${property}'`,
+      );
   }
-  if (unit === '%' && policy.percentageBasis === 'none') {
-    return failure(
-      contract.property,
-      'missing-basis',
-      `Raw percentages have no basis for '${contract.property}'`,
-    );
-  }
-
-  const materialized = materialize(resolved, policy, input.environment);
-  const comparable =
-    typeof materialized === 'number'
-      ? materialized
-      : 'value' in materialized
-        ? materialized.value
-        : undefined;
-  if (comparable === undefined || !Number.isFinite(comparable)) {
-    return failure(
-      contract.property,
-      'non-finite',
-      `Source '${authoredSource}' produced a non-finite value`,
-    );
-  }
-  if (
-    (policy.range?.min !== undefined && comparable < policy.range.min) ||
-    (policy.range?.max !== undefined && comparable > policy.range.max)
-  ) {
-    return failure(
-      contract.property,
-      'out-of-range',
-      `Source '${authoredSource}' is outside the range for '${contract.property}'`,
-    );
-  }
-
-  const source = isTrivialLiteral(parsed) ? null : sourceMetadata(input);
-  const bindingIntent: SetBindingSourceIntent | ClearBindingIntent = source
-    ? {
-        kind: 'set-binding-source',
-        target: input.sceneTarget,
-        binding: atomicBindingTarget(input),
-        source,
-      }
-    : clearBindingIntent(input);
-
-  return {
-    ok: true,
-    value: {
-      propertyTarget: contract.property,
-      bindingTarget: input.bindingTarget,
-      authoredSource,
-      dependencies,
-      resolvedValue: materialized,
-      source,
-      intents: [...materializedIntents(input, materialized), bindingIntent],
-    },
-  };
 }
 
 function prepareAtomic(
@@ -469,7 +580,7 @@ function prepareAtomic(
     | 'boolean'
     | 'string'
     | 'typography'
-    | 'shadow'
+    | 'effect'
     | 'stroke',
   options: readonly string[] | undefined,
   dependencies: readonly string[],
@@ -583,8 +694,8 @@ function prepareComposite(
   const expectedType =
     propertyTarget === 'text.typography'
       ? 'typography'
-      : propertyTarget === 'effect.boxShadow'
-        ? 'shadow'
+      : propertyTarget === 'effect.all'
+        ? 'effect'
         : 'stroke';
   const value = referencedCompositeValue(input, expectedType);
   if (!value || !('parts' in value) || value.parts === undefined) {
@@ -603,8 +714,8 @@ function prepareComposite(
       policy,
     );
   }
-  if (expectedType === 'shadow') {
-    return prepareShadow(
+  if (expectedType === 'effect') {
+    return prepareEffect(
       input,
       propertyTarget,
       dependencies,
@@ -663,15 +774,12 @@ function prepareComposite(
         `Typography part '${field.key}' has no Property target`,
       );
     }
-    const preparedPart = preparePropertySourceWithTypes(
-      {
-        ...input,
-        bindingTarget,
-        authoredSource: authoredPart,
-        modifier: undefined,
-      },
-      field.type === undefined ? [] : [field.type],
-    );
+    const preparedPart = preparePropertySourceValue({
+      ...input,
+      bindingTarget,
+      authoredSource: authoredPart,
+      modifier: undefined,
+    });
     if (!preparedPart.ok) {
       return failure(
         propertyTarget,
@@ -780,19 +888,15 @@ function prepareBorder(
         `Border part '${field.key}' has no Property target`,
       );
     }
-    const result = preparePropertySourceWithTypes(
-      {
-        ...input,
-        bindingTarget,
-        authoredSource: authoredPart,
-        modifier:
-          propertyContractForSourceTarget(bindingTarget).resolvedKind ===
-          'color'
-            ? input.modifier
-            : undefined,
-      },
-      field.type === undefined ? [] : [field.type],
-    );
+    const result = preparePropertySourceValue({
+      ...input,
+      bindingTarget,
+      authoredSource: authoredPart,
+      modifier:
+        propertyContractForSourceTarget(bindingTarget).resolvedKind === 'color'
+          ? input.modifier
+          : undefined,
+    });
     if (!result.ok) {
       return compositePartFailure(propertyTarget, field.key, result);
     }
@@ -844,187 +948,213 @@ function prepareBorder(
   );
 }
 
-function prepareShadow(
+function prepareEffect(
   input: PreparePropertySourceInput,
   propertyTarget: TokenPropertyTarget,
   dependencies: readonly string[],
   rawParts: unknown,
   policy: CompositePropertySourceDefinition,
 ): PropertySourceResult {
-  const authored = (
-    Array.isArray(rawParts) ? rawParts : [rawParts]
-  ) as readonly Record<string, string | undefined>[];
-  const currentEffects = input.currentNode?.components.effects?.effects;
-  const currentShadows = currentEffects?.filter(
-    (effect) => effect.type === 'dropShadow' || effect.type === 'innerShadow',
-  );
-  const evaluationShadow = currentShadows?.[0];
-  if (!currentEffects || !evaluationShadow || authored.length === 0) {
-    return failure(
-      propertyTarget,
-      'incompatible-target-shape',
-      'Box Shadow requires an existing shadow target',
-    );
-  }
-  const occupiedEffectIds = new Set(
-    currentEffects.flatMap((effect) =>
-      effect.referenceId ? [effect.referenceId] : [],
-    ),
-  );
-  const allocatedEffectIds = new Set<string>();
-  const effectKeys = authored.map((_, index) => {
-    const existing = currentShadows[index]?.referenceId;
-    if (existing) return existing;
-    const key = stableCompositeItemId(
-      input,
-      `box-shadow-${index}`,
-      new Set([...occupiedEffectIds, ...allocatedEffectIds]),
-    );
-    allocatedEffectIds.add(key);
-    return key;
-  });
-  const evaluationKey = effectKeys[0]!;
-  const resolved: Record<string, unknown>[] = [];
-  const nextShadows: Effect[] = [];
-  const sourceIntents: EditIntent[] = [];
-  const definition = compositeSchemaForType('shadow');
-  if (!definition) {
+  if (!rawParts || typeof rawParts !== 'object' || Array.isArray(rawParts)) {
     return failure(
       propertyTarget,
       'invalid-source',
-      'Missing Box Shadow schema',
+      'Effect requires a single value',
     );
   }
-  for (const [index, part] of authored.entries()) {
-    const prepared = new Map<string, PreparedPropertySource>();
-    for (const field of definition.fields) {
-      const authoredPart = part[field.key];
-      if (authoredPart === undefined) {
-        if (field.required) {
-          return failure(
-            propertyTarget,
-            'invalid-source',
-            `Shadow ${index} is missing required part '${field.key}'`,
-          );
-        }
-        continue;
-      }
-      const projection = policy.fields.find(
-        (candidate) => candidate.key === field.key,
-      );
-      const bindingTarget = projection
-        ? compositeFieldBindingTarget(projection.property, {
-            collectionKey: evaluationKey,
-            itemIndex: currentEffects.indexOf(evaluationShadow),
-          })
-        : null;
-      if (!bindingTarget) {
+  const part = rawParts as Record<string, string | undefined>;
+  const type = part.type;
+  if (
+    type !== 'dropShadow' &&
+    type !== 'innerShadow' &&
+    type !== 'blur' &&
+    type !== 'backgroundBlur'
+  ) {
+    return failure(propertyTarget, 'invalid-option', 'Invalid effect type');
+  }
+  const target = input.bindingTarget;
+  if (target.kind !== 'composite' || target.property !== 'effect.all') {
+    return failure(
+      propertyTarget,
+      'incompatible-property',
+      'Effect requires an effect target',
+    );
+  }
+  const currentEffects = input.currentNode?.components.effects?.effects ?? [];
+  const addressedIndex = effectTargetIndex(currentEffects, target, type);
+  const createsEffect =
+    addressedIndex < 0 &&
+    target.effectKey === undefined &&
+    target.itemIndex === undefined;
+  const index = createsEffect ? currentEffects.length : addressedIndex;
+  const previous: Effect | undefined =
+    currentEffects[index] ??
+    (createsEffect ? { type, radius: 0, visible: true } : undefined);
+  if (
+    !input.currentNode ||
+    !canNodeTypeCarryComponent(input.currentNode.type, 'effects') ||
+    !previous
+  ) {
+    return failure(
+      propertyTarget,
+      'incompatible-target-shape',
+      'Effect requires an existing target',
+    );
+  }
+  const effectKey =
+    previous.referenceId ??
+    target.effectKey ??
+    stableCompositeItemId(
+      input,
+      `effect-${index}`,
+      new Set(
+        currentEffects.flatMap((effect) =>
+          effect.referenceId ? [effect.referenceId] : [],
+        ),
+      ),
+    );
+  const evaluationNode: BaseNode = {
+    ...input.currentNode,
+    components: {
+      ...input.currentNode.components,
+      effects: {
+        effects: createsEffect
+          ? [...currentEffects, previous]
+          : currentEffects.map((effect, i) =>
+              i === index ? { ...effect, type } : effect,
+            ),
+      },
+    },
+  };
+  const prepared = new Map<string, PreparedPropertySource>();
+  const sourceIntents: EditIntent[] = [];
+  const previousFields = new Set(
+    compositeFieldsForParts('effect', { type: previous.type }).map(
+      (field) => field.key,
+    ),
+  );
+  const overridden = new Set<string>();
+  for (const field of compositeFieldsForParts('effect', part)) {
+    // Opacity is the color's alpha override, not a separate rendered effect leg.
+    if (field.key === 'opacity') continue;
+    const authoredPart = part[field.key];
+    if (authoredPart === undefined) {
+      if (field.required)
         return failure(
           propertyTarget,
-          'incompatible-property',
-          `Shadow part '${field.key}' has no Property target`,
+          'invalid-source',
+          `Missing Effect part '${field.key}'`,
         );
-      }
-      const result = preparePropertySourceWithTypes(
-        {
-          ...input,
-          bindingTarget,
-          authoredSource: authoredPart,
-          modifier:
-            propertyContractForSourceTarget(bindingTarget).resolvedKind ===
-            'color'
-              ? input.modifier
-              : undefined,
-        },
-        field.type === undefined ? [] : [field.type],
-      );
-      if (!result.ok) {
-        return compositePartFailure(
-          propertyTarget,
-          `${index}.${field.key}`,
-          result,
-        );
-      }
-      prepared.set(field.key, result.value);
+      continue;
     }
-    const values = Object.fromEntries(
-      [...prepared].map(([key, value]) => [key, value.resolvedValue]),
+    const projection = policy.fields.find(
+      (candidate) => candidate.key === field.key,
     );
-    const type = values.type;
-    if (type !== 'dropShadow' && type !== 'innerShadow') {
+    const bindingTarget = projection
+      ? compositeFieldBindingTarget(projection.property, {
+          collectionKey: effectKey,
+          itemIndex: index,
+        })
+      : null;
+    if (!bindingTarget)
       return failure(
         propertyTarget,
-        'invalid-option',
-        `Shadow ${index} type is invalid`,
+        'incompatible-property',
+        `Effect part '${field.key}' has no Property target`,
       );
+    const existingSource =
+      input.currentNode.components.valueSources?.sources[
+        bindingTargetKey(bindingTarget)
+      ];
+    if (
+      input.preserveOverrides &&
+      previousFields.has(field.key) &&
+      (existingSource?.source !== input.authoredSource ||
+        existingSource.subField !== field.key)
+    ) {
+      overridden.add(field.key);
+      continue;
     }
-    const materializedBlendMode =
-      typeof values.blendMode === 'string' ? values.blendMode : undefined;
-    resolved.push(values);
-
-    const previous = currentShadows[index];
-    const effectKey = effectKeys[index]!;
-    const effect: Effect = {
-      referenceId: effectKey,
-      type: type as Effect['type'],
-      color: colorFromMaterialized(values.color),
-      offset: { x: values.x as number, y: values.y as number },
-      radius: values.blur as number,
-      spread: values.spread as number,
-      visible: previous?.visible ?? true,
-      ...(materializedBlendMode === undefined
-        ? {}
-        : { blendMode: materializedBlendMode as Effect['blendMode'] }),
-    };
-    nextShadows.push(effect);
-    for (const field of prepared.keys()) {
-      const projection = policy.fields.find(
-        (candidate) => candidate.key === field,
-      )!;
-      const bindingTarget = compositeFieldBindingTarget(projection.property, {
-        collectionKey: effectKey,
-      });
-      if (!bindingTarget) {
-        return failure(
-          propertyTarget,
-          'incompatible-property',
-          `Shadow part '${field}' has no Property target`,
-        );
-      }
-      sourceIntents.push(
-        compositeSourceIntent(input, bindingTarget, `${index}.${field}`),
-      );
-    }
+    const propertyModifier =
+      field.key === 'color'
+        ? (input.modifier ??
+          (input.preserveOverrides ? existingSource?.modifier : undefined))
+        : undefined;
+    const modifierResult = validatePropertyAlphaModifier({
+      ...input,
+      modifier: propertyModifier,
+    });
+    if (!modifierResult.ok) return modifierResult;
+    const result = preparePropertySourceValue({
+      ...input,
+      currentNode: evaluationNode,
+      bindingTarget,
+      authoredSource: authoredPart,
+      modifier:
+        field.key === 'color'
+          ? (propertyModifier ??
+            (part.opacity === undefined
+              ? undefined
+              : {
+                  type: 'alpha',
+                  value: part.opacity,
+                  space: 'srgb',
+                }))
+          : undefined,
+    });
+    if (!result.ok)
+      return compositePartFailure(propertyTarget, field.key, result);
+    prepared.set(field.key, result.value);
+    sourceIntents.push(
+      compositeSourceIntent(
+        { ...input, modifier: propertyModifier },
+        bindingTarget,
+        field.key,
+      ),
+    );
   }
-
-  const nextEffects: Effect[] = [];
-  let inserted = false;
-  for (const effect of currentEffects) {
-    if (effect.type === 'dropShadow' || effect.type === 'innerShadow') {
-      if (!inserted) nextEffects.push(...nextShadows);
-      inserted = true;
-    } else {
-      nextEffects.push(effect);
-    }
-  }
-  const staleSourceIntents = staleShadowSourceIntents(input, sourceIntents);
-  const intents: EditIntent[] = [
+  const values = Object.fromEntries(
+    [...prepared].map(([key, value]) => [key, value.resolvedValue]),
+  );
+  const materialized = (key: string, fallback: unknown) =>
+    overridden.has(key) ? fallback : values[key];
+  const next: Effect = {
+    referenceId: effectKey,
+    type,
+    radius: materialized('radius', previous.radius) as number,
+    visible: previous.visible,
+    ...(type === 'dropShadow' || type === 'innerShadow'
+      ? {
+          color: overridden.has('color')
+            ? previous.color
+            : colorFromMaterialized(values.color),
+          offset: {
+            x: materialized('x', previous.offset?.x ?? 0) as number,
+            y: materialized('y', previous.offset?.y ?? 0) as number,
+          },
+          spread: materialized('spread', previous.spread ?? 0) as number,
+        }
+      : {}),
+  };
+  const scopedInput = { ...input, bindingTarget: { ...target, effectKey } };
+  const staleSourceIntents = staleEffectSourceIntents(
+    scopedInput,
+    sourceIntents,
+    overridden,
+    policy,
+  );
+  return compositeSuccess(input, propertyTarget, dependencies, values, [
     ...staleSourceIntents,
     {
       kind: 'replace-collection',
       target: input.sceneTarget,
       collection: 'effects',
-      items: nextEffects,
+      items: createsEffect
+        ? [...currentEffects, next]
+        : currentEffects.map((effect, i) => (i === index ? next : effect)),
     },
     ...sourceIntents,
-  ];
-  return compositeSuccess(
-    input,
-    propertyTarget,
-    dependencies,
-    Array.isArray(rawParts) ? resolved : resolved[0]!,
-    intents,
-  );
+  ]);
 }
 
 function materializedOnly(intents: readonly EditIntent[]): EditIntent[] {
@@ -1035,7 +1165,7 @@ function materializedOnly(intents: readonly EditIntent[]): EditIntent[] {
 }
 
 function compositeSchemaForType(
-  type: 'typography' | 'shadow' | 'stroke',
+  type: 'typography' | 'effect' | 'stroke',
 ): TokenCompositeValueSchema | null {
   const definition = TOKEN_DOMAIN.types.find(
     (candidate) => candidate.type === type,
@@ -1142,7 +1272,7 @@ function colorFromMaterialized(value: unknown): RGBA {
   ) {
     return value.color as RGBA;
   }
-  throw new Error('Prepared shadow color is not solid');
+  throw new Error('Prepared effect color is not solid');
 }
 
 function stableCompositeItemId(
@@ -1167,6 +1297,7 @@ function prepareCompositeClear(
   const intents = compositeSourceBindingsForNode(
     input.currentNode,
     propertyTarget,
+    input.bindingTarget,
   ).map((binding) => clearBindingFor(input, binding));
   if (intents.length === 0) {
     return failure(
@@ -1189,9 +1320,11 @@ function prepareCompositeClear(
   };
 }
 
-function staleShadowSourceIntents(
+function staleEffectSourceIntents(
   input: PreparePropertySourceInput,
   sourceIntents: readonly EditIntent[],
+  overridden: ReadonlySet<string>,
+  policy: CompositePropertySourceDefinition,
 ): ClearBindingIntent[] {
   const nextKeys = new Set(
     sourceIntents.flatMap((intent) =>
@@ -1200,36 +1333,64 @@ function staleShadowSourceIntents(
         : [],
     ),
   );
+  const target = input.bindingTarget;
+  if (target.kind === 'composite' && target.property === 'effect.all') {
+    for (const field of overridden) {
+      const projection = policy.fields.find(
+        (candidate) => candidate.key === field,
+      );
+      const binding =
+        projection &&
+        compositeFieldBindingTarget(projection.property, {
+          collectionKey: target.effectKey,
+        });
+      if (binding) nextKeys.add(bindingTargetKey(binding));
+    }
+  }
   return compositeSourceBindingsForNode(
     input.currentNode,
-    'effect.boxShadow',
+    'effect.all',
+    input.bindingTarget,
+    true,
   ).flatMap((binding) => {
     const key = bindingTargetKey(binding);
-    return !nextKeys.has(key) && hasCompositeSource(input.currentNode, binding)
-      ? [clearBindingFor(input, binding)]
-      : [];
+    return !nextKeys.has(key) ? [clearBindingFor(input, binding)] : [];
   });
 }
 
 function compositeSourceBindingsForNode(
   node: BaseNode | undefined,
   propertyTarget: TokenPropertyTarget,
+  sourceTarget?: PropertySourceTarget,
+  includeAtomic = false,
 ): BindingTarget[] {
   const expectedKind =
     propertyTarget === 'text.typography'
       ? 'text'
       : propertyTarget === 'border.all'
         ? 'stroke'
-        : propertyTarget === 'effect.boxShadow'
+        : propertyTarget === 'effect.all'
           ? 'effect'
           : null;
   if (!expectedKind) return [];
   return Object.entries(node?.components.valueSources?.sources ?? {}).flatMap(
     ([key, source]) => {
-      if (source.subField === undefined) return [];
+      if (!includeAtomic && source.subField === undefined) return [];
       try {
         const binding = parseBindingTargetKey(key);
-        return binding.kind === expectedKind ? [binding] : [];
+        if (binding.kind !== expectedKind) return [];
+        if (
+          binding.kind === 'effect' &&
+          sourceTarget?.kind === 'composite' &&
+          sourceTarget.property === 'effect.all'
+        ) {
+          const effect =
+            sourceTarget.effectKey ??
+            node?.components.effects?.effects[sourceTarget.itemIndex ?? 0]
+              ?.referenceId;
+          if (effect !== binding.effectKey) return [];
+        }
+        return [binding];
       } catch {
         return [];
       }
@@ -1256,7 +1417,7 @@ function clearBindingFor(
 
 function referencedCompositeValue(
   input: PreparePropertySourceInput,
-  expectedType: 'typography' | 'shadow' | 'stroke',
+  expectedType: 'typography' | 'effect' | 'stroke',
 ): TokenValue | null {
   const first = asPureReference(input.authoredSource ?? '');
   if (first === null) return null;
@@ -1322,49 +1483,19 @@ function validateColorTargetShape(
 }
 
 function sourceResolutionType(
-  input: PreparePropertySourceInput,
+  authoredSource: string,
   dependencies: readonly string[],
+  tokenSnapshot: PropertySourceTokenSnapshot,
+  grammar: TokenSourceGrammar,
 ): TokenType {
-  if (dependencies.length === 1) {
-    const parsed = parseSource(
-      input.authoredSource ?? '',
-      expectedTypeForTarget(atomicBindingTarget(input)) as TokenType,
-    );
-    if (parsed.kind === 'reference') {
-      const value = input.tokenSnapshot.values.get(dependencies[0]!);
-      if (value) return value.type;
-    }
-  }
-  return expectedTypeForTarget(atomicBindingTarget(input)) as TokenType;
-}
-
-function isNumericLiteral(literal: ParsedLiteral): literal is NumericLiteral {
-  return literal.type === 'dimension' || literal.type === 'fontWeight';
-}
-
-function literalUnit(
-  literal: NumericLiteral,
-): NumericPropertySourceDefinition['units'][number] {
-  if (literal.type === 'fontWeight') return 'unitless';
-  return literal.unit ?? 'unitless';
-}
-
-function materialize(
-  literal: NumericLiteral,
-  policy: NumericPropertySourceDefinition,
-  environment: PropertySourceEnvironment,
-): MaterializedNumericPropertyValue {
   if (
-    literal.type === 'dimension' &&
-    literal.unit === '%' &&
-    policy.percentageBasis === 'text'
+    dependencies.length === 1 &&
+    parseSource(authoredSource, grammar).kind === 'reference'
   ) {
-    return { unit: 'percent', value: literal.value };
+    const value = tokenSnapshot.values.get(dependencies[0]!);
+    if (value) return value.type;
   }
-  const value = narrowNumber(literal, environment.baseFontSize);
-  if (policy.materialization === 'line-height') return { unit: 'px', value };
-  if (policy.materialization === 'letter-spacing') return { unit: 'px', value };
-  return value;
+  return grammar as TokenType;
 }
 
 function isTrivialLiteral(parsed: ParsedSource): boolean {
@@ -1572,7 +1703,7 @@ function failure(
   propertyTarget: TokenPropertyTarget,
   code: PropertySourceError['code'],
   message: string,
-): PropertySourceResult {
+): Extract<PropertySourceResult, { readonly ok: false }> {
   return { ok: false, error: { code, propertyTarget, message } };
 }
 
@@ -1583,7 +1714,7 @@ function resolutionFailure(
     ResolutionResult<ParsedLiteral>,
     { readonly kind: 'Resolved' }
   >,
-): PropertySourceResult {
+): Extract<PropertySourceResult, { readonly ok: false }> {
   if (result.kind === 'Missing' || result.kind === 'Conflict') {
     return failure(
       propertyTarget,

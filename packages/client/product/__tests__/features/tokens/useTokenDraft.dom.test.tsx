@@ -25,7 +25,6 @@ import {
   useTokenActions,
   TokenEditPreconditionError,
 } from '@/features/editor/core/tokens';
-import { emptyTokenValue } from '@/features/tokens/shared/domain/emptyTokenValue';
 import { getTestToken, setTestToken } from '../../_tokenTestUtils';
 
 const SET_ID = 'draft-set';
@@ -87,7 +86,7 @@ describe('useTokenDraft', () => {
     expect(unseeded.result.current.type).toBe('color');
   });
 
-  it('reaches a composite type directly — there is no grouping to gate on', async () => {
+  it('opens Typography with complete defaults and only requires a name to save', async () => {
     const { wrapper } = await setup();
     const { result } = renderDraft(wrapper, {
       editTokenId: null,
@@ -95,34 +94,14 @@ describe('useTokenDraft', () => {
       defaultType: 'typography',
     });
 
-    act(() => {
-      result.current.setName('heading');
-      // A composite opens with every typed-in part blank, so the form is
-      // saveable only once each required part has been said.
-      result.current.setValue({
-        type: 'typography',
-        parts: {
-          fontFamily: 'Inter',
-          fontSize: '16',
-          fontWeight: '400',
-          lineHeight: '24',
-          letterSpacing: '0',
-        },
-      });
-    });
+    expect(result.current.canSave).toBe(false);
+    act(() => result.current.setName('heading'));
 
     expect(result.current.type).toBe('typography');
     expect(result.current.canSave).toBe(true);
   });
 
-  /**
-   * The empty-by-default contract, per authoring kind. A field the designer
-   * TYPES INTO opens with nothing in it; an ENUMERATED field keeps its
-   * registry default, because blank is not one of the values it can hold; and
-   * colour keeps its default because no part of the picker can render an
-   * absent one.
-   */
-  it('opens a new Token holding nothing the author has not chosen', async () => {
+  it('keeps atomic text and numbers blank while retaining color, select and Effect defaults', async () => {
     const { wrapper } = await setup();
 
     const numeric = renderDraft(wrapper, {
@@ -165,22 +144,21 @@ describe('useTokenDraft', () => {
       source: '#000000ff',
     });
 
-    // Each composite PART follows its own kind: the numbers and the family are
-    // blank, the enumerated shadow type and the colour keep their defaults.
+    // Effect opens with the complete registry value, without an opacity override.
     const composite = renderDraft(wrapper, {
       editTokenId: null,
       editPath: null,
-      defaultType: 'shadow',
+      defaultType: 'effect',
     });
     expect(composite.result.current.value).toEqual({
-      type: 'shadow',
+      type: 'effect',
       parts: {
         type: 'dropShadow',
         color: '#00000040',
-        x: '',
-        y: '',
-        blur: '',
-        spread: '',
+        x: '0',
+        y: '4',
+        radius: '8',
+        spread: '0',
       },
     });
   });
@@ -210,21 +188,50 @@ describe('useTokenDraft', () => {
     expect(result.current.canSave).toBe(true);
   });
 
-  it('names the composite part that is still empty', async () => {
-    const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, {
-      editTokenId: null,
-      editPath: null,
-      defaultType: 'typography',
-    });
+  it.each([
+    { type: 'typography', label: 'Font family' },
+    { type: 'effect', label: 'X' },
+  ] as const)(
+    'blocks saving $type after a required default is cleared',
+    async ({ type, label }) => {
+      const { doc, wrapper } = await setup();
+      const { result } = renderDraft(wrapper, {
+        editTokenId: null,
+        editPath: null,
+        defaultType: type,
+      });
+      act(() => result.current.setName('example'));
+      expect(result.current.canSave).toBe(true);
 
-    act(() => result.current.setName('heading'));
+      act(() => {
+        const value = result.current.value;
+        if (value.type === 'typography' && value.parts) {
+          result.current.setValue({
+            ...value,
+            parts: { ...value.parts, fontFamily: '' },
+          });
+        } else if (
+          value.type === 'effect' &&
+          value.parts &&
+          'x' in value.parts
+        ) {
+          result.current.setValue({
+            ...value,
+            parts: { ...value.parts, x: '' },
+          });
+        } else {
+          throw new Error('Expected a seeded Typography or shadow value');
+        }
+      });
 
-    // "Value" would not say WHICH of nine fields is missing, so the message
-    // carries the label of the control the author is looking at.
-    expect(result.current.validationError).toBe('Font family cannot be empty');
-    expect(result.current.canSave).toBe(false);
-  });
+      expect(result.current.validationError).toBe(`${label} cannot be empty`);
+      expect(result.current.canSave).toBe(false);
+      await act(async () => {
+        await result.current.save();
+      });
+      expect(getTestToken(doc.tokenStore, SET_ID, 'example')).toBeUndefined();
+    },
+  );
 
   it('save (create) writes the Token to the store', async () => {
     const { doc, wrapper } = await setup();
@@ -531,7 +538,7 @@ describe('useTokenDraft', () => {
 });
 
 describe('useTokenDraft — create-mode type switching', () => {
-  it('switches the type and resets the value to that type’s empty value', async () => {
+  it('switches the type and resets the value to that type’s initial value', async () => {
     const { wrapper } = await setup();
     const { result } = renderHook(
       () =>
@@ -546,7 +553,7 @@ describe('useTokenDraft — create-mode type switching', () => {
     act(() => result.current.setValue({ type: 'color', source: '#ff0000ff' }));
     act(() => result.current.setType('spacing'));
     expect(result.current.type).toBe('spacing');
-    expect(result.current.value).toEqual(emptyTokenValue('spacing'));
+    expect(result.current.value).toEqual({ type: 'spacing', source: '' });
   });
 
   it('keeps the typed value when the already-selected type is chosen again', async () => {

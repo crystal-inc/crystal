@@ -4,7 +4,7 @@ import {
   type CompositeTokenType,
   type TokenValue,
   type TypographyParts,
-  type ShadowPart,
+  type EffectPart,
   type StrokeParts,
   type ColorSpace,
   type ColorModifier,
@@ -20,11 +20,6 @@ import { asPureReference } from '../source/references';
 // singular. These two helpers translate both ways so the rest of the
 // serializer operates on the canonical internal names.
 //
-// W3C DTCG calls the shadow type `shadow` while some DTCG dialects use
-// `shadow`; we emit `shadow` for ecosystem compatibility. Reading a
-// foreign `$type` back is the canonical standard codec's job, not this
-// module's — there is no reverse map here.
-
 /** Our internal TokenType → DTCG/TS $type. */
 const INTERNAL_TO_DTCG: Partial<Record<TokenType, string>> = {
   fontSize: 'fontSizes',
@@ -40,7 +35,8 @@ export function internalToDtcgType(internalType: TokenType): string {
 
 /** Narrow unknown to Record<string, unknown> with runtime check. */
 export function asRecord(v: unknown): Record<string, unknown> {
-  if (typeof v === 'object' && v !== null && !Array.isArray(v)) return v as Record<string, unknown>;
+  if (typeof v === 'object' && v !== null && !Array.isArray(v))
+    return v as Record<string, unknown>;
   return {};
 }
 
@@ -55,7 +51,10 @@ export function asRecord(v: unknown): Record<string, unknown> {
  * - Composite with parts: emit as object (recursively).
  * - Composite with source: emit as reference string.
  */
-export function serializeTokenValue(value: TokenValue, type: TokenType): unknown {
+export function serializeTokenValue(
+  value: TokenValue,
+  type: TokenType,
+): unknown {
   const t = value as Record<string, unknown>;
 
   if (isCompositeType(type)) {
@@ -111,15 +110,13 @@ function isNumericType(type: TokenType): boolean {
 /**
  * Serialize composite parts to a plain JSON-compatible object.
  */
-function serializeCompositeParts(parts: unknown, type: CompositeTokenType): unknown {
+function serializeCompositeParts(
+  parts: unknown,
+  type: CompositeTokenType,
+): unknown {
   if (!parts || typeof parts !== 'object') return parts;
 
-  if (type === 'shadow') {
-    if (Array.isArray(parts)) {
-      return (parts as ShadowPart[]).map(serializeSingleShadowPart);
-    }
-    return serializeSingleShadowPart(parts as ShadowPart);
-  }
+  if (type === 'effect') return serializeSingleEffectPart(parts as EffectPart);
 
   if (type === 'typography') {
     return serializeTypographyParts(parts as TypographyParts);
@@ -132,23 +129,33 @@ function serializeCompositeParts(parts: unknown, type: CompositeTokenType): unkn
   return parts;
 }
 
-function serializeSingleShadowPart(part: ShadowPart): Record<string, unknown> {
-  const out: Record<string, unknown> = { type: part.type };
-  out.color = serializeColorSource(part.color);
-  out.x = serializeDimensionSource(part.x);
-  out.y = serializeDimensionSource(part.y);
-  out.blur = serializeDimensionSource(part.blur);
-  out.spread = serializeDimensionSource(part.spread);
-  if (part.blendMode !== undefined) out.blendMode = part.blendMode;
+function serializeSingleEffectPart(part: EffectPart): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    type: part.type,
+    radius: serializeDimensionSource(part.radius),
+  };
+  if (part.type === 'dropShadow' || part.type === 'innerShadow') {
+    out.color = serializeColorSource(part.color);
+    if (part.opacity !== undefined)
+      out.opacity = serializeDimensionSource(part.opacity);
+    out.x = serializeDimensionSource(part.x);
+    out.y = serializeDimensionSource(part.y);
+    out.spread = serializeDimensionSource(part.spread);
+  }
   return out;
 }
 
-function serializeTypographyParts(parts: TypographyParts): Record<string, unknown> {
+function serializeTypographyParts(
+  parts: TypographyParts,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (parts.fontFamily !== undefined) out.fontFamily = parts.fontFamily;
-  if (parts.fontSize !== undefined) out.fontSize = serializeDimensionSource(parts.fontSize);
-  if (parts.fontWeight !== undefined) out.fontWeight = serializeFontWeightSource(parts.fontWeight);
-  if (parts.lineHeight !== undefined) out.lineHeight = serializeDimensionSource(parts.lineHeight);
+  if (parts.fontSize !== undefined)
+    out.fontSize = serializeDimensionSource(parts.fontSize);
+  if (parts.fontWeight !== undefined)
+    out.fontWeight = serializeFontWeightSource(parts.fontWeight);
+  if (parts.lineHeight !== undefined)
+    out.lineHeight = serializeDimensionSource(parts.lineHeight);
   if (parts.letterSpacing !== undefined)
     out.letterSpacing = serializeDimensionSource(parts.letterSpacing);
   if (parts.paragraphSpacing !== undefined)
@@ -156,14 +163,16 @@ function serializeTypographyParts(parts: TypographyParts): Record<string, unknow
   if (parts.paragraphIndent !== undefined)
     out.paragraphIndent = serializeDimensionSource(parts.paragraphIndent);
   if (parts.textCase !== undefined) out.textCase = parts.textCase;
-  if (parts.textDecoration !== undefined) out.textDecoration = parts.textDecoration;
+  if (parts.textDecoration !== undefined)
+    out.textDecoration = parts.textDecoration;
   return out;
 }
 
 function serializeStrokeParts(parts: StrokeParts): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (parts.color !== undefined) out.color = serializeColorSource(parts.color);
-  if (parts.width !== undefined) out.width = serializeDimensionSource(parts.width);
+  if (parts.width !== undefined)
+    out.width = serializeDimensionSource(parts.width);
   if (parts.style !== undefined) out.style = parts.style;
   return out;
 }
@@ -229,9 +238,9 @@ function parseCompositeTokenValue(
     return { type: 'typography', parts } as TokenValue;
   }
 
-  if (type === 'shadow') {
-    const parts = parseShadowParts(value);
-    return { type: 'shadow', parts } as TokenValue;
+  if (type === 'effect') {
+    const parts = parseEffectParts(value);
+    return { type: 'effect', parts } as TokenValue;
   }
 
   if (type === 'stroke') {
@@ -244,51 +253,67 @@ function parseCompositeTokenValue(
 }
 
 function parseTypographyParts(obj: Record<string, unknown>): TypographyParts {
-  const parts: { -readonly [Key in keyof TypographyParts]: TypographyParts[Key] } = {};
-  if (obj.fontFamily !== undefined) parts.fontFamily = valueToSource(obj.fontFamily, 'fontFamily');
-  if (obj.fontSize !== undefined) parts.fontSize = valueToSource(obj.fontSize, 'fontSize');
-  if (obj.fontWeight !== undefined) parts.fontWeight = valueToSource(obj.fontWeight, 'fontWeight');
-  if (obj.lineHeight !== undefined) parts.lineHeight = valueToSource(obj.lineHeight, 'dimension');
+  const parts: {
+    -readonly [Key in keyof TypographyParts]: TypographyParts[Key];
+  } = {};
+  if (obj.fontFamily !== undefined)
+    parts.fontFamily = valueToSource(obj.fontFamily, 'fontFamily');
+  if (obj.fontSize !== undefined)
+    parts.fontSize = valueToSource(obj.fontSize, 'fontSize');
+  if (obj.fontWeight !== undefined)
+    parts.fontWeight = valueToSource(obj.fontWeight, 'fontWeight');
+  if (obj.lineHeight !== undefined)
+    parts.lineHeight = valueToSource(obj.lineHeight, 'dimension');
   if (obj.letterSpacing !== undefined)
     parts.letterSpacing = valueToSource(obj.letterSpacing, 'letterSpacing');
   if (obj.paragraphSpacing !== undefined)
     parts.paragraphSpacing = valueToSource(obj.paragraphSpacing, 'dimension');
   if (obj.paragraphIndent !== undefined)
     parts.paragraphIndent = valueToSource(obj.paragraphIndent, 'dimension');
-  if (obj.textCase !== undefined) parts.textCase = valueToSource(obj.textCase, 'textCase');
+  if (obj.textCase !== undefined)
+    parts.textCase = valueToSource(obj.textCase, 'textCase');
   if (obj.textDecoration !== undefined)
     parts.textDecoration = valueToSource(obj.textDecoration, 'textDecoration');
   return parts;
 }
 
-function parseSingleShadowPart(obj: Record<string, unknown>): ShadowPart {
-  const shadowType =
-    typeof obj.type === 'string' && (obj.type === 'dropShadow' || obj.type === 'innerShadow')
-      ? (obj.type as 'dropShadow' | 'innerShadow')
-      : 'dropShadow';
+function parseSingleEffectPart(obj: Record<string, unknown>): EffectPart {
+  const type = obj.type;
+  if (
+    type !== 'dropShadow' &&
+    type !== 'innerShadow' &&
+    type !== 'blur' &&
+    type !== 'backgroundBlur'
+  ) {
+    throw new Error('Invalid effect type');
+  }
+  const radius = valueToSource(obj.radius, 'dimension');
+  if (type === 'blur' || type === 'backgroundBlur') return { type, radius };
   return {
-    type: shadowType,
+    type,
+    radius,
     color: valueToSource(obj.color, 'color'),
+    ...(obj.opacity === undefined
+      ? {}
+      : { opacity: valueToSource(obj.opacity, 'opacity') }),
     x: valueToSource(obj.x, 'dimension'),
     y: valueToSource(obj.y, 'dimension'),
-    blur: valueToSource(obj.blur, 'dimension'),
     spread: valueToSource(obj.spread, 'dimension'),
-    ...(obj.blendMode !== undefined ? { blendMode: valueToSource(obj.blendMode, 'keyword') } : {}),
   };
 }
 
-function parseShadowParts(value: unknown): ShadowPart | ShadowPart[] {
-  if (Array.isArray(value)) {
-    return value.map((item) => parseSingleShadowPart(asRecord(item)));
-  }
-  return parseSingleShadowPart(asRecord(value));
+function parseEffectParts(value: unknown): EffectPart {
+  if (Array.isArray(value)) throw new Error('Effect requires a single value');
+  return parseSingleEffectPart(asRecord(value));
 }
 
 function parseStrokeParts(obj: Record<string, unknown>): StrokeParts {
   const parts: { -readonly [Key in keyof StrokeParts]: StrokeParts[Key] } = {};
   if (obj.color !== undefined) parts.color = valueToSource(obj.color, 'color');
-  if (obj.width !== undefined) parts.width = valueToSource(obj.width, 'strokeWidth');
-  if (obj.style !== undefined) parts.style = valueToSource(obj.style, 'keyword');
+  if (obj.width !== undefined)
+    parts.width = valueToSource(obj.width, 'strokeWidth');
+  if (obj.style !== undefined)
+    parts.style = valueToSource(obj.style, 'keyword');
   return parts;
 }
 
@@ -322,7 +347,9 @@ interface ColorModifyExtension {
   color?: unknown; // mixWith (only for type: "mix")
 }
 
-export function colorModifierToModify(mod: ColorModifier): ColorModifyExtension {
+export function colorModifierToModify(
+  mod: ColorModifier,
+): ColorModifyExtension {
   // Emit the value as a number when it's a pure numeric string (e.g. "0.2" → 0.2)
   // so that round-trips through DTCG JSON preserve the original numeric type.
   // Reference strings (e.g. "{motion.hoverShift}") are kept as strings.

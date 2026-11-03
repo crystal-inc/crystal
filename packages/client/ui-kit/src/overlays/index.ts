@@ -1,4 +1,10 @@
 export { ContextMenu } from './context-menu/ContextMenu';
+export {
+  OverlayProvider,
+  OverlayPortal,
+  useOverlayDismissCapture,
+} from './OverlayProvider';
+export { useOverlayInteractions } from './useOverlayInteractions';
 
 // Floating-UI-backed overlay subsystem. `floating.ts` is the single dependency
 // boundary — consumers (ui-kit AND apps/web features) import these, never
@@ -12,7 +18,10 @@ export {
   type UseOverlayOptions,
   type UseOverlayReturn,
 } from './useOverlay';
-export { clampOffscreen, type ClampOffscreenInput } from './drag/clampOffscreen';
+export {
+  clampOffscreen,
+  type ClampOffscreenInput,
+} from './drag/clampOffscreen';
 export { holdDragCursor } from './drag/dragCursor';
 export { useDragBounds, type UseDragBoundsOptions } from './drag/useDragBounds';
 export { DragBounds } from './drag/DragBounds';

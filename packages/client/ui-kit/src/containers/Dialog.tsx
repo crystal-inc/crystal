@@ -9,7 +9,7 @@ import { cn } from '../utils/cn';
 import { PANEL_SURFACE_STYLE } from './panelSurface';
 import {
   FloatingFocusManager,
-  FloatingPortal,
+  OverlayPortal,
   useDragBounds,
   useMergeRefs,
   useOverlay,
@@ -74,7 +74,7 @@ export function Dialog({
   returnFocus,
   initialFocus,
 }: DialogProps): JSX.Element | null {
-  const { setFloating, context, getFloatingProps } = useOverlay({
+  const { nodeId, setFloating, context, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (next) => {
       if (!next) onClose();
@@ -95,7 +95,7 @@ export function Dialog({
     // the full-screen backdrop, so nothing is ever pressed outside it and
     // Floating UI's own outside-press could never fire; the backdrop's
     // `onPointerDown` below is what `closeOnOutsideClick` means.
-    dismiss: { escapeKey: true, outsidePress: false },
+    dismiss: { escapeKey: true, outsidePress: false, canvasPress: !!anchor },
   });
   const floatingProps = getFloatingProps();
 
@@ -104,7 +104,7 @@ export function Dialog({
   const isAnchored = !!anchor;
 
   return (
-    <FloatingPortal>
+    <OverlayPortal nodeId={nodeId}>
       {/* Centered dialogs are blocking modals (trap + inert siblings). The
           DRAGGABLE variant is a movable panel, NOT modal — `modal` would
           aria-hide sibling portals, including a ContextMenu opened from a row
@@ -150,7 +150,7 @@ export function Dialog({
           </div>
         )}
       </FloatingFocusManager>
-    </FloatingPortal>
+    </OverlayPortal>
   );
 }
 

@@ -2,7 +2,7 @@ import { materializePropertyValueOnNode, type BaseNode } from '@repo/engine/node
 import type { EditIntent } from '@repo/engine/operations';
 import { collectionItemIndexByIdentity } from '@repo/engine/scene';
 import { asPureReference, bindingTargetKey, compositePropertySourceTargetForToken, preparePropertySource, type PropertySourceTokenSnapshot } from '@repo/engine/tokens';
-import { createDefaultStroke, hexToRgba, type Stroke } from '@repo/paint';
+import { createDefaultStroke, type Stroke } from '@repo/paint';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from '../scene/nodeConversion';
 import { canonicalizeValue } from '../model/numbers';
 import type { CrystalAttrs, CrystalAttrValue, CrystalNode } from '../model/types';
@@ -48,13 +48,6 @@ function seedTarget(node: BaseNode, attr: 'typography' | 'effects' | 'stroke', a
     if (alignment !== undefined) next[0] = { ...next[0]!, position: alignment };
     return { ...node, components: { ...node.components, strokes: { strokes: next } } };
   }
-  if (attr === 'effects' && !node.components.effects?.effects.some((effect) => effect.type === 'dropShadow' || effect.type === 'innerShadow')) {
-    const effects = node.components.effects?.effects ?? [];
-    const occupied = new Set(effects.map((effect) => effect.referenceId));
-    let id = 'shadow';
-    for (let suffix = 2; occupied.has(id); suffix += 1) id = `shadow-${suffix}`;
-    return { ...node, components: { ...node.components, effects: { effects: [...effects, { referenceId: id, type: 'dropShadow', visible: true, color: hexToRgba('#000000'), offset: { x: 0, y: 0 }, radius: 0, spread: 0 }] } } };
-  }
   return node;
 }
 
@@ -99,7 +92,7 @@ export function lowerCompositeReferences(input: CompositeReferenceInput): { node
       }
       alignment = aligned.node.components.strokes!.strokes[0]!.position;
     }
-    const target = compositePropertySourceTargetForToken(attr === 'typography' ? 'typography' : attr === 'effects' ? 'shadow' : 'stroke')!;
+    const target = compositePropertySourceTargetForToken(attr === 'typography' ? 'typography' : attr === 'effects' ? 'effect' : 'stroke')!;
     const prepared = preparePropertySource({ sceneTarget: { kind: 'node', nodeId: input.node.id }, bindingTarget: target, authoredSource: source, tokenSnapshot: input.tokenSnapshot, environment: { baseFontSize: input.baseFontSize }, currentNode: seedTarget(current, attr, alignment) });
     if (!prepared.ok) {
       errors.push({ attr, message: `${attr}: ${prepared.error.message}` });

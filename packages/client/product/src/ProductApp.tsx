@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom';
+import { OverlayProvider } from '@repo/ui-kit/overlays';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
 import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
@@ -887,5 +888,9 @@ function MountedProduct({
 }
 
 export function ProductApp({ composition }: ProductAppProps) {
-  return <ProductRuntime composition={composition} />;
+  return (
+    <OverlayProvider>
+      <ProductRuntime composition={composition} />
+    </OverlayProvider>
+  );
 }

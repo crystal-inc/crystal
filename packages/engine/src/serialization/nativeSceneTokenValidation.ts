@@ -52,11 +52,7 @@ function validateRegistryValue(
   const definition = COMPILED_TOKEN_REGISTRY.byType.get(type);
   if (
     !definition ||
-    !isValidTokenValue(
-      definition,
-      value,
-      COMPILED_TOKEN_REGISTRY.byType,
-    )
+    !isValidTokenValue(definition, value, COMPILED_TOKEN_REGISTRY.byType)
   ) {
     throw new Error(`${label} does not satisfy the Token registry schema`);
   }
@@ -64,18 +60,13 @@ function validateRegistryValue(
 
 export function validateToken(value: unknown, label: string): void {
   object(value, label);
-  allowedKeys(
-    value,
-    new Set(['name', 'value', 'type', 'description']),
-    label,
-  );
+  allowedKeys(value, new Set(['name', 'value', 'type', 'description']), label);
   for (const key of ['name', 'value', 'type'])
     if (!(key in value)) throw new Error(`${label}.${key} is required`);
   string(value.name, `${label}.name`);
   string(value.type, `${label}.type`);
   const tokenType = value.type;
-  if (!isTokenType(tokenType))
-    throw new Error(`${label}.type is invalid`);
+  if (!isTokenType(tokenType)) throw new Error(`${label}.type is invalid`);
   if (value.description !== undefined && typeof value.description !== 'string')
     throw new Error(`${label}.description is invalid`);
   object(value.value, `${label}.value`);
@@ -88,11 +79,7 @@ export function validateToken(value: unknown, label: string): void {
       new Set(['type', 'source', 'modifier']),
       `${label}.value`,
     );
-    validateSource(
-      tokenValue.source,
-      tokenType,
-      `${label}.value.source`,
-    );
+    validateSource(tokenValue.source, tokenType, `${label}.value.source`);
     if (tokenValue.modifier !== undefined) {
       if (value.type !== 'color')
         throw new Error(`${label}.value.modifier is only valid for color`);
@@ -111,23 +98,12 @@ export function validateToken(value: unknown, label: string): void {
   if (hasSource === hasParts)
     throw new Error(`${label}.value must have exactly one of source or parts`);
   if (hasSource) {
-    validateSource(
-      tokenValue.source,
-      tokenType,
-      `${label}.value.source`,
-    );
+    validateSource(tokenValue.source, tokenType, `${label}.value.source`);
     validateRegistryValue(tokenValue, tokenType, `${label}.value`);
     return;
   }
-  if (value.type === 'shadow') {
-    const shadows = Array.isArray(tokenValue.parts)
-      ? tokenValue.parts
-      : [tokenValue.parts];
-    if (shadows.length > 128)
-      throw new Error(`${label}.value.parts has too many shadows`);
-    shadows.forEach((shadow, index) =>
-      validateShadowPart(shadow, `${label}.value.parts[${index}]`),
-    );
+  if (value.type === 'effect') {
+    object(tokenValue.parts, `${label}.value.parts`);
     validateRegistryValue(tokenValue, tokenType, `${label}.value`);
     return;
   }
@@ -182,22 +158,4 @@ function validateColorModifier(value: unknown, label: string): void {
   validateSource(value.value, 'number', `${label}.value`);
   if (value.type === 'mix')
     validateSource(value.color, 'color', `${label}.color`);
-}
-
-function validateShadowPart(value: unknown, label: string): void {
-  object(value, label);
-  allowedKeys(
-    value,
-    new Set(['type', 'color', 'x', 'y', 'blur', 'spread', 'blendMode']),
-    label,
-  );
-  for (const field of ['type', 'color', 'x', 'y', 'blur', 'spread'])
-    string(value[field], `${label}.${field}`);
-  if (value.type !== 'innerShadow' && value.type !== 'dropShadow')
-    throw new Error(`${label}.type is invalid`);
-  if (value.blendMode !== undefined)
-    validateSource(value.blendMode, 'keyword', `${label}.blendMode`);
-  validateSource(value.color, 'color', `${label}.color`);
-  for (const field of ['x', 'y', 'blur', 'spread'])
-    validateSource(value[field], 'dimension', `${label}.${field}`);
 }

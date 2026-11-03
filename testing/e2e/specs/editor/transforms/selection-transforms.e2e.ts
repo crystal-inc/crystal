@@ -9,9 +9,12 @@ const MODIFIER_RESIZE_RECT = 'Modifier Resize Rect';
 const RESIZE_DELTA = { x: 36, y: 24 } as const;
 const RESIZE_STATES = {
   baseline: { x: 300, y: 120, width: 300, height: 80 },
-  shift: { x: 300, y: 120, width: 450, height: 120 },
+  // Shift projects the 60×40 document-space drag onto the 300×80 diagonal.
+  // Its factor is 1 + (300×60 + 80×40) / (300² + 80²), then the
+  // editor's transform write policy rounds positions and extents to integers.
+  shift: { x: 300, y: 120, width: 366, height: 98 },
   alt: { x: 240, y: 80, width: 420, height: 160 },
-  shiftAlt: { x: 150, y: 80, width: 600, height: 160 },
+  shiftAlt: { x: 234, y: 102, width: 432, height: 115 },
 } as const;
 
 const FLIP_MEMBERS = [

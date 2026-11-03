@@ -46,6 +46,7 @@ export function layerWindowFixture(
   const state = {
     rows: initial.map((r) => ({ ...r })),
     top: 0,
+    mountedTop: null as number | null,
     left: 0,
     height,
     generation: 0,
@@ -125,10 +126,11 @@ export function layerWindowFixture(
     },
   });
   const mountedIndexes = () => {
-    const first = Math.max(0, Math.floor(state.top / 30) - overscan);
+    const mountedTop = state.mountedTop ?? state.top;
+    const first = Math.max(0, Math.floor(mountedTop / 30) - overscan);
     const end = Math.min(
       state.rows.length,
-      Math.ceil((state.top + state.height) / 30) + overscan,
+      Math.ceil((mountedTop + state.height) / 30) + overscan,
     );
     return Array.from({ length: end - first }, (_, i) => first + i);
   };

@@ -52,14 +52,7 @@ export function ValueInputSwitch(props: Props) {
 
   if (authoring.kind === 'fields') {
     return (
-      <fieldset
-        className='flex flex-col gap-1.5'
-        aria-describedby={props['aria-describedby']}
-        aria-invalid={props['aria-invalid']}
-      >
-        <legend className={labelClassName}>{label}</legend>
-        <ValueControl {...props} />
-      </fieldset>
+      <ValueControl {...props} label={label} labelClassName={labelClassName} />
     );
   }
 
@@ -83,6 +76,8 @@ function ValueControl({
   value,
   onChange,
   editingPath,
+  label,
+  labelClassName,
   'aria-describedby': describedBy,
   'aria-invalid': invalid,
 }: Props): ReactElement {
@@ -141,6 +136,10 @@ function ValueControl({
       // composite arm out of the value union and its handler.
       return (
         <CompositeValueInput
+          key={type}
+          {...accessibility}
+          label={label}
+          labelClassName={labelClassName}
           value={value as CompositeValue}
           onChange={onChange as (v: CompositeValue) => void}
         />

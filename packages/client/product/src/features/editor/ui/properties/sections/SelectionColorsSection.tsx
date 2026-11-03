@@ -290,7 +290,7 @@ function SelectionColorsContent({
             binding.createToken(
               open.entry,
               { type: 'solid', color },
-              open.anchor.getBoundingClientRect(),
+              open.anchor,
               context.selectedGradientStopId,
             );
             close();
@@ -341,7 +341,7 @@ function SelectionColorsContent({
                           binding.createToken(
                             open.entry,
                             { type: 'solid', color },
-                            open.anchor.getBoundingClientRect(),
+                            open.anchor,
                             context.selectedGradientStopId,
                           );
                           close();

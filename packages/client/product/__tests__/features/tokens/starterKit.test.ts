@@ -13,7 +13,7 @@ import {
 describe('buildStarterKit', () => {
   it.each([
     ['radix', 'color.gray.1', '#111111'],
-    ['shadcn', 'color.background', 'oklch(0.145 0 0)'],
+    ['shadcn', 'color.base.background', 'oklch(0.145 0 0)'],
   ] as const)(
     'resolves %s after switching to Dark',
     async (preset, path, source) => {
@@ -48,7 +48,7 @@ describe('buildStarterKit', () => {
   it.each([
     ['tailwind', 'color.blue.500', 'oklch(62.3% 0.214 259.815)'],
     ['radix', 'color.blue.9', '#0090ff'],
-    ['shadcn', 'color.primary', 'oklch(0.205 0 0)'],
+    ['shadcn', 'color.primary.background', 'oklch(0.205 0 0)'],
   ] as const)(
     'inserts %s source values as one undoable action',
     async (preset, path, source) => {

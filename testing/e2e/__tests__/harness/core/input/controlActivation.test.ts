@@ -318,6 +318,7 @@ test('a native point click activates its window before waiting for layout and us
   const requests: NativePointerProgramRequest[] = [];
   const control = {
     localName: 'button',
+    closest: () => null,
     contains: (hit: unknown) => hit === control,
     getAttribute: () => 'Shapes menu',
     getBoundingClientRect: () => {
@@ -407,6 +408,7 @@ for (const [target, profile, coveredCenter] of [
     let rectReads = 0;
     const control = {
       localName: 'button',
+      closest: () => null,
       contains: (hit: unknown) => hit === control,
       getAttribute: () => 'Fractional control',
       getBoundingClientRect: () => {
@@ -518,4 +520,146 @@ for (const [target, profile] of [
       assert.deepEqual(performed, []);
     });
   }
+}
+
+for (const [target, profile] of [
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+  [MACOS_TARGET, MACOS_EMBEDDED_PROFILE],
+] as const) {
+  test(`${profile.id} waits for semantic availability after activation before its sole pointer click`, async () => {
+    let unavailable = profile === WEB_CHROMIUM_PROFILE;
+    let activated = profile === WEB_CHROMIUM_PROFILE;
+    const programs: unknown[] = [];
+    const domControl = {
+      localName: 'button',
+      closest: () => (unavailable ? {} : null),
+      contains: (hit: unknown) => hit === domControl,
+      getAttribute: () => null,
+      getBoundingClientRect: () => ({
+        x: unavailable ? 10 : 100,
+        y: 20,
+        width: 80,
+        height: 40,
+      }),
+    };
+    const element = {
+      elementId: 'refreshing-action',
+      async waitForStable() {
+        assert.equal(activated, true);
+      },
+      async execute(script: unknown, question?: unknown, relative?: unknown) {
+        return runInNewContext(
+          `(${String(script)})(control, question, relative)`,
+          {
+            control: domControl,
+            question,
+            relative,
+            window: { innerWidth: 1200, innerHeight: 800 },
+            document: { elementFromPoint: () => domControl },
+          },
+        );
+      },
+    };
+    _setGlobal(
+      'browser',
+      {
+        async execute() {},
+        async crystalActivateMainWindow() {
+          activated = true;
+          unavailable = true;
+        },
+        async waitUntil(check: () => Promise<boolean>) {
+          assert.equal(
+            await check(),
+            false,
+            'hit testing must not authorize an unavailable action',
+          );
+          unavailable = false;
+          assert.equal(await check(), true);
+        },
+      },
+      false,
+    );
+    const activation = await createControlActivation(target, profile, {
+      driver: browser,
+      async executeProgram(program) {
+        assert.equal(
+          unavailable,
+          false,
+          'semantic readiness must survive window activation',
+        );
+        programs.push(program);
+      },
+    }).prepare(element);
+    await activation.activate();
+    assert.equal(programs.length, 1);
+    assert.deepEqual(programs, [clickGesture(viewportPoint(140, 40))]);
+  });
+}
+
+for (const [target, profile] of [
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+  [MACOS_TARGET, MACOS_EMBEDDED_PROFILE],
+] as const) {
+  test(`${profile.id} refuses a permanently unavailable control without pointer or keyboard input`, async () => {
+    let performed = 0;
+    const control = {
+      localName: 'input',
+      closest: (selector: string) => {
+        assert.equal(selector, ':disabled, [aria-disabled="true"]');
+        return {};
+      },
+      contains: (hit: unknown) => hit === control,
+      getAttribute: () => null,
+      getBoundingClientRect: () => ({ x: 100, y: 20, width: 80, height: 40 }),
+    };
+    const element = {
+      elementId: 'unavailable-field',
+      async waitForStable() {},
+      async execute(script: unknown, question?: unknown, relative?: unknown) {
+        assert.notEqual(
+          question,
+          KEYBOARD_FOCUS_TARGET_QUESTION,
+          'keyboard fallback cannot bypass unavailable authority',
+        );
+        return runInNewContext(
+          `(${String(script)})(control, question, relative)`,
+          {
+            control,
+            question,
+            relative,
+            window: { innerWidth: 1200, innerHeight: 800 },
+            document: { elementFromPoint: () => control },
+          },
+        );
+      },
+    };
+    _setGlobal(
+      'browser',
+      {
+        async execute() {},
+        async crystalActivateMainWindow() {},
+        async waitUntil(
+          check: () => Promise<boolean>,
+          options: { timeoutMsg: string },
+        ) {
+          assert.equal(await check(), false);
+          throw new Error(options.timeoutMsg);
+        },
+      },
+      false,
+    );
+    await assert.rejects(
+      createControlActivation(target, profile, {
+        driver: browser,
+        async executeProgram() {
+          performed++;
+        },
+      })
+        .prepare(element, { mustBeAimed: 'takes-focus' })
+        .then((activation) => activation.activate()),
+      /semantically unavailable/,
+    );
+    assert.equal(performed, 0);
+  });
 }

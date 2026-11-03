@@ -1,7 +1,11 @@
 import { useState, type AriaAttributes } from 'react';
+import {
+  formatColorSource,
+  formatResolved,
+} from '@/features/editor/core/values/resolve/format';
 import { rgbaToHex8, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch } from '@repo/ui-kit/color';
-import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 import {
   type ColorModifier,
   type PrimitiveTokenValue,
@@ -15,6 +19,7 @@ import {
 } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { TokenInput } from '@/features/editor/ui/values/TokenInput';
 import { useResolvedColor } from '@/features/editor/core/values/hooks';
+import { parseColorSource } from '../../domain/colorSource';
 
 /**
  * A Token's colour is edited exactly like a node's: the modifier lives behind
@@ -33,11 +38,18 @@ interface Props extends Pick<
   AriaAttributes,
   'aria-describedby' | 'aria-invalid'
 > {
+  id?: string;
+  allowModifiers?: boolean;
   value: PrimitiveTokenValue<'color'>;
   onChange: (value: PrimitiveTokenValue<'color'>) => void;
 }
 
-export function ColorValueInput({ value, onChange, ...accessibility }: Props) {
+export function ColorValueInput({
+  value,
+  onChange,
+  allowModifiers = true,
+  ...accessibility
+}: Props) {
   const isRef = asPureReference(value.source) !== null;
   const isExpr = !isRef && containsReference(value.source);
 
@@ -58,16 +70,23 @@ export function ColorValueInput({ value, onChange, ...accessibility }: Props) {
             {...accessibility}
           />
         </div>
-        <ColorModifierAdvanced
-          modifier={value.modifier ?? null}
-          onChange={(modifier) => applyModifier(value, modifier, onChange)}
-        />
+        {allowModifiers && (
+          <ColorModifierAdvanced
+            modifier={value.modifier ?? null}
+            onChange={(modifier) => applyModifier(value, modifier, onChange)}
+          />
+        )}
       </div>
     );
   }
 
   return (
-    <RawColorEditor value={value} onChange={onChange} {...accessibility} />
+    <RawColorEditor
+      value={value}
+      onChange={onChange}
+      allowModifiers={allowModifiers}
+      {...accessibility}
+    />
   );
 }
 
@@ -83,19 +102,27 @@ function applyModifier(
 }
 
 /** Swatch + source field for a literal color token. */
-function RawColorEditor({ value, onChange, ...accessibility }: Props) {
+function RawColorEditor({
+  value,
+  onChange,
+  allowModifiers = true,
+  ...accessibility
+}: Props) {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
+  const [sourceRevision, setSourceRevision] = useState(0);
   const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };
   const paint: Paint = { type: 'solid', color: rgba };
 
   function handleChange(nextPaint: Paint) {
     if (nextPaint.type !== 'solid') return;
+    // A picker commit replaces the text edit, including a rejected draft or the same color.
+    setSourceRevision((revision) => revision + 1);
     onChange({ ...value, source: rgbaToHex8(nextPaint.color) });
   }
 
   return (
     <div
-      className='flex items-center gap-2'
+      className='flex min-w-0 flex-1 items-center gap-2'
       // While the picker is open, Escape closes the PICKER and nothing else:
       // it must not also dismiss the editor hosting this field. React bubbles
       // the picker's (portalled) keystrokes through here too.
@@ -119,6 +146,7 @@ function RawColorEditor({ value, onChange, ...accessibility }: Props) {
         <ColorSwatch paint={paint} size={24} />
       </button>
       <ColorSourceInput
+        key={sourceRevision}
         value={value}
         onChange={onChange}
         className='flex-1'
@@ -129,12 +157,16 @@ function RawColorEditor({ value, onChange, ...accessibility }: Props) {
           anchorElement={anchorElement}
           paint={paint}
           opacity={1}
-          capabilities={TOKEN_COLOR_PICKER}
+          capabilities={allowModifiers ? TOKEN_COLOR_PICKER : RGBA_COLOR_PICKER}
           advanced={
-            <ColorModifierAdvanced
-              modifier={value.modifier ?? null}
-              onChange={(modifier) => applyModifier(value, modifier, onChange)}
-            />
+            allowModifiers ? (
+              <ColorModifierAdvanced
+                modifier={value.modifier ?? null}
+                onChange={(modifier) =>
+                  applyModifier(value, modifier, onChange)
+                }
+              />
+            ) : undefined
           }
           onChange={handleChange}
           onClose={() => setAnchorElement(null)}
@@ -164,6 +196,7 @@ function RawColorEditor({ value, onChange, ...accessibility }: Props) {
  * picker button — leaving the field with no accessible name at all.
  */
 function ColorSourceInput({
+  id,
   value,
   onChange,
   className,
@@ -176,12 +209,13 @@ function ColorSourceInput({
   >({
     external: value,
     format: colorSourceText,
-    parse: parseColorSource,
+    parse: (input) => parseColorSource(input, value.source),
     onCommit: (source) => onChange({ ...value, source }),
   });
 
   return (
     <TokenInput
+      id={id}
       className={className}
       aria-label={COLOR_SOURCE_LABEL}
       aria-invalid={invalid || error !== null || undefined}
@@ -192,37 +226,9 @@ function ColorSourceInput({
   );
 }
 
-/**
- * What the field shows when idle.
- *
- * A reference is shown VERBATIM — it is the thing the author wrote, and there
- * is no normal form of it to prefer. A literal is normalized to eight-digit
- * hex, alpha included, the same way a composite's colour part is. Anything that
- * is neither is also shown verbatim, so a typo stays on screen to be corrected
- * instead of being replaced by the black it does not mean.
- */
+/** Presentation omits alpha; the persisted source remains untouched until edited. */
 function colorSourceText(value: PrimitiveTokenValue<'color'>): string {
-  if (containsReference(value.source)) return value.source;
-  const rgba = cssToRgba(value.source);
-  return rgba ? rgbaToHex8(rgba) : value.source;
-}
-
-/**
- * What the field accepts.
- *
- * References pass through untouched: the engine resolves them at read time, and
- * a colour Token's registry entry declares `reference` as one of the two things
- * it can be written as. Any CSS colour — a named one, `rgb(...)`, six-digit hex
- * — normalizes to eight digits. Everything else is refused with a reason the
- * field shows, which is the whole difference from the silent discard this
- * replaces.
- */
-function parseColorSource(input: string): ParseResult<string> {
-  const trimmed = input.trim();
-  if (containsReference(trimmed)) return { ok: true, value: trimmed };
-  const rgba = cssToRgba(trimmed);
-  if (rgba) return { ok: true, value: rgbaToHex8(rgba) };
-  return { ok: false, error: 'Not a colour or a {token} reference' };
+  return formatColorSource(value.source);
 }
 
 /**
@@ -244,7 +250,7 @@ function ResolvedColorPreview({
     return (
       <span
         role='img'
-        aria-label={`Resolved color ${rgbaToHex8(color.rgba)}`}
+        aria-label={`Resolved color ${formatResolved(color.rgba)}`}
         className='flex shrink-0'
       >
         <ColorSwatch paint={{ type: 'solid', color: color.rgba }} size={24} />

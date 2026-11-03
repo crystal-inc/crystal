@@ -12,7 +12,7 @@ import {
 } from '@repo/paint';
 import { FloatingContainer } from '../containers/FloatingContainer';
 import { Pipette } from '../icons';
-import { FloatingPortal, useOverlay } from '../overlays';
+import { OverlayPortal, useOverlay } from '../overlays';
 import { cn } from '../utils/cn';
 import { createColorPickerAnchor } from './createColorPickerAnchor';
 import { DocumentColorSwatches } from './DocumentColorSwatches';
@@ -51,6 +51,9 @@ export interface ColorPickerExtraTab {
     | ((context: ColorPickerColorContext) => ReactNode);
   /** Open the picker on this tab rather than on the paint editor. */
   readonly initiallyActive?: boolean;
+  /** Controlled navigation keeps one mounted picker when its trigger changes tab. */
+  readonly active?: boolean;
+  readonly onActiveChange?: (active: boolean) => void;
 }
 
 export interface ColorPickerColorContext {
@@ -141,9 +144,14 @@ export function ColorPickerPopover({
   const [draft, setDraft] = useState<ColorPickerDraft | null>(null);
   const [interactionActive, setInteractionActive] = useState(false);
   const [pendingImage, setPendingImage] = useState(false);
-  const [extraActive, setExtraActive] = useState(
+  const [localExtraActive, setLocalExtraActive] = useState(
     extraTab?.initiallyActive ?? false,
   );
+  const extraActive = extraTab?.active ?? localExtraActive;
+  const setExtraActive = (active: boolean) => {
+    setLocalExtraActive(active);
+    extraTab?.onActiveChange?.(active);
+  };
   const [paintTypeSession, setPaintTypeSession] = useState(() =>
     createPaintTypeSession(paint),
   );
@@ -162,7 +170,7 @@ export function ColorPickerPopover({
     [anchorElement, capabilities.placement, sidecarBoundaryElement],
   );
 
-  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+  const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: true,
     onOpenChange: (open) => {
       if (!open) onClose();
@@ -175,6 +183,7 @@ export function ColorPickerPopover({
     dismiss: {
       escapeKey: !sampling,
       outsidePress: sampling ? false : outsidePress,
+      ...(sampling ? { canvasPress: false } : {}),
     },
   });
   const controlledMatchesDraftBase =
@@ -438,7 +447,7 @@ export function ColorPickerPopover({
   const showExtra = extraActive && extraTab !== undefined;
 
   return (
-    <FloatingPortal>
+    <OverlayPortal nodeId={nodeId}>
       <FloatingContainer
         {...getFloatingProps({
           'aria-label': 'Color picker',
@@ -562,6 +571,6 @@ export function ColorPickerPopover({
           </>
         )}
       </FloatingContainer>
-    </FloatingPortal>
+    </OverlayPortal>
   );
 }

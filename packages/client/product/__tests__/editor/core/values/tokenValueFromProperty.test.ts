@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Effect } from '@repo/paint';
 import {
   colorTokenValue,
   createTokenTypeForTarget,
   numberTokenValue,
-  shadowTokenValue,
+  effectTokenValue,
   strokeTokenValue,
   taggedLengthTokenValue,
   typographyTokenValue,
@@ -14,9 +13,13 @@ import { MIXED } from '@/features/editor/core/utils/mixed';
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 
 describe('createTokenTypeForTarget', () => {
-  it('prefers the field\'s own Token type', () => {
-    expect(createTokenTypeForTarget({ kind: 'transform', field: 'width' })).toBe('sizing');
-    expect(createTokenTypeForTarget({ kind: 'cornerRadius', field: 'all' })).toBe('borderRadius');
+  it("prefers the field's own Token type", () => {
+    expect(
+      createTokenTypeForTarget({ kind: 'transform', field: 'width' }),
+    ).toBe('sizing');
+    expect(
+      createTokenTypeForTarget({ kind: 'cornerRadius', field: 'all' }),
+    ).toBe('borderRadius');
     expect(
       createTokenTypeForTarget({ kind: 'fill', fillKey: 'f', field: 'paint' }),
     ).toBe('color');
@@ -25,9 +28,18 @@ describe('createTokenTypeForTarget', () => {
 
 describe('numberTokenValue', () => {
   it('writes the number as authored, keeping a percent field a percent', () => {
-    expect(numberTokenValue('sizing', 257)).toEqual({ type: 'sizing', source: '257' });
-    expect(numberTokenValue('dimension', 1.5)).toEqual({ type: 'dimension', source: '1.5' });
-    expect(numberTokenValue('opacity', 40, '%')).toEqual({ type: 'opacity', source: '40%' });
+    expect(numberTokenValue('sizing', 257)).toEqual({
+      type: 'sizing',
+      source: '257',
+    });
+    expect(numberTokenValue('dimension', 1.5)).toEqual({
+      type: 'dimension',
+      source: '1.5',
+    });
+    expect(numberTokenValue('opacity', 40, '%')).toEqual({
+      type: 'opacity',
+      source: '40%',
+    });
   });
 });
 
@@ -58,11 +70,15 @@ describe('colorTokenValue', () => {
 
 describe('taggedLengthTokenValue', () => {
   it('keeps the unit a text mark carries, and offers nothing for auto or mixed', () => {
-    expect(taggedLengthTokenValue('dimension', { unit: 'px', value: 24 })).toEqual({
+    expect(
+      taggedLengthTokenValue('dimension', { unit: 'px', value: 24 }),
+    ).toEqual({
       type: 'dimension',
       source: '24',
     });
-    expect(taggedLengthTokenValue('dimension', { unit: 'percent', value: 120 })).toEqual({
+    expect(
+      taggedLengthTokenValue('dimension', { unit: 'percent', value: 120 }),
+    ).toEqual({
       type: 'dimension',
       source: '120%',
     });
@@ -103,39 +119,55 @@ describe('typographyTokenValue', () => {
         lineHeight: { unit: 'auto' },
         letterSpacing: { unit: 'px', value: 0 },
       }),
-    ).toEqual({ type: 'typography', parts: { fontSize: '16', letterSpacing: '0' } });
+    ).toEqual({
+      type: 'typography',
+      parts: { fontSize: '16', letterSpacing: '0' },
+    });
   });
 });
 
-describe('shadowTokenValue', () => {
-  const drop: Effect = {
-    type: 'dropShadow',
-    visible: true,
-    color: { r: 0, g: 0, b: 0, a: 0.25 },
-    offset: { x: 0, y: 4 },
-    radius: 8,
-    spread: 0,
-  };
-
-  it('writes one shadow as one part and several as a list, skipping blurs', () => {
-    const one = shadowTokenValue([drop, { type: 'blur', visible: true, radius: 4 }]);
-    expect(one).toMatchObject({
-      type: 'shadow',
-      parts: { type: 'dropShadow', x: '0', y: '4', blur: '8', spread: '0' },
+describe('effectTokenValue', () => {
+  it.each(['dropShadow', 'innerShadow'] as const)('captures one %s', (type) => {
+    expect(
+      effectTokenValue({
+        type,
+        visible: true,
+        radius: 8,
+        color: { r: 0, g: 0, b: 0, a: 0.25 },
+        offset: { x: 0, y: 4 },
+        spread: 0,
+      }),
+    ).toMatchObject({
+      type: 'effect',
+      parts: {
+        type,
+        x: '0',
+        y: '4',
+        radius: '8',
+        spread: '0',
+        color: '#00000040',
+      },
     });
-    const two = shadowTokenValue([drop, { ...drop, type: 'innerShadow' }]);
-    expect(Array.isArray((two as { parts: unknown }).parts)).toBe(true);
   });
-
-  it('offers nothing without a shadow', () => {
-    expect(shadowTokenValue([{ type: 'blur', visible: true, radius: 4 }])).toBeNull();
-  });
+  it.each(['blur', 'backgroundBlur'] as const)(
+    'captures %s without shadow fields',
+    (type) => {
+      expect(effectTokenValue({ type, visible: true, radius: 4 })).toEqual({
+        type: 'effect',
+        parts: { type, radius: '4' },
+      });
+    },
+  );
 });
 
 describe('strokeTokenValue', () => {
   it('writes colour, width and line style, and refuses a non-solid paint', () => {
     expect(
-      strokeTokenValue({ paint: { type: 'solid', color: RED }, width: 2, style: 'dashed' }),
+      strokeTokenValue({
+        paint: { type: 'solid', color: RED },
+        width: 2,
+        style: 'dashed',
+      }),
     ).toEqual({
       type: 'stroke',
       parts: { color: '#ff0000ff', width: '2', style: 'dashed' },

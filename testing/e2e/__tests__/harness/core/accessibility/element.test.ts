@@ -1,7 +1,7 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal } from '@wdio/globals';
 
 import {
   findAllByAccessibleName,
@@ -13,20 +13,20 @@ import {
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
   type AccessibleNameSearchRoot,
-} from "../../../../harness/core/accessibility/element.ts";
+} from '../../../../harness/core/accessibility/element.ts';
 import {
   ANDROID_TARGET,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
   type E2ETarget,
-} from "../../../../harness/core/runtime/target.ts";
+} from '../../../../harness/core/runtime/target.ts';
 import {
   ANDROID_APPIUM_PROFILE,
   IOS_APPIUM_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../../../harness/core/runtime/automationProfile.ts";
+} from '../../../../harness/core/runtime/automationProfile.ts';
 
 type AssertTrue<Value extends true> = Value;
 type BrowserImplementsSearchRoot = AssertTrue<
@@ -62,7 +62,7 @@ function createSearchRoot<Element>(matches: readonly Element[]): {
   };
 }
 
-test("accessible-name transport is ARIA on web and an escaped title predicate on macOS", () => {
+test('accessible-name transport is ARIA on web and an escaped title predicate on macOS', () => {
   assert.deepEqual(WDIO_ROOT_TYPE_PROOF, [true, true]);
   const web = selectorForAccessibleName(
     WEB_TARGET,
@@ -111,10 +111,10 @@ test("accessible-name transport is ARIA on web and an escaped title predicate on
  * node-set compares false to anything), and it is the difference between
  * thousands of candidates and the one element that carries the attribute.
  */
-test("the aria-labelledby and aria-describedby clauses filter by the attribute before comparing", () => {
-  const web = selectorForAccessibleName(WEB_TARGET, WEB_CHROMIUM_PROFILE, "X");
+test('the aria-labelledby and aria-describedby clauses filter by the attribute before comparing', () => {
+  const web = selectorForAccessibleName(WEB_TARGET, WEB_CHROMIUM_PROFILE, 'X');
 
-  for (const relation of ["aria-labelledby", "aria-describedby"]) {
+  for (const relation of ['aria-labelledby', 'aria-describedby']) {
     assert.ok(
       web.includes(
         `.//*[@${relation}][@${relation}=(//*[normalize-space(text()) = "X"]/@id)]`,
@@ -131,7 +131,7 @@ test("the aria-labelledby and aria-describedby clauses filter by the attribute b
   }
 });
 
-test("a web name carrying the quote its XPath is written with is refused, not mangled", () => {
+test('a web name carrying the quote its XPath is written with is refused, not mangled', () => {
   // `aria/` interpolated the name raw, so `Say "hi"` silently became a selector
   // that meant something else. Every clause is now quoted through one guard.
   assert.throws(
@@ -141,27 +141,27 @@ test("a web name carrying the quote its XPath is written with is refused, not ma
   );
 });
 
-test("selection transport uses the standard selected state supported by web and Mac2", () => {
+test('selection transport uses the standard selected state supported by web and Mac2', () => {
   assert.equal(
     selectorForSelectedMarker(WEB_TARGET, WEB_CHROMIUM_PROFILE),
     '[role="treeitem"][aria-selected="true"]',
   );
   assert.equal(
     selectorForSelectedMarker(MACOS_TARGET, MACOS_MAC2_PROFILE),
-    "-ios predicate string:selected == 1",
+    '-ios predicate string:selected == 1',
   );
 });
 
-test("findAllByAccessibleName returns every match from the supplied scope", async () => {
-  const first = Symbol("first");
-  const second = Symbol("second");
+test('findAllByAccessibleName returns every match from the supplied scope', async () => {
+  const first = Symbol('first');
+  const second = Symbol('second');
   const { root, selectors } = createSearchRoot([first, second]);
 
   assert.deepEqual(
     await findAllByAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Movable rectangle",
+      'Movable rectangle',
       root,
     ),
     [first, second],
@@ -170,13 +170,13 @@ test("findAllByAccessibleName returns every match from the supplied scope", asyn
     selectorForAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Movable rectangle",
+      'Movable rectangle',
     ),
   ]);
 });
 
-test("findUniqueByAccessibleName returns the sole scoped match", async () => {
-  const only = Symbol("only");
+test('findUniqueByAccessibleName returns the sole scoped match', async () => {
+  const only = Symbol('only');
   const { root, selectors } = createSearchRoot([only]);
 
   assert.equal(
@@ -191,14 +191,14 @@ test("findUniqueByAccessibleName returns the sole scoped match", async () => {
   assert.deepEqual(selectors, ["-ios predicate string:title == 'O\\'Brien'"]);
 });
 
-test("a NUL accessible name fails before Mac2 selector construction or query", async () => {
-  const name = "Before\0After";
+test('a NUL accessible name fails before Mac2 selector construction or query', async () => {
+  const name = 'Before\0After';
   assert.throws(
     () => selectorForAccessibleName(MACOS_TARGET, MACOS_MAC2_PROFILE, name),
     /Mac2 accessible names cannot contain NUL \(U\+0000\)/,
   );
 
-  const { root, selectors } = createSearchRoot([Symbol("unexpected")]);
+  const { root, selectors } = createSearchRoot([Symbol('unexpected')]);
   await assert.rejects(
     findAllByAccessibleName(MACOS_TARGET, MACOS_MAC2_PROFILE, name, root),
     /Mac2 accessible names cannot contain NUL \(U\+0000\)/,
@@ -206,15 +206,15 @@ test("a NUL accessible name fails before Mac2 selector construction or query", a
   assert.deepEqual(selectors, []);
 });
 
-test("findUniqueByAccessibleName rejects zero and ambiguous names without choosing a fallback", async () => {
+test('findUniqueByAccessibleName rejects zero and ambiguous names without choosing a fallback', async () => {
   const missing = createSearchRoot<symbol>([]);
-  const duplicate = createSearchRoot([Symbol("first"), Symbol("second")]);
+  const duplicate = createSearchRoot([Symbol('first'), Symbol('second')]);
 
   await assert.rejects(
     findUniqueByAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Missing rectangle",
+      'Missing rectangle',
       missing.root,
     ),
     /Expected one accessible name "Missing rectangle", found 0/,
@@ -223,7 +223,7 @@ test("findUniqueByAccessibleName rejects zero and ambiguous names without choosi
     findUniqueByAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Duplicate rectangle",
+      'Duplicate rectangle',
       duplicate.root,
     ),
     /Expected one accessible name "Duplicate rectangle", found 2/,
@@ -235,7 +235,7 @@ test("checkbox state uses the platform's observable accessibility attribute", as
   const element = {
     async getAttribute(name: string) {
       reads.push(`attribute:${name}`);
-      return "1";
+      return '1';
     },
     async getProperty(name: string) {
       reads.push(`property:${name}`);
@@ -251,16 +251,16 @@ test("checkbox state uses the platform's observable accessibility attribute", as
     await isCheckboxChecked(WEB_TARGET, WEB_CHROMIUM_PROFILE, element),
     false,
   );
-  assert.deepEqual(reads, ["attribute:value", "property:checked"]);
+  assert.deepEqual(reads, ['attribute:value', 'property:checked']);
 });
 
-test("checkbox state fails closed on an unknown accessibility value", async () => {
+test('checkbox state fails closed on an unknown accessibility value', async () => {
   const element = {
     async getAttribute() {
-      return "mixed";
+      return 'mixed';
     },
     async getProperty() {
-      return "mixed";
+      return 'mixed';
     },
   } as unknown as WebdriverIO.Element;
 
@@ -274,21 +274,21 @@ test("checkbox state fails closed on an unknown accessibility value", async () =
   );
 });
 
-test("enabled state uses inherited DOM semantics on web and native accessibility elsewhere", async () => {
+test('enabled state uses inherited DOM semantics on web and native accessibility elsewhere', async () => {
   const calls: string[] = [];
   const element = {
     async isEnabled() {
-      calls.push("native");
+      calls.push('native');
       return true;
     },
   } as unknown as WebdriverIO.Element;
 
   _setGlobal(
-    "browser",
+    'browser',
     {
       async execute(_script: unknown, received: WebdriverIO.Element) {
         assert.equal(received, element);
-        calls.push("dom");
+        calls.push('dom');
         return true;
       },
     },
@@ -303,10 +303,10 @@ test("enabled state uses inherited DOM semantics on web and native accessibility
     await readElementEnabled(MACOS_TARGET, MACOS_MAC2_PROFILE, element),
     true,
   );
-  assert.deepEqual(calls, ["dom", "native"]);
+  assert.deepEqual(calls, ['dom', 'native']);
 });
 
-test("accessible-name transport routes to a registered platform strategy", () => {
+test('accessible-name transport routes to a registered platform strategy', () => {
   // iOS (XCUITest) exposes the accessible name as `name`, not the Mac2 `title`;
   // Android (UiAutomator2) exposes it as the accessibility content-description.
   assert.equal(
@@ -317,7 +317,7 @@ test("accessible-name transport routes to a registered platform strategy", () =>
     selectorForAccessibleName(
       ANDROID_TARGET,
       ANDROID_APPIUM_PROFILE,
-      "Movable rectangle",
+      'Movable rectangle',
     ),
     'android=new UiSelector().description("Movable rectangle")',
   );
@@ -331,22 +331,22 @@ test("accessible-name transport routes to a registered platform strategy", () =>
   );
 });
 
-test("an unregistered target has no locator strategy and fails loud rather than defaulting to web", async () => {
+test('an unregistered target has no locator strategy and fails loud rather than defaulting to web', async () => {
   const fakeTarget = {
     ...WEB_TARGET,
-    id: "windows-desktop",
-    os: "windows",
+    id: 'windows-desktop',
+    os: 'windows',
   } as unknown as Readonly<E2ETarget>;
 
   assert.throws(
     () =>
-      selectorForAccessibleName(fakeTarget, WEB_CHROMIUM_PROFILE, "Anything"),
+      selectorForAccessibleName(fakeTarget, WEB_CHROMIUM_PROFILE, 'Anything'),
     /web-chromium.*web-chromium-wasm.*windows-desktop/,
   );
 
   const element = {
     async getAttribute() {
-      return "1";
+      return '1';
     },
     async getProperty() {
       return true;
@@ -370,7 +370,7 @@ function installSequencedBrowser(steps: readonly (() => readonly symbol[])[]): {
   let index = 0;
   const selectors: string[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         selectors.push(selector);
@@ -385,7 +385,7 @@ function installSequencedBrowser(steps: readonly (() => readonly symbol[])[]): {
         for (let attempt = 0; attempt < 25; attempt += 1) {
           if (await condition()) return true;
         }
-        throw new Error(options?.timeoutMsg ?? "fake timeout");
+        throw new Error(options?.timeoutMsg ?? 'fake timeout');
       },
     },
     false,
@@ -393,15 +393,15 @@ function installSequencedBrowser(steps: readonly (() => readonly symbol[])[]): {
   return { selectors };
 }
 
-test("waitForUniqueByAccessibleName retries a zero-match name until it materializes", async () => {
-  const only = Symbol("only");
+test('waitForUniqueByAccessibleName retries a zero-match name until it materializes', async () => {
+  const only = Symbol('only');
   const recording = installSequencedBrowser([() => [], () => [], () => [only]]);
 
   assert.equal(
     await waitForUniqueByAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Late control",
+      'Late control',
     ),
     only,
   );
@@ -409,16 +409,16 @@ test("waitForUniqueByAccessibleName retries a zero-match name until it materiali
   const polled = selectorForAccessibleName(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
-    "Late control",
+    'Late control',
   );
   assert.deepEqual(recording.selectors, [polled, polled, polled]);
 });
 
-test("waitForUniqueByAccessibleName treats a stale-element lookup error as retryable", async () => {
-  const only = Symbol("only");
+test('waitForUniqueByAccessibleName treats a stale-element lookup error as retryable', async () => {
+  const only = Symbol('only');
   installSequencedBrowser([
     () => {
-      throw new Error("stale element reference: element is not attached");
+      throw new Error('stale element reference: element is not attached');
     },
     () => [only],
   ]);
@@ -427,45 +427,45 @@ test("waitForUniqueByAccessibleName treats a stale-element lookup error as retry
     await waitForUniqueByAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Flaky control",
+      'Flaky control',
     ),
     only,
   );
 });
 
-test("waitForUniqueByAccessibleName rejects an ambiguous multi-match name as fatal", async () => {
-  installSequencedBrowser([() => [Symbol("first"), Symbol("second")]]);
+test('waitForUniqueByAccessibleName rejects an ambiguous multi-match name as fatal', async () => {
+  installSequencedBrowser([() => [Symbol('first'), Symbol('second')]]);
 
   await assert.rejects(
     waitForUniqueByAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Ambiguous",
+      'Ambiguous',
     ),
     /Expected one accessible name "Ambiguous", found 2/,
   );
 });
 
-test("waitForAbsentByAccessibleName resolves once the name is gone", async () => {
-  const present = Symbol("present");
+test('waitForAbsentByAccessibleName resolves once the name is gone', async () => {
+  const present = Symbol('present');
   installSequencedBrowser([() => [present], () => [present], () => []]);
 
   assert.equal(
     await waitForAbsentByAccessibleName(
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
-      "Vanishing",
+      'Vanishing',
     ),
     undefined,
   );
 });
 
-test("checkbox state routes to the registered accessibility adapter (ios/android best-effort)", async () => {
+test('checkbox state routes to the registered accessibility adapter (ios/android best-effort)', async () => {
   const reads: string[] = [];
   const element = {
     async getAttribute(name: string) {
       reads.push(`attribute:${name}`);
-      return name === "checked" ? "true" : "1";
+      return name === 'checked' ? 'true' : '1';
     },
     async getProperty(name: string) {
       reads.push(`property:${name}`);
@@ -482,5 +482,29 @@ test("checkbox state routes to the registered accessibility adapter (ios/android
     await isCheckboxChecked(ANDROID_TARGET, ANDROID_APPIUM_PROFILE, element),
     true,
   );
-  assert.deepEqual(reads, ["attribute:value", "attribute:checked"]);
+  assert.deepEqual(reads, ['attribute:value', 'attribute:checked']);
+});
+
+test('a Mac2 action-role query selects the actual button beside a same-named form', async () => {
+  const form = { getTagName: async () => '', getAttribute: async () => '3' };
+  const button = { getTagName: async () => '', getAttribute: async () => '9' };
+  _setGlobal(
+    'browser',
+    {
+      $$: () => ({ getElements: async () => [form, button] }),
+      async waitUntil(check: () => Promise<boolean>) {
+        assert.equal(await check(), true);
+      },
+    },
+    false,
+  );
+  assert.equal(
+    await waitForUniqueByAccessibleName(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      'Sign in',
+      { roles: ['button'] },
+    ),
+    button,
+  );
 });

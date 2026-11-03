@@ -11,6 +11,7 @@ interface TokenPillMenuProps {
   readonly actions: TokenPillActions;
   /** Where the editor anchors when opened from the menu. */
   readonly anchor: () => DOMRect;
+  readonly trigger: () => HTMLElement | null;
 }
 
 function renderApplyNode(
@@ -25,7 +26,9 @@ function renderApplyNode(
       <ContextMenu.Sub key={key}>
         <ContextMenu.SubTrigger>{node.label}</ContextMenu.SubTrigger>
         <ContextMenu.SubContent>
-          {node.children.map((child) => renderApplyNode(child, entry, actions, key))}
+          {node.children.map((child) =>
+            renderApplyNode(child, entry, actions, key),
+          )}
         </ContextMenu.SubContent>
       </ContextMenu.Sub>
     );
@@ -45,24 +48,38 @@ export function TokenPillMenu({
   moveTargets,
   actions,
   anchor,
+  trigger,
 }: TokenPillMenuProps) {
   return (
     <ContextMenu.Content>
       {entry.applicable && applyMenu.length > 0 ? (
         <>
-          {applyMenu.map((node) => renderApplyNode(node, entry, actions, 'apply'))}
+          {applyMenu.map((node) =>
+            renderApplyNode(node, entry, actions, 'apply'),
+          )}
           <ContextMenu.Separator />
         </>
       ) : null}
-      <ContextMenu.Item onSelect={() => actions.edit(entry, anchor())}>Edit</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => actions.duplicate(entry)}>Duplicate</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => actions.copyName(entry)}>Copy name</ContextMenu.Item>
+      <ContextMenu.Item
+        onSelect={() => actions.edit(entry, anchor(), trigger())}
+      >
+        Edit
+      </ContextMenu.Item>
+      <ContextMenu.Item onSelect={() => actions.duplicate(entry)}>
+        Duplicate
+      </ContextMenu.Item>
+      <ContextMenu.Item onSelect={() => actions.copyName(entry)}>
+        Copy name
+      </ContextMenu.Item>
       {moveTargets.length > 0 ? (
         <ContextMenu.Sub>
           <ContextMenu.SubTrigger>Move to set</ContextMenu.SubTrigger>
           <ContextMenu.SubContent>
             {moveTargets.map((target) => (
-              <ContextMenu.Item key={target.id} onSelect={() => actions.moveTo(entry, target.id)}>
+              <ContextMenu.Item
+                key={target.id}
+                onSelect={() => actions.moveTo(entry, target.id)}
+              >
                 {target.name}
               </ContextMenu.Item>
             ))}

@@ -1,9 +1,15 @@
-import { mixColorsInSpace, oklchToRgba, rgbaToOklch, type RGBA } from '@repo/paint';
+import {
+  mixColorsInSpace,
+  oklchToRgba,
+  rgbaToOklch,
+  type RGBA,
+} from '@repo/paint';
 import type { ColorModifier, ColorSpace } from '../types';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
-import { narrowDimension } from '../narrowing';
+import { materializeNumericPropertyValue } from '../numericPropertyValue';
+import { RATIO_SOURCE_POLICY } from '../propertyContracts';
 
 /**
  * Apply a ColorModifier to a base RGBA using the specified color space.
@@ -27,22 +33,21 @@ export function applyColorModifier(
   mod: ColorModifier,
   ctx: EvalContext,
 ): RGBA | undefined {
-  // Resolve amount as a number literal. `narrowDimension` applies the unit
-  // rules (rem/em → ×base, % → ÷100) — without it `50%` would be treated as
-  // 50 and silently saturate alpha or overshoot lighten/darken.
+  // Preserve the resolved unit until the shared ratio contract has admitted it.
   const amountAst = parseSource(mod.value, 'number');
   const amountResult = evalSource(amountAst, 'number', ctx);
-  if (amountResult.kind !== 'Resolved') return undefined;
-  const amountLiteral = amountResult.value;
-  if (amountLiteral.type !== 'dimension') return undefined;
-  const amount = narrowDimension(amountLiteral, ctx.baseFontSize);
-  // Every modifier reads its amount as a RATIO: alpha sets a channel, mix
-  // weighs two colours, lighten/darken shift lightness by a fraction of its
-  // range. An amount outside 0–1 is therefore not a strong version of the
-  // effect, it is a value the modifier has no reading for — and clamping it
-  // would answer with a colour the user did not ask for and cannot tell apart
-  // from one they did. Tokens Studio's version of this returns BLACK.
-  if (amount < 0 || amount > 1) return undefined;
+  if (
+    amountResult.kind !== 'Resolved' ||
+    amountResult.value.type !== 'dimension'
+  )
+    return undefined;
+  const prepared = materializeNumericPropertyValue(
+    amountResult.value,
+    RATIO_SOURCE_POLICY,
+    ctx.baseFontSize,
+  );
+  if (!prepared.ok || typeof prepared.value !== 'number') return undefined;
+  const amount = prepared.value;
 
   if (mod.type === 'alpha') {
     return { ...base, a: amount };

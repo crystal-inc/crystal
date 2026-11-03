@@ -1332,6 +1332,9 @@ importers:
       yjs:
         specifier: 'catalog:'
         version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing

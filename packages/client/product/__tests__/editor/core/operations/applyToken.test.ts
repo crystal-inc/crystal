@@ -12,7 +12,12 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
-import { type Token, type TokenSet, asPureReference, compositePropertySourceTargetForToken } from '@repo/engine/tokens';
+import {
+  type Token,
+  type TokenSet,
+  asPureReference,
+  compositePropertySourceTargetForToken,
+} from '@repo/engine/tokens';
 import { textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -92,11 +97,7 @@ async function seedTextRun(
   );
 }
 
-async function addToken(
-  doc: WorkspaceDoc,
-  setId: string,
-  token: Token,
-) {
+async function addToken(doc: WorkspaceDoc, setId: string, token: Token) {
   await doc.atomic('seed token', () => {
     if (!doc.tokenStore.getSet(setId)) {
       addTestSet(doc.tokenStore, makeSet(setId, {}));
@@ -313,9 +314,9 @@ describe('applyToken — typography (composite fanout)', () => {
     const { doc, graph } = await setup();
     const rect = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(rect));
-    expect(
-      canApplyToken(rect.id, { name: 'typo.x', type: 'typography' }),
-    ).toBe(false);
+    expect(canApplyToken(rect.id, { name: 'typo.x', type: 'typography' })).toBe(
+      false,
+    );
   });
 
   it('removeToken unbinds every sub-field', async () => {
@@ -406,9 +407,7 @@ describe('applyToken — border (composite fanout to first stroke)', () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(node));
-    expect(canApplyToken(node.id, { name: 'b', type: 'stroke' })).toBe(
-      false,
-    );
+    expect(canApplyToken(node.id, { name: 'b', type: 'stroke' })).toBe(false);
   });
 });
 
@@ -433,14 +432,14 @@ describe('applyToken — shadow (composite fanout to first effect)', () => {
     await doc.atomic('add node', () => graph.addNode(node));
     await addToken(doc, 'shadows', {
       name: 'sh.lg',
-      type: 'shadow',
+      type: 'effect',
       value: {
-        type: 'shadow',
+        type: 'effect',
         parts: {
           type: 'dropShadow',
           x: '2',
           y: '6',
-          blur: '12',
+          radius: '12',
           spread: '1',
           color: '#00000066',
         },
@@ -450,7 +449,7 @@ describe('applyToken — shadow (composite fanout to first effect)', () => {
     expect(
       await applyComposite(doc, graph, node.id, {
         name: 'sh.lg',
-        type: 'shadow',
+        type: 'effect',
       }),
     ).toBe(true);
 
