@@ -31,6 +31,7 @@ import {
   type ConsumerAddress,
 } from '../../indexes/ValueSourceIndex';
 import { applyEditIntentsToGraph } from '../applyEditIntents';
+import { remapPropertySourceNodeReferences } from './remapPropertySourceNodeReferences';
 import {
   collectSceneTargetTokenThemeOverrides,
   toPropertySourceTokenSnapshot,
@@ -151,10 +152,17 @@ export function planValueSourcePreviews(
               target: address.sceneTarget,
             });
             if (!resolvedNode) continue;
-            const currentNode = resolvePropertySourceNode(
+            const effectiveNode = resolvePropertySourceNode(
               { pageId, graph, components: doc.componentIndex },
               resolvedNode,
             );
+            const currentNode = options.referenceRemap
+              ? remapPropertySourceNodeReferences(
+                  effectiveNode,
+                  options.referenceRemap.oldPath,
+                  options.referenceRemap.newPath,
+                )
+              : effectiveNode;
             const prepared = preparePropertySource({
               sceneTarget: address.sceneTarget,
               bindingTarget,
