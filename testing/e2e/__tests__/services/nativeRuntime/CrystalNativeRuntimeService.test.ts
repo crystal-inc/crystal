@@ -304,6 +304,7 @@ const RUNTIME_COMMAND_NAMES = [
   'crystalActivateAccessibleControl',
   'crystalCanvasPointerReceipt',
   'crystalSceneNodeLocalSize',
+  'crystalObserveOnboardingState',
   'crystalLayerWindow',
   'crystalScrollAccessibleControlIntoView',
   'crystalReadAccessibleControlValue',
@@ -1142,5 +1143,27 @@ test('scene local size command validates and correlates only public named UI rea
   await assert.rejects(
     () => browser.call('crystalSceneNodeLocalSize', request),
     /lost node identity/,
+  );
+});
+
+test('onboarding command uses the scoped public-state observer and rejects inconsistent readiness', async () => {
+  const browser = new FakeBrowser();
+  await register(browser);
+  const result = {
+    kind: 'onboarding-state',
+    dashboard: false,
+    question: 'Question 1: Your role',
+    skipReady: true,
+    skipNeedsScroll: false,
+  };
+  browser.resolve(result);
+  assert.deepEqual(await browser.call('crystalObserveOnboardingState'), result);
+  assert.deepEqual(browser.invokeCalls, [
+    { command: 'page:onboarding-state', payload: {} },
+  ]);
+  browser.resolve({ ...result, dashboard: true });
+  await assert.rejects(
+    () => browser.call('crystalObserveOnboardingState'),
+    /Invalid onboarding observation/,
   );
 });

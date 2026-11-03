@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { File, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -98,18 +98,23 @@ export function AiAttachmentTrigger({
     setFailedSource(null);
     void resolveSource().catch(() => undefined);
   };
-  const { setFloating, getReferenceProps, getFloatingProps, floatingStyles } =
-    useOverlay({
-      open: previewOpen && !open,
-      onOpenChange: (visible) => {
-        setPreviewOpen(visible);
-        if (visible) preview();
-      },
-      anchor,
-      placement: 'top-start',
-      gap: 8,
-      dismiss: { outsidePress: true },
-    });
+  const {
+    nodeId,
+    setFloating,
+    getReferenceProps,
+    getFloatingProps,
+    floatingStyles,
+  } = useOverlay({
+    open: previewOpen && !open,
+    onOpenChange: (visible) => {
+      setPreviewOpen(visible);
+      if (visible) preview();
+    },
+    anchor,
+    placement: 'top-start',
+    gap: 8,
+    dismiss: { outsidePress: true },
+  });
   const openViewer = async (requestedSource = source) => {
     setPreviewOpen(false);
     setFailedOriginal(null);
@@ -150,7 +155,7 @@ export function AiAttachmentTrigger({
         {children}
       </button>
       {previewOpen && !open ? (
-        <FloatingPortal>
+        <OverlayPortal nodeId={nodeId}>
           <div
             ref={setFloating}
             {...getFloatingProps()}
@@ -200,7 +205,7 @@ export function AiAttachmentTrigger({
               </button>
             )}
           </div>
-        </FloatingPortal>
+        </OverlayPortal>
       ) : null}
       {open && media ? (
         <FileViewer

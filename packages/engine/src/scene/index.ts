@@ -190,6 +190,7 @@ export {
   resolveInstanceAppearanceWrapper,
   resolveInstanceCollectionItems,
   resolveInstanceCollectionItemsFromSource,
+  resolveInstanceCollectionSource,
 } from './instanceAppearance';
 export { instanceOwnsSize, variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';

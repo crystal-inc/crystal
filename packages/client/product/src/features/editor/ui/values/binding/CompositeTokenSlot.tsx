@@ -7,7 +7,7 @@ import type { CompositeTokenBinding } from './useCompositeTokenBinding';
 
 interface CompositeTokenSlotProps {
   readonly binding: CompositeTokenBinding;
-  /** `Text style` / `Shadow style` / `Stroke style` — the readout is `Token binding: <name>`. */
+  /** `Text style` / `Effect` / `Stroke style` — the readout is `Token binding: <name>`. */
   readonly name: string;
 }
 
@@ -17,12 +17,14 @@ interface CompositeTokenSlotProps {
  * whose ✕ detaches the whole style.
  */
 export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
+  const { triggerRef } = binding;
   const path = binding.boundPath;
   const readout = `Token binding: ${name}`;
   return (
     <>
       {path === null ? (
         <button
+          ref={triggerRef}
           type='button'
           aria-label={readout}
           value='unbound'
@@ -41,6 +43,7 @@ export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
         <BoundTokenPill
           path={path}
           openLabel={readout}
+          openRef={triggerRef}
           openValue={path}
           detachLabel={`Detach ${name}`}
           onOpen={binding.openPicker}
@@ -52,7 +55,7 @@ export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
       <FieldTokenOverlays
         binding={binding}
         sceneTarget={binding.sceneTarget}
-        accepts={{ kind: 'composite', property: binding.property }}
+        accepts={binding.sourceTarget}
       />
     </>
   );

@@ -7,7 +7,8 @@ import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, componentLayerId } from '@repo/engine/scene';
+import { useResolvedSceneTargets } from '@/features/editor/core/hooks';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -78,6 +79,99 @@ describe('useEffects', () => {
 
     act(() => graph.replaceCollectionItems(variant.id, 'effects', [updated]));
     expect(result.current.effects).toMatchObject([updated]);
+  });
+
+  it('reads and edits the active swapped source of a nested instance', async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const layer = componentLayerId('nested');
+    for (const [name, radius] of [
+      ['outer', 1],
+      ['original', 2],
+      ['replacement', 12],
+    ] as const) {
+      graph.addNode({
+        ...createTestNode('frame', {
+          componentSet: { defaultVariantId: `${name}-v`, variantAxes: [] },
+          ...(name === 'outer'
+            ? {
+                componentPropertyDefs: {
+                  definitions: [
+                    {
+                      id: 'swap',
+                      name: 'Nested',
+                      type: 'instanceSwap',
+                      defaultValue: 'replacement',
+                    },
+                  ],
+                },
+              }
+            : {}),
+        }),
+        id: name,
+      });
+      graph.addNode(
+        {
+          ...createTestNode('frame', {
+            componentVariant: { coordinates: {} },
+            effects: {
+              effects: [
+                {
+                  referenceId: `${name}-effect`,
+                  type: 'blur',
+                  radius,
+                  visible: true,
+                },
+              ],
+            },
+          }),
+          id: `${name}-v`,
+        },
+        name,
+      );
+    }
+    const nested = {
+      ...createTestNode('frame', {
+        componentLayer: { id: layer },
+        instance: { componentSetId: 'original', variantId: 'original-v' },
+        componentPropertyRefs: { mainComponent: 'swap' },
+      }),
+      id: 'nested',
+    };
+    delete nested.components.effects;
+    graph.addNode(nested, 'outer-v');
+    graph.addNode({
+      ...createTestNode('frame', {
+        instance: { componentSetId: 'outer', variantId: 'outer-v' },
+      }),
+      id: 'outer-instance',
+    });
+    doc.undo.stopCapturing();
+    const selected = [
+      {
+        kind: 'instance-layer' as const,
+        instanceId: 'outer-instance',
+        layerPath: [layer],
+      },
+    ];
+    const { result } = renderHook(
+      () => useEffects(useResolvedSceneTargets(selected).targets),
+      { wrapper },
+    );
+    expect(result.current.effects).toMatchObject([
+      { referenceId: 'replacement-effect', radius: 12 },
+    ]);
+    await act(async () => {
+      result.current.updateEffect(0, { radius: 14 });
+    });
+    expect(result.current.effects).toMatchObject([
+      { referenceId: 'replacement-effect', radius: 14 },
+    ]);
+    expect(
+      graph.getNode('replacement-v')!.components.effects!.effects[0]!.radius,
+    ).toBe(12);
+    await act(async () => doc.undo.undoAsync());
+    expect(result.current.effects).toMatchObject([{ radius: 12 }]);
   });
 
   it('does not create an override when an inherited effect patch changes no visible value', async () => {

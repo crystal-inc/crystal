@@ -218,7 +218,10 @@ describe('ProductApp editor route composition', () => {
     const cluster = home.parentElement;
     const icon = home.querySelector('svg');
 
-    expect(cluster?.style.marginLeft).toBe('89px');
+    // The host can hide the traffic lights, so the reserve stays a CSS variable.
+    expect(cluster?.style.marginLeft).toBe(
+      'calc(12px + var(--window-controls-reserve, 77px))',
+    );
     expect(cluster?.classList.contains('h-full')).toBe(true);
     expect(cluster?.classList.contains('pt-[6px]')).toBe(false);
     expect(home.classList.contains('size-[30px]')).toBe(true);

@@ -23,9 +23,9 @@ import {
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { TokenLiveEditSession } from '@/features/editor/core/workspace/projections/TokenLiveEditProjection';
 import {
-  emptyTokenValue,
+  initialTokenValue,
   firstEmptyValueLabel,
-} from '../domain/emptyTokenValue';
+} from '../domain/initialTokenValue';
 import { DEFAULT_CREATE_TOKEN_TYPE } from '../domain/tokenTypeGroups';
 import { useUsageCount } from './useUsageCount';
 
@@ -39,13 +39,8 @@ function computeValidation(
   if (isEmpty) return null;
   const nameCheck = validateName(name);
   if (!nameCheck.ok) return { field: 'name', message: nameCheck.reason };
-  // A Token opens with NO value (`emptyTokenValue`), so the "say what this is
-  // before it can be saved" the name already enforces has to cover the value
-  // too. Without it the form that starts empty would simply ship `''` where it
-  // used to ship `0` — an unresolvable source in the store instead of a wrong
-  // number, which is strictly worse. This runs BEFORE the structural check
-  // because an empty `source` is structurally fine: `validateTokenValue` asks
-  // whether the value has the right SHAPE, not whether anyone filled it in.
+  // Structural validation allows empty sources; required fields must still
+  // be filled, including fields the author clears after receiving defaults.
   const emptySlot = firstEmptyValueLabel(type, value);
   if (emptySlot !== null)
     return { field: 'value', message: `${emptySlot} cannot be empty` };
@@ -61,7 +56,7 @@ interface DraftInit {
   defaultType: TokenType | null;
   /** Group the new Token joins — its path prefix, without a trailing dot. */
   namePrefix?: string | null;
-  /** CREATE only: what the value field opens holding instead of an empty value. */
+  /** CREATE only: what the value field opens holding instead of the type’s initial value. */
   defaultValue?: TokenValue | null;
 }
 
@@ -90,8 +85,10 @@ export interface TokenDraft {
   // handlers
   setName: (name: string) => void;
   setValue: (value: TokenValue) => void;
+  /** Validation owned by a field whose visible draft has not been committed yet. */
+  setInputError: (fieldId: string, error: string | null) => void;
   setDescription: (description: string) => void;
-  /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's empty value. */
+  /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's initial value. */
   setType: (type: TokenType) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
   /**
@@ -213,15 +210,28 @@ export function useTokenDraft(
   const targetSetId =
     isEditMode && editSetId !== null ? editSetId : (setId ?? '');
   const destinationLookup = useTokenAtPath(targetSetId, path);
-  // EDIT opens on the Token's real value; CREATE opens on the value it was
-  // handed, else on nothing the author has not chosen (`emptyTokenValue`).
+  // Existing values and explicit create prefills take precedence over defaults.
   const initialValue =
-    existing?.value ?? init.defaultValue ?? emptyTokenValue(type);
+    existing?.value ?? init.defaultValue ?? initialTokenValue(type);
   const [value, setValue] = useState<TokenValue>(initialValue);
   const [description, setDescription] = useState(existing?.description ?? '');
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [inputErrors, setInputErrors] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
+  const inputErrorsRef = useRef(inputErrors);
+  const setInputError = useCallback((fieldId: string, error: string | null) => {
+    const current = inputErrorsRef.current;
+    if ((current.get(fieldId) ?? null) === error) return;
+    const next = new Map(current);
+    if (error === null) next.delete(fieldId);
+    else next.set(fieldId, error);
+    inputErrorsRef.current = next;
+    setInputErrors(next);
+  }, []);
   const liveEditRef = useRef<TokenLiveEditSession | null>(null);
+  const pendingCommit = useRef<Promise<boolean> | null>(null);
   const draftRef = useRef({
     name: initialName,
     value: initialValue,
@@ -240,6 +250,7 @@ export function useTokenDraft(
    * flush time from the store, so it never depends on a stale render.
    */
   const isPendingEditCommittable = useCallback((): boolean => {
+    if (inputErrorsRef.current.size > 0) return false;
     if (editSetId === null || editPath === null || editTokenId === null)
       return false;
     const located = doc.tokenStore.getTokenLocation(editTokenId);
@@ -265,23 +276,37 @@ export function useTokenDraft(
     );
   }, [doc, editPath, editSetId, editTokenId]);
 
-  const flush = useCallback(async (): Promise<boolean> => {
+  const commitLiveEdit = useCallback(async (): Promise<boolean> => {
+    if (pendingCommit.current) return pendingCommit.current;
     const session = liveEditRef.current;
     if (!session) return true;
+    liveEditRef.current = null;
+    const committing = (async () => {
+      try {
+        await session.commit('Edit token');
+        return true;
+      } catch {
+        session.cancel();
+        setSaveError('Could not save Token');
+        return false;
+      }
+    })();
+    pendingCommit.current = committing;
+    try {
+      return await committing;
+    } finally {
+      if (pendingCommit.current === committing) pendingCommit.current = null;
+    }
+  }, []);
+
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (pendingCommit.current) return pendingCommit.current;
     if (draftRef.current.dirty.size === 0 || !isPendingEditCommittable()) {
       cancelLiveEdit();
       return true;
     }
-    liveEditRef.current = null;
-    try {
-      await session.commit('Edit token');
-      return true;
-    } catch {
-      session.cancel();
-      setSaveError('Could not save Token');
-      return false;
-    }
-  }, [cancelLiveEdit, isPendingEditCommittable]);
+    return commitLiveEdit();
+  }, [cancelLiveEdit, isPendingEditCommittable, commitLiveEdit]);
 
   const discard = useCallback(() => {
     draftRef.current.dirty.clear();
@@ -387,10 +412,10 @@ export function useTokenDraft(
     (nextType: TokenType) => {
       // Re-choosing the selected type is not a switch: keep what was typed.
       if (isEditMode || nextType === createType) return;
-      const empty = emptyTokenValue(nextType);
-      draftRef.current.value = empty;
+      const initial = initialTokenValue(nextType);
+      draftRef.current.value = initial;
       setCreateType(nextType);
-      setValue(empty);
+      setValue(initial);
       // A failure reported for the previous type no longer describes the draft.
       setSaveError(null);
     },
@@ -422,7 +447,12 @@ export function useTokenDraft(
   // and surface errors via the broken-ref badge. Plain const — the React
   // Compiler memoizes it (a manual useMemo on the derived `type` tripped
   // preserve-manual-memoization).
-  const validation = computeValidation(isEmpty, name, type, value);
+  const inputError = inputErrors.values().next().value;
+  const validation =
+    computeValidation(isEmpty, name, type, value) ??
+    (inputError === undefined
+      ? null
+      : { field: 'value' as const, message: inputError });
 
   const validationError = validation?.message ?? null;
   const validationField = validation?.field ?? null;
@@ -446,6 +476,7 @@ export function useTokenDraft(
     // that submits, before React has re-rendered. Name and description are
     // pushed on every keystroke, so this render already holds them.
     const latestValue = draftRef.current.value;
+    if (inputErrorsRef.current.size > 0) return { invalid: true };
     // An untouched edit has nothing to write, whatever its stored state.
     if (isEditMode && draftRef.current.dirty.size === 0) return {};
     if (
@@ -472,9 +503,7 @@ export function useTokenDraft(
         editTokenId !== null
       ) {
         previewDraft();
-        const session = liveEditRef.current;
-        liveEditRef.current = null;
-        await session?.commit('Edit token');
+        if (!(await commitLiveEdit())) return { error: 'Could not save Token' };
       } else {
         const created = await setToken(setId, path, nextToken);
         if (!created.ok) {
@@ -514,12 +543,13 @@ export function useTokenDraft(
     setId,
     setToken,
     previewDraft,
+    commitLiveEdit,
   ]);
 
   return {
     type,
     name: resolutionError ? (editPath ?? '') : name,
-    value: resolutionError ? emptyTokenValue(type) : value,
+    value: resolutionError ? initialTokenValue(type) : value,
     description: resolutionError ? '' : description,
     updateConsumers,
     isEditMode,
@@ -535,6 +565,7 @@ export function useTokenDraft(
     usageTotal,
     setName: setDraftName,
     setValue: setDraftValue,
+    setInputError,
     setDescription: setDraftDescription,
     setType: setDraftType,
     setUpdateConsumers: setDraftUpdateConsumers,

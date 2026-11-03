@@ -42,6 +42,7 @@ export function TokenTableRowMenu({
         moveTargets={moveTargets}
         applyMenu={[]}
         anchor={() => anchor.current?.getBoundingClientRect() ?? new DOMRect()}
+        trigger={() => anchor.current}
       />
     </ContextMenu>
   );

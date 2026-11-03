@@ -7,7 +7,7 @@ import { Plus } from '@repo/ui-kit/icons';
 export function AddTokenButton({
   onCreate,
 }: {
-  readonly onCreate: (anchor: DOMRect) => void;
+  readonly onCreate: (anchor: DOMRect, trigger: HTMLButtonElement) => void;
 }) {
   return (
     <Button
@@ -15,7 +15,12 @@ export function AddTokenButton({
       className='h-[30px] shrink-0'
       icon={<Plus aria-hidden='true' size={12} strokeWidth={1.5} />}
       aria-label='Add token'
-      onClick={(event) => onCreate(event.currentTarget.getBoundingClientRect())}
+      onClick={(event) =>
+        onCreate(
+          event.currentTarget.getBoundingClientRect(),
+          event.currentTarget,
+        )
+      }
     >
       Add token
     </Button>

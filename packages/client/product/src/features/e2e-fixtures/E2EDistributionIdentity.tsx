@@ -21,6 +21,7 @@ export function E2EDistributionIdentity({
         aria-label='E2E product access'
         value={JSON.stringify({
           edition: full ? 'pro' : 'free',
+          access: context.kind === 'online' ? context.access : null,
           userId:
             context.kind === 'online'
               ? context.access.userId

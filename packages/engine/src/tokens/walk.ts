@@ -5,14 +5,19 @@ import { hasParts, hasSource } from './predicates';
  * Visit every source string inside a token value:
  *  - primitive `source`,
  *  - color modifier `value` and `color` strings,
- *  - composite `parts` (string-valued fields, recursing into arrays for shadow).
+ *  - composite `parts` (string-valued fields).
  *
  * Read-only — used by reference extraction (`usage.collectReferencedPaths`).
  */
-export function forEachSource(value: TokenValue, visit: (src: string) => void): void {
+export function forEachSource(
+  value: TokenValue,
+  visit: (src: string) => void,
+): void {
   if (hasSource(value)) {
     visit(value.source);
-    const modifier = (value as { modifier?: { value?: unknown; color?: unknown } }).modifier;
+    const modifier = (
+      value as { modifier?: { value?: unknown; color?: unknown } }
+    ).modifier;
     if (modifier && typeof modifier === 'object') {
       if (typeof modifier.value === 'string') visit(modifier.value);
       if (typeof modifier.color === 'string') visit(modifier.color);
@@ -26,12 +31,8 @@ export function forEachSource(value: TokenValue, visit: (src: string) => void): 
 
 function visitParts(parts: unknown, visit: (src: string) => void): void {
   if (parts === null || typeof parts !== 'object') return;
-  if (Array.isArray(parts)) {
-    for (const item of parts) visitParts(item, visit);
-    return;
-  }
   for (const [key, val] of Object.entries(parts as Record<string, unknown>)) {
-    if (key === 'type') continue; // discriminant on shadow parts
+    if (key === 'type') continue; // discriminant on effect parts
     if (typeof val === 'string') visit(val);
   }
 }
@@ -58,17 +59,30 @@ export function mapSources(
       let modChanged = false;
       if (typeof m.value === 'string') {
         const v = transform(m.value);
-        if (v !== m.value) { next.value = v; modChanged = true; }
+        if (v !== m.value) {
+          next.value = v;
+          modChanged = true;
+        }
       }
       if (typeof m.color === 'string') {
         const c = transform(m.color);
-        if (c !== m.color) { next.color = c; modChanged = true; }
+        if (c !== m.color) {
+          next.color = c;
+          modChanged = true;
+        }
       }
-      if (modChanged) { newModifier = next; changed = true; }
+      if (modChanged) {
+        newModifier = next;
+        changed = true;
+      }
     }
     if (!changed) return value;
-    const out = { ...(value as Record<string, unknown>), source: newSource } as Record<string, unknown>;
-    if (newModifier !== (value as { modifier?: unknown }).modifier) out.modifier = newModifier;
+    const out = {
+      ...(value as Record<string, unknown>),
+      source: newSource,
+    } as Record<string, unknown>;
+    if (newModifier !== (value as { modifier?: unknown }).modifier)
+      out.modifier = newModifier;
     return out as TokenValue;
   }
 
@@ -76,7 +90,10 @@ export function mapSources(
     const parts = (value as { parts: unknown }).parts;
     const newParts = mapParts(parts, transform);
     if (newParts === parts) return value;
-    return { ...(value as Record<string, unknown>), parts: newParts } as TokenValue;
+    return {
+      ...(value as Record<string, unknown>),
+      parts: newParts,
+    } as TokenValue;
   }
 
   return value;
@@ -84,15 +101,6 @@ export function mapSources(
 
 function mapParts(parts: unknown, transform: (src: string) => string): unknown {
   if (parts === null || typeof parts !== 'object') return parts;
-  if (Array.isArray(parts)) {
-    let changed = false;
-    const next = parts.map((p) => {
-      const r = mapParts(p, transform);
-      if (r !== p) changed = true;
-      return r;
-    });
-    return changed ? next : parts;
-  }
   const obj = parts as Record<string, unknown>;
   let changed = false;
   const out: Record<string, unknown> = {};
@@ -100,7 +108,11 @@ function mapParts(parts: unknown, transform: (src: string) => string): unknown {
     const v = obj[k];
     if (k !== 'type' && typeof v === 'string') {
       const next = transform(v);
-      if (next !== v) { out[k] = next; changed = true; continue; }
+      if (next !== v) {
+        out[k] = next;
+        changed = true;
+        continue;
+      }
     }
     out[k] = v;
   }

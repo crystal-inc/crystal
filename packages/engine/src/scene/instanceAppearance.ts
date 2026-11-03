@@ -116,28 +116,33 @@ export function resolveInstanceCollectionItemsFromSource<
   node: BaseNode,
   key: K,
 ): readonly CollectionItem<K>[] | undefined {
-  const own = node.components[key];
-  if (own !== undefined) {
-    return (own as Record<K, readonly CollectionItem<K>[]>)[key];
-  }
+  const source = resolveInstanceCollectionSource(input, node, key);
+  const collection = source?.components[key];
+  return collection === undefined
+    ? undefined
+    : (collection as Record<K, readonly CollectionItem<K>[]>)[key];
+}
 
+/** The owner of an effective collection also owns its authored value sources. */
+export function resolveInstanceCollectionSource(
+  input: ResolveInstanceCollectionItemsInput,
+  node: BaseNode,
+  key: CollectionKey,
+): BaseNode | undefined {
+  if (node.components[key] !== undefined) return node;
   const instance = node.components.instance;
   if (instance === undefined) return undefined;
   const source = input.components.resolveComponentSet({
     pageId: input.pageId,
     nodeId: instance.componentSetId,
   });
-  const variant = source
+  return source
     ? input.components.getVariant({
         pageId: source.address.pageId,
         componentSetId: source.address.nodeId,
         variantId: instance.variantId,
       })
     : input.graph.getNode(instance.variantId);
-  const collection = variant?.components[key];
-  return collection === undefined
-    ? undefined
-    : (collection as Record<K, readonly CollectionItem<K>[]>)[key];
 }
 
 /**

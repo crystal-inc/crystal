@@ -1,5 +1,6 @@
 import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useRef, useState } from 'react';
+import type { PaintEditBinding } from './PaintEditBinding';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import {
   cssToRgba,
@@ -11,6 +12,7 @@ import {
 } from '@repo/paint';
 import {
   ColorSwatch,
+  paintTypeLabel,
   type ColorPickerCapabilities,
   type ColorPickerExtraTab,
   type ColorSwatchAppearance,
@@ -63,6 +65,8 @@ const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
 };
 
 interface ColorInputProps {
+  /** A domain-owned source writer, e.g. for a selection of appearance items. */
+  editBinding?: PaintEditBinding;
   paint: Paint;
   opacity: number;
   onPaintChange: (paint: Paint, opacity: number) => void;
@@ -100,6 +104,7 @@ export function ColorInput({
   valueAlign = 'right',
   ariaLabel = 'Edit color',
   opacityBinding,
+  editBinding,
 }: ColorInputProps) {
   const setColorBase = useWorkspaceOperation(setColorBaseRaw);
   const doc = useWorkspaceDoc();
@@ -121,6 +126,7 @@ export function ColorInput({
 
   const hasBinding = !!(nodeId && target);
   const hasWholeColorBinding = hasBinding && paint.type === 'solid';
+  const hasColorTokens = hasBinding && paint.type !== 'image';
   const field = useFieldTokenBinding({
     nodeId,
     target,
@@ -152,7 +158,12 @@ export function ColorInput({
   // editing through the picker detaches (current behavior).
   const literalModifier =
     binding && binding.modifier && boundPath === null ? binding.source : null;
-  const baseRgba = literalModifier ? cssToRgba(literalModifier) : undefined;
+  const baseRgba =
+    editBinding?.paint.type === 'solid'
+      ? editBinding.paint.color
+      : literalModifier
+        ? cssToRgba(literalModifier)
+        : undefined;
   const pickerPaint: Paint = baseRgba
     ? { type: 'solid', color: baseRgba }
     : paint;
@@ -163,7 +174,7 @@ export function ColorInput({
       ? rgbaToHex(paint.color)
           .toUpperCase()
           .slice(showHexPrefix ? 0 : 1)
-      : paint.type;
+      : paintTypeLabel(paint.type);
 
   function openColorPicker(
     tab: ColorPickerTab,
@@ -171,6 +182,12 @@ export function ColorInput({
   ) {
     const anchor = rootRef.current;
     if (!anchor) return;
+    if (colorPicker) {
+      if (colorPicker.tab !== tab || colorPicker.tokensFor !== tokensFor) {
+        setColorPicker({ ...colorPicker, tab, tokensFor });
+      }
+      return;
+    }
     opened.current += 1;
     setColorPicker({ anchor, tab, tokensFor, key: opened.current });
   }
@@ -200,7 +217,13 @@ export function ColorInput({
           sceneTarget: { kind: 'node', nodeId },
           bindingTarget: sampleTarget,
           authoredSource: source?.source ?? null,
-          modifier: source?.modifier,
+          modifier:
+            source?.modifier ??
+            (source &&
+            sampleTarget.kind === 'effect' &&
+            binding?.modifier?.type === 'alpha'
+              ? binding.modifier
+              : undefined),
           ...(sampleTarget.kind === 'fill' &&
           requireGraph().getNode(nodeId)?.components.text
             ? { textFillScope: true }
@@ -227,6 +250,7 @@ export function ColorInput({
         type: 'color',
         prefix: null,
         anchor,
+        trigger: rootRef.current,
         value: { type: 'color', source: rgbaToHex8(color) },
         returnFocus: field.triggerRef,
         onCreated: (token) => {
@@ -256,7 +280,19 @@ export function ColorInput({
     };
   }
 
-  function handlePaintChange(p: Paint, o: number) {
+  function handlePaintChange(
+    p: Paint,
+    o: number,
+    channel: 'paint' | 'rgb' = 'paint',
+  ) {
+    if (editBinding) {
+      editBinding.write(
+        channel === 'rgb' && p.type === 'solid'
+          ? { kind: 'rgb', color: p.color }
+          : { kind: 'paint', paint: p, opacity: o },
+      );
+      return;
+    }
     if (literalModifier && target && nodeId && p.type === 'solid') {
       if (interactionActive.current && binding?.modifier) {
         // During a drag, both halves are overlay patches: the literal source and
@@ -423,18 +459,20 @@ export function ColorInput({
 
   const pillPath =
     boundPath !== null && !field.fromComposite ? boundPath : null;
-  const valueArea =
-    paint.type === 'solid' ? (
-      <div className='relative flex min-w-0 flex-1 items-center'>
-        {hasWholeColorBinding && pillPath === null ? (
-          <FieldTokenTrigger
-            binding={{ ...field, openPicker: openTokens }}
-            triggerRef={field.triggerRef}
-            fieldLabel={ariaLabel}
-            pinned={boundPath !== null}
-            placement='value-start'
-          />
-        ) : null}
+  const tokenTrigger =
+    hasColorTokens && pillPath === null ? (
+      <FieldTokenTrigger
+        binding={{ ...field, openPicker: openTokens }}
+        triggerRef={field.triggerRef}
+        fieldLabel={ariaLabel}
+        pinned={boundPath !== null}
+        placement='value-start'
+      />
+    ) : null;
+  const valueArea = (
+    <div className='relative flex min-w-0 flex-1 items-center'>
+      {tokenTrigger}
+      {paint.type === 'solid' ? (
         <HexInput
           aria-label={`Hex color: ${ariaLabel}`}
           value={rgbaToHex(baseRgba ?? paint.color)
@@ -447,6 +485,7 @@ export function ColorInput({
                 color: hexToRgba(value, (baseRgba ?? paint.color).a),
               },
               opacity,
+              'rgb',
             )
           }
           className={cn(
@@ -455,33 +494,34 @@ export function ColorInput({
             pillPath !== null && 'opacity-0 focus:opacity-100',
           )}
         />
-        {pillPath !== null ? (
-          <span
-            className={cn(
-              'pointer-events-none absolute inset-0 flex items-center peer-focus:invisible [&>*]:pointer-events-auto',
-              valueAlign === 'left' ? 'justify-start' : 'justify-end',
-            )}
-          >
-            <BoundTokenPill
-              path={pillPath}
-              openLabel={bindingAccessibleName}
-              openValue={pillPath}
-              openRef={field.triggerRef}
-              detachLabel={`Detach token from ${ariaLabel}`}
-              onOpen={openTokens}
-              onDetach={field.detach}
-            />
-          </span>
-        ) : null}
-      </div>
-    ) : (
-      valueText
-    );
+      ) : (
+        valueText
+      )}
+      {paint.type === 'solid' && pillPath !== null ? (
+        <span
+          className={cn(
+            'pointer-events-none absolute inset-0 flex items-center peer-focus:invisible [&>*]:pointer-events-auto',
+            valueAlign === 'left' ? 'justify-start' : 'justify-end',
+          )}
+        >
+          <BoundTokenPill
+            path={pillPath}
+            openLabel={bindingAccessibleName}
+            openValue={pillPath}
+            openRef={field.triggerRef}
+            detachLabel={`Detach token from ${ariaLabel}`}
+            onOpen={openTokens}
+            onDetach={field.detach}
+          />
+        </span>
+      ) : null}
+    </div>
+  );
 
   const swatchAndValue = (
     <div className='flex items-center gap-1.5 flex-1 group group/field min-w-0'>
       <ColorSwatch
-        ref={hasWholeColorBinding ? undefined : field.triggerRef}
+        ref={hasColorTokens ? undefined : field.triggerRef}
         paint={paint}
         imagePreviewSrc={previewSrc}
         size={swatchSize}
@@ -523,7 +563,20 @@ export function ColorInput({
           paint={pickerPaint}
           opacity={opacity}
           capabilities={capabilities}
-          extraTab={tokensTab}
+          extraTab={
+            tokensTab
+              ? {
+                  ...tokensTab,
+                  active: colorPicker.tab === 'tokens',
+                  onActiveChange: (active) =>
+                    setColorPicker((current) =>
+                      current
+                        ? { ...current, tab: active ? 'tokens' : 'paint' }
+                        : current,
+                    ),
+                }
+              : undefined
+          }
           opacityAccessory={opacityAccessory}
           onSampleSource={
             hasBinding

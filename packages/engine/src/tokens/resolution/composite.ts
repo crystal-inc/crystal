@@ -3,23 +3,25 @@ import type {
   CompositeTokenType,
   ResolvedValue,
   ResolvedTypographyValue,
-  ResolvedShadowValue,
+  ResolvedEffectValue,
   ResolvedStrokeValue,
   TokenValue,
   TypographyParts,
   StrokeParts,
-  ShadowPart,
+  EffectPart,
 } from '../types';
-import type { RGBA } from '@repo/paint';
+import { applyColorModifier } from './modifier';
+import { isRGBA, type RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
 import {
   resolveTokenSource,
+  resolveTokenValue,
   literalToResolvedValue,
   type TokenResolutionMemo,
 } from './references';
 import { asTokenResolutionContext, makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
-import { hasSource, hasParts, isMultiShadow } from '../predicates';
+import { hasSource, hasParts } from '../predicates';
 import { narrowDimension } from '../narrowing';
 import {
   freezeResolutionResult,
@@ -50,7 +52,13 @@ export function resolveCompositeTokenValue(
   memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   return freezeResolutionResult(
-    resolveCompositeTokenValueInternal(compositeValue, type, context, visited, memo),
+    resolveCompositeTokenValueInternal(
+      compositeValue,
+      type,
+      context,
+      visited,
+      memo,
+    ),
   );
 }
 
@@ -120,10 +128,10 @@ function resolveCompositeTokenValueInternal(
       switch (type) {
         case 'typography':
           return resolveTypographyParts(parts as TypographyParts, ctx);
-        case 'shadow':
-          return resolveShadowParts(parts as ShadowPart | ShadowPart[], ctx);
+        case 'effect':
+          return resolveEffectParts(parts as EffectPart, ctx, context, memo);
         case 'stroke':
-          return resolveStrokeParts(parts as StrokeParts, ctx);
+          return resolveStrokeParts(parts as StrokeParts, ctx, context, memo);
       }
     }
   } finally {
@@ -132,7 +140,6 @@ function resolveCompositeTokenValueInternal(
   }
 }
 
-
 // --- Part resolvers ---
 
 function resolvePartAsNumber(
@@ -140,11 +147,13 @@ function resolvePartAsNumber(
   type: TokenType,
   ctx: EvalContext,
 ): ResolutionResult<number> {
-  if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
+  if (src === undefined)
+    return { kind: 'Invalid', reason: `Missing ${type} part` };
   const result = resolveTokenSource(src, type, ctx);
   if (result.kind !== 'Resolved') return result;
   const lit = result.value;
-  if (lit.type !== 'dimension') return { kind: 'Invalid', reason: `Expected ${type} number` };
+  if (lit.type !== 'dimension')
+    return { kind: 'Invalid', reason: `Expected ${type} number` };
   return { kind: 'Resolved', value: narrowDimension(lit, ctx.baseFontSize) };
 }
 
@@ -153,19 +162,36 @@ function resolvePartAsString(
   type: TokenType,
   ctx: EvalContext,
 ): ResolutionResult<string> {
-  if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
+  if (src === undefined)
+    return { kind: 'Invalid', reason: `Missing ${type} part` };
   const result = resolveTokenSource(src, type, ctx);
   if (result.kind !== 'Resolved') return result;
   const resolved = literalToResolvedValue(result.value, ctx.baseFontSize);
-  return { kind: 'Resolved', value: typeof resolved === 'string' ? resolved : String(resolved) };
+  return {
+    kind: 'Resolved',
+    value: typeof resolved === 'string' ? resolved : String(resolved),
+  };
 }
 
-function resolvePartAsColor(src: string | undefined, ctx: EvalContext): ResolutionResult<RGBA> {
-  if (src === undefined) return { kind: 'Invalid', reason: 'Missing color part' };
-  const result = resolveTokenSource(src, 'color', ctx);
+function resolvePartAsColor(
+  src: string | undefined,
+  context: TokenResolutionContextInput,
+  visited: Set<string>,
+  memo?: TokenResolutionMemo,
+): ResolutionResult<RGBA> {
+  if (src === undefined)
+    return { kind: 'Invalid', reason: 'Missing color part' };
+  const result = resolveTokenValue(
+    { type: 'color', source: src },
+    'color',
+    context,
+    visited,
+    memo,
+  );
   if (result.kind !== 'Resolved') return result;
-  if (result.value.type !== 'color') return { kind: 'Invalid', reason: 'Expected color part' };
-  return { kind: 'Resolved', value: result.value.rgba };
+  if (!isRGBA(result.value))
+    return { kind: 'Invalid', reason: 'Expected color part' };
+  return { kind: 'Resolved', value: result.value };
 }
 
 function resolvePartAsNumberOrString(
@@ -173,7 +199,8 @@ function resolvePartAsNumberOrString(
   type: TokenType,
   ctx: EvalContext,
 ): ResolutionResult<number | string> {
-  if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
+  if (src === undefined)
+    return { kind: 'Invalid', reason: `Missing ${type} part` };
   const result = resolveTokenSource(src, type, ctx);
   if (result.kind !== 'Resolved') return result;
   const lit = result.value;
@@ -188,7 +215,8 @@ function resolvePartAsStringOrArray(
   src: string | undefined,
   ctx: EvalContext,
 ): ResolutionResult<string | string[]> {
-  if (src === undefined) return { kind: 'Invalid', reason: 'Missing fontFamily part' };
+  if (src === undefined)
+    return { kind: 'Invalid', reason: 'Missing fontFamily part' };
   const result = resolveTokenSource(src, 'fontFamily', ctx);
   if (result.kind !== 'Resolved') return result;
   const lit = result.value;
@@ -202,9 +230,17 @@ function resolveTypographyParts(
 ): ResolutionResult<ResolvedTypographyValue> {
   const fontFamily = resolvePartAsStringOrArray(parts.fontFamily, ctx);
   const fontSize = resolvePartAsNumber(parts.fontSize, 'fontSize', ctx);
-  const fontWeight = resolvePartAsNumberOrString(parts.fontWeight, 'fontWeight', ctx);
+  const fontWeight = resolvePartAsNumberOrString(
+    parts.fontWeight,
+    'fontWeight',
+    ctx,
+  );
   const lineHeight = resolvePartAsNumber(parts.lineHeight, 'dimension', ctx);
-  const letterSpacing = resolvePartAsNumber(parts.letterSpacing, 'letterSpacing', ctx);
+  const letterSpacing = resolvePartAsNumber(
+    parts.letterSpacing,
+    'letterSpacing',
+    ctx,
+  );
 
   if (fontFamily.kind !== 'Resolved') return fontFamily;
   if (fontSize.kind !== 'Resolved') return fontSize;
@@ -238,62 +274,68 @@ function resolveTypographyParts(
   if (parts.textDecoration !== undefined) {
     const v = resolvePartAsString(parts.textDecoration, 'textDecoration', ctx);
     if (v.kind !== 'Resolved') return v;
-    result.textDecoration = v.value as ResolvedTypographyValue['textDecoration'];
+    result.textDecoration =
+      v.value as ResolvedTypographyValue['textDecoration'];
   }
 
   return { kind: 'Resolved', value: result };
 }
 
-function resolveSingleShadowPart(
-  part: ShadowPart,
+function resolveEffectParts(
+  part: EffectPart,
   ctx: EvalContext,
-): ResolutionResult<ResolvedShadowValue> {
+  context: TokenResolutionContextInput,
+  memo?: TokenResolutionMemo,
+): ResolutionResult<ResolvedEffectValue> {
+  const radius = resolvePartAsNumber(part.radius, 'dimension', ctx);
+  if (radius.kind !== 'Resolved') return radius;
+  if (part.type === 'blur' || part.type === 'backgroundBlur') {
+    return {
+      kind: 'Resolved',
+      value: { type: part.type, radius: radius.value },
+    };
+  }
+  if (part.type !== 'dropShadow' && part.type !== 'innerShadow') {
+    return { kind: 'Invalid', reason: 'Invalid effect type' };
+  }
   const x = resolvePartAsNumber(part.x, 'dimension', ctx);
   const y = resolvePartAsNumber(part.y, 'dimension', ctx);
-  const blur = resolvePartAsNumber(part.blur, 'dimension', ctx);
   const spread = resolvePartAsNumber(part.spread, 'dimension', ctx);
-  const color = resolvePartAsColor(part.color, ctx);
-
+  const color = resolvePartAsColor(part.color, context, ctx.visited, memo);
   if (x.kind !== 'Resolved') return x;
   if (y.kind !== 'Resolved') return y;
-  if (blur.kind !== 'Resolved') return blur;
   if (spread.kind !== 'Resolved') return spread;
   if (color.kind !== 'Resolved') return color;
-
+  const shadowColor =
+    part.opacity === undefined
+      ? color.value
+      : applyColorModifier(
+          color.value,
+          { type: 'alpha', value: part.opacity, space: 'srgb' },
+          ctx,
+        );
+  if (!shadowColor)
+    return { kind: 'Invalid', reason: 'Cannot resolve shadow opacity' };
   return {
     kind: 'Resolved',
     value: {
+      type: part.type,
+      radius: radius.value,
+      color: shadowColor,
       x: x.value,
       y: y.value,
-      blur: blur.value,
       spread: spread.value,
-      color: color.value,
-      type: part.type,
     },
   };
-}
-
-function resolveShadowParts(
-  parts: ShadowPart | ShadowPart[],
-  ctx: EvalContext,
-): ResolutionResult<ResolvedShadowValue | ResolvedShadowValue[]> {
-  if (isMultiShadow(parts)) {
-    const results: ResolvedShadowValue[] = [];
-    for (const part of parts) {
-      const resolved = resolveSingleShadowPart(part, ctx);
-      if (resolved.kind !== 'Resolved') return resolved;
-      results.push(resolved.value);
-    }
-    return { kind: 'Resolved', value: results };
-  }
-  return resolveSingleShadowPart(parts, ctx);
 }
 
 function resolveStrokeParts(
   parts: StrokeParts,
   ctx: EvalContext,
+  context: TokenResolutionContextInput,
+  memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedStrokeValue> {
-  const color = resolvePartAsColor(parts.color, ctx);
+  const color = resolvePartAsColor(parts.color, context, ctx.visited, memo);
   const width = resolvePartAsNumber(parts.width, 'strokeWidth', ctx);
 
   if (color.kind !== 'Resolved') return color;
@@ -301,5 +343,8 @@ function resolveStrokeParts(
 
   const style = (parts.style ?? 'solid') as 'solid' | 'dashed' | 'dotted';
 
-  return { kind: 'Resolved', value: { color: color.value, width: width.value, style } };
+  return {
+    kind: 'Resolved',
+    value: { color: color.value, width: width.value, style },
+  };
 }

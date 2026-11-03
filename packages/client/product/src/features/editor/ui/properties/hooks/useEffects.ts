@@ -3,6 +3,17 @@ import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import { BLACK, type Effect } from '@repo/paint';
+import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useScenePageId } from '@/features/editor/core/hooks';
+import {
+  planEffectColor,
+  type EffectColorEdit,
+} from '@/features/editor/core/operations/values/planEffectColor';
+import { resolveBindingSourceLiteral } from '@repo/engine/tokens';
+import type { PaintEditBinding } from '../inputs/PaintEditBinding';
+import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import { generateId } from '@repo/shared';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
 
@@ -43,10 +54,13 @@ const isShadow = (type: Effect['type']) =>
  */
 export function useEffects(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
-  const { itemsByTarget, itemId: getItemId } = useInstanceCollections(
-    targets,
-    'effects',
-  );
+  const doc = useWorkspaceDoc();
+  const pageId = useScenePageId();
+  const {
+    itemsByTarget,
+    sourceNodesByTarget,
+    itemId: getItemId,
+  } = useInstanceCollections(targets, 'effects');
 
   const effects = useMemo(
     () =>
@@ -55,9 +69,103 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
         : [],
     [itemsByTarget, targets],
   );
+  const first = targets[0];
+  const sourceNode = first
+    ? sourceNodesByTarget.get(sceneTargetKey(first.target))
+    : undefined;
+
+  function writeColor(index: number, colorEdit: EffectColorEdit) {
+    if (!pageId) return;
+    try {
+      edit(EDIT_LABEL.effect, (resolved) => {
+        const key = sceneTargetKey(resolved.target);
+        const effect = itemsByTarget.get(key)?.[index];
+        const itemId = getItemId(key, index);
+        if (!effect || !itemId || !isShadow(effect.type)) return undefined;
+        const planned = planEffectColor({
+          sceneTarget: resolved.target,
+          node: sourceNodesByTarget.get(key) ?? resolved.node,
+          effectKey: itemId,
+          itemIndex: index,
+          edit: colorEdit,
+          currentColor: effect.color ?? BLACK,
+          snapshot: getNodeAwareResolutionSnapshot(
+            doc,
+            pageId,
+            resolved.target,
+          ),
+          baseFontSize: doc.tokenStore.getBaseFontSize(),
+        });
+        if (!planned.ok) throw new Error(planned.error.message);
+        return planned.intents;
+      });
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : 'Could not change shadow color',
+        { severity: 'error' },
+      );
+    }
+  }
 
   return {
     effects,
+    sourceNode,
+    opacitySource: (index: number) => {
+      const effect = effects[index];
+      if (!effect?.referenceId || !sourceNode) return undefined;
+      const entry = getBindingForTarget(
+        sourceNode.components.valueSources?.sources ?? {},
+        {
+          kind: 'effect',
+          effectKey: effect.referenceId,
+          itemIndex: index,
+          field: 'color',
+        },
+      );
+      return entry?.modifier?.type === 'alpha'
+        ? entry.modifier.value
+        : undefined;
+    },
+    updateOpacity: (index: number, source: string | undefined) =>
+      writeColor(index, { kind: 'opacity', source }),
+    colorEditBinding: (index: number): PaintEditBinding => {
+      const effect = effects[index];
+      let color = effect?.color ?? BLACK;
+      if (first && pageId && effect?.referenceId) {
+        const target = {
+          kind: 'effect' as const,
+          effectKey: effect.referenceId,
+          itemIndex: index,
+          field: 'color' as const,
+        };
+        const entry = getBindingForTarget(
+          sourceNode?.components.valueSources?.sources ?? {},
+          target,
+        );
+        if (entry?.modifier) {
+          const base = resolveBindingSourceLiteral(
+            target,
+            entry.source,
+            getNodeAwareResolutionSnapshot(doc, pageId, first.target)
+              .flatContext,
+            doc.tokenStore.getBaseFontSize(),
+            undefined,
+            entry.subField,
+          );
+          if (base?.type === 'color') color = base.rgba;
+        }
+      }
+      return {
+        paint: { type: 'solid', color },
+        write: (change) => {
+          if (change.kind === 'rgb') writeColor(index, change);
+          else if (change.paint.type === 'solid')
+            writeColor(index, { kind: 'color', color: change.paint.color });
+        },
+      };
+    },
     addEffect: (type: Effect['type']) => {
       const effect = makeDefaultEffect(type);
       edit('Add effect', ({ target }) => ({

@@ -3,10 +3,10 @@
  * `TokenType` through `PILL_FAMILY`: a new registry type fails to compile until
  * it says how it previews.
  */
-import { isRGBA, rgbaToCss } from '@repo/paint';
+import { isRGBA, rgbaToCss, EFFECT_TYPES, type EffectType } from '@repo/paint';
 import type {
   ResolutionResult,
-  ResolvedShadowValue,
+  ResolvedEffectValue,
   ResolvedStrokeValue,
   ResolvedTypographyValue,
   ResolvedValue,
@@ -36,16 +36,14 @@ export type PillPreview =
       readonly text: string;
     }
   | {
-      readonly kind: 'shadow';
-      readonly boxShadow: string;
+      readonly kind: 'effect';
+      readonly effectType: EffectType;
       readonly text: string;
     }
   | { readonly kind: 'stroke'; readonly color: string; readonly text: string };
 
 /** Half the 24px pill height: a larger radius would stop reading as a radius. */
 export const PILL_MAX_RADIUS_PX = 12;
-/** A 24px pill cannot carry a real shadow; offsets and blur shrink to a quarter. */
-export const SHADOW_PREVIEW_SCALE = 0.25;
 const SHORT_TEXT_MAX = 12;
 
 type PillFamily =
@@ -53,7 +51,7 @@ type PillFamily =
   | 'number'
   | 'radius'
   | 'typography'
-  | 'shadow'
+  | 'effect'
   | 'stroke'
   | 'text';
 
@@ -74,10 +72,9 @@ const PILL_FAMILY: Record<TokenType, PillFamily> = {
   textDecoration: 'text',
   boolean: 'text',
   typography: 'typography',
-  shadow: 'shadow',
+  effect: 'effect',
   stroke: 'stroke',
 };
-
 
 export function formatPillNumber(value: number): string {
   return String(Math.round(value * 100) / 100);
@@ -95,17 +92,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function isTypography(value: unknown): value is ResolvedTypographyValue {
   return isObject(value) && 'fontSize' in value && 'fontWeight' in value;
 }
-function isShadow(value: unknown): value is ResolvedShadowValue {
-  return isObject(value) && 'blur' in value && 'x' in value && 'y' in value;
+function isEffect(value: unknown): value is ResolvedEffectValue {
+  return (
+    isObject(value) &&
+    typeof value.radius === 'number' &&
+    EFFECT_TYPES.some((type) => type === value.type)
+  );
 }
 function isStroke(value: unknown): value is ResolvedStrokeValue {
   return isObject(value) && 'width' in value && 'style' in value;
-}
-
-function shadowCss(shadow: ResolvedShadowValue): string {
-  const s = SHADOW_PREVIEW_SCALE;
-  const inset = shadow.type === 'innerShadow' ? 'inset ' : '';
-  return `${inset}${shadow.x * s}px ${shadow.y * s}px ${shadow.blur * s}px ${shadow.spread * s}px ${rgbaToCss(shadow.color)}`;
 }
 
 export function pillPreview(
@@ -146,19 +141,14 @@ export function pillPreview(
             text: `${formatPillNumber(value.fontSize)} / ${value.fontWeight}`,
           }
         : unresolved;
-    case 'shadow': {
-      const shadows = Array.isArray(value) ? value : [value];
-      if (shadows.length === 0 || !shadows.every(isShadow)) return unresolved;
-      const [first] = shadows;
-      return {
-        kind: 'shadow',
-        boxShadow: shadows.map(shadowCss).join(', '),
-        text:
-          shadows.length === 1
-            ? `${formatPillNumber(first!.x)} ${formatPillNumber(first!.y)} ${formatPillNumber(first!.blur)}`
-            : `${shadows.length}×`,
-      };
-    }
+    case 'effect':
+      return isEffect(value)
+        ? {
+            kind: 'effect',
+            effectType: value.type,
+            text: formatPillNumber(value.radius),
+          }
+        : unresolved;
     case 'stroke':
       return isStroke(value)
         ? {
