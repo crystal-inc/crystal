@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { rewriteRefsInTokenValue, rewriteExpression } from '../../src/tokens/rename';
+import {
+  rewriteRefsInTokenValue,
+  rewriteExpression,
+} from '../../src/tokens/rename';
 import type { TokenValue } from '../../src/tokens/types';
 
 describe('rewriteExpression', () => {
@@ -18,9 +21,12 @@ describe('rewriteExpression', () => {
     ['', 'a', 'b', ''],
     // Multiple occurrences
     ['{a} + {a}', 'a', 'b', '{b} + {b}'],
-  ])('rewriteExpression(%j, %j, %j) → %j', (expr, oldPath, newPath, expected) => {
-    expect(rewriteExpression(expr, oldPath, newPath)).toBe(expected);
-  });
+  ])(
+    'rewriteExpression(%j, %j, %j) → %j',
+    (expr, oldPath, newPath, expected) => {
+      expect(rewriteExpression(expr, oldPath, newPath)).toBe(expected);
+    },
+  );
 });
 
 describe('rewriteRefsInTokenValue', () => {
@@ -55,13 +61,23 @@ describe('rewriteRefsInTokenValue', () => {
       const value: TokenValue = {
         type: 'color',
         source: '{red}',
-        modifier: { type: 'mix', value: '0.5', space: 'lch', color: '{accent}' },
+        modifier: {
+          type: 'mix',
+          value: '0.5',
+          space: 'lch',
+          color: '{accent}',
+        },
       };
       const result = rewriteRefsInTokenValue(value, 'red', 'red-dark');
       expect(result).toEqual({
         type: 'color',
         source: '{red-dark}',
-        modifier: { type: 'mix', value: '0.5', space: 'lch', color: '{accent}' },
+        modifier: {
+          type: 'mix',
+          value: '0.5',
+          space: 'lch',
+          color: '{accent}',
+        },
       });
     });
 
@@ -69,13 +85,23 @@ describe('rewriteRefsInTokenValue', () => {
       const value: TokenValue = {
         type: 'color',
         source: '{red}',
-        modifier: { type: 'mix', value: '0.5', space: 'lch', color: '{accent}' },
+        modifier: {
+          type: 'mix',
+          value: '0.5',
+          space: 'lch',
+          color: '{accent}',
+        },
       };
       const result = rewriteRefsInTokenValue(value, 'accent', 'accent-2');
       expect(result).toEqual({
         type: 'color',
         source: '{red}',
-        modifier: { type: 'mix', value: '0.5', space: 'lch', color: '{accent-2}' },
+        modifier: {
+          type: 'mix',
+          value: '0.5',
+          space: 'lch',
+          color: '{accent-2}',
+        },
       });
     });
 
@@ -85,7 +111,11 @@ describe('rewriteRefsInTokenValue', () => {
         source: '{brand.primary}',
         modifier: { type: 'alpha', value: '{opacity.hover}', space: 'srgb' },
       };
-      const result = rewriteRefsInTokenValue(value, 'opacity.hover', 'opacity.active');
+      const result = rewriteRefsInTokenValue(
+        value,
+        'opacity.hover',
+        'opacity.active',
+      );
       expect(result).toEqual({
         type: 'color',
         source: '{brand.primary}',
@@ -97,7 +127,12 @@ describe('rewriteRefsInTokenValue', () => {
       const value: TokenValue = {
         type: 'color',
         source: '{red}',
-        modifier: { type: 'mix', value: '0.5', space: 'lch', color: '{accent}' },
+        modifier: {
+          type: 'mix',
+          value: '0.5',
+          space: 'lch',
+          color: '{accent}',
+        },
       };
       const result = rewriteRefsInTokenValue(value, 'unrelated', 'other');
       expect(result).toBe(value);
@@ -142,7 +177,11 @@ describe('rewriteRefsInTokenValue', () => {
         type: 'typography',
         source: '{some.typo}',
       };
-      const result = rewriteRefsInTokenValue(value, 'some.typo', 'some.typo-renamed');
+      const result = rewriteRefsInTokenValue(
+        value,
+        'some.typo',
+        'some.typo-renamed',
+      );
       expect(result).toEqual({
         type: 'typography',
         source: '{some.typo-renamed}',
@@ -150,34 +189,41 @@ describe('rewriteRefsInTokenValue', () => {
     });
   });
 
-  describe('composite shadow token — array of parts', () => {
-    it('rewrites color reference in each shadow entry', () => {
+  describe('composite effect token', () => {
+    it('rewrites a color reference in an effect', () => {
       const value: TokenValue = {
-        type: 'shadow',
-        parts: [
-          { type: 'dropShadow', color: '{shadow.color}', x: '0', y: '4px', blur: '8px', spread: '0' },
-          { type: 'dropShadow', color: '{shadow.color}', x: '0', y: '2px', blur: '4px', spread: '0' },
-        ],
+        type: 'effect',
+        parts: {
+          type: 'dropShadow',
+          color: '{shadow.color}',
+          x: '0',
+          y: '4px',
+          radius: '8px',
+          spread: '0',
+        },
       };
-      const result = rewriteRefsInTokenValue(value, 'shadow.color', 'shadow.dark');
-      expect(result).toEqual({
-        type: 'shadow',
-        parts: [
-          { type: 'dropShadow', color: '{shadow.dark}', x: '0', y: '4px', blur: '8px', spread: '0' },
-          { type: 'dropShadow', color: '{shadow.dark}', x: '0', y: '2px', blur: '4px', spread: '0' },
-        ],
+      expect(
+        rewriteRefsInTokenValue(value, 'shadow.color', 'shadow.dark'),
+      ).toEqual({
+        type: 'effect',
+        parts: {
+          type: 'dropShadow',
+          color: '{shadow.dark}',
+          x: '0',
+          y: '4px',
+          radius: '8px',
+          spread: '0',
+        },
       });
     });
-
-    it('returns same reference when nothing matches in shadow parts', () => {
+    it('returns the same reference when no effect source matches', () => {
       const value: TokenValue = {
-        type: 'shadow',
-        parts: [
-          { type: 'dropShadow', color: '#000000', x: '0', y: '4px', blur: '8px', spread: '0' },
-        ],
+        type: 'effect',
+        parts: { type: 'blur', radius: '8px' },
       };
-      const result = rewriteRefsInTokenValue(value, 'shadow.color', 'shadow.dark');
-      expect(result).toBe(value);
+      expect(
+        rewriteRefsInTokenValue(value, 'shadow.color', 'shadow.dark'),
+      ).toBe(value);
     });
   });
 
@@ -187,7 +233,11 @@ describe('rewriteRefsInTokenValue', () => {
         type: 'stroke',
         parts: { color: '{border.color}', width: '1px', style: 'solid' },
       };
-      const result = rewriteRefsInTokenValue(value, 'border.color', 'border.dark');
+      const result = rewriteRefsInTokenValue(
+        value,
+        'border.color',
+        'border.dark',
+      );
       expect(result).toEqual({
         type: 'stroke',
         parts: { color: '{border.dark}', width: '1px', style: 'solid' },

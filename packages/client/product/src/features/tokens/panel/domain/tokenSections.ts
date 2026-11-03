@@ -1,12 +1,17 @@
 /**
  * The panel list's shape: one Section per NON-EMPTY Token type in registry
  * order, each split into blocks by parent dot path. Search narrows entries
- * before grouping, so a Section with no match disappears.
+ * before grouping, so a Section with no match disappears. Effects follow
+ * their canonical subtype order within each parent-path block.
  */
-import type { TokenType } from '@repo/engine/tokens';
+import type {
+  TokenResolutionContextInput,
+  TokenType,
+} from '@repo/engine/tokens';
 import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { groupTokensByRegistryType } from '../../shared/domain/tokenTypeGroups';
 import type { EffectiveTokenEntry } from './effectiveTokens';
+import { orderTokensByEffectType } from './orderTokensByEffectType';
 
 export interface TokenGroupBlock {
   /** Parent dot path; `''` for Tokens at the root of their path. */
@@ -44,6 +49,7 @@ export function matchesTokenQuery(
 export function buildTokenSections(
   entries: readonly EffectiveTokenEntry[],
   query: string,
+  context: TokenResolutionContextInput = new Map(),
 ): readonly TokenSection[] {
   const matching = entries
     .filter((entry) => matchesTokenQuery(entry, query))
@@ -76,7 +82,10 @@ export function buildTokenSections(
       count: group.tokens.length,
       groups: ordered.map(([prefix, block]) => ({
         prefix,
-        entries: block.entries,
+        entries:
+          group.type === 'effect'
+            ? orderTokensByEffectType(block.entries, context)
+            : block.entries,
         setIds: block.setIds,
       })),
     });

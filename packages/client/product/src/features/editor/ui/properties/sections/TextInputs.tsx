@@ -1,5 +1,5 @@
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Settings2,
   Type,
@@ -22,8 +22,9 @@ import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { TextAlignButtons } from './TextAlignButtons';
+import { TypographyFields } from '@/features/editor/ui/values/typography/TypographyFields';
+import { FontWeightSelect } from '@/features/editor/ui/values/typography/FontWeightSelect';
 import { FontPicker } from '../fonts/FontPicker';
-import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import {
   useDetachOnEdit,
@@ -176,18 +177,6 @@ function ToggleGroup<T extends string>({
     />
   );
 }
-
-const WEIGHT_OPTIONS = [
-  { value: '100', label: 'Thin' },
-  { value: '200', label: 'Extra Light' },
-  { value: '300', label: 'Light' },
-  { value: '400', label: 'Regular' },
-  { value: '500', label: 'Medium' },
-  { value: '600', label: 'Semi Bold' },
-  { value: '700', label: 'Bold' },
-  { value: '800', label: 'Extra Bold' },
-  { value: '900', label: 'Black' },
-];
 
 const MIXED_SENTINEL = '__mixed__';
 const MIXED_OPTION = { value: MIXED_SENTINEL, label: 'Mixed' };
@@ -372,16 +361,6 @@ export function TextInputs({
   };
 
   const fontFamily = result?.fontFamily;
-  const weightOptions = useMemo(() => {
-    const family =
-      fontFamily === MIXED || fontFamily == null ? null : fontFamily;
-    if (!family) return WEIGHT_OPTIONS;
-    const entry = FONT_LIST.find((f) => f.family === family);
-    if (!entry) return WEIGHT_OPTIONS;
-    return WEIGHT_OPTIONS.filter((w) =>
-      entry.weights.includes(Number(w.value)),
-    );
-  }, [fontFamily]);
 
   // Spec §5.3: the Text section binds a whole Typography Token. Each part it
   // defines keeps showing its value; a part edited away is an override.
@@ -447,114 +426,123 @@ export function TextInputs({
       }
     >
       <Properties.Stack>
-        <Properties.Field>
-          {/* The Token slot sits over the pill's right end (hover-revealed,
-              reserving no width), so this row spans the full width. */}
-          <div className='group group/field relative min-w-0'>
-            <FontPicker
-              value={fontFamilyValue}
-              mixed={isMixed(fontFamily)}
-              onChange={(v) => {
-                const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-                mark('fontFamily', v, FONT_FAMILY_TARGET);
-                // Preload the (new family, current weight) tuple — MIXED weight
-                // falls back to 400 because there's no single tuple to preload;
-                // the per-weight load fires when the user touches that select.
-                ensureCanvasFont(v, weight);
-              }}
-            />
-            {firstId && (
-              <StandaloneTokenSlot
-                nodeId={firstId}
-                target={FONT_FAMILY_TARGET}
-                fieldLabel='Font family'
-                currentValue={textTokenValue(FONT_FAMILY_TARGET, fontFamily)}
-                placement='end'
-                className='right-2'
-              />
-            )}
-            {overrideDot('fontFamily', 'Font family')}
-          </div>
-        </Properties.Field>
-        <Properties.Field>
-          <Properties.Grid className='gap-1.5'>
-            <div className='group group/field relative min-w-0'>
-              <Select
-                aria-label='Font weight'
-                className='w-full min-w-0 pr-10'
-                value={
-                  isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)
-                }
-                onChange={(v) => {
-                  if (v === MIXED_SENTINEL) return;
-                  mark('fontWeight', Number(v), FONT_WEIGHT_TARGET);
-                  if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
-                    ensureCanvasFont(fontFamily, Number(v));
-                  }
-                }}
-                options={
-                  isMixed(fontWeight)
-                    ? [MIXED_OPTION, ...weightOptions]
-                    : weightOptions
-                }
-              />
-              {firstId && (
-                <StandaloneTokenSlot
-                  nodeId={firstId}
-                  target={FONT_WEIGHT_TARGET}
-                  fieldLabel='Font weight'
-                  currentValue={textTokenValue(FONT_WEIGHT_TARGET, fontWeight)}
-                  placement='end'
-                  className='right-6'
+        <TypographyFields
+          fields={{
+            fontFamily: (
+              <div className='group group/field relative min-w-0'>
+                <FontPicker
+                  value={fontFamilyValue}
+                  mixed={isMixed(fontFamily)}
+                  onChange={(v) => {
+                    const weight = isMixed(fontWeight)
+                      ? 400
+                      : Number(fontWeight);
+                    mark('fontFamily', v, FONT_FAMILY_TARGET);
+                    // Preload the (new family, current weight) tuple — MIXED weight
+                    // falls back to 400 because there's no single tuple to preload;
+                    // the per-weight load fires when the user touches that select.
+                    ensureCanvasFont(v, weight);
+                  }}
                 />
-              )}
-              {overrideDot('fontWeight', 'Font weight')}
-            </div>
-            <div className='relative min-w-0'>
-              <PropertyInput
-                nodeId={firstId}
-                target={FONT_SIZE_TARGET}
-                label={<Type size={12} aria-hidden='true' />}
-                ariaLabel='Size'
-                value={valueOrFallback<number>(fontSize, 16)}
-                onChange={(v) => {
-                  mark('fontSize', v, FONT_SIZE_TARGET);
-                }}
-                editBinding={fontSizeEditBinding}
-                mixed={isMixed(fontSize)}
-                min={1}
-                precision={2}
-              />
-              {overrideDot('fontSize', 'Size')}
-            </div>
-          </Properties.Grid>
-        </Properties.Field>
-        <Properties.Field>
-          <Properties.Grid className='gap-1.5'>
-            <div className='relative min-w-0'>
-              <LineHeightInput
-                lineHeight={lineHeight}
-                onCommit={(next) => {
-                  mark('lineHeight', next, LINE_HEIGHT_TARGET);
-                }}
-                nodeId={firstId}
-                target={LINE_HEIGHT_TARGET}
-              />
-              {overrideDot('lineHeight', 'Line height')}
-            </div>
-            <div className='relative min-w-0'>
-              <LetterSpacingInput
-                letterSpacing={letterSpacing}
-                onCommit={(next) => {
-                  mark('letterSpacing', next, LETTER_SPACING_TARGET);
-                }}
-                nodeId={firstId}
-                target={LETTER_SPACING_TARGET}
-              />
-              {overrideDot('letterSpacing', 'Letter spacing')}
-            </div>
-          </Properties.Grid>
-        </Properties.Field>
+                {firstId && (
+                  <StandaloneTokenSlot
+                    nodeId={firstId}
+                    target={FONT_FAMILY_TARGET}
+                    fieldLabel='Font family'
+                    currentValue={textTokenValue(
+                      FONT_FAMILY_TARGET,
+                      fontFamily,
+                    )}
+                    placement='end'
+                    className='right-2'
+                  />
+                )}
+                {overrideDot('fontFamily', 'Font family')}
+              </div>
+            ),
+            fontWeight: (
+              <div className='group group/field relative min-w-0'>
+                <FontWeightSelect
+                  value={isMixed(fontWeight) ? '' : String(fontWeight)}
+                  mixed={isMixed(fontWeight)}
+                  family={
+                    typeof fontFamily === 'string' ? fontFamily : undefined
+                  }
+                  className='w-full min-w-0 pr-10'
+                  onChange={(v) => {
+                    if (v === MIXED_SENTINEL) return;
+                    mark('fontWeight', Number(v), FONT_WEIGHT_TARGET);
+                    if (
+                      !isMixed(fontFamily) &&
+                      typeof fontFamily === 'string'
+                    ) {
+                      ensureCanvasFont(fontFamily, Number(v));
+                    }
+                  }}
+                />
+                {firstId && (
+                  <StandaloneTokenSlot
+                    nodeId={firstId}
+                    target={FONT_WEIGHT_TARGET}
+                    fieldLabel='Font weight'
+                    currentValue={textTokenValue(
+                      FONT_WEIGHT_TARGET,
+                      fontWeight,
+                    )}
+                    placement='end'
+                    className='right-6'
+                  />
+                )}
+                {overrideDot('fontWeight', 'Font weight')}
+              </div>
+            ),
+            fontSize: (
+              <div className='relative min-w-0'>
+                <PropertyInput
+                  nodeId={firstId}
+                  target={FONT_SIZE_TARGET}
+                  label={<Type size={12} aria-hidden='true' />}
+                  ariaLabel='Size'
+                  value={valueOrFallback<number>(fontSize, 16)}
+                  onChange={(v) => {
+                    mark('fontSize', v, FONT_SIZE_TARGET);
+                  }}
+                  editBinding={fontSizeEditBinding}
+                  mixed={isMixed(fontSize)}
+                  min={1}
+                  precision={2}
+                />
+                {overrideDot('fontSize', 'Size')}
+              </div>
+            ),
+            lineHeight: (
+              <div className='relative min-w-0'>
+                <LineHeightInput
+                  lineHeight={lineHeight}
+                  onCommit={(next) => {
+                    mark('lineHeight', next, LINE_HEIGHT_TARGET);
+                  }}
+                  nodeId={firstId}
+                  target={LINE_HEIGHT_TARGET}
+                />
+                {overrideDot('lineHeight', 'Line height')}
+              </div>
+            ),
+            letterSpacing: (
+              <div className='relative min-w-0'>
+                <LetterSpacingInput
+                  letterSpacing={letterSpacing}
+                  onCommit={(next) => {
+                    mark('letterSpacing', next, LETTER_SPACING_TARGET);
+                  }}
+                  nodeId={firstId}
+                  target={LETTER_SPACING_TARGET}
+                />
+                {overrideDot('letterSpacing', 'Letter spacing')}
+              </div>
+            ),
+          }}
+        />
         <Properties.Field>
           <TextAlignButtons
             textAlign={textAlign}

@@ -123,7 +123,7 @@ describe('appearance collection accessibility', () => {
     expect(screen.getByRole('group', { name: 'Effect 1' })).toBeVisible();
     expect(
       screen.getByRole('button', { name: 'Effect 1 details' }),
-    ).toHaveValue('Drop Shadow');
+    ).toHaveValue('Drop shadow');
     expect(
       screen.getByRole('button', { name: 'Remove effect 1' }),
     ).toBeVisible();

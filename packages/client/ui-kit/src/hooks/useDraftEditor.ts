@@ -42,6 +42,8 @@
  */
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 
+import { useDraftFieldValidation } from './draftValidation';
+
 export type ParseResult<TParsed> =
   | { ok: true; value: TParsed }
   | { ok: false; error: string };
@@ -93,6 +95,7 @@ export function useDraftEditor<TExternal, TParsed = string>(
   config: DraftEditorConfig<TExternal, TParsed>,
 ): DraftEditorState {
   const { external, format, parse, onCommit, onCancel } = config;
+  const onValidationChange = useDraftFieldValidation();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const skipNextCommitRef = useRef(false);
@@ -112,6 +115,7 @@ export function useDraftEditor<TExternal, TParsed = string>(
           ok: true,
           value: draft as unknown as TParsed,
         } as ParseResult<TParsed>);
+    onValidationChange?.(result.ok ? null : result.error);
     if (result.ok) {
       onCommit(result.value);
       setDraft(null);
@@ -123,6 +127,7 @@ export function useDraftEditor<TExternal, TParsed = string>(
 
   const cancel = () => {
     skipNextCommitRef.current = true;
+    onValidationChange?.(null);
     setDraft(null);
     setError(null);
   };
@@ -135,6 +140,10 @@ export function useDraftEditor<TExternal, TParsed = string>(
       value: display,
       onChange: (e) => {
         setDraft(e.target.value);
+        if (onValidationChange) {
+          const result = parse?.(e.target.value);
+          onValidationChange(result && !result.ok ? result.error : null);
+        }
         if (error) setError(null);
       },
       onBlur: commit,

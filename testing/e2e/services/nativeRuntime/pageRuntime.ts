@@ -1,4 +1,9 @@
 import {
+  observeOnboardingState,
+  parseOnboardingState,
+  type OnboardingState,
+} from './onboardingState.ts';
+import {
   CANVAS_POINTER_RECEIPT_BODY,
   parseCanvasPointerReceiptResult,
   type CanvasPointerReceiptResult,
@@ -15,6 +20,7 @@ import {
 } from './layerWindow.ts';
 
 export type NativePageRuntimeOperation =
+  | 'onboarding-state'
   | 'canvas-pointer-receipt'
   | 'scene-node-local-size'
   | 'layer-window'
@@ -30,6 +36,7 @@ export type NativePageRuntimeOperation =
   | 'restore-session-storage-faults';
 
 export type NativePageRuntimeResult =
+  | OnboardingState
   | CanvasPointerReceiptResult
   | SceneNodeSizeResult
   | LayerWindowResult
@@ -61,6 +68,7 @@ export type NativePageRuntimeResult =
     }>;
 
 const PAGE_RUNTIME_BODY = `
+if (__operation === "onboarding-state") return (${observeOnboardingState.toString()})();
 ${CANVAS_POINTER_RECEIPT_BODY}
 ${SCENE_NODE_SIZE_BODY}
 ${LAYER_WINDOW_BODY}
@@ -440,6 +448,7 @@ export function parseNativePageRuntimeResult(
   operation: NativePageRuntimeOperation,
   value: unknown,
 ): NativePageRuntimeResult {
+  if (operation === 'onboarding-state') return parseOnboardingState(value);
   if (operation === 'canvas-pointer-receipt')
     return parseCanvasPointerReceiptResult(value);
   if (operation === 'scene-node-local-size')

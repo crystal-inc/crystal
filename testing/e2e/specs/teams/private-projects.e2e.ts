@@ -35,12 +35,6 @@ describe('Teams private projects', () => {
       await owner.driver
         .$('[aria-label="Project settings"]')
         .waitForDisplayed({ reverse: true, timeout: TEAMS_TIMEOUT });
-      await captureTeamsCatalogFailure(
-        owner.driver,
-        readE2EAccount().apiOrigin,
-        { kind: 'project', id: privateProjectPath.split('/').at(-1)! },
-        'private-owner-after-save',
-      );
       const privateFile = await owner.createWorkspace();
       const workspaceId = privateFile.split('/').at(-1)!;
       await createTeamsRectangle(`Private existing file ${id}`);

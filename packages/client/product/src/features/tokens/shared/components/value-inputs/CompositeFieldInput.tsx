@@ -1,10 +1,16 @@
-import { useId, type ReactElement } from 'react';
-import { type TokenCompositeField, asPureReference } from '@repo/engine/tokens';
-import { rgbaToCss, cssToRgba, rgbaToHex8, BLACK } from '@repo/paint';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { ReferenceInput } from '@/features/editor/ui/values/ReferenceInput';
+import { useId, type ReactElement, type ReactNode } from 'react';
 import {
-  TokenInput,
+  type TokenCompositeField,
+  type TokenType,
+  containsReference,
+  compositeFieldContract,
+} from '@repo/engine/tokens';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { SourceReferencePicker } from '@/features/editor/ui/values/SourceReferencePicker';
+import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
+import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  TOKEN_INPUT_CLASS,
   TokenSelect,
 } from '@/features/editor/ui/values/TokenInput';
 import {
@@ -13,10 +19,12 @@ import {
   defaultCompositeFieldSource,
   type CompositeFieldControl,
 } from '../../domain/tokenAuthoring';
+import { ColorValueInput } from './ColorValueInput';
 
 const fieldClass = 'flex-1 min-w-0';
 
 interface CompositeFieldInputProps {
+  compositeType: TokenType;
   field: TokenCompositeField;
   /** The authored source for this part, or `''` when the part is absent. */
   source: string;
@@ -24,6 +32,10 @@ interface CompositeFieldInputProps {
   onChange: (source: string) => void;
   /** Label column width, so a group of fields lines up. */
   labelWidth?: string;
+  label?: string;
+  layout?: 'row' | 'inline' | 'control';
+  children?: ReactNode;
+  labelAdornment?: ReactNode;
 }
 
 /**
@@ -31,37 +43,72 @@ interface CompositeFieldInputProps {
  *
  * The control, its options and its fallback all come from the field's schema —
  * so Typography's `fontSize` gets the font-size autocomplete rather than a
- * generic dimension one, Box Shadow's `blendMode` gets the blend-mode list, and
+ * generic dimension one, Effect's kind gets its declared options, and
  * a field the registry adds is authorable with no change here.
  */
 export function CompositeFieldInput({
+  compositeType,
   field,
   source,
   onChange,
   labelWidth = 'w-24',
+  label = compositeFieldLabel(field.key),
+  layout = 'row',
+  children,
+  labelAdornment,
 }: CompositeFieldInputProps) {
   const id = useId();
   const control = compositeFieldControl(field);
-  const referencePath = asPureReference(source);
+  const contract = compositeFieldContract(compositeType, field.key);
+  const rawControl =
+    children ??
+    renderControl({
+      control,
+      field,
+      id,
+      label,
+      source,
+      onChange,
+      compatibleTypes: contract?.types ?? [],
+      inline: layout === 'inline',
+    });
 
+  const controlInput =
+    contract && contract.types.length > 0 ? (
+      <SourceReferencePicker
+        source={source}
+        grammar={field.type ?? 'keyword'}
+        property={contract.property}
+        label={label}
+        onChange={onChange}
+        onClearReference={() =>
+          onChange(defaultCompositeFieldSource(field, control))
+        }
+      >
+        {rawControl}
+      </SourceReferencePicker>
+    ) : (
+      rawControl
+    );
+  if (layout === 'control') return controlInput;
+  if (layout === 'inline')
+    return (
+      <InputRow>
+        <label htmlFor={id} className='text-caption text-app-label-muted'>
+          {labelAdornment ?? label}
+        </label>
+        {controlInput}
+      </InputRow>
+    );
   return (
     <div className='flex items-center gap-2'>
       <label
         htmlFor={id}
         className={`text-caption text-[var(--foreground-muted)] ${labelWidth} shrink-0`}
       >
-        {compositeFieldLabel(field.key)}
+        {labelAdornment ?? label}
       </label>
-      <ReferenceInput
-        referencePath={referencePath}
-        expectedType={field.type}
-        onSetReference={(path) => onChange(`{${path}}`)}
-        onClearReference={() =>
-          onChange(defaultCompositeFieldSource(field, control))
-        }
-      >
-        {renderControl({ control, field, id, source, onChange })}
-      </ReferenceInput>
+      {controlInput}
     </div>
   );
 }
@@ -81,21 +128,31 @@ function renderControl({
   control,
   field,
   id,
+  label,
   source,
   onChange,
+  compatibleTypes,
+  inline,
 }: {
+  inline: boolean;
   control: CompositeFieldControl;
   field: TokenCompositeField;
   id: string;
+  label: string;
   source: string;
   onChange: (source: string) => void;
+  compatibleTypes: readonly TokenType[];
 }): ReactElement {
+  const inputClass = inline
+    ? 'flex-1 min-w-0 bg-transparent px-0 text-right'
+    : fieldClass;
   switch (control.kind) {
     case 'select':
       return (
         <TokenSelect
           id={id}
-          className={fieldClass}
+          aria-label={label}
+          className={inputClass}
           value={source}
           onChange={(event) => onChange(event.target.value)}
         >
@@ -103,6 +160,9 @@ function renderControl({
            *  without this a select would author a value the designer never
            *  chose, and a part nobody filled in must not be persisted. */}
           {field.required ? null : <option value=''>—</option>}
+          {containsReference(source) && (
+            <option value={source}>{source}</option>
+          )}
           {control.options.map((option) => (
             <option key={option} value={option}>
               {option}
@@ -112,84 +172,30 @@ function renderControl({
       );
 
     case 'color':
-      return <ColorFieldInput id={id} source={source} onChange={onChange} />;
-
-    case 'number':
       return (
-        <TokenInput
+        <ColorValueInput
           id={id}
-          className={fieldClass}
-          inputMode='decimal'
-          value={source}
-          onChange={(event) => onChange(event.target.value)}
+          value={{ type: 'color', source }}
+          onChange={(value) => onChange(value.source)}
+          allowModifiers={false}
         />
       );
 
+    case 'number':
     case 'text':
       return (
-        <TokenInput
+        <ValueSourceInput
           id={id}
-          className={fieldClass}
-          value={source}
-          onChange={(event) => onChange(event.target.value)}
+          ariaLabel={label}
+          className={cn(TOKEN_INPUT_CLASS, 'w-full', inputClass)}
+          containerClassName='min-w-0 flex-1'
+          text={source}
+          onTextChange={onChange}
+          onCommit={onChange}
+          tokenType={field.type ?? 'keyword'}
+          compatibleTypes={compatibleTypes}
+          showResolvedHint={false}
         />
       );
   }
-}
-
-/**
- * A colour part, shown and written as EIGHT-digit hex.
- *
- * Alpha is part of the value: the registry's own Box Shadow default is
- * `#00000040`, and a six-digit round trip would both hide that from the author
- * and flatten every shadow to fully opaque the first time anyone edited its
- * colour.
- *
- * It holds a DRAFT while the field has focus, through the same `useDraftEditor`
- * every other structured input here uses. Normalizing on each keystroke instead
- * would make the field untypable: `#ff0000` parses after six characters, so the
- * control would rewrite itself to `#ff0000ff` and the alpha digits the author
- * was still typing would land after it. The draft commits on blur or Enter, and
- * a value that does not parse is KEPT so the typo can be fixed rather than
- * silently discarded.
- */
-function ColorFieldInput({
-  id,
-  source,
-  onChange,
-}: {
-  id: string;
-  source: string;
-  onChange: (source: string) => void;
-}) {
-  const rgba = cssToRgba(source) ?? BLACK;
-  const { error, bindings } = useDraftEditor<string, string>({
-    external: rgbaToHex8(rgba),
-    // Any CSS colour is accepted — named colours, `rgb()`, six-digit hex — and
-    // normalized to eight-digit hex on the way out.
-    parse: (input) => {
-      const parsed = cssToRgba(input.trim());
-      return parsed
-        ? { ok: true, value: rgbaToHex8(parsed) }
-        : { ok: false, error: 'Not a colour' };
-    },
-    onCommit: onChange,
-  });
-
-  return (
-    <div className='flex items-center gap-1.5 flex-1 min-w-0'>
-      <span
-        aria-hidden='true'
-        className='w-5 h-5 rounded border border-[var(--panel-separator)] shrink-0'
-        style={{ backgroundColor: rgbaToCss(rgba) }}
-      />
-      <TokenInput
-        id={id}
-        className={fieldClass}
-        aria-invalid={error !== null || undefined}
-        title={error ?? undefined}
-        {...bindings}
-      />
-    </div>
-  );
 }

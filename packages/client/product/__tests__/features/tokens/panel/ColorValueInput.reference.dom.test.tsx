@@ -13,7 +13,7 @@
  * typing and Enter, asserting the store.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { parseTokenId, type ColorModifier } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -72,6 +72,36 @@ function storedSource(doc: WorkspaceDoc): string | undefined {
 describe('Token editor — a colour authored as a reference', () => {
   afterEach(() => cleanup());
 
+  it('shows six-digit hex without changing stored alpha when focused and blurred', async () => {
+    const { user, doc } = await openModal('#11223380');
+    expect(colorField().value).toBe('#112233');
+    await user.click(colorField());
+    await user.tab();
+    expect(storedSource(doc)).toBe('#11223380');
+  });
+
+  it('editing RGB keeps the separately authored alpha', async () => {
+    const { user, doc } = await openModal('#11223380');
+    await user.clear(colorField());
+    await user.type(colorField(), '#445566');
+    await user.keyboard('{Enter}');
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
+    expect(storedSource(doc)).toBe('#44556680');
+  });
+
+  it('discards a pending edit on unmount when its visible color draft is invalid', async () => {
+    const { user, doc, unmount } = await openModal('#11223380');
+    await user.clear(colorField());
+    await user.type(colorField(), '#445566');
+    await user.tab();
+    await user.clear(colorField());
+    await user.type(colorField(), 'invalid');
+    await act(async () => unmount());
+    expect(storedSource(doc)).toBe('#11223380');
+  });
+
   it('typing a {token} reference persists it verbatim', async () => {
     const { user, doc } = await openModal('#000000ff');
 
@@ -122,7 +152,7 @@ describe('Token editor — a colour authored as a reference', () => {
     await openModal(`{${BASE_PATH}}`);
 
     expect(
-      screen.getByRole('img', { name: `Resolved color ${BASE_HEX}` }),
+      screen.getByRole('img', { name: `Resolved color #ff6d00` }),
     ).toBeTruthy();
   });
 

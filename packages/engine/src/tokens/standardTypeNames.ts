@@ -64,14 +64,17 @@ export const STANDARD_TYPE_NORMALIZATION: Readonly<
   sizing: { kind: 'type', type: 'sizing' },
   spacing: { kind: 'type', type: 'spacing' },
   opacity: { kind: 'type', type: 'opacity' },
-  boxShadow: { kind: 'type', type: 'shadow' },
 
   // DTCG names the composite `border`; ours is `stroke`, so the one place the
   // two vocabularies disagree is bridged here rather than in the parser.
   border: { kind: 'type', type: 'stroke' },
 
   // --- converted: a concept we no longer model on its own, but can carry ---
-  lineHeight: { kind: 'by-value', unitless: 'number', dimensional: 'dimension' },
+  lineHeight: {
+    kind: 'by-value',
+    unitless: 'number',
+    dimensional: 'dimension',
+  },
   lineHeights: {
     kind: 'by-value',
     unitless: 'number',

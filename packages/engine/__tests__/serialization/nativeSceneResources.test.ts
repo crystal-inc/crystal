@@ -337,15 +337,15 @@ describe('NativeSceneResourceBundleV2', () => {
       'Shadow blend mode option',
       {
         name: 'Shadow',
-        type: 'shadow',
+        type: 'effect',
         value: {
-          type: 'shadow',
+          type: 'effect',
           parts: {
             type: 'dropShadow',
             color: '#000000',
             x: '0px',
             y: '0px',
-            blur: '1px',
+            radius: '1px',
             spread: '0px',
             blendMode: 'made-up',
           },

@@ -7,6 +7,7 @@ export {
   type ColorPickerSurface,
 } from './ColorPickerPopover';
 export { PaintTypeSelect } from './PaintTypeSelect';
+export { paintTypeLabel } from './paintTypeLabel';
 export { ImagePaintEditor } from './ImagePaintEditor';
 export {
   PaintCategoryControl,

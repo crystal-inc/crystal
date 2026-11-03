@@ -1,4 +1,9 @@
 import type { RGBA } from '@repo/paint';
+import type { z } from 'zod';
+import type {
+  colorModifierSchema,
+  colorSpaceSchema,
+} from './tokenValueSchemas';
 
 export type TokenId = string & { readonly __tokenId: unique symbol };
 
@@ -50,7 +55,7 @@ export type AtomicTokenType =
   | 'textDecoration'
   | 'boolean';
 
-export type CompositeTokenType = 'typography' | 'shadow' | 'stroke';
+export type CompositeTokenType = 'typography' | 'effect' | 'stroke';
 
 export type TokenType = AtomicTokenType | CompositeTokenType;
 
@@ -77,14 +82,18 @@ export interface ResolvedTypographyValue {
   textDecoration?: 'none' | 'underline' | 'strike' | 'underline-strike';
 }
 
-export interface ResolvedShadowValue {
-  x: number;
-  y: number;
-  blur: number;
-  spread: number;
-  color: RGBA;
-  type: 'dropShadow' | 'innerShadow';
-}
+export type ResolvedEffectValue =
+  | { readonly type: 'blur' | 'backgroundBlur'; readonly radius: number }
+  | {
+      readonly type: 'dropShadow' | 'innerShadow';
+      /** Omitted inherits the color alpha; a source overrides it. */
+      readonly opacity?: string;
+      readonly radius: number;
+      readonly color: RGBA;
+      readonly x: number;
+      readonly y: number;
+      readonly spread: number;
+    };
 
 export interface ResolvedStrokeValue {
   color: RGBA;
@@ -100,8 +109,7 @@ export type ResolvedValue =
   | string
   | string[]
   | ResolvedTypographyValue
-  | ResolvedShadowValue
-  | ResolvedShadowValue[]
+  | ResolvedEffectValue
   | ResolvedStrokeValue;
 
 // --- Token model (source-as-string AST) ---
@@ -114,7 +122,7 @@ export type ResolvedValue =
  * produces better-looking results across the board) and ignore `space`.
  * Only `mix` honours the requested space via culori.interpolate.
  */
-export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
+export type ColorSpace = z.infer<typeof colorSpaceSchema>;
 
 /**
  * A post-processing modifier applied to a base color token to produce a
@@ -126,24 +134,22 @@ export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
  * tokens (e.g. a "hover" alpha token: `{opacity.hover}`).
  * `color` (for `mix`) is a source string for the mix color.
  */
-export type ColorModifier =
-  | { readonly type: 'lighten'; readonly value: string; readonly space: ColorSpace }
-  | { readonly type: 'darken'; readonly value: string; readonly space: ColorSpace }
-  | { readonly type: 'alpha'; readonly value: string; readonly space: ColorSpace }
-  | {
-      readonly type: 'mix';
-      readonly value: string;
-      readonly space: ColorSpace;
-      readonly color: string;
-    };
+export type ColorModifier = Readonly<z.infer<typeof colorModifierSchema>>;
 
 export type ModifiableType = 'color';
 
-export type ModifierFor<T extends ModifiableType> = T extends 'color' ? ColorModifier : never;
+export type ModifierFor<T extends ModifiableType> = T extends 'color'
+  ? ColorModifier
+  : never;
 
-export type PrimitiveTokenValue<T extends AtomicTokenType> = T extends ModifiableType
-  ? { readonly type: T; readonly source: string; readonly modifier?: ModifierFor<T> }
-  : { readonly type: T; readonly source: string; readonly modifier?: never };
+export type PrimitiveTokenValue<T extends AtomicTokenType> =
+  T extends ModifiableType
+    ? {
+        readonly type: T;
+        readonly source: string;
+        readonly modifier?: ModifierFor<T>;
+      }
+    : { readonly type: T; readonly source: string; readonly modifier?: never };
 
 export type TypographyParts = {
   readonly fontFamily?: string;
@@ -163,22 +169,25 @@ export type StrokeParts = {
   readonly style?: string;
 };
 
-export type ShadowPart = {
-  readonly type: 'innerShadow' | 'dropShadow';
-  readonly color: string;
-  readonly x: string;
-  readonly y: string;
-  readonly blur: string;
-  readonly spread: string;
-  readonly blendMode?: string;
-};
+export type EffectPart =
+  | { readonly type: 'blur' | 'backgroundBlur'; readonly radius: string }
+  | {
+      readonly type: 'dropShadow' | 'innerShadow';
+      /** Omitted inherits the color alpha; a source overrides it. */
+      readonly opacity?: string;
+      readonly radius: string;
+      readonly color: string;
+      readonly x: string;
+      readonly y: string;
+      readonly spread: string;
+    };
 
 export type PartsFor<T extends CompositeTokenType> = T extends 'typography'
   ? TypographyParts
   : T extends 'stroke'
     ? StrokeParts
-    : T extends 'shadow'
-      ? ShadowPart | readonly ShadowPart[]
+    : T extends 'effect'
+      ? EffectPart
       : never;
 
 export type CompositeTokenValue<T extends CompositeTokenType> = {
@@ -206,7 +215,7 @@ export type TokenValue =
   | PrimitiveTokenValue<'number'>
   | CompositeTokenValue<'typography'>
   | CompositeTokenValue<'stroke'>
-  | CompositeTokenValue<'shadow'>;
+  | CompositeTokenValue<'effect'>;
 
 // --- Token ---
 
@@ -303,7 +312,10 @@ export type TokenWriteFailure =
     }
   | {
       readonly ok: false;
-      readonly reason: 'TokenLocationConflict' | 'StaleSource' | 'DestinationMissing';
+      readonly reason:
+        | 'TokenLocationConflict'
+        | 'StaleSource'
+        | 'DestinationMissing';
     };
 
 export type TokenWriteResult = { readonly ok: true } | TokenWriteFailure;
@@ -353,13 +365,15 @@ export interface TokenBatchDuplicateInput {
   readonly destination: TokenLocation;
 }
 
-
 export type TokenDuplicateFailure =
   | TokenNameConflictFailure
   | Extract<TokenWriteFailure, { readonly reason: 'InvalidName' }>
   | {
       readonly ok: false;
-      readonly reason: 'Missing' | 'TokenLocationConflict' | 'DestinationMissing';
+      readonly reason:
+        | 'Missing'
+        | 'TokenLocationConflict'
+        | 'DestinationMissing';
     };
 
 export type TokenDuplicateResult =
@@ -373,7 +387,11 @@ export interface TokenBatchRemoveInput {
 
 export type TokenBatchRemoveFailure = {
   readonly ok: false;
-  readonly reason: 'Missing' | 'TokenLocationConflict' | 'StaleSource' | 'DuplicateToken';
+  readonly reason:
+    | 'Missing'
+    | 'TokenLocationConflict'
+    | 'StaleSource'
+    | 'DuplicateToken';
 };
 
 export type TokenBatchRemoveResult =
@@ -397,7 +415,9 @@ export type TokenBatchRenameFailure =
       readonly validationError: string;
     };
 
-export type TokenBatchRenameResult = { readonly ok: true } | TokenBatchRenameFailure;
+export type TokenBatchRenameResult =
+  | { readonly ok: true }
+  | TokenBatchRenameFailure;
 
 export type TokenBatchDuplicateFailure =
   | TokenNameConflictFailure
@@ -505,7 +525,10 @@ export class TokenConsumerApplyInvariantError extends Error {
 }
 
 export interface TokenSetPreparationFailure {
-  readonly reason: 'TokenPathMissing' | 'IdentityAlreadyLive' | 'PreparedImportTokenInvalid';
+  readonly reason:
+    | 'TokenPathMissing'
+    | 'IdentityAlreadyLive'
+    | 'PreparedImportTokenInvalid';
   readonly setId: string;
   readonly tokenId: string;
 }

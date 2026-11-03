@@ -68,7 +68,7 @@ export interface TokenAtomicValueSchema {
   readonly kind: 'atomic';
   readonly resolvedKind: Exclude<
     TokenResolvedKind,
-    'typography' | 'shadow' | 'stroke'
+    'typography' | 'effect' | 'stroke'
   >;
 }
 
@@ -78,21 +78,25 @@ export interface TokenAtomicValueSchema {
  * A part is not the same thing as a Token type. When `type` is present the
  * part is authored exactly as a standalone Token of that type would be, and a
  * `{reference}` to such a Token is accepted. When `type` is ABSENT the part is
- * an enumerated KEYWORD that only ever exists inside this composite — Shadow's
- * `type` and `blendMode`, Stroke's `style` — so it has no registry entry of its
+ * an enumerated KEYWORD that only ever exists inside this composite — Effect's
+ * `type`, Stroke's `style` — so it has no registry entry of its
  * own, is authored as a select, and cannot be pointed at a Token. `options` is
  * then required, and the registry compiler rejects a keyword part without it.
  */
 export interface TokenCompositeField {
   readonly key: string;
+  /** Source policy for a computed part with no separate scene Property leg. */
+  readonly sourceProperty?: TokenPropertyTarget;
   readonly type?: TokenType;
   readonly required: boolean;
   readonly options?: readonly string[];
+  /** Effect kinds for which this field is applicable. */
+  readonly visibleFor?: readonly string[];
 }
 
 export interface TokenCompositeValueSchema {
   readonly kind: 'composite';
-  readonly resolvedKind: 'typography' | 'shadow' | 'stroke';
+  readonly resolvedKind: 'typography' | 'effect' | 'stroke';
   readonly cardinality: 'one' | 'one-or-many';
   readonly fields: readonly TokenCompositeField[];
 }

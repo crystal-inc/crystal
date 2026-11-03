@@ -138,7 +138,11 @@ describe('ColorInput — Tokens', () => {
     if (original.type === 'solid' || original.type === 'image')
       throw new Error('Expected gradient');
     await user.click(screen.getByRole('slider', { name: 'Gradient stop 2' }));
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(
+      screen.getByRole('button', { name: 'Fill 1 color' }).parentElement
+        ?.textContent,
+    ).toBe('Linear');
+    await user.click(readout());
     doc.undo.stopCapturing();
     const before = doc.undo.undoStackLength;
     await user.click(screen.getByRole('button', { name: 'brand.primary' }));
@@ -233,11 +237,7 @@ describe('ColorInput — Tokens', () => {
       source: '#000000ff',
     });
     expect(readFill().paint).toEqual(original);
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('button', { name: 'Fill 1 color' }),
-      ),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(readout()));
     await user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
     await user.click(screen.getByRole('slider', { name: 'Gradient stop 2' }));
     await user.click(screen.getByRole('button', { name: 'Tokens' }));

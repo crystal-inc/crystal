@@ -6,7 +6,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -371,9 +371,15 @@ pub async fn local_mcp_authorize_host(
 }
 
 #[tauri::command]
-pub fn local_mcp_stop(app: tauri::AppHandle, state: State<'_, LocalMcpState>) {
-    crate::startup::deactivate(&app);
-    state.shutdown();
+pub async fn local_mcp_stop(app: tauri::AppHandle) -> Result<(), String> {
+    // Process retirement can wait for an in-flight startup or child exit. The
+    // AppKit thread must remain free to process WebKit mouse acknowledgements.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::startup::deactivate(&app);
+        app.state::<LocalMcpState>().shutdown();
+    })
+    .await
+    .map_err(|_| "MCP_PROCESS_STOP_FAILED".to_owned())
 }
 
 #[cfg(test)]

@@ -78,9 +78,9 @@ function Harness({
         query={query}
         editor={editor}
         newRow={newRow}
-        onAddRow={(type: TokenType | null, anchor) => {
+        onAddRow={(type: TokenType | null, anchor, trigger) => {
           if (type !== null && !editsValueInline({ type })) {
-            void editor.openCreate({ type, prefix: null, anchor });
+            void editor.openCreate({ type, prefix: null, anchor, trigger });
             return;
           }
           next.current += 1;
@@ -134,7 +134,7 @@ describe('TokenTable', () => {
       table()
         .getByRole('button', { name: 'Value of ink' })
         .getAttribute('title'),
-    ).toBe('Resolved: #0000ffff');
+    ).toBe('Resolved: #0000ff');
   });
 
   it('edits a value cell on click and commits on Enter', async () => {
@@ -157,6 +157,45 @@ describe('TokenTable', () => {
     expect(
       screen.queryByRole('textbox', { name: 'Value of brand.primary' }),
     ).toBeNull();
+  });
+
+  it('editing visible RGB in the table preserves token alpha for consumers', async () => {
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: (workspace) => {
+        seed(workspace);
+        workspace.tokenStore.setTokenSetStatus('core', 'enabled');
+        setTestToken(workspace.tokenStore, 'core', 'brand.primary', {
+          id: BRAND,
+          name: 'brand.primary',
+          type: 'color',
+          value: { type: 'color', source: '#11223380' },
+        });
+      },
+    });
+    await user.click(
+      table().getByRole('button', { name: 'Value of brand.primary' }),
+    );
+    const field = screen.getByRole('textbox', {
+      name: 'Value of brand.primary',
+    });
+    expect(field).toHaveProperty('value', '#112233');
+    await user.clear(field);
+    await user.type(field, '#445566');
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(doc.tokenStore.getToken(BRAND)?.value).toEqual({
+        type: 'color',
+        source: '#44556680',
+      }),
+    );
+    expect(doc.tokenStore.resolve('brand.primary')).toMatchObject({
+      kind: 'Resolved',
+      value: { r: 68 / 255, g: 85 / 255, b: 102 / 255, a: 128 / 255 },
+    });
+    expect(
+      table().getByRole('button', { name: 'Value of brand.primary' })
+        .textContent,
+    ).toBe('#445566');
   });
 
   it('returns focus to the cell after Enter commits or Escape cancels', async () => {
@@ -195,7 +234,7 @@ describe('TokenTable', () => {
       name: 'Value of accent',
     });
     expect(document.activeElement).toBe(value);
-    expect((value as HTMLInputElement).value).toBe('#3b5bfdff');
+    expect((value as HTMLInputElement).value).toBe('#3b5bfd');
     expect(doc.tokenStore.getTokenLocation(BRAND)).toMatchObject({
       kind: 'Found',
       location: { path: 'accent' },
@@ -223,6 +262,13 @@ describe('TokenTable', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Edit Token' }),
     ).toBeTruthy();
+    const description = screen.getByLabelText('Description');
+    await user.type(description, 'pending description');
+    await user.click(
+      table().getByRole('button', { name: 'Value of type.body' }),
+    );
+    expect(screen.getByLabelText('Description')).toBe(description);
+    expect(description).toHaveProperty('value', 'pending description');
   });
 
   it('adds a row from a type section and creates the token in the table’s Set on Enter', async () => {

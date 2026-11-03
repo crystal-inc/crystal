@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { rgbaToHex8 } from '@repo/paint';
 import { formatResolved } from '@/features/editor/core/values/resolve/format';
 import {
   formatResolvedValue,
@@ -7,10 +6,10 @@ import {
 } from '@/features/tokens/panel/domain/resolvedText';
 
 describe('resolvedCellText', () => {
-  it('formats colours as 8-digit hex and scalars through the shared formatter', () => {
+  it('formats colours as six-digit hex and scalars through the shared formatter', () => {
     const blue = { r: 0.23, g: 0.36, b: 0.99, a: 1 };
     expect(resolvedCellText({ kind: 'Resolved', value: blue })).toEqual({
-      text: rgbaToHex8(blue),
+      text: '#3b5cfc',
       unresolved: false,
     });
     expect(resolvedCellText({ kind: 'Resolved', value: 16 }).text).toBe(
@@ -35,16 +34,16 @@ describe('resolvedCellText', () => {
     });
   });
 
-  it('summarises a shadow as the List tooltip did', () => {
-    const shadow = {
-      x: 0,
-      y: 2,
-      blur: 6,
-      spread: 0,
-      color: { r: 0, g: 0, b: 0, a: 0.2 },
-    };
-    expect(formatResolvedValue(shadow as never)).toBe(
-      `0 2 6 0 ${rgbaToHex8(shadow.color)}`,
-    );
+  it('summarises a resolved Effect with the shared formatter', () => {
+    expect(
+      formatResolvedValue({
+        type: 'dropShadow',
+        x: 0,
+        y: 2,
+        radius: 6,
+        spread: 0,
+        color: { r: 0, g: 0, b: 0, a: 0.2 },
+      }),
+    ).toBe('Drop shadow · 6');
   });
 });

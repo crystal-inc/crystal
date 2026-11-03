@@ -122,6 +122,7 @@ export function containerReadsChildren(node: BaseNode): boolean {
 /** What a container that reads its children re-solves when one leaves. */
 export function departureInvalidations(
   parentId: string,
+  reason: 'delete' | 'reparent' | 'participation' = 'delete',
 ): readonly GeometryInvalidationFact[] {
   return (
     [
@@ -131,7 +132,7 @@ export function departureInvalidations(
       'allocated-block',
       'final-transform',
     ] as const
-  ).map((quantity) => ({ nodeId: parentId, quantity, reason: 'delete' }));
+  ).map((quantity) => ({ nodeId: parentId, quantity, reason }));
 }
 
 function collectNodeOrder(
@@ -617,8 +618,8 @@ export function buildGeometryDependencyGraph(
  * parent its reservation is allocated into. `null` when no parent quantity
  * depended on it (a page root, an absolute child, a child of a container that
  * does not read its children); `undefined` when the index
- * never held the node. Read for a node that has since been deleted, which the
- * graph can no longer place.
+ * never held the node. Retained across a topology change to place departed
+ * children after deletion, reparenting, or becoming absolute.
  */
 export function indexedFlowParent(
   index: GeometryDependencyIndex,

@@ -76,7 +76,7 @@ export interface SetNumericPropertySourceInput {
   readonly doc: WorkspaceDoc;
   readonly pageId: string;
   readonly sceneTarget: PropertySourceSceneTarget;
-  /** An atomic Property, or a composite style (Typography / Shadow / Stroke). */
+  /** An atomic Property, or a composite style (Typography / Effect / Stroke). */
   readonly target: PropertySourceTarget;
   readonly text: string | null;
   readonly captureSelection?: () => SelectionSnapshot;

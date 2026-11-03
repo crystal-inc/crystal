@@ -96,11 +96,22 @@ export function TokensManagementView({
     setNewRow(null);
     setQuery('');
   };
-  const addRow = async (type: TokenType | null, anchor: DOMRect | null) => {
-    if (!set || !(await editor.close())) return;
+  const addRow = async (
+    type: TokenType | null,
+    anchor: DOMRect | null,
+    trigger: HTMLElement,
+  ) => {
+    if (!set) return;
     if (type !== null && !editsValueInline({ type })) {
-      void editor.openCreate({ type, prefix: null, anchor, setId: set.id });
+      void editor.openCreate({
+        type,
+        prefix: null,
+        anchor,
+        trigger,
+        setId: set.id,
+      });
     } else {
+      if (!(await editor.close())) return;
       rowKey.current += 1;
       setNewRow({ key: rowKey.current, type });
     }
@@ -154,7 +165,9 @@ export function TokensManagementView({
               query={query}
               onQueryChange={setQuery}
               action={
-                <AddTokenButton onCreate={(anchor) => addRow(null, anchor)} />
+                <AddTokenButton
+                  onCreate={(anchor, trigger) => addRow(null, anchor, trigger)}
+                />
               }
             />
           </div>

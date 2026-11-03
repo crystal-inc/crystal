@@ -8,7 +8,7 @@ import type { HeldPointerGesture, Point, Rect } from '../core/input/input.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
 import type { Harness } from '../index.ts';
 import type { EditorHandle } from './handles.ts';
-import { clearFocusedField } from './properties.ts';
+import { clearFocusedField } from '../core/input/clearFocusedField.ts';
 import { inputAdapterKey } from '../core/runtime/adapters.ts';
 import {
   channelDistance,

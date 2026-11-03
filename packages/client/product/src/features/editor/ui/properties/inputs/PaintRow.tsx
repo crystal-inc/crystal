@@ -9,6 +9,7 @@ import { PropertyInput, ColorInput } from './index';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { ColorOpacityRow } from '../../values/color/ColorOpacityRow';
 import { FULL_PAINT_PICKER } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 
 interface PaintRowProps {
@@ -82,41 +83,45 @@ export function PaintRow({
     >
       {/* Two fields side by side — the colour, then its opacity — each its
           own surface, with no rule between them. */}
-      <div className='flex min-w-0 gap-1'>
-        <InputRow className='min-w-0 flex-1 gap-0'>
-          <ColorInput
-            paint={paint}
-            opacity={opacity}
-            onPaintChange={onPaintChange}
+      <ColorOpacityRow
+        color={
+          <InputRow className='min-w-0 flex-1 gap-0'>
+            <ColorInput
+              paint={paint}
+              opacity={opacity}
+              onPaintChange={onPaintChange}
+              nodeId={nodeId}
+              target={paintTarget}
+              capabilities={FULL_PAINT_PICKER}
+              swatchSize={18}
+              swatchAppearance='flat'
+              ariaLabel={`${rowLabel} color`}
+              opacityBinding={{
+                target: opacityTarget,
+                label: `${rowLabel} opacity`,
+                percent: Math.round(displayedOpacity * 100),
+              }}
+            />
+          </InputRow>
+        }
+        opacity={
+          <PropertyInput
+            value={Math.round(displayedOpacity * 100)}
+            onChange={handleOpacityChange}
             nodeId={nodeId}
-            target={paintTarget}
-            capabilities={FULL_PAINT_PICKER}
-            swatchSize={18}
-            swatchAppearance='flat'
-            ariaLabel={`${rowLabel} color`}
-            opacityBinding={{
-              target: opacityTarget,
-              label: `${rowLabel} opacity`,
-              percent: Math.round(displayedOpacity * 100),
-            }}
+            target={opacityTarget}
+            ariaLabel={`${rowLabel} opacity`}
+            suffix='%'
+            min={0}
+            max={100}
+            // Opacity's Token is bound from the colour picker, beside its
+            // opacity slider; this field shows a bound Token's pill but offers no
+            // trigger, so it reserves no trigger width — `100%` fits exactly.
+            showUnboundTokenPicker={false}
+            className='w-[52px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
           />
-        </InputRow>
-        <PropertyInput
-          value={Math.round(displayedOpacity * 100)}
-          onChange={handleOpacityChange}
-          nodeId={nodeId}
-          target={opacityTarget}
-          ariaLabel={`${rowLabel} opacity`}
-          suffix='%'
-          min={0}
-          max={100}
-          // Opacity's Token is bound from the colour picker, beside its
-          // opacity slider; this field shows a bound Token's pill but offers no
-          // trigger, so it reserves no trigger width — `100%` fits exactly.
-          showUnboundTokenPicker={false}
-          className='w-[52px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
-        />
-      </div>
+        }
+      />
     </Properties.Field>
   );
 }

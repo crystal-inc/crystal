@@ -242,7 +242,7 @@ test('base WDIO config pins serial execution, artifacts, and renderer baselines'
     config.outputDir,
     resolve(e2eRoot, 'artifacts', execution.profile.key, execution.runId),
   );
-  assert.deepEqual(config.reporters, ['spec']);
+  assert.deepEqual(config.reporters, [['spec', { realtimeReporting: true }]]);
   assert.deepEqual(config.services, [
     [FontFixtureService, {}],
     [

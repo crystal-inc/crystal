@@ -31,6 +31,7 @@ export function FieldTokenOverlays({
           accepts={accepts}
           sceneTarget={sceneTarget}
           anchorRect={pickerAnchor}
+          triggerElement={binding.triggerRef.current}
           currentPath={binding.boundPath}
           onPick={binding.pick}
           onDetach={binding.detach}

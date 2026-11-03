@@ -6,7 +6,7 @@ import {
 } from '@/features/editor/core/fonts/fontList';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useHoverIntent } from '@repo/shared/react';
-import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { Check, ChevronDown, Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { fontFamilyWithFallback } from '@repo/renderer';
@@ -42,7 +42,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
     setSearch('');
   };
 
-  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+  const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (o) => {
       if (!o) close();
@@ -98,7 +98,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
       </button>
 
       {open && (
-        <FloatingPortal>
+        <OverlayPortal nodeId={nodeId}>
           <div
             ref={setFloating}
             {...getFloatingProps()}
@@ -180,7 +180,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
               )}
             </div>
           </div>
-        </FloatingPortal>
+        </OverlayPortal>
       )}
     </div>
   );
