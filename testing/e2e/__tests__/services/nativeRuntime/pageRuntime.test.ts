@@ -395,6 +395,8 @@ test('native onboarding observation executes the same settled public state logic
   let enabled = true;
   let hit: unknown;
   let dashboard = false;
+  let skipY = 10;
+  let scrolls = 0;
   const form = {
     querySelectorAll(selector: string) {
       if (selector === 'button') return [button];
@@ -408,11 +410,15 @@ test('native onboarding observation executes the same settled public state logic
     parentElement: form,
     getBoundingClientRect: () => ({
       x: 10,
-      y: 10,
+      y: skipY,
       width: 80,
       height: 30,
-      bottom: 40,
+      bottom: skipY + 30,
     }),
+    scrollIntoView() {
+      scrolls++;
+      skipY = 10;
+    },
     matches: () => enabled,
     contains: () => false,
   };
@@ -445,6 +451,7 @@ test('native onboarding observation executes the same settled public state logic
     dashboard: false,
     question,
     skipReady: true,
+    skipNeedsScroll: false,
   });
   heading = 'Previous exiting question';
   assert.equal((await observe()).skipReady, false);
@@ -454,12 +461,23 @@ test('native onboarding observation executes the same settled public state logic
   enabled = true;
   hit = {};
   assert.equal((await observe()).skipReady, false);
+  hit = button;
+  skipY = 600;
+  assert.equal((await observe()).skipReady, false);
+  assert.equal((await observe()).skipNeedsScroll, true);
+  assert.equal(
+    skipY,
+    600,
+    'observing an offscreen Skip must preserve scroll position',
+  );
+  assert.equal(scrolls, 0, 'only an explicit action may scroll onboarding');
   dashboard = true;
   assert.deepEqual(await observe(), {
     kind: 'onboarding-state',
     dashboard: true,
     question: null,
     skipReady: false,
+    skipNeedsScroll: false,
   });
   assert.throws(() =>
     parseNativePageRuntimeResult('onboarding-state', {
@@ -467,6 +485,7 @@ test('native onboarding observation executes the same settled public state logic
       dashboard: true,
       question: null,
       skipReady: true,
+      skipNeedsScroll: false,
     }),
   );
 });

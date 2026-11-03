@@ -327,6 +327,7 @@ test('owner registration waits for visible signed-out state before requesting an
             dashboard: !signingOut,
             question: null,
             skipReady: false,
+            skipNeedsScroll: false,
           };
         if (path === '/auth/sign-up') {
           // The actual AuthBoundary redirects auth routes while the old session
@@ -472,7 +473,7 @@ test('click waits for a focusable aria-disabled action to become available befor
   assert.equal(clicks, 1);
 });
 
-test('onboarding waits through a retired final question before observing dashboard instead of finding Skip again', async () => {
+test('document onboarding explicitly scrolls offscreen Skip and waits through final question retirement', async () => {
   configureTarget(WEB_TARGET);
   configureAutomationProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   configureExecution(
@@ -486,6 +487,8 @@ test('onboarding waits through a retired final question before observing dashboa
   );
   let phase: 'question' | 'retiring' | 'dashboard' = 'question';
   let clicks = 0;
+  let offscreen = true;
+  let scrolls = 0;
   const skip = {
     async waitForEnabled() {
       assert.equal(
@@ -494,7 +497,11 @@ test('onboarding waits through a retired final question before observing dashboa
         'Skip must not be looked up after its question retires',
       );
     },
-    async scrollIntoView() {},
+    async scrollIntoView() {
+      assert.equal(phase, 'question');
+      offscreen = false;
+      scrolls++;
+    },
     async getElement() {
       return skip;
     },
@@ -509,7 +516,10 @@ test('onboarding waits through a retired final question before observing dashboa
       $(selector: string) {
         if (selector.includes('Dashboard navigation'))
           return { isDisplayed: async () => phase === 'dashboard' };
-        if (selector.includes('Get started with Crystal'))
+        if (
+          selector.includes('Get started with Crystal') &&
+          !selector.includes('Skip')
+        )
           return { isDisplayed: async () => phase === 'question' };
         if (selector.includes('Onboarding progress'))
           return {
@@ -525,7 +535,8 @@ test('onboarding waits through a retired final question before observing dashboa
           dashboard: phase === 'dashboard',
           question:
             phase === 'question' ? 'Question 5: What will you create?' : null,
-          skipReady: phase === 'question',
+          skipReady: phase === 'question' && !offscreen,
+          skipNeedsScroll: phase === 'question' && offscreen,
         };
       },
       async waitUntil(check: () => Promise<boolean>) {
@@ -540,6 +551,7 @@ test('onboarding waits through a retired final question before observing dashboa
   await finishE2EOnboarding();
   assert.equal(phase, 'dashboard');
   assert.equal(clicks, 1);
+  assert.equal(scrolls, 1);
 });
 
 test('native onboarding reobserves terminal dashboard before looking up a retired Skip', async () => {
@@ -582,13 +594,15 @@ test('native onboarding reobserves terminal dashboard before looking up a retire
   assert.equal(skipLookups, 0);
 });
 
-test('Mac2 completes real questionnaire steps through the native observation bridge and physical Skip clicks', async () => {
+test('Mac2 explicitly scrolls offscreen Skip within onboarding before its physical clicks', async () => {
   nativeLinkFixture(MACOS_MAC2_PROFILE);
   let question = 1;
   let settling = true;
   let retiring = false;
   let clicks = 0;
   let ready = false;
+  let offscreen = true;
+  let scrolls = 0;
   const skip = {
     elementId: 'native-skip',
     isDisplayed: async () => true,
@@ -605,6 +619,18 @@ test('Mac2 completes real questionnaire steps through the native observation bri
       },
       $$(selector: string) {
         assert.ok(selector.startsWith('-ios predicate string:'));
+        if (selector.includes('Get started with Crystal'))
+          return {
+            getElements: async () => [
+              {
+                isDisplayed: async () => question <= 2,
+                $$(control: string) {
+                  assert.ok(control.includes('Skip'));
+                  return { getElements: async () => [skip] };
+                },
+              },
+            ],
+          };
         if (selector.includes('Skip')) {
           assert.equal(
             ready,
@@ -626,6 +652,17 @@ test('Mac2 completes real questionnaire steps through the native observation bri
           ],
         };
       },
+      async getElementRect(elementId: string) {
+        assert.equal(elementId, skip.elementId);
+        return { x: 10, y: 600, width: 80, height: 30 };
+      },
+      async crystalScrollAccessibleControlIntoView(request: unknown) {
+        assert.deepEqual(request, { controlName: 'Skip', x: 50, y: 615 });
+        assert.equal(offscreen, true);
+        assert.equal(clicks, 0);
+        offscreen = false;
+        scrolls++;
+      },
       async crystalActivateMainWindow() {},
       async crystalObserveOnboardingState() {
         if (question > 2)
@@ -634,6 +671,7 @@ test('Mac2 completes real questionnaire steps through the native observation bri
             dashboard: true,
             question: null,
             skipReady: false,
+            skipNeedsScroll: false,
           };
         if (retiring) {
           retiring = false;
@@ -643,15 +681,18 @@ test('Mac2 completes real questionnaire steps through the native observation bri
             dashboard: false,
             question: null,
             skipReady: false,
+            skipNeedsScroll: false,
           };
         }
-        ready = !settling;
+        const settled = !settling;
+        ready = settled && !offscreen;
         settling = false;
         return {
           kind: 'onboarding-state',
           dashboard: false,
           question: `Question ${question}: Question title`,
           skipReady: ready,
+          skipNeedsScroll: settled && offscreen,
         };
       },
       async execute(script: unknown, args: { elementId: string }) {
@@ -676,5 +717,6 @@ test('Mac2 completes real questionnaire steps through the native observation bri
   );
   await finishNativeTeamsOnboarding();
   assert.equal(clicks, 2);
+  assert.equal(scrolls, 1);
   assert.equal(question, 3);
 });

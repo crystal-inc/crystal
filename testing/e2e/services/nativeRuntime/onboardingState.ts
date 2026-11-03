@@ -4,6 +4,8 @@ export interface OnboardingState {
   readonly dashboard: boolean;
   readonly question: string | null;
   readonly skipReady: boolean;
+  /** A settled, enabled Skip lies outside the viewport; scrolling is a caller action. */
+  readonly skipNeedsScroll: boolean;
 }
 
 export function parseOnboardingState(value: unknown): OnboardingState {
@@ -19,9 +21,13 @@ export function parseOnboardingState(value: unknown): OnboardingState {
       (typeof value.question !== 'string' || !value.question.trim())) ||
     !('skipReady' in value) ||
     typeof value.skipReady !== 'boolean' ||
-    Object.keys(value).length !== 4 ||
+    !('skipNeedsScroll' in value) ||
+    typeof value.skipNeedsScroll !== 'boolean' ||
+    Object.keys(value).length !== 5 ||
     (value.dashboard && value.question !== null) ||
-    (value.skipReady && (value.dashboard || value.question === null))
+    ((value.skipReady || value.skipNeedsScroll) &&
+      (value.dashboard || value.question === null)) ||
+    (value.skipReady && value.skipNeedsScroll)
   )
     throw new Error(
       'Invalid onboarding observation: inconsistent public state',
@@ -31,6 +37,7 @@ export function parseOnboardingState(value: unknown): OnboardingState {
     dashboard: value.dashboard,
     question: value.question,
     skipReady: value.skipReady,
+    skipNeedsScroll: value.skipNeedsScroll,
   };
 }
 
@@ -45,6 +52,7 @@ export async function observeOnboardingState(): Promise<OnboardingState> {
       dashboard: true,
       question: null,
       skipReady: false,
+      skipNeedsScroll: false,
     };
   const question =
     document
@@ -72,6 +80,7 @@ export async function observeOnboardingState(): Promise<OnboardingState> {
       dashboard: false,
       question,
       skipReady: false,
+      skipNeedsScroll: false,
     };
   // A progress marker can advance while AnimatePresence still retires its old panel.
   for (
@@ -86,11 +95,9 @@ export async function observeOnboardingState(): Promise<OnboardingState> {
         dashboard: false,
         question,
         skipReady: false,
+        skipNeedsScroll: false,
       };
   }
-  const initial = button.getBoundingClientRect();
-  if (initial.y < 0 || initial.bottom > innerHeight)
-    button.scrollIntoView({ block: 'center', inline: 'nearest' });
   const before = button.getBoundingClientRect();
   await new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -105,22 +112,25 @@ export async function observeOnboardingState(): Promise<OnboardingState> {
       '[aria-label="Onboarding progress"] button[aria-current="step"]',
     )
     ?.getAttribute('aria-label');
+  const settled =
+    button.isConnected &&
+    current === question &&
+    before.x === after.x &&
+    before.y === after.y &&
+    before.width === after.width &&
+    before.height === after.height &&
+    button.matches(':enabled') &&
+    after.width > 0 &&
+    after.height > 0;
+  const offscreen = after.y < 0 || after.bottom > innerHeight;
   return {
     kind: 'onboarding-state',
     dashboard: false,
     question,
     skipReady:
-      button.isConnected &&
-      current === question &&
-      before.x === after.x &&
-      before.y === after.y &&
-      before.width === after.width &&
-      before.height === after.height &&
-      button.matches(':enabled') &&
-      after.width > 0 &&
-      after.height > 0 &&
-      after.y >= 0 &&
-      after.bottom <= innerHeight &&
+      settled &&
+      !offscreen &&
       (hit === button || (hit !== null && button.contains(hit))),
+    skipNeedsScroll: settled && offscreen,
   };
 }

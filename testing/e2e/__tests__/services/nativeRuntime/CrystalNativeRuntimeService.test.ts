@@ -1154,6 +1154,7 @@ test('onboarding command uses the scoped public-state observer and rejects incon
     dashboard: false,
     question: 'Question 1: Your role',
     skipReady: true,
+    skipNeedsScroll: false,
   };
   browser.resolve(result);
   assert.deepEqual(await browser.call('crystalObserveOnboardingState'), result);
