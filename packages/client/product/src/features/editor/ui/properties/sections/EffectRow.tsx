@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { PaintEditBinding } from '../inputs/PaintEditBinding';
 import { Eye, EyeOff, Minus, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { BLACK, type Effect } from '@repo/paint';
@@ -28,6 +29,7 @@ import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
  */
 export function EffectRow({
   nodeId,
+  sourceNode,
   sceneTarget,
   index,
   effect,
@@ -39,6 +41,7 @@ export function EffectRow({
   onRemove,
 }: {
   nodeId: string;
+  sourceNode?: BaseNode;
   sceneTarget?: SceneTarget;
   index: number;
   effect: Effect;
@@ -60,6 +63,7 @@ export function EffectRow({
     effectKey,
     itemIndex: index,
     currentValue: effectTokenValue(effect),
+    sourceNode,
   });
   const target = (field: EffectFieldKey): BindingTarget => ({
     kind: 'effect',

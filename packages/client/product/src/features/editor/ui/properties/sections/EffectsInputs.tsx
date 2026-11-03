@@ -17,6 +17,7 @@ export function EffectsInputs({
 }) {
   const {
     effects,
+    sourceNode,
     addEffect,
     removeEffect,
     updateEffect,
@@ -69,6 +70,7 @@ export function EffectsInputs({
           <EffectRow
             key={i}
             nodeId={nodeId}
+            sourceNode={sourceNode}
             sceneTarget={selection.targets[0]?.target}
             index={i}
             effect={effect}

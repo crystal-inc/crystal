@@ -69,6 +69,10 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
         : [],
     [itemsByTarget, targets],
   );
+  const first = targets[0];
+  const sourceNode = first
+    ? sourceNodesByTarget.get(sceneTargetKey(first.target))
+    : undefined;
 
   function writeColor(index: number, colorEdit: EffectColorEdit) {
     if (!pageId) return;
@@ -107,15 +111,12 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
 
   return {
     effects,
+    sourceNode,
     opacitySource: (index: number) => {
       const effect = effects[index];
-      const first = targets[0];
-      const node = first
-        ? sourceNodesByTarget.get(sceneTargetKey(first.target))
-        : undefined;
-      if (!effect?.referenceId || !node) return undefined;
+      if (!effect?.referenceId || !sourceNode) return undefined;
       const entry = getBindingForTarget(
-        node.components.valueSources?.sources ?? {},
+        sourceNode.components.valueSources?.sources ?? {},
         {
           kind: 'effect',
           effectKey: effect.referenceId,
@@ -131,7 +132,6 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
       writeColor(index, { kind: 'opacity', source }),
     colorEditBinding: (index: number): PaintEditBinding => {
       const effect = effects[index];
-      const first = targets[0];
       let color = effect?.color ?? BLACK;
       if (first && pageId && effect?.referenceId) {
         const target = {
@@ -140,9 +140,8 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
           itemIndex: index,
           field: 'color' as const,
         };
-        const node = sourceNodesByTarget.get(sceneTargetKey(first.target));
         const entry = getBindingForTarget(
-          node?.components.valueSources?.sources ?? {},
+          sourceNode?.components.valueSources?.sources ?? {},
           target,
         );
         if (entry?.modifier) {
