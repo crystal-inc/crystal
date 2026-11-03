@@ -143,7 +143,7 @@ describe('preset dot-path grouping', () => {
           const prefixes = sections(doc).flatMap((section) =>
             section.groups.map((block) => block.prefix),
           );
-          expect(prefixes).toEqual(expect.arrayContaining(expected));
+          expect(prefixes).toEqual(expect.arrayContaining([...expected]));
         }
       });
     },
