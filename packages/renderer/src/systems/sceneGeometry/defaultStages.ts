@@ -359,6 +359,10 @@ export function projectAutoLayout(
           baselineOffsets.set(child.id, baseline.offset);
         }
       }
+      const parentId = effective.getParentId(frameId);
+      const parentLayout = parentId
+        ? effective.getNode(parentId)?.components.children?.flexLayout ?? null
+        : null;
       const authored = createRuntimeFlexState(
         frame,
         children,
@@ -368,6 +372,7 @@ export function projectAutoLayout(
         },
         effectiveFrameVisible,
         baselineOffsets,
+        parentLayout,
       );
       if (authored) {
         const canonicalResult = canonicalizeFlexState(authored);

@@ -34,6 +34,7 @@ import {
   canonicalizeFlexState,
   createRuntimeFlexState,
   resolveFlexLayout,
+  type FlexLayout,
 } from '../layout';
 import {
   instanceLayerParentTarget,
@@ -1082,6 +1083,7 @@ function sameLayoutGeometry(
 function projectWalkedInstanceLayout(
   walked: WalkedInstanceTree,
   control?: InstanceTreeWalkControl,
+  parentLayout: FlexLayout | null = null,
 ): WalkedInstanceTree | undefined {
   const entryCount = walked.layers.length + 1;
   // Nodes, adjacency, original/projected worlds, and clip lookup maps are all
@@ -1124,7 +1126,7 @@ function projectWalkedInstanceLayout(
   for (let pass = 0; pass < 16; pass += 1) {
     control?.preflight(entries.length);
     let changed = false;
-    for (const { key } of [...entries].reverse()) {
+    for (const { key, parentKey } of [...entries].reverse()) {
       control?.visit();
       const container = nodes.get(key)!;
       if (container.components.children?.flexLayout === undefined) continue;
@@ -1139,6 +1141,10 @@ function projectWalkedInstanceLayout(
           directChildren,
           { surface: 'resolved-instance', revision: 'crystal-flex-1' },
           container.components.appearance.visible,
+          undefined,
+          parentKey === null
+            ? parentLayout
+            : (nodes.get(parentKey)?.components.children?.flexLayout ?? null),
         );
         if (authored === null) continue;
         const canonical = canonicalizeFlexState(authored);
@@ -1373,6 +1379,10 @@ function walkInstanceTreeInternal(
       layers,
     },
     control,
+    sourceRoot.parentId
+      ? input.graph.getNode(sourceRoot.parentId)?.components.children
+          ?.flexLayout
+      : null,
   );
 }
 
