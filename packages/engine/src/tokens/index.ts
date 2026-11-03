@@ -67,10 +67,10 @@ export {
   type PropertySourceError,
   type PropertySourceResult,
   type PropertySourceTokenSnapshot,
-  type MaterializedNumericPropertyValue,
   type MaterializedAtomicPropertyValue,
   type PropertySourceSceneTarget,
 } from './preparePropertySource';
+export type { MaterializedNumericPropertyValue } from './numericPropertyValue';
 export type {
   AtomicTokenType,
   CompositeTokenType,
