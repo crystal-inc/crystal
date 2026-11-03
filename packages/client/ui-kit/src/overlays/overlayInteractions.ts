@@ -1,3 +1,10 @@
+/** Commit the focused control through its normal blur lifecycle before unmounting. */
+export function settleOverlayFocus(surface: HTMLElement | null): void {
+  const focused = surface?.ownerDocument.activeElement;
+  if (focused instanceof HTMLElement && surface?.contains(focused))
+    focused.blur();
+}
+
 export interface OverlayInteraction {
   readonly id: string;
   readonly parentId: string | null;
@@ -6,7 +13,7 @@ export interface OverlayInteraction {
   readonly canvasPress: boolean | ((event: MouseEvent) => boolean);
   /** Sampling owns the canvas press, including when the sampler is nested. */
   readonly canvasPassthrough: boolean;
-  readonly dismiss: () => void;
+  readonly dismiss: (event: PointerEvent) => void;
 }
 
 /** Active surfaces belong to one provider; registration ends with each surface. */
@@ -76,6 +83,12 @@ export function createOverlayInteractions() {
         entries.delete(entry.id);
       };
     },
+    settleFocus(id: string): void {
+      const family = [...entries.values()].filter(
+        (entry) => entry.id === id || isDescendant(entry, id),
+      );
+      for (const entry of family) settleOverlayFocus(entry.surface);
+    },
     allowsOutsidePress(id: string): boolean {
       return ![...entries.values()].some(
         (entry) =>
@@ -116,7 +129,7 @@ export function createOverlayInteractions() {
       event.preventDefault();
       event.stopPropagation();
       consumePress(event);
-      for (const entry of closing) entry.dismiss();
+      for (const entry of closing) entry.dismiss(event);
       return true;
     },
     dispose() {

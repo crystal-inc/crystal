@@ -18,7 +18,6 @@ import {
   useFloating,
   useInteractions,
   useClick,
-  useDismiss,
   useRole,
   useListNavigation,
   useTypeahead,
@@ -194,11 +193,11 @@ export function Select(props: SelectProps): JSX.Element {
   const labelsRef = useRef<Array<string | null>>(leafLabels);
   labelsRef.current = leafLabels;
 
-  const outsidePress = useOverlayInteractions(context, nodeId);
+  const dismiss = useOverlayInteractions(context, nodeId);
   const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions(
     [
       useClick(context),
-      useDismiss(context, { outsidePress }),
+      dismiss,
       useRole(context, { role: 'listbox' }),
       useListNavigation(context, {
         listRef,

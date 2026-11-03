@@ -2,7 +2,6 @@ import { useLayoutEffect, useMemo } from 'react';
 import {
   useFloating,
   useInteractions,
-  useDismiss,
   useRole,
   autoUpdate,
   useFloatingNodeId,
@@ -126,16 +125,12 @@ export function useOverlay({
     refs.setPositionReference(positionReference);
   }, [anchor, trigger, refs]);
 
-  const outsidePress = useOverlayInteractions(
+  const dismissInteraction = useOverlayInteractions(
     floating.context,
     nodeId,
     dismiss,
     role !== 'tooltip',
   );
-  const dismissInteraction = useDismiss(floating.context, {
-    escapeKey: dismiss?.escapeKey ?? true,
-    outsidePress,
-  });
   const roleInteraction = useRole(floating.context, { role });
 
   const interactions = useInteractions([dismissInteraction, roleInteraction]);

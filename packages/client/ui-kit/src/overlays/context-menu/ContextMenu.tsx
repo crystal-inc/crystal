@@ -14,7 +14,6 @@ import { useMountEffect } from '@repo/shared/react';
 import {
   useFloating,
   useInteractions,
-  useDismiss,
   useRole,
   useClick,
   useListNavigation,
@@ -234,14 +233,11 @@ function MenuLevel({
   const setButtonTrigger = useCallback((node: HTMLElement | null) => {
     buttonTriggerRef.current = node;
   }, []);
-  const outsidePress = useOverlayInteractions(context, nodeId, {
+  const dismiss = useOverlayInteractions(context, nodeId, {
     outsidePress: (event) =>
       !buttonTriggerRef.current?.contains(event.target as Node),
-  });
-  const dismiss = useDismiss(context, {
     bubbles: { escapeKey: !isRoot, outsidePress: true },
     capture: { escapeKey: isRoot },
-    outsidePress,
   });
   const role = useRole(context, { role: 'menu' });
   // Submenus open on hover (with a safe-polygon grace area) AND on click of
