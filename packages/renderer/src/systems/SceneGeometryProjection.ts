@@ -1158,7 +1158,14 @@ export function materializeSceneGeometry(
       ...(previousContainerSizes === undefined
         ? {}
         : { previousContainerSizes }),
-      ...(outputs ? { outputTracking: outputs } : {}),
+      // A commit that tracks its outputs may leave a text tail to later
+      // frames. One that does not must complete in this transaction, so it
+      // measures with the whole-scene budget rather than the interactive
+      // frame's: under that ceiling any commit reaching more than 4 KiB of
+      // text (a token Theme switch across a page) refused the whole action.
+      ...(outputs
+        ? { outputTracking: outputs }
+        : { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }),
     });
     if (!result) return NOTHING_MATERIALIZED;
     // A resize keeps its layout semantics, so an admitted text prefix may
