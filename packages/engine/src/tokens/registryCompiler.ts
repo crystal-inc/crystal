@@ -6,8 +6,11 @@ import {
   type StandardTypeResolution,
 } from './standardTypeNames';
 import { evaluateExpression } from './resolution/expression';
-import { EXPRESSION_WHITELIST, hardenedParser } from './source/hardenedParser';
-import { substituteReferences } from './source/references';
+import {
+  authoredSourceSchema,
+  isEmptyTokenSource,
+} from './source/authoredSourceSchema';
+import { colorModifierSchema } from './tokenValueSchemas';
 import { validateTokenValue } from './validation';
 import type { TokenType } from './types';
 import {
@@ -76,47 +79,17 @@ function fail(type: string, detail: string): never {
   throw new Error(`Token type '${type}': ${detail}`);
 }
 
-export function isEmptyTokenSource(type: string, source: string): boolean {
-  return source.length === 0 && type === 'fontFamily';
-}
-
 function validateAuthoredSource(
   type: string,
   source: string,
   authoring: TokenAuthoringSchema,
+  options?: readonly string[],
 ): boolean {
-  if (isEmptyTokenSource(type, source)) return true;
-  const parsed = parseSource(source, type as TokenSourceGrammar);
-  if (parsed.kind === 'invalid') return false;
-  if (parsed.kind === 'reference') {
-    return authoring.functions.includes('reference');
-  }
-  if (parsed.kind === 'expression') {
-    if (!authoring.functions.includes('arithmetic')) return false;
-    let index = 0;
-    const placeholders = new Set<string>();
-    const substituted = substituteReferences(parsed.expr, () => {
-      const placeholder = `__ref_${index++}`;
-      placeholders.add(placeholder);
-      return placeholder;
-    });
-    try {
-      const expression = hardenedParser.parse(substituted);
-      return expression
-        .symbols()
-        .every(
-          (symbol) =>
-            placeholders.has(symbol) || EXPRESSION_WHITELIST.has(symbol),
-        );
-    } catch {
-      return false;
-    }
-  }
-  if (authoring.kind === 'fields') return false;
-  if (authoring.kind === 'number-source' && parsed.value.type === 'dimension') {
-    return authoring.units.includes(parsed.value.unit ?? 'unitless');
-  }
-  return true;
+  return authoredSourceSchema(
+    type as TokenSourceGrammar,
+    authoring,
+    options,
+  ).safeParse(source).success;
 }
 
 /**
@@ -157,19 +130,6 @@ export function compositeFieldGrammar(field: {
   return field.type ?? 'keyword';
 }
 
-function matchesOptions(
-  source: string,
-  options: readonly string[] | undefined,
-): boolean {
-  if (!options) return true;
-  const parsed = parseSource(source, 'keyword');
-  return (
-    parsed.kind === 'reference' ||
-    parsed.kind === 'expression' ||
-    options.includes(source)
-  );
-}
-
 function validateCompositeParts(
   definition: TokenRegistryDefinition,
   value: TokenValue,
@@ -208,8 +168,8 @@ function validateCompositeParts(
           compositeFieldGrammar(field),
           source,
           fieldAuthoring,
-        ) ||
-        !matchesOptions(source, field.options)
+          field.options,
+        )
       )
         return false;
     }
@@ -223,19 +183,9 @@ function validatesColorModifier(
 ): boolean {
   if (!('modifier' in value) || value.modifier === undefined) return true;
   if (!authoring.functions.includes('color-modifier')) return false;
-  const modifier = value.modifier as Record<string, unknown>;
-  const expectedKeys =
-    modifier.type === 'mix'
-      ? ['type', 'value', 'space', 'color']
-      : ['type', 'value', 'space'];
-  if (
-    !['lighten', 'darken', 'alpha', 'mix'].includes(String(modifier.type)) ||
-    !['srgb', 'hsl', 'lch', 'p3'].includes(String(modifier.space)) ||
-    Object.keys(modifier).some((key) => !expectedKeys.includes(key)) ||
-    typeof modifier.value !== 'string'
-  ) {
-    return false;
-  }
+  const parsed = colorModifierSchema.safeParse(value.modifier);
+  if (!parsed.success) return false;
+  const modifier = parsed.data;
   const numericAuthoring: TokenAuthoringSchema = {
     kind: 'number-source',
     units: ['unitless', '%'],
@@ -361,9 +311,7 @@ export function isValidTokenValue(
       !validatesColorModifier(value, definition.authoring)
     )
       return false;
-    return definition.authoring.kind !== 'select'
-      ? true
-      : matchesOptions(value.source, definition.authoring.options);
+    return true;
   }
   return validateCompositeParts(definition, value, definitions);
 }

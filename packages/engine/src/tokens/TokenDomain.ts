@@ -1,7 +1,7 @@
 import { deepFreeze } from '@repo/shared';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
+import { isEmptyTokenSource } from './source/authoredSourceSchema';
 import {
-  isEmptyTokenSource,
   isValidTokenValue,
   tokenValueSourceExpectations,
   type TokenRegistryDefinition,
