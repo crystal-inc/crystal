@@ -399,10 +399,14 @@ function resolveCanvasState(
       if (local.x < 0 || local.y < 0 || local.x > width || local.y > height)
         return null;
     }
-    const authored = createRuntimeFlexState(node, children, {
-      surface: 'canvas-chrome',
-      revision: 'crystal-flex-1',
-    });
+    const authored = createRuntimeFlexState(
+      node,
+      children,
+      { surface: 'canvas-chrome', revision: 'crystal-flex-1' },
+      undefined,
+      undefined,
+      parentLayout,
+    );
     if (!authored) return null;
     const canonical = canonicalizeFlexState(authored);
     if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)

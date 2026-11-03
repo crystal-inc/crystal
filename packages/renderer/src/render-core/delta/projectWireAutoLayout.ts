@@ -213,6 +213,10 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         children,
         { surface: 'render-wire', revision: 'crystal-flex-1' },
         container.components.appearance.visible,
+        undefined,
+        (container.parentId
+          ? effectiveNode(container.parentId)?.components.children?.flexLayout
+          : null) ?? null,
       );
       if (authored === null) continue;
       const canonical = canonicalizeFlexState(authored);

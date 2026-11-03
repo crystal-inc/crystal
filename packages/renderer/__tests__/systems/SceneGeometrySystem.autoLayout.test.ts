@@ -732,6 +732,94 @@ describe('SceneGeometrySystem — baseline cross-align', () => {
   });
 });
 
+describe('SceneGeometryProjection — parent-allocated container sizes', () => {
+  it.each(['fixed', 'hug'] as const)(
+    'lays out Fill text against its allocated column width under a %s row',
+    (rowSizing) => {
+      const graph = createStandaloneSceneGraph();
+      const hero = createNode('frame', {
+        transform: { width: 1344, height: 100 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...SYSTEM_LAYOUT,
+            sizing: { horizontal: rowSizing, vertical: 'hug' },
+            distribution: { mode: 'packed', gap: 48 },
+            padding: { top: 32, right: 32, bottom: 32, left: 32 },
+          },
+        },
+      });
+      graph.addNode(hero);
+      const fill = {
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      } as const;
+      const copy = createNode('frame', {
+        transform: { width: 640, height: 100 },
+        layoutChild: fill,
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            distribution: { mode: 'packed', gap: 32 },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+      });
+      graph.addNode(copy, hero.id);
+      const headline = createNode('text', {
+        transform: { width: 500, height: 24 },
+        layoutChild: fill,
+      });
+      headline.components.text!.autoResize = 'auto-height';
+      graph.addNode(headline, copy.id);
+      const button = createNode('frame', {
+        transform: { width: 300, height: 56 },
+      });
+      graph.addNode(button, copy.id);
+      const photo = createNode('frame', {
+        transform: { width: 540, height: 620 },
+        layoutChild: fill,
+      });
+      graph.addNode(photo, hero.id);
+
+      const projection = new SceneGeometryProjection();
+      const plan = projection.project(graphGeometryRead(graph));
+      writeGeometryPlan(graph, plan.patches);
+
+      expect(plan.diagnostics).toEqual([]);
+      expect(graph.getNode(copy.id)?.components.transform.width).toBe(616);
+      expect(graph.getNode(headline.id)?.components.transform.width).toBe(616);
+      expect(graph.getNode(button.id)?.components.transform.width).toBe(300);
+      expect(graph.getNode(photo.id)?.components.transform.width).toBe(616);
+      expect(
+        graph.getNode(copy.id)?.components.children?.flexLayout?.sizing,
+      ).toEqual({ horizontal: 'hug', vertical: 'hug' });
+      expect(projection.project(graphGeometryRead(graph)).patches.size).toBe(0);
+
+      graph.updateComponent(hero.id, 'transform', { width: 1400 });
+      const resized = projection.project(graphGeometryRead(graph), {
+        invalidatedIds: [hero.id],
+      });
+      writeGeometryPlan(graph, resized.patches);
+      expect(resized.diagnostics).toEqual([]);
+      expect(graph.getNode(copy.id)?.components.transform.width).toBe(644);
+      expect(graph.getNode(headline.id)?.components.transform.width).toBe(644);
+
+      graph.moveNode(copy.id, null);
+      const detached = projection.project(graphGeometryRead(graph), {
+        invalidatedIds: [hero.id, copy.id],
+      });
+      writeGeometryPlan(graph, detached.patches);
+      expect(detached.diagnostics).toEqual([]);
+      expect(graph.getNode(copy.id)?.components.transform.width).toBe(300);
+      expect(graph.getNode(headline.id)?.components.transform.width).toBe(300);
+    },
+  );
+});
+
 describe('SceneGeometryProjection — current Flex distribution', () => {
   it('projects automatic spacing from current authored state instead of the legacy mirror', () => {
     const graph = createStandaloneSceneGraph();

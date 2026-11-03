@@ -31,6 +31,8 @@ export const LOCAL_AI_LIMITS = Object.freeze({
   envelopeBytes: 48 * 1024 * 1024,
   chunkBytes: 64 * 1024,
   textCharacters: 1_000_000,
+  // Shared design policy accompanies native turns; syntax and examples remain on demand.
+  nativeInstructionsCharacters: 32_000,
 });
 const counter = z.number().int().nonnegative().safe();
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -150,7 +152,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       deadlineAtMs: z.number().int().positive().safe().optional(),
       conversation: LocalAiIdSchema.optional(),
       userContent: z.array(NativeUserContentPartSchema).max(1024).readonly(),
-      appendInstructions: z.string().max(16_000),
+      appendInstructions: z.string().max(LOCAL_AI_LIMITS.nativeInstructionsCharacters),
       model: LocalAiIdSchema,
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
       toolSession: z
@@ -174,6 +176,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
               );
             }),
           bearer: z.string().min(1).max(512),
+          toolNames: z.array(LocalAiIdSchema).max(128).readonly().optional(),
         })
         .strict(),
     })

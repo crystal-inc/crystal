@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
+import { readTextFillRuns } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -397,3 +398,116 @@ it('keeps contradictory parent and span references invalid', () => {
   });
   expect(parsed.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'syntax', attr: 'family', message: expect.stringContaining('conflicts') })]));
 });
+
+it.each([false, true])(
+  'binds inherited and span colours when creating Tokens and text together (typography: %s)',
+  async (typography) => {
+    workspace = await WorkspaceTesting.open({
+      workspaceId: `inline-refs-${sequence++}`,
+    });
+    const before = fromWorkspace(workspace);
+    const parsed = parse(
+      `<Crystal version="1"><Tokens id="system" name="System">
+    color forge.color { bg: #151816; accent: #D2F65A; }
+    fontFamily forge.font { body: "Inter"; }
+    fontSize forge.size { logo: 30; }
+  </Tokens><Page id="p" name="Page"><Text id="logo" w={200} h={40} fill="{forge.color.bg}" ${typography ? 'family="{forge.font.body}" size="{forge.size.logo}"' : ''}>FORMA<span fill="{forge.color.accent}">/</span></Text></Page></Crystal>`,
+      { mode: 'strict' },
+    );
+    expect(parsed.diagnostics).toEqual([]);
+    expect(
+      (await applyPatch(workspace, diff(before, parsed.doc), { label: 'Logo' }))
+        .rejected,
+    ).toEqual([]);
+    expect(workspace.propertySourceDiagnostics.getAll()).toEqual([]);
+    const runs = () => {
+      const logo = workspace.getPage('p')!.sceneGraph.getNode('logo')!;
+      return readTextFillRuns(
+        logo.components.text!.doc,
+        logo.components.fills!.fills,
+      );
+    };
+    expect(runs()).toMatchObject([
+      {
+        from: 1,
+        to: 6,
+        inherited: true,
+        fills: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 21 / 255, g: 24 / 255, b: 22 / 255, a: 1 },
+            },
+          },
+        ],
+      },
+      {
+        from: 6,
+        to: 7,
+        inherited: false,
+        fills: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 210 / 255, g: 246 / 255, b: 90 / 255, a: 1 },
+            },
+          },
+        ],
+      },
+    ]);
+    const update = await applyPatch(
+      workspace,
+      [
+        {
+          op: 'token',
+          action: 'set',
+          setId: 'system',
+          token: {
+            path: 'forge.size.logo',
+            type: 'fontSize',
+            value: { type: 'fontSize', source: '26' },
+          },
+        },
+        {
+          op: 'token',
+          action: 'set',
+          setId: 'system',
+          token: {
+            path: 'forge.color.bg',
+            type: 'color',
+            value: { type: 'color', source: '#FF0000' },
+          },
+        },
+        {
+          op: 'token',
+          action: 'set',
+          setId: 'system',
+          token: {
+            path: 'forge.color.accent',
+            type: 'color',
+            value: { type: 'color', source: '#0000FF' },
+          },
+        },
+      ],
+      { label: 'Change logo styles' },
+    );
+    expect(update.rejected).toEqual([]);
+    expect(runs()).toMatchObject([
+      {
+        from: 1,
+        to: 6,
+        fills: [
+          { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } },
+        ],
+      },
+      {
+        from: 6,
+        to: 7,
+        fills: [
+          { paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } } },
+        ],
+      },
+    ]);
+    expect(workspace.propertySourceDiagnostics.getAll()).toEqual([]);
+  },
+);
