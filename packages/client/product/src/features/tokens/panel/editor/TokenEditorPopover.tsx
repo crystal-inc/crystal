@@ -31,6 +31,7 @@ import { useTokenDraft, useUsageCount } from '../../shared/hooks';
 import { defaultCreateSetId } from '../domain/createDefaults';
 import { tokenNameSuggestions } from '../domain/tokenNameSuggestions';
 import { TokenTypeGrid } from './TokenTypeGrid';
+import { DraftValidationContext } from '@repo/ui-kit/hooks';
 import { TokenEditScope } from './TokenEditScope';
 import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
 
@@ -322,18 +323,22 @@ export function TokenEditorPopover({
 
             {typeChosen ? (
               <>
-                <ValueInputSwitch
-                  type={draft.type}
-                  value={draft.value}
-                  onChange={draft.setValue}
-                  editingPath={target.mode === 'edit' ? target.path : undefined}
-                  aria-invalid={valueError ? true : undefined}
-                  aria-describedby={
-                    valueError ? `${listId}-value-error` : undefined
-                  }
-                  label='Value'
-                  labelClassName={FIELD_LABEL}
-                />
+                <DraftValidationContext value={draft.setInputError}>
+                  <ValueInputSwitch
+                    type={draft.type}
+                    value={draft.value}
+                    onChange={draft.setValue}
+                    editingPath={
+                      target.mode === 'edit' ? target.path : undefined
+                    }
+                    aria-invalid={valueError ? true : undefined}
+                    aria-describedby={
+                      valueError ? `${listId}-value-error` : undefined
+                    }
+                    label='Value'
+                    labelClassName={FIELD_LABEL}
+                  />
+                </DraftValidationContext>
                 {resolved !== null ? (
                   <p
                     className={cn(

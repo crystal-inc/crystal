@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
 import {
   asPureReference,
@@ -30,6 +30,7 @@ export function SourceReferencePicker({
   readonly onClearReference: () => void;
   readonly children: ReactNode;
 }) {
+  const [sourceRevision, setSourceRevision] = useState(0);
   const [picker, setPicker] = useState<{
     readonly anchor: DOMRect;
     readonly trigger: HTMLButtonElement;
@@ -37,7 +38,7 @@ export function SourceReferencePicker({
 
   return (
     <div className='flex min-w-0 flex-1 items-center gap-1'>
-      {children}
+      <Fragment key={sourceRevision}>{children}</Fragment>
       <button
         type='button'
         className='flex size-4 shrink-0 items-center justify-center rounded-sm text-app-label-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
@@ -71,10 +72,13 @@ export function SourceReferencePicker({
                 replaceValue ? { start: 0, end: source.length } : undefined,
               ),
             );
+            // Selecting a source replaces any uncommitted text in the field.
+            setSourceRevision((revision) => revision + 1);
             setPicker(null);
           }}
           onDetach={() => {
             onClearReference();
+            setSourceRevision((revision) => revision + 1);
             setPicker(null);
           }}
           onClose={() => setPicker(null)}

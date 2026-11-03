@@ -11,7 +11,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { TokenType } from '@repo/engine/tokens';
-import { getTestToken } from '../../../_tokenTestUtils';
+import { getTestToken, setTestToken } from '../../../_tokenTestUtils';
 import { createTarget, renderTokenEditor } from './_tokenEditorHarness';
 
 type UserEvent = ReturnType<typeof userEvent.setup>;
@@ -88,6 +88,184 @@ describe('Token editor — create flow', () => {
       parts: { opacity: '30%' },
     });
   });
+
+  it.each([
+    { type: 'color', text: '', alpha: 'ff' },
+    { type: 'color', text: 'not a color', alpha: 'ff' },
+    { type: 'effect', text: '', alpha: '40' },
+    { type: 'effect', text: 'not a color', alpha: '40' },
+  ] as const)(
+    'blocks $type creation for color draft "$text" and allows correction',
+    async ({ type, text, alpha }) => {
+      const { user, doc } = await openCreateModal(type);
+      await typeName(user, 'example');
+      const create = screen.getByRole('button', { name: 'Create' });
+      expect(create).toHaveProperty('disabled', false);
+      const color = screen.getByRole('textbox', { name: 'Color value' });
+      await user.clear(color);
+      if (text) await user.type(color, text);
+      expect(create).toHaveProperty('disabled', true);
+      await user.keyboard('{Enter}');
+      expect(getTestToken(doc.tokenStore, SET_ID, 'example')).toBeUndefined();
+      expect(screen.getByRole('dialog', { name: 'New Token' })).toBeTruthy();
+
+      await user.clear(color);
+      await user.type(color, '#112233');
+      await user.click(create);
+      expect(
+        getTestToken(doc.tokenStore, SET_ID, 'example')?.value,
+      ).toMatchObject(
+        type === 'color'
+          ? { source: `#112233${alpha}` }
+          : { parts: { color: `#112233${alpha}` } },
+      );
+    },
+  );
+
+  it('drops validation of a color field when switching to a type without it', async () => {
+    const { user, doc } = await openCreateModal();
+    await user.click(screen.getByRole('radio', { name: 'Color' }));
+    await typeName(user, 'example');
+    await user.clear(screen.getByRole('textbox', { name: 'Color value' }));
+    expect(screen.getByRole('button', { name: 'Create' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    await user.click(screen.getByRole('radio', { name: 'Typography' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(getTestToken(doc.tokenStore, SET_ID, 'example')?.type).toBe(
+      'typography',
+    );
+  });
+
+  it.each(['#112233', '#000000'])(
+    'replaces an invalid color draft with picker commit %s',
+    async (chosenColor) => {
+      const { user, doc } = await openCreateModal('color');
+      await typeName(user, 'example');
+      await user.clear(screen.getByRole('textbox', { name: 'Color value' }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'Color value' }),
+        'invalid',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Edit token color' }),
+      );
+      const hex = await screen.findByRole('textbox', { name: 'Hex color' });
+      await user.clear(hex);
+      await user.type(hex, chosenColor);
+      await user.keyboard('{Enter}');
+      await user.keyboard('{Escape}');
+      expect(
+        screen.getByRole('textbox', { name: 'Color value' }),
+      ).toHaveProperty('value', chosenColor);
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      expect(
+        getTestToken(doc.tokenStore, SET_ID, 'example')?.value,
+      ).toMatchObject({ source: `${chosenColor}ff` });
+    },
+  );
+
+  it.each(['palette.blue', 'palette.red'])(
+    'replaces a rejected referenced-color draft with picker selection %s',
+    async (chosenPath) => {
+      const { user, doc } = await renderTokenEditor(
+        createTarget({
+          type: 'effect',
+          value: {
+            type: 'effect',
+            parts: {
+              type: 'dropShadow',
+              color: '{palette.red}',
+              x: '0',
+              y: '4',
+              radius: '8',
+              spread: '0',
+            },
+          },
+        }),
+        {
+          setup: (doc) => {
+            doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
+            for (const [name, source] of [
+              ['palette.red', '#ff0000ff'],
+              ['palette.blue', '#0000ffff'],
+            ] as const) {
+              setTestToken(doc.tokenStore, SET_ID, name, {
+                name,
+                type: 'color',
+                value: { type: 'color', source },
+              });
+            }
+          },
+        },
+      );
+      await typeName(user, 'example');
+      await user.clear(screen.getByRole('textbox', { name: 'Color value' }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'Color value' }),
+        'invalid',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Use token reference for Color' }),
+      );
+      await user.click(
+        await screen.findByRole('button', { name: new RegExp(chosenPath) }),
+      );
+      expect(
+        screen.getByRole('textbox', { name: 'Color value' }),
+      ).toHaveProperty('value', `{${chosenPath}}`);
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      expect(
+        getTestToken(doc.tokenStore, SET_ID, 'example')?.value,
+      ).toMatchObject({ parts: { color: `{${chosenPath}}` } });
+    },
+  );
+
+  it.each(['keyboard', 'pointer'])(
+    'validates nested modifier drafts and submits using %s',
+    async (submit) => {
+      const { user, doc } = await renderTokenEditor(
+        createTarget({
+          type: 'color',
+          value: {
+            type: 'color',
+            source: '#ff0000ff',
+            modifier: { type: 'lighten', value: '0.2', space: 'srgb' },
+          },
+        }),
+        {
+          setup: (doc) => {
+            doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
+          },
+        },
+      );
+      await typeName(user, 'example');
+      await user.click(
+        screen.getByRole('button', { name: 'Edit token color' }),
+      );
+      await user.click(
+        await screen.findByRole('button', { name: /advanced color options/i }),
+      );
+      const amount = await screen.findByLabelText('Amount');
+      await user.clear(amount);
+      await user.type(amount, 'invalid');
+      expect(screen.getByRole('button', { name: 'Create' })).toHaveProperty(
+        'disabled',
+        true,
+      );
+      await user.clear(amount);
+      await user.type(amount, '0.8');
+      if (submit === 'keyboard') {
+        await user.keyboard('{Enter}');
+        await user.keyboard('{Escape}');
+      }
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      expect(
+        getTestToken(doc.tokenStore, SET_ID, 'example')?.value,
+      ).toMatchObject({ modifier: { value: '0.8' } });
+    },
+  );
 
   it('stores the type the form was opened for', async () => {
     const { user, doc } = await openCreateModal('spacing');

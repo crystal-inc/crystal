@@ -13,7 +13,7 @@
  * typing and Enter, asserting the store.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { parseTokenId, type ColorModifier } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -89,6 +89,17 @@ describe('Token editor — a colour authored as a reference', () => {
       screen.getByRole('button', { name: 'Close token editor' }),
     );
     expect(storedSource(doc)).toBe('#44556680');
+  });
+
+  it('discards a pending edit on unmount when its visible color draft is invalid', async () => {
+    const { user, doc, unmount } = await openModal('#11223380');
+    await user.clear(colorField());
+    await user.type(colorField(), '#445566');
+    await user.tab();
+    await user.clear(colorField());
+    await user.type(colorField(), 'invalid');
+    await act(async () => unmount());
+    expect(storedSource(doc)).toBe('#11223380');
   });
 
   it('typing a {token} reference persists it verbatim', async () => {

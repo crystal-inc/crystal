@@ -47,7 +47,10 @@ describe('Effect token editor', () => {
       expect(
         screen.getByRole('status', { name: 'Authored effect' }).textContent,
       ).toBe(original);
-      expect(input).toHaveProperty('value', opacity === undefined ? '25%' : '50%');
+      expect(input).toHaveProperty(
+        'value',
+        opacity === undefined ? '25%' : '50%',
+      );
     },
   );
 
@@ -131,23 +134,23 @@ describe('Effect token editor', () => {
     expect(
       screen.getByRole('status', { name: 'Authored effect' }).textContent,
     ).toContain('"radius":"{radius.number}"');
-    const blur = screen.getByRole('textbox', { name: 'Blur' });
-    expect(blur).toHaveProperty('value', '{radius.number}');
+    const blur = () => screen.getByRole('textbox', { name: 'Blur' });
+    expect(blur()).toHaveProperty('value', '{radius.number}');
     await user.click(
       screen.getByRole('button', { name: 'Use token reference for Blur' }),
     );
     await user.click(
       await screen.findByRole('button', { name: /radius.spacing/ }),
     );
-    expect(blur).toHaveProperty('value', '{radius.spacing}');
-    await user.type(blur, ' + ');
+    expect(blur()).toHaveProperty('value', '{radius.spacing}');
+    await user.type(blur(), ' + ');
     await user.click(
       screen.getByRole('button', { name: 'Use token reference for Blur' }),
     );
     await user.click(
       await screen.findByRole('button', { name: /radius.dimension/ }),
     );
-    expect(blur).toHaveProperty(
+    expect(blur()).toHaveProperty(
       'value',
       '{radius.spacing} + {radius.dimension}',
     );
@@ -185,7 +188,7 @@ describe('Effect token editor', () => {
         }
       },
     });
-    const blur = screen.getByRole('textbox', { name: 'Blur' });
+    const blur = () => screen.getByRole('textbox', { name: 'Blur' });
     await user.click(
       screen.getByRole('button', { name: 'Use token reference for Blur' }),
     );
@@ -195,12 +198,12 @@ describe('Effect token editor', () => {
     await user.click(
       await screen.findByRole('button', { name: 'radius.reference-only' }),
     );
-    expect(blur).toHaveProperty('value', '{radius.reference-only}');
-    await user.type(blur, ' + $radius.ref');
+    expect(blur()).toHaveProperty('value', '{radius.reference-only}');
+    await user.type(blur(), ' + $radius.ref');
     await user.click(
       await screen.findByRole('button', { name: /radius.reference-only/ }),
     );
-    expect(blur).toHaveProperty(
+    expect(blur()).toHaveProperty(
       'value',
       '{radius.reference-only} + $radius.reference-only',
     );
@@ -209,7 +212,7 @@ describe('Effect token editor', () => {
     );
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
-    expect(blur).toHaveProperty(
+    expect(blur()).toHaveProperty(
       'value',
       '{radius.reference-only} + $radius.reference-only',
     );

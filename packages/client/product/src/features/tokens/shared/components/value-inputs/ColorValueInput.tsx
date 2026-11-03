@@ -109,11 +109,14 @@ function RawColorEditor({
   ...accessibility
 }: Props) {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
+  const [sourceRevision, setSourceRevision] = useState(0);
   const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };
   const paint: Paint = { type: 'solid', color: rgba };
 
   function handleChange(nextPaint: Paint) {
     if (nextPaint.type !== 'solid') return;
+    // A picker commit replaces the text edit, including a rejected draft or the same color.
+    setSourceRevision((revision) => revision + 1);
     onChange({ ...value, source: rgbaToHex8(nextPaint.color) });
   }
 
@@ -143,6 +146,7 @@ function RawColorEditor({
         <ColorSwatch paint={paint} size={24} />
       </button>
       <ColorSourceInput
+        key={sourceRevision}
         value={value}
         onChange={onChange}
         className='flex-1'
