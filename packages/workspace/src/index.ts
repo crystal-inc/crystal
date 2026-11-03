@@ -224,6 +224,7 @@ export {
   setPropertySource,
   setPropertySources,
   getNodeAwareResolutionSnapshot,
+  toPropertySourceTokenSnapshot,
   renameTokenWithConsumers,
   renameTokensWithConsumersBatch,
   type CreateTokenFailure,

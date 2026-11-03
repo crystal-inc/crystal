@@ -5,11 +5,13 @@ import {
   type EditIntent,
 } from '@repo/engine/operations';
 import type { SceneTarget } from '@repo/engine/scene';
+import { toPropertySourceTokenSnapshot } from '@repo/workspace';
 import {
   asPureReference,
   resolveBindingSourceLiteral,
+  prepareNumericPropertyValue,
   type ColorModifier,
-  type Token,
+  type TokenResolutionSnapshot,
 } from '@repo/engine/tokens';
 import { getBindingForTarget } from '../../values/sources/valueSources';
 
@@ -26,7 +28,7 @@ export function planEffectColor(input: {
   readonly itemIndex: number;
   readonly edit: EffectColorEdit;
   readonly currentColor: RGBA;
-  readonly context: ReadonlyMap<string, Token>;
+  readonly snapshot: TokenResolutionSnapshot;
   readonly baseFontSize: number;
 }):
   | { readonly ok: true; readonly intents: readonly EditIntent[] }
@@ -52,6 +54,16 @@ export function planEffectColor(input: {
         ? undefined
         : { type: 'alpha', value: edit.source, space: 'srgb' }
       : entry?.modifier;
+  if (modifier?.type === 'alpha') {
+    const prepared = prepareNumericPropertyValue({
+      propertyTarget: 'appearance.opacity',
+      authoredSource: modifier.value,
+      grammar: 'opacity',
+      tokenSnapshot: toPropertySourceTokenSnapshot(input.snapshot),
+      environment: { baseFontSize: input.baseFontSize },
+    });
+    if (!prepared.ok) return prepared;
+  }
   if (edit.kind === 'opacity' && modifier === undefined && !entry?.modifier)
     return { ok: true, intents: [] };
   if (
@@ -66,7 +78,7 @@ export function planEffectColor(input: {
     const base = resolveBindingSourceLiteral(
       target,
       source,
-      input.context,
+      input.snapshot.flatContext,
       input.baseFontSize,
       undefined,
       entry?.subField,
@@ -79,7 +91,7 @@ export function planEffectColor(input: {
   const literal = resolveBindingSourceLiteral(
     target,
     source,
-    input.context,
+    input.snapshot.flatContext,
     input.baseFontSize,
     modifier,
     subField,

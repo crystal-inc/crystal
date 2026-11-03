@@ -47,7 +47,10 @@ import {
 import type { ResolutionResult } from './resolution/types';
 import { asPureReference, findReferences } from './source/references';
 import { parseSource, type ParsedSource } from './source/parseSource';
-import type { ParsedLiteral } from './source/literalParsers';
+import type {
+  ParsedLiteral,
+  TokenSourceGrammar,
+} from './source/literalParsers';
 import type { ColorModifier, Token, TokenType } from './types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
@@ -156,6 +159,8 @@ export function isPropertySourceTarget(target: PropertySourceTarget): boolean {
 export function preparePropertySource(
   input: PreparePropertySourceInput,
 ): PropertySourceResult {
+  const modifierResult = validatePropertyAlphaModifier(input);
+  if (!modifierResult.ok) return modifierResult;
   const target = input.bindingTarget;
   const node = input.currentNode;
   if (
@@ -291,43 +296,46 @@ function preparePropertySourceValue(
   }
 
   const authoredSource = input.authoredSource;
-  const sourceDependencies = findReferences(authoredSource);
   const dependencies = valueSourceReferences(sourceMetadata(input));
-  const compatibleTypes = domainContract.types;
-  const missingDependency = sourceDependencies.find(
-    (path) => !input.tokenSnapshot.values.has(path),
+  if (policy.kind === 'numeric') {
+    const result = prepareNumericPropertyValue({
+      propertyTarget: contract.property,
+      authoredSource,
+      grammar: expectedTypeForTarget(atomicBindingTarget(input)),
+      tokenSnapshot: input.tokenSnapshot,
+      environment: input.environment,
+    });
+    if (!result.ok) return result;
+    const { resolvedValue: materialized, parsed } = result.value;
+    const source = isTrivialLiteral(parsed) ? null : sourceMetadata(input);
+    const bindingIntent: SetBindingSourceIntent | ClearBindingIntent = source
+      ? {
+          kind: 'set-binding-source',
+          target: input.sceneTarget,
+          binding: atomicBindingTarget(input),
+          source,
+        }
+      : clearBindingIntent(input);
+    return {
+      ok: true,
+      value: {
+        propertyTarget: contract.property,
+        bindingTarget: input.bindingTarget,
+        authoredSource,
+        dependencies,
+        resolvedValue: materialized,
+        source,
+        intents: [...materializedIntents(input, materialized), bindingIntent],
+      },
+    };
+  }
+  const admitted = validatePropertySourceReferences(
+    authoredSource,
+    contract.property,
+    input.tokenSnapshot,
   );
-  if (missingDependency !== undefined) {
-    return failure(
-      contract.property,
-      'missing-reference',
-      `Token '${missingDependency}' does not exist`,
-    );
-  }
-  const referenceOnlyDependency = sourceDependencies.find(
-    (path) =>
-      input.tokenSnapshot.values.has(path) &&
-      !input.tokenSnapshot.enabledPaths.has(path),
-  );
-  if (referenceOnlyDependency !== undefined) {
-    return failure(
-      contract.property,
-      'reference-only',
-      `Token '${referenceOnlyDependency}' belongs to a reference-only Set`,
-    );
-  }
-  const incompatibleDependency = sourceDependencies.find((path) => {
-    const value = input.tokenSnapshot.values.get(path);
-    return value !== undefined && !compatibleTypes.includes(value.type);
-  });
-  if (incompatibleDependency !== undefined) {
-    const type = input.tokenSnapshot.values.get(incompatibleDependency)!.type;
-    return failure(
-      contract.property,
-      'incompatible-type',
-      `Token '${incompatibleDependency}' of type '${type}' is incompatible with '${contract.property}'`,
-    );
-  }
+  if (!admitted.ok) return admitted;
+  const { sourceDependencies } = admitted;
 
   if (policy.kind === 'composite') {
     const context = tokenContext(input.tokenSnapshot.values);
@@ -359,7 +367,12 @@ function preparePropertySourceValue(
     return prepareComposite(input, contract.property, dependencies, policy);
   }
 
-  const resolutionType = sourceResolutionType(input, sourceDependencies);
+  const resolutionType = sourceResolutionType(
+    authoredSource,
+    sourceDependencies,
+    input.tokenSnapshot,
+    expectedTypeForTarget(atomicBindingTarget(input)),
+  );
   const parsed = parseSource(authoredSource, resolutionType);
   if (parsed.kind === 'invalid') {
     return failure(
@@ -368,50 +381,172 @@ function preparePropertySourceValue(
       `Cannot parse '${authoredSource}' for '${contract.property}'`,
     );
   }
-
-  const context = tokenContext(input.tokenSnapshot.values);
   const resolution = resolvePrimitiveSourceLiteralResult(
     authoredSource,
     resolutionType,
-    context,
+    tokenContext(input.tokenSnapshot.values),
     input.environment.baseFontSize,
   );
-  if (resolution.kind !== 'Resolved') {
+  if (resolution.kind !== 'Resolved')
     return resolutionFailure(contract.property, authoredSource, resolution);
-  }
-  const resolved = resolution.value;
+  return prepareAtomic(
+    input,
+    contract.property,
+    contract.resolvedKind,
+    policy.options,
+    dependencies,
+    resolution.value,
+  );
+}
 
-  if (policy.kind === 'atomic') {
-    return prepareAtomic(
-      input,
-      contract.property,
-      contract.resolvedKind,
-      policy.options,
-      dependencies,
-      resolved,
-    );
-  }
-  if (!isNumericLiteral(resolved)) {
+function validatePropertySourceReferences(
+  authoredSource: string,
+  propertyTarget: TokenPropertyTarget,
+  tokenSnapshot: PropertySourceTokenSnapshot,
+):
+  | { readonly ok: true; readonly sourceDependencies: readonly string[] }
+  | Extract<PropertySourceResult, { readonly ok: false }> {
+  const sourceDependencies = findReferences(authoredSource);
+  const compatibleTypes = TOKEN_DOMAIN.forProperty(propertyTarget)?.types ?? [];
+  const missingDependency = sourceDependencies.find(
+    (path) => !tokenSnapshot.values.has(path),
+  );
+  if (missingDependency !== undefined) {
     return failure(
-      contract.property,
-      'invalid-source',
-      `Cannot resolve '${authoredSource}' for '${contract.property}'`,
+      propertyTarget,
+      'missing-reference',
+      `Token '${missingDependency}' does not exist`,
+    );
+  }
+  const referenceOnlyDependency = sourceDependencies.find(
+    (path) =>
+      tokenSnapshot.values.has(path) && !tokenSnapshot.enabledPaths.has(path),
+  );
+  if (referenceOnlyDependency !== undefined) {
+    return failure(
+      propertyTarget,
+      'reference-only',
+      `Token '${referenceOnlyDependency}' belongs to a reference-only Set`,
+    );
+  }
+  const incompatibleDependency = sourceDependencies.find((path) => {
+    const value = tokenSnapshot.values.get(path);
+    return value !== undefined && !compatibleTypes.includes(value.type);
+  });
+  if (incompatibleDependency !== undefined) {
+    const type = tokenSnapshot.values.get(incompatibleDependency)!.type;
+    return failure(
+      propertyTarget,
+      'incompatible-type',
+      `Token '${incompatibleDependency}' of type '${type}' is incompatible with '${propertyTarget}'`,
     );
   }
 
+  return { ok: true, sourceDependencies };
+}
+
+function validatePropertyAlphaModifier(
+  input: PreparePropertySourceInput,
+):
+  | { readonly ok: true }
+  | Extract<PropertySourceResult, { readonly ok: false }> {
+  if (input.authoredSource === null || input.modifier?.type !== 'alpha')
+    return { ok: true };
+  const result = prepareNumericPropertyValue({
+    propertyTarget: 'appearance.opacity',
+    authoredSource: input.modifier.value,
+    grammar: 'opacity',
+    tokenSnapshot: input.tokenSnapshot,
+    environment: input.environment,
+  });
+  return result.ok
+    ? { ok: true }
+    : failure(
+        propertyContractForSourceTarget(input.bindingTarget).property,
+        result.error.code,
+        result.error.message,
+      );
+}
+
+export interface PrepareNumericPropertyValueInput {
+  readonly propertyTarget: TokenPropertyTarget;
+  readonly authoredSource: string;
+  readonly grammar: TokenSourceGrammar;
+  readonly tokenSnapshot: PropertySourceTokenSnapshot;
+  readonly environment: PropertySourceEnvironment;
+}
+
+/** Prepare a numeric Property's value before scene edit planning or field commits. */
+export function prepareNumericPropertyValue(
+  input: PrepareNumericPropertyValueInput,
+):
+  | {
+      readonly ok: true;
+      readonly value: {
+        readonly resolvedValue: MaterializedNumericPropertyValue;
+        readonly parsed: ParsedSource;
+      };
+    }
+  | Extract<PropertySourceResult, { readonly ok: false }> {
+  const policy = TOKEN_DOMAIN.forProperty(input.propertyTarget)?.source;
+  if (policy?.kind !== 'numeric')
+    return failure(
+      input.propertyTarget,
+      'incompatible-property',
+      'Property has no numeric source contract',
+    );
+  const admitted = validatePropertySourceReferences(
+    input.authoredSource,
+    input.propertyTarget,
+    input.tokenSnapshot,
+  );
+  if (!admitted.ok) return admitted;
+  const { sourceDependencies } = admitted;
+  const resolutionType = sourceResolutionType(
+    input.authoredSource,
+    sourceDependencies,
+    input.tokenSnapshot,
+    input.grammar,
+  );
+  const parsed = parseSource(input.authoredSource, resolutionType);
+  if (parsed.kind === 'invalid')
+    return failure(
+      input.propertyTarget,
+      'invalid-source',
+      `Cannot parse '${input.authoredSource}' for '${input.propertyTarget}'`,
+    );
+  const resolution = resolvePrimitiveSourceLiteralResult(
+    input.authoredSource,
+    resolutionType,
+    tokenContext(input.tokenSnapshot.values),
+    input.environment.baseFontSize,
+  );
+  if (resolution.kind !== 'Resolved')
+    return resolutionFailure(
+      input.propertyTarget,
+      input.authoredSource,
+      resolution,
+    );
+  const resolved = resolution.value;
+  if (!isNumericLiteral(resolved))
+    return failure(
+      input.propertyTarget,
+      'invalid-source',
+      `Cannot resolve '${input.authoredSource}' for '${input.propertyTarget}'`,
+    );
   const unit = literalUnit(resolved);
   if (!policy.units.includes(unit)) {
     return failure(
-      contract.property,
+      input.propertyTarget,
       'unsupported-unit',
-      `Unit '${unit}' is not supported for '${contract.property}'`,
+      `Unit '${unit}' is not supported for '${input.propertyTarget}'`,
     );
   }
   if (unit === '%' && policy.percentageBasis === 'none') {
     return failure(
-      contract.property,
+      input.propertyTarget,
       'missing-basis',
-      `Raw percentages have no basis for '${contract.property}'`,
+      `Raw percentages have no basis for '${input.propertyTarget}'`,
     );
   }
 
@@ -424,9 +559,9 @@ function preparePropertySourceValue(
         : undefined;
   if (comparable === undefined || !Number.isFinite(comparable)) {
     return failure(
-      contract.property,
+      input.propertyTarget,
       'non-finite',
-      `Source '${authoredSource}' produced a non-finite value`,
+      `Source '${input.authoredSource}' produced a non-finite value`,
     );
   }
   if (
@@ -434,34 +569,13 @@ function preparePropertySourceValue(
     (policy.range?.max !== undefined && comparable > policy.range.max)
   ) {
     return failure(
-      contract.property,
+      input.propertyTarget,
       'out-of-range',
-      `Source '${authoredSource}' is outside the range for '${contract.property}'`,
+      `Source '${input.authoredSource}' is outside the range for '${input.propertyTarget}'`,
     );
   }
 
-  const source = isTrivialLiteral(parsed) ? null : sourceMetadata(input);
-  const bindingIntent: SetBindingSourceIntent | ClearBindingIntent = source
-    ? {
-        kind: 'set-binding-source',
-        target: input.sceneTarget,
-        binding: atomicBindingTarget(input),
-        source,
-      }
-    : clearBindingIntent(input);
-
-  return {
-    ok: true,
-    value: {
-      propertyTarget: contract.property,
-      bindingTarget: input.bindingTarget,
-      authoredSource,
-      dependencies,
-      resolvedValue: materialized,
-      source,
-      intents: [...materializedIntents(input, materialized), bindingIntent],
-    },
-  };
+  return { ok: true, value: { resolvedValue: materialized, parsed } };
 }
 
 function prepareAtomic(
@@ -973,6 +1087,11 @@ function prepareEffect(
         ? (input.modifier ??
           (input.preserveOverrides ? existingSource?.modifier : undefined))
         : undefined;
+    const modifierResult = validatePropertyAlphaModifier({
+      ...input,
+      modifier: propertyModifier,
+    });
+    if (!modifierResult.ok) return modifierResult;
     const result = preparePropertySourceValue({
       ...input,
       currentNode: evaluationNode,
@@ -1371,20 +1490,19 @@ function validateColorTargetShape(
 }
 
 function sourceResolutionType(
-  input: PreparePropertySourceInput,
+  authoredSource: string,
   dependencies: readonly string[],
+  tokenSnapshot: PropertySourceTokenSnapshot,
+  grammar: TokenSourceGrammar,
 ): TokenType {
-  if (dependencies.length === 1) {
-    const parsed = parseSource(
-      input.authoredSource ?? '',
-      expectedTypeForTarget(atomicBindingTarget(input)) as TokenType,
-    );
-    if (parsed.kind === 'reference') {
-      const value = input.tokenSnapshot.values.get(dependencies[0]!);
-      if (value) return value.type;
-    }
+  if (
+    dependencies.length === 1 &&
+    parseSource(authoredSource, grammar).kind === 'reference'
+  ) {
+    const value = tokenSnapshot.values.get(dependencies[0]!);
+    if (value) return value.type;
   }
-  return expectedTypeForTarget(atomicBindingTarget(input)) as TokenType;
+  return grammar as TokenType;
 }
 
 function isNumericLiteral(literal: ParsedLiteral): literal is NumericLiteral {
@@ -1621,7 +1739,7 @@ function failure(
   propertyTarget: TokenPropertyTarget,
   code: PropertySourceError['code'],
   message: string,
-): PropertySourceResult {
+): Extract<PropertySourceResult, { readonly ok: false }> {
   return { ok: false, error: { code, propertyTarget, message } };
 }
 
@@ -1632,7 +1750,7 @@ function resolutionFailure(
     ResolutionResult<ParsedLiteral>,
     { readonly kind: 'Resolved' }
   >,
-): PropertySourceResult {
+): Extract<PropertySourceResult, { readonly ok: false }> {
   if (result.kind === 'Missing' || result.kind === 'Conflict') {
     return failure(
       propertyTarget,

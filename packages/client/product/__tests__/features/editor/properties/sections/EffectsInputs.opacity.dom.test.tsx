@@ -101,6 +101,91 @@ function TargetEffects({ target }: { target: SceneTarget }) {
 }
 
 describe('shadow opacity in Properties', () => {
+  it.each([
+    ['{size}', 'enabled'],
+    ['0.5px', 'enabled'],
+    ['{restricted}', 'reference-only'],
+    ['{restricted}', 'disabled'],
+  ] as const)(
+    'rejects opacity source %s with its Set %s without changing the color binding',
+    async (text, status) => {
+      const { doc, user } = await renderWithDoc(
+        <PropertyPanelSelectionHarness ids={['a']} component={EffectsInputs} />,
+        {
+          setup: (doc) => {
+            seed(doc);
+            addTestSet(doc.tokenStore, {
+              id: 'restricted',
+              name: 'Restricted',
+              tokens: {
+                size: {
+                  name: 'size',
+                  type: 'sizing',
+                  value: { type: 'sizing', source: '0.5' },
+                },
+                restricted: {
+                  name: 'restricted',
+                  type: 'opacity',
+                  value: { type: 'opacity', source: '0.5' },
+                },
+              },
+            });
+            doc.tokenStore.setTokenSetStatus('restricted', status);
+          },
+        },
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Effect 1 details' }),
+      );
+      const input = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
+      await user.clear(input);
+      await user.type(input, `${text.replaceAll('{', '{{')}{Enter}`);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(effect(doc, 'a').color?.a).toBe(64 / 255);
+      expect(source(doc, 'a')).toEqual({ source: '{red}' });
+    },
+  );
+
+  it('refuses the whole selection when a later layer withholds the opacity token', async () => {
+    const { doc, user } = await renderWithDoc(
+      <PropertyPanelSelectionHarness
+        ids={['a', 'b']}
+        component={EffectsInputs}
+      />,
+      {
+        setup: (doc) => {
+          seed(doc);
+          doc.tokenThemeStore.createGroup({ id: 'scope', name: 'Scope' });
+          for (const [id, status] of [
+            ['enabled', 'enabled'],
+            ['reference', 'reference-only'],
+          ] as const) {
+            doc.tokenThemeStore.createTokenTheme({
+              id,
+              name: id,
+              groupId: 'scope',
+              sets: [{ setId: 'colors', status }],
+            });
+          }
+          doc.tokenThemeStore.selectTokenTheme('scope', 'enabled');
+          doc.getPages()[0]!.sceneGraph.updateComponent('b', 'themeOverrides', {
+            overrides: { scope: 'reference' },
+          });
+        },
+      },
+    );
+    await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
+    const undoDepth = doc.undo.undoStackLength;
+    const input = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
+    await user.clear(input);
+    await user.type(input, '{{soft}{Enter}');
+    expect(effect(doc, 'a').color?.a).toBe(64 / 255);
+    expect(effect(doc, 'b').color?.a).toBe(128 / 255);
+    expect(source(doc, 'a')).toEqual({ source: '{red}' });
+    expect(source(doc, 'b')).toEqual({ source: '{blue}' });
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
+  });
+
   it('uses the layer theme for choosing and authoring an opacity reference', async () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness ids={['a']} component={EffectsInputs} />,
@@ -454,6 +539,41 @@ describe('shadow opacity in Properties', () => {
       });
     },
   );
+
+  it('refuses RGB edits while their retained opacity driver is incompatible', async () => {
+    const { doc, user } = await renderWithDoc(
+      <PropertyPanelSelectionHarness ids={['a']} component={EffectsInputs} />,
+      { setup: seed },
+    );
+    await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
+    const opacity = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
+    await user.clear(opacity);
+    await user.type(opacity, '{{soft}{Enter}');
+    await waitFor(() => expect(effect(doc, 'a').color?.a).toBe(0.2));
+    await act(async () =>
+      runWorkspaceAction(doc, 'Change opacity Token type', (mutation) => {
+        setTestToken(doc.tokenStore, 'colors', 'soft', {
+          name: 'soft',
+          type: 'sizing',
+          value: { type: 'sizing', source: '0.75' },
+        });
+        propagateValueSources(doc, mutation, new Set(['soft']));
+      }),
+    );
+    expect(effect(doc, 'a').color?.a).toBe(0.2);
+    const before = doc.undo.undoStackLength;
+    const hex = screen.getByRole('textbox', {
+      name: 'Hex color: Effect 1 color',
+    });
+    await user.clear(hex);
+    await user.type(hex, '#00FF00{Enter}');
+    expect(effect(doc, 'a').color).toEqual({ r: 1, g: 0, b: 0, a: 0.2 });
+    expect(source(doc, 'a')).toMatchObject({
+      source: '{red}',
+      modifier: { type: 'alpha', value: '{soft}' },
+    });
+    expect(doc.undo.undoStackLength).toBe(before);
+  });
 
   it('lets RGB replace an unresolved color source while keeping an opacity token', async () => {
     const { doc, user } = await renderWithDoc(

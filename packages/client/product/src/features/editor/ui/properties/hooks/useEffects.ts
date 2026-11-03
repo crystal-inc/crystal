@@ -85,8 +85,11 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
           itemIndex: index,
           edit: colorEdit,
           currentColor: effect.color ?? BLACK,
-          context: getNodeAwareResolutionSnapshot(doc, pageId, resolved.target)
-            .flatContext,
+          snapshot: getNodeAwareResolutionSnapshot(
+            doc,
+            pageId,
+            resolved.target,
+          ),
           baseFontSize: doc.tokenStore.getBaseFontSize(),
         });
         if (!planned.ok) throw new Error(planned.error.message);

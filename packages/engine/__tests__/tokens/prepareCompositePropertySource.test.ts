@@ -54,6 +54,43 @@ describe('preparePropertySource composite plans', () => {
     },
   );
 
+  it('allows reference-only dependencies inside token-owned Effect opacity', () => {
+    const node = createTestNode('rect');
+    expect(
+      preparePropertySource({
+        sceneTarget: { kind: 'node', nodeId: node.id },
+        bindingTarget: { kind: 'composite', property: 'effect.all' },
+        authoredSource: '{effect}',
+        tokenSnapshot: {
+          values: new Map([
+            [
+              'effect',
+              {
+                type: 'effect',
+                parts: {
+                  type: 'dropShadow',
+                  color: '#ff0000ff',
+                  opacity: '{alpha}',
+                  radius: '4',
+                  x: '0',
+                  y: '2',
+                  spread: '0',
+                },
+              },
+            ],
+            ['alpha', { type: 'opacity', source: '25%' }],
+          ]),
+          enabledPaths: new Set(['effect']),
+        },
+        environment: { baseFontSize: 16 },
+        currentNode: node,
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { resolvedValue: { color: { a: 0.25 } } },
+    });
+  });
+
   it('prepares one complete Typography plan with faithful units and authored optional fields only', () => {
     const text = createTestNode('text');
     text.id = 'headline';
