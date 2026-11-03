@@ -59,26 +59,27 @@ describe('pillPreview', () => {
     ).toEqual({ kind: 'typography', fontWeight: 600, text: '32 / 600' });
   });
 
-  it('scales a shadow down and summarises it', () => {
-    const preview = pillPreview(
-      'shadow',
-      ok([
-        {
-          x: 0,
-          y: 4,
-          blur: 12,
-          spread: 0,
-          color: { r: 0, g: 0, b: 0, a: 0.2 },
-          type: 'dropShadow',
-        },
-      ]),
-    );
-    expect(preview).toEqual({
-      kind: 'shadow',
-      boxShadow: '0px 1px 3px 0px rgba(0, 0, 0, 0.2)',
-      text: '0 4 12',
-    });
-  });
+  it.each(['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'] as const)(
+    'identifies %s with its radius',
+    (type) => {
+      const value =
+        type === 'blur' || type === 'backgroundBlur'
+          ? { type, radius: 12 }
+          : {
+              type,
+              radius: 12,
+              x: 0,
+              y: 4,
+              spread: 0,
+              color: { r: 0, g: 0, b: 0, a: 0.2 },
+            };
+      expect(pillPreview('effect', ok(value))).toEqual({
+        kind: 'effect',
+        effectType: type,
+        text: '12',
+      });
+    },
+  );
 
   it('shortens long text values', () => {
     expect(pillPreview('fontFamily', ok('Inter Display Condensed'))).toEqual({

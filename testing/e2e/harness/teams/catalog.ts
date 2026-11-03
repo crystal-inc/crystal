@@ -9,14 +9,27 @@ import { createMacOsShell } from '../native/macosShell.ts';
 import { WORKSPACE_SUBPROTOCOLS } from '../../../../packages/server/api-contracts/src/workspace-realtime/protocol.ts';
 import { browser } from '@wdio/globals';
 import { createHarness } from '../index.ts';
+import { clearFocusedField } from '../core/input/clearFocusedField.ts';
+import { inputAdapterKey } from '../core/runtime/adapters.ts';
+import { observedValue, retryableObservation } from '../core/wait.ts';
 import { createFileTransport, inputDocumentPath } from '../core/files.ts';
-import { domElementBounds } from '../core/accessibility/element.ts';
+import {
+  domElementBounds,
+  isRetryableElementLookupError,
+} from '../core/accessibility/element.ts';
 import { remote } from 'webdriverio';
 import { selectOptionByVisibleText } from '../editor/properties.ts';
 import { resolveWebE2EServer } from '../../config/webServer.ts';
 
+import { TEAMS_TIMEOUT } from './constants.ts';
+import {
+  focusNativeCanvas,
+  readTeamsCanvasReadiness,
+  waitForTeamsCanvasReady,
+} from './canvasReadiness.ts';
+
 export type TeamsBrowser = WebdriverIO.Browser;
-export const TEAMS_TIMEOUT = 30_000;
+export { TEAMS_TIMEOUT } from './constants.ts';
 
 export function xpathLiteral(value: string): string {
   if (!value.includes("'")) return `'${value}'`;
@@ -78,6 +91,15 @@ export function teamsUi(driver: TeamsBrowser = browser) {
     async click(name: string) {
       await control(name).waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       await control(name).waitForEnabled({ timeout: TEAMS_TIMEOUT });
+      // Focusable unavailable actions retain native focus but cannot activate yet.
+      await driver.waitUntil(
+        async () =>
+          (await control(name).getAttribute('aria-disabled')) !== 'true',
+        {
+          timeout: TEAMS_TIMEOUT,
+          timeoutMsg: `Product action ${name} must become available`,
+        },
+      );
       await activate(await control(name));
     },
     async fill(name: string, value: string) {
@@ -102,9 +124,28 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       const input = found;
       await activate(driver.$(fieldSelector(name)));
       if (native) {
-        await createHarness().input.keyboard.press('Meta+a');
-        await createHarness().input.keyboard.press('Backspace');
-        await createHarness().input.keyboard.type(value);
+        const harness = createHarness();
+        const read = () => field(name).getValue();
+        await clearFocusedField(
+          harness.input,
+          inputAdapterKey(
+            harness.target,
+            harness.automationProfile,
+            'keyboard',
+          ),
+          read,
+          async () => {
+            try {
+              return observedValue(await read());
+            } catch (error) {
+              if (isRetryableElementLookupError(error))
+                return retryableObservation(error);
+              throw error;
+            }
+          },
+          `field ${JSON.stringify(name)}`,
+        );
+        await harness.input.keyboard.type(value);
         return;
       }
       await driver.keys(['Meta', 'a']);
@@ -154,10 +195,17 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       // History changes synchronously, but React has not necessarily committed
       // the requested route. An old page can expose the same Share/New file
       // control and must not receive this navigation's next action.
+      // Public links use workspace/project aliases; the committed product route
+      // uses editor/projects. Preserve the exact resource, query and fragment.
+      const committedPath = path.replace(
+        /^\/(workspace|project)\/([^/?#]+)(?=[?#]|$)/,
+        (_match, kind: string, id: string) =>
+          `/${kind === 'workspace' ? 'editor' : 'projects'}/${id}`,
+      );
       await driver.waitUntil(
         async () =>
           (await driver.$('[aria-label="E2E committed route"]').getValue()) ===
-          path,
+          committedPath,
         {
           timeout: TEAMS_TIMEOUT,
           timeoutMsg:
@@ -399,12 +447,14 @@ export async function readCanonicalWorkspace(
         'x-crystal-csrf': session.csrfToken,
       };
       if (link) headers['x-crystal-resource-link'] = link;
-      const read = async (path: string) => {
+      const read = async (path: string, fencedSnapshot = false) => {
         const response = await fetch(`${origin}${path}`, {
           credentials: 'include',
           headers,
           signal: AbortSignal.timeout(15000),
         });
+        if (fencedSnapshot && response.status === 409)
+          throw new Error('Canonical document advanced during observation');
         if (!response.ok)
           throw new Error(
             `Canonical observer ${path.split('?')[0]} HTTP ${response.status}`,
@@ -436,7 +486,7 @@ export async function readCanonicalWorkspace(
           generation: number;
           currentServerSeq: number;
           stateHash: string;
-          snapshotUpdateDigest: string;
+          snapshotUpdateDigest?: string;
           sync?: string;
           snapshot?: string;
           url?: string;
@@ -571,7 +621,7 @@ export async function readCanonicalWorkspace(
               'Canonical snapshot pointer left the exact authenticated document route',
             );
           bytes = await (
-            await read(`${pointer.pathname}${pointer.search}`)
+            await read(`${pointer.pathname}${pointer.search}`, true)
           ).arrayBuffer();
         } else {
           const encoded =
@@ -584,7 +634,42 @@ export async function readCanonicalWorkspace(
         }
         const hash = await crypto.subtle.digest('SHA-256', bytes);
         const snapshotSha256 = `sha256:${Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')}`;
-        if (snapshotSha256 !== frame.snapshotUpdateDigest)
+        if (
+          frame.kind === 'accepted' &&
+          frame.snapshotUpdateDigest === undefined
+        ) {
+          // Hello requested the empty state vector, so accepted.sync must be
+          // the whole snapshot. New servers omit its raw digest; verify those
+          // exact bytes independently through the authenticated head fence.
+          const query = new URLSearchParams({
+            generation: String(frame.generation),
+            serverSeq: String(frame.currentServerSeq),
+            digest: snapshotSha256,
+          });
+          const proof = await read(
+            `/rpc/documents/${encodeURIComponent(id)}/snapshot?${query}`,
+            true,
+          );
+          // CORS may hide ETag; the authenticated route still verifies the
+          // requested digest, and its bytes must match below in either case.
+          const advertisedProofDigest = proof.headers.get('ETag');
+          if (
+            advertisedProofDigest !== null &&
+            advertisedProofDigest !== `"${snapshotSha256}"`
+          )
+            throw new Error(
+              'Canonical snapshot proof disagrees with actual raw snapshot digest',
+            );
+          const confirmed = new Uint8Array(await proof.arrayBuffer());
+          const observed = new Uint8Array(bytes);
+          if (
+            confirmed.byteLength !== observed.byteLength ||
+            confirmed.some((byte, index) => byte !== observed[index])
+          )
+            throw new Error(
+              'Canonical snapshot proof disagrees with observed snapshot bytes',
+            );
+        } else if (snapshotSha256 !== frame.snapshotUpdateDigest)
           throw new Error(
             'Canonical snapshot bytes disagree with actual raw snapshot digest',
           );
@@ -748,38 +833,56 @@ export async function createTeamsRectangle(
 ): Promise<void> {
   const h = createHarness();
   const ui = teamsUi();
-  await h.editor.selectTool('rectangle');
+  const renderer = h.target.renderer === 'metal' ? 'Metal' : 'WASM';
+  await waitForTeamsCanvasReady(ui.driver, { renderer });
   // Real hosted files render the public canvas without the E2E fixture's scene mirror.
   // Use that actual visible canvas for physical input and the real inspector for evidence.
   const canvas = await ui.driver.$('canvas');
   await canvas.waitForDisplayed({ timeout: TEAMS_TIMEOUT });
   const bounds = await domElementBounds(await canvas.getElement());
+  const points = [
+    { x: bounds.x + bounds.width * 0.4, y: bounds.y + bounds.height * 0.35 },
+    { x: bounds.x + bounds.width * 0.6, y: bounds.y + bounds.height * 0.55 },
+  ];
+  if (h.target.os === 'macos') await focusNativeCanvas(points[0]!);
+  await h.editor.selectTool('rectangle');
+  await waitForTeamsCanvasReady(ui.driver, { renderer, points });
   await h.input.dragBounds({
     bounds,
     from: { x: 0.4, y: 0.35 },
     to: { x: 0.6, y: 0.55 },
   });
   let rectangle: WebdriverIO.Element | undefined;
-  await ui.driver.waitUntil(
-    async () => {
-      const layers = await ui.driver.$$('[role="treeitem"]').getElements();
-      const rectangles: WebdriverIO.Element[] = [];
-      for (const layer of layers)
-        if (
-          /^Rectangle(?: \d+)?$/.test(
-            (await layer.getAttribute('aria-label')) ?? '',
+  try {
+    await ui.driver.waitUntil(
+      async () => {
+        const layers = await ui.driver.$$('[role="treeitem"]').getElements();
+        const rectangles: WebdriverIO.Element[] = [];
+        for (const layer of layers)
+          if (
+            /^Rectangle(?: \d+)?$/.test(
+              (await layer.getAttribute('aria-label')) ?? '',
+            )
           )
-        )
-          rectangles.push(layer);
-      if (rectangles.length > 1)
-        throw new Error(
-          'Physical creation must expose one actual new Rectangle layer',
-        );
-      rectangle = rectangles[0];
-      return rectangle !== undefined;
-    },
-    { timeout: TEAMS_TIMEOUT },
-  );
+            rectangles.push(layer);
+        if (rectangles.length > 1)
+          throw new Error(
+            'Physical creation must expose one actual new Rectangle layer',
+          );
+        rectangle = rectangles[0];
+        return rectangle !== undefined;
+      },
+      { timeout: TEAMS_TIMEOUT },
+    );
+  } catch (error) {
+    const readiness = await readTeamsCanvasReadiness(ui.driver, points).catch(
+      () => 'unavailable',
+    );
+    throw new Error(
+      `Physical creation must expose its actual Rectangle layer; readiness=${JSON.stringify(readiness)}`,
+      { cause: error },
+    );
+  }
   await ui.activate(rectangle!);
   await ui
     .control('Rename selected layer')
@@ -787,16 +890,9 @@ export async function createTeamsRectangle(
   const selected = await ui.control('Rename selected layer').getText();
   if (selected !== (await rectangle!.getAttribute('aria-label')))
     throw new Error(`Actual newly created layer is ${selected}`);
-  await ui.click('Rename selected layer');
-  await ui.fill('Node name', name);
-  await ui.press('Enter');
-  await ui.driver.waitUntil(
-    async () => (await ui.control('Rename selected layer').getText()) === name,
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'Actual inspector must reflect the named created rectangle',
-    },
-  );
+  // The shared editor rename owns input focus, native typing, commit, and
+  // observation. A second hand-written form flow can type before focus settles.
+  await h.editor.renameSelectedLayer(name);
   const id = new URL(await ui.driver.getUrl()).pathname.split('/').at(-1)!;
   if (options.waitForReceipt === false) return;
   await ui.driver.waitUntil(
@@ -1428,57 +1524,63 @@ export async function captureTeamsCatalogFailure(
   resource: { kind: 'project' | 'team'; id: string },
   label: string,
 ) {
-  const evidence = await driver.execute(
-    async (
-      origin: string,
-      selection: { kind: 'project' | 'team'; id: string },
-    ) => {
-      const sessionResponse = await fetch(`${origin}/auth/session`, {
-        credentials: 'include',
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!sessionResponse.ok)
+  const evidence = await driver
+    .execute(
+      async (
+        origin: string,
+        selection: { kind: 'project' | 'team'; id: string },
+      ) => {
+        const sessionResponse = await fetch(`${origin}/auth/session`, {
+          credentials: 'include',
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!sessionResponse.ok)
+          return {
+            sessionStatus: sessionResponse.status,
+            body: document.body.innerText,
+          };
+        const session = await sessionResponse.json();
+        const path =
+          selection.kind === 'project'
+            ? '/rpc/catalog/projects/get'
+            : '/rpc/teams/get';
+        const input =
+          selection.kind === 'project'
+            ? { projectId: selection.id }
+            : { teamId: selection.id };
+        const response = await fetch(`${origin}${path}`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-crystal-csrf': session.csrfToken,
+          },
+          body: JSON.stringify({ json: input }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const hash = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(session.principal.userId),
+        );
         return {
           sessionStatus: sessionResponse.status,
+          actorHash: Array.from(new Uint8Array(hash), (n) =>
+            n.toString(16).padStart(2, '0'),
+          ).join(''),
+          resourceStatus: response.status,
+          resource: await response.json(),
+          path: location.pathname,
           body: document.body.innerText,
         };
-      const session = await sessionResponse.json();
-      const path =
-        selection.kind === 'project'
-          ? '/rpc/catalog/projects/get'
-          : '/rpc/teams/get';
-      const input =
-        selection.kind === 'project'
-          ? { projectId: selection.id }
-          : { teamId: selection.id };
-      const response = await fetch(`${origin}${path}`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-crystal-csrf': session.csrfToken,
-        },
-        body: JSON.stringify({ json: input }),
-        signal: AbortSignal.timeout(15000),
-      });
-      const hash = await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(session.principal.userId),
-      );
-      return {
-        sessionStatus: sessionResponse.status,
-        actorHash: Array.from(new Uint8Array(hash), (n) =>
-          n.toString(16).padStart(2, '0'),
-        ).join(''),
-        resourceStatus: response.status,
-        resource: await response.json(),
-        path: location.pathname,
-        body: document.body.innerText,
-      };
-    },
-    apiOrigin,
-    resource,
-  );
+      },
+      apiOrigin,
+      resource,
+    )
+    .catch(() => ({ observationUnavailable: true }));
   console.log(`[Teams catalog evidence ${label}]`, JSON.stringify(evidence));
-  await driver.saveScreenshot(`/tmp/task19-${label}-${Date.now()}.png`);
+  await driver
+    .saveScreenshot(`/tmp/task19-${label}-${Date.now()}.png`)
+    .catch(() => {
+      console.warn(`[Teams catalog evidence ${label}] screenshot unavailable`);
+    });
 }

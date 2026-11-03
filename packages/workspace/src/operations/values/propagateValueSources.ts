@@ -26,6 +26,7 @@ import {
   findReferences,
   isPropertySourceTarget,
   preparePropertySource,
+  resolvePropertySourceNode,
   type PropertySourceResult,
   resolveAndWriteSource,
   asPureReference,
@@ -336,7 +337,8 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
         ? null
         : referencedType === undefined
           ? compositePropertySourceTargetForBinding(address.bindingTarget)
-          : compositePropertySourceTargetForToken(referencedType);
+          : (compositePropertySourceTargetForBinding(address.bindingTarget) ??
+            compositePropertySourceTargetForToken(referencedType));
     const propertyTarget =
       compositeTarget ??
       (isPropertySourceTarget(address.bindingTarget)
@@ -346,12 +348,22 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
       doc.propertySourceDiagnostics.resolve(address);
       continue;
     }
-    const currentNode = resolveSceneTarget({
+    const resolvedNode = resolveSceneTarget({
       pageId: address.pageId,
       graph: page.sceneGraph,
       components: doc.componentIndex,
       target: address.sceneTarget,
-    })?.node;
+    });
+    const currentNode =
+      resolvedNode &&
+      resolvePropertySourceNode(
+        {
+          pageId: address.pageId,
+          graph: page.sceneGraph,
+          components: doc.componentIndex,
+        },
+        resolvedNode,
+      );
     const result = preparePropertySource({
       sceneTarget: address.sceneTarget,
       bindingTarget: propertyTarget,
@@ -424,7 +436,7 @@ function resolveAndWriteConsumer(
       pageId,
       address.sceneTarget,
       entry.source,
-      compositeTarget.property,
+      compositeTarget,
     ]);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
@@ -432,6 +444,7 @@ function resolveAndWriteConsumer(
         pageId,
         sceneTarget: address.sceneTarget,
         bindingTarget: compositeTarget,
+        preserveOverrides: true,
         authoredSource: entry.source,
         tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
@@ -487,7 +500,10 @@ function updateCompositeDiagnostics(
     const candidate = doc.valueSourceIndex.getSource(address);
     if (
       candidate?.source !== source.source ||
-      candidate.subField === undefined
+      candidate.subField === undefined ||
+      (seed.bindingTarget.kind === 'effect' &&
+        (address.bindingTarget.kind !== 'effect' ||
+          address.bindingTarget.effectKey !== seed.bindingTarget.effectKey))
     ) {
       continue;
     }
@@ -510,7 +526,10 @@ export function propertySourceTargetForConsumer(
       ? source.subField === undefined
         ? null
         : compositePropertySourceTargetForBinding(address.bindingTarget)
-      : compositePropertySourceTargetForToken(referencedType);
+      : source.subField !== undefined
+        ? (compositePropertySourceTargetForBinding(address.bindingTarget) ??
+          compositePropertySourceTargetForToken(referencedType))
+        : compositePropertySourceTargetForToken(referencedType);
   if (source.subField !== undefined && composite !== null) return composite;
   return source.subField === undefined &&
     isPropertySourceTarget(address.bindingTarget)

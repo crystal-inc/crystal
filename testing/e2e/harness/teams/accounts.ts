@@ -1,8 +1,19 @@
-import { productAccessSchema } from '@repo/api-contracts/product-access';
+import {
+  productAccessSchema,
+  type ProductAccess,
+} from '@repo/api-contracts/product-access';
 import { grantFullE2EActor } from '../../services/authStack/actorProductAccess.ts';
-import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import { createHarness } from '../index.ts';
-import { waitForUniqueByAccessibleName } from '../core/accessibility/element.ts';
+import {
+  observeOnboardingState,
+  parseOnboardingState,
+  type OnboardingState,
+} from '../../services/nativeRuntime/onboardingState.ts';
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
+import {
+  findAllByAccessibleName,
+  waitForUniqueByAccessibleName,
+} from '../core/accessibility/element.ts';
 import { randomUUID } from 'node:crypto';
 import { browser } from '@wdio/globals';
 import { readE2EAccount } from '../../config/e2eAccount.ts';
@@ -12,17 +23,23 @@ import {
   messageLinkForPath,
 } from '../../services/authStack/mailpit.ts';
 import { teamsUi, TEAMS_TIMEOUT, type TeamsBrowser } from './catalog.ts';
+import { scrollOnboardingSkipIntoView } from './onboarding.ts';
 
 export interface AccountCredentials {
   readonly email: string;
   readonly password: string;
 }
 
+/** Identity verified during actual confirmation, carried into later account switches. */
+export interface ConfirmedE2EAccount extends AccountCredentials {
+  readonly userId: string;
+}
+
 /** Register and confirm through visible product forms and the actual delivered SMTP link. */
 export async function createConfirmedE2EAccount(
   credentials: AccountCredentials,
   driver: TeamsBrowser = browser,
-): Promise<AccountCredentials> {
+): Promise<ConfirmedE2EAccount> {
   const ui = teamsUi(driver);
   await ui.navigate('/auth/sign-up');
   await ui.screen('Create your Crystal account');
@@ -42,17 +59,19 @@ export async function createConfirmedE2EAccount(
   await ui.fill('Password', credentials.password);
   await ui.fill('Repeat password', credentials.password);
   await ui.click('Set password');
-  await grantConfirmedActorFull(credentials.email, driver);
+  const access = await grantConfirmedActorFull(credentials.email, driver);
   await finishE2EOnboarding(driver);
   await ui.screen('Dashboard navigation');
-  return credentials;
+  return { ...credentials, userId: access.userId };
 }
 
 /** Same profile, real logout/new session; deliberately preserves IndexedDB and outbox. */
 export async function switchE2EAccount(
-  credentials: AccountCredentials,
+  credentials: ConfirmedE2EAccount,
   driver: TeamsBrowser = browser,
 ): Promise<void> {
+  if (!credentials.userId)
+    throw new Error('Account switch requires a confirmed actor identity');
   const ui = teamsUi(driver);
   await ui.click('Account menu');
   await ui.activate(
@@ -64,25 +83,29 @@ export async function switchE2EAccount(
   await ui.click('Sign in');
   await driver.waitUntil(
     async () => {
-      const signed = await driver.execute(
-        async (origin: string, email: string) => {
-          const response = await fetch(`${origin}/auth/session`, {
-            credentials: 'include',
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!response.ok) {
-            await response.body?.cancel();
-            return false;
-          }
-          const session = await response.json();
-          return (
-            typeof session.principal?.email === 'string' &&
-            session.principal.email.toLowerCase() === email.toLowerCase()
+      const signed = nativeTeamsActor(driver)
+        ? (await readNativeTeamsAccess(driver)).userId === credentials.userId
+        : await driver.execute(
+            async (origin: string, email: string, userId: string) => {
+              const response = await fetch(`${origin}/auth/session`, {
+                credentials: 'include',
+                signal: AbortSignal.timeout(10000),
+              });
+              if (!response.ok) {
+                await response.body?.cancel();
+                return false;
+              }
+              const session = await response.json();
+              return (
+                typeof session.principal?.email === 'string' &&
+                session.principal.email.toLowerCase() === email.toLowerCase() &&
+                session.principal.userId === userId
+              );
+            },
+            readE2EAccount().apiOrigin,
+            credentials.email,
+            credentials.userId,
           );
-        },
-        readE2EAccount().apiOrigin,
-        credentials.email,
-      );
       return (
         signed &&
         ((await ui.control('Share').isDisplayed()) ||
@@ -104,122 +127,84 @@ export async function switchE2EAccount(
 export async function finishE2EOnboarding(
   driver: TeamsBrowser = browser,
 ): Promise<void> {
-  const ui = teamsUi(driver);
-  await driver.waitUntil(
-    async () =>
-      (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed()) ||
-      (await driver.$('[aria-label="Get started with Crystal"]').isDisplayed()),
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'Confirmed account must enter onboarding or dashboard',
-    },
-  );
+  const native =
+    driver === browser && createHarness().automationProfile.id === 'macos-mac2';
+  if (native) {
+    requireNativeRuntimeCommand(driver, 'crystalActivateMainWindow');
+    await driver.crystalActivateMainWindow();
+    requireNativeRuntimeCommand(driver, 'crystalObserveOnboardingState');
+  }
+  const observe = async (): Promise<OnboardingState> => {
+    if (native) {
+      requireNativeRuntimeCommand(driver, 'crystalObserveOnboardingState');
+      return parseOnboardingState(await driver.crystalObserveOnboardingState());
+    }
+    return parseOnboardingState(await driver.execute(observeOnboardingState));
+  };
+  let state: OnboardingState = {
+    kind: 'onboarding-state',
+    dashboard: false,
+    question: null,
+    skipReady: false,
+    skipNeedsScroll: false,
+  };
   for (let step = 0; step < 6; step++) {
-    if (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed())
-      return;
-    const currentQuestion = () =>
-      driver.$(
-        '[aria-label="Onboarding progress"] button[aria-current="step"]',
-      );
-    const before = await currentQuestion().getAttribute('aria-label');
-    // The stable footer is outside AnimatePresence. Observe the semantic question
-    // marker, because exiting/entering question text can change without a new step.
-    const skip = ui.control('Skip');
-    await skip.waitForEnabled({ timeout: TEAMS_TIMEOUT });
-    // Scroll the real public control into view before checking its physical hit target.
-    await skip.scrollIntoView({ block: 'center', inline: 'nearest' });
-    // The footer uses real layout animation. Wait for its physical hit box,
-    // rather than treating the already-updated progress marker as settled pixels.
     await driver.waitUntil(
-      () =>
-        driver.execute(async () => {
-          const button = Array.from(document.querySelectorAll('button')).find(
-            (element) => element.textContent?.trim() === 'Skip',
-          );
-          if (!button) return false;
-          // AnimatePresence updates the progress marker before replacing its old
-          // panel. Two stable RAFs can otherwise sample the preceding footer.
-          const form = button.closest('form');
-          const panels = form?.querySelectorAll('fieldset:not([inert])');
-          const current = document
-            .querySelector(
-              '[aria-label="Onboarding progress"] button[aria-current="step"]',
-            )
-            ?.getAttribute('aria-label');
-          if (
-            !panels ||
-            panels.length !== 1 ||
-            !current ||
-            panels[0]?.querySelector('h1')?.textContent?.trim() !==
-              current.replace(/^Question \d+: /, '')
-          )
-            return false;
-          // Footer position is the only motion relevant to the click. Its
-          // layout projection must finish; do not disable product animation.
-          for (
-            let ancestor = button.parentElement;
-            ancestor && ancestor !== form;
-            ancestor = ancestor.parentElement
-          ) {
-            const transform = getComputedStyle(ancestor).transform;
-            if (
-              transform !== 'none' &&
-              !new DOMMatrixReadOnly(transform).isIdentity
-            )
-              return false;
-          }
-          // A later question can grow after the preceding progress marker changed.
-          // Reestablish the physical visibility precondition before measuring its hit target.
-          const buttonRect = button.getBoundingClientRect();
-          if (buttonRect.y < 0 || buttonRect.bottom > innerHeight)
-            button.scrollIntoView({ block: 'center', inline: 'nearest' });
-          const measure = () => {
-            const r = button.getBoundingClientRect();
-            return [r.x, r.y, r.width, r.height].join(',');
-          };
-          const first = measure();
-          await new Promise<void>((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-          );
-          const r = button.getBoundingClientRect();
-          const hit = document.elementFromPoint(
-            r.x + r.width / 2,
-            r.y + r.height / 2,
-          );
-          return (
-            first === measure() &&
-            button.matches(':enabled') &&
-            r.width > 0 &&
-            r.height > 0 &&
-            r.y >= 0 &&
-            r.bottom <= innerHeight &&
-            (hit === button || (hit !== null && button.contains(hit)))
-          );
-        }),
+      async () => {
+        state = await observe();
+        return state.dashboard || state.skipReady || state.skipNeedsScroll;
+      },
       {
         timeout: TEAMS_TIMEOUT,
         timeoutMsg:
-          'Visible Skip physical hit box must settle after the real question layout transition',
+          'Onboarding question and public Skip must settle, or dashboard must open',
       },
     );
-    await ui.activate(skip);
+    if (state.dashboard) return;
+    const before = state.question;
+    if (state.skipNeedsScroll) {
+      await scrollOnboardingSkipIntoView(driver);
+      await driver.waitUntil(
+        async () => {
+          state = await observe();
+          return state.dashboard || state.skipReady;
+        },
+        {
+          timeout: TEAMS_TIMEOUT,
+          timeoutMsg:
+            'Onboarding Skip must become reachable after explicit scrolling',
+        },
+      );
+      if (state.dashboard) return;
+      if (state.question !== before)
+        throw new Error('Onboarding question changed while preparing its Skip');
+    }
+    if (native) await nativeTeamsClick('Skip');
+    else await teamsUi(driver).activate(teamsUi(driver).control('Skip'));
     await driver.waitUntil(
-      async () =>
-        (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed()) ||
-        (await currentQuestion().getAttribute('aria-label')) !== before,
+      async () => {
+        state = await observe();
+        return (
+          state.dashboard ||
+          (state.question !== null && state.question !== before)
+        );
+      },
       {
         timeout: TEAMS_TIMEOUT,
         timeoutMsg: 'Onboarding Skip must advance or open dashboard',
       },
     );
+    if (state.dashboard) return;
   }
-  await ui.screen('Dashboard navigation');
+  throw new Error(
+    'Visible onboarding did not reach dashboard after its public steps',
+  );
 }
 
 /** Independent scenario owner; every account begins with actual UI logout/registration. */
 export async function createTeamsOwner(
   credentials?: AccountCredentials,
-): Promise<AccountCredentials> {
+): Promise<ConfirmedE2EAccount> {
   const ui = teamsUi();
   await ui.navigate('/');
   await ui.driver.waitUntil(
@@ -240,6 +225,9 @@ export async function createTeamsOwner(
   await ui.activate(
     ui.driver.$('//*[@role="menuitem"][normalize-space(.)="Sign out"]'),
   );
+  // The physical activation can finish before async session revocation. An
+  // auth route requested while still authenticated is correctly resumed to '/'.
+  await ui.screen('Welcome to Crystal');
   const id = randomUUID();
   return createConfirmedE2EAccount(
     credentials ?? {
@@ -257,38 +245,40 @@ export async function nativeTeamsClick(name: string): Promise<void> {
       harness.target,
       harness.automationProfile,
       name,
-      { timeout: TEAMS_TIMEOUT },
+      { timeout: TEAMS_TIMEOUT, roles: ['button', 'menuitem'] },
     ),
   );
 }
 export async function nativeTeamsVisible(name: string): Promise<boolean> {
   try {
-    requireNativeRuntimeCommand(browser, 'crystalReadAccessibleControlValue');
-    await browser.crystalReadAccessibleControlValue(name);
-    return true;
+    const harness = createHarness();
+    const matches = await findAllByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      name,
+    );
+    for (const match of matches) if (await match.isDisplayed()) return true;
+    return false;
   } catch {
     return false;
   }
 }
 export async function finishNativeTeamsOnboarding(): Promise<void> {
-  for (let step = 0; step < 7; step++) {
-    await browser.waitUntil(
-      async () =>
-        (await nativeTeamsVisible('Dashboard navigation')) ||
-        (await nativeTeamsVisible('Get started with Crystal')) ||
-        (await nativeTeamsVisible('Go to dashboard')),
-      { timeout: TEAMS_TIMEOUT },
-    );
-    if (await nativeTeamsVisible('Dashboard navigation')) return;
-    // A preceding editor scenario is already onboarded. Return through the
-    // actual navigation control instead of waiting for a questionnaire again.
-    if (await nativeTeamsVisible('Go to dashboard')) {
-      await nativeTeamsClick('Go to dashboard');
-      continue;
-    }
-    await nativeTeamsClick('Skip');
-  }
-  throw new Error('Visible native onboarding must finish');
+  await browser.waitUntil(
+    async () =>
+      (await nativeTeamsVisible('Dashboard navigation')) ||
+      (await nativeTeamsVisible('Get started with Crystal')) ||
+      (await nativeTeamsVisible('Go to dashboard')),
+    { timeout: TEAMS_TIMEOUT },
+  );
+  if (await nativeTeamsVisible('Dashboard navigation')) return;
+  // Already-onboarded editor actors return through their actual public control.
+  if (await nativeTeamsVisible('Go to dashboard'))
+    await nativeTeamsClick('Go to dashboard');
+  if (await nativeTeamsVisible('Dashboard navigation')) return;
+  // The questionnaire needs the same question retirement and physical-settle
+  // observations as registration, rather than repeated clicks on its shell.
+  await finishE2EOnboarding();
 }
 export async function signInNativeTeams(
   credentials: AccountCredentials,
@@ -325,38 +315,152 @@ export async function signInTeamsAccount(
   await finishE2EOnboarding(driver);
 }
 
+function nativeTeamsActor(driver: TeamsBrowser): boolean {
+  return driver === browser && createHarness().target.os === 'macos';
+}
+
+/** The product has already authenticated this snapshot through its host's own carrier. */
+async function readNativeTeamsAccess(
+  driver: TeamsBrowser,
+): Promise<ProductAccess> {
+  requireNativeRuntimeCommand(driver, 'crystalReadAccessibleControlValue');
+  let access: ProductAccess | undefined;
+  await driver.waitUntil(
+    async () => {
+      const output =
+        await driver.crystalReadAccessibleControlValue('E2E product access');
+      const value: unknown = JSON.parse(output.value);
+      if (
+        typeof value !== 'object' ||
+        value === null ||
+        !('offline' in value) ||
+        value.offline !== false ||
+        !('access' in value)
+      )
+        return false;
+      const verified = productAccessSchema.parse(value.access);
+      if (
+        !('userId' in value) ||
+        value.userId !== verified.userId ||
+        !('edition' in value) ||
+        value.edition !== verified.edition
+      )
+        throw new Error(
+          'Native Teams identity summary disagrees with verified access',
+        );
+      access = verified;
+      return true;
+    },
+    {
+      timeout: TEAMS_TIMEOUT,
+      timeoutMsg: 'Native Teams actor must have verified online product access',
+    },
+  );
+  if (!access) throw new Error('Native Teams verified access disappeared');
+  return access;
+}
+
+async function readNativeTeamsActor(
+  email: string,
+  driver: TeamsBrowser,
+): Promise<ProductAccess> {
+  const ui = teamsUi(driver);
+  const before = await readNativeTeamsAccess(driver);
+  await ui.click('Account menu');
+  try {
+    await driver.waitUntil(
+      async () => {
+        const candidates = await driver
+          .$$('//*[@role="menu"]//p[@title]')
+          .getElements();
+        const visible = [];
+        for (const candidate of candidates)
+          if (await candidate.isDisplayed()) visible.push(candidate);
+        if (visible.length !== 1) return false;
+        const title = await visible[0]!.getAttribute('title');
+        const text = await visible[0]!.getText();
+        return (
+          title?.toLowerCase() === email.toLowerCase() &&
+          text.trim().toLowerCase() === email.toLowerCase()
+        );
+      },
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg:
+          'The public Account menu must identify the confirmed mailbox',
+      },
+    );
+  } finally {
+    await ui.press('Escape');
+  }
+  const after = await readNativeTeamsAccess(driver);
+  if (after.userId !== before.userId)
+    throw new Error('Teams account changed while verifying its mailbox');
+  return after;
+}
+
 /** Match the actual authenticated mailbox before granting this throwaway actor. */
 export async function grantConfirmedActorFull(
   email: string,
   driver: TeamsBrowser = browser,
-): Promise<void> {
-  let access: unknown;
-  await driver.waitUntil(
-    async () => {
-      access = await driver.execute(
-        async (origin: string, email: string) => {
-          const response = await fetch(`${origin}/auth/session`, {
-            credentials: 'include',
-          });
-          if (!response.ok) return null;
-          const session = await response.json();
-          if (session.principal?.email?.toLowerCase() !== email.toLowerCase())
-            return null;
-          const granted = await fetch(`${origin}/auth/product-access`, {
-            credentials: 'include',
-          });
-          return granted.ok ? granted.json() : null;
-        },
-        readE2EAccount().apiOrigin,
-        email,
-      );
-      return access !== null;
-    },
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'The confirmed actor must own its actual session',
-    },
-  );
-  await grantFullE2EActor(productAccessSchema.parse(access));
-  await driver.execute(() => window.dispatchEvent(new Event('focus')));
+): Promise<ProductAccess> {
+  const native = nativeTeamsActor(driver);
+  let access: ProductAccess;
+  if (native) access = await readNativeTeamsActor(email, driver);
+  else {
+    let observed: unknown;
+    await driver.waitUntil(
+      async () => {
+        observed = await driver.execute(
+          async (origin: string, email: string) => {
+            const response = await fetch(`${origin}/auth/session`, {
+              credentials: 'include',
+            });
+            if (!response.ok) return null;
+            const session = await response.json();
+            if (session.principal?.email?.toLowerCase() !== email.toLowerCase())
+              return null;
+            const granted = await fetch(`${origin}/auth/product-access`, {
+              credentials: 'include',
+            });
+            if (!granted.ok) return null;
+            const access = await granted.json();
+            return access.userId === session.principal.userId ? access : null;
+          },
+          readE2EAccount().apiOrigin,
+          email,
+        );
+        return observed !== null;
+      },
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg: 'The confirmed actor must own its actual session',
+      },
+    );
+    access = productAccessSchema.parse(observed);
+  }
+  const granted = await grantFullE2EActor(access);
+  if (native) {
+    requireNativeRuntimeCommand(driver, 'crystalActivateAccessibleControl');
+    await driver.crystalActivateAccessibleControl({
+      controlName: 'Revalidate E2E product access',
+      textInput: null,
+    });
+    await driver.waitUntil(
+      async () => {
+        const current = await readNativeTeamsAccess(driver);
+        return (
+          current.userId === granted.userId &&
+          current.edition === 'pro' &&
+          BigInt(current.revision) >= BigInt(granted.revision)
+        );
+      },
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg:
+          'The same native actor must receive its actual server grant',
+      },
+    );
+  } else await driver.execute(() => window.dispatchEvent(new Event('focus')));
+  return granted;
 }

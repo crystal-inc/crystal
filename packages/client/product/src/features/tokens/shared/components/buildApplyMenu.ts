@@ -67,11 +67,11 @@ const TRANSFORM_FIELD_LABEL: Record<string, string> = {
 };
 
 const EFFECT_FIELD_LABEL: Record<string, string> = {
-  color: 'Shadow Color',
-  offsetX: 'Shadow Offset X',
-  offsetY: 'Shadow Offset Y',
-  radius: 'Shadow Blur',
-  spread: 'Shadow Spread',
+  color: 'Effect Color',
+  offsetX: 'Effect Offset X',
+  offsetY: 'Effect Offset Y',
+  radius: 'Effect Blur',
+  spread: 'Effect Spread',
 };
 
 const LAYOUT_FIELD_LABEL: Record<string, string> = {
@@ -140,9 +140,9 @@ function ambiguityKey(t: BindingTarget): string | null {
 
 /** "Stroke Width" → "Stroke 2 Width" — splice the index between the kind word
  *  and any per-field qualifier so the label reads naturally for all collection
- *  kinds: "Fill 1" / "Stroke 2 Width" / "Shadow Blur 3". */
+ *  kinds: "Fill 1" / "Stroke 2 Width" / "Effect Blur 3". */
 function withIndex(label: string, index: number): string {
-  const m = label.match(/^(Fill|Stroke|Shadow [A-Z][a-z]+)(.*)$/);
+  const m = label.match(/^(Fill|Stroke|Effect [A-Z][a-z]+)(.*)$/);
   return m ? `${m[1]} ${index}${m[2]}` : `${label} ${index}`;
 }
 

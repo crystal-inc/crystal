@@ -152,7 +152,7 @@ describe('pure value-source preview plans', () => {
     }
   });
 
-  it('composes every shadow part by stable identity and removes obsolete parts without any canonical writes', async () => {
+  it('previews one effect kind without touching siblings or canonical state', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: crypto.randomUUID(),
     });
@@ -161,14 +161,15 @@ describe('pure value-source preview plans', () => {
       const rect = createTestNode('rect', {
         effects: {
           effects: [
+            { referenceId: 'first', type: 'blur', radius: 2, visible: true },
             {
-              referenceId: 'shadow',
+              referenceId: 'second',
               type: 'dropShadow',
+              radius: 1,
+              visible: true,
               color: { r: 0, g: 0, b: 0, a: 1 },
               offset: { x: 0, y: 0 },
-              radius: 1,
               spread: 0,
-              visible: true,
             },
           ],
         },
@@ -176,59 +177,68 @@ describe('pure value-source preview plans', () => {
       rect.id = 'rect';
       page.sceneGraph.addNode(rect);
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      const id = parseTokenId('shadow');
-      const token = (blur: string, count: number): MaterializedToken => ({
+      const id = parseTokenId('effect');
+      const token: MaterializedToken = {
         id,
         setId: 'tokens',
-        path: 'shadow',
-        name: 'shadow',
-        type: 'shadow',
+        path: 'effect',
+        name: 'effect',
+        type: 'effect',
         value: {
-          type: 'shadow',
-          parts: Array.from({ length: count }, (_, i) => ({
-            type: 'dropShadow',
+          type: 'effect',
+          parts: {
+            type: 'innerShadow',
             color: '#ff0000ff',
-            x: String(i + 1),
+            x: '1',
             y: '2',
-            blur,
+            radius: '3',
             spread: '0',
-          })),
+          },
         },
-      });
-      doc.tokenStore.setToken('tokens', id, token('3', 2));
+      };
+      doc.tokenStore.setToken('tokens', id, token);
       doc.tokenStore.setTokenSetStatus('tokens', 'enabled');
       const runner = new WorkspaceActionRunner(doc);
-      await runner.run('Bind composite', (mutation) =>
+      const applied = await runner.run('Bind composite', (mutation) =>
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: rect.id },
-          bindingTarget: { kind: 'composite', property: 'effect.boxShadow' },
-          authoredSource: '{shadow}',
+          bindingTarget: {
+            kind: 'composite',
+            property: 'effect.all',
+            effectKey: 'second',
+          },
+          authoredSource: '{effect}',
         }),
       );
-      const canonical = page.sceneGraph.getNode(rect.id)!.components.effects!
-        .effects;
+      expect(applied.ok && applied.value.ok).toBe(true);
       const before = Y.encodeStateAsUpdate(doc.ydoc);
-      const owner = Symbol('shadow-preview');
-      for (const count of [2, 1]) {
-        doc.tokenStore.getPreviewStore().forOwner(owner).set(token('9', count));
-        const patch = planValueSourcePreviews(doc, ['shadow'], {
-          previewSelection: { kind: 'owner', owner },
-        })
-          ?.get(page.id)
-          ?.get(rect.id);
-        expect(patch?.effects?.effects).toHaveLength(count);
-        expect(
-          patch?.effects?.effects?.map(({ referenceId }) => referenceId),
-        ).toEqual(
-          canonical.slice(0, count).map(({ referenceId }) => referenceId),
-        );
-        expect(patch?.effects?.effects?.[0]).toMatchObject({
-          radius: 9,
-          offset: { x: 1, y: 2 },
+      const owner = Symbol('effect-preview');
+      doc.tokenStore
+        .getPreviewStore()
+        .forOwner(owner)
+        .set({
+          ...token,
+          value: {
+            type: 'effect',
+            parts: { type: 'backgroundBlur', radius: '9' },
+          },
         });
-        expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
-      }
+      const patch = planValueSourcePreviews(doc, ['effect'], {
+        previewSelection: { kind: 'owner', owner },
+      })
+        ?.get(page.id)
+        ?.get(rect.id);
+      expect(patch?.effects?.effects).toEqual([
+        { referenceId: 'first', type: 'blur', radius: 2, visible: true },
+        {
+          referenceId: 'second',
+          type: 'backgroundBlur',
+          radius: 9,
+          visible: true,
+        },
+      ]);
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
     } finally {
       await doc.destroy();
     }

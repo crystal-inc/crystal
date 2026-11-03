@@ -33,7 +33,7 @@ export function ResourceInviteDialog({
         className='flex flex-col gap-4'
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canInvite) return;
+          if (!canInvite || actions.isPending) return;
           void actions.invite(email.trim(), level).then((value) => {
             if (value) onClose();
           });
@@ -55,7 +55,7 @@ export function ResourceInviteDialog({
             type='email'
             maxLength={320}
             value={email}
-            disabled={actions.isPending || !canInvite}
+            disabled={actions.isPending}
             onChange={(event) => {
               setEmail(event.target.value);
               actions.reset();
@@ -67,7 +67,7 @@ export function ResourceInviteDialog({
           Access
           <select
             value={level}
-            disabled={actions.isPending || !canInvite}
+            disabled={actions.isPending}
             onChange={(event) =>
               setLevel(event.target.value === 'edit' ? 'edit' : 'view')
             }
@@ -89,7 +89,10 @@ export function ResourceInviteDialog({
           <Button
             type='submit'
             variant='primary'
-            disabled={actions.isPending || !canInvite || !email.trim()}
+            // Refreshing authority blocks submission without retiring focus.
+            aria-disabled={!canInvite || undefined}
+            className='aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
+            disabled={actions.isPending || !email.trim()}
           >
             {actions.isPending ? 'Inviting…' : 'Send invitation'}
           </Button>

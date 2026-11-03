@@ -13,6 +13,7 @@ import {
   isPropertySourceTarget,
   nodeAcceptsCompositePropertySource,
   narrowBindingTarget,
+  resolvePropertySourceNode,
 } from '@repo/engine/tokens';
 import { readTextRangeFills } from '@repo/engine/nodes';
 import {
@@ -89,10 +90,26 @@ async function _applyToken(
         graph,
         useActivePageStore.getState().activePageId,
       );
+      const resolvedTarget =
+        node && pageId
+          ? resolveSceneTarget({
+              pageId,
+              graph,
+              components: doc.componentIndex,
+              target: { kind: 'node', nodeId: input.nodeId },
+            })
+          : undefined;
+      const effectiveNode =
+        resolvedTarget && pageId
+          ? resolvePropertySourceNode(
+              { pageId, graph, components: doc.componentIndex },
+              resolvedTarget,
+            )
+          : node;
       if (
-        !node ||
+        !effectiveNode ||
         !pageId ||
-        !nodeAcceptsCompositePropertySource(node, compositeTarget)
+        !nodeAcceptsCompositePropertySource(effectiveNode, compositeTarget)
       ) {
         return {
           ok: false,
@@ -164,8 +181,14 @@ async function _applyToken(
           target: { kind: 'node', nodeId: input.nodeId },
         })
       : undefined;
-    const effective = resolved?.node ?? node;
-    let targetNode = node;
+    const effective =
+      pageId && resolved
+        ? resolvePropertySourceNode(
+            { pageId, graph, components: doc.componentIndex },
+            resolved,
+          )
+        : node;
+    let targetNode = effective;
     if (
       effective.components.text !== undefined &&
       (token.type === 'color' || target?.kind === 'fill')

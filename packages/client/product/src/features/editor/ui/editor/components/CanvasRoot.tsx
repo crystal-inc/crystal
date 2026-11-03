@@ -13,6 +13,7 @@ import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerB
 import { getClientHost } from '@/platform';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import { resolveWorkSurfaceColor } from '@/shared/work-surface';
+import { useOverlayDismissCapture } from '@repo/ui-kit/overlays';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
@@ -36,6 +37,7 @@ const CandidateRenderE2EBridge =
 /** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const overlayDismiss = useOverlayDismissCapture();
   const { isDraggingImage, handlers } = useImageDragDetection();
   const { background } = usePageCanvasBackground();
   const { theme } = useTheme();
@@ -78,9 +80,11 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       <div
         ref={containerRef}
         data-canvas-view={session.descriptor.viewId}
-        onPointerDownCapture={() =>
-          editorSpace?.focus(session.descriptor.viewId)
-        }
+        onPointerDownCapture={(event) => {
+          overlayDismiss.onPointerDownCapture(event);
+          if (!event.defaultPrevented)
+            editorSpace?.focus(session.descriptor.viewId);
+        }}
         onDropCapture={() => editorSpace?.focus(session.descriptor.viewId)}
         className='absolute inset-0'
         style={{

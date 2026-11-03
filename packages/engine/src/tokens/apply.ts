@@ -72,7 +72,7 @@ const DEFAULT_APPLY: Readonly<Record<TokenType, DefaultApplyPolicy>> = {
   textDecoration: { properties: ['text.textDecoration'], spread: 'one' },
   boolean: { properties: ['appearance.visible'], spread: 'one' },
   typography: { properties: ['text.typography'], spread: 'one' },
-  shadow: { properties: ['effect.boxShadow'], spread: 'one' },
+  effect: { properties: ['effect.all'], spread: 'one' },
   stroke: { properties: ['border.all'], spread: 'one' },
 };
 

@@ -115,7 +115,7 @@ export function useSelectionColors() {
     createToken(
       entry: SelectionColor,
       paint: Paint,
-      anchor: DOMRect,
+      anchor: HTMLElement,
       stopId?: string,
     ) {
       const value = colorTokenValue(paint);
@@ -124,7 +124,8 @@ export function useSelectionColors() {
         type: 'color',
         prefix: null,
         value,
-        anchor,
+        anchor: anchor.getBoundingClientRect(),
+        trigger: anchor,
         returnFocus: null,
         onCreated: (token) => {
           void bindSelectionColor({

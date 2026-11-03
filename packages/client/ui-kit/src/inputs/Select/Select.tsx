@@ -3,7 +3,13 @@
 // heuristic mis-flags them — the same documented exception `Dialog` /
 // `ContextMenu` carry. Disable it for this file.
 /* eslint-disable react-hooks/refs */
-import { useRef, useState, type AriaAttributes, type JSX, type ReactNode } from 'react';
+import {
+  useRef,
+  useState,
+  type AriaAttributes,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Check, ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
@@ -12,18 +18,22 @@ import {
   useFloating,
   useInteractions,
   useClick,
-  useDismiss,
   useRole,
   useListNavigation,
   useTypeahead,
   autoUpdate,
   overlayMiddleware,
-  FloatingPortal,
+  OverlayPortal,
+  useFloatingNodeId,
+  useOverlayInteractions,
   FloatingFocusManager,
 } from '../../overlays';
 import { type SelectNode, flattenSelect, findSelectPath } from './types';
 
-interface SelectBaseProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-describedby'> {
+interface SelectBaseProps extends Pick<
+  AriaAttributes,
+  'aria-invalid' | 'aria-describedby'
+> {
   /** Flat options, or nested `{ label, options }` groups for a tree. */
   options: SelectNode[];
   /** Transient option hover / keyboard focus; null on dismissal or selection. */
@@ -160,7 +170,9 @@ export function Select(props: SelectProps): JSX.Element {
   const selectedIndex =
     firstSelected === undefined ? -1 : leafValues.indexOf(firstSelected);
 
+  const nodeId = useFloatingNodeId();
   const { refs, floatingStyles, context } = useFloating({
+    nodeId,
     open,
     onOpenChange: changeOpen,
     placement: 'bottom-start',
@@ -181,10 +193,11 @@ export function Select(props: SelectProps): JSX.Element {
   const labelsRef = useRef<Array<string | null>>(leafLabels);
   labelsRef.current = leafLabels;
 
+  const dismiss = useOverlayInteractions(context, nodeId);
   const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions(
     [
       useClick(context),
-      useDismiss(context),
+      dismiss,
       useRole(context, { role: 'listbox' }),
       useListNavigation(context, {
         listRef,
@@ -397,7 +410,7 @@ export function Select(props: SelectProps): JSX.Element {
       </button>
 
       {open && !disabled && (
-        <FloatingPortal>
+        <OverlayPortal nodeId={nodeId}>
           <FloatingFocusManager context={context} modal={false}>
             <div
               ref={refs.setFloating}
@@ -433,7 +446,7 @@ export function Select(props: SelectProps): JSX.Element {
               )}
             </div>
           </FloatingFocusManager>
-        </FloatingPortal>
+        </OverlayPortal>
       )}
     </>
   );

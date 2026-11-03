@@ -1,3 +1,4 @@
+import type { OnboardingState } from './onboardingState.ts';
 import type {
   CanvasPointerReceiptRequest,
   CanvasPointerReceiptResult,
@@ -26,6 +27,7 @@ export interface NativeRendererPixel {
 }
 
 export interface NativeRuntimeCommands {
+  crystalObserveOnboardingState(): Promise<OnboardingState>;
   crystalCanvasPointerReceipt(
     request: CanvasPointerReceiptRequest,
   ): Promise<CanvasPointerReceiptResult>;

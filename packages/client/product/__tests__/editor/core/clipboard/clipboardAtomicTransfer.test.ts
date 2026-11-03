@@ -225,27 +225,17 @@ it('transfers canonical border and shadow composite fanout as owned literals aft
         id: parseTokenId('shadow'),
         name: 'Shadow',
         path: 'shadow',
-        type: 'shadow' as const,
+        type: 'effect' as const,
         value: {
-          type: 'shadow' as const,
-          parts: [
-            {
-              type: 'innerShadow' as const,
-              color: '#0000ffff',
-              x: '0.25rem',
-              y: '2px',
-              blur: '0.5rem',
-              spread: '-1px',
-            },
-            {
-              type: 'dropShadow' as const,
-              color: '#ff000080',
-              x: '3px',
-              y: '4px',
-              blur: '5px',
-              spread: '0px',
-            },
-          ],
+          type: 'effect' as const,
+          parts: {
+            type: 'innerShadow' as const,
+            color: '#0000ffff',
+            x: '0.25rem',
+            y: '2px',
+            radius: '0.5rem',
+            spread: '-1px',
+          },
         },
       },
     ])
@@ -255,7 +245,7 @@ it('transfers canonical border and shadow composite fanout as owned literals aft
   const runner = new WorkspaceActionRunner(source.doc);
   for (const [property, path] of [
     ['border.all', 'border'],
-    ['effect.boxShadow', 'shadow'],
+    ['effect.all', 'shadow'],
   ] as const) {
     const applied = await runner.run('Bind composite', (mutation) =>
       setPropertySource(source.doc, mutation, {
@@ -311,13 +301,6 @@ it('transfers canonical border and shadow composite fanout as owned literals aft
       radius: 10,
       spread: -1,
       color: { r: 0, g: 0, b: 1, a: 1 },
-    },
-    {
-      type: 'dropShadow',
-      offset: { x: 3, y: 4 },
-      radius: 5,
-      spread: 0,
-      color: { r: 1, g: 0, b: 0 },
     },
   ]);
 });

@@ -7,10 +7,10 @@ import {
 /** Spec §4.5: the types a designer reaches for first, in this order. */
 export const COMMON_TOKEN_TYPES: readonly TokenType[] = [
   'color',
+  'sizing',
   'spacing',
-  'borderRadius',
-  'fontSize',
   'typography',
+  'effect',
 ];
 
 export function splitTypeGrid(): {

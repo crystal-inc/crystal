@@ -237,15 +237,15 @@ it('treats prototype attribute names as unknown rather than token targets', () =
   expect(parsed.doc.nodes.get('t')?.attrs.bind).toBeUndefined();
 });
 
-it('expands typography, border and shadow references through the canonical composite pipeline', async () => {
+it('expands typography, border and effect references through the canonical composite pipeline', async () => {
   workspace = await WorkspaceTesting.open({
     workspaceId: `inline-refs-${sequence++}`,
   });
   const parsed = parse(
-    `<Crystal version="1"><Page id="p" name="P"><Frame id="card" w={300} h={200} stroke="{forge.border.card}" effects="{forge.shadow.card}"><Text id="label" typography="{forge.type.body}">Hello</Text></Frame></Page><Tokens id="system" name="System">
+    `<Crystal version="1"><Page id="p" name="P"><Frame id="card" w={300} h={200} stroke="{forge.border.card}" effects="{forge.effect.card}"><Text id="label" typography="{forge.type.body}">Hello</Text></Frame></Page><Tokens id="system" name="System">
     typography forge.type { body: {"parts":{"fontFamily":"Inter","fontSize":"20","fontWeight":"500","lineHeight":"140%","letterSpacing":"0"}}; }
     stroke forge.border { card: {"parts":{"color":"#D2F65A","width":"2","style":"solid"}}; }
-    shadow forge.shadow { card: {"parts":{"type":"dropShadow","color":"#00000040","x":"0","y":"4","blur":"12","spread":"0"}}; }
+    effect forge.effect { card: {"parts":{"type":"dropShadow","color":"#00000040","x":"0","y":"4","radius":"12","spread":"0"}}; }
   </Tokens></Crystal>`,
     { mode: 'strict' },
   );

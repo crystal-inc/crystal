@@ -41,12 +41,19 @@ function parseKey(key: string): BindingTarget | null {
 export function compositeBindingPath(
   sources: Readonly<Record<string, ValueSource>>,
   property: CompositeProperty,
+  effectKey?: string,
 ): string | null {
   for (const [key, entry] of Object.entries(sources)) {
     if (entry.subField === undefined) continue;
     const target = parseKey(key);
     if (target === null) continue;
-    if (compositePropertySourceTargetForBinding(target)?.property !== property) continue;
+    if (
+      effectKey !== undefined &&
+      (target.kind !== 'effect' || target.effectKey !== effectKey)
+    )
+      continue;
+    if (compositePropertySourceTargetForBinding(target)?.property !== property)
+      continue;
     const path = asPureReference(entry.source);
     if (path !== null) return path;
   }

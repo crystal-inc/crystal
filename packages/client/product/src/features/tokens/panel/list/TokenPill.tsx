@@ -47,7 +47,6 @@ function describePill(
 
 function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
   if (preview.kind === 'radius') return { borderRadius: preview.radiusPx };
-  if (preview.kind === 'shadow') return { boxShadow: preview.boxShadow };
   if (preview.kind === 'unresolved') return UNRESOLVED_EDGE_STYLE;
   return undefined;
 }
@@ -88,12 +87,20 @@ export function TokenPill({
     const gesture = pressOf(event);
     if (gesture === 'apply') actions.apply(entry);
     else if (gesture === 'edit')
-      actions.edit(entry, event.currentTarget.getBoundingClientRect());
+      actions.edit(
+        entry,
+        event.currentTarget.getBoundingClientRect(),
+        event.currentTarget,
+      );
   };
 
   const onDoubleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (pressOf(event) === 'edit') return;
-    actions.edit(entry, event.currentTarget.getBoundingClientRect());
+    actions.edit(
+      entry,
+      event.currentTarget.getBoundingClientRect(),
+      event.currentTarget,
+    );
   };
 
   return (
@@ -156,6 +163,7 @@ export function TokenPill({
         moveTargets={moveTargets}
         actions={actions}
         anchor={anchor}
+        trigger={() => buttonRef.current}
       />
     </ContextMenu>
   );

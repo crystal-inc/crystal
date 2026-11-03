@@ -5,3 +5,8 @@ export {
   type ParseResult,
 } from './useDraftEditor';
 export { useDeferredAutoFocus } from './useDeferredAutoFocus';
+
+export {
+  DraftValidationContext,
+  useDraftFieldValidation,
+} from './draftValidation';

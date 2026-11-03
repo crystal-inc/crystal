@@ -122,9 +122,9 @@ describe('group paint forwarding — property panel', () => {
     const page = doc.getPages()[0]!;
 
     const before = doc.undo.undoStackLength;
-    // "Add effect" opens the type picker; picking "Drop Shadow" applies it.
+    // "Add effect" opens the type picker; picking "Drop shadow" applies it.
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Drop Shadow' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Drop shadow' }));
 
     expect(
       page.sceneGraph.getNode('group-1')?.components.effects?.effects,

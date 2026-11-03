@@ -200,7 +200,7 @@ const DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING: Readonly<
   textDecoration: [{ kind: 'text', field: 'textDecoration' }],
   boolean: [{ kind: 'appearance-visibility' }],
   typography: [],
-  shadow: [],
+  effect: [],
   stroke: [],
 };
 

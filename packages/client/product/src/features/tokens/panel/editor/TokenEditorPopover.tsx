@@ -7,7 +7,7 @@ import { SelectPoint3d, X } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
   FloatingFocusManager,
-  FloatingPortal,
+  OverlayPortal,
   useOverlay,
 } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -31,6 +31,7 @@ import { useTokenDraft, useUsageCount } from '../../shared/hooks';
 import { defaultCreateSetId } from '../domain/createDefaults';
 import { tokenNameSuggestions } from '../domain/tokenNameSuggestions';
 import { TokenTypeGrid } from './TokenTypeGrid';
+import { DraftValidationContext } from '@repo/ui-kit/hooks';
 import { TokenEditScope } from './TokenEditScope';
 import type { TokenEditorFlush, TokenEditorTarget } from './useTokenEditor';
 
@@ -167,24 +168,22 @@ export function TokenEditorPopover({
     onClose();
   };
   const dismiss = () => {
-    if (target.mode === 'create') onClose();
+    // The registered controller owns settlement, including any in-flight save.
+    if (registerFlush || target.mode === 'create') onClose();
     else void commitAndClose('discard');
   };
 
-  const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay(
-    {
+  const { nodeId, setFloating, floatingStyles, context, getFloatingProps } =
+    useOverlay({
       open: true,
       onOpenChange: (open) => {
         if (!open) dismiss();
       },
       anchor: target.anchor ?? FALLBACK_ANCHOR,
+      trigger: target.trigger,
       placement: 'right-start',
       role: 'dialog',
-      // Outside-press stays off: a click in a nested popover (colour picker,
-      // autocomplete) must not tear the editor down.
-      dismiss: { outsidePress: false, escapeKey: true },
-    },
-  );
+    });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.defaultPrevented)
@@ -214,7 +213,7 @@ export function TokenEditorPopover({
     draft.validationField === 'value' ? draft.validationError : null;
 
   return (
-    <FloatingPortal>
+    <OverlayPortal nodeId={nodeId}>
       <FloatingFocusManager
         context={context}
         modal={false}
@@ -266,7 +265,9 @@ export function TokenEditorPopover({
                 {draft.resolutionError}
               </InlineNotice>
             ) : null}
-            {target.mode === 'create' && target.value === null ? (
+            {target.mode === 'create' &&
+            target.type === null &&
+            target.value === null ? (
               <TokenTypeGrid
                 value={typeChosen ? draft.type : null}
                 onChange={(type) => {
@@ -322,18 +323,22 @@ export function TokenEditorPopover({
 
             {typeChosen ? (
               <>
-                <ValueInputSwitch
-                  type={draft.type}
-                  value={draft.value}
-                  onChange={draft.setValue}
-                  editingPath={target.mode === 'edit' ? target.path : undefined}
-                  aria-invalid={valueError ? true : undefined}
-                  aria-describedby={
-                    valueError ? `${listId}-value-error` : undefined
-                  }
-                  label='Value'
-                  labelClassName={FIELD_LABEL}
-                />
+                <DraftValidationContext value={draft.setInputError}>
+                  <ValueInputSwitch
+                    type={draft.type}
+                    value={draft.value}
+                    onChange={draft.setValue}
+                    editingPath={
+                      target.mode === 'edit' ? target.path : undefined
+                    }
+                    aria-invalid={valueError ? true : undefined}
+                    aria-describedby={
+                      valueError ? `${listId}-value-error` : undefined
+                    }
+                    label='Value'
+                    labelClassName={FIELD_LABEL}
+                  />
+                </DraftValidationContext>
                 {resolved !== null ? (
                   <p
                     className={cn(
@@ -438,6 +443,6 @@ export function TokenEditorPopover({
           )}
         </div>
       </FloatingFocusManager>
-    </FloatingPortal>
+    </OverlayPortal>
   );
 }

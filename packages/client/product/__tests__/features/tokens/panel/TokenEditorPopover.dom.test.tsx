@@ -44,10 +44,8 @@ describe('TokenEditorPopover — create', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'New Token' });
     expect(
-      within(dialog)
-        .getByRole('radio', { name: 'Spacing' })
-        .getAttribute('aria-checked'),
-    ).toBe('true');
+      within(dialog).queryByRole('radiogroup', { name: 'Type' }),
+    ).toBeNull();
     await user.type(within(dialog).getByLabelText('Name'), 'space.md');
     await user.type(within(dialog).getByLabelText('Value'), '16');
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
@@ -67,16 +65,14 @@ describe('TokenEditorPopover — create', () => {
       within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Create' })
         .disabled,
     ).toBe(true);
-    expect(within(dialog).queryByRole('radio', { name: 'Shadow' })).toBeNull();
-    await user.click(within(dialog).getByRole('button', { name: 'More' }));
-    await user.click(within(dialog).getByRole('radio', { name: 'Shadow' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Effect' }));
     expect(
       within(dialog)
-        .getByRole('radio', { name: 'Shadow' })
+        .getByRole('radio', { name: 'Effect' })
         .getAttribute('aria-checked'),
     ).toBe('true');
     // The header names the chosen type beside the radio that chose it.
-    expect(within(dialog).getAllByText('Shadow')).toHaveLength(2);
+    expect(within(dialog).getAllByText('Effect')).toHaveLength(2);
     expect(within(dialog).getByRole('group', { name: 'Value' })).toBeTruthy();
   });
 
@@ -424,7 +420,12 @@ describe('TokenEditorPopover — edit', () => {
     ).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     expect(name.value).toBe('size.other');
-    expect(screen.getByRole('combobox', { name: 'Name', description: 'A Token with this name already exists' })).toBe(name);
+    expect(
+      screen.getByRole('combobox', {
+        name: 'Name',
+        description: 'A Token with this name already exists',
+      }),
+    ).toBe(name);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByLabelText<HTMLInputElement>('Value').value).toBe('120');
     // Fixing the name then commits both edits.
@@ -542,7 +543,12 @@ it('associates name validation with Name instead of Value', async () => {
   const name = screen.getByLabelText('Name');
   await user.type(name, 'bad/name');
   expect(name.getAttribute('aria-invalid')).toBe('true');
-  expect(document.getElementById(name.getAttribute('aria-describedby')!)?.textContent).toContain('Name cannot contain');
-  expect(screen.getByLabelText('Value').hasAttribute('aria-invalid')).toBe(false);
+  expect(
+    document.getElementById(name.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toContain('Name cannot contain');
+  expect(screen.getByLabelText('Value').hasAttribute('aria-invalid')).toBe(
+    false,
+  );
   expect(screen.queryByRole('alert')).toBeNull();
 });

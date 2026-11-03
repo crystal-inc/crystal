@@ -1,29 +1,26 @@
 import { useState } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
+import type { PaintEditBinding } from '../inputs/PaintEditBinding';
 import { Eye, EyeOff, Minus, SlidersHorizontal } from '@repo/ui-kit/icons';
-import { BLACK, EFFECT_TYPES, type Effect } from '@repo/paint';
+import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import { Properties } from '../index';
-import { PropertyInput, ColorInput } from '../inputs';
+import { PropertyInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { ShadowColorOpacityInput } from '../../values/color/ShadowColorOpacityInput';
+import { EffectTypeSelect } from '../../values/effect/EffectTypeSelect';
+import {
+  EffectFields,
+  type EffectFieldKey,
+} from '../../values/effect/EffectFields';
+import { EFFECT_PRESENTATION } from '../../values/effect/effectPresentation';
+import { CompositeTokenSlot } from '../../values/binding/CompositeTokenSlot';
+import { useCompositeTokenBinding } from '../../values/binding/useCompositeTokenBinding';
+import { effectTokenValue } from '@/features/editor/core/values/binding/tokenValueFromProperty';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
-
-export const EFFECT_LABELS: Record<Effect['type'], string> = {
-  dropShadow: 'Drop Shadow',
-  innerShadow: 'Inner Shadow',
-  blur: 'Blur',
-  backgroundBlur: 'Background Blur',
-};
-
-const EFFECT_TYPE_OPTIONS = EFFECT_TYPES.map((type) => ({
-  value: type,
-  label: EFFECT_LABELS[type],
-}));
-
-type EffectField = 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread';
 
 /**
  * One effect, laid out like a Fill or Stroke row: its settings toggle and its
@@ -32,27 +29,43 @@ type EffectField = 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread';
  */
 export function EffectRow({
   nodeId,
+  sourceNode,
+  sceneTarget,
   index,
   effect,
   onUpdate,
+  opacitySource,
+  colorEditBinding,
+  onOpacityChange,
   onTypeChange,
   onRemove,
 }: {
   nodeId: string;
+  sourceNode?: BaseNode;
+  sceneTarget?: SceneTarget;
   index: number;
   effect: Effect;
   onUpdate: (patch: Partial<Effect>) => void;
+  opacitySource?: string;
+  colorEditBinding: PaintEditBinding;
+  onOpacityChange: (source: string | undefined) => void;
   onTypeChange: (type: Effect['type']) => void;
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const isShadow =
-    effect.type === 'dropShadow' || effect.type === 'innerShadow';
   const effectColor = effect.color ?? BLACK;
   const position = index + 1;
 
   const effectKey = useStableTargetKey(effect.referenceId);
-  const target = (field: EffectField): BindingTarget => ({
+  const effectStyle = useCompositeTokenBinding({
+    nodeId: nodeId || undefined,
+    property: 'effect.all',
+    effectKey,
+    itemIndex: index,
+    currentValue: effectTokenValue(effect),
+    sourceNode,
+  });
+  const target = (field: EffectFieldKey): BindingTarget => ({
     kind: 'effect',
     effectKey,
     field,
@@ -77,6 +90,12 @@ export function EffectRow({
         <Properties.Field
           gutter={
             <>
+              {nodeId && (
+                <CompositeTokenSlot
+                  binding={effectStyle}
+                  name={`Effect ${position}`}
+                />
+              )}
               <IconButton
                 icon={effect.visible ? Eye : EyeOff}
                 variant='compact'
@@ -98,7 +117,7 @@ export function EffectRow({
               aria-label={`Effect ${position} details`}
               aria-pressed={expanded}
               title='Effect settings'
-              value={EFFECT_LABELS[effect.type]}
+              value={EFFECT_PRESENTATION[effect.type].label}
               onClick={() => setExpanded((value) => !value)}
               className={cn(
                 'flex size-control shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:text-foreground',
@@ -110,72 +129,67 @@ export function EffectRow({
             >
               <SlidersHorizontal size={14} />
             </button>
-            <Select
-              aria-label={`Effect ${position} type`}
-              value={effect.type}
-              onChange={(v) => onTypeChange(v as Effect['type'])}
-              options={EFFECT_TYPE_OPTIONS}
-              className='min-w-0 flex-1'
+            <EffectTypeSelect
+              label={`Effect ${position} type`}
+              type={effect.type}
+              onChange={onTypeChange}
             />
           </div>
         </Properties.Field>
 
-        {expanded &&
-          (isShadow ? (
-            <>
-              <Properties.Field>
-                <InputRow>
-                  <ColorInput
-                    paint={{ type: 'solid', color: effectColor }}
-                    opacity={1}
-                    onPaintChange={(paint) => {
-                      if (paint.type === 'solid')
-                        onUpdate({ color: paint.color });
-                    }}
+        {expanded && (
+          <EffectFields
+            type={effect.type}
+            renderField={(field) => {
+              if (field === 'color')
+                return (
+                  <ShadowColorOpacityInput
+                    sceneTarget={sceneTarget}
                     nodeId={nodeId}
                     target={target('color')}
-                    ariaLabel={`Effect ${position} color`}
+                    color={effectColor}
+                    opacitySource={opacitySource}
+                    editBinding={colorEditBinding}
+                    onOpacityChange={onOpacityChange}
+                    label={`Effect ${position}`}
+                    onColorChange={(color) => onUpdate({ color })}
                   />
-                </InputRow>
-              </Properties.Field>
-              <Properties.Field>
-                <Properties.Grid className='gap-1.5'>
-                  <PropertyInput
-                    label='X'
-                    ariaLabel={`Effect ${position} offset x`}
-                    value={effect.offset?.x ?? 0}
-                    onChange={(v) =>
-                      onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })
-                    }
-                    nodeId={nodeId}
-                    target={target('offsetX')}
-                  />
-                  <PropertyInput
-                    label='Y'
-                    ariaLabel={`Effect ${position} offset y`}
-                    value={effect.offset?.y ?? 0}
-                    onChange={(v) =>
-                      onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })
-                    }
-                    nodeId={nodeId}
-                    target={target('offsetY')}
-                  />
-                  {radiusInput}
+                );
+              if (field === 'radius') return radiusInput;
+              if (field === 'spread')
+                return (
                   <PropertyInput
                     label='Spread'
                     ariaLabel={`Effect ${position} spread`}
                     value={effect.spread ?? 0}
-                    onChange={(v) => onUpdate({ spread: v })}
                     min={0}
+                    onChange={(value) => onUpdate({ spread: value })}
                     nodeId={nodeId}
                     target={target('spread')}
                   />
-                </Properties.Grid>
-              </Properties.Field>
-            </>
-          ) : (
-            <Properties.Field>{radiusInput}</Properties.Field>
-          ))}
+                );
+              const axis = field === 'offsetX' ? 'x' : 'y';
+              return (
+                <PropertyInput
+                  label={axis.toUpperCase()}
+                  ariaLabel={`Effect ${position} offset ${axis}`}
+                  value={effect.offset?.[axis] ?? 0}
+                  onChange={(value) =>
+                    onUpdate({
+                      offset: {
+                        x: effect.offset?.x ?? 0,
+                        y: effect.offset?.y ?? 0,
+                        [axis]: value,
+                      },
+                    })
+                  }
+                  nodeId={nodeId}
+                  target={target(field)}
+                />
+              );
+            }}
+          />
+        )}
       </Properties.Stack>
     </div>
   );

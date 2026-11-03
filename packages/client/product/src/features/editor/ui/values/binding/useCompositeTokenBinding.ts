@@ -1,12 +1,14 @@
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { useCallback, useMemo } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
   resolveTokenValue,
   asTokenResolutionContext,
   type TokenValue,
+  type CompositePropertySourceTarget,
 } from '@repo/engine/tokens';
 import {
   useScenePageId,
@@ -18,7 +20,7 @@ import {
   compositeBindingPath,
   type CompositeProperty,
 } from '@/features/editor/core/values/binding';
-import { useNodeValueSources } from '@/features/editor/core/values/hooks';
+import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { PickedToken } from '@/features/tokens/picker/components/TokenPickerBody';
 import { useBindingSurfaces, type BindingSurfaces } from './useBindingSurfaces';
@@ -26,6 +28,7 @@ import { useBindingSurfaces, type BindingSurfaces } from './useBindingSurfaces';
 export interface CompositeTokenBinding extends BindingSurfaces {
   readonly available: boolean;
   readonly property: CompositeProperty;
+  readonly sourceTarget: CompositePropertySourceTarget;
   readonly sceneTarget?: SceneTarget;
   readonly boundPath: string | null;
   /** The parts the bound Token defines, resolved through aliases; empty when unbound or unresolved. */
@@ -38,15 +41,22 @@ export interface CompositeTokenBinding extends BindingSurfaces {
 
 const NO_PARTS: ReadonlySet<string> = new Set();
 
-/** A node's composite style (Typography, Shadow or Stroke) and its surfaces. */
+/** A node's composite style (Typography, Effect or Stroke) and its surfaces. */
 export function useCompositeTokenBinding({
   nodeId,
   property,
+  effectKey,
+  itemIndex,
   currentValue,
+  sourceNode,
 }: {
   readonly nodeId: string | undefined;
   readonly property: CompositeProperty;
+  readonly effectKey?: string;
+  readonly itemIndex?: number;
   readonly currentValue: TokenValue | null;
+  /** The existing effective property snapshot, supplied by collection readers. */
+  readonly sourceNode?: BaseNode;
 }): CompositeTokenBinding {
   const scene = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
@@ -57,9 +67,19 @@ export function useCompositeTokenBinding({
     () => (nodeId ? { kind: 'node', nodeId } : undefined),
     [nodeId],
   );
-  const sources = useNodeValueSources(nodeId ?? '');
+  const sourceTarget = useMemo<CompositePropertySourceTarget>(
+    () =>
+      property === 'effect.all'
+        ? { kind: 'composite', property, effectKey, itemIndex }
+        : { kind: 'composite', property },
+    [property, effectKey, itemIndex],
+  );
+  const ownSources = useNodeValueSources(nodeId ?? '');
+  const sources = sourceNode
+    ? (sourceNode.components.valueSources?.sources ?? {})
+    : ownSources;
   const available = !!nodeId;
-  const boundPath = compositeBindingPath(sources, property);
+  const boundPath = compositeBindingPath(sources, property, effectKey);
 
   const write = useCallback(
     async (text: string | null) => {
@@ -69,7 +89,7 @@ export function useCompositeTokenBinding({
         captureSelection: scene?.captureSelection,
         pageId,
         sceneTarget: { kind: 'node', nodeId },
-        target: { kind: 'composite', property },
+        target: sourceTarget,
         text,
       });
       if (!result.ok) {
@@ -79,7 +99,7 @@ export function useCompositeTokenBinding({
       }
       return result.ok;
     },
-    [doc, nodeId, pageId, property, scene],
+    [doc, nodeId, pageId, sourceTarget, scene],
   );
 
   const surfaces = useBindingSurfaces({
@@ -122,6 +142,7 @@ export function useCompositeTokenBinding({
     ...surfaces,
     available,
     property,
+    sourceTarget,
     sceneTarget,
     boundPath,
     definedParts,

@@ -6,10 +6,7 @@ import { lowerCompositeReferences } from '../../src/text/compositeReferences';
 
 const values = new Map<string, TokenValue>([
   ['type.body', { type: 'typography', parts: { fontFamily: 'Inter', fontSize: '20', fontWeight: '500', lineHeight: '28', letterSpacing: '0' } }],
-  ['shadow.card', { type: 'shadow', parts: [
-    { type: 'dropShadow', color: '#12345680', x: '0', y: '4', blur: '16', spread: '0' },
-    { type: 'innerShadow', color: '#ABCDEF40', x: '1', y: '2', blur: '3', spread: '1' },
-  ] }],
+  ['effect.card', { type: 'effect', parts: { type: 'dropShadow', color: '#12345680', x: '0', y: '4', radius: '16', spread: '0' } }],
   ['border.card', { type: 'stroke', parts: { color: '#123456', width: '3', style: 'dashed' } }],
   ['color.border', { type: 'color', source: '#123456' }],
 ]);
@@ -35,19 +32,42 @@ describe('composite Token shorthand', () => {
     expect(result.node.attrs.x).toBe(10);
   });
 
-  it('materializes multi-shadow effects while preserving unrelated effects and stable identities', () => {
+  it('materializes one effect while preserving unrelated effects and stable identities', () => {
     const blur = { referenceId: 'blur', type: 'blur', radius: 6, visible: true };
     const old = { referenceId: 'old-shadow', type: 'dropShadow', radius: 4, visible: false, color: { ...hexToRgba('#000000') }, offset: { x: 0, y: 1 }, spread: 0 };
     const fallback: CrystalNode = { ...rect, attrs: { ...rect.attrs, effects: [blur, old] } };
-    const result = lower({ ...rect, attrs: { ...rect.attrs, effects: '{shadow.card}', gap: '{space.md}' } }, fallback);
+    const result = lower({ ...rect, attrs: { ...rect.attrs, effects: '{effect.card}', gap: '{space.md}' } }, fallback);
     expect(result.errors).toEqual([]);
     expect(result.node.attrs.effects).toEqual([
       blur,
       expect.objectContaining({ referenceId: 'old-shadow', type: 'dropShadow', visible: false, radius: 16, offset: { x: 0, y: 4 } }),
-      expect.objectContaining({ type: 'innerShadow', radius: 3, offset: { x: 1, y: 2 } }),
     ]);
-    expect(result.node.attrs.bind).toMatchObject({ 'effect:old-shadow:radius': { source: '{shadow.card}', subField: '0.blur' } });
+    expect(result.node.attrs.bind).toMatchObject({ 'effect:old-shadow:radius': { source: '{effect.card}', subField: 'radius' } });
     expect(result.node.attrs.gap).toBe('{space.md}');
+  });
+
+  it.each(['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'] as const)('creates one %s effect and reuses matching identity and visibility', (type) => {
+    const parts = type === 'blur' || type === 'backgroundBlur'
+      ? { type, radius: '16' }
+      : { type, radius: '16', color: '#12345680', x: '0', y: '4', spread: '0', opacity: '25%' };
+    const value: TokenValue = { type: 'effect', parts };
+    const snapshot: PropertySourceTokenSnapshot = { values: new Map([['effect.test', value]]), enabledPaths: new Set(['effect.test']) };
+    const node = { ...rect, attrs: { ...rect.attrs, effects: '{effect.test}' } };
+    const apply = (fallback?: CrystalNode) => lowerCompositeReferences({ node, fallback, tokenSnapshot: snapshot, baseFontSize: 16 });
+    const created = apply();
+    expect(created.errors).toEqual([]);
+    expect(created.node.attrs.effects).toEqual([expect.objectContaining({ type, radius: 16, visible: true, referenceId: expect.any(String) })]);
+    if (type === 'dropShadow' || type === 'innerShadow') {
+      expect(created.node.attrs.effects).toEqual([expect.objectContaining({ color: expect.objectContaining({ a: 0.25 }) })]);
+    }
+    const unrelated = { referenceId: 'unrelated', type: type === 'blur' ? 'backgroundBlur' : 'blur', radius: 3, visible: true };
+    const old = type === 'blur' || type === 'backgroundBlur'
+      ? { referenceId: 'matching', type, radius: 2, visible: false }
+      : { referenceId: 'matching', type, radius: 2, color: hexToRgba('#000000'), offset: { x: 0, y: 0 }, spread: 0, visible: false };
+    const existing = apply({ ...rect, attrs: { ...rect.attrs, effects: [unrelated, old] } });
+    expect(existing.errors).toEqual([]);
+    expect(existing.node.attrs.effects).toEqual([unrelated, expect.objectContaining({ referenceId: 'matching', type, radius: 16, visible: false })]);
+    expect(existing.node.attrs.bind).toMatchObject({ 'effect:matching:radius': { source: '{effect.test}', subField: 'radius' } });
   });
 
   it('binds a composite stroke with the existing stroke identity and alignment', () => {
@@ -65,8 +85,8 @@ describe('composite Token shorthand', () => {
   });
 
   it('returns actionable errors without changing nodes for incompatible or conflicting sources', () => {
-    const missing = lower({ ...rect, attrs: { effects: '{shadow.missing}' } });
-    expect(missing.errors).toEqual([{ attr: 'effects', message: "effects: Token 'shadow.missing' does not exist" }]);
+    const missing = lower({ ...rect, attrs: { effects: '{effect.missing}' } });
+    expect(missing.errors).toEqual([{ attr: 'effects', message: "effects: Token 'effect.missing' does not exist" }]);
     const conflict = lower({ ...rect, attrs: { stroke: '{border.card}', bind: { 'stroke:stroke:width': { source: '4' } } } });
     expect(conflict.errors).toEqual([{ attr: 'stroke', message: 'stroke: conflicts with explicit bind target "stroke:stroke:width"' }]);
     expect(conflict.node.attrs.stroke).toBe('{border.card}');
@@ -79,10 +99,10 @@ describe('composite Token shorthand', () => {
     expect(lower(rect)).toEqual({ node: rect, errors: [] });
     expect(lower(rect).node).toBe(rect);
     expect(lower({ ...rect, attrs: { typography: 'body' } }).errors).toEqual([{ attr: 'typography', message: 'typography: expected a Token reference' }]);
-    const created = lower({ ...rect, attrs: { stroke: '{border.card}', effects: '{shadow.card}' } });
+    const created = lower({ ...rect, attrs: { stroke: '{border.card}', effects: '{effect.card}' } });
     expect(created.errors).toEqual([]);
     expect(created.node.attrs.stroke).toEqual([expect.objectContaining({ referenceId: 'stroke', weight: { kind: 'uniform', value: 3 } })]);
-    expect(created.node.attrs.effects).toHaveLength(2);
+    expect(created.node.attrs.effects).toHaveLength(1);
   });
 
 

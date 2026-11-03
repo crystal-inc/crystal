@@ -56,7 +56,11 @@ interface TokenRowViewProps {
   readonly moveTargets: readonly TokenSetOption[];
   readonly registerFlush: TokenEditorController['registerFlush'];
   readonly editing: ValueModeColumn | null;
-  readonly onOpen: (column: ValueModeColumn, anchor: DOMRect) => void;
+  readonly onOpen: (
+    column: ValueModeColumn,
+    anchor: DOMRect,
+    trigger: HTMLButtonElement,
+  ) => void;
   readonly onDone: (
     column: ValueModeColumn,
   ) => (move: CellDirection | null) => void;
@@ -111,7 +115,11 @@ function TokenRowView({
             if (button !== null && claimFocus(column)) button.focus();
           }}
           onClick={(event) =>
-            onOpen(column, event.currentTarget.getBoundingClientRect())
+            onOpen(
+              column,
+              event.currentTarget.getBoundingClientRect(),
+              event.currentTarget,
+            )
           }
         >
           {display}
@@ -149,7 +157,11 @@ function TokenRowView({
                 if (button && claimFocus('name')) button.focus();
               }}
               onClick={(event) =>
-                onOpen('name', event.currentTarget.getBoundingClientRect())
+                onOpen(
+                  'name',
+                  event.currentTarget.getBoundingClientRect(),
+                  event.currentTarget,
+                )
               }
             >
               <span className='truncate'>{path}</span>
@@ -191,7 +203,11 @@ interface TokenTableProps {
   readonly query: string;
   readonly editor: TokenEditorController;
   readonly newRow: NewRowRequest | null;
-  readonly onAddRow: (type: TokenType | null, anchor: DOMRect | null) => void;
+  readonly onAddRow: (
+    type: TokenType | null,
+    anchor: DOMRect | null,
+    trigger: HTMLElement,
+  ) => void;
   readonly onRowDone: (createdSetId: string | null) => void;
 }
 
@@ -212,9 +228,18 @@ export function TokenTable({
   const pillActions = useTokenPillActions(editor, listActions);
   const set = setId === null ? undefined : sets.get(setId);
   const entries = useSetTableEntries(setId);
+  const doc = useWorkspaceDoc();
+  const version = useTokenVersion();
   const sections = useMemo(
-    () => buildTokenTableSections(entries, query),
-    [entries, query],
+    () =>
+      buildTokenTableSections(
+        entries,
+        query,
+        doc.tokenStore.getFlatResolutionContext(),
+      ),
+    // `version` stands in for the flat context, which is read, not subscribed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [entries, query, doc, version],
   );
   const rowKeys = tokenRowKeys(sections);
   const byKey = new Map<string, EffectiveTokenEntry>(
@@ -237,8 +262,8 @@ export function TokenTable({
   } = useCellEditing({ rowKeys, columns: VALUE_MODE_COLUMNS, editable });
 
   const open =
-    (rowKey: string) => async (column: ValueModeColumn, anchor: DOMRect) => {
-      if (!(await editor.close())) return;
+    (rowKey: string) =>
+    async (column: ValueModeColumn, anchor: DOMRect, trigger: HTMLElement) => {
       const entry = byKey.get(rowKey);
       if (!entry) return;
       if (column === 'value' && !editsValueInline(entry.token)) {
@@ -247,9 +272,11 @@ export function TokenTable({
           tokenId: entry.token.id,
           path: entry.token.path,
           anchor,
+          trigger,
         });
         return;
       }
+      if (!(await editor.close())) return;
       openCell({ rowKey, column });
     };
   const done =
@@ -314,7 +341,13 @@ export function TokenTable({
                   </span>
                   <SectionAddButton
                     label={`Add ${section.label} token`}
-                    onClick={() => onAddRow(section.type, null)}
+                    onClick={(event) =>
+                      onAddRow(
+                        section.type,
+                        event.currentTarget.getBoundingClientRect(),
+                        event.currentTarget,
+                      )
+                    }
                   />
                 </div>
               </th>

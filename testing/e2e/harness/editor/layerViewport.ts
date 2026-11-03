@@ -115,6 +115,11 @@ export function createLayerViewport(
     window.rows.length > 0 || window.scrollHeight === window.clientHeight;
   const settled = (window: LayerWindow): Promise<LayerWindow> =>
     materialized(window) ? Promise.resolve(window) : viewport.readWindow();
+  const beginning = (window: LayerWindow) =>
+    window.scrollTop === 0 &&
+    (window.rows[0]?.position === 1 ||
+      (window.rows.length === 0 &&
+        window.scrollHeight === window.clientHeight));
   // One call owns mapping and any physical geometry, with fresh window guards.
   const observeControl = async <Value>(
     result: LayerPathResolution,
@@ -266,7 +271,20 @@ export function createLayerViewport(
         },
       ),
     async scrollTo(offset) {
-      return settled(await operation(offset, null));
+      const window = await settled(await operation(offset, null));
+      if (offset !== 0 || beginning(window)) return window;
+      // scrollTop changes before the browser delivers the scroll event that
+      // updates React's virtualized range. A nonempty old overscan window is
+      // materialized, but cannot establish the beginning of the public tree.
+      return waitUntilValue(
+        async () => observedValue(await viewport.readWindow()),
+        beginning,
+        {
+          description: 'first visible Main layers row after scrolling to zero',
+          timeout: 5000,
+          interval: 50,
+        },
+      );
     },
     async align(position) {
       return settled(await operation(null, position));
