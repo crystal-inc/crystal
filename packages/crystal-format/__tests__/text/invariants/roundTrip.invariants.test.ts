@@ -1,9 +1,9 @@
-import { it } from '@fast-check/vitest';
+import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
 import { documentEquals } from '../../../src/model/document';
 import { parse } from '../../../src/text/parse';
 import { print } from '../../../src/text/print';
-import { parseRichText, printRichText } from '../../../src/text/richText';
+import { canonicalizeTextDoc, parseRichText, printRichText } from '../../../src/text/richText';
 import { readAttrValue } from '../../../src/text/values';
 import { PROPERTY_TIMEOUT_MS, documentArb, textDocArb } from './_arbitraries';
 
@@ -42,4 +42,32 @@ it.prop([textDocArb], { numRuns: 200 })('rich text markup round-trips', (textDoc
   const parsed = parseRichText(printed, false);
   expect(parsed.errors).toEqual([]);
   expect(parsed.doc).toEqual(textDoc);
+}, PROPERTY_TIMEOUT_MS);
+
+
+it.prop([
+  fc.tuple(
+    fc.integer({ min: 0, max: 255 }),
+    fc.integer({ min: 0, max: 255 }),
+    fc.integer({ min: 0, max: 255 }),
+  ),
+  fc.integer({ min: 0, max: 10000000 }),
+], { numRuns: 100 })('live colour and spacing precision has a stable canonical rich-text round trip', ([r, g, b], spacing) => {
+  const doc = canonicalizeTextDoc({
+    type: 'doc',
+    content: [{
+      type: 'paragraph', attrs: { paragraphSpacing: spacing / 1000000 },
+      content: [{
+        type: 'text', text: 'Precise',
+        marks: [{ type: 'fills', attrs: { value: [{
+          referenceId: 'paint', paint: { type: 'solid', color: { r: r / 255, g: g / 255, b: b / 255, a: 1 } },
+          opacity: 1, visible: true,
+        }] } }],
+      }],
+    }],
+  });
+  expect(canonicalizeTextDoc(doc)).toEqual(doc);
+  const parsed = parseRichText(printRichText(doc), false);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.doc).toEqual(doc);
 }, PROPERTY_TIMEOUT_MS);

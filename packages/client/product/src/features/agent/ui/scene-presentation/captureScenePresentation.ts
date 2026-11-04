@@ -5,7 +5,7 @@ import {
 } from '../agentCanvasGeometry';
 import type { ScenePresentationBatch } from './AgentSceneAnimation';
 import { collectInsertedBlocks } from '../insert-reveal/collectInsertedBlocks';
-import { INSERTED_CONTENT_STAGGER_THRESHOLD } from '../insert-reveal/InsertedContentReveal';
+import { planInsertedContent } from '../insert-reveal/insertedContentPolicy';
 
 export type ScenePresentationReader = (
   ids: readonly string[],
@@ -85,15 +85,16 @@ export function captureScenePresentation(
       });
     }
     const inserted: ScenePresentationBatch['inserted'][number][] = [];
-    const blocks = collectInsertedBlocks(graph, (id) => before.has(id), ids);
-    const stagger = blocks.length >= INSERTED_CONTENT_STAGGER_THRESHOLD;
-    for (const id of blocks) {
+    const plan = planInsertedContent(
+      collectInsertedBlocks(graph, (id) => before.has(id), ids),
+    );
+    for (const { nodeId: id, revealStep } of plan.items) {
       if (emittedInsertions.has(id) || emittedInsertions.size >= 256) continue;
       const ancestors = graph.getAncestors(id);
       // Keep tiny ordinary inserts immediate. Do not consume their insertion fact:
       // a Hug height can resolve after this read and still require background-first reveal.
       if (
-        !stagger &&
+        !plan.sequential &&
         !ancestors.some(
           (ancestor) => backgrounds.has(ancestor.id) || isGrowing(ancestor.id),
         )
@@ -102,6 +103,7 @@ export function captureScenePresentation(
       emittedInsertions.add(id);
       inserted.push({
         nodeId: id,
+        revealStep,
         ancestorIds: ancestors.map((ancestor) => ancestor.id),
       });
     }

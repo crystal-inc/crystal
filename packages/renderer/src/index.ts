@@ -125,6 +125,8 @@ export {
   type SceneRasterizerRequestV1,
   type SceneRasterizerResultV1,
   type SceneRasterizerViewportV1,
+  type SceneRasterizerSelectionFitV1,
+  type SceneRasterizerSelectionFrameV1,
 } from './render-core/SceneRasterizer';
 export {
   createSceneRasterizer,
@@ -146,6 +148,7 @@ export type {
 } from './render-core/candidateRenderHost';
 export {
   prepareCandidateRenderGeometryWithMetrics,
+  prepareCandidateRenderGeometryReadWithMetrics,
   type CandidateRenderGeometryResultV1,
 } from './render-core/candidateRenderGeometry';
 export {

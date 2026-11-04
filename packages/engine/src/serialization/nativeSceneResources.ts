@@ -10,6 +10,7 @@ import {
   canonicalJsonStringify,
   cloneCanonicalJson,
   hashCanonicalJsonValue,
+  isCanonicalByteArray,
 } from '@repo/shared';
 import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
 import { validateToken } from './nativeSceneTokenValidation';
@@ -258,6 +259,7 @@ function bytes(value: unknown, label: string): asserts value is number[] {
     NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
     `${label} per-entry byte bound`,
   );
+  if (isCanonicalByteArray(value)) return;
   value.forEach((item, index) =>
     integer(item, `${label}[${index}] byte`, 0, 255),
   );
@@ -360,8 +362,7 @@ function validateResourceEntryShape(
       integer(entry.weight, `${label}.weight`, 1, 1000);
       if (entry.style !== 'normal' && entry.style !== 'italic')
         throw new Error(`${label}.style is unsupported`);
-      if ('subsetTag' in entry)
-        string(entry.subsetTag, `${label}.subsetTag`);
+      if ('subsetTag' in entry) string(entry.subsetTag, `${label}.subsetTag`);
       if ('isFallback' in entry && typeof entry.isFallback !== 'boolean')
         throw new Error(`${label}.isFallback must be a boolean`);
       bytes(entry.bytes, `${label}.bytes`);
@@ -612,16 +613,6 @@ export function decodeNativeSceneResourceBundle(
   ) {
     throw new Error('onLimitExceeded must be a function');
   }
-  // Additional caller limits must still be enforced even for a certified owner.
-  if (
-    maxBinaryResourceCount === undefined &&
-    maxBinaryResourceBytes === undefined &&
-    candidate !== null &&
-    typeof candidate === 'object' &&
-    verifiedResourceBundles.has(candidate)
-  ) {
-    return candidate as NativeSceneResourceBundleV2;
-  }
   const throwDecodeLimit = (
     limit: NativeSceneResourceDecodeLimitDetails['limit'],
     actual: number,
@@ -634,6 +625,42 @@ export function decodeNativeSceneResourceBundle(
     }
     throw new NativeSceneResourceDecodeLimitError(limit, actual, maximum);
   };
+  // Certification owns a defensively copied, deeply frozen value. New caller
+  // limits still apply, but inspect resource lengths instead of re-reading bytes.
+  if (
+    candidate !== null &&
+    typeof candidate === 'object' &&
+    verifiedResourceBundles.has(candidate)
+  ) {
+    const owned = candidate as NativeSceneResourceBundleV2;
+    let count = 0;
+    let bytes = 0;
+    for (const entries of [owned.fonts, owned.images]) {
+      count += entries.length;
+      if (
+        maxBinaryResourceCount !== undefined &&
+        count > maxBinaryResourceCount
+      )
+        throwDecodeLimit(
+          'binary-resource-count',
+          count,
+          maxBinaryResourceCount,
+        );
+      for (const entry of entries) {
+        bytes += entry.bytes.length;
+        if (
+          maxBinaryResourceBytes !== undefined &&
+          bytes > maxBinaryResourceBytes
+        )
+          throwDecodeLimit(
+            'binary-resource-bytes',
+            bytes,
+            maxBinaryResourceBytes,
+          );
+      }
+    }
+    return owned;
+  }
   let observedBinaryResourceCount = 0;
   let observedBinaryResourceBytes = 0;
   const topLevelArrayLimits = new Map<string, number>([

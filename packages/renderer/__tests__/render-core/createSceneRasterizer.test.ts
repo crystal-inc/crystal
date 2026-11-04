@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import type { ExportResult } from '@repo/engine/export';
 import * as shared from '@repo/shared';
 import { buildTextDocFragment } from '@repo/engine/nodes';
@@ -9,6 +10,7 @@ import {
   hashNativeSceneSnapshot,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { prepareCandidateRenderGeometryWithMetrics } from '../../src/render-core/candidateRenderGeometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
 import {
@@ -3141,4 +3143,289 @@ describe('createSceneRasterizer', () => {
       remove.mockRestore();
     }
   });
+});
+
+
+it('renders an ordinary eight-section page whose total text exceeds the interactive 4KiB slice', async () => {
+  const graph = createStandaloneSceneGraph();
+  const root = createNode('frame', { transform: { x: 0, y: 0, width: 1000, height: 2400 } });
+  root.id = 'full-page';
+  graph.addNode(root);
+  for (let section = 0; section < 8; section += 1) {
+    const frame = createNode('frame', { transform: { x: 0, y: section * 300, width: 1000, height: 300 } });
+    frame.id = `section-${section}`;
+    graph.addNode(frame, root.id);
+    for (let index = 0; index < 8; index += 1) {
+      const text = createNode('text', { transform: { x: 0, y: index * 30, width: 300, height: 20 } });
+      text.id = `copy-${section}-${index}`;
+      text.components.text!.autoResize = 'auto-height';
+      text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Regular coached classes throughout the week', marks: [] }] }]);
+      graph.addNode(text, frame.id);
+    }
+  }
+  const snapshot = encodeNativeSceneSnapshot(graph, [root.id]);
+  const original = JSON.stringify(snapshot);
+  let candidate: SceneGraph | undefined;
+  const measure = vi.fn((request: { revision: number }) => ({ revision: request.revision, logicalSize: { width: 260, height: 24 }, firstLine: { blockSize: 24, baselineFromTop: 19 } }));
+  const base = concreteSession();
+  const rasterizer = createProductionSceneRasterizer({ createSession: () => concreteSession({
+    registerResources(input) { candidate = input.graph; return base.readiness.registerResources(input); },
+    prepareGeometry() {
+      return prepareCandidateRenderGeometryWithMetrics(candidate!, { internFont: () => 17, measureText: measure });
+    },
+  }) });
+  const result = await rasterizer.rasterize({ materialization: { snapshot, snapshotHash: hashNativeSceneSnapshot(snapshot), resources: createNativeSceneResourceBundle({ schemaVersion: 2,
+    fonts: [{ id: 'inter', family: 'Inter', weight: 400, style: 'normal', bytes: [1] }], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [],
+  }) }, viewport: { width: 1000, height: 2400, scale: 0.5, contentsOnly: false, background: { kind: 'transparent' }, maxOutputBytes: 1000 } });
+  if (!result.ok) throw new Error(JSON.stringify(result.failures));
+  expect(result.ok).toBe(true);
+  expect(new Set(measure.mock.calls.map(([request]) => (request as { nodeId?: string }).nodeId)).size).toBe(64);
+  expect(JSON.stringify(snapshot)).toBe(original);
+});
+
+it('fits the entire selection after canonical text geometry grows the page, including its footer', async () => {
+  const graph = createStandaloneSceneGraph();
+  const root = createNode('frame', { transform: { x: -120, y: -40, width: 100, height: 30 } });
+  root.id = 'page';
+  root.components.children!.flexLayout = { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical', padding: { top: 0, left: 0, right: 0, bottom: 0 }, distribution: { mode: 'packed', gap: 0 }, sizing: { horizontal: 'fixed', vertical: 'hug' } };
+  graph.addNode(root);
+  const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 10 } });
+  text.id = 'wrapped-heading';
+  text.components.text!.autoResize = 'auto-height';
+  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'A heading that wraps', marks: [] }] }]);
+  graph.addNode(text, root.id);
+  const footer = createNode('frame', { transform: { x: 0, y: 10, width: 100, height: 20 } });
+  footer.id = 'footer-contact';
+  graph.addNode(footer, root.id);
+  const snapshot = encodeNativeSceneSnapshot(graph, [root.id]);
+  const before = JSON.stringify(snapshot);
+  graph.destroy();
+  let candidate: SceneGraph | undefined;
+  const base = concreteSession();
+  const applySnapshot = vi.fn<SceneRasterizerHostReadinessV1['applySnapshot']>((input) => {
+    expect(candidate!.getNode('footer-contact')!.components.transform.y).toBe(60);
+    expect(input.viewport).toMatchObject({ width: 100, height: 80, scale: 0.5 });
+    expect(candidate!.getNode('page')!.components.transform).toMatchObject({ x: 0, y: 0 });
+    return { rootBounds: [{ rootId: 'page', bounds: { width: 100, height: 80 } }], diagnostics: [] };
+  });
+  const composePng = vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>((_roots, viewport) => ({ pngBytes: new Uint8Array([1]), width: Math.ceil(viewport.width * viewport.scale), height: Math.ceil(viewport.height * viewport.scale), diagnostics: [] }));
+  const rasterizer = createProductionSceneRasterizer({ createSession: () => concreteSession({
+    registerResources(input) { candidate = input.graph; return base.readiness.registerResources(input); },
+    prepareGeometry() { return prepareCandidateRenderGeometryWithMetrics(candidate!, { internFont: () => 17, measureText: (request) => ({ revision: request.revision, logicalSize: { width: 180, height: 60 }, firstLine: { blockSize: 20, baselineFromTop: 15 } }) }); },
+    applySnapshot,
+  }, { composePng }) });
+  const result = await rasterizer.rasterize({
+    ...request(),
+    materialization: { snapshot, snapshotHash: hashNativeSceneSnapshot(snapshot), resources: createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [{ id: 'inter', family: 'Inter', weight: 400, style: 'normal', bytes: [1] }], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] }) },
+    selection: { rootIds: ['page'] },
+    framing: { kind: 'fit-selection', maxEdgePx: 50, maxScale: 2 },
+  });
+  expect(result).toMatchObject({ ok: true, artifact: { width: 50, height: 40, framing: { scale: 0.5, bounds: { x: -120, y: -40, width: 100, height: 80 } } } });
+  expect(applySnapshot).toHaveBeenCalledOnce();
+  expect(composePng).toHaveBeenCalledOnce();
+  expect(JSON.stringify(snapshot)).toBe(before);
+});
+
+it('records bounded lifecycle phase durations without snapshot content or additional clock reads', async () => {
+  const store = shared.installDevTrace();
+  try {
+    const local = successDependencies();
+    const result = await createProductionSceneRasterizer(adaptDependencies(local.dependencies)).rasterize(request());
+    expect(result.ok).toBe(true);
+    const phases = store.entries.filter((entry) => entry.event === 'design-agent.raster-phase');
+    expect(phases.map((entry) => entry.details.operation)).toEqual(['preflight', 'snapshot-decode', 'create-session', 'register-resources', 'prepare-geometry', 'apply-snapshot', 'settle-render', 'export-root', 'encode-png']);
+    for (const { details } of phases) {
+      expect(Object.keys(details).sort()).toEqual(['elapsedMs', 'operation', 'remainingMs', 'requestElapsedMs', 'requestId', 'status']);
+      expect(details.elapsedMs).toBeGreaterThanOrEqual(0);
+      expect(details.remainingMs).toBeGreaterThan(0);
+    }
+  } finally { store.dispose(); }
+});
+
+
+it.each([true, false])(
+  'prepares parent and sibling text under the candidate authority before exporting descendants (font available: %s)',
+  async (fontAvailable) => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame', {
+      transform: { x: 30, y: 40, width: 100, height: 100 },
+    });
+    parent.id = 'column';
+    parent.components.children!.flexLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'vertical',
+      padding: { top: 0, left: 0, right: 0, bottom: 0 },
+      distribution: { mode: 'packed', gap: 0 },
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
+    };
+    graph.addNode(parent);
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 10 },
+    });
+    text.id = 'context-heading';
+    text.components.text!.autoResize = 'auto-height';
+    text.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Context text changes sibling placement', marks: [] }] },
+    ]);
+    graph.addNode(text, parent.id);
+    for (const [id, height] of [
+      ['a', 80],
+      ['b', 120],
+    ] as const) {
+      const child = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height },
+      });
+      child.id = id;
+      graph.addNode(child, parent.id);
+    }
+    const snapshot = encodeNativeSceneSnapshot(graph, [parent.id]);
+    const before = JSON.stringify(snapshot);
+    graph.destroy();
+    let candidate: SceneGraph | undefined;
+    const base = concreteSession();
+    const createSession = vi.fn(() =>
+      concreteSession(
+        {
+          registerResources(input) {
+            candidate = input.graph;
+            expect(
+              input.requiredResources.map((resource) => resource.id),
+            ).toEqual(['context-font']);
+            return base.readiness.registerResources(input);
+          },
+          prepareGeometry() {
+            return prepareCandidateRenderGeometryWithMetrics(candidate!, {
+              internFont: () => 17,
+              measureText: (request) => ({
+                revision: request.revision,
+                logicalSize: { width: 100, height: 60 },
+                firstLine: { blockSize: 20, baselineFromTop: 15 },
+              }),
+            });
+          },
+          applySnapshot(input) {
+            expect(candidate!.getParent('b')?.id).toBe('column');
+            expect(candidate!.getNode('a')!.components.transform.y).toBe(60);
+            expect(candidate!.getNode('b')!.components.transform.y).toBe(140);
+            expect(input.selection.rootIds).toEqual(['a', 'b']);
+            expect(input.viewport).toMatchObject({
+              width: 100,
+              height: 200,
+              scale: 1,
+            });
+            return {
+              rootBounds: [
+                { rootId: 'a', bounds: { width: 100, height: 80 } },
+                { rootId: 'b', bounds: { width: 100, height: 120 } },
+              ],
+              diagnostics: [],
+            };
+          },
+        },
+        {
+          exportNode,
+          composePng: (_roots, viewport) => ({
+            pngBytes: new Uint8Array([1]),
+            width: Math.ceil(viewport.width * viewport.scale),
+            height: Math.ceil(viewport.height * viewport.scale),
+            diagnostics: [],
+          }),
+        },
+      ),
+    );
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+      () => ({
+        ok: true,
+        bytes: new Uint8Array([1]),
+        report: { outcomes: [] },
+      }),
+    );
+    const result = await createProductionSceneRasterizer({
+      createSession,
+    }).rasterize({
+      ...request(),
+      materialization: {
+        snapshot,
+        snapshotHash: hashNativeSceneSnapshot(snapshot),
+        resources: createNativeSceneResourceBundle({
+          schemaVersion: 2,
+          fonts: fontAvailable
+            ? [
+                {
+                  id: 'context-font',
+                  family: 'Inter',
+                  weight: 400,
+                  style: 'normal',
+                  bytes: [1],
+                },
+              ]
+            : [],
+          images: [],
+          tokenSets: [],
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
+        }),
+      },
+      selection: { rootIds: ['a', 'b'] },
+      layoutContext: 'snapshot',
+      framing: { kind: 'fit-selection', maxEdgePx: 500, maxScale: 1 },
+    });
+    if (fontAvailable) {
+      if (!result.ok) throw new Error(JSON.stringify(result.failures));
+      expect(result.artifact.framing).toMatchObject({
+        bounds: { x: 30, y: 100, width: 100, height: 200 },
+      });
+      expect(exportNode.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+    } else {
+      expect(result).toMatchObject({
+        ok: false,
+        failures: [{ kind: 'missing-font' }],
+      });
+      expect(createSession).not.toHaveBeenCalled();
+    }
+    expect(JSON.stringify(snapshot)).toBe(before);
+  },
+);
+
+
+it('captures a multi-root selection in one raster job when the host supports it', async () => {
+  const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
+  const composePng = vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
+  const exportSelectionPng = vi.fn<NonNullable<SceneRasterizerHostSessionV1['capture']['exportSelectionPng']>>(() => ({
+    pngBytes: new Uint8Array([1]), width: 100, height: 100, diagnostics: [],
+  }));
+  const base = concreteSession({}, { exportNode, composePng });
+  const session = { ...base, capture: { ...base.capture, exportSelectionPng } };
+  const result = await createProductionSceneRasterizer({ createSession: () => session }).rasterize(requestForRoots(['first', 'second']));
+  expect(result).toMatchObject({ ok: true, artifact: { rootIds: ['second', 'first'], width: 100, height: 100 } });
+  expect(exportSelectionPng).toHaveBeenCalledOnce();
+  expect(exportSelectionPng).toHaveBeenCalledWith(expect.objectContaining({ width: 100, height: 100 }), expect.any(AbortSignal), expect.any(Number));
+  expect(exportNode).not.toHaveBeenCalled();
+  expect(composePng).not.toHaveBeenCalled();
+});
+
+
+it('retains region capture semantics for a selection containing a Slice', async () => {
+  const graph = createStandaloneSceneGraph();
+  for (const [id, kind] of [['slice', 'slice'], ['frame', 'frame']] as const) {
+    const node = createNode(kind);
+    node.id = id;
+    graph.addNode(node);
+  }
+  const snapshot = encodeNativeSceneSnapshot(graph, ['slice', 'frame']);
+  graph.destroy();
+  const base = concreteSession();
+  const exportNode = vi.fn(base.capture.exportChannel.exportNode);
+  const exportSelectionPng = vi.fn<NonNullable<SceneRasterizerHostSessionV1['capture']['exportSelectionPng']>>();
+  const session = { ...base, capture: { ...base.capture, exportChannel: { exportNode }, exportSelectionPng } };
+  const original = request();
+  const result = await createProductionSceneRasterizer({ createSession: () => session }).rasterize({
+    ...original,
+    materialization: { ...original.materialization, snapshot, snapshotHash: hashNativeSceneSnapshot(snapshot) },
+    selection: { rootIds: ['slice', 'frame'] },
+  });
+  expect(result.ok).toBe(true);
+  expect(exportNode).toHaveBeenCalledTimes(2);
+  expect(exportSelectionPng).not.toHaveBeenCalled();
 });

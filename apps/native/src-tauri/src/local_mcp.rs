@@ -331,14 +331,23 @@ impl LocalMcpState {
     }
 
     pub fn shutdown(&self) {
-        if let Some(running) = self
-            .running
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-        {
-            crate::local_ai::stop_child(running.child);
-        }
+        shutdown_running(&self.running);
+    }
+
+    /// A live owner may wait for an in-flight control exchange and process exit.
+    /// Keep both blocking waits off the async command executor.
+    pub async fn shutdown_async(&self) -> Result<(), String> {
+        let running = self.running.clone();
+        tauri::async_runtime::spawn_blocking(move || shutdown_running(&running))
+            .await.map_err(|_| "MCP_PROCESS_STOP_FAILED".to_owned())
+    }
+}
+
+fn shutdown_running(running: &Mutex<Option<Running>>) {
+    // Retain ownership through termination so a replacement cannot overlap it.
+    let mut state = running.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(previous) = state.take() {
+        crate::local_ai::stop_child(previous.child);
     }
 }
 
@@ -372,19 +381,43 @@ pub async fn local_mcp_authorize_host(
 
 #[tauri::command]
 pub async fn local_mcp_stop(app: tauri::AppHandle) -> Result<(), String> {
-    // Process retirement can wait for an in-flight startup or child exit. The
-    // AppKit thread must remain free to process WebKit mouse acknowledgements.
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::startup::deactivate(&app);
-        app.state::<LocalMcpState>().shutdown();
-    })
-    .await
-    .map_err(|_| "MCP_PROCESS_STOP_FAILED".to_owned())
+    crate::startup::deactivate(&app).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::client_name;
+
+    #[test]
+    fn live_shutdown_keeps_the_async_caller_schedulable_while_control_is_busy() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let directory = tempfile::tempdir().unwrap();
+        let state = super::LocalMcpState::new(
+            directory.path().join("runtime"), directory.path().join("data"),
+            crate::build_identity::CANONICAL_APP_BUNDLE_ID.into(), None,
+        );
+        let running = state.running.clone();
+        let (locked, ready) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let control = std::thread::spawn(move || {
+            let _owner = running.lock().unwrap();
+            locked.send(()).unwrap();
+            // This models the running lock held by a control-pipe exchange.
+            wait.recv_timeout(Duration::from_secs(2)).is_ok()
+        });
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let (stopped, caller_released_control) = runtime.block_on(async {
+            futures_util::future::join(state.shutdown_async(), async {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                release.send(()).is_ok()
+            }).await
+        });
+        stopped.unwrap();
+        assert!(control.join().unwrap(), "control timed out before the async caller could release it");
+        assert!(caller_released_control, "MCP shutdown blocked its async caller on the control owner");
+    }
 
     #[test]
     fn registration_follows_each_app_identity() {

@@ -144,15 +144,9 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub async fn local_ai_dispose(app: tauri::AppHandle) -> Result<(), String> {
-    // Shutdown takes process locks and waits for child exit; keep those waits
-    // off AppKit while preserving completion as the disposal barrier.
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<file_previews::FilePreviewState>().bind(None);
-        app.state::<LocalAiProcessState>().shutdown();
-    })
-    .await
-    .map_err(|_| "LOCAL_AI_DISPOSE_FAILED".to_owned())
+pub async fn local_ai_dispose(files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    files.bind(None);
+    state.shutdown_async().await
 }
 
 #[tauri::command]
@@ -174,7 +168,7 @@ pub fn start_auth_discovery(app: &tauri::AppHandle) {
             .request(json!({"kind":"provider-auth-startup"}))
             .await;
         if !crate::startup::is_active(&app) {
-            app.state::<LocalAiProcessState>().shutdown();
+            let _ = app.state::<LocalAiProcessState>().shutdown_async().await;
         }
     });
 }

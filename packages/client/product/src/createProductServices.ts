@@ -1,3 +1,4 @@
+import { agentTurnIdFromModelInputId } from '@repo/api-contracts';
 import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentBytes';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
@@ -71,6 +72,7 @@ const LOCAL_AGENT_DOCUMENT_PROCEDURES: ReadonlySet<string> = new Set([
   'listSessions',
   'sendMessage',
   'events',
+  'eventsMany',
 ]);
 export class AgentDocumentOriginUnknownError extends Error {
   readonly code = 'AGENT_DOCUMENT_ORIGIN_UNKNOWN';
@@ -253,6 +255,7 @@ export function createProductServices(options: {
    * document waits until its replica is mirrored into the helper (and keeps it mirrored),
    * so it never reaches the helper first and fails as an unknown document.
    */
+  const localAgentRequests = new WeakMap<AbortSignal, AgentRequestCapture>();
   const localAgentRequestFor = (
     documentId: string | undefined,
     libraryId?: string,
@@ -270,6 +273,8 @@ export function createProductServices(options: {
         /* Metadata discovery is account-scoped, even before a document opens. */
       }
     }
+    const existing = captured && localAgentRequests.get(captured.signal);
+    if (existing) return existing;
     const signal = captured
       ? AbortSignal.any([lifetime.signal, captured.signal])
       : lifetime.signal;
@@ -287,7 +292,7 @@ export function createProductServices(options: {
         return localAgent.fetch(next);
       },
     };
-    return {
+    const request: AgentRequestCapture = {
       api: {
         agent: createLocalAgentClient(scoped, async (request) => {
           captured?.assertActive();
@@ -311,6 +316,9 @@ export function createProductServices(options: {
       upload: createLocalAgentUpload(scoped),
       uploadBaseUrl: 'http://local-agent',
     };
+    // Repeated captures of this exact registration share one cancellation owner and event source.
+    if (captured) localAgentRequests.set(captured.signal, request);
+    return request;
   };
   const localAgentRequest = localAgentRequestFor(undefined);
   let currentDocumentSync: DocumentSyncRuntime | null = null;
@@ -610,6 +618,15 @@ export function createProductServices(options: {
       : undefined;
     return {
       api: createHostedCatalogApi(scope, origin),
+      // Share only identical captured access contexts; never log this in-memory key.
+      eventScope: JSON.stringify([
+        scope.endpoint,
+        scope.userId,
+        scope.sessionId,
+        origin?.resource.kind ?? null,
+        origin?.resource.id ?? null,
+        origin?.linkId ?? null,
+      ]),
       getAuthorization: async () => {
         assertFull();
         const proof = await session.getRequestAuthorization();
@@ -621,6 +638,17 @@ export function createProductServices(options: {
   };
   const aiExecution = createAiExecutionService({
     localHost: options.localHost,
+    beforeAssignment: (assignment) => {
+      if (
+        assignment.settlementOnly ||
+        assignment.command.kind !== 'session.run-turn'
+      )
+        return true;
+      const turnId = agentTurnIdFromModelInputId(
+        assignment.command.turn.requestId,
+      );
+      return turnId === null || !agent.isStopping(turnId);
+    },
     session,
     api,
     principals,
@@ -640,6 +668,13 @@ export function createProductServices(options: {
       assertFull();
       return aiExecution.discoverDeviceModels();
     },
+    retryDeviceConnection: () => {
+      assertFull();
+      return aiExecution.retryDeviceConnection();
+    },
+    getDeviceConnectionStatus: () => aiExecution.getConnectionStatus(),
+    subscribeDeviceConnectionStatus: (listener) =>
+      aiExecution.subscribeConnectionStatus(listener),
     subscribeDeviceConnected: (listener) =>
       aiExecution.subscribeConnected(listener),
     uploadBaseUrl: env.VITE_API_URL,

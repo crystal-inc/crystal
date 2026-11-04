@@ -1,4 +1,7 @@
-import type { NativeSceneResourceBundleV2 } from '@repo/engine/serialization';
+import {
+  decodeNativeSceneResourceBundle,
+  type NativeSceneResourceBundleV2,
+} from '@repo/engine/serialization';
 
 import type { CandidateRenderRequiredResourceV1 } from './candidateRenderContracts';
 
@@ -18,13 +21,11 @@ export interface SceneFontKeyV1 {
 }
 
 export interface FrozenSceneFontResourceV1
-  extends SceneFontKeyV1,
-    CandidateRenderFontResourceV1 {
+  extends SceneFontKeyV1, CandidateRenderFontResourceV1 {
   readonly bytes: Uint8Array;
 }
 
-export interface FrozenSceneImageResourceV1
-  extends CandidateRenderImageResourceV1 {
+export interface FrozenSceneImageResourceV1 extends CandidateRenderImageResourceV1 {
   readonly bytes: Uint8Array;
 }
 
@@ -37,9 +38,16 @@ export interface FrozenSceneResourceSourceV1 {
   listImages(): readonly FrozenSceneImageResourceV1[];
 }
 
-function cloneFont(
-  font: FrozenSceneFontResourceV1,
-): FrozenSceneFontResourceV1 {
+const verifiedSources = new WeakSet<FrozenSceneResourceSourceV1>();
+
+/** Factory provenance proves that every lookup copies already-validated, privately owned bytes. */
+export function isVerifiedSceneResourceSource(
+  source: FrozenSceneResourceSourceV1,
+): boolean {
+  return verifiedSources.has(source);
+}
+
+function cloneFont(font: FrozenSceneFontResourceV1): FrozenSceneFontResourceV1 {
   return Object.freeze({ ...font, bytes: new Uint8Array(font.bytes) });
 }
 
@@ -66,8 +74,20 @@ function compareFonts(
 }
 
 export function createFrozenSceneResourceSource(
-  bundle: NativeSceneResourceBundleV2,
+  input: NativeSceneResourceBundleV2,
 ): FrozenSceneResourceSourceV1 {
+  // This source owns binary resources only; the collector separately resolves logical metadata.
+  const bundle = decodeNativeSceneResourceBundle({
+    schemaVersion: 2,
+    fonts: input.fonts,
+    images: input.images,
+    tokenSets: [],
+    tokenSetOrder: [],
+    tokenSetStatuses: {},
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
+  });
   const fonts = bundle.fonts
     .map(
       (font): FrozenSceneFontResourceV1 => ({
@@ -78,9 +98,7 @@ export function createFrozenSceneResourceSource(
         family: font.family,
         weight: font.weight,
         style: font.style,
-        ...(font.subsetTag === undefined
-          ? {}
-          : { subsetTag: font.subsetTag }),
+        ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
         ...(font.isFallback ? { isFallback: true } : {}),
         bytes: new Uint8Array(font.bytes),
       }),
@@ -121,5 +139,7 @@ export function createFrozenSceneResourceSource(
     listFonts: () => Object.freeze(fonts.map(cloneFont)),
     listImages: () => Object.freeze(images.map(cloneImage)),
   };
-  return Object.freeze(source);
+  Object.freeze(source);
+  verifiedSources.add(source);
+  return source;
 }

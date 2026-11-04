@@ -1,7 +1,17 @@
+import type { RasterExportGeometry } from '@repo/engine/export';
+
 export type ExportRequest =
   | {
       readonly kind: 'node';
       readonly nodeId: number;
+      readonly scale: number;
+      readonly format: number;
+      readonly quality: number;
+      readonly contentsOnly: boolean;
+    }
+  | {
+      readonly kind: 'selection';
+      readonly nodeIds: readonly number[];
       readonly scale: number;
       readonly format: number;
       readonly quality: number;
@@ -26,6 +36,7 @@ export type ExportRequest =
 export type TransportOutcome =
   | {
       readonly kind: 'completed';
+      readonly geometry?: RasterExportGeometry;
       readonly bytes: Uint8Array;
       /**
        * render-core's degradation report as JSON, for the formats that produce

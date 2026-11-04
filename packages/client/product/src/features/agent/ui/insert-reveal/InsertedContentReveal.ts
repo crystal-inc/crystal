@@ -1,12 +1,11 @@
 import type { SceneReveal } from '@repo/renderer';
+import type { PlannedInsertion } from './insertedContentPolicy';
 
-export interface InsertedContent {
-  readonly nodeId: string;
+export interface InsertedContent extends PlannedInsertion {
   readonly ancestorIds: readonly string[];
 }
 export const INSERTED_CONTENT_FADE_MS = 150;
 export const INSERTED_CONTENT_INTERVAL_MS = 2000;
-export const INSERTED_CONTENT_STAGGER_THRESHOLD = 3;
 export const MAX_INSERTED_CONTENT_WAIT_MS = 10 * INSERTED_CONTENT_INTERVAL_MS;
 const MAX_INSERTED_ROOTS = 128;
 type GrowthBarrier = (ids: readonly string[]) => number;
@@ -66,7 +65,11 @@ export function createInsertedContentReveal() {
         tracks.clear();
         return;
       }
-      const stagger = incoming.length >= INSERTED_CONTENT_STAGGER_THRESHOLD;
+      const steps = [...new Set(incoming.map((item) => item.revealStep))].sort(
+        (a, b) => a - b,
+      );
+      const stepIndices = new Map(steps.map((step, index) => [step, index]));
+      const stagger = steps.length > 1;
       const scopes = new Set(incoming.map(scopeOf));
       let tail = -Infinity;
       for (const item of tracks.values())
@@ -81,15 +84,15 @@ export function createInsertedContentReveal() {
         ? Math.min(
             INSERTED_CONTENT_INTERVAL_MS,
             Math.max(0, now + MAX_INSERTED_CONTENT_WAIT_MS - start) /
-              (incoming.length - 1),
+              (steps.length - 1),
           )
         : 0;
-      incoming.forEach((item, index) =>
+      incoming.forEach((item) =>
         tracks.set(item.nodeId, {
           ...item,
           showAt: Math.min(
             now + MAX_INSERTED_CONTENT_WAIT_MS,
-            start + index * interval,
+            start + stepIndices.get(item.revealStep)! * interval,
           ),
           barrier: growthBarrier(item.ancestorIds),
         }),

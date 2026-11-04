@@ -15,7 +15,14 @@ import {
   type ResolvedSceneTarget,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
-import { singleSelectedTarget } from '../selection/projectSceneSelection';
+import {
+  singleSelectedTarget,
+  type RendererSceneRead,
+} from '../selection/projectSceneSelection';
+import {
+  createInstanceTextLayoutProjection,
+  instanceLayoutNodeProjector,
+} from './sceneGeometry/instanceTextLayoutProjection';
 import { effectiveSceneGraph } from '../rendering/helpers/effectiveSceneGraph';
 import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 import { projectWireAutoLayout } from '../render-core/delta/projectWireAutoLayout';
@@ -88,13 +95,21 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
       context.state.getGraph(),
       context.localScene,
     );
-    const read = {
+    const textProjection = createInstanceTextLayoutProjection(
+      context.getTextLayoutMetricsProvider?.(),
+    );
+    const read: RendererSceneRead = {
+      projectLayoutNode: instanceLayoutNodeProjector(textProjection),
       graph,
       pageId: context.state.getActivePageId(),
       components: context.state.getComponentIndex(),
     };
     const resolved = resolveSceneTarget({ ...read, target: request.target });
-    if (!resolved) return [];
+    if (
+      !resolved ||
+      textProjection?.deferredInstanceIds.size ||
+      textProjection?.refusedKeys.size
+    ) return [];
     // Follow canonical occurrence parents too: a virtual layer's lock need not
     // exist in the physical page graph.
     let ancestor: ResolvedSceneTarget | undefined = resolved;
@@ -159,14 +174,21 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
       (n) => patches.get(n.id) ?? n,
     );
     try {
+      // Prospective sizing is a different read; keep its cache separate while sharing admission.
+      textProjection?.projectedNodes.clear();
       const projected = projectWireAutoLayout(
         inputs,
         graph,
         read,
         context.localScene,
+        textProjection,
       );
       // A preview boundary measured from unsolved geometry would be a guess.
-      if (!projected.converged) return [];
+      if (
+        !projected.converged ||
+        textProjection?.deferredInstanceIds.size ||
+        textProjection?.refusedKeys.size
+      ) return [];
       for (const [id, value] of projected.nodes) patches.set(id, value);
       const previewGraph = projectedSceneGraph(
         graph,

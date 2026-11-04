@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import type { ProductAccess } from '@repo/api-contracts';
+import { useMountEffect } from '@repo/shared/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ProductAccessProvider } from '@/features/product-access/ProductAccessProvider';
 import {
   useProductAccess,
@@ -189,3 +191,206 @@ it('revalidates access in an active window without waiting for a focus event', a
     vi.useRealTimers();
   }
 });
+
+/** A mounted task owner: replacing its runtime aborts real work, even if the UI looks identical. */
+function RunningTask({ started }: { started(signal: AbortSignal): void }) {
+  useMountEffect(() => {
+    const owner = new AbortController();
+    started(owner.signal);
+    return () => owner.abort();
+  });
+  return <p>Task is working</p>;
+}
+
+it.each([
+  new TypeError('Failed to fetch'),
+  new TypeError('Load failed'),
+  Object.assign(new Error('Could not verify product access'), { status: 503 }),
+])(
+  'keeps the verified runtime and its active task mounted through transient refresh failure: %s',
+  async (failure) => {
+    const { ProductAccessBoundary } =
+      await import('@/features/product-access/ProductAccessBoundary');
+    const { signedInProductAuth } = await import('../auth/_testProductRuntime');
+    const base = signedInProductAuth();
+    const verified = {
+      ...base.session.getSnapshot(),
+      expiresAt: Date.now() + 60_000,
+    };
+    const access = {
+      schemaVersion: 1 as const,
+      userId: 'test-user',
+      edition: 'pro' as const,
+      revision: '1',
+    };
+    const read = vi.fn(async (): Promise<ProductAccess> => access);
+    const auth = {
+      ...base,
+      session: { ...base.session, getSnapshot: () => verified },
+      access: { read },
+    };
+    const owners: AbortSignal[] = [];
+    const view = render(
+      <ProductAccessBoundary auth={auth}>
+        {() => <RunningTask started={(signal) => owners.push(signal)} />}
+      </ProductAccessBoundary>,
+    );
+    await screen.findByText('Task is working');
+    expect(owners).toHaveLength(1);
+    read.mockRejectedValueOnce(failure);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(owners[0]!.aborted).toBe(false);
+    expect(screen.getByText('Task is working')).toBeTruthy();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(owners).toHaveLength(1);
+    expect(owners[0]!.aborted).toBe(false);
+    view.unmount();
+    expect(owners[0]!.aborted).toBe(true);
+  },
+);
+
+it('retires a verified runtime on authoritative denial and never resurrects its old grant after a later outage', async () => {
+  const { ProductAccessBoundary } =
+    await import('@/features/product-access/ProductAccessBoundary');
+  const { signedInProductAuth } = await import('../auth/_testProductRuntime');
+  const base = signedInProductAuth();
+  const verified = {
+    ...base.session.getSnapshot(),
+    expiresAt: Date.now() + 60_000,
+  };
+  const access = {
+    schemaVersion: 1 as const,
+    userId: 'test-user',
+    edition: 'pro' as const,
+    revision: '1',
+  };
+  const read = vi.fn(async (): Promise<ProductAccess> => access);
+  const auth = {
+    ...base,
+    session: { ...base.session, getSnapshot: () => verified },
+    access: { read },
+  };
+  const owners: AbortSignal[] = [];
+  render(
+    <ProductAccessBoundary auth={auth}>
+      {() => <RunningTask started={(signal) => owners.push(signal)} />}
+    </ProductAccessBoundary>,
+  );
+  await screen.findByText('Task is working');
+  read.mockRejectedValueOnce(
+    Object.assign(new Error('Could not verify product access'), {
+      status: 403,
+    }),
+  );
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(owners[0]!.aborted).toBe(true);
+  expect(screen.queryByText('Task is working')).toBeNull();
+  read.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(screen.queryByText('Task is working')).toBeNull();
+  expect(owners).toHaveLength(1);
+});
+
+it.each([
+  'expired',
+  'signed-out',
+  'another-account',
+  'another-session',
+  'malformed',
+  'malformed-runtime',
+  'malformed-network-proof',
+  'malformed-network-json',
+  'malformed-network-cause',
+  'malformed-network-string',
+] as const)(
+  'retires active work instead of retaining a stale proof when %s',
+  async (change) => {
+    const { ProductAccessBoundary } =
+      await import('@/features/product-access/ProductAccessBoundary');
+    const { signedInProductAuth } = await import('../auth/_testProductRuntime');
+    const { productAccessSchema } = await import('@repo/api-contracts');
+    const base = signedInProductAuth();
+    const initial = base.session.getSnapshot();
+    if (initial.status !== 'authenticated')
+      throw new Error('Expected authenticated fixture');
+    const verified = { ...initial, expiresAt: Date.now() + 60_000 };
+    let owner: import('@/features/auth/authSession').BrowserAuthSnapshot =
+      verified;
+    const access = {
+      schemaVersion: 1 as const,
+      userId: 'test-user',
+      edition: 'pro' as const,
+      revision: '1',
+    };
+    const read = vi.fn(async (): Promise<ProductAccess> => access);
+    const auth = {
+      ...base,
+      session: { ...base.session, getSnapshot: () => owner },
+      access: { read },
+    };
+    const tasks: AbortSignal[] = [];
+    render(
+      <ProductAccessBoundary auth={auth}>
+        {() => <RunningTask started={(signal) => tasks.push(signal)} />}
+      </ProductAccessBoundary>,
+    );
+    await screen.findByText('Task is working');
+    if (change === 'expired')
+      owner = { ...verified, expiresAt: Date.now() - 1 };
+    else if (change === 'signed-out') owner = { status: 'unauthenticated' };
+    else if (change === 'another-account')
+      owner = {
+        ...verified,
+        principal: { ...verified.principal, userId: 'other-user' },
+      };
+    else if (change === 'another-session')
+      owner = {
+        ...verified,
+        principal: { ...verified.principal, sessionId: 'other-session' },
+      };
+    if (change === 'malformed')
+      read.mockImplementationOnce(async () =>
+        productAccessSchema.parse({ schemaVersion: 99 }),
+      );
+    else if (change === 'malformed-runtime')
+      read.mockRejectedValueOnce(
+        new TypeError('Invalid product access response'),
+      );
+    else if (change === 'malformed-network-proof')
+      read.mockImplementationOnce(async () =>
+        productAccessSchema.parse({
+          ...access,
+          network: 'invalid proof field',
+        }),
+      );
+    else if (change === 'malformed-network-json')
+      read.mockRejectedValueOnce(
+        new SyntaxError('Unexpected network token in JSON'),
+      );
+    else if (change === 'malformed-network-cause')
+      read.mockRejectedValueOnce(
+        new Error('Network request failed', {
+          cause: new SyntaxError('Invalid JSON proof'),
+        }),
+      );
+    else if (change === 'malformed-network-string')
+      read.mockRejectedValueOnce('invalid network proof');
+    else read.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(tasks[0]!.aborted).toBe(true);
+    expect(screen.queryByText('Task is working')).toBeNull();
+    expect(tasks).toHaveLength(1);
+  },
+);

@@ -551,3 +551,124 @@ it.each(['closed', 'reconnecting'] as const)(
     stream.dispose();
   },
 );
+
+it('preserves a running turn when reconnect retries run out and retries the same cursor once on repeated Retry', async () => {
+  vi.useFakeTimers();
+  let attempt = 0;
+  let release!: () => void;
+  let recovered = false;
+  const open = vi.fn<OpenAgentEvents>(async (since, signal) => {
+    attempt += 1;
+    if (attempt === 1)
+      return (async function* () {
+        yield event(1, { kind: 'turn.started', ordinal: 1 });
+        yield { kind: 'caught-up' as const, seq: 1 };
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      })();
+    if (!recovered) throw new TypeError('fetch failed');
+    return (async function* () {
+      yield { kind: 'caught-up' as const, seq: since };
+      yield* hangUntil(signal);
+    })();
+  });
+  const stream = createAgentTimelineStream({ open });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+    await vi.runAllTimersAsync();
+    expect(open).toHaveBeenCalledTimes(5);
+    expect(stream.getSnapshot().connection).toBe('lost');
+    expect(stream.getSnapshot().timeline.turns[0]?.phase).toBe('running');
+    expect(stream.getSnapshot().timeline.turns[0]?.endedAtMs).toBeNull();
+    recovered = true;
+    stream.retryConnection();
+    stream.retryConnection();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(open).toHaveBeenCalledTimes(6);
+    expect(open).toHaveBeenLastCalledWith(1, expect.any(AbortSignal));
+    expect(stream.getSnapshot().connection).toBe('live');
+  } finally {
+    stream.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it.each(['caught-up', 'stream.ready', 'duplicate-event'] as const)(
+  'exhausts retries when connections only replay %s and close',
+  async (marker) => {
+    vi.useFakeTimers();
+    const open = vi.fn<OpenAgentEvents>(async () =>
+      (async function* () {
+        yield event(1, { kind: 'turn.started', ordinal: 1 });
+        if (marker === 'caught-up')
+          yield { kind: 'caught-up' as const, seq: 1 };
+        else if (marker === 'stream.ready')
+          yield event(1, { kind: 'stream.ready' });
+      })(),
+    );
+    const stream = createAgentTimelineStream({ open });
+    try {
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(open).toHaveBeenCalledTimes(5);
+      expect(stream.getSnapshot().connection).toBe('lost');
+      expect(stream.getSnapshot().timeline.turns[0]?.phase).toBe('running');
+    } finally {
+      stream.dispose();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('does not create a reconnect wait when a subscriber disposes on its reconnecting publication', async () => {
+  vi.useFakeTimers();
+  const sleep = vi.fn(async () => undefined);
+  const open = vi.fn<OpenAgentEvents>(async () => {
+    throw new TypeError('fetch failed');
+  });
+  const stream = createAgentTimelineStream({ open, sleep });
+  stream.subscribe(() => {
+    if (stream.getSnapshot().connection === 'reconnecting') stream.dispose();
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    stream.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it('rearms automatic retries when genuinely new timeline progress arrives', async () => {
+  vi.useFakeTimers();
+  let attempt = 0;
+  const open = vi.fn<OpenAgentEvents>(async () =>
+    (async function* () {
+      attempt += 1;
+      yield event(1, { kind: 'turn.started', ordinal: 1 });
+      if (attempt === 3)
+        yield event(2, {
+          kind: 'message.completed',
+          step: 0,
+          text: 'New progress',
+        });
+      yield { kind: 'caught-up' as const, seq: attempt >= 3 ? 2 : 1 };
+    })(),
+  );
+  const stream = createAgentTimelineStream({
+    open,
+    reconnectDelaysMs: [10, 20],
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(200);
+    expect(open).toHaveBeenCalledTimes(5);
+    expect(stream.getSnapshot().connection).toBe('lost');
+    expect(stream.getSnapshot().timeline.lastSeq).toBe(2);
+  } finally {
+    stream.dispose();
+    vi.useRealTimers();
+  }
+});

@@ -10,6 +10,7 @@ import {
   type ComponentIndexReader,
   type EffectiveNodeBox,
   type ResolvedSceneTarget,
+  type ResolveInstanceTreeInput,
   type SceneGraphLike,
   type SceneTarget,
   type SceneTargetKey,
@@ -28,6 +29,7 @@ export interface RendererSceneRead {
   readonly pageId: string;
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
+  readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
 }
 
 export type SelectionEligibility<T> =

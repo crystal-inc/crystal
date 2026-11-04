@@ -28,6 +28,7 @@ import {
 } from '@repo/engine/nodes';
 import type { EditorView } from 'prosemirror-view';
 import { LocalScene } from '@repo/engine/scene';
+import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
 import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
 import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -760,9 +761,13 @@ describe('text editor pointer hit-testing', () => {
     const host = view.dom.parentElement as HTMLElement;
     stubHostGeometry(host, view.dom as HTMLElement);
 
-    const pointerDown = firePointer(view.dom, 'pointerdown', 20, 5, {
-      detail: 2,
-    });
+    const pointerDown = firePointer(
+      view.dom,
+      'pointerdown',
+      20 * DEFAULT_VIEWPORT.scale,
+      5 * DEFAULT_VIEWPORT.scale,
+      { detail: 2 },
+    );
 
     expect(pointerDown.defaultPrevented).toBe(true);
     expect(view.state.selection.empty).toBe(false);
@@ -779,16 +784,9 @@ describe('text editor pointer hit-testing', () => {
     // selectionDecoration's screenToLocal callback recovers the transform
     // origin from the host AABB and analytically inverts scale + rotation.
     //
-    // Default viewport: { x: 0, y: 0, scale: 1.25 } (see DEFAULT_VIEWPORT).
-    // Forward projection for a 90° CW rotation around screen origin
-    // (worldX * scale + viewportX, worldY * scale + viewportY):
-    //   screen = (originX + scale * (cos(90°)*lx - sin(90°)*ly),
-    //             originY + scale * (sin(90°)*lx + cos(90°)*ly))
-    // For local (1, 0) with origin (125, 125) and scale 1.25:
-    //   screen = (125 + 1.25 * (0 - 0), 125 + 1.25 * (1 + 0))
-    //          = (125, 126.25)
-    // A click at that screen position should map back to local (1, 0)
-    // which lands at line 0 start (pmPos 1).
+    // Project local (1, 0) through the current default zoom and 90° rotation.
+    // It must recover the first line's start regardless of the app's default zoom.
+    const scale = DEFAULT_VIEWPORT.scale;
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -826,14 +824,14 @@ describe('text editor pointer hit-testing', () => {
     const host = view.dom.parentElement as HTMLElement;
     host.getBoundingClientRect = () =>
       ({
-        left: 62.5,
-        top: 125,
-        width: 62.5,
-        height: 250,
-        right: 125,
-        bottom: 375,
-        x: 62.5,
-        y: 125,
+        left: 50 * scale,
+        top: 100 * scale,
+        width: 50 * scale,
+        height: 200 * scale,
+        right: 100 * scale,
+        bottom: 300 * scale,
+        x: 50 * scale,
+        y: 100 * scale,
         toJSON() {},
       }) as DOMRect;
     Object.defineProperty(view.dom, 'offsetWidth', {
@@ -841,8 +839,8 @@ describe('text editor pointer hit-testing', () => {
       value: DOM_WIDTH,
     });
 
-    // Click at screen (125, 126.25) → local (1, 0) → line 0 start (pmPos 1).
-    firePointer(view.dom, 'pointerdown', 125, 126.25);
+    // Screen point → local (1, 0) → line 0 start (pmPos 1).
+    firePointer(view.dom, 'pointerdown', 100 * scale, 101 * scale);
 
     const { from, to } = view.state.selection;
     expect(from).toBe(to);

@@ -48,6 +48,7 @@ export type AtomicTokenType =
   | 'borderRadius'
   | 'strokeWidth'
   | 'fontSize'
+  | 'lineHeight'
   | 'letterSpacing'
   | 'fontFamily'
   | 'fontWeight'
@@ -205,6 +206,7 @@ export type TokenValue =
   | PrimitiveTokenValue<'borderRadius'>
   | PrimitiveTokenValue<'strokeWidth'>
   | PrimitiveTokenValue<'fontSize'>
+  | PrimitiveTokenValue<'lineHeight'>
   | PrimitiveTokenValue<'letterSpacing'>
   | PrimitiveTokenValue<'fontFamily'>
   | PrimitiveTokenValue<'fontWeight'>

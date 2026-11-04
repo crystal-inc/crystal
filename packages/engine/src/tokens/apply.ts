@@ -65,6 +65,7 @@ const DEFAULT_APPLY: Readonly<Record<TokenType, DefaultApplyPolicy>> = {
   borderRadius: { properties: ['cornerRadius.all'], spread: 'one' },
   strokeWidth: { properties: ['stroke.width'], spread: 'all' },
   fontSize: { properties: ['text.fontSize'], spread: 'one' },
+  lineHeight: { properties: ['text.lineHeight'], spread: 'one' },
   letterSpacing: { properties: ['text.letterSpacing'], spread: 'one' },
   fontFamily: { properties: ['text.fontFamily'], spread: 'one' },
   fontWeight: { properties: ['text.fontWeight'], spread: 'one' },

@@ -375,7 +375,7 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
             if crate::startup::is_active(&app) {
                 let _ = app.emit("crystal://provider-tools-ready", ());
             } else {
-                app.state::<super::LocalAiProcessState>().shutdown();
+                let _ = app.state::<super::LocalAiProcessState>().shutdown_async().await;
             }
         }
     });

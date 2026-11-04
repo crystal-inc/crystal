@@ -560,3 +560,14 @@ it.each([
     await unregister();
   },
 );
+
+it('an editor without authenticated MCP admission mounts without requiring auth services', async () => {
+  const doc = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'standalone-editor',
+    clientId: 1,
+  });
+  releases.push(() => doc.destroy());
+  render(<McpWorkspaceAttachment document={doc} />);
+  expect(mocks.connect).not.toHaveBeenCalled();
+  expect(mocks.acquire).not.toHaveBeenCalled();
+});

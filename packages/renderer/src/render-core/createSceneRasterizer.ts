@@ -5,9 +5,11 @@ import {
   type ExportReport,
   type ExportResult,
 } from '@repo/engine/export';
+import { fitSceneSelection } from './fitSceneSelection';
+import type { SceneRasterizerSelectionFrameV1 } from './SceneRasterizer';
 import { decodeNativeSceneSnapshot } from '@repo/engine/serialization';
 import type { SceneGraph } from '@repo/engine/scene';
-import { sha256Bytes } from '@repo/shared';
+import { sha256Bytes, devTrace, devTraceId } from '@repo/shared';
 import type {
   CandidateRasterizerFailureV1,
   CandidateRenderDiagnosticV1,
@@ -657,6 +659,7 @@ interface OwnedSession {
   readonly settleRender: SceneRasterizerHostReadinessV1['settleRender'];
   readonly exportNode: SceneRasterizerCaptureV1['exportChannel']['exportNode'];
   readonly composePng: SceneRasterizerCaptureV1['composePng'];
+  readonly exportSelectionPng?: SceneRasterizerCaptureV1['exportSelectionPng'];
   readonly dispose: SceneRasterizerHostSessionV1['dispose'];
 }
 
@@ -691,7 +694,10 @@ function snapshotGeometryResult(
       ['kind', 'passes', 'stages'],
       'geometry result.failure',
     );
-    const passes = finiteNumber(failure.passes, 'geometry result.failure.passes');
+    const passes = finiteNumber(
+      failure.passes,
+      'geometry result.failure.passes',
+    );
     if (!Number.isSafeInteger(passes) || passes <= 0) {
       throw new HostContractError('geometry result.failure.passes is invalid');
     }
@@ -731,7 +737,9 @@ function snapshotGeometryResult(
       'geometry result.failure.message',
     );
     if (message.length > MAX_ERROR_MESSAGE_CODE_UNITS) {
-      throw new HostContractError('geometry result.failure.message is too long');
+      throw new HostContractError(
+        'geometry result.failure.message is too long',
+      );
     }
     return Object.freeze({
       ok: false,
@@ -760,9 +768,10 @@ function snapshotSession(value: unknown): OwnedSession {
     ['registerResources', 'prepareGeometry', 'applySnapshot', 'settleRender'],
     'session.readiness',
   );
-  const capture = strictRecord(
+  const capture = strictRecordWithOptional(
     session.capture,
     ['exportChannel', 'composePng'],
+    ['exportSelectionPng'],
     'session.capture',
   );
   const exportChannel = strictRecord(
@@ -777,6 +786,10 @@ function snapshotSession(value: unknown): OwnedSession {
   const composePng = strictFunction(
     capture.composePng,
     'session.capture.composePng',
+  );
+  const exportSelectionPng = capture.exportSelectionPng === undefined ? undefined : strictFunction(
+    capture.exportSelectionPng,
+    'session.capture.exportSelectionPng',
   );
   const dispose = strictFunction(session.dispose, 'session.dispose');
   const registerResources = strictFunction(
@@ -815,6 +828,9 @@ function snapshotSession(value: unknown): OwnedSession {
     composePng: composePng.bind(
       session.capture,
     ) as SceneRasterizerCaptureV1['composePng'],
+    ...(exportSelectionPng ? {
+      exportSelectionPng: exportSelectionPng.bind(session.capture) as NonNullable<SceneRasterizerCaptureV1['exportSelectionPng']>,
+    } : {}),
     dispose: dispose.bind(value) as SceneRasterizerHostSessionV1['dispose'],
   });
 }
@@ -1175,6 +1191,7 @@ function createSceneRasterizerLifecycle(
 
   return Object.freeze({
     rasterize: async (request: unknown): Promise<SceneRasterizerResultV1> => {
+      const traceStartedAt = performance.now();
       let start: number;
       try {
         start = now();
@@ -1212,11 +1229,36 @@ function createSceneRasterizerLifecycle(
           callerListener(new Event('abort'));
       }
 
+      const traceId = devTraceId('raster');
+      let phaseStartedAt = traceStartedAt;
+      const tracePhase = (operation: string, status: string): void => {
+        const traceNow = performance.now();
+        try {
+          devTrace('design-agent.raster-phase', {
+            requestId: traceId,
+            operation,
+            status,
+            elapsedMs: traceNow - phaseStartedAt,
+            requestElapsedMs: traceNow - traceStartedAt,
+            remainingMs: Math.max(
+              0,
+              prepared.timeoutMs - (traceNow - traceStartedAt),
+            ),
+          });
+        } catch {
+          /* Diagnostics cannot fail a render. */
+        }
+        phaseStartedAt = traceNow;
+      };
+      tracePhase('preflight', 'value');
+      let viewport = prepared.viewport;
+      let framing: SceneRasterizerSelectionFrameV1 | undefined;
       let graph: SceneGraph | undefined;
       let session: OwnedSession | undefined;
       const finishFailure = async (
         failures: readonly import('./SceneRasterizer').SceneRasterizerBoundaryFailureV1[],
       ): Promise<SceneRasterizerResultV1> => {
+        tracePhase('terminal', 'failed');
         const interrupted = failures.some(
           (failure) =>
             failure.kind === 'cancelled' ||
@@ -1266,6 +1308,7 @@ function createSceneRasterizerLifecycle(
           ]);
         }
 
+        tracePhase('snapshot-decode', 'value');
         let preparedGraphVersion = graph.getVersion();
         if (testingProjection) {
           let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
@@ -1361,6 +1404,7 @@ function createSceneRasterizerLifecycle(
         const sessionStage = isStageResultPromise(pendingSessionStage)
           ? await pendingSessionStage
           : pendingSessionStage;
+        tracePhase('create-session', sessionStage.status);
         if (sessionStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1429,6 +1473,7 @@ function createSceneRasterizerLifecycle(
         const registerStage = isStageResultPromise(pendingRegisterStage)
           ? await pendingRegisterStage
           : pendingRegisterStage;
+        tracePhase('register-resources', registerStage.status);
         if (registerStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1512,6 +1557,7 @@ function createSceneRasterizerLifecycle(
           const geometryStage = isStageResultPromise(pendingGeometryStage)
             ? await pendingGeometryStage
             : pendingGeometryStage;
+          tracePhase('prepare-geometry', geometryStage.status);
           if (geometryStage.status !== 'value') {
             return await finishFailure([
               stageFailure(
@@ -1546,6 +1592,20 @@ function createSceneRasterizerLifecycle(
           preparedGraphVersion = graph.getVersion();
         }
 
+        if (prepared.framing) {
+          const fitted = fitSceneSelection(
+            graph,
+            prepared.selection.rootIds,
+            prepared.nodeIds,
+            viewport,
+            prepared.framing,
+          );
+          if (!fitted.ok) return await finishFailure([fitted.error]);
+          viewport = fitted.viewport;
+          framing = fitted.framing;
+          preparedGraphVersion = graph.getVersion();
+        }
+
         const beforeApply = boundaryStatus(context);
         if (beforeApply !== 'ok') {
           return await finishFailure([
@@ -1554,7 +1614,7 @@ function createSceneRasterizerLifecycle(
         }
         const applyInput = Object.freeze({
           selection: prepared.selection,
-          viewport: prepared.viewport,
+          viewport,
           signal: controller.signal,
           remainingMs: context.deadline - context.lastNow,
         });
@@ -1580,6 +1640,7 @@ function createSceneRasterizerLifecycle(
         const applyStage = isStageResultPromise(pendingApplyStage)
           ? await pendingApplyStage
           : pendingApplyStage;
+        tracePhase('apply-snapshot', applyStage.status);
         if (applyStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1666,6 +1727,7 @@ function createSceneRasterizerLifecycle(
         const settleStage = isStageResultPromise(pendingSettleStage)
           ? await pendingSettleStage
           : pendingSettleStage;
+        tracePhase('settle-render', settleStage.status);
         if (settleStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1732,7 +1794,16 @@ function createSceneRasterizerLifecycle(
         const exportDiagnostics: CandidateRenderDiagnosticV1[] = [];
         let retainedRootBytes = 0;
         let retainedOutcomeCount = 0;
-        for (const [index, rootId] of prepared.selection.rootIds.entries()) {
+        // One raster owns shared fractional pixels. Hosts without selection capture
+        // retain the independently exported, strictly disjoint composition contract.
+        // A Slice is a document-region crop, rather than an isolated subtree.
+        const captureGraph = graph;
+        const jointCapture = prepared.selection.rootIds.length > 1 &&
+          prepared.selection.rootIds.every((id) => captureGraph.getNode(id)?.type !== 'slice')
+          ? session.exportSelectionPng
+          : undefined;
+        const individualRoots = jointCapture ? [] : prepared.selection.rootIds;
+        for (const [index, rootId] of individualRoots.entries()) {
           const beforeExport = boundaryStatus(context);
           if (beforeExport !== 'ok') {
             return await finishFailure([
@@ -1743,12 +1814,12 @@ function createSceneRasterizerLifecycle(
           let rawExport: ExportResult | Promise<ExportResult>;
           try {
             rawExport = session.exportNode(rootId, {
-              scale: prepared.viewport.scale,
+              scale: viewport.scale,
               format: 'png',
-              contentsOnly: prepared.viewport.contentsOnly,
+              contentsOnly: viewport.contentsOnly,
               bounds: applied.rootBounds[index]!.bounds,
               limits: {
-                maxBytes: prepared.viewport.maxOutputBytes,
+                maxBytes: viewport.maxOutputBytes,
                 maxPixels: CANDIDATE_RENDER_LIMITS.maxPixels,
                 maxMs: remaining,
               },
@@ -1774,6 +1845,7 @@ function createSceneRasterizerLifecycle(
           const exportStage = isStageResultPromise(pendingExportStage)
             ? await pendingExportStage
             : pendingExportStage;
+          tracePhase('export-root', exportStage.status);
           if (exportStage.status !== 'value') {
             return await finishFailure([
               stageFailure(
@@ -1797,7 +1869,7 @@ function createSceneRasterizerLifecycle(
           try {
             exported = snapshotExportResult(
               exportStage.value,
-              prepared.viewport.maxOutputBytes,
+              viewport.maxOutputBytes,
               retainedRootBytes,
               prepared.nodeIds.length - retainedOutcomeCount,
               nodeIds,
@@ -1871,11 +1943,13 @@ function createSceneRasterizerLifecycle(
           | SceneRasterizerComposeResultV1
           | Promise<SceneRasterizerComposeResultV1>;
         try {
-          rawComposition = session.composePng(
-            composerInput,
-            prepared.viewport,
-            controller.signal,
-          );
+          rawComposition = jointCapture
+            ? jointCapture(
+                viewport,
+                controller.signal,
+                context.deadline - context.lastNow,
+              )
+            : session.composePng(composerInput, viewport, controller.signal);
         } catch (error) {
           const status = boundaryStatus(context);
           if (status !== 'ok') {
@@ -1895,6 +1969,7 @@ function createSceneRasterizerLifecycle(
         const compositionStage = isStageResultPromise(pendingCompositionStage)
           ? await pendingCompositionStage
           : pendingCompositionStage;
+        tracePhase('encode-png', compositionStage.status);
         if (compositionStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1919,7 +1994,7 @@ function createSceneRasterizerLifecycle(
         try {
           composition = snapshotComposeResult(
             compositionStage.value,
-            prepared.viewport.maxOutputBytes,
+            viewport.maxOutputBytes,
           );
         } catch (error) {
           const status = boundaryStatus(context);
@@ -1970,6 +2045,7 @@ function createSceneRasterizerLifecycle(
           width: composition.width,
           height: composition.height,
           renderer: session.renderer,
+          ...(framing ? { framing } : {}),
           diagnostics: Object.freeze([
             ...collectionReadiness.diagnostics,
             ...applied.diagnostics,
