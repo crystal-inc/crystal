@@ -171,7 +171,7 @@
 
     fn completed(outcome: ExportOutcome) -> Vec<u8> {
         match outcome {
-            ExportOutcome::Completed(bytes) => bytes,
+            ExportOutcome::Completed(artifact) => artifact.bytes,
             other => panic!("expected completed export, got {other:?}"),
         }
     }
@@ -377,6 +377,53 @@
             "exported PNG must contain painted glyphs (>100 opaque px); got {opaque} \
              (0 == the blank-text regression this fixes)"
         );
+    }
+
+    #[test]
+    fn completed_node_export_geometry_matches_encoded_text_bounds() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("node_export_geometry_before_render_matches_encoded_text_bounds: no Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(lobster_overhang_text_shape(0.0, 0.0));
+        register_lobster(&mut state);
+        // Detached capture asks for geometry immediately after applying the snapshot,
+        // before the frame pre-pass has populated any text layouts.
+        assert!(!state.text_layout.contains_key(&TEXT_ID));
+        let geometry = state.node_export_geometry(TEXT_ID, 1.0, true).expect("geometry");
+        let id = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let ExportOutcome::Completed(artifact) = drive_request(&mut state, id, f64::INFINITY) else { panic!("export must complete"); };
+        let (_, width, height) = opaque_pixel_count(&artifact.bytes);
+        assert_eq!((geometry.2, geometry.3), (50, 24), "frame cache is only an estimate before rendering");
+        let actual = artifact.node_geometry.expect("completed node framing");
+        assert_eq!((actual[2], actual[3]), (width, height), "framing and pixels belong to the same export job");
+        assert_eq!((width, height), (587, 127));
+    }
+
+    #[test]
+    fn completed_export_framing_preserves_fractional_negative_and_culled_text() {
+        for (x, y, scale) in [(-0.3, -0.7, 1.25), (4000.25, -4000.5, 0.75)] {
+            let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else { return; };
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(lobster_overhang_text_shape(x, y));
+            register_lobster(&mut state);
+            state.set_viewport(8000.0, 8000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+            let clock = InstantClock::new();
+            for _ in 0..8 {
+                if matches!(state.render(16.0, &clock), FrameType::Full) { break; }
+            }
+            assert!(!state.text_layout.contains_key(&TEXT_ID));
+            let id = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+            let ExportOutcome::Completed(artifact) = drive_request(&mut state, id, f64::INFINITY) else { panic!("export must complete"); };
+            let (_, width, height) = opaque_pixel_count(&artifact.bytes);
+            let geometry = artifact.node_geometry.expect("node export owns final geometry");
+            assert_eq!((geometry[2], geometry[3]), (width, height));
+            assert!(geometry[0] <= (f64::from(x) * f64::from(scale)).floor() as i32, "ink may extend left of the authored origin");
+            assert!(geometry[1] <= (f64::from(y) * f64::from(scale)).floor() as i32, "ink may extend above the authored origin");
+        }
     }
 
     #[test]
@@ -986,7 +1033,11 @@
             (EXPORT_FORMAT_PNG, "PNG"),
             (EXPORT_FORMAT_JPEG, "JPG"),
         ] {
-            let bytes = export_node_bytes(&mut state, 2, 1.0, format, 100, true);
+            let ticket = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format, quality: 100, contents_only: true });
+            let artifact = match drive_request(&mut state, ticket, f64::INFINITY) { ExportOutcome::Completed(artifact) => artifact, other => panic!("{other:?}") };
+            assert_eq!(artifact.node_geometry, Some([0, 0, 20, 10]), "Slice framing is in its local crop axes");
+            assert_eq!(state.node_export_geometry(2, 1.0, true), Some((0, 0, 20, 10)));
+            let bytes = artifact.bytes;
             let image = Image::from_encoded(Data::new_copy(&bytes))
                 .unwrap_or_else(|| panic!("decode Slice {label}"));
             assert_eq!((image.width(), image.height()), (20, 10), "{label} bounds");
@@ -2417,4 +2468,114 @@
             assert!(image.read_pixels(&info, &mut pixel, 4, (20, 4), CachingHint::Allow));
             assert!(pixel[0] >= pixel[2], "outside blue leaked into the ceil pixel: {pixel:?}");
         }
+    }
+
+
+    #[test]
+    fn selection_export_fractional_adjacent_roots_share_one_surface_and_keep_parent_context() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            panic!("selection export regression requires a Metal device");
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        let mut parent = solid_rect_shape(10, 100.0, 200.0, 100.0, 1896.6, 0x00ff00ff);
+        parent.kind = Kind::Frame;
+        state.pool.upsert(parent);
+        let mut a = solid_rect_shape(11, 0.0, 0.0, 100.0, 923.44, 0xff0000ff);
+        a.parent = 10;
+        state.pool.upsert(a);
+        let mut b = solid_rect_shape(12, 0.0, 923.44, 100.0, 973.16, 0x0000ffff);
+        b.parent = 10;
+        state.pool.upsert(b);
+        // A later unselected sibling covers both selected roots if selection leaks.
+        let mut excluded = solid_rect_shape(13, 0.0, 0.0, 100.0, 1896.6, 0x00ff00ff);
+        excluded.parent = 10;
+        state.pool.upsert(excluded);
+        let request = state.begin_selection_export(SelectionExportRequest {
+            node_ids: vec![11, 12], scale: 1568.0 / 1896.6,
+            format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false,
+        });
+        let artifact = match drive_request(&mut state, request, f64::INFINITY) {
+            ExportOutcome::Completed(artifact) => artifact,
+            other => panic!("selection export failed: {other:?}"),
+        };
+        let [left, top, width, height] = artifact.node_geometry.expect("final union geometry");
+        assert!(left > 0 && top > 0, "parent translation must survive in framing");
+        let image = Image::from_encoded(Data::new_copy(&artifact.bytes)).unwrap();
+        assert_eq!((image.width(), image.height()), (width, height));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut pixel, 4, (width / 2, 10), CachingHint::Allow));
+        assert_eq!(pixel, [255, 0, 0, 255]);
+        assert!(image.read_pixels(&info, &mut pixel, 4, (width / 2, height - 10), CachingHint::Allow));
+        assert_eq!(pixel, [0, 0, 255, 255]);
+        // Compare the full native raster, including the shared fractional pixel,
+        // with the same roots painted together by the established Node path.
+        state.pool.remove(13);
+        let mut reference_parent = state.pool.get(10).unwrap().clone();
+        reference_parent.fills.clear();
+        state.pool.upsert(reference_parent);
+        let reference = export_node_bytes(&mut state, 10, 1568.0 / 1896.6, EXPORT_FORMAT_PNG, 100, false);
+        assert_eq!(artifact.bytes, reference, "fractional boundary pixels must match a single native scene bake");
+        let blocker = state.begin_node_export(NodeExportRequest { node_id: 11, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
+        let retained = state.begin_selection_export(SelectionExportRequest { node_ids: vec![11, 12], scale: 1568.0 / 1896.6, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
+        let mut changed = state.pool.get(11).unwrap().clone();
+        changed.x = 300.0;
+        state.pool.upsert(changed);
+        assert_eq!(completed(drive_request(&mut state, retained, f64::INFINITY)), artifact.bytes, "queued selection keeps its accepted scene revision");
+        state.take_export_outcome(blocker);
+        let cancel = state.begin_selection_export(SelectionExportRequest {
+            node_ids: vec![11, 12], scale: 1.0, format: EXPORT_FORMAT_PNG,
+            quality: 100, contents_only: false,
+        });
+        assert!(state.cancel_export(cancel));
+        assert_eq!(state.take_export_outcome(cancel), Some(ExportOutcome::Cancelled));
+    }
+
+
+    #[test]
+    fn selection_export_keeps_independent_rotated_parents_and_node_contents_only_crops() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("Metal regression requires device");
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        let mut parent = solid_rect_shape(10, 100.0, 200.0, 200.0, 200.0, 0);
+        parent.kind = Kind::Frame;
+        parent.rotation = 90.0;
+        state.pool.upsert(parent);
+        let mut a = solid_rect_shape(11, 20.0, 30.0, 100.0, 40.0, 0xff0000ff);
+        a.parent = 10;
+        state.pool.upsert(a);
+        state.pool.upsert(solid_rect_shape(20, 400.0, 200.0, 100.0, 100.0, 0));
+        let mut b = solid_rect_shape(21, 0.0, 0.0, 40.0, 100.0, 0x0000ffff);
+        b.parent = 20;
+        state.pool.upsert(b);
+        // Overflow would appear in the gap without a per-root Node-equivalent crop.
+        let mut overflow = solid_rect_shape(12, 0.0, -200.0, 100.0, 100.0, 0x00ff00ff);
+        overflow.parent = 11;
+        state.pool.upsert(overflow);
+        let id = state.begin_selection_export(SelectionExportRequest { node_ids: vec![11, 21], scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let artifact = match drive_request(&mut state, id, f64::INFINITY) { ExportOutcome::Completed(artifact) => artifact, other => panic!("{other:?}") };
+        assert_eq!(artifact.node_geometry, Some([230, 200, 210, 120]));
+        let image = Image::from_encoded(Data::new_copy(&artifact.bytes)).unwrap();
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [0u8; 4];
+        for (x, y, expected) in [(10, 30, [255, 0, 0, 255]), (180, 30, [0, 0, 255, 255]), (160, 30, [0, 0, 0, 0])] {
+            assert!(image.read_pixels(&info, &mut pixel, 4, (x, y), CachingHint::Allow));
+            assert_eq!(pixel, expected, "pixel ({x},{y})");
+        }
+    }
+
+    #[test]
+    fn selection_export_final_union_uses_its_prepared_text_ink() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("Metal regression requires device");
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        register_lobster(&mut state);
+        state.pool.upsert(lobster_overhang_text_shape(30.0, 0.0));
+        state.pool.upsert(solid_rect_shape(2, 30.0, 150.0, 50.0, 20.0, 0xff0000ff));
+        let node = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
+        let text_geometry = match drive_request(&mut state, node, f64::INFINITY) { ExportOutcome::Completed(artifact) => artifact.node_geometry.unwrap(), other => panic!("{other:?}") };
+        assert!(text_geometry[2] > 50, "prepared ink must exceed the authored text box");
+        let selection = state.begin_selection_export(SelectionExportRequest { node_ids: vec![TEXT_ID, 2], scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
+        let geometry = match drive_request(&mut state, selection, f64::INFINITY) { ExportOutcome::Completed(artifact) => artifact.node_geometry.unwrap(), other => panic!("{other:?}") };
+        assert!(geometry[0] <= text_geometry[0]);
+        assert!(geometry[0] + geometry[2] >= text_geometry[0] + text_geometry[2]);
+        assert!(geometry[1] + geometry[3] >= 170);
     }

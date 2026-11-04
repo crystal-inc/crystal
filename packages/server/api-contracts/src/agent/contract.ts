@@ -446,7 +446,7 @@ export const AgentSessionEventPayloadSchema = z
               .strict(),
           )
           .min(1)
-          .max(4)
+          .max(8)
           .optional(),
       })
       .strict(),

@@ -715,6 +715,7 @@ pub fn run() {
             commands::read_frame_metrics,
             commands::sample_pixels,
             commands::begin_export_node,
+            commands::begin_export_selection,
             commands::begin_export_region,
             commands::await_export,
             commands::cancel_export,
@@ -804,6 +805,7 @@ pub fn run() {
             detached_renderer::detached_renderer_node_export_geometry,
             detached_renderer::detached_renderer_wait_until_full,
             detached_renderer::detached_renderer_export_node,
+            detached_renderer::detached_renderer_export_selection,
         ])
         .build(context)
         .expect("error while building tauri application")

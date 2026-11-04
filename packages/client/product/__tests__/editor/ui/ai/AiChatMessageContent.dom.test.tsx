@@ -94,16 +94,23 @@ describe('assistant message content', () => {
     );
     expect(screen.getAllByRole('img')).toHaveLength(1);
     expect(screen.getByText('Unknown')).toBeTruthy();
-    expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
+    expect(
+      view.container
+        .querySelector('[data-ai-chat-tail]')
+        ?.getAttribute('style'),
+    ).toContain('--sd-duration: 0ms');
   });
 
-  it('shows the first snapshot immediately, reveals appended words together, and settles on completion', () => {
+  it('reveals the first live text and preserves the last reveal on completion', () => {
     const view = render(<MarkdownContent content='Hello there' streaming />);
     const paragraph = view.container.querySelector('p');
     expect(paragraph?.textContent).toBe('Hello there');
     expect(paragraph?.querySelectorAll('[data-sd-animate]').length).toBe(2);
 
     const firstWord = paragraph?.querySelector('[data-sd-animate]');
+    expect(
+      paragraph?.querySelector('[data-ai-chat-tail]')?.getAttribute('style'),
+    ).toContain('--sd-duration: 280ms');
     view.rerender(<MarkdownContent content='Hello there friend' streaming />);
     expect(view.container.querySelector('p')?.textContent).toBe(
       'Hello there friend',
@@ -118,8 +125,14 @@ describe('assistant message content', () => {
     view.rerender(
       <MarkdownContent content='Hello there friend' streaming={false} />,
     );
-    expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
-    expect(screen.getByText('Hello there friend')).toBeTruthy();
+    expect(
+      view.container
+        .querySelector('[data-ai-chat-tail]')
+        ?.getAttribute('style'),
+    ).toContain('--sd-duration: 280ms');
+    expect(view.container.querySelector('p')?.textContent).toBe(
+      'Hello there friend',
+    );
   });
 
   it('does not replay earlier paragraphs when an active history snapshot receives more text', () => {

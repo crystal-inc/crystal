@@ -87,37 +87,13 @@ const currentFlexArb = fc
     }),
   })
   .map((value) => {
-    const mainAxis = value.direction;
-    const crossAxis = mainAxis === 'horizontal' ? 'vertical' : 'horizontal';
-    const sizing = {
-      horizontal: value.horizontalSizing,
-      vertical: value.verticalSizing,
-    };
-    const itemSizing = {
-      horizontal: value.item.horizontalSizing,
-      vertical: value.item.verticalSizing,
-    };
-    const hasFlowChild =
-      value.includeChild && value.item.participation === 'flow';
     const wrap = value.direction === 'horizontal' && value.wrap;
-    if (value.includeChild && wrap && itemSizing[crossAxis] === 'fill') {
-      itemSizing[crossAxis] = 'fixed';
-    }
-    if (
-      hasFlowChild &&
-      (itemSizing[mainAxis] === 'fill' || value.distribution !== 'packed')
-    ) {
-      sizing[mainAxis] = 'fixed';
-    }
-    if (hasFlowChild && itemSizing[crossAxis] === 'fill') {
-      sizing[crossAxis] = 'fixed';
-    }
     const normalizeMax = (min: number | undefined, max: number | undefined) =>
       min === undefined || max === undefined ? max : Math.max(min, max);
     return {
       ...value,
-      horizontalSizing: sizing.horizontal,
-      verticalSizing: sizing.vertical,
+      horizontalSizing: value.horizontalSizing,
+      verticalSizing: value.verticalSizing,
       verticalAlignment:
         value.direction === 'horizontal' ||
         value.verticalAlignment !== 'baseline'
@@ -126,8 +102,8 @@ const currentFlexArb = fc
       wrap,
       item: {
         ...value.item,
-        horizontalSizing: itemSizing.horizontal,
-        verticalSizing: itemSizing.vertical,
+        horizontalSizing: value.item.horizontalSizing,
+        verticalSizing: value.item.verticalSizing,
         maxWidth: normalizeMax(value.item.minWidth, value.item.maxWidth),
         maxHeight: normalizeMax(value.item.minHeight, value.item.maxHeight),
       },

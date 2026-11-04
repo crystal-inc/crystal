@@ -12,6 +12,16 @@ const NODE: ExportRequest = {
 };
 
 describe('NativeExportTransport', () => {
+  it('begins an ordered selection job and returns its union geometry', async () => {
+    const orderedInvoke = vi.fn().mockResolvedValue(17);
+    const invoke = vi.fn().mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4], geometry: [-1, 3, 21, 10] });
+    const transport = new NativeExportTransport({ orderedInvoke, invoke });
+    const ticket = transport.submit({ kind: 'selection', nodeIds: [11, 7], scale: 1.25, format: 0, quality: 90, contentsOnly: false });
+    expect(await ticket.result).toEqual({ kind: 'completed', bytes: Uint8Array.from([3, 1, 4]), geometry: { deviceLeft: -1, deviceTop: 3, deviceWidth: 21, deviceHeight: 10 } });
+    expect(orderedInvoke).toHaveBeenCalledWith('begin_export_selection', { nodeIds: [11, 7], scale: 1.25, format: 0, quality: 90, contentsOnly: false });
+    expect(invoke).toHaveBeenCalledWith('await_export', { id: 17 });
+  });
+
   it('begins and awaits an addressed raster request', async () => {
     const orderedInvoke = vi.fn().mockResolvedValue(17);
     const invoke = vi
@@ -305,3 +315,26 @@ describe('NativeExportTransport', () => {
     expect(onHostDead).toHaveBeenCalledTimes(1);
   });
 });
+
+
+it('preserves final signed device framing from the same native completed outcome', async () => {
+  const transport = new NativeExportTransport({
+    orderedInvoke: vi.fn().mockResolvedValue(17),
+    invoke: vi.fn().mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4], geometry: [-7, -9, 23, 11] }),
+  });
+  await expect(transport.submit(NODE).result).resolves.toEqual({
+    kind: 'completed', bytes: Uint8Array.from([3, 1, 4]),
+    geometry: { deviceLeft: -7, deviceTop: -9, deviceWidth: 23, deviceHeight: 11 },
+  });
+});
+
+
+it.each([{ geometry: [0, 0, 0, 1] }, { geometry: [0, 0, 1, -1] }, { geometry: [0.5, 0, 1, 1] }, { geometry: [2147483648, 0, 1, 1] }])(
+  'rejects invalid native final geometry $geometry', async ({ geometry }) => {
+    const transport = new NativeExportTransport({
+      orderedInvoke: vi.fn().mockResolvedValue(17),
+      invoke: vi.fn().mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4], geometry }),
+    });
+    await expect(transport.submit(NODE).result).resolves.toMatchObject({ kind: 'failed', detail: expect.stringContaining('Invalid raster export geometry') });
+  },
+);

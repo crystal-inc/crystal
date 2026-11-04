@@ -10,7 +10,11 @@ import {
   scanDocFontUsages,
   type UsedFontUsage,
 } from '@repo/engine/nodes';
-import type { WorkspacePage } from '@repo/workspace';
+import type { SceneGraphLike } from '@repo/engine/scene';
+
+export interface PreviewFontPage {
+  readonly sceneGraph: Pick<SceneGraphLike, 'getAllNodes'>;
+}
 import type { PreviewFontResource } from './types';
 import {
   ensureFontsResident,
@@ -27,7 +31,7 @@ import {
 export interface PreviewFontSource {
   /** Best effort — a face that cannot be loaded falls back to a bundled one. */
   ensureResident(
-    page: Pick<WorkspacePage, 'sceneGraph'>,
+    page: PreviewFontPage,
     options?: Readonly<{ signal: AbortSignal }>,
   ): Promise<void>;
   /** Every resident physical face for one logical tuple. */

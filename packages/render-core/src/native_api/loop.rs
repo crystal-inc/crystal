@@ -1506,6 +1506,12 @@ fn handle(
             let _ = accepted.send(id);
             false
         }
+        Msg::ExportSelection { request, accepted, outcome } => {
+            let id = state.begin_selection_export(request);
+            export_replies.insert(id, outcome);
+            let _ = accepted.send(id);
+            false
+        }
         Msg::ExportRegion {
             request,
             accepted,

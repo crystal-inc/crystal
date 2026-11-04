@@ -53,6 +53,7 @@ import {
   nodeTextBodyCarrier,
   replaceTextBodyContent,
   textBodyStoreFor,
+  type TextBodyCarrier,
 } from './textBodyStore';
 import {
   deleteInstanceOverrideProperties,
@@ -309,14 +310,16 @@ export function buildNodeYMap(
 export function populateNestedYTypes(
   yNode: Y.Map<unknown>,
   node: BaseNode,
+  textBody?: TextBodyCarrier,
 ): void {
-  if (node.components.text) writeText(yNode, node.components.text);
+  if (node.components.text) writeText(yNode, node.components.text, textBody);
   if (node.components.valueSources) {
     const text = node.components.text;
     const live = nodeMapTextBody(yNode);
+    // Preserved body history already uses the source ranges' CRDT identities.
     writeValueSources(
       yNode,
-      text && live
+      text && live && textBody === undefined
         ? {
             sources: reanchorTextFillSources(
               text.doc,
@@ -816,7 +819,7 @@ export function clearComponent(
   }
 }
 
-function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
+function writeText(yNode: Y.Map<unknown>, t: TextComponent, body?: TextBodyCarrier): void {
   yNode.set(TEXT_AUTO_RESIZE, t.autoResize);
   yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
   yNode.set(TEXT_TRUNCATION, t.textTruncation);
@@ -828,10 +831,11 @@ function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
   // The incoming `t.doc` is a fragment in some other document (a temp doc
   // the factory made, a clone, another node's body). The node gets a body
   // document of its own holding the same content (`textBodyStore.ts`).
+  // A transfer provides the existing history so its relative anchors survive.
   yNode.delete(TEXT_DOC);
   yNode.set(
     TEXT_BODY,
-    createTextBodyCarrier(textFragmentToPmJson(t.doc), yNode.doc?.clientID),
+    body ?? createTextBodyCarrier(textFragmentToPmJson(t.doc), yNode.doc?.clientID),
   );
 }
 

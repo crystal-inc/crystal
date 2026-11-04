@@ -386,6 +386,15 @@ export const AGENT_IMAGE_TOOLS: readonly string[] = [
 ];
 const AGENT_IMAGE_TOOL_LABEL = 'Viewed an image';
 
+export const AGENT_IMAGE_SEARCH_PROVIDER = {
+  name: 'Pexels',
+  url: 'https://www.pexels.com/',
+} as const;
+const IMAGE_SEARCH_LABELS: ActivityLabels = {
+  running: `Searching images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
+  completed: `Searched images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
+};
+
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
 const COMMAND_LABELS: ActivityLabels = {
   running: 'Running command',
@@ -418,9 +427,25 @@ export function agentToolCardLabel(
   }>,
 ): string {
   return activityLabelForStatus(
-    NATIVE_TOOL_LABELS[input.name] ?? { running: agentToolRunningLabel(input) },
+    (input.name === 'search_images'
+      ? IMAGE_SEARCH_LABELS
+      : NATIVE_TOOL_LABELS[input.name]) ?? {
+      running: agentToolRunningLabel(input),
+    },
     input.status,
   );
+}
+
+/** Consecutive calls use neutral or plural copy; each call retains its own title. */
+export function agentToolGroupLabel(
+  input: Readonly<{
+    name: string;
+    status: AgentToolCardStatus;
+  }>,
+): string {
+  return AGENT_IMAGE_TOOLS.includes(input.name)
+    ? 'Viewed images'
+    : agentToolCardLabel({ ...input, subject: null, count: 0 });
 }
 
 function agentToolRunningLabel({
@@ -443,8 +468,6 @@ function agentToolRunningLabel({
       return 'Searching icons';
     case 'place_icon':
       return subject ? `Icon: ${subject}` : 'Icon';
-    case 'search_images':
-      return 'Searching photos (Pexels)';
     case 'place_image':
       return subject ? `Photo: ${subject}` : 'Photo';
     case 'place_attachment':
@@ -478,7 +501,8 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   'device-not-bound':
     'This conversation lost its connection to the model on this device. Reconnect and try again.',
   'device-unreachable': 'Could not connect to local AI on your Mac.',
-  'device-recovery-unavailable': 'Could not confirm the local agent’s previous work. Changes made so far remain. Reconnect and try again.',
+  'device-recovery-unavailable':
+    'Could not confirm the local agent’s previous work. Changes made so far remain. Reconnect and try again.',
   'model-rate-limited':
     'The AI model received too many requests. Try again shortly.',
   'model-overloaded': 'The AI model is overloaded. Try again shortly.',

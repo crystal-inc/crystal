@@ -36,7 +36,7 @@ const FONT_WEIGHT_KEYWORDS: Record<string, number> = {
 const DIMENSION_TYPES = new Set<TokenSourceGrammar>([
   'dimension', 'sizing', 'spacing',
   'borderRadius', 'strokeWidth',
-  'fontSize', 'letterSpacing',
+  'fontSize', 'lineHeight', 'letterSpacing',
   'opacity', 'number',
 ]);
 

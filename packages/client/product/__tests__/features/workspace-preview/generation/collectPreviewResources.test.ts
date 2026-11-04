@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { WorkspaceDoc } from '@repo/workspace';
+import { componentLayerId } from '@repo/engine/scene';
+import {
+  buildTextDocFragment,
+  createInstanceNode,
+  createNode,
+} from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
 import type { PreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
@@ -332,4 +338,97 @@ it('retains distinct embedded unicode subsets in reopened native previews', asyn
     { ...INTER, subsetTag: 'latin', bytes: new Uint8Array([0, 255]) },
     { ...INTER, subsetTag: 'latin-ext', bytes: new Uint8Array([255, 1]) },
   ]);
+});
+
+it('collects distinct overridden fonts and source images from two cross-page occurrences of one component', async () => {
+  const document = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'preview-occurrence-resources',
+  });
+  try {
+    const source = document.getPages()[0]!;
+    const graph = source.sceneGraph;
+    graph.addNode({
+      ...createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', { componentVariant: { coordinates: {} } }),
+        id: 'variant',
+      },
+      'set',
+    );
+    const layer = componentLayerId('label');
+    const label = createNode('text', { componentLayer: { id: layer } });
+    label.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Label', marks: [] }] },
+    ]);
+    graph.addNode({ ...label, id: 'label' }, 'variant');
+    graph.addNode(
+      {
+        ...createNode('image', {
+          componentLayer: { id: componentLayerId('photo') },
+          image: { src: 'data:image/png;base64,AQID', fit: 'cover' },
+        }),
+        id: 'photo',
+      },
+      'variant',
+    );
+    const page = document.getPage(document.addPage('Instances'))!;
+    for (const family of ['First', 'Second']) {
+      const instance = createInstanceNode({
+        componentSetId: 'set',
+        variantId: 'variant',
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      instance.components.instanceOverrides = {
+        properties: [
+          {
+            layerPath: [layer],
+            property: { kind: 'text-field', field: 'fontFamily' },
+            value: { kind: 'value', value: family },
+          },
+        ],
+      };
+      page.sceneGraph.addNode(instance);
+    }
+    const result = await collectPreviewResources(
+      document,
+      page,
+      fontSource({ First: new Uint8Array([1]), Second: new Uint8Array([2]) }),
+    );
+    expect(result.fonts.map(({ family }) => family).sort()).toEqual([
+      'First',
+      'Second',
+    ]);
+    expect(result.images).toEqual([
+      { src: 'data:image/png;base64,AQID', bytes: new Uint8Array([1, 2, 3]) },
+    ]);
+  } finally {
+    await document.destroy();
+  }
+});
+
+it('requires component context when collecting a page with instances', async () => {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(
+    createInstanceNode({
+      componentSetId: 'set',
+      variantId: 'variant',
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    }),
+  );
+  try {
+    await expect(
+      collectPreviewResources(
+        { loadImage: async () => null, getFonts: () => [] },
+        { sceneGraph: graph },
+        fontSource(),
+      ),
+    ).rejects.toThrow('require their page and component context');
+  } finally {
+    graph.destroy();
+  }
 });

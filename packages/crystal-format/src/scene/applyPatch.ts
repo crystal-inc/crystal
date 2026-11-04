@@ -1,6 +1,5 @@
 import {
   canAcceptChildInGraph,
-  cloneTextDocFragment,
   createStandaloneTextFragment,
   type BaseNode,
   type NodeComponents,
@@ -104,27 +103,6 @@ function opSubjectId(op: CrystalPatchOp): string | undefined {
   }
 }
 
-/**
- * A lossless copy of a live engine node for a cross-page move: every field as
- * the source graph already holds it, reparented, with the ONE live Y-type a
- * `BaseNode` shadow carries — `components.text.doc`, a `Y.XmlFragment` still
- * attached to the SOURCE `Y.Doc` — replaced by a fresh detached clone. A
- * `Y.XmlFragment` can have exactly one parent, so handing the source's own
- * fragment to `target.addNode` would be wrong regardless of whether the
- * target's text-write path happens to tolerate it today. Every other
- * component is already a plain, structurally-shared POJO (`scene/shadow.ts`),
- * so it needs no cloning to be written into a different `Y.Doc`.
- */
-function cloneNodeForMove(node: BaseNode, parentId: string | null): BaseNode {
-  return {
-    ...node,
-    parentId,
-    components: node.components.text
-      ? { ...node.components, text: { ...node.components.text, doc: cloneTextDocFragment(node.components.text.doc) } }
-      : node.components,
-  };
-}
-
 class Writer {
   readonly rejected: ApplyRejection[] = [];
   readonly createdRoots: string[] = [];
@@ -152,6 +130,7 @@ class Writer {
   applied = 0;
   readonly changedTokenPaths = new Set<string>();
   readonly writtenNodes = new Set<string>();
+  readonly tokenScopeRoots = new Set<string>();
   tokenContextChanged = false;
   tokenEnvironmentChanged = false;
 
@@ -300,6 +279,7 @@ class Writer {
       }
     }
     this.writtenNodes.add(op.id);
+    if (dirty.has('themeOverrides')) this.tokenScopeRoots.add(op.id);
     this.applied += 1;
   }
 
@@ -331,30 +311,14 @@ class Writer {
         return this.reject(op, 'engine-error', String(error), op.id);
       }
     } else {
-      // Cross-page: clone the whole subtree losslessly (the engine's own BaseNode shadow,
-      // never a round trip through the Crystal attrs model — see `cloneNodeForMove`), add
-      // every node into the target graph PARENTS-FIRST, and remove the source subtree only
-      // once every add has landed. A failed add rolls back whatever already reached the
-      // target (the subtree root's `removeNode` cascades to its own new children there) and
-      // leaves the source completely untouched — the atomic never commits a half-moved
-      // subtree, whether it ultimately rolls the whole action back or not.
-      const subtree: BaseNode[] = [];
-      const visit = (id: string, parentId: string | null): void => {
-        const current = found.graph.getNode(id);
-        if (!current) return;
-        subtree.push(cloneNodeForMove(current, parentId));
-        for (const child of found.graph.getChildIds(id)) visit(child, id);
-      };
-      visit(op.id, op.parentId);
       try {
-        subtree.forEach((n, i) => target.addNode(n, n.parentId, i === 0 ? index : undefined));
+        target.transferSubtreeFrom(found.graph, op.id, op.parentId, index);
       } catch (error) {
-        target.removeNode(subtree[0]!.id);
         return this.reject(op, 'engine-error', String(error), op.id);
       }
-      found.graph.removeNode(op.id);
     }
     if (op.parentId === null) this.createdRoots.push(op.id);
+    if (op.pageId !== found.pageId || op.parentId !== found.node.parentId) this.tokenScopeRoots.add(op.id);
     this.applied += 1;
   }
 
@@ -644,6 +608,14 @@ export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, o
           writer.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
         }
       }
+      // A local theme or reparent changes the context inherited by the subtree, not only its owner.
+      // Resolve those consumers through the same canonical source pipeline as UI edits.
+      for (const rootId of writer.tokenScopeRoots) {
+        const found = writer.locate(rootId);
+        if (!found) continue;
+        writer.writtenNodes.add(rootId);
+        for (const node of found.graph.getDescendants(rootId)) writer.writtenNodes.add(node.id);
+      }
       // Compact graph hooks arrive after commit. Resolve against the sources authored
       // in this transaction, never the previous index entries (or an empty new-node index).
       for (const nodeId of writer.writtenNodes) {
@@ -660,7 +632,7 @@ export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, o
       if (!writer.tokenEnvironmentChanged) {
         const index = workspace.valueSourceIndex;
         const consumers = sourceNodes.flatMap(({ pageId, nodeId }) =>
-          index.getConsumersForSceneTarget(pageId, { kind: 'node', nodeId }));
+          index.getConsumersForNode(pageId, nodeId));
         if (consumers.length > 0) reconcileValueSources(workspace, { kind: 'consumers', consumers });
       }
     });

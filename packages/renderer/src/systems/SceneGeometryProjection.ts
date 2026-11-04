@@ -111,6 +111,7 @@ import {
 
 import {
   MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+  MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
   TextLayoutMetricsError,
   type TextLayoutMetricsProvider,
   type TextMeasurementAdmission,
@@ -133,6 +134,8 @@ import {
   traceUnsettledLayout,
 } from './sceneGeometry/editGeometryResult';
 import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
+import { createInstanceTextLayoutProjection } from './sceneGeometry/instanceTextLayoutProjection';
+export { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '../text-metrics/types';
 export {
   EditGeometryRejectedError,
   assertEditGeometryAdmissible,
@@ -157,6 +160,55 @@ function instanceResolutionRejection(
   return 'rejectedInstanceId' in graph
     ? (graph as ResolvedInstanceGeometryGraph).rejectedInstanceId()
     : undefined;
+}
+
+/** Keep occurrence admission visible to the same scheduler as physical text. */
+function withInstanceTextDiagnostics(
+  graph: SceneGraphLike,
+  result: GeometryProjectionResult,
+): GeometryProjectionResult {
+  const text = (graph as Partial<ResolvedInstanceGeometryGraph>).textProjection;
+  if (!text) return result;
+  const limit = result.diagnostics.find(
+    ({ kind }) => kind === 'text-measurement-limit',
+  );
+  if (
+    !limit &&
+    text.deferredInstanceIds.size === 0 &&
+    text.refusedInstanceIds.size === 0
+  )
+    return result;
+  const ordered = (ids: Iterable<string>) =>
+    [...new Set(ids)].sort(compareCodeUnits);
+  return {
+    ...result,
+    diagnostics: [
+      ...result.diagnostics.filter(
+        ({ kind }) => kind !== 'text-measurement-limit',
+      ),
+      {
+        ...limit,
+        kind: 'text-measurement-limit',
+        maxBytes: text.maxBytes,
+        admittedBytes: text.admittedBytes,
+        passes: result.passes,
+        stages: [...(limit?.stages ?? []), 'instance-text-intrinsic'],
+        affectedIds: ordered([
+          ...(limit?.affectedIds ?? []),
+          ...text.deferredInstanceIds,
+          ...text.refusedInstanceIds,
+        ]),
+        deferredIds: ordered([
+          ...(limit?.deferredIds ?? []),
+          ...text.deferredInstanceIds,
+        ]),
+        admittedIds: ordered([
+          ...(limit?.admittedIds ?? []),
+          ...text.admittedInstanceIds,
+        ]),
+      },
+    ],
+  };
 }
 
 function compareCodeUnits(left: string, right: string): number {
@@ -508,12 +560,6 @@ function collectStageDurations(
   );
 }
 
-/**
- * Hard ceiling on a raised per-pass text budget: 4 MiB of encoded text is far
- * past any page a person or an agent writes, and still bounds one pass.
- */
-export const MAX_TEXT_MEASUREMENT_BYTES_PER_PASS = 4 * 1024 * 1024;
-
 function assertTextMeasurementBudget(bytes: number): number {
   if (
     !Number.isSafeInteger(bytes) ||
@@ -574,13 +620,27 @@ export class SceneGeometryProjection {
     );
   }
 
-  /** Resource identity of this exact view, without requesting any measurement. */
-  getTextResourceVersion(): object | null {
-    const provider = this.getTextLayoutMetrics
+  /** A fresh occurrence batch bound to this projection's exact metrics authority. */
+  createInstanceTextLayoutProjection(
+    maxBytes = this.maxTextMeasurementBytesPerPass,
+  ) {
+    return createInstanceTextLayoutProjection(
+      this.getTextLayoutMetricsProvider(),
+      maxBytes,
+    );
+  }
+
+  private getTextLayoutMetricsProvider(): TextLayoutMetricsProvider | null {
+    return this.getTextLayoutMetrics
       ? this.getTextLayoutMetrics()
       : this.textLayoutMetrics === undefined
         ? getActiveTextLayoutMetricsProvider()
         : this.textLayoutMetrics;
+  }
+
+  /** Resource identity of this exact view, without requesting any measurement. */
+  getTextResourceVersion(): object | null {
+    const provider = this.getTextLayoutMetricsProvider();
     return provider ? textMetricsResourceVersion(provider) : null;
   }
 
@@ -617,11 +677,7 @@ export class SceneGeometryProjection {
     options: GeometryProjectionOptions = {},
     preparedGraph?: GeometryDependencyGraph | GeometryDependencyIndex,
   ): GeometryProjectionResult {
-    const textLayoutMetrics = this.getTextLayoutMetrics
-      ? this.getTextLayoutMetrics()
-      : this.textLayoutMetrics === undefined
-        ? getActiveTextLayoutMetricsProvider()
-        : this.textLayoutMetrics;
+    const textLayoutMetrics = this.getTextLayoutMetricsProvider();
     const compareIds = this.environment?.compareCodeUnits ?? compareCodeUnits;
     const maxTextBytes =
       options.maxTextMeasurementBytes === undefined
@@ -765,7 +821,10 @@ export class SceneGeometryProjection {
     };
     const textMeasurementAdmission: TextMeasurementAdmission = {
       get exhausted() {
-        return textExhausted;
+        return (
+          textExhausted ||
+          (options.textMeasurementAdmission?.exhausted ?? false)
+        );
       },
       defer: (nodeId) => {
         deferredTextIds.add(nodeId);
@@ -790,6 +849,19 @@ export class SceneGeometryProjection {
             `the geometry projection admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${maxTextBytes}-byte limit`,
             'measurement-limit-exceeded',
           );
+        }
+        try {
+          options.textMeasurementAdmission?.admit(nodeId, encodedBytes);
+        } catch (error) {
+          if (
+            error instanceof TextLayoutMetricsError &&
+            error.kind === 'measurement-limit-exceeded'
+          ) {
+            deferredTextIds.add(nodeId);
+            textExhausted = true;
+            reportTextLimit(nodeId, encodedBytes);
+          }
+          throw error;
         }
         admittedTextBytes += encodedBytes;
         admittedTextIds.add(nodeId);
@@ -1274,7 +1346,9 @@ function isWritableGeometry(result: GeometryProjectionResult): boolean {
 function sceneGeometryReadGraph(
   state: CanvasStateProvider,
   graph: SceneGraphLike,
+  projection: SceneGeometryProjection,
   instanceWorkLimit?: number,
+  maxTextMeasurementBytes?: number,
 ): SceneGraphLike {
   const pageId = state.getActivePageId?.();
   const components = state.getComponentIndex?.();
@@ -1284,6 +1358,9 @@ function sceneGeometryReadGraph(
         pageId,
         graph,
         components,
+        textProjection: projection.createInstanceTextLayoutProjection(
+          maxTextMeasurementBytes,
+        ),
         ...(instanceWorkLimit === undefined
           ? {}
           : { workBudget: createInstanceTreeWorkBudget(instanceWorkLimit) }),
@@ -1303,21 +1380,27 @@ export function projectCommitGeometry(
   baselineGraph: SceneGraphLike = state.getGraph(),
 ): SceneGeometryPlan | null {
   if (sourcePatches.size === 0) return null;
-  const readGraph = sceneGeometryReadGraph(state, baselineGraph);
+  const readGraph = sceneGeometryReadGraph(state, baselineGraph, projection);
   const read = patchedGeometryRead(graphGeometryRead(readGraph), sourcePatches);
   const editingNodeId = state.getEditingState().nodeId;
-  const result = projection.project(read, {
-    invalidatedIds: [...sourcePatches.keys()],
-    previousContainerSizes,
-    ...(editingNodeId
-      ? {
-          activeTextCreationProperties: {
-            nodeId: editingNodeId,
-            value: state.getCreationProperties('text'),
-          },
-        }
-      : {}),
-  });
+  const result = withInstanceTextDiagnostics(
+    readGraph,
+    projection.project(read, {
+      textMeasurementAdmission: (
+        readGraph as Partial<ResolvedInstanceGeometryGraph>
+      ).textProjection?.admission,
+      invalidatedIds: [...sourcePatches.keys()],
+      previousContainerSizes,
+      ...(editingNodeId
+        ? {
+            activeTextCreationProperties: {
+              nodeId: editingNodeId,
+              value: state.getCreationProperties('text'),
+            },
+          }
+        : {}),
+    }),
+  );
   // Instances resolve lazily, so a rejection is only known once the scope is read.
   if (instanceResolutionRejection(readGraph) !== undefined) return null;
   return isWritableGeometry(result) ? result.patches : null;
@@ -1403,15 +1486,16 @@ export class SceneGeometrySystem implements EngineSystem {
    * whole-scene resync — would otherwise build a fresh view and resolve every
    * one again, in the same order and under the same budget, for the same
    * answers. Valid only while nothing it read can have moved: the same graph
-   * at the same version, the same page and component index, no component
-   * index change since. Taken (cleared) by the first update, any component
-   * change, rebind and terminal dispose.
+   * at the same version, the same page, component index and text resource
+   * generation, no component index change since. Taken (cleared) by the first
+   * update, any component change, rebind and terminal dispose.
    */
   private readonly rebindRead = this.cacheScope.slot<{
     readonly graph: SceneGraphLike;
     readonly version: number;
     readonly pageId: string | undefined;
     readonly components: ComponentIndexReader | undefined;
+    readonly textResourceVersion: object | null;
     readonly view: SceneGraphLike;
   } | null>(null);
   private unsubscribeRebindComponents: (() => void) | null = null;
@@ -1690,9 +1774,16 @@ export class SceneGeometrySystem implements EngineSystem {
       rebindRead.graph === graph &&
       rebindRead.version === graph.getVersion() &&
       rebindRead.pageId === this.context.state.getActivePageId?.() &&
-      rebindRead.components === this.context.state.getComponentIndex?.()
+      rebindRead.components === this.context.state.getComponentIndex?.() &&
+      rebindRead.textResourceVersion ===
+        this.projection.getTextResourceVersion()
         ? rebindRead.view
-        : this.geometryReadGraph(graph);
+        : this.geometryReadGraph(
+            graph,
+            invalidations === undefined
+              ? MAX_TEXT_MEASUREMENT_BYTES_PER_PASS
+              : undefined,
+          );
     const readVersion = graph.getVersion();
     const sizesKnown =
       this.containerSizes !== null &&
@@ -1766,35 +1857,41 @@ export class SceneGeometrySystem implements EngineSystem {
     const outputs = new GeometryOutputCollector(this.inputLedger, graph, (id) =>
       hasUnprovedInstanceGeometry(readGraph, id),
     );
-    const result = this.projection.project(
-      graphGeometryRead(readGraph),
-      {
-        ...(invalidations === undefined
-          ? { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }
-          : { invalidations }),
-        previousContainerSizes: previousSizes,
-        // Private results are the current geometry, not new authored inputs.
-        // Restarting from canonical widths would rewrap the admitted prefix
-        // on every frame and starve the deferred tail of its text budget.
-        initialPatches: versionChanged
-          ? undefined
-          : resumeGeometryPlan(
-              graphGeometryRead(readGraph),
-              this.privatePatches,
-            ),
-        outputTracking: outputs,
-        constraintBaselines: this.pendingConstraints.read(),
-        measureStages: this.measureStages,
-        ...(editingNodeId
-          ? {
-              activeTextCreationProperties: {
-                nodeId: editingNodeId,
-                value: this.context.state.getCreationProperties('text'),
-              },
-            }
-          : {}),
-      },
-      this.dependencyGraph ?? undefined,
+    const result = withInstanceTextDiagnostics(
+      readGraph,
+      this.projection.project(
+        graphGeometryRead(readGraph),
+        {
+          textMeasurementAdmission: (
+            readGraph as Partial<ResolvedInstanceGeometryGraph>
+          ).textProjection?.admission,
+          ...(invalidations === undefined
+            ? { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }
+            : { invalidations }),
+          previousContainerSizes: previousSizes,
+          // Private results are the current geometry, not new authored inputs.
+          // Restarting from canonical widths would rewrap the admitted prefix
+          // on every frame and starve the deferred tail of its text budget.
+          initialPatches: versionChanged
+            ? undefined
+            : resumeGeometryPlan(
+                graphGeometryRead(readGraph),
+                this.privatePatches,
+              ),
+          outputTracking: outputs,
+          constraintBaselines: this.pendingConstraints.read(),
+          measureStages: this.measureStages,
+          ...(editingNodeId
+            ? {
+                activeTextCreationProperties: {
+                  nodeId: editingNodeId,
+                  value: this.context.state.getCreationProperties('text'),
+                },
+              }
+            : {}),
+        },
+        this.dependencyGraph ?? undefined,
+      ),
     );
     // The full task vector is only needed when projecting an entire scene.
     // Incremental planning uses node/order indexes and edges; retaining a
@@ -2271,7 +2368,10 @@ export class SceneGeometrySystem implements EngineSystem {
     this.dependencyForest = null;
     this.dependencyStructuralVersion = undefined;
     this.releaseRebindRead();
-    const view = this.geometryReadGraph(graph);
+    const view = this.geometryReadGraph(
+      graph,
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    );
     this.containerSizes = this.captureContainerSizes(view);
     const components = this.context.state.getComponentIndex?.();
     if (components !== undefined && isComponentIndexChangeSource(components)) {
@@ -2280,6 +2380,7 @@ export class SceneGeometrySystem implements EngineSystem {
         version: graph.getVersion(),
         pageId: this.context.state.getActivePageId?.(),
         components,
+        textResourceVersion: this.projection.getTextResourceVersion(),
         view,
       };
       this.unsubscribeRebindComponents = components.subscribeComponentIndex(
@@ -2311,11 +2412,16 @@ export class SceneGeometrySystem implements EngineSystem {
    * those tests about the stage they construct; production always supplies
    * both methods through CanvasStateProvider.
    */
-  private geometryReadGraph(graph: SceneGraphLike): SceneGraphLike {
+  private geometryReadGraph(
+    graph: SceneGraphLike,
+    maxTextMeasurementBytes?: number,
+  ): SceneGraphLike {
     return sceneGeometryReadGraph(
       this.context.state,
       graph,
+      this.projection,
       this.instanceWorkLimit,
+      maxTextMeasurementBytes,
     );
   }
 
@@ -2494,10 +2600,18 @@ export function projectEditGeometry(
     sourcePatches,
   );
   const graph = projectedSceneGraph(read.graph, (id) => source.getNode(id));
-  const resolved = resolvedInstanceGeometryGraph({ ...read, graph });
-  const result = projection.project(graphGeometryRead(resolved), {
-    invalidatedIds,
+  const resolved = resolvedInstanceGeometryGraph({
+    ...read,
+    graph,
+    textProjection: projection.createInstanceTextLayoutProjection(),
   });
+  const result = withInstanceTextDiagnostics(
+    resolved,
+    projection.project(graphGeometryRead(resolved), {
+      invalidatedIds,
+      textMeasurementAdmission: resolved.textProjection?.admission,
+    }),
+  );
   if (instanceResolutionRejection(resolved) !== undefined) {
     throw new EditGeometryRejectedError(
       'Instance geometry projection did not converge',

@@ -19,6 +19,12 @@ import {
 } from '@/features/editor/core/operations/viewport/zoomActions';
 
 import { createTestNode } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
+import { LocalPresenceProvider } from '@/features/editor/core/engine/localPresence';
+import { createCanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
+import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
 
 vi.mock('@/features/editor/core/operations/interactive', () => ({
   focusNodes: vi.fn(),
@@ -129,7 +135,60 @@ describe('zoom actions', () => {
   it('fits the active scene roots', () => {
     fitCanvas();
 
-    expect(focusNodes).toHaveBeenCalledWith(['root-a', 'root-b']);
+    expect(focusNodes).toHaveBeenCalledWith(
+      ['root-a', 'root-b'],
+      mainCanvasViewState,
+      undefined,
+    );
+  });
+
+  it('passes the mounted view’s geometry and ports when fitting roots or selection', () => {
+    const controller = new AbortController();
+    const local = new LocalScene(doc!.getPages()[0]!.sceneGraph);
+    const session = createCanvasSession({
+      descriptor: {
+        viewId: 'main',
+        paneId: 'main',
+        resource: { kind: 'canvas', key: doc!.id },
+      },
+      document: doc!,
+      signal: controller.signal,
+      state: mainCanvasViewState,
+      presence: new LocalPresenceProvider(),
+    });
+    const detachRenderer = session.attachRenderer(
+      {
+        id: 'focus-renderer',
+        beginReset: async () => {},
+        endReset: () => {},
+        resync: () => {},
+        settleApplied: async () => true,
+      },
+      local,
+    );
+    const release = mainCanvasSession.publish({
+      session,
+      space: createEditorSpace(),
+    });
+    try {
+      useSelectionStore.getState().setSelection(nodeSceneTargets(['root-b']));
+      fitCanvas();
+      fitSelection();
+      const calls = vi.mocked(focusNodes).mock.calls;
+      expect(calls.map((call) => call[0])).toEqual([
+        ['root-a', 'root-b'],
+        ['root-b'],
+      ]);
+      expect(
+        calls.every(
+          (call) => call[1] === session.binding.state && call[2] === session,
+        ),
+      ).toBe(true);
+    } finally {
+      release();
+      detachRenderer();
+      controller.abort();
+    }
   });
 
   it('fits the current selection', () => {
@@ -139,6 +198,10 @@ describe('zoom actions', () => {
 
     fitSelection();
 
-    expect(focusNodes).toHaveBeenCalledWith(['root-b', 'root-a']);
+    expect(focusNodes).toHaveBeenCalledWith(
+      ['root-b', 'root-a'],
+      mainCanvasViewState,
+      undefined,
+    );
   });
 });

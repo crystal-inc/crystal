@@ -1,3 +1,4 @@
+import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
 import {
   createExportReportBuilder,
@@ -19,7 +20,7 @@ import {
   createDetachedRenderCoreHost,
   type DetachedRenderCoreHostDependencies,
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.web';
-import type { DecodedCandidateResources } from '@repo/renderer/render-core/browserCandidateRuntime';
+import type { DecodedCandidateResources, DetachedPngComposer } from '@repo/renderer/render-core/browserCandidateRuntime';
 
 const EMPTY_SOURCE = Object.freeze({
   kind: 'frozen',
@@ -56,7 +57,7 @@ const EMPTY_DECODED: DecodedCandidateResources = Object.freeze({
 const EMPTY_REPORT = createExportReportBuilder().build();
 
 function graph(): SceneGraph {
-  return {} as SceneGraph;
+  return { getNode: () => undefined } as SceneGraph;
 }
 
 function deferred<T>() {
@@ -148,16 +149,18 @@ function setup(decoded: DecodedCandidateResources = EMPTY_DECODED) {
     ['second', new Uint8Array([4, 5, 6])],
   ]);
   const typedExportChannel: ExportChannel = {
+    exportSelection: vi.fn(() => exportOk(new Uint8Array([7, 8, 9]), EMPTY_REPORT, { deviceLeft: -3, deviceTop: -5, deviceWidth: 29, deviceHeight: 21 })),
     exportNode: vi.fn(
       (rootId: string): ExportResult =>
         exportOk(
           exportedBytes.get(rootId) ?? new Uint8Array([9]),
           EMPTY_REPORT,
+          geometry.get(rootId === 'first' ? 11 : 12) ?? undefined,
         ),
     ),
   };
   const composer = {
-    compose: vi.fn(async () =>
+    compose: vi.fn<DetachedPngComposer['compose']>(async () =>
       Object.freeze({
         pngBytes: new Uint8Array([137, 80, 78, 71]),
         width: 21,
@@ -337,6 +340,7 @@ describe('detached render-core host through Full readiness', () => {
     expect(Object.keys(session.capture)).toEqual([
       'exportChannel',
       'composePng',
+      'exportSelectionPng',
     ]);
     expect(Object.keys(session.capture.exportChannel)).toEqual(['exportNode']);
     expect(session.renderer).toEqual({
@@ -450,6 +454,7 @@ describe('detached render-core host through Full readiness', () => {
       (fakes.dependencies.createLocalScene as ReturnType<typeof vi.fn>).mock
         .calls[0]![0],
       fakes.localScene,
+      expect.objectContaining({ internFont: expect.any(Function), measureText: expect.any(Function) }),
     );
     expect(fakes.canvases[0]).toMatchObject({ width: 21, height: 7 });
     expect(fakes.resizeObserved).toEqual([[21, 7]]);
@@ -1005,7 +1010,7 @@ describe('detached render-core host through Full readiness', () => {
       .build();
     (
       fakes.typedExportChannel.exportNode as ReturnType<typeof vi.fn>
-    ).mockReturnValueOnce(exportOk(new Uint8Array([1, 2, 3]), nonEmptyReport));
+    ).mockReturnValueOnce(exportOk(new Uint8Array([1, 2, 3]), nonEmptyReport, fakes.geometry.get(11) ?? undefined));
     const exports = await exportSelectedRoots(fakes);
     await expect(
       fakes.session.capture.composePng(
@@ -1170,6 +1175,7 @@ describe('detached render-core host through Full readiness', () => {
     expect(Object.keys(fakes.session.capture)).toEqual([
       'exportChannel',
       'composePng',
+      'exportSelectionPng',
     ]);
     expect(JSON.stringify(fakes.session.capture)).not.toContain(
       `sha256:${sha256Bytes(exports[0]!.pngBytes)}`,
@@ -1324,4 +1330,73 @@ describe('detached render-core host through Full readiness', () => {
       ),
     ).rejects.toThrow('disposed');
   });
+});
+
+
+it('composes using final export-owned framing rather than pre-render geometry', async () => {
+  const fakes = await fullSession();
+  const finalGeometry = { deviceLeft: -7, deviceTop: -9, deviceWidth: 23, deviceHeight: 11 };
+  vi.mocked(fakes.typedExportChannel.exportNode).mockReturnValueOnce(
+    exportOk(new Uint8Array([1, 2, 3]), EMPTY_REPORT, finalGeometry),
+  );
+  const roots = await exportSelectedRoots(fakes);
+  await fakes.session.capture.composePng(roots, VIEWPORT, new AbortController().signal);
+  expect(fakes.composer.compose).toHaveBeenCalledWith(expect.objectContaining({ roots: expect.arrayContaining([expect.objectContaining({ rootId: 'first', geometry: finalGeometry })]) }));
+  await fakes.session.dispose();
+});
+
+it('rejects a node export that lost its final framing', async () => {
+  const fakes = await fullSession();
+  vi.mocked(fakes.typedExportChannel.exportNode).mockReturnValueOnce(
+    exportOk(new Uint8Array([1, 2, 3]), EMPTY_REPORT),
+  );
+  await expect(exportSelectedRoots(fakes)).rejects.toThrow('missing final artifact geometry');
+  await fakes.session.dispose();
+});
+
+
+it('captures selected roots together and composes exactly one union bitmap', async () => {
+  const fakes = await fullSession();
+  const result = await fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000);
+  expect(result).toMatchObject({ width: 21, height: 7 });
+  expect(fakes.typedExportChannel.exportSelection).toHaveBeenCalledWith(['first', 'second'], expect.objectContaining({
+    format: 'png', scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly,
+    bounds: { width: VIEWPORT.width, height: VIEWPORT.height },
+  }));
+  expect(fakes.typedExportChannel.exportNode).not.toHaveBeenCalled();
+  expect(fakes.composer.compose).toHaveBeenCalledWith(expect.objectContaining({ roots: [{
+    rootId: 'selection', pngBytes: new Uint8Array([7, 8, 9]),
+    geometry: { deviceLeft: -3, deviceTop: -5, deviceWidth: 29, deviceHeight: 21 },
+  }] }));
+  await expect(fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000)).rejects.toThrow('once');
+  await fakes.session.dispose();
+});
+
+
+it('places two Slice crop images at their prepared world anchors rather than both local origins', async () => {
+  const fakes = setup();
+  fakes.geometry.set(11, { deviceLeft: 0, deviceTop: 0, deviceWidth: 21, deviceHeight: 9 });
+  fakes.geometry.set(12, { deviceLeft: 0, deviceTop: 0, deviceWidth: 21, deviceHeight: 9 });
+  const scene = createStandaloneSceneGraph();
+  for (const [id, y] of [['first', 0], ['second', 10]] as const) {
+    const node = createTestNode('slice', { transform: { x: 0, y, width: 10, height: 5 } });
+    node.id = id;
+    scene.addNode(node);
+  }
+  const session = await fakes.factory.createSession(new AbortController().signal);
+  await session.readiness.registerResources({ ...REGISTER_INPUT, graph: scene });
+  await session.readiness.prepareGeometry({ signal: new AbortController().signal, remainingMs: 1_000 });
+  const applied = await session.readiness.applySnapshot({ selection: { rootIds: ['first', 'second'] }, viewport: VIEWPORT, signal: new AbortController().signal, remainingMs: 1_000 });
+  await session.readiness.settleRender({ budget: { maxFrames: 4, maxWallTimeMs: 100 }, signal: new AbortController().signal });
+  const exports = [];
+  for (const [index, rootId] of ['first', 'second'].entries()) {
+    const result = await session.capture.exportChannel.exportNode(rootId, { format: 'png', scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly, bounds: applied.rootBounds[index]!.bounds });
+    if (!result.ok) throw new Error('Expected successful crop export');
+    exports.push({ rootId, pngBytes: result.bytes, report: result.report });
+  }
+  await session.capture.composePng(exports, VIEWPORT, new AbortController().signal);
+  const composed = fakes.composer.compose.mock.calls[0]![0];
+  expect(composed.roots.map(root => root.geometry.deviceTop)).toEqual([0, 20]);
+  await session.dispose();
+  scene.destroy();
 });

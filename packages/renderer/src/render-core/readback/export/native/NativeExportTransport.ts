@@ -5,6 +5,7 @@ import type {
   TransportOutcome,
 } from '../ExportTransport';
 import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
+import { parseRasterExportGeometry } from '../rasterExportGeometry';
 
 export type NativeExportInvoke = (
   command: string,
@@ -60,6 +61,7 @@ function remoteOutcome(value: unknown): TransportOutcome {
   const outcome = value as {
     kind: unknown;
     bytes?: unknown;
+    geometry?: unknown;
     limit?: unknown;
     detail?: unknown;
   };
@@ -67,7 +69,7 @@ function remoteOutcome(value: unknown): TransportOutcome {
     case 'completed': {
       const bytes = bytesFrom(outcome.bytes);
       return bytes && bytes.length > 0
-        ? { kind: 'completed', bytes: bytes.slice() }
+        ? { kind: 'completed', bytes: bytes.slice(), ...(outcome.geometry === undefined ? {} : { geometry: parseRasterExportGeometry(outcome.geometry) }) }
         : {
             kind: 'failed',
             detail: 'native host produced an empty export buffer',
@@ -204,6 +206,14 @@ export class NativeExportTransport implements ExportTransport {
         request.kind === 'node'
           ? await this.orderedInvoke('begin_export_node', {
               id: request.nodeId,
+              scale: request.scale,
+              format: request.format,
+              quality: request.quality,
+              contentsOnly: request.contentsOnly,
+            })
+          : request.kind === 'selection'
+          ? await this.orderedInvoke('begin_export_selection', {
+              nodeIds: [...request.nodeIds],
               scale: request.scale,
               format: request.format,
               quality: request.quality,

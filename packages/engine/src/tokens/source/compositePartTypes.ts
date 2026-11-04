@@ -5,7 +5,7 @@ export const TYPOGRAPHY_PART_TYPES = {
   fontFamily: 'fontFamily',
   fontSize: 'fontSize',
   fontWeight: 'fontWeight',
-  lineHeight: 'dimension',
+  lineHeight: 'lineHeight',
   letterSpacing: 'letterSpacing',
   paragraphSpacing: 'dimension',
   paragraphIndent: 'dimension',

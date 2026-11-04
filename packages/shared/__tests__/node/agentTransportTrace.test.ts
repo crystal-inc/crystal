@@ -144,3 +144,37 @@ it('starts a fresh bounded capture when explicitly reinstalled', async () => {
   expect(text).toContain('webview.claim-end');
   expect(text).not.toContain('webview.claim-start');
 });
+
+it('persists only fixed native terminal labels even when another trace publisher supplies arbitrary payload', async () => {
+  vi.stubEnv('CRYSTAL_AGENT_TRACE', '1');
+  dispose = installAgentTransportFileTrace();
+  traceAgentTransport('server.native-turn-done', {
+    turnId: 'private-turn',
+    adapterId: 'codex-cli',
+    status: 'failed',
+    reason: 'protocol-error',
+  });
+  devTrace('design-agent.transport', {
+    stage: 'server.native-turn-done',
+    turnKey: 'raw-private-turn',
+    adapterId: 'private adapter',
+    status: 'private status',
+    reason: 'private reason',
+    message: 'private error',
+    stderr: 'private stderr',
+  });
+  dispose();
+  const text = await readFile(file(), 'utf8');
+  const records = text
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(records[0]).toMatchObject({
+    adapterId: 'codex-cli',
+    status: 'failed',
+    reason: 'protocol-error',
+    turnKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+  });
+  expect(records[1]).toEqual({ stage: 'server.native-turn-done' });
+  expect(text).not.toContain('private');
+});

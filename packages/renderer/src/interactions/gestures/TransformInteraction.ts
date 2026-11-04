@@ -1,3 +1,4 @@
+import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { LinearSegmentEndpointInteraction } from './LinearSegmentEndpointInteraction';
 import type { CursorManager } from '../../systems/CursorManager';
 import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
@@ -682,12 +683,8 @@ export class TransformInteraction implements CanvasInteraction {
       ...(/[ew]/.test(position) ? (['horizontal'] as const) : []),
       ...(/[ns]/.test(position) ? (['vertical'] as const) : []),
     ];
-    const graph = this.context.state.getGraph();
-    const read = {
-      graph,
-      pageId: this.context.state.getActivePageId(),
-      components: this.context.state.getComponentIndex(),
-    };
+    const read = drawnSceneRead(this.context);
+    const graph = read.graph;
     const resolved = countedResolveSceneTarget({
       ...read,
       target: { kind: 'node', nodeId: id },
