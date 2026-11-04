@@ -65,5 +65,7 @@ export function createStubExportChannel(): ExportChannel {
         EMPTY_REPORT,
       ),
     );
-  return { exportNode: unavailable, exportRegion: unavailable, dispose() {} };
+  return { exportNode: unavailable, exportSelection: unavailable, exportRegion: unavailable, dispose() {} };
 }
+
+export { decodeRasterExportGeometry } from './export/rasterExportGeometry';

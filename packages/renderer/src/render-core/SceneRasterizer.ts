@@ -1,3 +1,6 @@
+import { devTrace, devTraceId, isCanonicalByteArray } from '@repo/shared';
+import type { Bounds } from '@repo/engine/geometry';
+import type { TransformComponent } from '@repo/engine/nodes';
 import type {
   NativeSceneResourceDecodeLimitDetails,
   NativeSceneResourceBundleV2,
@@ -51,10 +54,33 @@ export interface SceneRasterizerViewportV1 {
   readonly maxOutputBytes: number;
 }
 
+export interface SceneRasterizerSelectionFitV1 {
+  readonly kind: 'fit-selection';
+  readonly maxEdgePx: number;
+  readonly maxScale: number;
+}
+
+/** Final canonical layout and framing, before translating the picture to its origin. */
+export interface SceneRasterizerSelectionFrameV1 {
+  readonly bounds: Bounds;
+  readonly scale: number;
+  readonly roots: readonly { readonly id: string; readonly bounds: Bounds }[];
+  readonly geometry: readonly {
+    readonly id: string;
+    readonly transform: Readonly<TransformComponent>;
+  }[];
+}
+
 export interface SceneRasterizerRequestV1 {
   readonly materialization: CanonicalMaterializationForRenderV1;
   readonly selection?: CandidateRenderRootSelectionV1;
+  /** Retain snapshot ancestors and siblings for canonical layout; selection may name descendants.
+   * All snapshot resources participate in readiness, while only selected subtrees are exported.
+   */
+  readonly layoutContext?: 'snapshot';
   readonly viewport: SceneRasterizerViewportV1;
+  /** Fit the selected roots after canonical geometry; omission retains the explicit viewport. */
+  readonly framing?: SceneRasterizerSelectionFitV1;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
 }
@@ -80,6 +106,7 @@ export interface PreparedSceneRasterizerRequestV1 {
   readonly snapshotHash: string;
   readonly selection: CandidateRenderRootSelectionV1;
   readonly viewport: SceneRasterizerViewportV1;
+  readonly framing?: SceneRasterizerSelectionFitV1;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
   readonly nodeIds: readonly string[];
@@ -99,6 +126,7 @@ export interface SceneRasterizerArtifactV1 {
   readonly width: number;
   readonly height: number;
   readonly renderer: CandidateRendererIdentityV1;
+  readonly framing?: SceneRasterizerSelectionFrameV1;
   readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
   readonly degradations: readonly CandidateRenderDegradationV1[];
 }
@@ -115,14 +143,12 @@ const REQUEST_KEYS = new Set([
   'materialization',
   'selection',
   'viewport',
+  'framing',
+  'layoutContext',
   'timeoutMs',
   'signal',
 ]);
-const MATERIALIZATION_KEYS = new Set([
-  'snapshot',
-  'resources',
-  'snapshotHash',
-]);
+const MATERIALIZATION_KEYS = new Set(['snapshot', 'resources', 'snapshotHash']);
 const VIEWPORT_KEYS = new Set([
   'scale',
   'width',
@@ -284,6 +310,7 @@ function assertDenseDataArray(value: unknown, field: string): unknown[] {
 }
 
 function assertDenseDataArrayShape(value: unknown, field: string): void {
+  if (isCanonicalByteArray(value)) return;
   inspectDenseDataArray(value, field, false);
 }
 
@@ -339,7 +366,11 @@ function validateViewport(
     );
   }
   if (!isCandidateScaleWithinLimits(scale)) {
-    return resourceLimitResult('scale', scale, CANDIDATE_RENDER_LIMITS.maxScale);
+    return resourceLimitResult(
+      'scale',
+      scale,
+      CANDIDATE_RENDER_LIMITS.maxScale,
+    );
   }
   if (
     !isCandidateScaledDimensionWithinLimits(width, scale) ||
@@ -407,6 +438,23 @@ function validateViewport(
 export function preflightSceneRasterizerRequest(
   input: unknown,
 ): PreflightSceneRasterizerResultV1 {
+  const traceId = devTraceId('raster-preflight');
+  const traceStartedAt = performance.now();
+  let phaseStartedAt = traceStartedAt;
+  const tracePhase = (operation: string): void => {
+    const at = performance.now();
+    try {
+      devTrace('design-agent.raster-preflight-phase', {
+        requestId: traceId,
+        operation,
+        elapsedMs: at - phaseStartedAt,
+        requestElapsedMs: at - traceStartedAt,
+      });
+    } catch {
+      /* Diagnostics cannot fail preflight. */
+    }
+    phaseStartedAt = at;
+  };
   try {
     const request = readRecord(
       input,
@@ -549,10 +597,8 @@ export function preflightSceneRasterizerRequest(
     if (
       resourceArrays.fonts > NATIVE_SCENE_RESOURCE_LIMITS.maxFonts ||
       resourceArrays.images > NATIVE_SCENE_RESOURCE_LIMITS.maxImages ||
-      resourceArrays.tokenSets >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets ||
-      resourceArrays.themes >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes ||
+      resourceArrays.tokenSets > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets ||
+      resourceArrays.themes > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes ||
       resourceArrays.themeGroups >
         NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups ||
       resourceArrays.activeThemes >
@@ -575,6 +621,45 @@ export function preflightSceneRasterizerRequest(
         CANDIDATE_RENDER_LIMITS.maxWallTimeMs,
       );
     }
+    let framing: SceneRasterizerSelectionFitV1 | undefined;
+    if (request.framing !== undefined) {
+      const fields = new Set(['kind', 'maxEdgePx', 'maxScale']);
+      const fit = readRecord(
+        request.framing,
+        fields,
+        fields,
+        'request.framing',
+      );
+      if (fit.kind !== 'fit-selection')
+        throw new SceneRasterizerInputError(
+          'request.framing.kind',
+          'unknown framing policy',
+        );
+      const maxEdgePx = finiteNumber(
+        fit.maxEdgePx,
+        'request.framing.maxEdgePx',
+      );
+      const maxScale = finiteNumber(fit.maxScale, 'request.framing.maxScale');
+      if (maxEdgePx <= 0 || maxEdgePx > CANDIDATE_RENDER_LIMITS.maxDimension)
+        return resourceLimitResult(
+          'dimension',
+          maxEdgePx,
+          CANDIDATE_RENDER_LIMITS.maxDimension,
+        );
+      if (!isCandidateScaleWithinLimits(maxScale))
+        return resourceLimitResult(
+          'scale',
+          maxScale,
+          CANDIDATE_RENDER_LIMITS.maxScale,
+        );
+      framing = Object.freeze({ kind: 'fit-selection', maxEdgePx, maxScale });
+    }
+    const layoutContext = request.layoutContext;
+    if (layoutContext !== undefined && layoutContext !== 'snapshot')
+      throw new SceneRasterizerInputError(
+        'request.layoutContext',
+        'unknown layout context policy',
+      );
     const preparedViewport = validateViewport(viewport, backgroundKind);
     if ('ok' in preparedViewport) return preparedViewport;
 
@@ -699,7 +784,9 @@ export function preflightSceneRasterizerRequest(
       assertDenseDataArrayShape(entry.bytes, entry.field);
     }
 
+    tracePhase('input-shape');
     const parsedSnapshot = parseNativeSceneSnapshot(materialization.snapshot);
+    tracePhase('snapshot-parse');
     let parsedResources: NativeSceneResourceBundleV2;
     const decodeLimitSentinel = Object.freeze({});
     let decodeLimit: NativeSceneResourceDecodeLimitDetails | undefined;
@@ -708,8 +795,7 @@ export function preflightSceneRasterizerRequest(
         materialization.resources,
         {
           maxBinaryResourceCount: CANDIDATE_RENDER_LIMITS.maxResources,
-          maxBinaryResourceBytes:
-            CANDIDATE_RENDER_LIMITS.maxInputResourceBytes,
+          maxBinaryResourceBytes: CANDIDATE_RENDER_LIMITS.maxInputResourceBytes,
           onLimitExceeded: (details) => {
             decodeLimit = details;
             throw decodeLimitSentinel;
@@ -728,6 +814,7 @@ export function preflightSceneRasterizerRequest(
       }
       throw error;
     }
+    tracePhase('resource-decode');
     if (parsedSnapshot.nodes.length > CANDIDATE_RENDER_LIMITS.maxNodes) {
       return resourceLimitResult(
         'node-count',
@@ -748,9 +835,7 @@ export function preflightSceneRasterizerRequest(
       ...parsedResources.fonts,
       ...parsedResources.images,
     ].reduce((total, resource) => total + resource.bytes.length, 0);
-    if (
-      parsedResourceBytes > CANDIDATE_RENDER_LIMITS.maxInputResourceBytes
-    ) {
+    if (parsedResourceBytes > CANDIDATE_RENDER_LIMITS.maxInputResourceBytes) {
       return resourceLimitResult(
         'input-resource-bytes',
         parsedResourceBytes,
@@ -767,18 +852,24 @@ export function preflightSceneRasterizerRequest(
         CANDIDATE_RENDER_LIMITS.maxRoots,
       );
     }
-    const fontTuples = new Set<string>();
+    const fontFaces = new Set<string>();
     for (const [index, font] of parsedResources.fonts.entries()) {
-      const tuple = JSON.stringify([font.family, font.weight, font.style]);
-      if (fontTuples.has(tuple)) {
+      const tuple = JSON.stringify([
+        font.family,
+        font.weight,
+        font.style,
+        font.subsetTag ?? null,
+      ]);
+      if (fontFaces.has(tuple)) {
         throw new SceneRasterizerInputError(
           `request.materialization.resources.fonts[${index}]`,
-          'font resources must not repeat a family/weight/style tuple',
+          'font resources must not repeat a family/weight/style/subset tuple',
         );
       }
-      fontTuples.add(tuple);
+      fontFaces.add(tuple);
     }
     const actualHash = hashNativeSceneSnapshot(parsedSnapshot);
+    tracePhase('snapshot-hash');
     if (actualHash !== materialization.snapshotHash) {
       return failureResult({
         kind: 'snapshot-hash-mismatch',
@@ -786,7 +877,11 @@ export function preflightSceneRasterizerRequest(
         actual: actualHash,
       });
     }
-    const snapshotRootIds = new Set(parsedSnapshot.rootIds);
+    const snapshotRootIds = new Set(
+      layoutContext === 'snapshot'
+        ? parsedSnapshot.nodes.map((node) => node.id)
+        : parsedSnapshot.rootIds,
+    );
     for (const [index, rootId] of resolvedRootIds.entries()) {
       if (!snapshotRootIds.has(rootId)) {
         throw new SceneRasterizerInputError(
@@ -802,8 +897,13 @@ export function preflightSceneRasterizerRequest(
     const collected = collectOwnedSceneResources(
       parsedSnapshot,
       parsedResources,
-      ownedSelection,
+      // Parent layout can depend on any sibling, including text and instances.
+      // Admit all context resources under the same candidate session authority.
+      layoutContext === 'snapshot'
+        ? { rootIds: parsedSnapshot.rootIds }
+        : ownedSelection,
     );
+    tracePhase('resource-collect');
     if (collected.nodeIds.length > CANDIDATE_RENDER_LIMITS.maxNodes) {
       return resourceLimitResult(
         'node-count',
@@ -822,7 +922,8 @@ export function preflightSceneRasterizerRequest(
       )
     ) {
       if (
-        collected.requiredResources.length > CANDIDATE_RENDER_LIMITS.maxResources
+        collected.requiredResources.length >
+        CANDIDATE_RENDER_LIMITS.maxResources
       ) {
         return resourceLimitResult(
           'resource-count',
@@ -844,6 +945,7 @@ export function preflightSceneRasterizerRequest(
       snapshotHash: actualHash,
       selection: ownedSelection,
       viewport: preparedViewport,
+      ...(framing ? { framing } : {}),
       timeoutMs,
       ...(signal ? { signal } : {}),
       nodeIds: collected.nodeIds,

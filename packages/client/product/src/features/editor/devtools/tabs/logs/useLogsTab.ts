@@ -122,9 +122,11 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
   // Attach the current recorder, and re-attach whenever collection is toggled —
   // by this tab or by anything else holding the switch.
   useMountEffect(() => {
+    let currentRecorder: TraceRecorder | null = null;
     const bind = (next: TraceRecorder | null): void => {
       detachRef.current?.();
       detachRef.current = next?.attach() ?? null;
+      currentRecorder = next;
     };
     bind(recorder);
     const unsubscribe = subscribeEditorTrace(() => {
@@ -132,20 +134,17 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
       bind(next);
       setRecorder(next);
     });
+    const interval = setInterval(() => {
+      if (currentRecorder?.getLifecycleSnapshot().isRecording && isVisible()) {
+        setActiveCount(currentRecorder.getActiveCount());
+      }
+    }, ACTIVE_COUNT_REFRESH_MS);
     return () => {
+      clearInterval(interval);
       unsubscribe();
       detachRef.current?.();
       detachRef.current = null;
     };
-  });
-
-  useMountEffect(() => {
-    const interval = setInterval(() => {
-      if (recorder?.getLifecycleSnapshot().isRecording && isVisible()) {
-        setActiveCount(recorder.getActiveCount());
-      }
-    }, ACTIVE_COUNT_REFRESH_MS);
-    return () => clearInterval(interval);
   });
 
   useMountEffect(() => () => {

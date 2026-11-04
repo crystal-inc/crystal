@@ -1,8 +1,13 @@
 import type { ExportResult } from '@repo/engine/export';
-import type { ExportNodeOptions, ExportRegionOptions } from '@repo/renderer';
+import type {
+  ExportChannel,
+  ExportNodeOptions,
+  ExportRegionOptions,
+} from '@repo/renderer';
 import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
 
 export interface RasterExportChannel {
+  exportSelection?: ExportChannel['exportSelection'];
   exportNode(
     nodeId: string,
     opts: ExportNodeOptions,

@@ -31,7 +31,7 @@ import type { ComponentWireResolution } from './componentWireResolution';
 import {
   projectInstanceLayoutNode,
   type InstanceTextLayoutProjection,
-} from './instanceTextLayoutProjection';
+} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 export type InstanceOverrideResolutionContext = ComponentWireResolution;
 

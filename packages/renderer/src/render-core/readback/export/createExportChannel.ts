@@ -15,6 +15,7 @@ import { planFrom, precheck, regionPlan, regionPrecheck } from './preflight';
 import {
   EMPTY_REPORT,
   finishNodeExport,
+  byteBudgetBlock,
   regionByteBudgetBlock,
 } from './result';
 import {
@@ -143,17 +144,12 @@ function runTicket(
         return;
       }
       ticket.result.then(
-        (outcome) =>
-          finish(
-            outcome.kind === 'completed'
-              ? complete(
-                  outcome.bytes,
-                  outcome.reportJson === undefined
-                    ? EMPTY_REPORT
-                    : decodePdfExportReport(outcome.reportJson),
-                )
-              : outcomeError(outcome),
-          ),
+        (outcome) => {
+          if (outcome.kind !== 'completed') { finish(outcomeError(outcome)); return; }
+          const result = complete(outcome.bytes, outcome.reportJson === undefined
+            ? EMPTY_REPORT : decodePdfExportReport(outcome.reportJson));
+          finish(result.ok && outcome.geometry ? { ...result, geometry: outcome.geometry } : result);
+        },
         (error) => finish(failedSubmission(error)),
       );
     };
@@ -263,6 +259,50 @@ export function createExportChannel(
             opts.limits?.maxBytes,
             report,
           ),
+      );
+    },
+
+    async exportSelection(nodeIds, opts) {
+      if (nodeIds.length === 0 || nodeIds.length > 32 || new Set(nodeIds).size !== nodeIds.length)
+        return exportError({ kind: 'failed', detail: 'selection must contain 1 to 32 distinct roots' }, EMPTY_REPORT);
+      // Keep the request immutable even if the caller later changes its input array.
+      const roots = [...nodeIds];
+      const sources: ResolvedExportNode[] = [];
+      for (const nodeId of roots) {
+        const checked = precheck(nodeId, opts, idResolver);
+        if ('block' in checked) return checked.block;
+        sources.push(checked.source);
+      }
+      const sourcesCurrent = (): boolean => roots.every((nodeId, index) => {
+        const current = idResolver(nodeId);
+        const source = sources[index]!;
+        return current?.id === source.id && Object.is(current.generation, source.generation);
+      });
+      return runTicket(
+        (admissionSignal) => {
+          let validate: (() => void) | undefined;
+          const validateSelection = (): void => {
+            validate?.();
+            if (!sourcesCurrent()) throw new Error('export source changed during preparation');
+          };
+          const admit = (): ExportTicket => {
+            validateSelection();
+            return submit({
+              kind: 'selection', nodeIds: sources.map((source) => source.id),
+              scale: opts.scale, format: EXPORT_FORMAT_CODE[opts.format],
+              quality: Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY), contentsOnly: opts.contentsOnly ?? true,
+            }, admissionSignal, validateSelection);
+          };
+          // Preparation without an individual node waits for the whole scene's resources once.
+          return prepare ? prepare(admissionSignal).then((prepared) => {
+            validate = prepared ?? undefined;
+            return admit();
+          }) : admit();
+        },
+        lifetime.signal, opts.signal, opts.limits?.maxMs,
+        (bytes, report) => sourcesCurrent()
+          ? byteBudgetBlock(planFrom(opts), bytes.length, opts.limits?.maxBytes) ?? exportOk(bytes, report)
+          : exportError({ kind: 'failed', detail: 'interned id changed mid-export (page-switch race)' }, EMPTY_REPORT),
       );
     },
 

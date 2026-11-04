@@ -1,3 +1,4 @@
+import { transferableAbortController } from 'node:util';
 import userEvent from '@testing-library/user-event';
 import * as profileQueries from '@/features/profile/queries/useProfile';
 import { accountRpc } from './features/onboarding/_existingAccountRpc';
@@ -10,7 +11,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import axios from 'axios';
 import { ProductApp } from '@/ProductApp';
 import { createProductServices } from '@/createProductServices';
@@ -24,6 +25,20 @@ vi.mock('@/features/workspace-preview/generation/previewRenderer', () => ({
   createWorkspacePreviewRenderer: () => null,
 }));
 const adapter = axios.defaults.adapter;
+beforeEach(() => {
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -127,6 +142,8 @@ it('Free acquires device integrations before rendering a local editor', async ()
     await screen.findByRole('button', { name: 'Edit local file' }),
   );
   await screen.findByText('Edited locally');
+  expect(createServices.mock.results[0]?.value.agent).toBeDefined();
+  await waitFor(() => expect(fakeAgent.order).toContain('rpc:listModels'));
   fireEvent(window, new Event('focus'));
   fireEvent(document, new Event('visibilitychange'));
   await waitFor(() => expect(lib.journal.append).toHaveBeenCalled());
@@ -146,7 +163,6 @@ it('Free acquires device integrations before rendering a local editor', async ()
   expect(accountRpc.record).not.toHaveBeenCalled();
   expect(profile).not.toHaveBeenCalled();
   expect(productRequests).toEqual([]);
-  await waitFor(() => expect(fakeAgent.order).toContain('rpc:listModels'));
   expect(unsupported).not.toHaveBeenCalled();
   expect(startDeviceServices).toHaveBeenCalledTimes(1);
   expect(startDeviceServices.mock.invocationCallOrder[0]).toBeLessThan(

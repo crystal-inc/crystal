@@ -1,3 +1,7 @@
+import {
+  createMarkdownReveal,
+  type MarkdownReveal,
+} from '@/shared/markdown/messageReveal';
 import { AgentUserMessageText } from './AgentUserMessageText';
 import type { ResolveAttachmentPreview } from '../ai/AiAttachmentTrigger';
 import type { AiPromptEditorHandle } from '../ai/composer/AiPromptEditor';
@@ -37,15 +41,22 @@ import type {
 } from '@/features/agent/domain/agentChatView';
 import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
 import { AgentChatMessage } from './AgentChatArtifacts';
-import { ActivityDot } from '@/shared/components/ActivityDot';
+import {
+  AgentChatMarker as Marker,
+  AgentChatToolRow,
+} from './AgentChatToolRow';
+import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { AgentChatWork } from './AgentChatWork';
 import { AgentChatActivity } from './AgentChatActivity';
+import { AgentChatToolGroup, ImageSearchLabel } from './AgentChatToolGroup';
 import {
   buildAgentActivityView,
   type AgentActivityView,
 } from '@/features/agent/domain/agentActivityView';
 import {
   findAgentChatItem,
+  groupConsecutiveAgentTools,
+  type AgentChatToolGroup as AgentChatToolGroupView,
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
 import './AgentChat.css';
@@ -107,7 +118,21 @@ function Provider({
 }
 
 function Timeline() {
-  const { state } = useAgentChatContext();
+  const { state, meta } = useAgentChatContext();
+  const [history, setHistory] = useState(() => ({
+    sessionId: meta.sessionId,
+    ready: !state.loading,
+    ids: new Set(state.turns.map((turn) => turn.turnId)),
+  }));
+  if (
+    history.sessionId !== meta.sessionId ||
+    (!history.ready && !state.loading)
+  )
+    setHistory({
+      sessionId: meta.sessionId,
+      ready: !state.loading,
+      ids: new Set(state.turns.map((turn) => turn.turnId)),
+    });
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   useMountEffect(() => {
@@ -166,7 +191,10 @@ function Timeline() {
       >
         {state.turns.map((turn) => (
           <li key={turn.turnId}>
-            <Turn turn={turn} />
+            <Turn
+              turn={turn}
+              initialSnapshot={!history.ready || history.ids.has(turn.turnId)}
+            />
           </li>
         ))}
         {state.loading ? (
@@ -184,69 +212,208 @@ function Timeline() {
   );
 }
 
-function Turn({ turn }: { turn: AgentChatTurnView }) {
+const MessageReveals = createContext<Map<string, MarkdownReveal> | null>(null);
+
+function messageReveals(
+  items: readonly AgentChatItemView[],
+  initialSnapshot: boolean,
+  previous = new Map<string, MarkdownReveal>(),
+) {
+  const reveals = new Map<string, MarkdownReveal>();
+  const collect = (items: readonly AgentChatItemView[]) => {
+    for (const item of items) {
+      if (item.kind === 'text')
+        reveals.set(
+          item.key,
+          previous.get(item.key) ?? createMarkdownReveal(initialSnapshot),
+        );
+      if (item.kind === 'child') collect(item.items);
+      if (item.kind === 'tool') collect(item.subagents);
+    }
+  };
+  collect(items);
+  return reveals;
+}
+
+function Turn({
+  turn,
+  initialSnapshot = true,
+}: {
+  turn: AgentChatTurnView;
+  initialSnapshot?: boolean;
+}) {
+  const { state } = useAgentChatContext();
+  const [messages, setMessages] = useState(() => ({
+    items: turn.items,
+    reveals: messageReveals(turn.items, initialSnapshot),
+  }));
+  if (messages.items !== turn.items)
+    setMessages({
+      items: turn.items,
+      reveals: messageReveals(turn.items, false, messages.reveals),
+    });
+  const reveals = messages.reveals;
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
+  const showRunning = running && !state.connectionLost;
   const currentInBlock = !!activity.current && activity.liveWorkKey !== null;
+  const currentInStandaloneTool = activity.work.some(
+    (block) =>
+      block.kind === 'tool' &&
+      block.key === activity.current?.key &&
+      block.status === 'running',
+  );
   return (
-    <article data-agent-turn={turn.turnId} className='flex flex-col gap-[18px]'>
-      {turn.userText !== null ? (
-        <UserMessage
-          text={turn.userText}
-          attachmentCount={turn.attachmentCount}
-          localFiles={turn.localFiles}
-          fileMentions={turn.fileMentions}
-        />
-      ) : null}
-      <div className='flex min-w-0 flex-col gap-1.5'>
-        <AgentChatWork phase={turn.phase} timing={turn.timing}>
-          {activity.work.map((block) =>
-            block.kind === 'activity-group' ? (
-              <WorkBlock
-                key={block.key}
-                block={block}
-                running={running}
-                currentKey={activity.current?.key}
-                current={
-                  currentInBlock && block.key === activity.liveWorkKey
-                    ? activity.current
-                    : null
-                }
-              />
-            ) : (
-              <Item
-                key={block.key}
-                item={block}
-                showRunning={running}
-                currentKey={activity.current?.key}
-              />
-            ),
-          )}
-          {activity.current && !currentInBlock ? (
-            <AgentChatActivity label={activity.current.label} active />
-          ) : null}
-        </AgentChatWork>
-        {turn.outcome ? (
-          <p
-            role={turn.outcome.severity === 'error' ? 'alert' : undefined}
-            className='min-w-0 text-title leading-6 text-foreground'
+    <MessageReveals value={reveals}>
+      <article
+        data-agent-turn={turn.turnId}
+        className='flex flex-col gap-[18px]'
+      >
+        {turn.userText !== null ? (
+          <UserMessage
+            text={turn.userText}
+            attachmentCount={turn.attachmentCount}
+            localFiles={turn.localFiles}
+            fileMentions={turn.fileMentions}
+          />
+        ) : null}
+        <div className='flex min-w-0 flex-col gap-1.5'>
+          <AgentChatWork
+            phase={turn.phase}
+            timing={turn.timing}
+            recovering={turn.recovering}
+            connectionLost={state.connectionLost}
           >
-            {turn.outcome.message}
-          </p>
-        ) : null}
-        {!running
-          ? turn.items.map((item) =>
-              item.kind === 'tool' ? (
-                <ToolResults key={item.key} item={item} />
-              ) : null,
-            )
-          : null}
-        {activity.finalMessage ? (
-          <Item item={activity.finalMessage} showRunning={false} />
-        ) : null}
-        <TurnActions turn={turn} />
-      </div>
-    </article>
+            {groupConsecutiveAgentTools(activity.work).map((block) =>
+              block.kind === 'tool-group' ? (
+                <ToolGroup
+                  key={block.key}
+                  group={block}
+                  showRunning={showRunning}
+                  currentKey={activity.current?.key}
+                />
+              ) : block.kind === 'activity-group' ? (
+                <WorkBlock
+                  key={block.key}
+                  block={block}
+                  running={showRunning}
+                  currentKey={activity.current?.key}
+                  current={
+                    currentInBlock && block.key === activity.liveWorkKey
+                      ? activity.current
+                      : null
+                  }
+                />
+              ) : (
+                <Item
+                  key={block.key}
+                  item={block}
+                  showRunning={showRunning}
+                  currentKey={activity.current?.key}
+                />
+              ),
+            )}
+            {activity.current && !currentInBlock && !currentInStandaloneTool ? (
+              <AgentChatActivity
+                label={activity.current.label}
+                active={showRunning}
+              />
+            ) : null}
+          </AgentChatWork>
+          {turn.outcome ? (
+            <p
+              role={turn.outcome.severity === 'error' ? 'alert' : undefined}
+              className='min-w-0 text-title leading-6 text-foreground'
+            >
+              {turn.outcome.message}
+            </p>
+          ) : null}
+          {activity.finalMessage ? (
+            <Item item={activity.finalMessage} showRunning={false} />
+          ) : null}
+          <TurnActions turn={turn} />
+        </div>
+      </article>
+    </MessageReveals>
+  );
+}
+
+function ScopeItems({
+  items,
+  showRunning,
+  currentKey,
+}: {
+  items: readonly AgentChatItemView[];
+  showRunning: boolean;
+  currentKey?: string;
+}) {
+  return groupConsecutiveAgentTools(items).map((item) =>
+    item.kind === 'tool-group' ? (
+      <ToolGroup
+        key={item.key}
+        group={item}
+        showRunning={showRunning}
+        currentKey={currentKey}
+        timeline
+      />
+    ) : (
+      <Item
+        key={item.key}
+        item={item}
+        showRunning={showRunning}
+        currentKey={currentKey}
+        timeline
+      />
+    ),
+  );
+}
+
+function ToolGroup({
+  group,
+  showRunning,
+  currentKey,
+  timeline = false,
+}: {
+  group: AgentChatToolGroupView;
+  showRunning: boolean;
+  currentKey?: string;
+  timeline?: boolean;
+}) {
+  const { resolveArtifact } = useAgentChatContext();
+  const current = currentKey
+    ? findAgentChatItem(group.items, currentKey)
+    : undefined;
+  const active =
+    showRunning &&
+    ((current?.kind === 'tool' && current.status === 'running') ||
+      (current?.kind === 'child' && !current.done));
+  const hasContent =
+    group.items[0]!.name !== 'search_images' ||
+    group.items.some(
+      (item) =>
+        !!item.detail?.trim() ||
+        photoCredits(item).length > 0 ||
+        resolveInspectionImages(item.lookAssetRefs, resolveArtifact).length > 0,
+    );
+  return (
+    <AgentChatToolGroup
+      group={group}
+      active={active}
+      showRunning={showRunning}
+      timeline={timeline}
+    >
+      {hasContent
+        ? group.items.map((item) => (
+            <Item
+              key={item.key}
+              item={item}
+              showRunning={showRunning}
+              currentKey={currentKey}
+              timeline
+            />
+          ))
+        : null}
+    </AgentChatToolGroup>
   );
 }
 
@@ -261,6 +428,20 @@ function WorkBlock({
   currentKey?: string;
   current: AgentActivityView['current'];
 }) {
+  const grouped = groupConsecutiveAgentTools(block.items);
+  if (grouped.length === 1 && grouped[0]!.kind === 'tool-group')
+    return (
+      <>
+        <ToolGroup
+          group={grouped[0]!}
+          showRunning={running}
+          currentKey={currentKey}
+        />
+        {current && !findAgentChatItem(block.items, current.key) ? (
+          <AgentChatActivity label={current.label} active={running} />
+        ) : null}
+      </>
+    );
   const last = block.items.at(-1)!;
   const label =
     last.kind === 'notice'
@@ -277,23 +458,12 @@ function WorkBlock({
         label={current ? liveLabel : label}
         active={current !== null}
       >
-        {block.items.map((item) => (
-          <Item
-            key={item.key}
-            item={item}
-            showRunning={running}
-            showResults={false}
-            currentKey={currentKey}
-          />
-        ))}
+        <ScopeItems
+          items={block.items}
+          showRunning={running}
+          currentKey={currentKey}
+        />
       </AgentChatActivity>
-      {running
-        ? block.items.map((item) =>
-            item.kind === 'tool' ? (
-              <ToolResults key={item.key} item={item} />
-            ) : null,
-          )
-        : null}
     </div>
   );
 }
@@ -332,22 +502,6 @@ function UserMessage({
   );
 }
 
-function Marker({
-  active = false,
-  inset = false,
-}: {
-  active?: boolean;
-  inset?: boolean;
-}) {
-  return (
-    <span
-      className={`absolute top-[9px] flex ${inset ? '-left-[23px]' : 'left-[5px]'}`}
-    >
-      <ActivityDot active={active} />
-    </span>
-  );
-}
-
 function activityLabel(label: string, statusLabel: string | null): string {
   return statusLabel ? `${label} (${statusLabel})` : label;
 }
@@ -355,14 +509,15 @@ function activityLabel(label: string, statusLabel: string | null): string {
 function Item({
   item,
   showRunning = true,
-  showResults = true,
   currentKey,
+  timeline = false,
 }: {
   item: AgentChatItemView;
   currentKey?: string;
+  timeline?: boolean;
   showRunning?: boolean;
-  showResults?: boolean;
 }) {
+  const reveals = use(MessageReveals);
   const { meta, resolveArtifact } = useAgentChatContext();
   switch (item.kind) {
     case 'activity':
@@ -370,6 +525,7 @@ function Item({
         <AgentChatActivity
           label={item.label}
           active={showRunning && item.status === 'running'}
+          timeline={timeline}
         />
       );
     case 'user-message':
@@ -381,12 +537,14 @@ function Item({
           fileMentions={item.fileMentions}
         />
       );
-    case 'text':
+    case 'text': {
+      const reveal = reveals?.get(item.key);
       return (
         <div className='min-w-0 text-title leading-6 text-foreground'>
           <AgentChatMessage
             content={item.text}
             streaming={item.streaming}
+            reveal={reveal}
             artifactSeq={item.artifactSeq}
             fileDeviceId={item.fileDeviceId}
             resolveArtifact={resolveArtifact}
@@ -395,20 +553,21 @@ function Item({
           />
         </div>
       );
+    }
     case 'tool':
       return (
         <ToolCard
           key={item.detailSeverity ?? 'info'}
           item={item}
           showRunning={showRunning}
-          showResults={showResults}
           currentKey={currentKey}
+          timeline={timeline}
         />
       );
     case 'notice':
       return (
-        <div className='relative pl-7'>
-          <Marker />
+        <div className={timeline ? 'relative pl-7' : 'min-w-0'}>
+          {timeline ? <Marker /> : null}
           <AiNotices
             scope={`agent-item-${item.key.replace(/[^a-zA-Z0-9-]/g, '-')}`}
             notices={[item.notice]}
@@ -419,6 +578,7 @@ function Item({
       return (
         <ChildCard
           item={item}
+          timeline={timeline}
           showRunning={showRunning}
           currentKey={currentKey}
         />
@@ -430,9 +590,11 @@ function ChildCard({
   item,
   showRunning = true,
   currentKey,
+  timeline = false,
 }: {
   item: Extract<AgentChatItemView, { kind: 'child' }>;
   currentKey?: string;
+  timeline?: boolean;
   showRunning?: boolean;
 }) {
   const { actions } = useAgentChatContext();
@@ -440,10 +602,10 @@ function ChildCard({
   return (
     <details
       aria-label={label}
-      className='relative min-w-0 pl-7 text-title leading-5 text-app-label-muted'
+      className={`relative min-w-0 text-title text-app-label-muted ${timeline ? 'pl-7 leading-5' : 'leading-6'}`}
     >
-      <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-0.5 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
-        <Marker active={showRunning && !item.done} inset />
+      <summary className={`relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden ${timeline ? 'py-0.5 hover:bg-app-control-hover' : 'w-fit max-w-full'}`}>
+        {timeline ? <Marker active={showRunning && !item.done} inset /> : null}
         <span
           className={`min-w-0 truncate ${showRunning && !item.done && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
         >
@@ -452,7 +614,7 @@ function ChildCard({
         <ChevronDown
           aria-hidden='true'
           size={12}
-          className='ml-auto shrink-0'
+          className={timeline ? 'ml-auto shrink-0' : 'shrink-0'}
         />
       </summary>
       <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
@@ -470,14 +632,11 @@ function ChildCard({
           </button>
         ) : null}
         <div className='mt-2 flex flex-col gap-2'>
-          {item.items.map((child) => (
-            <Item
-              key={child.key}
-              item={child}
-              showRunning={showRunning}
-              currentKey={currentKey}
-            />
-          ))}
+          <ScopeItems
+            items={item.items}
+            showRunning={showRunning}
+            currentKey={currentKey}
+          />
         </div>
       </div>
     </details>
@@ -518,13 +677,13 @@ function InspectionImages({
 function ToolCard({
   item,
   showRunning = true,
-  showResults = true,
   currentKey,
+  timeline = false,
 }: {
   item: Extract<AgentChatItemView, { kind: 'tool' }>;
   currentKey?: string;
+  timeline?: boolean;
   showRunning?: boolean;
-  showResults?: boolean;
 }) {
   const { actions, meta, resolveArtifact } = useAgentChatContext();
   const [open, setOpen] = useState(item.detailSeverity !== undefined);
@@ -532,6 +691,39 @@ function ToolCard({
   const hasDetail = Boolean(item.detail?.trim());
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);
   const render = (preview: ReactNode) => {
+    if (item.name === 'search_images')
+      return (
+        <AgentChatActivity
+          name={label}
+          label={label}
+          labelContent={
+            <>
+              <ImageSearchLabel label={item.label} />
+              {item.statusLabel ? ` (${item.statusLabel})` : null}
+            </>
+          }
+          active={
+            showRunning && item.status === 'running' && item.key === currentKey
+          }
+          content='preview'
+          timeline={timeline}
+        >
+          {preview || photoCredits(item).length > 0 || hasDetail ? (
+            <>
+              {preview}
+              <PhotoCredits item={item} />
+              {hasDetail ? (
+                <InlineNotice
+                  severity={item.detailSeverity ?? 'info'}
+                  appearance={item.detailSeverity ? 'surface' : 'plain'}
+                >
+                  {item.detail}
+                </InlineNotice>
+              ) : null}
+            </>
+          ) : null}
+        </AgentChatActivity>
+      );
     const imageInspection =
       AGENT_IMAGE_TOOLS.includes(item.name) || item.lookAssetRefs.length > 0;
     if (AGENT_IMAGE_TOOLS.includes(item.name))
@@ -543,6 +735,7 @@ function ToolCard({
             showRunning && item.status === 'running' && item.key === currentKey
           }
           content='preview'
+          timeline={timeline}
         >
           {preview}
         </AgentChatActivity>
@@ -550,33 +743,20 @@ function ToolCard({
     const expandable =
       Boolean(preview) ||
       (!imageInspection && (hasDetail || item.changedIds.length > 0));
-    const header = (
-      <>
-        <Marker active={showRunning && item.status === 'running'} inset />
-        <span
-          className={`min-w-0 truncate ${showRunning && item.status === 'running' && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
-        >
-          {label}
-        </span>
-      </>
-    );
     return (
-      <div className='relative min-w-0 pl-7'>
-        {expandable ? (
-          <details
-            aria-label={label}
-            open={open}
-            onToggle={(event) => setOpen(event.currentTarget.open)}
-            className='text-title leading-5 text-app-label-muted'
-          >
-            <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-0.5 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
-              {header}
-              <ChevronDown
-                aria-hidden='true'
-                size={12}
-                className='ml-auto shrink-0'
-              />
-            </summary>
+      <div className={timeline ? 'relative min-w-0 pl-7' : 'min-w-0'}>
+        <AgentChatToolRow
+          label={label}
+          presentation={timeline ? 'timeline' : 'flat'}
+          announceCurrent={!timeline}
+          active={showRunning && item.status === 'running'}
+          current={
+            showRunning && item.status === 'running' && item.key === currentKey
+          }
+          open={open}
+          onOpenChange={setOpen}
+        >
+          {expandable ? (
             <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
               {open ? preview : null}
               {hasDetail ? (
@@ -598,16 +778,8 @@ function ToolCard({
                 </button>
               ) : null}
             </div>
-          </details>
-        ) : (
-          <div
-            role='group'
-            aria-label={label}
-            className='relative flex min-w-0 items-center gap-2 py-0.5 pr-2 text-title leading-5 text-app-label-muted'
-          >
-            {header}
-          </div>
-        )}
+          ) : null}
+        </AgentChatToolRow>
         {item.subagents.length > 0 ? (
           <ul
             aria-label={AGENT_SUBAGENTS_LIST_LABEL}
@@ -619,12 +791,12 @@ function ToolCard({
                   item={child}
                   showRunning={showRunning}
                   currentKey={currentKey}
+                  timeline
                 />
               </li>
             ))}
           </ul>
         ) : null}
-        {showResults ? <ToolResults item={item} /> : null}
       </div>
     );
   };
@@ -633,48 +805,53 @@ function ToolCard({
   return render(sources.length ? <InspectionImages sources={sources} /> : null);
 }
 
-function ToolResults({
+function photoCredits(item: Extract<AgentChatItemView, { kind: 'tool' }>) {
+  return (
+    item.photoAttributions?.length
+      ? item.photoAttributions
+      : item.photoAttribution
+        ? [item.photoAttribution]
+        : []
+  ).filter((photo) => pexelsPhotoUrl(photo.pageUrl) !== null);
+}
+
+function PhotoCredits({
   item,
 }: {
   item: Extract<AgentChatItemView, { kind: 'tool' }>;
 }) {
-  const credits = item.photoAttributions?.length
-    ? item.photoAttributions
-    : item.photoAttribution
-      ? [item.photoAttribution]
-      : [];
-  if (credits.length === 0 && item.name !== 'search_images') return null;
+  const credits = photoCredits(item);
+  if (credits.length === 0) return null;
   return (
-    <div className='flex min-w-0 flex-col gap-2'>
-      {item.name === 'search_images' || credits.length > 0 ? (
-        <div className='flex flex-wrap gap-x-3 gap-y-1 text-label leading-5 text-foreground-secondary'>
-          {item.name === 'search_images' ? (
-            <a
-              href='https://www.pexels.com/'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
-            >
-              Pexels
-            </a>
-          ) : null}
-          {credits.map((photo, index) => {
-            const url = pexelsPhotoUrl(photo.pageUrl);
-            return url ? (
-              <a
-                key={`${url}:${index}`}
+    <>
+      <ol className='list-decimal space-y-1 pl-5 text-label leading-5 text-foreground-secondary'>
+        {credits.map((photo, index) => {
+          const url = pexelsPhotoUrl(photo.pageUrl);
+          return url ? (
+            <li key={`${url}:${index}`}>
+              <ExternalBrowserLink
                 href={url}
-                target='_blank'
-                rel='noopener noreferrer'
                 className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
               >
-                {photo.credit}
-              </a>
-            ) : null;
-          })}
-        </div>
-      ) : null}
-    </div>
+                by{' '}
+                {photo.credit
+                  .replace(/^Photo by /, '')
+                  .replace(/ on Pexels$/, '')}
+              </ExternalBrowserLink>
+            </li>
+          ) : null;
+        })}
+      </ol>
+      <p className='text-label leading-5 text-app-label-muted'>
+        Free for commercial use ·{' '}
+        <ExternalBrowserLink
+          href='https://www.pexels.com/license/'
+          className='underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
+        >
+          Pexels License
+        </ExternalBrowserLink>
+      </p>
+    </>
   );
 }
 
@@ -748,6 +925,7 @@ function Composer() {
         notices={state.notices}
         handlers={{
           'reload-models': actions.reloadModels,
+          'retry-connection': actions.retryConnection,
           dismiss: actions.dismissNotice,
         }}
       />

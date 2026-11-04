@@ -970,3 +970,25 @@ describe('LocalScene — subscription lifecycle during notification', () => {
     },
   );
 });
+
+
+it('distinguishes authored previews from settled derived layout when checking emptiness', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createNode('frame');
+  graph.addNode(node);
+  const local = new LocalScene(graph);
+  const layout = local.forOwner('layout', { role: 'derived-background' });
+  const drag = local.forOwner('drag');
+  try {
+    layout.overrideNode(node.id, { transform: { ...node.components.transform, width: 200 } });
+    expect(local.isEmpty()).toBe(false);
+    expect(local.isEmpty(undefined, { normalOnly: true })).toBe(true);
+    drag.overrideNode(node.id, { transform: { ...node.components.transform, x: 20 } });
+    expect(local.isEmpty(undefined, { normalOnly: true })).toBe(false);
+    expect(local.isEmpty('drag', { normalOnly: true })).toBe(true);
+  } finally {
+    drag.clear();
+    layout.clear();
+    graph.destroy();
+  }
+});

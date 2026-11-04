@@ -1,3 +1,6 @@
+import { capturePreparedScene } from '@repo/renderer/render-core/capture';
+import { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '@repo/renderer/geometry-projection';
+import { createNativeSceneComponentContext } from '@repo/engine/serialization';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type {
   ExportElementOutcome,
@@ -30,6 +33,7 @@ import {
   type CandidateResourceDecoder,
   type DecodedCandidateResources,
   createDetachedPngComposer,
+  resolveDetachedRasterPlacement,
   type DetachedPngComposer,
 } from '@repo/renderer/render-core/browserCandidateRuntime';
 import { loadRenderCore, type LoadedRenderCore } from '../loadRenderCore.web';
@@ -82,6 +86,7 @@ export interface DetachedRenderCoreHostDependencies {
   readonly createSerializer: (
     graph: SceneGraph,
     localScene: unknown,
+    textLayoutMetrics: TextLayoutMetricsProvider,
   ) => DetachedSerializer;
   readonly createExportChannel: (
     rasterExport: DetachedCore['rasterExport'],
@@ -100,8 +105,16 @@ const defaultDependencies: DetachedRenderCoreHostDependencies = {
   loadCore: (canvas, callbacks) => loadRenderCore(canvas, callbacks),
   createResourceDecoder: () => createCandidateResourceDecoder(),
   createLocalScene: (graph) => new LocalScene(graph),
-  createSerializer: (graph, localScene) =>
-    new DeltaSerializerV2(graph, localScene as LocalScene),
+  createSerializer: (graph, localScene, textLayoutMetrics) =>
+    new DeltaSerializerV2(
+      graph,
+      localScene as LocalScene,
+      createNativeSceneComponentContext(graph),
+      undefined,
+      undefined,
+      () => textLayoutMetrics,
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    ),
   createExportChannel: (rasterExport, resolveId) =>
     createRenderCoreExportChannel(rasterExport, resolveId),
   createPngComposer: () => createDetachedPngComposer(),
@@ -280,6 +293,7 @@ export function createDetachedRenderCoreHost(
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
       let registeredGraph: SceneGraph | null = null;
+      let candidateMetrics: TextLayoutMetricsProvider | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
       let operationActive = false;
@@ -455,9 +469,16 @@ export function createDetachedRenderCoreHost(
           assertLive();
           assertSignal(input.signal);
           const localScene = dependencies.createLocalScene(input.graph);
+          const textLayoutMetrics = createTextLayoutMetricsChannel(
+            sessionCore.textLayoutMetrics,
+            (family, weight, italic) =>
+              serializer!.resolveFontId(family, weight, italic),
+          );
+          candidateMetrics = textLayoutMetrics;
           const nextSerializer = dependencies.createSerializer(
             input.graph,
             localScene,
+            textLayoutMetrics,
           );
           serializer = nextSerializer;
           registeredGraph = input.graph;
@@ -522,11 +543,7 @@ export function createDetachedRenderCoreHost(
         }
         const result = dependencies.prepareCandidateGeometry(
           registeredGraph!,
-          createTextLayoutMetricsChannel(
-            sessionCore.textLayoutMetrics,
-            (family, weight, italic) =>
-              serializer!.resolveFontId(family, weight, italic),
-          ),
+          candidateMetrics!,
         );
         stage = 'geometry-ready';
         return result;
@@ -604,7 +621,7 @@ export function createDetachedRenderCoreHost(
                 `Exact export geometry is unavailable for root ${rootId}.`,
               );
             }
-            retainedGeometry.set(rootId, Object.freeze({ ...geometry }));
+            retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, geometry, input.viewport.scale)));
             return Object.freeze({
               rootId,
               bounds: Object.freeze({
@@ -802,6 +819,11 @@ export function createDetachedRenderCoreHost(
           assertCoreAvailable();
           if (signal) assertSignal(signal);
           if (!result.ok) return result;
+          if (!result.geometry)
+            throw new Error(
+              'Detached node export is missing final artifact geometry.',
+            );
+          retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, result.geometry, viewport.scale)));
           const bytes = new Uint8Array(result.bytes);
           if (signal) assertSignal(signal);
           const digest = `sha256:${sha256Bytes(bytes)}`;
@@ -815,6 +837,55 @@ export function createDetachedRenderCoreHost(
           );
           return Object.freeze({ ok: true, bytes, report: result.report });
         } finally {
+          operationActive = false;
+        }
+      };
+
+      const exportSelectionPng = async function (
+        this: unknown,
+        viewport: SceneRasterizerViewportV1,
+        signal: AbortSignal,
+        remainingMs: number,
+      ) {
+        if (this !== capture)
+          throw new Error('Detached selection capture has a foreign receiver.');
+        assertCaptureReady();
+        assertSignal(signal);
+        if (composeUsed || exportFacts.size !== 0)
+          throw new Error('Detached selection capture is legal once, before individual exports.');
+        if (!viewportsMatch(viewport, appliedViewport!))
+          throw new Error('Detached selection capture viewport does not match the applied viewport.');
+        composeUsed = true;
+        beginOperation();
+        const linkedSignal = linkAbortSignals([signal, lifetime.signal]);
+        try {
+          typedExportChannel ??= dependencies.createExportChannel(
+            sessionCore.rasterExport,
+            (candidateRootId) => {
+              const generation = serializer;
+              const id = generation?.internedId(candidateRootId);
+              return id === undefined ? undefined : { id, generation };
+            },
+          );
+          const result = await awaitOperation(capturePreparedScene({
+            kind: 'selection',
+            channel: typedExportChannel,
+            composer: pngComposer,
+            rootIds: selectedRootIds,
+            viewport,
+            signal: linkedSignal.signal,
+            remainingMs,
+          }), signal);
+          assertCoreAvailable();
+          assertSignal(signal);
+          return {
+            pngBytes: result.bytes,
+            width: result.width,
+            height: result.height,
+            diagnostics: result.diagnostics,
+          };
+        } finally {
+          linkedSignal.dispose();
           operationActive = false;
         }
       };
@@ -905,7 +976,7 @@ export function createDetachedRenderCoreHost(
       };
 
       const exportChannel = Object.freeze({ exportNode });
-      const capture = Object.freeze({ exportChannel, composePng });
+      const capture = Object.freeze({ exportChannel, composePng, exportSelectionPng });
 
       const dispose = (): void => {
         if (disposed) return;

@@ -204,3 +204,62 @@ it.each(['session.run-turn', 'session.steer'] as const)('accepts native WebP but
     expect(LocalAiCommandSchema.safeParse(command).success).toBe(accepted);
   }
 });
+
+
+it('accepts native agent turns without a task deadline and keeps legacy deadline input compatible', () => {
+  const turn = {
+    kind: 'agent-turn',
+    workspaceId: 'doc',
+    sessionId: 'session',
+    inputId: 'input',
+    userContent: [{ kind: 'text', text: 'Draw' }],
+    appendInstructions: 'Use Crystal tools',
+    model: 'gpt',
+    toolSession: { url: 'https://api.example.com/mcp', bearer: 'synthetic' },
+  };
+  expect(LocalAiCommandSchema.parse(turn)).toEqual(turn);
+  const legacy = { ...turn, deadlineAtMs: 1 };
+  expect(LocalAiCommandSchema.parse(legacy)).toEqual(legacy);
+});
+
+it('accepts complete native instructions up to 32k without truncation and rejects larger payloads', () => {
+  const turn = {
+    kind: 'agent-turn',
+    workspaceId: 'doc',
+    sessionId: 'session',
+    inputId: 'input',
+    userContent: [{ kind: 'text', text: 'Draw' }],
+    appendInstructions: 'x'.repeat(32_000),
+    model: 'gpt',
+    toolSession: { url: 'https://api.example.com/mcp', bearer: 'synthetic' },
+  };
+  expect(LOCAL_AI_LIMITS.nativeInstructionsCharacters).toBe(32_000);
+  expect(LocalAiCommandSchema.parse(turn)).toEqual(turn);
+  expect(LocalAiCommandSchema.safeParse({
+    ...turn,
+    appendInstructions: turn.appendInstructions + 'x',
+  }).success).toBe(false);
+});
+
+
+it('carries an optional bounded inventory of offered native turn tools and accepts legacy commands', () => {
+  const turn = {
+    kind: 'agent-turn',
+    workspaceId: 'doc',
+    sessionId: 'session',
+    inputId: 'input',
+    userContent: [],
+    appendInstructions: '',
+    model: 'gpt',
+    toolSession: { url: 'https://api.example.com/mcp', bearer: 'synthetic' },
+  };
+  expect(LocalAiCommandSchema.parse(turn)).toEqual(turn);
+  const offered = { ...turn, toolSession: { ...turn.toolSession, toolNames: ['read', 'look'] } };
+  expect(LocalAiCommandSchema.parse(offered)).toEqual(offered);
+  expect(LocalAiCommandSchema.safeParse({
+    ...turn, toolSession: { ...turn.toolSession, toolNames: Array.from({ length: 129 }, (_, i) => `tool-${i}`) },
+  }).success).toBe(false);
+  expect(LocalAiCommandSchema.safeParse({
+    ...turn, toolSession: { ...turn.toolSession, toolNames: [''] },
+  }).success).toBe(false);
+});

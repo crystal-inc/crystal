@@ -16,6 +16,7 @@ const REPLAYABLE_PROCEDURES: ReadonlySet<string> = new Set([
   'listModels',
   'listSessions',
   'events',
+  'eventsMany',
   'readAttachment',
   'readLookImage',
   'listUndoableTurns',

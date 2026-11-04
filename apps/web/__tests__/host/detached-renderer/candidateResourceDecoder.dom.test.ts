@@ -1,3 +1,4 @@
+import * as serialization from '@repo/engine/serialization';
 import {
   createNativeSceneResourceBundle,
   hashNativeSceneResourceEntry,
@@ -1099,4 +1100,83 @@ describe('candidate resource decoder', () => {
     expect(decoded.close).toHaveBeenCalledOnce();
     expect(fakes.createOffscreenCanvas).not.toHaveBeenCalled();
   });
+});
+
+it('reuses verified immutable source hashes but verifies lookalike sources', async () => {
+  const bundle = createNativeSceneResourceBundle({
+    schemaVersion: 2,
+    fonts: [
+      {
+        id: 'owned',
+        family: 'Inter',
+        weight: 400,
+        style: 'normal',
+        bytes: [1, 2, 3],
+      },
+    ],
+    images: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
+  });
+  const owned = createFrozenSceneResourceSource(bundle);
+  const required = owned.getFontById('owned')!;
+  const previousCopy = owned.getFontById('owned')!;
+  previousCopy.bytes.fill(99);
+  const hash = vi.spyOn(serialization, 'hashNativeSceneResourceEntry');
+  const fakes = dependencies();
+  const decoder = createCandidateResourceDecoder(fakes.deps);
+  try {
+    const verified = await decoder.decode(input([required], owned));
+    expect(verified.acknowledgements[0]?.status).toBe('ready');
+    expect(hash).not.toHaveBeenCalled();
+    await decoder.decode(input([required], { ...owned }));
+    expect(hash).toHaveBeenCalledOnce();
+  } finally {
+    decoder.dispose();
+    hash.mockRestore();
+  }
+});
+
+it('does not borrow provenance from a source replaced during lookup', async () => {
+  const bundle = createNativeSceneResourceBundle({
+    schemaVersion: 2,
+    fonts: [
+      {
+        id: 'owned',
+        family: 'Inter',
+        weight: 400,
+        style: 'normal',
+        bytes: [1, 2, 3],
+      },
+    ],
+    images: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
+  });
+  const owned = createFrozenSceneResourceSource(bundle);
+  const required = owned.getFontById('owned')!;
+  const forged = {
+    ...owned,
+    getFontById: () => {
+      request.source = owned;
+      return { ...required, bytes: new Uint8Array([1, 2, 4]) };
+    },
+  };
+  const request = input([required], forged);
+  const fakes = dependencies();
+  const decoder = createCandidateResourceDecoder(fakes.deps);
+  try {
+    const result = await decoder.decode(request);
+    expect(result.acknowledgements[0]).toMatchObject({
+      status: 'unsupported',
+      reason: 'content-hash-mismatch',
+    });
+    expect(fakes.createFontFace).not.toHaveBeenCalled();
+  } finally {
+    decoder.dispose();
+  }
 });

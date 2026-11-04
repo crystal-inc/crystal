@@ -1,5 +1,7 @@
+import '../../../../packages/client/product/__tests__/_setup/localStorage';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import * as nativeTextMeasurement from '../../src/host/render-core/textMeasurementCore';
 import { installClientHost } from '@repo/product/platform';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { AuthBoundary } from '@/features/auth/AuthBoundary';
@@ -241,6 +243,66 @@ describe('createNativeHost', () => {
     expect(invoke).toHaveBeenCalledWith('detached_renderer_destroy_session', {
       sessionId: '1',
     });
+  });
+
+  it('closes a retired secondary output after its pending creation and recreates the logical slot with a fresh identity', async () => {
+    const measurement = nativeTextMeasurement.createNativeTextMeasurementCore;
+    const measure = vi
+      .spyOn(nativeTextMeasurement, 'createNativeTextMeasurementCore')
+      .mockImplementation(() =>
+        measurement(() => new Promise<never>(() => {}), 0),
+      );
+    let created!: () => void;
+    let allocations = 0;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === 'create_canvas_output' && allocations++ === 0)
+        await new Promise<void>((resolve) => {
+          created = resolve;
+        });
+      return undefined;
+    });
+    try {
+      const host = createNativeHost();
+      if (host.renderer.kind !== 'native')
+        throw new Error('Expected native renderer');
+      const options = {
+        outputId: 'logical-side-slot',
+        onReady() {},
+        onHostDead() {},
+      };
+      const first = host.renderer.createHost(options);
+      const firstId = first.outputId;
+      expect(firstId).toBeTruthy();
+      first.teardown();
+      expect(invoke).not.toHaveBeenCalledWith(
+        'close_canvas_output',
+        expect.anything(),
+      );
+      created();
+      await vi.waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('close_canvas_output', {
+          id: firstId,
+        }),
+      );
+      const second = host.renderer.createHost(options);
+      expect(second.outputId).not.toBe(firstId);
+      second.teardown();
+      await vi.waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('close_canvas_output', {
+          id: second.outputId,
+        }),
+      );
+      const main = host.renderer.createHost({
+        ...options,
+        outputId: 'main-canvas',
+      });
+      main.teardown();
+      expect(invoke).not.toHaveBeenCalledWith('close_canvas_output', {
+        id: 'main-canvas',
+      });
+    } finally {
+      measure.mockRestore();
+    }
   });
 
   it('preserves a focused detached-renderer override by reference', () => {

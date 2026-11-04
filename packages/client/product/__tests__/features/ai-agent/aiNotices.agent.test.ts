@@ -134,6 +134,24 @@ describe('agent copy', () => {
     },
   );
 
+  it.each([
+    ['running', 'Searching images on Pexels'],
+    ['completed', 'Searched images on Pexels'],
+    ['failed', 'Searching images on Pexels'],
+  ] as const)(
+    'labels image search %s without claiming unsuccessful work completed',
+    (status, expected) => {
+      expect(
+        agentToolCardLabel({
+          name: 'search_images',
+          subject: null,
+          count: 0,
+          status,
+        }),
+      ).toBe(expected);
+    },
+  );
+
   it('shows actual tool failures, without automatic lint details', () => {
     expect(agentToolCardDetail({ status: 'completed' })).toBeNull();
     expect(agentToolCardDetail({ status: 'running' })).toBeNull();

@@ -86,7 +86,10 @@ pub(crate) trait DetachedHost: Send + 'static {
         format: u32,
         quality: u32,
         contents_only: bool,
-    ) -> Result<Vec<u8>, String>;
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String>;
+    fn export_selection(
+        &self, node_ids: Vec<u32>, scale: f32, format: u32, quality: u32, contents_only: bool,
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String>;
     fn shutdown(&mut self);
 }
 
@@ -205,15 +208,31 @@ impl DetachedHost for RenderHost {
         format: u32,
         quality: u32,
         contents_only: bool,
-    ) -> Result<Vec<u8>, String> {
-        host_dead(RenderHost::export_node(
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
+        host_dead(RenderHost::export_node_artifact(self, render_core::render::engine::NodeExportRequest {
+            node_id: id, scale, format, quality, contents_only,
+        }))?.ok_or_else(|| "detached-renderer: export-failed".to_owned())
+    }
+
+    fn export_selection(
+        &self,
+        node_ids: Vec<u32>,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
+        host_dead(RenderHost::export_selection_artifact(
             self,
-            id,
-            scale,
-            format,
-            quality,
-            contents_only,
-        ))
+            render_core::render::engine::SelectionExportRequest {
+                node_ids,
+                scale,
+                format,
+                quality,
+                contents_only,
+            },
+        ))?
+        .ok_or_else(|| "detached-renderer: export-failed".to_owned())
     }
 
     fn shutdown(&mut self) {
@@ -1617,7 +1636,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         format: u32,
         quality: u32,
         contents_only: bool,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         if !(scale.is_finite()
             && 0.0 < scale
             && scale <= 8.0
@@ -1638,6 +1657,60 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         )?;
         let result = Self::with_host(&session, |host| {
             host.export_node(id, scale, format, quality, contents_only)
+        });
+        match result {
+            Ok(bytes) => {
+                Self::commit_operation(
+                    &session,
+                    token,
+                    |phase| phase == SessionPhase::Full,
+                    |_| {},
+                )?;
+                Ok(bytes)
+            }
+            Err(error) => {
+                Self::terminalize(&session, Some(token));
+                Err(error)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn export_selection(
+        &self,
+        session_id: u64,
+        node_ids: Vec<u32>,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
+        if node_ids.is_empty()
+            || node_ids.len() > render_core::render::engine::MAX_SELECTION_EXPORT_ROOTS
+            || node_ids.iter().copied().collect::<HashSet<_>>().len() != node_ids.len()
+        {
+            return Err(INVALID_PAYLOAD.to_owned());
+        }
+        if !(scale.is_finite()
+            && 0.0 < scale
+            && scale <= 8.0
+            && format == 0
+            && (1..=100).contains(&quality))
+        {
+            return Err(INVALID_PAYLOAD.to_owned());
+        }
+        let session = self.session(session_id)?;
+        let token = Self::prepare_operation(
+            &session,
+            |phase| phase == SessionPhase::Full,
+            |state| {
+                state.viewport.is_some_and(|viewport| {
+                    viewport.scale == scale && viewport.contents_only == Some(contents_only)
+                })
+            },
+        )?;
+        let result = Self::with_host(&session, |host| {
+            host.export_selection(node_ids, scale, format, quality, contents_only)
         });
         match result {
             Ok(bytes) => {

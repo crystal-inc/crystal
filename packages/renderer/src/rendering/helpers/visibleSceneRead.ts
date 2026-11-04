@@ -8,6 +8,7 @@ import type { RendererSceneRead } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from './effectiveSceneGraph';
 import { presenceSceneGraph } from './presenceSceneGraph';
 import { projectedComponentIndex } from './projectedComponentIndex';
+import { createInstanceLayoutNodeProjector } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 /** An evaluated graph already contains the local pose; never decode it twice. */
 export const EVALUATED_SCENE_PRESENCE: LocalPresenceReader = {
@@ -16,7 +17,7 @@ export const EVALUATED_SCENE_PRESENCE: LocalPresenceReader = {
 
 type VisibleSceneContext = Pick<
   SharedEngineContext,
-  'localScene' | 'worldTransformCache'
+  'localScene' | 'worldTransformCache' | 'getTextLayoutMetricsProvider'
 > & {
   readonly presence: LocalPresenceReader;
   readonly state: Pick<
@@ -46,7 +47,11 @@ export function visibleSceneRead(
   );
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
+  const projectLayoutNode = createInstanceLayoutNodeProjector(
+    context.getTextLayoutMetricsProvider?.(),
+  );
   return {
+    ...(projectLayoutNode ? { projectLayoutNode } : {}),
     pageId,
     graph,
     components:

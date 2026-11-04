@@ -4,6 +4,8 @@ import * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
 import {
   buildTextDocFragment,
+  captureTextRange,
+  resolveTextRange,
   textFragmentToPmJson,
   textSchema,
   type SubPath,
@@ -75,6 +77,9 @@ describe('applyEditIntents', () => {
     ]);
     await fixture.doc.atomic('Add label', () => fixture.graph.addNode(label));
 
+    const liveBody = fixture.graph.getNode(label.id)!.components.text!.doc;
+    const range = captureTextRange(liveBody, { from: 3, to: 6 });
+
     const result = await fixture.runner.run('Edit font size', (mutation) =>
       applyEditIntents(fixture.doc, mutation, {
         pageId: fixture.pageId,
@@ -95,6 +100,7 @@ describe('applyEditIntents', () => {
         fixture.graph.getNode(label.id)!.components.text!.doc,
       ),
     );
+    expect(resolveTextRange(liveBody, range)).toEqual({ from: 3, to: 6 });
     let fontSize: unknown;
     doc.descendants((node) => {
       if (!node.isText) return;

@@ -9,6 +9,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  realpath,
   rm,
   writeFile,
   stat,
@@ -28,6 +29,40 @@ import {
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
+
+const imageFixture = {
+  type: 'image' as const,
+  mimeType: 'image/png',
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9a0AAAAASUVORK5CYII=',
+};
+
+async function checkImage(client: Client, expectedDirectory: string) {
+  const result = CallToolResultSchema.parse(
+    await client.callTool({ name: 'read', arguments: { image: true } }),
+  );
+  assert.deepEqual(result.content[0], imageFixture);
+  assert.equal(
+    result.content.length,
+    3,
+    'exactly one local file and resource link accompany the original image',
+  );
+  const pathText = result.content.find((item) => item.type === 'text');
+  assert.ok(pathText?.type === 'text');
+  const path = pathText.text.slice('Image file: '.length);
+  assert.ok(
+    path.startsWith(
+      join(await realpath(expectedDirectory), 'image-artifacts') + '/',
+    ),
+  );
+  assert.equal((await readFile(path)).toString('base64'), imageFixture.data);
+  const link = result.content.find((item) => item.type === 'resource_link');
+  assert.ok(link?.type === 'resource_link');
+  const resource = await client.readResource({ uri: link.uri });
+  assert.deepEqual(resource.contents, [
+    { uri: link.uri, mimeType: imageFixture.mimeType, blob: imageFixture.data },
+  ]);
+  return link.uri;
+}
 
 function textOf(result: CallToolResult): string {
   const first = result.content[0];
@@ -125,7 +160,7 @@ try {
     if (command.kind !== 'call') continue;
     const result = command.name === '__describe'
       ? { content: [], structuredContent: { instructions: 'shared app instructions', tools: [{ name: 'read', description: 'shared read tool', inputJsonSchema: { type: 'object', properties: {} }, readOnly: true }] } }
-      : { content: [{ type: 'text', text: 'document data' }], structuredContent: { received: command.input } };
+      : { content: command.input.image ? [${JSON.stringify(imageFixture)}] : [{ type: 'text', text: 'document data' }], structuredContent: { received: command.input } };
     await fetch(config.origin + '/host/results', { method: 'POST', headers, body: JSON.stringify({ callId: command.callId, result }) });
   }
 } catch {}
@@ -350,7 +385,9 @@ syncBuiltinESMExports();
                 },
               }
             : {
-                content: [{ type: 'text', text: 'document data' }],
+                content: command.input.image
+                  ? [imageFixture]
+                  : [{ type: 'text', text: 'document data' }],
                 structuredContent: { received: command.input },
               };
         const reply = await fetch(origin + '/host/results', {
@@ -395,6 +432,7 @@ syncBuiltinESMExports();
       nodeIds: ['example'],
     });
     assert.ok(calls.some((call) => call.name === 'read'));
+    const nativeImageUri = await checkImage(client, join(home, 'app-data'));
     await transport.terminateSession();
     await client.close();
     client = undefined;
@@ -451,6 +489,21 @@ syncBuiltinESMExports();
       ),
     );
     assert.equal(textOf(viaStdio), 'document data', stdioErrors);
+    const stdioImageUri = await checkImage(stdioClient, join(home, 'app-data'));
+    await assert.rejects(
+      stdioClient.readResource({ uri: nativeImageUri }),
+      /unavailable/,
+    );
+    assert.deepEqual(
+      (await stdioClient.readResource({ uri: stdioImageUri })).contents,
+      [
+        {
+          uri: stdioImageUri,
+          mimeType: imageFixture.mimeType,
+          blob: imageFixture.data,
+        },
+      ],
+    );
     assert.deepEqual(viaStdio.structuredContent?.received, {
       nodeIds: ['stdio-example'],
     });

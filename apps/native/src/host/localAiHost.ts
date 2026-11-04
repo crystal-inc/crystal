@@ -1,3 +1,4 @@
+import { traceAgentTransport } from '@repo/shared';
 import {
   LocalAiHelperEnvelopeSchema,
   ProviderConnectionRequestSchema,
@@ -461,6 +462,15 @@ export function createNativeLocalAiHost(
       available();
       signal.throwIfAborted();
       const assignment = LocalAiAssignmentSchema.parse(rawAssignment);
+      const trace = {
+        assignmentId: assignment.fence.assignmentId,
+        operationId:
+          assignment.command.kind === 'session.run-turn'
+            ? assignment.command.turn.requestId
+            : assignment.command.kind === 'agent-turn'
+              ? assignment.command.inputId
+              : undefined,
+      };
       const requestId = crypto.randomUUID();
       const browserTokens = new Set<string>();
       const identitySignal = identityLifetime.signal;
@@ -473,6 +483,7 @@ export function createNativeLocalAiHost(
       let expectedSequence: number | null = null;
       let error: Error | null = null;
       let ended = false;
+      let terminalAccepted = false;
       const queue: import('@repo/api-contracts').LocalAiPublication[] = [];
       let wake: (() => void) | null = null;
       const notify = () => {
@@ -553,6 +564,11 @@ export function createNativeLocalAiHost(
           )
             throw nativeError('INVALID_PUBLICATION');
           expectedSequence = frame.sequence + 1;
+          traceAgentTransport('webview.publication-received', {
+            ...trace,
+            sequence: frame.sequence,
+            queueDepth: queue.length,
+          });
           queue.push(frame.payload.publication);
           if (frame.payload.publication.event.kind === 'completed')
             ended = true;
@@ -573,6 +589,7 @@ export function createNativeLocalAiHost(
       };
       signal.addEventListener('abort', cancel, { once: true });
       try {
+        traceAgentTransport('webview.native-execute-dispatched', trace);
         await invoke('local_ai_execute', {
           assignment,
           requestId,
@@ -601,6 +618,9 @@ export function createNativeLocalAiHost(
                 signal.throwIfAborted();
               });
             yield publication;
+            // Resuming the reader confirms the consumer finished publication/ACK.
+            // Merely receiving a terminal frame cannot release the helper's waiter.
+            if (publication.event.kind === 'completed') terminalAccepted = true;
           }
           signal.throwIfAborted();
           if (error) throw error;
@@ -611,7 +631,7 @@ export function createNativeLocalAiHost(
         }
       } finally {
         signal.removeEventListener('abort', cancel);
-        if (!ended || error !== null) cancel();
+        if (!terminalAccepted || error !== null) cancel();
       }
     },
     async acknowledge(fence, sequence) {

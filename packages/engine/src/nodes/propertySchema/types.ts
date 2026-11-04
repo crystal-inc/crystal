@@ -1,3 +1,4 @@
+import type { XmlFragment } from 'yjs';
 import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 import type { TextRange } from '../text/textRange';
 import type { LetterSpacingValue, LineHeightValue } from '../text/schema';
@@ -47,6 +48,8 @@ export interface PropertyAvailability {
 export interface EditTargetContext {
   readonly target: SceneTarget;
   readonly node: BaseNode;
+  /** Stable CRDT baseline when the node is a detached planning or preview view. */
+  readonly textRangeReference?: XmlFragment;
   readonly readOnly?: boolean;
 }
 

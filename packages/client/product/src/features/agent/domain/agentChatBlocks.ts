@@ -7,7 +7,10 @@ type ActivityItem = Exclude<AgentChatItemView, Message | StandaloneItem>;
 type Tool = Extract<AgentChatItemView, { kind: 'tool' }>;
 
 /** Tools that keep their own visible row instead of joining a work group. */
-export const STANDALONE_AGENT_TOOLS: readonly string[] = [...AGENT_IMAGE_TOOLS];
+export const STANDALONE_AGENT_TOOLS: readonly string[] = [
+  ...AGENT_IMAGE_TOOLS,
+  'search_images',
+];
 export type AgentChatActivityBlock = Readonly<{
   kind: 'activity-group';
   key: string;
@@ -71,4 +74,39 @@ export function findAgentChatItem(
     const found = children && findAgentChatItem(children, key);
     if (found) return found;
   }
+}
+
+export type AgentChatToolGroup = Readonly<{
+  kind: 'tool-group';
+  key: string;
+  items: readonly Tool[];
+}>;
+
+/** One chronological scope at a time; every non-tool seals the current run. */
+export function groupConsecutiveAgentTools<
+  T extends AgentChatItemView | AgentChatActivityBlock,
+>(items: readonly T[]): readonly (T | AgentChatToolGroup)[] {
+  const groups: (T | AgentChatToolGroup)[] = [];
+  let run: { kind: 'tool-group'; key: string; items: Tool[] } | undefined;
+  for (const item of items) {
+    const previous = groups.at(-1);
+    if (item.kind === 'tool' && run?.items[0]!.name === item.name) {
+      run.items.push(item);
+    } else if (
+      item.kind === 'tool' &&
+      previous?.kind === 'tool' &&
+      previous.name === item.name
+    ) {
+      run = {
+        kind: 'tool-group',
+        key: `tools:${previous.key}`,
+        items: [previous, item],
+      };
+      groups[groups.length - 1] = run;
+    } else {
+      groups.push(item);
+      run = undefined;
+    }
+  }
+  return groups;
 }

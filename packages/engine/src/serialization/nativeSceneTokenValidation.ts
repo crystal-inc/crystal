@@ -129,7 +129,7 @@ export function validateToken(value: unknown, label: string): void {
           fontFamily: 'fontFamily',
           fontSize: 'fontSize',
           fontWeight: 'fontWeight',
-          lineHeight: 'dimension',
+          lineHeight: 'lineHeight',
           letterSpacing: 'letterSpacing',
           paragraphSpacing: 'dimension',
           paragraphIndent: 'dimension',

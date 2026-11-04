@@ -714,6 +714,7 @@ function isSupported(
             context.node.components.text.doc,
             context.node.components.fills?.fills ?? [],
             property.range,
+            context.textRangeReference,
           ).flatMap((run) => [...run.fills])
         : nodeCollectionItems(context.node, property.component);
     if ('stopId' in property) {

@@ -106,6 +106,12 @@ export function createFakeAgentSessionService(
     registerPickedFile: async () => null,
     readLocalFile: async () => null,
     openLocalFile: async () => undefined,
+    isStopping: () => false,
+    subscribeStatus: () => () => undefined,
+    getConnectionStatus: () => 'idle',
+    retryConnection: vi.fn(async (sessionId: string | null) => {
+      if (sessionId !== null) timelines.retryConnection(sessionId);
+    }),
     cancelTurn: vi.fn(async () => 'requested' as const),
     listUndoableTurns: vi.fn(async () => [] as readonly string[]),
     undoTurn: vi.fn(async () => ({

@@ -12,6 +12,60 @@ const inputs = (graph: SceneGraph, ids: readonly string[]): BaseNode[] =>
   ids.map((id) => graph.getNode(id)!);
 
 describe('projectWireAutoLayout', () => {
+  it('uses the allocated width inside a nested Hug container on the wire', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame', {
+      transform: { width: 200, height: 100 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    graph.addNode(outer);
+    const fill = {
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+      participation: 'flow',
+      bounds: { horizontal: {}, vertical: {} },
+    } as const;
+    const nested = createNode('frame', {
+      transform: { width: 100, height: 50 },
+      layoutChild: fill,
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'vertical',
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    graph.addNode(nested, outer.id);
+    const stretched = createNode('rect', { layoutChild: fill });
+    graph.addNode(stretched, nested.id);
+    const intrinsic = createNode('rect', {
+      transform: { width: 40, height: 20 },
+    });
+    graph.addNode(intrinsic, nested.id);
+
+    const projected = projectWireAutoLayout(
+      inputs(graph, [outer.id, nested.id, stretched.id, intrinsic.id]),
+      graph,
+      undefined,
+    );
+    expect(projected.converged).toBe(true);
+    expect(projected.nodes.get(nested.id)?.components.transform.width).toBe(
+      200,
+    );
+    expect(projected.nodes.get(stretched.id)?.components.transform.width).toBe(
+      200,
+    );
+    expect(graph.getNode(nested.id)?.components.transform.width).toBe(100);
+  });
+
   it('keeps the stored geometry of a layout that never settles instead of throwing', () => {
     const { graph, ids } = alternatingLayoutScene();
     const projection = projectWireAutoLayout(inputs(graph, ids), graph, undefined);

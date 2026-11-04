@@ -1,3 +1,7 @@
+import {
+  createRenderCoreTextLayoutMetricsTransport,
+  type RenderCoreTextMetricsExports,
+} from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
 import type { RenderCoreExportExports } from '@repo/renderer';
 import {
   registerFont as pushFont,
@@ -5,24 +9,25 @@ import {
 } from '@repo/renderer/render-core/channels/registerFont';
 import type { PreviewHost } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
 
-interface PreviewRenderCoreModule
-  extends RenderCoreExportExports, RenderCoreFontExports {
-  GL: {
-    registerContext(
-      context: WebGL2RenderingContext,
-      attributes: { majorVersion: number; minorVersion?: number },
+type PreviewRenderCoreModule = RenderCoreExportExports &
+  RenderCoreFontExports &
+  RenderCoreTextMetricsExports & {
+    GL: {
+      registerContext(
+        context: WebGL2RenderingContext,
+        attributes: { majorVersion: number; minorVersion?: number },
+      ): number;
+      makeContextCurrent(handle: number): void;
+    };
+    ccall(
+      name: string,
+      returnType: string | null,
+      argumentTypes: string[],
+      arguments_: unknown[],
     ): number;
-    makeContextCurrent(handle: number): void;
+    _apply_deltas(pointer: number, length: number): number;
+    _register_asset(id: number, pointer: number, length: number): void;
   };
-  ccall(
-    name: string,
-    returnType: string | null,
-    argumentTypes: string[],
-    arguments_: unknown[],
-  ): number;
-  _apply_deltas(pointer: number, length: number): number;
-  _register_asset(id: number, pointer: number, length: number): void;
-}
 
 export const WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES: WebGLContextAttributes = {
   stencil: true,
@@ -154,6 +159,7 @@ export async function createPreviewRenderCoreHost(
 
   return {
     rasterExport: module,
+    textLayoutMetrics: createRenderCoreTextLayoutMetricsTransport(module),
     isContextLost: () => contextLost || context.isContextLost?.() === true,
     teardown,
     applyDeltas(buffer) {

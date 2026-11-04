@@ -552,13 +552,12 @@ export class SelectionHandler extends BaseInputHandler {
   ): InstanceBodyHit | null {
     if (rawHitId === null) return null;
     const state = this.context.state;
-    const graph = state.getGraph();
+    const read = drawnSceneRead(this.context);
+    const graph = read.graph;
     const root = graph.getNode(rawHitId);
     if (!root || !hasComponent(root, 'instance')) return null;
     const tree = resolveInstanceTree({
-      pageId: state.getActivePageId(),
-      graph,
-      components: state.getComponentIndex(),
+      ...read,
       instanceId: root.id,
     });
     if (!tree) return null;

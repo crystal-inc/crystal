@@ -15,9 +15,13 @@ export interface AgentTimelineRegistry {
     listener: (observation: AgentStreamObservation) => void,
   ): () => void;
   subscribe(sessionId: string, listener: () => void): () => void;
-  subscribeEvents(sessionId: string, listener: (event: AgentSessionEvent) => void): () => void;
+  subscribeEvents(
+    sessionId: string,
+    listener: (event: AgentSessionEvent) => void,
+  ): () => void;
   getSnapshot(sessionId: string): AgentTimelineSnapshot;
   notePending(sessionId: string, turn: AgentPendingTurn): void;
+  retryConnection(sessionId: string): void;
   reset(sessionId: string): void;
   getRevision(sessionId: string): string;
   subscribeRevision(listener: () => void): () => void;
@@ -97,15 +101,28 @@ export function createAgentTimelineRegistry(input: {
   };
 
   const releaseLater = (sessionId: string, entry: Entry): void => {
-    if (entry.listeners.size > 0 || entry.eventListeners.size > 0 || entry.release !== null) return;
+    if (
+      entry.listeners.size > 0 ||
+      entry.eventListeners.size > 0 ||
+      entry.release !== null
+    )
+      return;
     entry.release = setTimeout(() => {
-      if (entries.get(sessionId) !== entry || entry.listeners.size > 0 || entry.eventListeners.size > 0) return;
+      if (
+        entries.get(sessionId) !== entry ||
+        entry.listeners.size > 0 ||
+        entry.eventListeners.size > 0
+      )
+        return;
       entry.stream.dispose();
       entries.delete(sessionId);
     }, graceMs);
   };
 
   return {
+    retryConnection(sessionId) {
+      entries.get(sessionId)?.stream.retryConnection();
+    },
     getRevision: (sessionId) =>
       `${lifetime}:${generations.get(sessionId) ?? 0}`,
     subscribeRevision(listener) {

@@ -37,7 +37,12 @@ export async function acquireLocalRelay(
         : requested.origin,
     };
     const credential = await localClientCredential(directory);
-    relay = await ensureLocalRelay(config, credential, onDescription);
+    relay = await ensureLocalRelay(
+      config,
+      credential,
+      onDescription,
+      directory,
+    );
     const selected = { ...config, origin: relay.origin };
     if (!isDeepStrictEqual(saved, selected))
       await writePrivateJson(connectionPath, selected);

@@ -94,6 +94,8 @@ export {
   canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
+  createCanonicalByteArray,
+  isCanonicalByteArray,
   hashCanonicalJsonValue,
   sha256,
   sha256Bytes,
@@ -141,3 +143,10 @@ export {
   INPUT_DISMISSAL_BLOCKED_CLICK_ACTIONS,
   type CanvasClickAction,
 } from './dom/inputDismissal';
+
+export {
+  traceAgentTransport,
+  type AgentTransportStage,
+  type AgentTransportMetadata,
+} from './utils/agentTransportTrace';
+export { nextUntilAborted } from './utils/nextUntilAborted';
