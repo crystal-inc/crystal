@@ -4,6 +4,7 @@ import {
   type ExportResult,
 } from '@repo/engine/export';
 import type { SceneGraph } from '@repo/engine/scene';
+import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import type {
   FrozenSceneResourceSourceV1,
   SceneRasterizerHostSessionV1,
@@ -11,12 +12,18 @@ import type {
   SceneRasterizerViewportV1,
 } from '@repo/renderer';
 import fc from 'fast-check';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createDetachedRenderCoreHost,
   type DetachedRenderCoreHostDependencies,
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.web';
 import type { DecodedCandidateResources } from '@repo/renderer/render-core/browserCandidateRuntime';
+
+const ownedGraphs = new Set<SceneGraph>();
+afterEach(() => {
+  for (const graph of ownedGraphs) graph.destroy();
+  ownedGraphs.clear();
+});
 
 const EMPTY_REPORT = createExportReportBuilder().build();
 const EMPTY_DECODED: DecodedCandidateResources = Object.freeze({
@@ -72,6 +79,7 @@ async function settledWithinMicrotasks<T>(promise: Promise<T>, turns = 12) {
 interface SessionHarness {
   readonly index: number;
   readonly rootId: string;
+  readonly graph: SceneGraph;
   readonly canvas: { width: number; height: number };
   callbacks: {
     onContextLost?: () => void;
@@ -108,9 +116,17 @@ function createHarness() {
       canvasIndex += 1;
       const canvas = { width: 0, height: 0 };
       const index = canvasIndex;
+      const graph = createStandaloneSceneGraph();
+      ownedGraphs.add(graph);
+      const root = createTestNode('frame', {
+        transform: { x: index * 10, y: 0, width: 2, height: 2 },
+      });
+      root.id = `root-${index}`;
+      graph.addNode(root);
       states[index] = {
         index,
-        rootId: `root-${index}`,
+        rootId: root.id,
+        graph,
         canvas,
         callbacks: {},
         core: undefined as never,
@@ -161,8 +177,8 @@ function createHarness() {
     }),
     createLocalScene: () => ({}),
     createSerializer: (graph) => {
-      const state =
-        states[(graph as SceneGraph & { testIndex: number }).testIndex]!;
+      const state = states.find((candidate) => candidate.graph === graph);
+      if (!state) throw new Error('Serializer received a foreign fixture graph.');
       const serializer = {
         serializeBulk: vi.fn(() => new ArrayBuffer(0)),
         resolveFontId: vi.fn(() => 1),
@@ -183,7 +199,7 @@ function createHarness() {
         exportNode: vi.fn(
           (): ExportResult | Promise<ExportResult> =>
             state.nextExport ??
-            exportOk(new Uint8Array([state.index + 1]), EMPTY_REPORT),
+            exportOk(new Uint8Array([state.index + 1]), EMPTY_REPORT, { deviceLeft: 0, deviceTop: 0, deviceWidth: 10, deviceHeight: 10 }),
         ),
       };
       state.typedExport = typedExport;
@@ -269,7 +285,7 @@ async function perform(
   try {
     if (kind === 'register') {
       await session.readiness.registerResources({
-        graph: { testIndex: state.index } as unknown as SceneGraph,
+        graph: state.graph,
         requiredResources: [],
         source: SOURCE,
         signal: new AbortController().signal,
@@ -524,6 +540,7 @@ describe('detached render-core lifecycle invariants', () => {
 
   it('rejects a concurrent register without starting a second decoder operation', async () => {
     const harness = createHarness();
+    const states = harness.states;
     const session = await harness.factory.createSession(
       new AbortController().signal,
     );
@@ -532,7 +549,7 @@ describe('detached render-core lifecycle invariants', () => {
       pendingDecode.promise,
     );
     const input = {
-      graph: { testIndex: 0 } as unknown as SceneGraph,
+      graph: states[0]!.graph,
       requiredResources: [],
       source: SOURCE,
       signal: new AbortController().signal,
@@ -549,6 +566,7 @@ describe('detached render-core lifecycle invariants', () => {
 
   it('settles an aborted pending register and removes its listener without advancing readiness', async () => {
     const harness = createHarness();
+    const states = harness.states;
     const session = await harness.factory.createSession(
       new AbortController().signal,
     );
@@ -560,7 +578,7 @@ describe('detached render-core lifecycle invariants', () => {
     const add = vi.spyOn(abort.signal, 'addEventListener');
     const remove = vi.spyOn(abort.signal, 'removeEventListener');
     const pending = session.readiness.registerResources({
-      graph: { testIndex: 0 } as unknown as SceneGraph,
+      graph: states[0]!.graph,
       requiredResources: [],
       source: SOURCE,
       signal: abort.signal,
@@ -592,7 +610,7 @@ describe('detached render-core lifecycle invariants', () => {
     const { sessions, states } = await prepareTwoSessions();
     const session = sessions[0]!;
     await session.readiness.registerResources({
-      graph: { testIndex: 0 } as unknown as SceneGraph,
+      graph: states[0]!.graph,
       requiredResources: [],
       source: SOURCE,
       signal: new AbortController().signal,
@@ -643,7 +661,7 @@ describe('detached render-core lifecycle invariants', () => {
       const { sessions, states } = await prepareTwoSessions();
       const session = sessions[0]!;
       await session.readiness.registerResources({
-        graph: { testIndex: 0 } as unknown as SceneGraph,
+        graph: states[0]!.graph,
         requiredResources: [],
         source: SOURCE,
         signal: new AbortController().signal,
@@ -725,11 +743,12 @@ describe('detached render-core lifecycle invariants', () => {
     'makes a %s settle clock terminal before rendering',
     async (_name, readings) => {
       const harness = createHarness();
+      const states = harness.states;
       const session = await harness.factory.createSession(
         new AbortController().signal,
       );
       await session.readiness.registerResources({
-        graph: { testIndex: 0 } as unknown as SceneGraph,
+        graph: states[0]!.graph,
         requiredResources: [],
         source: SOURCE,
         signal: new AbortController().signal,
@@ -818,11 +837,12 @@ describe('detached render-core lifecycle invariants', () => {
 
   it('attempts every owned cleanup exactly once and preserves the first cleanup error', async () => {
     const harness = createHarness();
+    const states = harness.states;
     const session = await harness.factory.createSession(
       new AbortController().signal,
     );
     await session.readiness.registerResources({
-      graph: { testIndex: 0 } as unknown as SceneGraph,
+      graph: states[0]!.graph,
       requiredResources: [],
       source: SOURCE,
       signal: new AbortController().signal,

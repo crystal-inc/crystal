@@ -200,7 +200,7 @@ describe('applyPatch', () => {
     expect(bad.rejected[0]!.reason).toBe('engine-error');
   });
 
-  it('rolls back a failed cross-page move, leaving the source subtree intact and the target untouched', async () => {
+  it('reports a failed cross-page transfer without changing either page', async () => {
     const { page, model } = await open('ap-11');
     let target: CrystalDocument = { ...model, pages: [...model.pages, { id: 'two', name: 'Two' }] };
     target = withNode(target, node('f', page, null, 'frame'));
@@ -210,12 +210,8 @@ describe('applyPatch', () => {
     const before = fromWorkspace(doc);
 
     const targetGraph = doc.getPage('two')!.sceneGraph;
-    const originalAddNode = targetGraph.addNode.bind(targetGraph);
-    let calls = 0;
-    const spy = vi.spyOn(targetGraph, 'addNode').mockImplementation((...args: Parameters<typeof originalAddNode>) => {
-      calls += 1;
-      if (calls === 2) throw new Error('boom');
-      return originalAddNode(...args);
+    const spy = vi.spyOn(targetGraph, 'transferSubtreeFrom').mockImplementation(() => {
+      throw new Error('boom');
     });
     try {
       const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });

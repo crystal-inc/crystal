@@ -1,3 +1,4 @@
+import { createMarkdownReveal, type MarkdownReveal } from './messageReveal';
 import type { ReactNode } from 'react';
 import { createContext, memo, use, useMemo, useState } from 'react';
 import { cjk } from '@streamdown/cjk';
@@ -5,21 +6,11 @@ import { defaultUrlTransform } from 'react-markdown';
 import {
   Block,
   Streamdown,
-  createAnimatePlugin,
   defaultRemarkPlugins,
-  type AnimateOptions,
   type BlockProps,
   type Components,
 } from 'streamdown';
 import './MarkdownContent.css';
-
-const REVEAL: AnimateOptions = {
-  animation: 'ai-chat-reveal',
-  duration: 280,
-  easing: 'ease-out',
-  sep: 'word',
-  stagger: 0,
-};
 
 // Keep the existing native Markdown elements and typography. Streamdown's
 // default components add code tools, heading links and their own utility styles.
@@ -81,7 +72,7 @@ function remarkSkipHtml() {
 
 // One reveal edge per message, including text split across emphasis or links.
 // Earlier words remain settled when a burst arrives or wraps to another line.
-function rehypeRevealTail() {
+function rehypeRevealTail(delay = 0) {
   return function markTail(tree: MarkdownNode) {
     let tail: Record<string, unknown> | undefined;
     function visit(node: MarkdownNode) {
@@ -90,7 +81,11 @@ function rehypeRevealTail() {
       node.children?.forEach(visit);
     }
     visit(tree);
-    if (tail) tail['data-ai-chat-tail'] = true;
+    if (tail) {
+      tail['data-ai-chat-tail'] = true;
+      if (delay)
+        tail.style = `${tail.style ?? ''};--ai-chat-reveal-delay:${delay}ms`;
+    }
   };
 }
 
@@ -168,7 +163,10 @@ const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkSkipHtml];
 const PLUGINS = { cjk };
 const REHYPE_PLUGINS: [] = [];
 const ARTIFACT_REHYPE_PLUGINS = [rehypeImageResults];
-const MessageStreaming = createContext(false);
+const MessageStreaming = createContext<{
+  streaming: boolean;
+  reveal: MarkdownReveal;
+} | null>(null);
 
 // A message is one Markdown document. Splitting blocks independently can
 // change setext headings, list boundaries and reference-definition scope.
@@ -177,27 +175,25 @@ function messageDocument(content: string) {
 }
 
 function MessageBlock(props: BlockProps) {
-  const streaming = use(MessageStreaming);
-  const [animatePlugin] = useState(() => {
-    const plugin = createAnimatePlugin(REVEAL);
-    // Suppress the snapshot's first pass. Block.commit then records the
-    // actual rendered character count for subsequent additions.
-    plugin.setPrevContentLength(Number.MAX_SAFE_INTEGER);
-    return plugin;
-  });
+  const { streaming, reveal } = use(MessageStreaming)!;
+  const [host] = useState(() => ({}));
+  const animation = useMemo(
+    () => reveal.render(props.content, streaming, host),
+    [reveal, props.content, streaming, host],
+  );
   const rehypePlugins = useMemo(
     () => [
       ...(props.rehypePlugins ?? []),
-      animatePlugin.rehypePlugin,
-      rehypeRevealTail,
+      animation.plugin.rehypePlugin,
+      () => rehypeRevealTail(animation.delay),
     ],
-    [props.rehypePlugins, animatePlugin],
+    [props.rehypePlugins, animation],
   );
   return (
     <Block
       {...props}
-      animatePlugin={streaming ? animatePlugin : null}
-      rehypePlugins={streaming ? rehypePlugins : props.rehypePlugins}
+      animatePlugin={animation.active ? animation.plugin : null}
+      rehypePlugins={animation.active ? rehypePlugins : props.rehypePlugins}
     />
   );
 }
@@ -206,14 +202,18 @@ function MessageBlock(props: BlockProps) {
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   streaming = false,
+  reveal: externalReveal,
   renderArtifact,
   className,
 }: Readonly<{
   content: string;
   className?: string;
   streaming?: boolean;
+  reveal?: MarkdownReveal;
   renderArtifact?: (reference: string, alt: string) => ReactNode;
 }>) {
+  const [localReveal] = useState(() => createMarkdownReveal(!streaming));
+  const reveal = externalReveal ?? localReveal;
   const components = useMemo<Components>(
     () =>
       renderArtifact
@@ -231,7 +231,7 @@ export const MarkdownContent = memo(function MarkdownContent({
     [renderArtifact],
   );
   return (
-    <MessageStreaming value={streaming}>
+    <MessageStreaming value={{ streaming, reveal }}>
       <Streamdown
         className={`markdown-content space-y-0 ${className ?? ''}`}
         components={components}

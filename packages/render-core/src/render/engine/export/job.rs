@@ -141,6 +141,11 @@ pub(crate) enum ExportFramingPlan {
         base: Matrix,
         device: (i32, i32),
         paint_clip: Option<(f32, f32)>,
+        node_geometry: Option<[i32; 4]>,
+    },
+    Selection {
+        scale: f32,
+        contents_only: bool,
     },
     Node {
         id: u32,
@@ -170,6 +175,7 @@ pub(crate) struct ExportJob {
     /// node framing finalizes after `Prepare` has populated `subtree_text` and
     /// `override_text`, so viewport cache history cannot choose the surface.
     pub framing: ExportFramingPlan,
+    pub node_geometry: Option<[i32; 4]>,
     /// The offscreen target. Fixed crops allocate when the job starts; ordinary
     /// node requests allocate at the end of `Prepare` from export-owned layouts.
     ///

@@ -53,6 +53,7 @@ function wasmModule() {
       takeLen = status === 3 ? BYTES.length : 0;
       return PTR;
     },
+    _export_take_geometry: () => 0,
     _export_take_len: () => takeLen,
     _export_node_pdf: (nodeId, contentsOnly) => {
       pdfCalls.push({ nodeId, contentsOnly });
@@ -119,6 +120,44 @@ describe('WasmExportTransport', () => {
       },
     };
   }
+
+  it('copies ordered unsigned selection ids into temporary WASM memory and frees it after admission', async () => {
+    const host = wasmModule();
+    const manual = manualScheduler();
+    const allocations: number[] = [];
+    const frees: number[] = [];
+    const calls: number[][] = [];
+    let ids: number[] = [];
+    host.mod._malloc = (length) => { allocations.push(length); return 80; };
+    host.mod._free = (ptr) => { frees.push(ptr); };
+    host.mod._export_selection = (ptr, length, ...options) => {
+      const view = new DataView(host.mod.HEAPU8.buffer, ptr, length * 4);
+      ids = Array.from({ length }, (_, index) => view.getUint32(index * 4, true));
+      calls.push([ptr, length, ...options]);
+      return host.mod._export_node(0, 1, 0, 90, 1, 0);
+    };
+    const transport = new WasmExportTransport(host.mod, manual.scheduler);
+    const ticket = transport.submit({ kind: 'selection', nodeIds: [0xfffffffe, 7], scale: 1.25, format: 1, quality: 82, contentsOnly: false });
+    expect(ids).toEqual([0xfffffffe, 7]);
+    expect(calls).toEqual([[80, 2, 1.25, 1, 82, 0, 0]]);
+    expect(allocations).toEqual([8]);
+    expect(frees).toEqual([80]);
+    manual.run();
+    expect(await ticket.result).toMatchObject({ kind: 'completed', bytes: Uint8Array.from(BYTES) });
+  });
+
+  it('rejects unavailable selection exports and frees temporary memory when submission throws', () => {
+    const host = wasmModule();
+    const transport = new WasmExportTransport(host.mod, { schedule() {}, dispose() {} });
+    const selection: ExportRequest = { kind: 'selection', nodeIds: [7], scale: 1, format: 0, quality: 90, contentsOnly: true };
+    expect(() => transport.submit(selection)).toThrow('selection export is unavailable');
+    const frees: number[] = [];
+    host.mod._malloc = () => 80;
+    host.mod._free = (ptr) => { frees.push(ptr); };
+    host.mod._export_selection = () => { throw new Error('host unavailable'); };
+    expect(() => transport.submit(selection)).toThrow('host unavailable');
+    expect(frees).toEqual([80]);
+  });
 
   it('drives and takes each completed request by its returned id', async () => {
     const host = wasmModule();
@@ -296,4 +335,21 @@ describe('WasmExportTransport', () => {
       expect(host.taken).toEqual([ticket.id]);
     },
   );
+it('takes signed final geometry from the same addressed WASM artifact as the bytes', async () => {
+  const host = wasmModule();
+  const geometryPointer = 80;
+  const view = new DataView(host.mod.HEAPU8.buffer);
+  [-7, -9, 23, 11].forEach((value, index) => view.setInt32(geometryPointer + index * 4, value, true));
+  host.mod._export_take_geometry = () => geometryPointer;
+  const manual = manualScheduler();
+  const transport = new WasmExportTransport(host.mod, manual.scheduler);
+  const ticket = transport.submit(NODE);
+  manual.run();
+  expect(await ticket.result).toEqual({
+    kind: 'completed', bytes: Uint8Array.from(BYTES),
+    geometry: { deviceLeft: -7, deviceTop: -9, deviceWidth: 23, deviceHeight: 11 },
+  });
+  transport.dispose();
+});
+
 });

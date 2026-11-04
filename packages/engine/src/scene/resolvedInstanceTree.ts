@@ -73,6 +73,7 @@ export interface ResolveInstanceTreeInput {
     node: BaseNode,
     occurrenceKey: number,
     sourceNode: BaseNode,
+    instanceId: string,
   ) => BaseNode;
 }
 
@@ -977,8 +978,12 @@ function walkComponentScopes(
       componentText,
     );
     const node =
-      context.projectLayoutNode?.(effective, layerPath.key, source) ??
-      effective;
+      context.projectLayoutNode?.(
+        effective,
+        layerPath.key,
+        source,
+        context.rootInstance.id,
+      ) ?? effective;
     const world = concatAffine(frame.parentWorld, nodeLocalAffine(node));
     const nested = instanceNode(node);
     const nestedSource = nested

@@ -16,6 +16,8 @@ import {
   type FontResourceSource,
 } from './localEditorFonts';
 import { measureLocalGeometry } from './measureLocalGeometry';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
@@ -33,6 +35,7 @@ export interface LocalAgentEditorRequestDeps {
   /** The canvas's canonical text metrics, read per request; `null` until it is ready. */
   provider(): TextLayoutMetricsProvider | null;
   rasterizer(): SceneRasterizerV1;
+  canvas?(doc: WorkspaceDoc): CanvasSession | undefined;
   readonly fonts: FontResourceSource;
   readonly browser?: BrowserHost;
   readonly resolveFontFamily?: FontFamilyResolver;
@@ -135,6 +138,7 @@ async function answer(
   return renderLocalLook(request, {
     provider: deps.provider(),
     rasterizer: deps.rasterizer(),
+    liveCanvas: deps.canvas?.(doc),
     fonts: deps.fonts,
     signal,
     images: async (key) =>
@@ -150,6 +154,10 @@ export function createLocalAgentEditorRequestHandler(
   const deps: LocalAgentEditorRequestDeps = {
     findDocument,
     provider: getActiveTextLayoutMetricsProvider,
+    canvas: (doc) => {
+      const canvas = mainCanvasSession.read()?.session;
+      return canvas?.document === doc ? canvas : undefined;
+    },
     rasterizer: () =>
       (rasterizer ??= createSceneRasterizer(getClientHost().detachedRenderer)),
     fonts: editorFontResourceSource,

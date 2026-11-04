@@ -1,4 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
+import { resolvePinnedTextRange } from '@repo/engine/nodes';
+import { parseBindingTargetKey } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalPatchOp } from '../../src/diff/patch';
@@ -11,8 +13,8 @@ let doc: WorkspaceDoc;
 let sequence = 0;
 afterEach(async () => { await doc?.destroy(); });
 
-async function seed(tokens: string, nodes: string, themes = '') {
-  doc = await WorkspaceTesting.open({ workspaceId: `token-refresh-${sequence++}` });
+async function seed(tokens: string, nodes: string, themes = '', backend?: 'yjs' | 'compact') {
+  doc = await WorkspaceTesting.open({ workspaceId: `token-refresh-${sequence++}`, ...(backend ? { backend } : {}) });
   const parsed = parse(`<Crystal version="1">${tokens}${themes}<Page id="p" name="Page">${nodes}</Page></Crystal>`, { mode: 'strict' });
   expect(parsed.diagnostics).toEqual([]);
   expect((await applyPatch(doc, diff(fromWorkspace(doc), parsed.doc), { label: 'Seed' })).rejected).toEqual([]);
@@ -89,4 +91,94 @@ it('rejects an unsupported binding after rolling back the entire token-and-node 
   ]));
   expect(result.rejected.every(({ message }) => message.includes('missing'))).toBe(true);
   expect(fromWorkspace(doc)).toEqual(before);
+});
+
+
+it('settles descendant bindings when a local theme is set or removed in the same undo action', async () => {
+  const sets = '<Tokens id="base" name="Base">space.base: spacing = "8"</Tokens><Tokens id="dark" name="Dark" status="disabled">space.base: spacing = "32"</Tokens>';
+  const themes = '<Themes><ThemeGroup id="mode" name="Mode" active="light"><Theme id="light" name="Light" sets={{"base":"enabled"}}/><Theme id="dark-mode" name="Dark" sets={{"base":"enabled","dark":"enabled"}}/></ThemeGroup></Themes>';
+  await seed(sets, '<Frame id="root" w={400} h={300}>' + card('child', 'space.base') + '<Frame id="nested" w={200} h={100} themes={{"mode":"light"}}>' + card('nested-child', 'space.base') + '</Frame></Frame>' + card('outside', 'space.base'), themes);
+  expect(gap('child')).toBe(8);
+  expect((await applyPatch(doc, [{ op: 'set', id: 'root', attrs: { themes: { mode: 'dark-mode' } }, unset: [] }], { label: 'Local dark theme' })).rejected).toEqual([]);
+  expect(gap('child')).toBe(32);
+  expect(gap('nested-child')).toBe(8);
+  expect(gap('outside')).toBe(8);
+  doc.undo.undo();
+  expect(gap('child')).toBe(8);
+  doc.undo.redo();
+  expect(gap('child')).toBe(32);
+  expect((await applyPatch(doc, [{ op: 'set', id: 'root', attrs: {}, unset: ['themes'] }], { label: 'Remove local theme' })).rejected).toEqual([]);
+  expect(gap('child')).toBe(8);
+});
+
+
+it('settles inherited bindings when a subtree moves between themed parents or pages', async () => {
+  const sets = '<Tokens id="base" name="Base">space.base: spacing = "8"</Tokens><Tokens id="dark" name="Dark" status="disabled">space.base: spacing = "32"</Tokens>';
+  const themes = '<Themes><ThemeGroup id="mode" name="Mode" active="light"><Theme id="light" name="Light" sets={{"base":"enabled"}}/><Theme id="dark-mode" name="Dark" sets={{"base":"enabled","dark":"enabled"}}/></ThemeGroup></Themes>';
+  await seed(sets, '<Frame id="light-parent" w={400} h={300}><Frame id="moving" w={250} h={150}>' + card('moving-child', 'space.base') + '</Frame></Frame><Frame id="dark-parent" w={400} h={300} themes={{"mode":"dark-mode"}}/>', themes);
+  expect(gap('moving-child')).toBe(8);
+  expect((await applyPatch(doc, [{ op: 'move', id: 'moving', pageId: 'p', parentId: 'dark-parent', index: 0 }], { label: 'Move into dark frame' })).rejected).toEqual([]);
+  expect(gap('moving-child')).toBe(32);
+  doc.undo.undo();
+  expect(gap('moving-child')).toBe(8);
+  doc.undo.redo();
+  expect(gap('moving-child')).toBe(32);
+  expect((await applyPatch(doc, [{ op: 'page', action: 'add', id: 'q', name: 'Other page', index: 1 }], { label: 'Add page' })).rejected).toEqual([]);
+  expect((await applyPatch(doc, [{ op: 'move', id: 'moving', pageId: 'q', parentId: null, index: 0 }], { label: 'Move to other page' })).rejected).toEqual([]);
+  expect(gap('moving-child')).toBe(8);
+  expect(fromWorkspace(doc).nodes.get('moving-child')?.pageId).toBe('q');
+  doc.undo.undo();
+  expect(gap('moving-child')).toBe(32);
+  expect(fromWorkspace(doc).nodes.get('moving-child')?.pageId).toBe('p');
+});
+
+
+it('settles virtual instance-layer bindings inside a changed local theme', async () => {
+  const sets = '<Tokens id="base" name="Base">fade.base: opacity = "0.25"</Tokens><Tokens id="dark" name="Dark" status="disabled">fade.base: opacity = "0.75"</Tokens>';
+  const themes = '<Themes><ThemeGroup id="mode" name="Mode" active="light"><Theme id="light" name="Light" sets={{"base":"enabled"}}/><Theme id="dark-mode" name="Dark" sets={{"base":"enabled","dark":"enabled"}}/></ThemeGroup></Themes>';
+  const override = [{ layerPath: ['child-layer'], property: { kind: 'component-field', component: 'appearance', path: ['opacity'] }, value: { kind: 'value', value: 0.25, valueSource: { source: '{fade.base}' } } }];
+  await seed(sets, '<ComponentSet id="button" axes={[]} defaultVariant="variant"><Variant id="variant" variant={{}}><Rect id="master-child" layer="child-layer" w={8} h={20}/></Variant></ComponentSet><Frame id="root" w={400} h={300}><Instance id="instance" of="variant" ofSet="button" overrides={' + JSON.stringify(override) + '}/></Frame>', themes);
+  expect((await applyPatch(doc, [{ op: 'set', id: 'root', attrs: { themes: { mode: 'dark-mode' } }, unset: [] }], { label: 'Local instance theme' })).rejected).toEqual([]);
+  expect(fromWorkspace(doc).nodes.get('instance')?.attrs.overrides).toEqual(expect.arrayContaining([
+    expect.objectContaining({ layerPath: ['child-layer'], value: expect.objectContaining({ kind: 'value', value: 0.75, valueSource: { source: '{fade.base}' } }) }),
+  ]));
+});
+
+
+it.each(['yjs', 'compact'] as const)('keeps a range token anchored to its original text across a %s page transfer', async (backend) => {
+  await seed('<Tokens id="colors" name="Colors">color.accent: color = "#FF0000"</Tokens>', '<Frame id="moving"><Text id="copy" fill="#000000">Hello <span fill="{color.accent}">world</span></Text></Frame>', '', backend);
+  const source = doc.getPage('p')!.sceneGraph;
+  const rangeSource = () => {
+    const entry = Object.entries(fromWorkspace(doc).nodes.get('copy')!.attrs.bind ?? {}).find(([, value]) => typeof value === 'object' && value !== null && 'source' in value && value.source === '{color.accent}');
+    if (!entry) throw new Error('Missing colour source');
+    const target = parseBindingTargetKey(entry[0]);
+    if (target.kind !== 'fill' || !target.range) throw new Error('Missing colour range');
+    return target.range;
+  };
+  const range = rangeSource();
+  const before = source.readTextBody('copy')!;
+  before.content[0].content[0].text = 'Before ' + before.content[0].content[0].text;
+  await doc.atomic('Prefix before moving', () => source.editTextBody('copy', body => body.replaceContent(before)));
+  expect(resolvePinnedTextRange(source.textBodyFragment('copy')!, range)).toEqual({ from: 14, to: 19 });
+  expect((await applyPatch(doc, [{ op: 'page', action: 'add', id: 'q', name: 'Other', index: 1 }, { op: 'move', id: 'moving', pageId: 'q', parentId: null, index: 0 }], { label: 'Transfer text' })).rejected).toEqual([]);
+  const target = doc.getPage('q')!.sceneGraph;
+  expect(resolvePinnedTextRange(target.textBodyFragment('copy')!, range)).toEqual({ from: 14, to: 19 });
+  expect(rangeSource().id).toBe(range.id);
+  expect(resolvePinnedTextRange(target.textBodyFragment('copy')!, rangeSource())).toEqual({ from: 14, to: 19 });
+  const after = target.readTextBody('copy')!;
+  after.content[0].content[0].text = 'Again ' + after.content[0].content[0].text;
+  await doc.atomic('Prefix after moving', () => target.editTextBody('copy', body => body.replaceContent(after)));
+  expect(resolvePinnedTextRange(target.textBodyFragment('copy')!, rangeSource())).toEqual({ from: 20, to: 25 });
+  expect((await applyPatch(doc, [{ op: 'token', action: 'set', setId: 'colors', token: { path: 'color.accent', type: 'color', value: { type: 'color', source: '#0000FF' } } }], { label: 'Update moved colour' })).rejected).toEqual([]);
+  expect(resolvePinnedTextRange(target.textBodyFragment('copy')!, rangeSource())).toEqual({ from: 20, to: 25 });
+});
+
+
+it.each(['yjs', 'compact'] as const)('updates a range colour after a prefix insertion on %s without a page transfer', async (backend) => {
+  await seed('<Tokens id="colors" name="Colors">color.accent: color = "#FF0000"</Tokens>', '<Text id="copy" fill="#000000">Hello <span fill="{color.accent}">world</span></Text>', '', backend);
+  const graph = doc.getPage('p')!.sceneGraph;
+  const before = graph.readTextBody('copy')!;
+  before.content[0].content[0].text = 'Before ' + before.content[0].content[0].text;
+  await doc.atomic('Insert prefix', () => graph.editTextBody('copy', body => body.replaceContent(before)));
+  expect((await applyPatch(doc, [{ op: 'token', action: 'set', setId: 'colors', token: { path: 'color.accent', type: 'color', value: { type: 'color', source: '#0000FF' } } }], { label: 'Update range colour' })).rejected).toEqual([]);
 });

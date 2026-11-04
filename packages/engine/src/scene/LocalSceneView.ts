@@ -97,8 +97,11 @@ export interface LocalSceneView {
     parentId: NodeId | null,
     owner: OverlayOwner,
   ): readonly NodeId[];
-  /** Whether any preview remains after excluding one owner. */
-  isEmpty(excludedOwner?: OverlayOwner): boolean;
+  /** Whether any preview remains; normalOnly excludes settled derived layout. */
+  isEmpty(
+    excludedOwner?: OverlayOwner,
+    options?: LocalSceneReadOptions,
+  ): boolean;
   size(): LocalSceneSize;
   subscribe(listener: (change: LocalSceneChange) => void): () => void;
 }

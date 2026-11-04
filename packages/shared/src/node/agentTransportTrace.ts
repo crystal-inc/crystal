@@ -2,7 +2,10 @@ import { appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getDevTraceStore, installDevTrace } from '../utils/devTrace';
-import { isAgentTransportStage } from '../utils/agentTransportTrace';
+import {
+  agentTransportLabels,
+  isAgentTransportStage,
+} from '../utils/agentTransportTrace';
 
 let activeDispose: (() => void) | undefined;
 const MAX_QUEUED = 512;
@@ -71,6 +74,7 @@ export function installAgentTransportFileTrace(): () => void {
           'assignmentKey',
           'operationKey',
           'callKey',
+          'turnKey',
           'clockId',
         ] as const) {
           const value = entry.details[key];
@@ -82,6 +86,7 @@ export function installAgentTransportFileTrace(): () => void {
           )
             record[key] = value;
         }
+        Object.assign(record, agentTransportLabels(entry.details));
         if (
           entry.details.visibilityState === 'visible' ||
           entry.details.visibilityState === 'hidden'

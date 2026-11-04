@@ -83,13 +83,14 @@ function proConnection(lease: ReturnType<typeof createHelperPrincipalLease>) {
       principal: { userId: 'user', sessionId: 'session' },
     }),
   } as unknown as BrowserAuthSession;
+  const challenge = vi.fn(async () => ({
+    challengeId: 'c',
+    bytes: 'b',
+    expiresAtMs: 1,
+  }));
   const api = {
     localAi: {
-      deviceChallenge: async () => ({
-        challengeId: 'c',
-        bytes: 'b',
-        expiresAtMs: 1,
-      }),
+      deviceChallenge: challenge,
       connect: async (_input: unknown, options: { signal: AbortSignal }) =>
         (async function* () {
           yield {
@@ -107,6 +108,7 @@ function proConnection(lease: ReturnType<typeof createHelperPrincipalLease>) {
   } as unknown as ApiClient;
   return {
     bindPrincipal,
+    challenge,
     connection: createLocalAiConnection({
       host,
       session,
@@ -235,4 +237,25 @@ it('completes partial-bind rollback before the next account binds', async () => 
   await releasing;
   expect(h.agent.bindPrincipal).toHaveBeenLastCalledWith('new');
   expect(h.ai.bindPrincipal).toHaveBeenLastCalledWith('new');
+});
+
+it('a temporary Pro challenge failure never unbinds the active on-device agent', async () => {
+  const { lease, h, unbinds } = leaseWithUnbind();
+  const releaseAgent = lease.hold('user');
+  await lease.bindAgent('user');
+  const { bindPrincipal, challenge, connection } = proConnection(lease);
+  challenge.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  try {
+    await expect(connection.start()).rejects.toThrow('Failed to fetch');
+    expect(bindPrincipal).not.toHaveBeenCalledWith(null);
+    expect(unbinds()).toBe(0);
+    await lease.bindAgent('user');
+    expect(h.agent.bindPrincipal).toHaveBeenCalledTimes(1);
+    await connection.dispose();
+    expect(unbinds()).toBe(0);
+  } finally {
+    await connection.dispose();
+    await releaseAgent();
+  }
+  expect(unbinds()).toBe(1);
 });

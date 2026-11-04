@@ -94,6 +94,8 @@ export {
   canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
+  createCanonicalByteArray,
+  isCanonicalByteArray,
   hashCanonicalJsonValue,
   sha256,
   sha256Bytes,
@@ -142,5 +144,9 @@ export {
   type CanvasClickAction,
 } from './dom/inputDismissal';
 
-export { traceAgentTransport, type AgentTransportStage, type AgentTransportMetadata } from './utils/agentTransportTrace';
+export {
+  traceAgentTransport,
+  type AgentTransportStage,
+  type AgentTransportMetadata,
+} from './utils/agentTransportTrace';
 export { nextUntilAborted } from './utils/nextUntilAborted';

@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import type {
@@ -13,7 +14,16 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  beforeAll,
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
+import { installEmbeddedBrowserFixture } from '@test/_embeddedBrowserFixture';
 import {
   AgentChat,
   type AgentChatContextValue,
@@ -87,6 +97,175 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it.each([false, true])(
+    'reveals new replies through batched completion (existing live text: %s)',
+    (existingText) => {
+      let timeline = EMPTY_AGENT_TIMELINE;
+      let seq = 0;
+      const append = (...payloads: AgentSessionEventPayload[]) => {
+        timeline = foldAgentEvents(
+          timeline,
+          payloads.map((payload) => ({
+            seq: ++seq,
+            turnId: 'reveal-turn',
+            sessionPath: [],
+            createdAt: '2026-10-27T10:00:00.000Z',
+            payload,
+          })),
+        );
+      };
+      const base = value();
+      const content = () => (
+        <StrictMode>
+          <AgentChat.Provider
+            value={{
+              ...base,
+              state: {
+                ...base.state,
+                turns: buildAgentChatView({ timeline, pending: [] }),
+              },
+            }}
+          >
+            <AgentChat.Timeline />
+          </AgentChat.Provider>
+        </StrictMode>
+      );
+      const view = render(content());
+      append(
+        { kind: 'turn.queued', ordinal: 1, text: 'Write', attachmentIds: [] },
+        { kind: 'turn.started', ordinal: 1 },
+      );
+      if (existingText) {
+        view.rerender(content());
+        append({ kind: 'message.delta', step: 0, attempt: 1, delta: 'Hello ' });
+        view.rerender(content());
+        expect(
+          view.container
+            .querySelector('[data-ai-chat-tail]')
+            ?.getAttribute('style'),
+        ).toContain('--sd-duration: 280ms');
+      }
+      append(
+        {
+          kind: 'message.delta',
+          step: 0,
+          attempt: 1,
+          delta: existingText ? 'friend' : 'Hello friend',
+        },
+        { kind: 'message.completed', step: 0, text: 'Hello friend' },
+        { kind: 'turn.completed' },
+      );
+      view.rerender(content());
+      expect(
+        view.container.querySelector('[data-ai-chat-tail]')?.textContent,
+      ).toBe('friend');
+      expect(
+        view.container
+          .querySelector('[data-ai-chat-tail]')
+          ?.getAttribute('style'),
+      ).toContain('--sd-duration: 280ms');
+      expect(view.container.querySelector('p')?.textContent).toBe('Write');
+      view.unmount();
+      const restored = render(content());
+      expect(restored.container.querySelector('[data-sd-animate]')).toBeNull();
+    },
+  );
+
+  it('keeps a different session snapshot quiet when the timeline stays mounted', () => {
+    const base = value();
+    const view = render(
+      <AgentChat.Provider value={base}>
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    view.rerender(
+      <AgentChat.Provider
+        value={{
+          ...base,
+          meta: { ...base.meta, sessionId: 'another-session' },
+          state: {
+            ...base.state,
+            turns: [
+              {
+                turnId: 'historic',
+                userText: null,
+                attachmentCount: 0,
+                pending: false,
+                phase: 'completed',
+                timing: null,
+                outcome: null,
+                items: [
+                  {
+                    kind: 'text',
+                    key: 'historic-text',
+                    text: 'Already finished',
+                    streaming: false,
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === 'P' &&
+          element.textContent === 'Already finished',
+      ),
+    ).toBeTruthy();
+    expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
+  });
+
+  it('keeps restored active text quiet and reveals subsequent live additions', () => {
+    const base = value();
+    const turn = {
+      turnId: 'restored',
+      userText: null,
+      attachmentCount: 0,
+      pending: false,
+      phase: 'running' as const,
+      timing: null,
+      outcome: null,
+      items: [
+        {
+          kind: 'text' as const,
+          key: 'text',
+          text: 'Restored text',
+          streaming: true,
+        },
+      ],
+    };
+    const content = (text: string) => (
+      <AgentChat.Provider
+        value={{
+          ...base,
+          state: {
+            ...base.state,
+            turns: [{ ...turn, items: [{ ...turn.items[0]!, text }] }],
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>
+    );
+    const view = render(content('Restored text'));
+    expect(
+      view.container
+        .querySelector('[data-ai-chat-tail]')
+        ?.getAttribute('style'),
+    ).toContain('--sd-duration: 0ms');
+    view.rerender(content('Restored text addition'));
+    expect(
+      view.container
+        .querySelector('[data-ai-chat-tail]')
+        ?.getAttribute('style'),
+    ).toContain('--sd-duration: 280ms');
+  });
+
   it('keeps compaction outside tool groups, preserves its row, and acknowledges steering below the user', () => {
     const payloads: AgentSessionEventPayload[] = [
       { kind: 'turn.started', ordinal: 1 },
@@ -302,7 +481,13 @@ describe('AgentChat compounds', () => {
       });
       view.rerender(renderTimeline());
       expect(
-        screen.getByText('I will create red text').closest('details'),
+        screen
+          .getByText(
+            (_, element) =>
+              element?.tagName === 'P' &&
+              element.textContent === 'I will create red text',
+          )
+          .closest('details'),
       ).toBeNull();
       append({
         kind: 'message.received',
@@ -348,7 +533,6 @@ describe('AgentChat compounds', () => {
         terminal,
       );
       view.rerender(renderTimeline());
-      expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
       const history = screen.getByRole('group', {
         name: 'Agent activity',
       }) as HTMLDetailsElement;
@@ -359,11 +543,23 @@ describe('AgentChat compounds', () => {
       }
       expect(screen.getByText('Create red text').closest('details')).toBeNull();
       expect(
-        screen.getByText('I will create red text').closest('details'),
+        screen
+          .getByText(
+            (_, element) =>
+              element?.tagName === 'P' &&
+              element.textContent === 'I will create red text',
+          )
+          .closest('details'),
       ).toBe(history);
-      expect(screen.getByText('Green and bold').closest('details')).toBe(
-        terminal.kind === 'turn.completed' ? null : history,
-      );
+      expect(
+        screen
+          .getByText(
+            (_, element) =>
+              element?.tagName === 'P' &&
+              element.textContent === 'Green and bold',
+          )
+          .closest('details'),
+      ).toBe(terminal.kind === 'turn.completed' ? null : history);
       await user.click(history.querySelector('summary')!);
       expect(history.open).toBe(true);
       expect(within(history).getByText('Actually green')).toBeTruthy();
@@ -372,7 +568,13 @@ describe('AgentChat compounds', () => {
         within(history).getByText('Actually green').parentElement,
       );
       expect(screen.queryByText('Draft response')).toBeNull();
-      expect(screen.getByText('Green and bold')).toBeTruthy();
+      expect(
+        screen.getByText(
+          (_, element) =>
+            element?.tagName === 'P' &&
+            element.textContent === 'Green and bold',
+        ),
+      ).toBeTruthy();
       expect(
         screen.queryByRole('status', { name: 'Current activity' }),
       ).toBeNull();
@@ -565,12 +767,12 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>
     );
     const view = render(show(turn));
-    const groups = screen.getAllByRole('group', {
-      name: 'Work between messages',
-    });
-    expect(groups).toHaveLength(2);
+    const groups = [
+      screen.getByRole('group', { name: 'Reading page' }),
+      screen.getByRole('group', { name: 'Work between messages' }),
+    ];
     expect(groups[0]!.querySelector('summary')?.textContent).toBe(
-      'Reading second page',
+      'Reading page',
     );
     const before = screen.getByText('First commentary');
     const after = screen.getByText('Next commentary');
@@ -602,9 +804,7 @@ describe('AgentChat compounds', () => {
         ],
       }),
     );
-    expect(
-      screen.getAllByRole('group', { name: 'Work between messages' })[0],
-    ).toBe(groups[0]);
+    expect(screen.getByRole('group', { name: 'Reading page' })).toBe(groups[0]);
     expect((groups[0] as HTMLDetailsElement).open).toBe(true);
     const current = screen.getByRole('status', { name: 'Current activity' });
     const lastText = screen.getByText(
@@ -819,7 +1019,13 @@ describe('AgentChat compounds', () => {
       screen.queryByRole('status', { name: 'Current activity' }),
     ).toBeNull();
     expect(
-      screen.getByText('The card is ready.').closest('details'),
+      screen
+        .getByText(
+          (_, element) =>
+            element?.tagName === 'P' &&
+            element.textContent === 'The card is ready.',
+        )
+        .closest('details'),
     ).toBeNull();
     const history = screen.getByRole('group', {
       name: 'Agent activity',
@@ -827,8 +1033,13 @@ describe('AgentChat compounds', () => {
     expect(history.open).toBe(false);
     await user.click(within(history).getByText('Worked', { exact: true }));
     expect(
-      history.compareDocumentPosition(screen.getByText('The card is ready.')) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      history.compareDocumentPosition(
+        screen.getByText(
+          (_, element) =>
+            element?.tagName === 'P' &&
+            element.textContent === 'The card is ready.',
+        ),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     expect(
       within(history).getByRole('group', { name: 'Editing: Card' }),
@@ -1700,7 +1911,7 @@ describe('AgentChat compounds', () => {
     );
     expect(actions.removeAttachment).toHaveBeenCalledWith('link-1');
   });
-  it('links the photographer and Pexels with safe external-link attributes', () => {
+  it('links Pexels without detached placement credits', () => {
     const chat = value();
     const photo = {
       credit: 'Photo by Ana Example on Pexels',
@@ -1735,7 +1946,7 @@ describe('AgentChat compounds', () => {
           key: 'search',
           name: 'search_images',
           photoAttribution: null,
-          label: 'Searching photos (Pexels)',
+          label: 'Searched images on Pexels',
         },
       ],
     };
@@ -1746,17 +1957,137 @@ describe('AgentChat compounds', () => {
         <AgentChat.Timeline />
       </AgentChat.Provider>,
     );
-    const credit = screen.getByRole('link', { name: photo.credit });
-    expect(credit.closest('details')).toBeNull();
-    expect(credit.getAttribute('href')).toBe(photo.pageUrl);
-    expect(credit.getAttribute('target')).toBe('_blank');
-    expect(credit.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(
+      screen.queryByRole('link', {
+        name: `by ${photo.credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}`,
+      }),
+    ).toBeNull();
     expect(
       screen.getByRole('link', { name: 'Pexels' }).getAttribute('href'),
     ).toBe('https://www.pexels.com/');
   });
 
-  it('shows every photo credit from one edit', () => {
+  it('opens Pexels externally without toggling search and keeps credits inside search', async () => {
+    const browser = installEmbeddedBrowserFixture();
+    onTestFinished(browser.restore);
+    const user = userEvent.setup();
+    const chat = value();
+    const photo = {
+      credit: 'Photo by Ana Search on Pexels',
+      pageUrl: 'https://www.pexels.com/photo/2/',
+    };
+    const search = {
+      kind: 'tool' as const,
+      key: 'search',
+      name: 'search_images',
+      label: 'Searched images on Pexels',
+      statusLabel: null,
+      status: 'completed' as const,
+      detail: null,
+      changedIds: [],
+      lookAssetRefs: [],
+      photoAttribution: null,
+      photoAttributions: [photo],
+      subagents: [],
+    };
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            turns: [
+              {
+                turnId: 'search-turn',
+                userText: null,
+                attachmentCount: 0,
+                pending: false,
+                phase: 'completed',
+                timing: null,
+                outcome: null,
+                items: [
+                  {
+                    ...search,
+                    key: 'read',
+                    name: 'read',
+                    label: 'Reading page',
+                    photoAttributions: [],
+                  },
+                  search,
+                ],
+              },
+            ],
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const provider = screen.getByRole('link', { name: 'Pexels' });
+    const summary = provider.closest('summary');
+    expect(summary).not.toBeNull();
+    expect(summary?.textContent).toBe('Searched images on Pexels');
+    expect(provider.getAttribute('href')).toBe('https://www.pexels.com/');
+    expect(provider.getAttribute('target')).toBe('_blank');
+    expect(provider.getAttribute('rel')).toBe('noopener noreferrer');
+    const activity = summary!.closest('details')!;
+    expect(
+      activity.parentElement?.closest('details')?.getAttribute('aria-label'),
+    ).toBe('Agent activity');
+    expect(
+      screen.queryByRole('link', {
+        name: `by ${photo.credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}`,
+      }),
+    ).toBeNull();
+    await user.click(provider);
+    expect(browser.openExternal).toHaveBeenCalledWith(
+      'https://www.pexels.com/',
+    );
+    expect(activity.open).toBe(false);
+    expect(browser.create).not.toHaveBeenCalled();
+    provider.focus();
+    await user.keyboard('{Enter}');
+    expect(browser.openExternal).toHaveBeenCalledTimes(2);
+    expect(activity.open).toBe(false);
+    await user.click(summary!);
+    const credit = screen.getByRole('link', { name: 'by Ana Search' });
+    expect(credit.closest('ol')).not.toBeNull();
+    expect(credit.closest('details')).toBe(activity);
+    expect(credit.getAttribute('href')).toBe(photo.pageUrl);
+    await user.click(credit);
+    expect(browser.openExternal).toHaveBeenLastCalledWith(photo.pageUrl);
+    expect(browser.create).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('link', { name: 'Pexels' })).toHaveLength(1);
+  });
+
+  it('keeps failed image search visible in its collapsed activity label', () => {
+    render(
+      <AgentChat.Provider value={value()}>
+        <AgentChat.ToolCard
+          item={{
+            kind: 'tool',
+            key: 'search',
+            name: 'search_images',
+            label: 'Searching images on Pexels',
+            statusLabel: 'Failed',
+            status: 'failed',
+            detail: 'Failed.',
+            detailSeverity: 'error',
+            changedIds: [],
+            lookAssetRefs: [],
+            photoAttribution: null,
+            subagents: [],
+          }}
+        />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Pexels' }).closest('summary')
+        ?.textContent,
+    ).toBe('Searching images on Pexels (Failed)');
+  });
+
+  it('does not repeat edit credits outside image search', () => {
     const chat = value();
     const photoAttributions = [
       {
@@ -1802,8 +2133,10 @@ describe('AgentChat compounds', () => {
     );
     for (const photo of photoAttributions)
       expect(
-        screen.getByRole('link', { name: photo.credit }).getAttribute('href'),
-      ).toBe(photo.pageUrl);
+        screen.queryByRole('link', {
+          name: `by ${photo.credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}`,
+        }),
+      ).toBeNull();
   });
 
   it('does not turn an unrelated URL into a Pexels photo credit link', () => {
@@ -2647,4 +2980,293 @@ it('shows unknown progress without a working timer while connection is lost, the
     </AgentChat.Provider>,
   );
   expect(screen.getByRole('timer').textContent).toContain('Working for');
+});
+
+describe('tool grouping and search disclosure', () => {
+  const tool = (
+    key: string,
+    name = 'read',
+  ): Extract<AgentChatItemView, { kind: 'tool' }> => ({
+    kind: 'tool',
+    key,
+    name,
+    label: `Reading: ${key}`,
+    status: 'completed',
+    statusLabel: null,
+    detail: null,
+    changedIds: [],
+    lookAssetRefs: [],
+    photoAttribution: null,
+    subagents: [],
+  });
+  const turn = (
+    items: readonly AgentChatItemView[],
+  ): AgentChatContextValue['state']['turns'][number] => ({
+    turnId: 'group-turn',
+    userText: null,
+    attachmentCount: 0,
+    pending: false,
+    phase: 'running',
+    timing: null,
+    outcome: null,
+    items,
+  });
+
+  it('uses one disclosure for homogeneous work, preserves its identity, and exposes all failures and results', async () => {
+    const user = userEvent.setup();
+    const first = {
+      ...tool('failed'),
+      status: 'failed' as const,
+      statusLabel: 'Failed',
+      detail: 'First failure',
+      detailSeverity: 'error' as const,
+    };
+    const second = { ...tool('success'), detail: 'Second result' };
+    const chat = value();
+    const content = (items: readonly AgentChatItemView[]) => (
+      <AgentChat.Provider value={chat}>
+        <AgentChat.Turn turn={turn(items)} />
+      </AgentChat.Provider>
+    );
+    const view = render(content([first, second]));
+    const group = screen.getByRole('group', {
+      name: 'Reading page (Failed)',
+    });
+    expect(group.closest('[aria-label="Work between messages"]')).toBeNull();
+    await user.click(group.querySelector('summary')!);
+    expect(screen.getByText('First failure')).toBeTruthy();
+    await user.click(within(group).getByText('Reading: success'));
+    expect(screen.getByText('Second result')).toBeTruthy();
+    view.rerender(content([first, second, tool('third')]));
+    const updated = screen.getByRole('group', {
+      name: 'Reading page (Failed)',
+    });
+    expect(updated).toBe(group);
+    expect(updated.hasAttribute('open')).toBe(true);
+  });
+
+  it.each(['look', 'native:codex:view_image', 'native:claude:view_image'])(
+    'uses a plural image header for repeated %s calls and retains their individual previews',
+    async (name) => {
+      const user = userEvent.setup();
+      const chat = value();
+      render(
+        <AgentChat.Provider value={chat}>
+          <AgentChat.Turn
+            turn={turn([
+              {
+                ...tool('first-image', name),
+                label: 'Viewed an image',
+                lookAssetRefs: ['first-preview'],
+              },
+              {
+                ...tool('second-image', name),
+                label: 'Viewed an image',
+                lookAssetRefs: ['second-preview'],
+              },
+            ])}
+          />
+        </AgentChat.Provider>,
+      );
+      const group = screen.getByRole('group', { name: 'Viewed images' });
+      expect(group.querySelector('summary')?.textContent).toBe('Viewed images');
+      await user.click(group.querySelector('summary')!);
+      const calls = within(group).getAllByRole('group', {
+        name: 'Viewed an image',
+      });
+      expect(calls).toHaveLength(2);
+      await user.click(calls[0]!.querySelector('summary')!);
+      expect(screen.getByText('first-preview')).toBeTruthy();
+      await user.click(calls[1]!.querySelector('summary')!);
+      expect(screen.getByText('second-preview')).toBeTruthy();
+    },
+  );
+
+  it('keeps the current tool visible on a group even when a later call already completed', () => {
+    const chat = value();
+    const running = { ...tool('first'), status: 'running' as const };
+    render(
+      <AgentChat.Provider value={chat}>
+        <AgentChat.Turn turn={turn([running, tool('later')])} />
+      </AgentChat.Provider>,
+    );
+    const group = screen.getByRole('group', { name: 'Reading page' });
+    expect(
+      within(group).getByRole('status', { name: 'Current activity' })
+        .textContent,
+    ).toBe('Reading page');
+  });
+
+  it('groups only adjacent calls inside mixed work and separate child scopes', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    render(
+      <AgentChat.Provider value={chat}>
+        <AgentChat.Turn
+          turn={turn([
+            tool('a'),
+            tool('b'),
+            { ...tool('edit'), name: 'edit', label: 'Editing' },
+            tool('c'),
+            tool('d'),
+            {
+              kind: 'child',
+              key: 'child',
+              label: 'Child',
+              status: 'running',
+              statusLabel: null,
+              done: false,
+              childSessionId: 'child',
+              frameId: null,
+              brief: null,
+              items: [tool('e'), tool('f')],
+            },
+          ])}
+        />
+      </AgentChat.Provider>,
+    );
+    const work = screen.getByRole('group', { name: 'Work between messages' });
+    await user.click(work.querySelector('summary')!);
+    const child = screen.getByRole('group', { name: 'Child' });
+    const groups = screen.getAllByRole('group', { name: 'Reading page' });
+    expect(groups.filter((group) => !child.contains(group))).toHaveLength(2);
+    expect(
+      within(child).getByRole('group', { name: 'Reading page' }),
+    ).toBeTruthy();
+    await user.click(child.querySelector('summary')!);
+    expect(child.hasAttribute('open')).toBe(true);
+  });
+
+  it('shows no search arrow until results or useful errors arrive and uses the domain status label', async () => {
+    const user = userEvent.setup();
+    const search = {
+      ...tool('search', 'search_images'),
+      label: 'Searching images on Pexels',
+      status: 'running' as const,
+    };
+    const chat = value();
+    const content = (
+      item: typeof search | Extract<AgentChatItemView, { kind: 'tool' }>,
+    ) => (
+      <AgentChat.Provider value={chat}>
+        <AgentChat.ToolCard item={item} />
+      </AgentChat.Provider>
+    );
+    const view = render(content(search));
+    expect(
+      screen.getByRole('link', { name: 'Pexels' }).closest('summary'),
+    ).toBeNull();
+    view.rerender(
+      content({
+        ...search,
+        status: 'completed',
+        label: 'Searched images on Pexels',
+        photoAttributions: [
+          {
+            credit: 'Photo by Author on Pexels',
+            pageUrl: 'https://www.pexels.com/photo/1/',
+          },
+        ],
+      }),
+    );
+    const summary = screen
+      .getByRole('link', { name: 'Pexels' })
+      .closest('summary');
+    expect(summary?.textContent).toBe('Searched images on Pexels');
+    await user.click(summary!);
+    expect(screen.getByRole('link', { name: 'by Author' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Pexels License' })).toBeTruthy();
+    view.rerender(
+      content({
+        ...search,
+        status: 'failed',
+        statusLabel: 'Failed',
+        detail: 'Search unavailable',
+        detailSeverity: 'error',
+      }),
+    );
+    expect(
+      screen.getByRole('link', { name: 'Pexels' }).closest('summary')
+        ?.textContent,
+    ).toBe('Searching images on Pexels (Failed)');
+  });
+
+  it.each([1, 2])(
+    'uses one current indicator for %i live searches, then restores Thinking after success or failure',
+    (count) => {
+      const chat = value();
+      const searches = Array.from({ length: count }, (_, index) => ({
+        ...tool(`search-${index}`, 'search_images'),
+        label: 'Searching images on Pexels',
+        status: 'running' as const,
+      }));
+      const content = (items: readonly AgentChatItemView[]) => (
+        <AgentChat.Provider value={chat}>
+          <AgentChat.Turn
+            turn={{
+              ...turn(items),
+              activity: {
+                entries: [],
+                current: { kind: 'item', key: searches.at(-1)!.key },
+              },
+            }}
+          />
+        </AgentChat.Provider>
+      );
+      const view = render(content(searches));
+      const current = screen.getAllByRole('status', {
+        name: 'Current activity',
+      });
+      expect(current).toHaveLength(1);
+      expect(current[0]!.textContent).toBe('Searching images on Pexels');
+      for (const status of ['completed', 'failed'] as const) {
+        view.rerender(
+          content(
+            searches.map((item) => ({
+              ...item,
+              status,
+              label:
+                status === 'completed'
+                  ? 'Searched images on Pexels'
+                  : item.label,
+              statusLabel: status === 'failed' ? 'Failed' : null,
+            })),
+          ),
+        );
+        const thinking = screen.getAllByRole('status', {
+          name: 'Current activity',
+        });
+        expect(thinking).toHaveLength(1);
+        expect(thinking[0]!.textContent).toBe('Thinking…');
+        expect(thinking[0]!.querySelector('a')).toBeNull();
+      }
+    },
+  );
+
+  it('keeps repeated empty searches arrowless, then exposes every call after results arrive', () => {
+    const chat = value();
+    const search = {
+      ...tool('search', 'search_images'),
+      label: 'Searching images on Pexels',
+      status: 'running' as const,
+    };
+    const content = (items: readonly AgentChatItemView[]) => (
+      <AgentChat.Provider value={chat}>
+        <AgentChat.Turn turn={turn(items)} />
+      </AgentChat.Provider>
+    );
+    const view = render(content([search, { ...search, key: 'search-2' }]));
+    expect(
+      screen.getByRole('link', { name: 'Pexels' }).closest('summary'),
+    ).toBeNull();
+    view.rerender(
+      content([
+        search,
+        { ...search, key: 'search-2', detail: 'Result details' },
+      ]),
+    );
+    expect(
+      screen.getAllByRole('link', { name: 'Pexels' })[0]!.closest('summary'),
+    ).not.toBeNull();
+  });
 });

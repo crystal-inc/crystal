@@ -107,3 +107,41 @@ it('never propagates diagnostic listener failures into execution', () => {
     traceAgentTransport('provider.dynamic-tool-completed'),
   ).not.toThrow();
 });
+
+it('records terminal native classifications without retaining failure text or raw turn identity', () => {
+  const store = installDevTrace();
+  const metadata = {
+    turnId: 'private-turn',
+    adapterId: 'claude-code-cli',
+    status: 'failed',
+    reason: 'provider-error',
+    message: 'private provider error',
+    stderr: 'private stderr',
+  };
+  traceAgentTransport('server.native-turn-done', metadata);
+  expect(store.entries[0]?.details).toEqual({
+    stage: 'server.native-turn-done',
+    utcMs: expect.any(Number),
+    monotonicMs: expect.any(Number),
+    clockId: expect.any(String),
+    turnKey: sha256('private-turn'),
+    adapterId: 'claude-code-cli',
+    status: 'failed',
+    reason: 'provider-error',
+  });
+  traceAgentTransport('server.native-turn-done', {
+    adapterId: 'private adapter payload',
+    status: 'private status payload',
+    reason: 'private reason payload',
+  });
+  const serialized = JSON.stringify(store.entries);
+  for (const text of [
+    'private-turn',
+    'private provider error',
+    'private stderr',
+    'private adapter payload',
+    'private status payload',
+    'private reason payload',
+  ])
+    expect(serialized).not.toContain(text);
+});

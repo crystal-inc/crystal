@@ -1,5 +1,13 @@
+import { fitSceneSelection } from '../../src/render-core/fitSceneSelection';
+import { LocalScene } from '@repo/engine/scene';
+import { createNativeSceneComponentContext } from '@repo/engine/serialization';
+import { cardDesign, BoxMirror } from './delta/_instanceTextDesign';
+import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
 import { createTestNode as createNode } from '@repo/engine/testing';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+} from '@repo/engine/layout';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
@@ -10,11 +18,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import {
   SceneGeometryProjection,
+  MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
   type GeometryStage,
 } from '../../src/systems/SceneGeometryProjection';
 import {
   prepareCandidateRenderGeometry,
   prepareCandidateRenderGeometryWithMetrics,
+  prepareCandidateRenderGeometryReadWithMetrics,
 } from '../../src/render-core/candidateRenderGeometry';
 import { createSceneRasterizerForTesting } from '../../src/render-core/createSceneRasterizer';
 import type { SceneRasterizerHostFactoryV1 } from '../../src/render-core/candidateRenderHost';
@@ -22,6 +32,7 @@ import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics/activ
 import {
   TextLayoutMetricsError,
   type TextLayoutMetricsProvider,
+  type TextLayoutMetricsRequest,
 } from '../../src/text-metrics';
 
 afterEach(() => setActiveTextLayoutMetricsProvider(null));
@@ -121,7 +132,7 @@ it('classifies intrinsic admission rejection as unavailable text measurement', (
   });
 });
 
-it('uses the candidate pass ledger for baseline measurements instead of opening a second budget', () => {
+it('settles baseline text as a whole candidate rather than an interactive frame slice', () => {
   const graph = createStandaloneSceneGraph();
   const frame = createNode('frame', {
     transform: { x: 0, y: 0, width: 4_000, height: 100, rotation: 0 },
@@ -148,17 +159,10 @@ it('uses the candidate pass ledger for baseline measurements instead of opening 
 
   const result = prepareCandidateRenderGeometryWithMetrics(graph, provider);
 
-  // An empty paragraph is 82 encoded bytes. Forty-nine fit in the one shared
-  // 4,096-byte pass ledger (4,018); the 50th baseline must not get a fresh
-  // candidate-only budget.
-  expect(provider.calls).toHaveBeenCalledTimes(49);
-  expect(result).toMatchObject({
-    ok: false,
-    failure: {
-      kind: 'text-measurement-unavailable',
-      reason: 'measurement-limit-exceeded',
-    },
-  });
+  // These 52 small paragraphs together exceed an interactive 4KiB slice.
+  // The candidate has the same bounded whole-scene policy as a cold canvas.
+  expect(provider.calls).toHaveBeenCalledTimes(52);
+  expect(result).toEqual({ ok: true });
 });
 
 function oscillatingRequest() {
@@ -557,3 +561,295 @@ it('maps projection and geometry-write exceptions to create-session/internal-err
     updateComponent.mockRestore();
   }
 });
+
+it('keeps the existing 4MiB whole-scene ceiling for isolated candidate text', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.batchUpdate(() => {
+    for (let index = 0; index < 1200; index += 1) {
+      const text = createNode('text', {
+        transform: { x: 0, y: index * 30, width: 300, height: 20 },
+      });
+      text.id = `many-${index}`;
+      graph.addNode(text);
+      graph.updateComponent(text.id, 'text', { autoResize: 'auto-both' });
+      setPlainTextOnYFragment(
+        graph.getNode(text.id)!.components.text!.doc,
+        'x'.repeat(3500),
+      );
+    }
+  });
+  const result = prepareCandidateRenderGeometryWithMetrics(
+    graph,
+    constantMetrics(300, 24),
+  );
+  expect(result).toMatchObject({
+    ok: false,
+    failure: {
+      kind: 'text-measurement-unavailable',
+      reason: 'measurement-limit-exceeded',
+      message: expect.stringContaining('4194304'),
+    },
+  });
+});
+
+it('prepares the same enclosing Hug layout that the instance wire actually paints', () => {
+  const { graph, columnId } = cardDesign(2, { inColumn: true });
+  const provider = {
+    internFont: () => 17,
+    measureText: (request: TextLayoutMetricsRequest) => {
+      const override = new TextDecoder()
+        .decode(request.document)
+        .includes('override');
+      return {
+        revision: request.revision,
+        logicalSize: override
+          ? { width: 120, height: 20 }
+          : { width: 20, height: 10 },
+        firstLine: { blockSize: 20, baselineFromTop: 15 },
+      };
+    },
+  };
+  const local = new LocalScene(graph);
+  const serializer = new DeltaSerializerV2(
+    graph,
+    local,
+    createNativeSceneComponentContext(graph),
+    undefined,
+    undefined,
+    () => provider,
+  );
+  try {
+    expect(prepareCandidateRenderGeometryWithMetrics(graph, provider)).toEqual({
+      ok: true,
+    });
+    graph.updateComponent(columnId!, 'transform', { x: -120, y: -40 });
+    const fit = fitSceneSelection(
+      graph,
+      [columnId!],
+      [...graph.getAllNodes().keys()],
+      {
+        width: 1,
+        height: 1,
+        scale: 1,
+        contentsOnly: false,
+        background: { kind: 'transparent' },
+        maxOutputBytes: 1024,
+      },
+      { kind: 'fit-selection', maxEdgePx: 100, maxScale: 2 },
+    );
+    expect(fit.ok).toBe(true);
+    const mirror = new BoxMirror();
+    mirror.apply(serializer.serializeBulk());
+    expect(graph.getNode(columnId!)!.components.transform).toMatchObject({
+      width: 130,
+      height: 60,
+    });
+    expect(mirror.get(serializer.internedId(columnId!))).toEqual({
+      w: 130,
+      h: 60,
+    });
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});
+
+it('uses the cold whole-scene occurrence budget without changing the interactive 4KiB batches', () => {
+  const { graph, instanceIds, columnId } = cardDesign(60, { inColumn: true });
+  const provider = {
+    internFont: () => 17,
+    measureText: (request: TextLayoutMetricsRequest) => ({
+      revision: request.revision,
+      logicalSize: new TextDecoder()
+        .decode(request.document)
+        .includes('override')
+        ? { width: 120, height: 20 }
+        : { width: 20, height: 10 },
+      firstLine: { blockSize: 20, baselineFromTop: 15 },
+    }),
+  };
+  const serializer = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+    createNativeSceneComponentContext(graph),
+    undefined,
+    undefined,
+    () => provider,
+    MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+  );
+  try {
+    expect(prepareCandidateRenderGeometryWithMetrics(graph, provider)).toEqual({
+      ok: true,
+    });
+    const mirror = new BoxMirror();
+    mirror.apply(serializer.serializeBulk());
+    expect(graph.getNode(columnId!)!.components.transform.height).toBe(1800);
+    expect(
+      instanceIds.every(
+        (id) => mirror.get(serializer.internedId(id))?.h === 30,
+      ),
+    ).toBe(true);
+    expect(serializer.pendingInstanceTextIds()).toEqual([]);
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});
+
+it('refuses an oversized occurrence instead of fitting a stale source box', () => {
+  const { graph } = cardDesign(1, {
+    inColumn: true,
+    overrideFor: () => `override ${'x'.repeat(5000)}`,
+  });
+  try {
+    expect(
+      prepareCandidateRenderGeometryWithMetrics(graph, constantMetrics(20, 10)),
+    ).toMatchObject({
+      ok: false,
+      failure: {
+        kind: 'text-measurement-unavailable',
+        reason: 'measurement-limit-exceeded',
+      },
+    });
+  } finally {
+    graph.destroy();
+  }
+});
+
+it('prepares one call-owned read for framing and serialization without changing the source graph', () => {
+  const graph = createStandaloneSceneGraph();
+  const root = createNode('frame', {
+    transform: { width: 100, height: 10 },
+    children: {
+      clipContent: true,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'vertical',
+        distribution: { mode: 'packed', gap: 0 },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        sizing: { horizontal: 'fixed', vertical: 'hug' },
+      },
+    },
+  });
+  graph.addNode(root);
+  for (let index = 0; index < 2; index++)
+    graph.addNode(
+      createNode('rect', { transform: { width: 100, height: 80 } }),
+      root.id,
+    );
+  const local = new LocalScene(graph);
+  const resolution = createNativeSceneComponentContext(graph);
+  const before = hashNativeSceneSnapshot(
+    encodeNativeSceneSnapshot(graph, graph.getRootIds()),
+  );
+  const serializer = new DeltaSerializerV2(graph, local, resolution);
+  try {
+    const result = prepareCandidateRenderGeometryReadWithMetrics(
+      graph,
+      local,
+      constantMetrics(20, 10),
+      resolution,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected prepared read');
+    expect(result.graph.getNode(root.id)!.components.transform.height).toBe(
+      160,
+    );
+    const mirror = new BoxMirror();
+    mirror.apply(serializer.serializeBulk());
+    expect(mirror.get(serializer.internedId(root.id))?.h).toBe(160);
+    expect(
+      hashNativeSceneSnapshot(
+        encodeNativeSceneSnapshot(graph, graph.getRootIds()),
+      ),
+    ).toBe(before);
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});
+
+it.each([
+  { mode: 'mutating', width: 200 },
+  { mode: 'read-only', width: 200 },
+  { mode: 'mutating', width: 200.5 },
+  { mode: 'read-only', width: 200.5 },
+])(
+  'keeps the Fill line contour aligned with the final wire layout through the $mode adapter at width $width',
+  ({ mode, width }) => {
+    const { graph, instanceIds } = cardDesign(1);
+    const parent = createNode('frame', {
+      transform: { width: 200, height: 50 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 0 },
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    graph.addNode(parent);
+    graph.updateComponent(
+      parent.id,
+      'transform',
+      { width },
+      { preserveFractionalTransform: true },
+    );
+    graph.moveNode(instanceIds[0]!, parent.id);
+    const line = createNode('line', {
+      transform: { width: 10, height: 10 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+      },
+      points: {
+        points: [
+          [0, 0],
+          [10, 10],
+        ],
+      },
+    });
+    graph.addNode(line, parent.id);
+    const before = hashNativeSceneSnapshot(
+      encodeNativeSceneSnapshot(graph, graph.getRootIds()),
+    );
+    try {
+      const prepared =
+        mode === 'read-only'
+          ? prepareCandidateRenderGeometryReadWithMetrics(
+              graph,
+              new LocalScene(graph),
+              constantMetrics(120, 40),
+              createNativeSceneComponentContext(graph),
+            )
+          : null;
+      const result =
+        prepared ??
+        prepareCandidateRenderGeometryWithMetrics(
+          graph,
+          constantMetrics(120, 40),
+        );
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('expected settled geometry');
+      const read = prepared?.ok ? prepared.graph : graph;
+      expect(read.getNode(line.id)!.components.transform.width).toBe(
+        width - 130,
+      );
+      expect(read.getNode(line.id)!.components.points!.points).toEqual([
+        [0, 0],
+        [width - 130, 10],
+      ]);
+      if (mode === 'read-only')
+        expect(
+          hashNativeSceneSnapshot(
+            encodeNativeSceneSnapshot(graph, graph.getRootIds()),
+          ),
+        ).toBe(before);
+    } finally {
+      graph.destroy();
+    }
+  },
+);

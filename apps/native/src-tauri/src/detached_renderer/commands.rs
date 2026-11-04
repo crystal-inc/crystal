@@ -95,6 +95,17 @@ struct ExportRequest {
     contents_only: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SelectionExportRequest {
+    session_id: String,
+    node_ids: Vec<u32>,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: bool,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RendererIdentityResponse {
@@ -365,7 +376,42 @@ pub(crate) async fn detached_renderer_export_node(
     })
     .await
     .map_err(|_| "detached-renderer: host-dead".to_owned())??;
-    Ok(Response::new(bytes))
+    let geometry = bytes.node_geometry.ok_or_else(|| "detached-renderer: missing-export-geometry".to_owned())?;
+    let mut framed = Vec::with_capacity(16 + bytes.bytes.len());
+    for value in geometry { framed.extend_from_slice(&value.to_le_bytes()); }
+    framed.extend_from_slice(&bytes.bytes);
+    Ok(Response::new(framed))
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_export_selection(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<Response, String> {
+    let body: SelectionExportRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        registry.export_selection(
+            id,
+            body.node_ids,
+            body.scale,
+            body.format,
+            body.quality,
+            body.contents_only,
+        )
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())??;
+    let geometry = bytes
+        .node_geometry
+        .ok_or_else(|| "detached-renderer: missing-export-geometry".to_owned())?;
+    let mut framed = Vec::with_capacity(16 + bytes.bytes.len());
+    for value in geometry {
+        framed.extend_from_slice(&value.to_le_bytes());
+    }
+    framed.extend_from_slice(&bytes.bytes);
+    Ok(Response::new(framed))
 }
 
 #[cfg(test)]
@@ -398,6 +444,7 @@ mod tests {
         assert_exact_request::<GeometryRequest>("nodeExportGeometry");
         assert_exact_request::<WaitRequest>("waitUntilFull");
         assert_exact_request::<ExportRequest>("exportNode");
+        assert_exact_request::<SelectionExportRequest>("exportSelection");
 
         let fixture: serde_json::Value = serde_json::from_str(WIRE_FIXTURE).unwrap();
         let responses = &fixture["json"]["responses"];

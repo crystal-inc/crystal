@@ -59,6 +59,87 @@ function fakeTransport(outcome: TransportOutcome | Promise<TransportOutcome>) {
 }
 
 describe('createExportChannel', () => {
+  it('exports ordered roots in one job and preserves the selected union geometry', async () => {
+    const geometry = { deviceLeft: -1, deviceTop: 3, deviceWidth: 21, deviceHeight: 10 };
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG, geometry });
+    const channel = createExportChannel(fake.transport, (id) => ({ id: id === 'left' ? 7 : 11, generation: 'doc-a' }));
+    const result = await channel.exportSelection(['right', 'left'], { scale: 1.25, format: 'jpg', quality: 81.6, contentsOnly: false });
+    expect(result).toMatchObject({ ok: true, bytes: PNG, geometry });
+    expect(fake.requests).toEqual([{ kind: 'selection', nodeIds: [11, 7], scale: 1.25, format: 1, quality: 82, contentsOnly: false }]);
+  });
+
+  it.each([{ roots: [] }, { roots: ['same', 'same'] }, { roots: Array.from({ length: 33 }, (_, index) => `root-${index}`) }])('refuses invalid selected roots before allocating: $roots', async ({ roots }) => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
+    expect(errorOf(await channel.exportSelection(roots, { scale: 1, format: 'png' })).kind).toBe('failed');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('preflights the selected union pixel and encoded byte ceilings', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
+    expect(errorOf(await channel.exportSelection(['root'], { scale: 2, format: 'png', bounds: { width: 10, height: 10 }, limits: { maxPixels: 399 } }))).toMatchObject({ kind: 'resource-limit', limit: 'pixels' });
+    expect(fake.requests).toEqual([]);
+    expect(errorOf(await channel.exportSelection(['root'], { scale: 1, format: 'png', limits: { maxBytes: 3 } }))).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it('prepares the scene once and refuses selection admission when any root changed', async () => {
+    const ready = deferred<void>();
+    const prepare = vi.fn(() => ready.promise);
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    let secondGeneration = 'a';
+    const channel = createExportChannel(fake.transport, (id) => ({ id: id === 'first' ? 1 : 2, generation: id === 'first' ? 'a' : secondGeneration }), prepare);
+    const roots = ['first', 'second'];
+    const pending = channel.exportSelection(roots, { scale: 1, format: 'png' });
+    roots[1] = 'first';
+    secondGeneration = 'b';
+    ready.resolve();
+    expect(errorOf(await pending).kind).toBe('failed');
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('refuses selected bytes when any root was retired during export', async () => {
+    const ready = deferred<TransportOutcome>();
+    const fake = fakeTransport(ready.promise);
+    let second = 2;
+    const channel = createExportChannel(fake.transport, (id) => ({ id: id === 'first' ? 1 : second, generation: 'a' }));
+    const pending = channel.exportSelection(['first', 'second'], { scale: 1, format: 'png' });
+    second = 3;
+    ready.resolve({ kind: 'completed', bytes: PNG });
+    expect(errorOf(await pending)).toMatchObject({ kind: 'failed', detail: expect.stringContaining('page-switch race') });
+  });
+
+  it('rechecks every selected root after native transport preparation', async () => {
+    const ready = deferred<void>();
+    const orderedInvoke = vi.fn().mockResolvedValue(7);
+    const invoke = vi.fn().mockResolvedValue({ kind: 'completed', bytes: PNG });
+    const transport = new NativeExportTransport({ orderedInvoke, invoke, prepare: () => ready.promise });
+    let generation = 'a';
+    const channel = createExportChannel(transport, () => ({ id: 1, generation }));
+    const pending = channel.exportSelection(['root'], { scale: 1, format: 'png' });
+    generation = 'b';
+    ready.resolve();
+    expect(errorOf(await pending).kind).toBe('failed');
+    expect(orderedInvoke).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('cancels an addressed selection exactly once', async () => {
+    const ready = deferred<TransportOutcome>();
+    const fake = fakeTransport(ready.promise);
+    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
+    const controller = new AbortController();
+    const pending = channel.exportSelection(['root'], { scale: 1, format: 'png', signal: controller.signal });
+    controller.abort();
+    channel.dispose();
+    expect(errorOf(await pending).kind).toBe('cancelled');
+    expect(fake.cancellations).toBe(1);
+    ready.resolve({ kind: 'completed', bytes: PNG });
+  });
+
   it('keeps cancellation responsive during preparation and never submits late work', async () => {
     const ready = deferred<void>();
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });

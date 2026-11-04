@@ -137,8 +137,14 @@ export class MarqueeInteraction implements CanvasInteraction {
     }
 
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
-    const { graph, candidateIds, nodeBounds, nodeCorners, selectionMode } =
-      this.sceneQuery.query(marqueeBounds);
+    const {
+      graph,
+      projectLayoutNode,
+      candidateIds,
+      nodeBounds,
+      nodeCorners,
+      selectionMode,
+    } = this.sceneQuery.query(marqueeBounds);
     const overlaps = (id: string): boolean => {
       const node = graph.getNode(id);
       if (node && getParentingConfig(node).acceptsChildren) {
@@ -149,6 +155,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     };
     // The index is broad phase only; ancestor coverage requires a precise hit.
     const input = {
+      projectLayoutNode,
       pageId: this.context.state.getActivePageId(),
       graph,
       components: this.context.state.getComponentIndex(),

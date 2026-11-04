@@ -3,6 +3,7 @@ import { devTrace, getDevTraceStore } from './devTrace';
 
 const STAGES = [
   'server.tool-result-ready',
+  'server.native-turn-done',
   'server.continuation-offered',
   'server.publication-committed',
   'server.publication-response',
@@ -28,11 +29,45 @@ export type AgentTransportMetadata = {
   assignmentId?: string;
   operationId?: string;
   toolCallId?: string;
+  turnId?: string;
+  adapterId?: string;
+  status?: string;
+  reason?: string;
   sequence?: number;
   bytes?: number;
   imageCount?: number;
   queueDepth?: number;
 };
+
+/** Fixed diagnostic classifications, never the provider's free-form error text. */
+const LABELS = {
+  adapterId: ['codex-cli', 'claude-code-cli'],
+  status: ['completed', 'interrupted', 'failed'],
+  reason: [
+    'crystal-tools-unavailable',
+    'executable-missing',
+    'not-authenticated',
+    'conversation-unavailable',
+    'account-changed',
+    'model-rerouted',
+    'provider-error',
+    'protocol-error',
+  ],
+} as const;
+
+/** Both the publisher and file sink apply this allowlist, including to foreign trace publishers. */
+export function agentTransportLabels(
+  metadata: unknown,
+): Record<string, string> {
+  const labels: Record<string, string> = {};
+  if (metadata === null || typeof metadata !== 'object') return labels;
+  for (const [key, allowed] of Object.entries(LABELS)) {
+    const value = Object.getOwnPropertyDescriptor(metadata, key)?.value;
+    if (typeof value === 'string' && allowed.some((label) => label === value))
+      labels[key] = value;
+  }
+  return labels;
+}
 
 export function isAgentTransportStage(
   value: unknown,
@@ -65,6 +100,7 @@ export function traceAgentTransport(
       ['assignmentId', 'assignmentKey'],
       ['operationId', 'operationKey'],
       ['toolCallId', 'callKey'],
+      ['turnId', 'turnKey'],
     ] as const) {
       const value = field(source);
       if (typeof value === 'string' && value.length > 0 && value.length <= 4096)
@@ -84,6 +120,7 @@ export function traceAgentTransport(
       )
         details[key] = value;
     }
+    Object.assign(details, agentTransportLabels(metadata));
     if (typeof document !== 'undefined') {
       if (
         document.visibilityState === 'visible' ||

@@ -452,6 +452,24 @@ describe('LogsTab', () => {
     expect(screen.getByRole('group', { name: 'Trace channels' })).toBeTruthy();
   });
 
+  it('counts live events after tracing is enabled and re-enabled without remounting', () => {
+    getDevTraceStore()?.dispose();
+    renderLogs();
+
+    for (let cycle = 0; cycle < 2; cycle += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Start tracing' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      act(() => {
+        devTrace('design-agent.look-phase', { elapsedMs: 10 });
+        vi.advanceTimersByTime(99);
+      });
+      expect(screen.getByText('Recording · 0 events')).toBeTruthy();
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByText('Recording · 1 event')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Stop tracing' }));
+    }
+  });
+
   it('stops collecting when tracing is turned off, and captures nothing after', () => {
     renderLogs();
 

@@ -181,6 +181,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   numeric('fontSize', 'Font size', ['text.fontSize'], {
     standard: { dtcgType: 'fontSizes' },
   }),
+  numeric('lineHeight', 'Line height', ['text.lineHeight'], { source: '150%' }),
   numeric('letterSpacing', 'Letter spacing', ['text.letterSpacing']),
   text('fontFamily', 'Font family', ['text.fontFamily'], {
     source: '',
@@ -235,7 +236,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         { key: 'fontFamily', type: 'fontFamily', required: true },
         { key: 'fontSize', type: 'fontSize', required: true },
         { key: 'fontWeight', type: 'fontWeight', required: true },
-        { key: 'lineHeight', type: 'dimension', required: true },
+        { key: 'lineHeight', type: 'lineHeight', required: true },
         { key: 'letterSpacing', type: 'letterSpacing', required: true },
         { key: 'paragraphSpacing', type: 'dimension', required: false },
         { key: 'paragraphIndent', type: 'dimension', required: false },

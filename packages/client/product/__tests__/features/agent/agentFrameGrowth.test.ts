@@ -15,7 +15,11 @@ it('expands the landing and new section together while keeping existing hero vis
         },
       ],
       inserted: [
-        { nodeId: 'new-content', ancestorIds: ['section', 'landing'] },
+        {
+          nodeId: 'new-content',
+          ancestorIds: ['section', 'landing'],
+          revealStep: 0,
+        },
       ],
     },
     0,
@@ -88,7 +92,12 @@ it('holds only newly inserted content when another call arrives during growth', 
     0,
   );
   animation.accept(
-    { frames: [], inserted: [{ nodeId: 'new-child', ancestorIds: ['frame'] }] },
+    {
+      frames: [],
+      inserted: [
+        { nodeId: 'new-child', ancestorIds: ['frame'], revealStep: 0 },
+      ],
+    },
     100,
   );
   expect(animation.contentReadyAt(['new-child'], 100)).toBe(300);
@@ -105,7 +114,7 @@ it('retires an active expansion when a later canonical edit shrinks the frame', 
       frames: [
         { nodeId: 'frame', ancestorIds: [], fromHeight: 100, toHeight: 300 },
       ],
-      inserted: [{ nodeId: 'child', ancestorIds: ['frame'] }],
+      inserted: [{ nodeId: 'child', ancestorIds: ['frame'], revealStep: 0 }],
     },
     0,
   );
@@ -118,8 +127,9 @@ it('reveals a generic batch of three blocks 2s apart even without frame growth',
   animation.accept(
     {
       frames: [],
-      inserted: ['a', 'b', 'c'].map((nodeId) => ({
+      inserted: ['a', 'b', 'c'].map((nodeId, revealStep) => ({
         nodeId,
+        revealStep,
         ancestorIds: ['root'],
       })),
     },
@@ -135,12 +145,16 @@ it('reveals a generic batch of three blocks 2s apart even without frame growth',
   expect(animation.sample(4150)).toEqual([]);
 });
 
-it('shows one or two ordinary insertions together', () => {
+it('shows insertions assigned to one presentation step together', () => {
   const animation = createAgentSceneAnimation();
   animation.accept(
     {
       frames: [],
-      inserted: ['a', 'b'].map((nodeId) => ({ nodeId, ancestorIds: ['root'] })),
+      inserted: ['a', 'b'].map((nodeId) => ({
+        nodeId,
+        ancestorIds: ['root'],
+        revealStep: 0,
+      })),
     },
     0,
   );
@@ -154,8 +168,9 @@ it('starts the stagger after background growth and appends later calls without r
       frames: [
         { nodeId: 'root', ancestorIds: [], fromHeight: 100, toHeight: 300 },
       ],
-      inserted: ['a', 'b', 'c'].map((nodeId) => ({
+      inserted: ['a', 'b', 'c'].map((nodeId, revealStep) => ({
         nodeId,
+        revealStep,
         ancestorIds: ['root'],
       })),
     },
@@ -165,7 +180,10 @@ it('starts the stagger after background growth and appends later calls without r
   expect(animation.contentReadyAt(['b'], 0)).toBe(2300);
   expect(animation.contentReadyAt(['c'], 0)).toBe(4300);
   animation.accept(
-    { frames: [], inserted: [{ nodeId: 'd', ancestorIds: ['root'] }] },
+    {
+      frames: [],
+      inserted: [{ nodeId: 'd', ancestorIds: ['root'], revealStep: 0 }],
+    },
     100,
   );
   expect(animation.contentReadyAt(['a'], 100)).toBe(300);
@@ -181,6 +199,7 @@ it('compresses a large batch and releases every presentation record at the deadl
       frames: [],
       inserted: Array.from({ length: 30 }, (_, index) => ({
         nodeId: `item-${index}`,
+        revealStep: index,
         ancestorIds: ['root'],
       })),
     },
@@ -198,8 +217,9 @@ it('combines opacity with frame growth in one record and keeps hidden spacing wh
         { nodeId: 'root', ancestorIds: [], fromHeight: 100, toHeight: 400 },
         { nodeId: 'b', ancestorIds: ['root'], fromHeight: 0, toHeight: 100 },
       ],
-      inserted: ['a', 'b', 'c'].map((nodeId) => ({
+      inserted: ['a', 'b', 'c'].map((nodeId, revealStep) => ({
         nodeId,
+        revealStep,
         ancestorIds: ['root'],
       })),
     },
@@ -222,7 +242,10 @@ it('combines opacity with frame growth in one record and keeps hidden spacing wh
   expect(animation.contentReadyAt(['c'], 100)).toBe(4400);
   animation.sample(600);
   animation.accept(
-    { frames: [], inserted: [{ nodeId: 'a', ancestorIds: ['root'] }] },
+    {
+      frames: [],
+      inserted: [{ nodeId: 'a', ancestorIds: ['root'], revealStep: 0 }],
+    },
     600,
   );
   // A canonical update cannot reclassify existing nodes as insertions; the capture layer

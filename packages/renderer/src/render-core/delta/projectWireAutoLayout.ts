@@ -17,7 +17,7 @@ import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import {
   projectInstanceLayoutNode,
   type InstanceTextLayoutProjection,
-} from './instanceTextLayoutProjection';
+} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 function sameGeometry(left: BaseNode, right: BaseNode): boolean {
   const a = left.components.transform;
@@ -50,7 +50,7 @@ export interface WireAutoLayoutProjection<
   readonly converged: boolean;
 }
 
-const MAX_WIRE_LAYOUT_PASSES = 16;
+export const MAX_WIRE_LAYOUT_PASSES = 16;
 const MAX_TRACED_UNSETTLED_IDS = 16;
 
 export function projectWireAutoLayout<Graph extends SceneGraphLike>(

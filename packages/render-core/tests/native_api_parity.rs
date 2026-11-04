@@ -33,6 +33,8 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "init_gl",
     "reinit_gl",
     "render",
+    // The native loop reads this condition itself before sleeping or painting.
+    "needs_animation_frame",
     // Group modifiers travel in the atomic FrameCommit modifier payload rather
     // than separate Msg variants (native_api/frame_commit.rs).
     "set_modifier_group",
@@ -74,6 +76,8 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "export_step",
     "export_status",
     "export_take",
+    // Final framing rides with the native addressed artifact, not a second message.
+    "export_take_geometry",
     "unregister_font",
     // The MEASUREMENT-ONLY exports. Their absence from `Msg` is the point of
     // them: they exist BECAUSE the native host cannot answer a measurement

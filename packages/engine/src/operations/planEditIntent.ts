@@ -303,6 +303,7 @@ function planBindingIntent(
         targets: [
           {
             target: intent.target,
+            textRangeReference: textRangeReferenceForTarget(resolved),
             node: withEffectiveCollectionSource(
               context,
               resolved,
@@ -333,6 +334,7 @@ function planBindingIntent(
         targets: [
           {
             target: intent.target,
+            textRangeReference: textRangeReferenceForTarget(resolved),
             node: captured,
             ...(context.readOnly === undefined
               ? {}
@@ -363,6 +365,7 @@ function planBindingIntent(
     targets: [
       {
         target: intent.target,
+        textRangeReference: textRangeReferenceForTarget(resolved),
         node: effectiveNode,
         ...(context.readOnly === undefined
           ? {}
@@ -525,6 +528,7 @@ function planSetPropertyIntent(
       targets: [
         {
           target: intent.target,
+          textRangeReference: textRangeReferenceForTarget(resolved),
           node: base,
           ...(context.readOnly === undefined
             ? {}
@@ -587,6 +591,7 @@ function planSetPropertyIntent(
         targets: [
           {
             target: intent.target,
+            textRangeReference: textRangeReferenceForTarget(resolved),
             node: effectiveNode,
             ...(context.readOnly === undefined
               ? {}
@@ -673,6 +678,7 @@ function planPropertyValue(
     targets: [
       {
         target: intent.target,
+        textRangeReference: textRangeReferenceForTarget(resolved),
         node: baseNode,
         ...(context.readOnly === undefined
           ? {}

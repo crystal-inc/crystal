@@ -22,6 +22,7 @@ export {
   type ExportReport,
   type ExportReportBuilder,
   type ExportResult,
+  type RasterExportGeometry,
   type ResourceLimitKind,
 } from './ExportResult';
 

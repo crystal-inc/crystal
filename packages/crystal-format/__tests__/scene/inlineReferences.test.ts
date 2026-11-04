@@ -219,9 +219,11 @@ it('retains inherited text paint as the fallback of a new unresolved range sourc
     { ...options, sourceDocuments: [before] },
   );
   expect(after.diagnostics).toEqual([]);
-  expect(JSON.stringify(after.doc.nodes.get('t')?.text)).toContain(
-    '"r":1,"g":1,"b":1',
-  );
+  expect(after.doc.nodes.get('t')?.text?.content?.[0]?.content?.[0]?.marks).toMatchObject([
+    { type: 'fills', attrs: { value: [
+      { paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } } },
+    ] } },
+  ]);
 });
 
 it('treats prototype attribute names as unknown rather than token targets', () => {
@@ -511,3 +513,76 @@ it.each([false, true])(
     expect(workspace.propertySourceDiagnostics.getAll()).toEqual([]);
   },
 );
+
+it('persists line-height tokens and refreshes direct and composed text references without changing legacy dimensions', async () => {
+  workspace = await WorkspaceTesting.open({
+    workspaceId: `line-height-${sequence++}`,
+  });
+  const source = `<Crystal version="1"><Tokens id="system" name="System">
+    lineHeight leading { body: 150%; }
+    dimension legacy { leading: 24px; }
+    typography type { body: {"parts":{"fontFamily":"Inter","fontSize":"16","fontWeight":"400","lineHeight":"{leading.body}","letterSpacing":"0"}}; }
+    typography oldType { body: {"parts":{"fontFamily":"Inter","fontSize":"16","fontWeight":"400","lineHeight":"{legacy.leading}","letterSpacing":"0"}}; }
+  </Tokens><Page id="p" name="P">
+    <Text id="direct" name="Direct" lineHeight="{leading.body}">Direct</Text>
+    <Text id="composed" name="Composed" typography="{type.body}">Composed</Text>
+    <Text id="legacy" name="Legacy" lineHeight="{legacy.leading}">Legacy</Text>
+    <Text id="legacy-composed" name="Legacy composed" typography="{oldType.body}">Legacy composed</Text>
+  </Page></Crystal>`;
+  const parsed = parse(source, { mode: 'strict' });
+  expect(parsed.diagnostics).toEqual([]);
+  expect(
+    (
+      await applyPatch(workspace, diff(fromWorkspace(workspace), parsed.doc), {
+        label: 'Leading',
+      })
+    ).rejected,
+  ).toEqual([]);
+  const mark = (id: string) =>
+    fromWorkspace(workspace)
+      .nodes.get(id)
+      ?.text?.content?.[0]?.content?.[0]?.marks?.find(
+        (entry: { readonly type: string; readonly attrs?: unknown }) =>
+          entry.type === 'lineHeight',
+      )?.attrs;
+  expect(mark('direct')).toMatchObject({
+    value: { unit: 'percent', value: 150 },
+  });
+  expect(mark('composed')).toMatchObject({
+    value: { unit: 'percent', value: 150 },
+  });
+  expect(mark('legacy')).toMatchObject({ value: { unit: 'px', value: 24 } });
+  expect(mark('legacy-composed')).toMatchObject({
+    value: { unit: 'px', value: 24 },
+  });
+  const serialized = print(fromWorkspace(workspace));
+  expect(
+    parse(serialized, { mode: 'strict' }).doc.tokenSets[0]?.tokens.find(
+      (token) => token.path === 'leading.body',
+    ),
+  ).toMatchObject({
+    type: 'lineHeight',
+    value: { type: 'lineHeight', source: '150%' },
+  });
+  const updated = parse(source.replace('body: 150%;', 'body: 180%;'), {
+    mode: 'strict',
+  });
+  expect(updated.diagnostics).toEqual([]);
+  expect(
+    (
+      await applyPatch(workspace, diff(fromWorkspace(workspace), updated.doc), {
+        label: 'Update leading',
+      })
+    ).rejected,
+  ).toEqual([]);
+  expect(mark('direct')).toMatchObject({
+    value: { unit: 'percent', value: 180 },
+  });
+  expect(mark('composed')).toMatchObject({
+    value: { unit: 'percent', value: 180 },
+  });
+  expect(mark('legacy')).toMatchObject({ value: { unit: 'px', value: 24 } });
+  expect(mark('legacy-composed')).toMatchObject({
+    value: { unit: 'px', value: 24 },
+  });
+});

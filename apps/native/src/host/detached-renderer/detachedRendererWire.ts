@@ -1,3 +1,4 @@
+import { decodeRasterExportGeometry } from '@repo/renderer/render-core/readback/ExportChannel';
 import type { CandidateRendererIdentityV1 } from '@repo/renderer';
 
 /**
@@ -20,6 +21,7 @@ export const DETACHED_RENDERER_COMMANDS = Object.freeze({
   nodeExportGeometry: 'detached_renderer_node_export_geometry',
   waitUntilFull: 'detached_renderer_wait_until_full',
   exportNode: 'detached_renderer_export_node',
+  exportSelection: 'detached_renderer_export_selection',
 } as const);
 
 export const DETACHED_RENDERER_INVALID_PAYLOAD =
@@ -276,6 +278,34 @@ export function buildExportRequest(input: {
   return Object.freeze({ ...input });
 }
 
+export function buildSelectionExportRequest(input: {
+  readonly sessionId: string;
+  readonly nodeIds: readonly number[];
+  readonly scale: number;
+  readonly format: number;
+  readonly quality: number;
+  readonly contentsOnly: boolean;
+}): Readonly<typeof input> {
+  if (
+    !Array.isArray(input.nodeIds) ||
+    input.nodeIds.length === 0 ||
+    input.nodeIds.length > 32
+  )
+    invalidPayload();
+  const nodeIds = [...input.nodeIds];
+  if (new Set(nodeIds).size !== nodeIds.length) invalidPayload();
+  for (const id of nodeIds)
+    buildExportRequest({
+      sessionId: input.sessionId,
+      id,
+      scale: input.scale,
+      format: input.format,
+      quality: input.quality,
+      contentsOnly: input.contentsOnly,
+    });
+  return Object.freeze({ ...input, nodeIds: Object.freeze(nodeIds) });
+}
+
 export function parseDetachedCreateResponse(value: unknown): Readonly<{
   sessionId: string;
   renderer: CandidateRendererIdentityV1;
@@ -283,7 +313,9 @@ export function parseDetachedCreateResponse(value: unknown): Readonly<{
   const response = asObject(value, 'create response');
   assertOwnKeys(response, ['sessionId', 'renderer'], 'create response');
   if (typeof response.sessionId !== 'string') {
-    throw new Error('Detached native create response has an invalid session id.');
+    throw new Error(
+      'Detached native create response has an invalid session id.',
+    );
   }
   parseDetachedSessionId(response.sessionId);
   const identity = asObject(response.renderer, 'renderer identity');
@@ -336,7 +368,9 @@ export function validateDetachedUnitResponse(
   description: string,
 ): void {
   if (value !== null && value !== undefined) {
-    throw new Error(`Detached native ${description} acknowledgement is invalid.`);
+    throw new Error(
+      `Detached native ${description} acknowledgement is invalid.`,
+    );
   }
 }
 
@@ -409,10 +443,19 @@ export function parseDetachedSettleResponse(
   });
 }
 
-export function parseDetachedExportResponse(value: unknown): Uint8Array | null {
-  if (value instanceof Uint8Array) return new Uint8Array(value);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
-  return null;
+export function parseDetachedExportResponse(value: unknown) {
+  const bytes =
+    value instanceof Uint8Array
+      ? new Uint8Array(value)
+      : value instanceof ArrayBuffer
+        ? new Uint8Array(value.slice(0))
+        : null;
+  if (!bytes || bytes.length <= 16)
+    throw new Error('Detached node export is missing its artifact framing.');
+  return Object.freeze({
+    geometry: decodeRasterExportGeometry(bytes.subarray(0, 16)),
+    bytes: bytes.slice(16),
+  });
 }
 
 function allocateWithSession(

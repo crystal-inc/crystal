@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createCandidateResourceDecoder } from '../../src/render-core/browserCandidateRuntime/candidateResourceDecoder';
 import { describe, expect, it, vi } from 'vitest';
 import { buildTextDocFragment } from '@repo/engine/nodes';
 import { createTestNode as createNode } from '@repo/engine/testing';
@@ -222,6 +223,8 @@ function fontImageFixture() {
         family: 'Custom',
         weight: 700,
         style: 'italic',
+        // Same physical subset: keep the canonical ID tie-break covered.
+        subsetTag: 'cyrillic',
         bytes: [6],
       },
       {
@@ -1737,4 +1740,31 @@ it('includes image bytes referenced only by a text range Fill in detached snapsh
   const result = collectSceneResources(encodeNativeSceneSnapshot(graph, [text.id]), bundle, { rootIds: [text.id] });
   expect(result.resources.images.map((image) => image.id)).toEqual([FILL_IMAGE_RESOURCE_ID]);
   expect(result.requiredResources).toContainEqual(expect.objectContaining({ kind: 'image', id: FILL_IMAGE_RESOURCE_ID }));
+});
+
+
+it('retains all physical subsets of a referenced font tuple through v2 resource collection', async () => {
+  const graph = createStandaloneSceneGraph();
+  const text = node('text', 'polish');
+  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'SIŁA ZAŻÓŁĆ', marks: [
+    { type: 'fontFamily', attrs: { value: 'Anton' } },
+    { type: 'fontWeight', attrs: { value: 400 } },
+  ] }] }]);
+  graph.addNode(text);
+  const snapshot = encodeNativeSceneSnapshot(graph, ['polish']);
+  const bundle = createNativeSceneResourceBundle({ schemaVersion: 2,
+    fonts: ['latin', 'latin-ext'].map((subsetTag, index) => ({ id: `anton-${subsetTag}`, family: 'Anton', weight: 400, style: 'normal' as const, subsetTag, bytes: [index + 1] })),
+    images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [],
+  });
+  for (const collect of [collectSceneResources, collectOwnedSceneResources]) {
+    const result = collect(snapshot, bundle, { rootIds: ['polish'] });
+    expect(result.requiredResources.filter((resource) => resource.kind === 'font').map((resource) => resource.id).sort()).toEqual(['anton-latin', 'anton-latin-ext']);
+    const decoder = createCandidateResourceDecoder({ createFontFace: () => ({ load: async () => undefined }) });
+    try {
+      const decoded = await decoder.decode({ graph, source: sceneResourceSource.createFrozenSceneResourceSource(result.resources), requiredResources: result.requiredResources, signal: new AbortController().signal, remainingMs: 1000 });
+      expect(decoded.fonts.map((face) => face.subsetTag).sort()).toEqual(['latin', 'latin-ext']);
+      expect(decoded.acknowledgements.every((entry) => entry.status === 'ready')).toBe(true);
+    } finally { decoder.dispose(); }
+
+  }
 });

@@ -30,7 +30,7 @@ import { projectWireAutoLayout } from './projectWireAutoLayout';
 import {
   createActiveInstanceTextLayoutProjection,
   createInstanceTextLayoutProjection,
-} from './instanceTextLayoutProjection';
+} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 
 /** REORDER body header: parent u32 + child count u32. */
@@ -85,6 +85,8 @@ export interface EncodeContext {
   onDeferredInstanceText?: (instanceIds: ReadonlySet<string>) => void;
   /** `undefined` supports legacy callers; `null` disables measurement for this host. */
   textLayoutMetrics?: TextLayoutMetricsProvider | null;
+  /** Cold detached scenes opt into the same bounded whole-scene text policy. */
+  maxInstanceTextMeasurementBytes?: number;
 }
 
 /**
@@ -191,7 +193,10 @@ export function encodeRecords(
   const instanceTextProjection =
     ctx.textLayoutMetrics === undefined
       ? createActiveInstanceTextLayoutProjection()
-      : createInstanceTextLayoutProjection(ctx.textLayoutMetrics);
+      : createInstanceTextLayoutProjection(
+          ctx.textLayoutMetrics,
+          ctx.maxInstanceTextMeasurementBytes,
+        );
   const isActiveUpsert = (
     record: RecordV2,
   ): record is Extract<

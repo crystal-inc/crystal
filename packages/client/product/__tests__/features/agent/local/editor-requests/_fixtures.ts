@@ -1,6 +1,12 @@
 import { vi } from 'vitest';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
-import type { SceneRasterizerV1 } from '@repo/renderer';
+import {
+  prepareCandidateRenderGeometryWithMetrics,
+  type SceneRasterizerRequestV1,
+  type SceneRasterizerV1,
+} from '@repo/renderer';
+import { decodeNativeSceneSnapshot } from '@repo/engine/serialization';
+import { fitSceneSelection } from '../../../../../../../renderer/src/render-core/fitSceneSelection';
 import type { FontResourceSource } from '@/features/agent/local/editor-requests/localEditorFonts';
 
 /** A `.crystal` document with one page holding `body`. */
@@ -35,20 +41,47 @@ export const TWO_BY_TWO_PNG = new Uint8Array([
 ]);
 
 export function fakeRasterizer() {
-  const rasterize = vi.fn(async (_request: unknown) => ({
-    ok: true as const,
-    artifact: {
-      sourceSnapshotHash: 'sha256:x',
-      rootIds: [],
-      pngBytes: TWO_BY_TWO_PNG,
-      sha256: 'sha256:y',
-      width: 2,
-      height: 2,
-      renderer: {} as never,
-      diagnostics: [],
-      degradations: [],
-    },
-  }));
+  const rasterize = vi.fn(async (input: unknown) => {
+    const request = input as SceneRasterizerRequestV1;
+    const graph = decodeNativeSceneSnapshot(request.materialization.snapshot);
+    try {
+      const geometry = prepareCandidateRenderGeometryWithMetrics(
+        graph,
+        fixedGlyphProvider,
+      );
+      if (!geometry.ok)
+        return { ok: false as const, failures: [geometry.failure] };
+      const fitted = request.framing
+        ? fitSceneSelection(
+            graph,
+            request.selection?.rootIds ?? graph.getRootIds(),
+            [...graph.getAllNodes().keys()],
+            request.viewport,
+            request.framing,
+          )
+        : undefined;
+      if (fitted && !fitted.ok)
+        return { ok: false as const, failures: [fitted.error] };
+      const viewport = fitted?.viewport ?? request.viewport;
+      return {
+        ok: true as const,
+        artifact: {
+          sourceSnapshotHash: 'sha256:x',
+          rootIds: [],
+          pngBytes: TWO_BY_TWO_PNG,
+          sha256: 'sha256:y',
+          width: Math.ceil(viewport.width * viewport.scale),
+          height: Math.ceil(viewport.height * viewport.scale),
+          renderer: {} as never,
+          diagnostics: [],
+          degradations: [],
+          ...(fitted ? { framing: fitted.framing } : {}),
+        },
+      };
+    } finally {
+      graph.destroy();
+    }
+  });
   const rasterizer: SceneRasterizerV1 = { rasterize };
   return { rasterizer, rasterize };
 }

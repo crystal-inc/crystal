@@ -6,6 +6,7 @@ import type { ComponentLayerPath } from './componentIdentity';
 import {
   resolveInstanceTree,
   type InstanceTreeProjection,
+  type ResolveInstanceTreeInput,
   type ResolvedClipRegion,
 } from './resolvedInstanceTree';
 import type { SceneGraphLike } from './SceneGraphLike';
@@ -29,6 +30,8 @@ export interface ResolveSceneTargetInput {
   readonly components: ComponentIndexReader;
   readonly target: SceneTarget;
   readonly projection?: InstanceTreeProjection;
+  /** Renderer-owned intrinsic geometry; omitted by headless domain callers. */
+  readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
 }
 
 export interface ResolvedSceneTarget {
@@ -54,6 +57,7 @@ export function resolveSceneTarget(
       pageId: input.pageId,
       graph: input.graph,
       components: input.components,
+      projectLayoutNode: input.projectLayoutNode,
       instanceId: target.instanceId,
       ...(input.projection === undefined
         ? {}
@@ -74,6 +78,7 @@ export function resolveSceneTarget(
       pageId: input.pageId,
       graph: input.graph,
       components: input.components,
+      projectLayoutNode: input.projectLayoutNode,
       instanceId: node.id,
       ...(input.projection === undefined
         ? {}
@@ -113,6 +118,7 @@ export function resolveSceneTargets(
           pageId: input.pageId,
           graph: input.graph,
           components: input.components,
+          projectLayoutNode: input.projectLayoutNode,
           instanceId,
         }),
       );

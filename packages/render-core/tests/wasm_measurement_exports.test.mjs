@@ -10,6 +10,7 @@ test('built WASM exposes the surfaceless text measurement contract', async () =>
   })
 
   for (const name of [
+    '_export_take_geometry',
     '_measure_register_font',
     '_measure_text_layout_metrics',
     '_measure_text_layout_metrics_len',

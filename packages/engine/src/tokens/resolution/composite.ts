@@ -235,7 +235,7 @@ function resolveTypographyParts(
     'fontWeight',
     ctx,
   );
-  const lineHeight = resolvePartAsNumber(parts.lineHeight, 'dimension', ctx);
+  const lineHeight = resolvePartAsNumber(parts.lineHeight, 'lineHeight', ctx);
   const letterSpacing = resolvePartAsNumber(
     parts.letterSpacing,
     'letterSpacing',

@@ -232,9 +232,16 @@ impl DetachedHost for FakeHost {
         _format: u32,
         _quality: u32,
         _contents_only: bool,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(vec![137, 80, 78, 71])
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]) })
+    }
+
+    fn export_selection(
+        &self, _node_ids: Vec<u32>, _scale: f32, _format: u32, _quality: u32, _contents_only: bool,
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]) })
     }
 
     fn shutdown(&mut self) {
@@ -789,6 +796,7 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         registry.geometry(id, 1, 2.0, true).unwrap(),
         Some([1, 2, 3, 4])
     );
+    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
     let evidence = registry.wait_until_full(id, 2, 10.0).unwrap();
     assert_eq!(evidence.status, RenderSettleStatus::Full);
     assert_eq!(
@@ -800,9 +808,14 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         INVALID_PAYLOAD
     );
     assert_eq!(
-        registry.export_node(id, 1, 2.0, 0, 100, true).unwrap(),
+        registry.export_node(id, 1, 2.0, 0, 100, true).unwrap().bytes,
         vec![137, 80, 78, 71]
     );
+    for node_ids in [vec![], vec![1, 1], (0..33).collect()] {
+        assert_eq!(registry.export_selection(id, node_ids, 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
+    }
+    assert_eq!(registry.export_selection(id, vec![1, 2], 1.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
+    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap().bytes, vec![137, 80, 78, 71]);
     assert_eq!(
         registry.resize_surface(id, 1, 1).unwrap_err(),
         INVALID_PAYLOAD

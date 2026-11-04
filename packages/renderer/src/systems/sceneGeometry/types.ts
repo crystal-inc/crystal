@@ -80,6 +80,8 @@ export interface GeometryProjectionOptions {
    * only repeats that cost on every following frame.
    */
   readonly maxTextMeasurementBytes?: number;
+  /** Caller-owned occurrence work and physical text share one admission ceiling. */
+  readonly textMeasurementAdmission?: TextMeasurementAdmission;
   /**
    * Bracket each stage of the fixpoint and report the totals on the result.
    * Off by default: a clock reading per stage per PASS is exactly the kind of
@@ -196,7 +198,9 @@ export interface GeometryStageContext {
    * `affectedIds` in hierarchy order (depth, then the environment's id order),
    * computed once per projection. Read it through `orderedAffectedIds`.
    */
-  readonly orderedAffectedIds?: (direction: 'top-down' | 'bottom-up') => readonly string[];
+  readonly orderedAffectedIds?: (
+    direction: 'top-down' | 'bottom-up',
+  ) => readonly string[];
   readonly constraintBaselines?: ConstraintBaselines;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
   readonly environment?: GeometryProjectionEnvironment;

@@ -103,7 +103,10 @@ it('reveals arriving words once without delaying text or moving it, and honors r
     expect(paragraph.textContent).toBe(
       'Hello there friend again one two three four five',
     );
-    expect(host.querySelector('[data-sd-animate]')).toBeNull();
+    expect(
+      getComputedStyle(host.querySelector('[data-ai-chat-tail]')!)
+        .animationName,
+    ).toBe('none');
   } finally {
     root.unmount();
     host.remove();

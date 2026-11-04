@@ -12,7 +12,8 @@
     "detached_renderer_apply_deltas",
     "detached_renderer_node_export_geometry",
     "detached_renderer_wait_until_full",
-    "detached_renderer_export_node"
+    "detached_renderer_export_node",
+    "detached_renderer_export_selection"
   ],
   "session": {
     "hex": "0102030405060708",
@@ -99,6 +100,14 @@
         "format": 0,
         "quality": 100,
         "contentsOnly": true
+      },
+      "exportSelection": {
+        "sessionId": "72623859790382856",
+        "nodeIds": [287454020, 7],
+        "scale": 1,
+        "format": 0,
+        "quality": 100,
+        "contentsOnly": true
       }
     },
     "responses": {
@@ -127,7 +136,7 @@
         "frames": 240,
         "elapsedMs": 30000.0
       },
-      "exportNodeHex": "89504e47"
+      "exportNodeHex": "fdffffff07000000150000000900000089504e47"
     }
   },
   "limits": {

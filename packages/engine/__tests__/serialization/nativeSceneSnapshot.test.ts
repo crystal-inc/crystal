@@ -1387,7 +1387,6 @@ describe('NativeSceneSnapshotV4', () => {
         sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
       },
       childSizing: { horizontal: 'fill' as const, vertical: 'fixed' as const },
-      message: /main-axis fill.*hug/i,
     },
     {
       name: 'only cross-axis Fill children under Hug',
@@ -1396,7 +1395,6 @@ describe('NativeSceneSnapshotV4', () => {
         sizing: { horizontal: 'fixed' as const, vertical: 'hug' as const },
       },
       childSizing: { horizontal: 'fixed' as const, vertical: 'fill' as const },
-      message: /cross-axis fill.*hug/i,
     },
     {
       name: 'automatic distribution on a non-empty Hug main axis',
@@ -1409,7 +1407,6 @@ describe('NativeSceneSnapshotV4', () => {
         horizontal: 'fixed' as const,
         vertical: 'fixed' as const,
       },
-      message: /automatic distribution.*hug/i,
     },
     {
       name: 'wrapped cross-axis Fill',
@@ -1419,11 +1416,10 @@ describe('NativeSceneSnapshotV4', () => {
         wrap: true,
       },
       childSizing: { horizontal: 'fixed' as const, vertical: 'fill' as const },
-      message: /wrapped.*cross-axis fill/i,
     },
   ])(
-    'rejects $name at the native graph boundary',
-    ({ layout, childSizing, message }) => {
+    'preserves $name for the runtime layout projection',
+    ({ layout, childSizing }) => {
       const graph = createStandaloneSceneGraph();
       graph.addNode(
         node('frame', 'root', { children: { flexLayout: layout } }),
@@ -1439,16 +1435,26 @@ describe('NativeSceneSnapshotV4', () => {
         'root',
       );
 
-      expect(() => {
-        const snapshot = JSON.parse(
-          JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
-        );
-        decodeNativeSceneSnapshot(snapshot);
-      }).toThrow(message);
+      const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+      const restored = decodeNativeSceneSnapshot(
+        JSON.parse(JSON.stringify(snapshot)),
+      );
+      try {
+        expect(encodeNativeSceneSnapshot(restored, ['root'])).toEqual(snapshot);
+        expect(
+          restored.getNode('root')?.components.children?.flexLayout,
+        ).toEqual(layout);
+        expect(
+          restored.getNode('child')?.components.layoutChild?.sizing,
+        ).toEqual(childSizing);
+      } finally {
+        restored.destroy();
+        graph.destroy();
+      }
     },
   );
 
-  it('rejects dormant wrapped cross-axis Fill on hidden and absolute children', () => {
+  it('preserves dormant wrapped cross-axis Fill on hidden and absolute children', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       node('frame', 'root', {
@@ -1478,9 +1484,14 @@ describe('NativeSceneSnapshotV4', () => {
       );
     }
 
-    expect(() => encodeNativeSceneSnapshot(graph, ['root'])).toThrow(
-      /wrapped.*cross-axis fill/i,
-    );
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+    const restored = decodeNativeSceneSnapshot(snapshot);
+    try {
+      expect(encodeNativeSceneSnapshot(restored, ['root'])).toEqual(snapshot);
+    } finally {
+      restored.destroy();
+      graph.destroy();
+    }
   });
 
   it.each(['wrap', 'counterAxis', 'stacking'] as const)(

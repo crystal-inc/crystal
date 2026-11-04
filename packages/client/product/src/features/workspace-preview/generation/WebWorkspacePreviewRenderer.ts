@@ -1,3 +1,5 @@
+import { prepareCandidateRenderGeometryReadWithMetrics } from '@repo/renderer/render-core/candidateRenderGeometry';
+import { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '@repo/renderer/geometry-projection';
 import { LocalScene } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { WorkspaceDoc } from '@repo/workspace';
@@ -86,8 +88,17 @@ const browserDependencies: WebWorkspacePreviewRendererDependencies = {
   loadRenderCore: loadEditorRenderCoreForPreview,
   createEphemeralFromSnapshot: WorkspaceDoc.createEphemeralFromSnapshot,
   createLocalScene: (graph) => new LocalScene(graph),
-  createSerializer: (graph, localScene) =>
-    new DeltaSerializerV2(graph, localScene),
+  createSerializer: (graph, localScene, resolution, metrics) =>
+    new DeltaSerializerV2(
+      graph,
+      localScene,
+      resolution,
+      undefined,
+      undefined,
+      metrics,
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    ),
+  prepareGeometry: prepareCandidateRenderGeometryReadWithMetrics,
   collectResources: (document, page) =>
     collectPreviewResources(document, page, editorPreviewFontSource),
   resolveViewport: workspacePreviewViewport,
