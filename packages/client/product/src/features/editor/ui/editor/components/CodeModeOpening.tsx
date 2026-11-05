@@ -30,11 +30,13 @@ export function CodeModeOpening({
   content = 'canvas',
   designRect,
   hidden,
+  controls,
   children,
 }: {
   content?: CodeModeScreen;
   designRect: PipRect;
   hidden: boolean;
+  controls?: ReactNode;
   children(floating: boolean, rect: PipRect): ReactNode;
 }) {
   const owner = useCodeModeOwner();
@@ -120,6 +122,11 @@ export function CodeModeOpening({
           switching={switching}
           navigationRef={navigationRef}
         />
+      ) : null}
+      {code && content === 'canvas' && !floating && !switching ? (
+        <div className='pointer-events-auto absolute right-3 top-3 z-10'>
+          {controls}
+        </div>
       ) : null}
     </Rnd>
   );

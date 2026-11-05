@@ -3,7 +3,8 @@ import { ChevronRight, Grid3X3, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { InspectorContent } from '@/features/editor/core/hooks';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useStore } from 'zustand';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { ZoomPanel } from './ZoomPanel';
 import {
   CONTROL_HEIGHT,
@@ -129,7 +130,10 @@ export function EditorZoomControl() {
   const [zoomTrigger, setZoomTrigger] = useState<HTMLButtonElement | null>(
     null,
   );
-  const scale = useViewportStore((viewport) => viewport.scale);
+  const scale = useStore(
+    useCanvasPorts().viewport,
+    (viewport) => viewport.scale,
+  );
   const zoomPercent = `${Math.round(scale * 100)}%`;
 
   return (

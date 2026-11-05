@@ -56,7 +56,13 @@ function canvasSurfaceStyle(
  * container, painted over the full-window canvas layer everywhere but the
  * panes, with each pane's shadow cast onto it.
  */
-export function EditorCanvases({ main }: { main: ReactNode }) {
+export function EditorCanvases({
+  main,
+  canvasControls,
+}: {
+  main: ReactNode;
+  canvasControls?: ReactNode;
+}) {
   const editor = useEditorSpace();
   const code = useEditorMode() === 'code';
   const codeMode = useCodeModeOwner();
@@ -138,6 +144,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
   return (
     <>
       <CodeModeOpening
+        controls={canvasControls}
         hidden={hidden || !!mainContent}
         designRect={{
           x: mainLeft,

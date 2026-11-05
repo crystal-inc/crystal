@@ -417,6 +417,7 @@ function PrimaryEditorBody({
               frame's inner box reports the visible hole left by opaque chrome.
               */}
           <EditorCanvases
+            canvasControls={<EditorZoomControl />}
             main={
               <>
                 <Editor.Canvas />
@@ -755,7 +756,7 @@ function PrimaryEditorBody({
             <AppShell.RightPanel.Controls className='flex-col items-stretch gap-y-1.5'>
               <SplitPaneTile paneId={controlsPaneId} className='w-full' />
               <div className='flex items-center gap-1.5'>
-                <EditorZoomControl />
+                {!isCodeMode ? <EditorZoomControl /> : null}
                 <AppShell.PanelToggle
                   side='right'
                   surface='raised'

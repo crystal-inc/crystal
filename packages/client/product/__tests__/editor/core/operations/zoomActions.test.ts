@@ -6,7 +6,11 @@ import {
   attachSceneGraph,
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  createSelectionStore,
+  useSelectionStore,
+} from '@/features/editor/core/stores/selection';
+import { presentCanvasView } from '@/features/editor/core/engine/canvasViewPresentation';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -200,6 +204,31 @@ describe('zoom actions', () => {
 
     expect(focusNodes).toHaveBeenCalledWith(
       ['root-b', 'root-a'],
+      mainCanvasViewState,
+      undefined,
+    );
+  });
+
+  it('fits the presented selection without changing the Design selection', () => {
+    useSelectionStore.getState().setSelection(nodeSceneTargets(['root-a']));
+    const designSelection = useSelectionStore.getState().selection;
+    const preview = createSelectionStore();
+    preview.getState().setSelection(nodeSceneTargets(['root-b']));
+    const release = presentCanvasView(mainCanvasViewState.selection, preview);
+    try {
+      fitSelection();
+      expect(focusNodes).toHaveBeenLastCalledWith(
+        ['root-b'],
+        mainCanvasViewState,
+        undefined,
+      );
+      expect(useSelectionStore.getState().selection).toBe(designSelection);
+    } finally {
+      release();
+    }
+    fitSelection();
+    expect(focusNodes).toHaveBeenLastCalledWith(
+      ['root-a'],
       mainCanvasViewState,
       undefined,
     );
