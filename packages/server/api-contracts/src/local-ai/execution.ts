@@ -151,6 +151,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       // Accepted from older backends for compatibility; native helpers ignore this task deadline.
       deadlineAtMs: z.number().int().positive().safe().optional(),
       conversation: LocalAiIdSchema.optional(),
+      handoffContext: z.string().max(32_000).optional(),
       userContent: z.array(NativeUserContentPartSchema).max(1024).readonly(),
       appendInstructions: z.string().max(LOCAL_AI_LIMITS.nativeInstructionsCharacters),
       model: LocalAiIdSchema,

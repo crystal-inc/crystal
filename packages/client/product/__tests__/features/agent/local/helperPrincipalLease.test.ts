@@ -171,9 +171,11 @@ it('binds both native identities for a Free local browser call', async () => {
       'owner',
       createBrowserToolExecution({
         workspaceId: 'doc',
+        workspaceKey: '["workspace","local","owner","library","doc"]',
         editor: {
           getPanes: () => [],
-          getAnchor: () => 'page:doc:main',
+          getAnchor: () => 'page:["workspace","local","owner","library","doc"]:main',
+          getMainAnchor: () => 'page:["workspace","local","owner","library","doc"]:main',
           open() {},
           show() {},
           select() {},

@@ -8,6 +8,7 @@ import type {
   EditorPane,
   EditorPaneContent,
 } from '../workspace/EditorSpaceContext';
+import { pageEditorSpaceAnchor } from '../workspace/usePageEditorSpaceAnchor';
 import {
   normalizeBrowserUrl,
   type BrowserSession,
@@ -16,6 +17,7 @@ import {
 interface BrowserEditor {
   getPanes(): readonly EditorPane[];
   getAnchor(): string | null;
+  getMainAnchor(): string | null;
   getMaximizedPaneId?(): string | null;
   getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
@@ -26,11 +28,12 @@ interface BrowserEditor {
 /** Operates on canonical editor tabs; the platform only captures the guest already owned by a tab. */
 export function createBrowserToolExecution(deps: {
   workspaceId: string;
+  workspaceKey: string;
   editor: BrowserEditor;
   create(url: string, viewId: string): EditorPaneContent | null;
   assertAccess(): void;
 }): BrowserExecute {
-  const prefix = `page:${deps.workspaceId}:`;
+  const pagePrefix = pageEditorSpaceAnchor(deps.workspaceKey, '');
   const tabs = () =>
     deps.editor
       .getPanes()
@@ -47,12 +50,16 @@ export function createBrowserToolExecution(deps: {
     const viewId = tab.adapter.descriptor.viewId;
     const pane = deps.editor.getPanes().find((pane) => pane.tabs.includes(tab));
     const selected = pane?.activeViewId === viewId;
+    const anchor =
+      pane?.id === 'main'
+        ? deps.editor.getMainAnchor()
+        : deps.editor.getAnchor();
     const maximizedPaneId = deps.editor.getMaximizedPaneId?.() ?? null;
     const visible =
       !!pane &&
       selected &&
       !pane.hidden &&
-      (pane.anchor === null || pane.anchor === deps.editor.getAnchor()) &&
+      (pane.anchor === null || pane.anchor === anchor) &&
       (maximizedPaneId === null || maximizedPaneId === pane.id);
     return {
       viewId: tab.adapter.descriptor.viewId,
@@ -74,11 +81,11 @@ export function createBrowserToolExecution(deps: {
     const guard = () => {
       bounded.throwIfAborted();
       deps.assertAccess();
-      const anchor = deps.editor.getAnchor();
+      const anchor = deps.editor.getMainAnchor();
       const ownedBrowserAnchor = tabs().some(
         (tab) => anchor === `browser:${tab.adapter.descriptor.viewId}`,
       );
-      if (!anchor?.startsWith(prefix) && !ownedBrowserAnchor)
+      if (!anchor?.startsWith(pagePrefix) && !ownedBrowserAnchor)
         throw new Error(
           'workspace-unavailable: open this workspace before using browser',
         );

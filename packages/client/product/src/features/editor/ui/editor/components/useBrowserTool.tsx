@@ -5,6 +5,7 @@ import { getClientHost } from '@/platform';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { assertWorkspaceCanEdit } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { BrowserView } from './BrowserView';
@@ -13,10 +14,12 @@ import { BrowserView } from './BrowserView';
 export function useBrowserTool(document: WorkspaceDoc) {
   const editor = useEditorSpace();
   const auth = useOptionalAuthServices();
+  const { key: workspaceKey } = useWorkspaceViewIdentity();
   const [execute] = useState(() =>
     editor && getClientHost().browser
       ? createBrowserToolExecution({
           workspaceId: document.id,
+          workspaceKey,
           editor: {
             ...editor,
             getMaximizedPaneId: () =>

@@ -10,8 +10,9 @@ import type {
 } from '@/features/editor/core/workspace/EditorSpaceContext';
 
 const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
-function fixture() {
-  let anchor = 'page:workspace:main';
+function fixture(workspaceKey = 'workspace', splitOnOpen = false) {
+  let anchor = `page:${workspaceKey}:main`;
+  let mainAnchor: string | undefined;
   let maximizedPaneId: string | null = null;
   let focusedViewId: string | null = null;
   let accessAllowed = true;
@@ -111,6 +112,10 @@ function fixture() {
     );
   const open = (tab: EditorPaneContent) => {
     const id = tab.adapter.descriptor.viewId;
+    if (splitOnOpen && !mainAnchor) {
+      mainAnchor = anchor;
+      anchor = 'split:preview';
+    }
     panes.push({
       id: tab.adapter.descriptor.paneId,
       tabs: [tab],
@@ -120,11 +125,13 @@ function fixture() {
     });
     requests.get(id)!.start(() => {});
   };
-  const execute = createBrowserToolExecution({
+  const dependencies = {
     workspaceId: 'workspace',
+    workspaceKey,
     editor: {
       getPanes: () => panes,
       getAnchor: () => anchor,
+      getMainAnchor: () => mainAnchor ?? anchor,
       getMaximizedPaneId: () => maximizedPaneId,
       getFocusedViewId: () => focusedViewId,
       open,
@@ -135,7 +142,8 @@ function fixture() {
     assertAccess() {
       if (!accessAllowed) throw new Error('access-denied');
     },
-  });
+  };
+  const execute = createBrowserToolExecution(dependencies);
   return {
     execute,
     screenshots,
@@ -216,6 +224,30 @@ it('opens once for a durable invocation and returns existing manually opened tab
   expect(f.guests).toHaveLength(2);
   expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
     result: { views: [{ viewId: 'manual' }, { viewId: 'browser:operation' }] },
+  });
+});
+
+it.each([
+  '["workspace","local","account","library","workspace"]',
+  '["workspace","hosted","account","https://example.test/",null,"workspace"]',
+])('lists tabs from the exact open document %s', async (workspaceKey) => {
+  const f = fixture(workspaceKey);
+  await expect(f.execute({ action: 'list' }, 'list')).resolves.toEqual({
+    result: { views: [] },
+  });
+  f.setAnchor('page:["workspace","local","account","other-library","workspace"]:main');
+  await expect(f.execute({ action: 'list' }, 'foreign')).rejects.toThrow(
+    'workspace-unavailable',
+  );
+});
+
+it('captures the preview after opening it in a split beside the current canvas', async () => {
+  const f = fixture('workspace', true);
+  await expect(
+    f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open'),
+  ).resolves.toMatchObject({ result: { visible: true }, image });
+  await expect(f.execute({ action: 'list' }, 'list')).resolves.toMatchObject({
+    result: { views: [{ viewId: 'browser:open', visible: true }] },
   });
 });
 

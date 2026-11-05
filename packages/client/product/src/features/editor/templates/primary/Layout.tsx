@@ -1,3 +1,4 @@
+import { useEditorLinkNavigation } from '@/features/editor/core/hooks/useEditorLinkNavigation';
 import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -61,6 +62,7 @@ import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { AgentChatPanel } from './AgentChatPanel';
+import { useChatComposerShortcut } from './useChatComposerShortcut';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
@@ -328,6 +330,10 @@ function PrimaryEditorBody({
     documentId: doc.id,
     ...(initialSessionId ? { initialSessionId } : {}),
   });
+  const chatComposer = useChatComposerShortcut(
+    workSpace,
+    workSpacePanel.actions.toggle,
+  );
   const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
   const chatTitle =
     chatView?.kind === 'chat'
@@ -351,6 +357,7 @@ function PrimaryEditorBody({
     mainTokens.eligible &&
     activePage?.emptyCanvasIntroPending === true &&
     rootIds.length === 0;
+  const navigateLink = useEditorLinkNavigation();
   const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
 
   return (
@@ -373,6 +380,7 @@ function PrimaryEditorBody({
         <DocumentPagesDialog />
         <AppShell.Frame
           aria-label='Editor shell'
+          onClick={navigateLink}
           {...editorChromeEntranceProps(chromeEntrance)}
         >
           {/*
@@ -546,6 +554,7 @@ function PrimaryEditorBody({
                                   ? chatView.sessionId
                                   : `new-chat:${chatView.error ?? ''}`
                               }
+                              editorRef={chatComposer}
                               documentId={workSpace.documentId}
                               sessionId={
                                 chatView.kind === 'chat'

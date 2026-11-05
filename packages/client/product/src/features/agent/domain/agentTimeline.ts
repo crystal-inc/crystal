@@ -1,5 +1,6 @@
 import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
+  AgentArtifact,
   AgentEditorContext,
   AgentSessionEvent,
   AgentSessionEventPayload,
@@ -14,6 +15,7 @@ import type { AgentStandaloneActivity } from './agentStandaloneActivity';
 export type AgentTurnPhase =
   | 'queued'
   | 'running'
+  | 'paused'
   | 'completed'
   | 'failed'
   | 'cancelled';
@@ -62,6 +64,11 @@ export interface AgentToolItem {
     pageUrl: string;
   }>[];
 }
+export interface AgentComponentItem {
+  readonly kind: 'ui';
+  readonly seq: number;
+  readonly artifact: Extract<AgentArtifact, { kind: 'ui' }>;
+}
 export interface AgentNoticeItem {
   readonly kind: 'notice';
   readonly seq: number;
@@ -88,6 +95,7 @@ export type AgentTimelineItem =
   | AgentUserMessageItem
   | AgentToolItem
   | AgentNoticeItem
+  | AgentComponentItem
   | AgentChildItem;
 export interface AgentTimelineTurn {
   readonly turnId: string;
@@ -103,6 +111,7 @@ export interface AgentTimelineTurn {
   readonly startedAtMs: number | null;
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
+  readonly usageLimitResetsAt?: number;
   readonly items: readonly AgentTimelineItem[];
   readonly activity?: AgentActivityTrace;
   readonly undone: Readonly<{
@@ -414,6 +423,20 @@ function applyItem(
         (tool) => ({ ...tool, status: 'failed' }),
       );
     case 'artifact.available':
+      if (payload.artifact.kind === 'ui') {
+        const index = items.findIndex(
+          (item) =>
+            item.kind === 'ui' && item.artifact.id === payload.artifact.id,
+        );
+        const component: AgentComponentItem = {
+          kind: 'ui',
+          seq,
+          artifact: payload.artifact,
+        };
+        return index < 0
+          ? [...items, component]
+          : replaceAt(items, index, component);
+      }
       return upsertTool(
         items,
         payload.toolCallId,
@@ -590,6 +613,17 @@ function applyToTurn(
         phase: isTerminalPhase(turn.phase) ? turn.phase : 'running',
         startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
       };
+    case 'turn.paused':
+      return isTerminalPhase(turn.phase) ? turn : {
+        ...turn,
+        phase: 'paused',
+        recovering: false,
+        items: settleItems(turn.items),
+      };
+    case 'turn.resumed':
+      return turn.phase === 'paused'
+        ? { ...turn, phase: 'running', startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt) }
+        : turn;
     case 'turn.completed':
       return {
         ...turn,
@@ -605,6 +639,9 @@ function applyToTurn(
         recovering: false,
         endedAtMs: eventTimeMs(createdAt),
         failureCode: payload.code,
+        ...(payload.usageLimitResetsAt === undefined
+          ? {}
+          : { usageLimitResetsAt: payload.usageLimitResetsAt }),
         items: settleItems(turn.items),
       };
     case 'turn.cancelled':

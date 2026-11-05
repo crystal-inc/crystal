@@ -35,6 +35,7 @@ import {
 import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeLocalAgentHost } from './localAgent';
 import { createNativeBrowserHost } from './browserHost';
+import { createExternalBrowserHost } from './externalBrowserHost';
 import { createNativeColorSampler } from './colorSampler';
 import { createNativeHaptics } from './haptics';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
@@ -229,6 +230,11 @@ export function createNativeHost(
             (command, args) => invoke(command, args),
             (receive) => new Channel<unknown>(receive),
             (url) => openUrl(url),
+            {
+              externalBrowsers: createExternalBrowserHost((command, args) =>
+                invoke(command, args),
+              ),
+            },
           ),
         }
       : {}),

@@ -15,6 +15,7 @@ export async function resolveAgentAttachmentPreview(
   context: { readonly documentId: string; readonly sessionId: string | null },
   attachment: AiAttachmentRef,
 ): Promise<AttachmentPreviewSource | null> {
+  if (attachment.kind === 'folder') return null;
   if (!attachment.path && attachment.file && attachment.kind !== 'link') {
     const kind = filePreviewKind(
       attachment.name,
@@ -58,7 +59,7 @@ export async function resolveAgentAttachmentPreview(
             reference: file,
           })
       : undefined;
-  if (kind)
+  if (kind && file.previewUrl)
     return {
       kind,
       src: file.previewUrl,

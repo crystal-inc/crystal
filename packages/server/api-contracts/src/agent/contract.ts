@@ -1,3 +1,4 @@
+import { AgentCanvasCommitReceiptSchema } from './canvas-commit';
 import { AgentFileMentionSchema } from './fileMentions';
 import { ContextCompactionActivitySchema } from './context-compaction';
 import { DeviceRecoveryActivitySchema } from './device-recovery';
@@ -5,6 +6,7 @@ import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
 import { AgentLocalFileSchema } from '../local-ai/files';
 import { LocalAiIdSchema } from '../local-ai/id';
+import { UsageLimitResetsAtSchema } from '../local-ai/native-turn';
 import {
   AiAvailabilityDiagnosticCodeSchema,
   AiExecutionLocationSchema,
@@ -134,6 +136,7 @@ export type AgentSessionModelOption = z.infer<
 export const AgentTurnStatusSchema = z.enum([
   'queued',
   'running',
+  'paused',
   'completed',
   'failed',
   'cancelled',
@@ -192,6 +195,7 @@ export const AgentSessionSummarySchema = z
       .object({
         id: ModelIdSchema,
         executionLocation: AiExecutionLocationSchema,
+        canPauseTurn: z.literal(true).optional(),
       })
       .strict(),
     title: z.string().max(80).nullable(),
@@ -216,6 +220,7 @@ export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>;
 export const AgentSendMessageInputSchema = z
   .object({
     sessionId: AgentSessionIdSchema,
+    model: AgentSessionModelChoiceSchema.optional(),
     text: z.string().trim().min(1).max(AGENT_MESSAGE_MAX_CHARS),
     attachmentIds: z
       .array(AgentAttachmentIdSchema)
@@ -237,6 +242,7 @@ export const AGENT_TURN_FAILURE_CODES = [
   'device-not-bound',
   'device-unreachable',
   'device-recovery-unavailable',
+  'model-usage-limit',
   'model-rate-limited',
   'model-overloaded',
   'model-refused',
@@ -277,14 +283,7 @@ export const AgentCanvasActivitySchema = z
     operation: z.enum(['read', 'look', 'edit', 'review']),
     pageId: NodeIdSchema.nullable(),
     nodeIds: z.array(NodeIdSchema).max(4096),
-    receipt: z
-      .object({
-        generation: Count,
-        serverSequence: Count.min(1),
-        stateHash: z.string().regex(/^sha256:[0-9a-f]{64}$/),
-      })
-      .strict()
-      .optional(),
+    receipt: AgentCanvasCommitReceiptSchema.optional(),
     createdIds: z.array(NodeIdSchema).max(4096).optional(),
     removedIds: z.array(NodeIdSchema).max(4096).optional(),
   })
@@ -345,11 +344,14 @@ export const AgentSessionEventPayloadSchema = z
         ordinal: z.number().int().min(1),
       })
       .strict(),
+    z.object({ kind: z.literal('turn.paused') }).strict(),
+    z.object({ kind: z.literal('turn.resumed') }).strict(),
     z.object({ kind: z.literal('turn.completed') }).strict(),
     z
       .object({
         kind: z.literal('turn.failed'),
         code: AgentTurnFailureCodeSchema,
+        usageLimitResetsAt: UsageLimitResetsAtSchema.optional(),
       })
       .strict(),
     z.object({ kind: z.literal('turn.cancelled') }).strict(),
@@ -670,6 +672,16 @@ export const agentContract = {
     .input(AgentSessionsEventsInputSchema)
     .output(eventIterator(AgentSessionsStreamItemSchema)),
   cancelTurn: oc
+    .input(z.object({ turnId: AgentTurnIdSchema }).strict())
+    .output(
+      z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),
+    ),
+  pauseTurn: oc
+    .input(z.object({ turnId: AgentTurnIdSchema }).strict())
+    .output(
+      z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),
+    ),
+  resumeTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
     .output(
       z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),

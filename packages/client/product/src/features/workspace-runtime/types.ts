@@ -20,6 +20,7 @@ export interface OpenedWorkspace {
 }
 export type HostedWorkspaceConfiguration = WorkspaceRealtimeConfiguration & {
   assertCanExport?: () => Promise<void>;
+  executeAgentDocument?: ReturnType<typeof import('@/features/editor/core/workspace/createEditorResourceOrigin').createEditorResourceOrigin>['executeAgentDocument'];
 };
 export interface WorkspaceDocumentService {
   reference(workspaceId: string, origin?: WorkspaceOrigin): WorkspaceRef;
