@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 /** The composite fields the registry declares for one composite Token type. */
-function registryFields(type: 'typography' | 'shadow' | 'stroke') {
+function registryFields(type: 'typography' | 'effect' | 'stroke') {
   const summary = TOKEN_DOMAIN.types.find((entry) => entry.type === type);
   if (summary?.value.kind !== 'composite') {
     throw new Error(`${type} must be a composite registry type`);
@@ -69,50 +69,33 @@ function fieldControl(scope: HTMLElement, field: TokenCompositeField) {
  * re-query it per field — and fails loudly if the registry no longer declares
  * the key a test names, rather than quietly finding nothing.
  */
-async function compositeFields(type: 'typography' | 'shadow' | 'stroke') {
+async function compositeFields(
+  type: 'typography' | 'effect' | 'stroke',
+  user: Awaited<ReturnType<typeof renderPanel>>['user'],
+) {
   const fields = registryFields(type);
   const group = await valueGroup();
+  if (type === 'typography') {
+    const advanced = within(group).queryByRole('button', {
+      name: 'Show advanced typography options',
+    });
+    if (advanced) {
+      await user.click(advanced);
+    }
+  }
   return (key: string) => {
     const field = fields.find((candidate) => candidate.key === key);
+    if (type === 'effect') {
+      if (key === 'type')
+        return within(group).getByRole('combobox', { name: 'Effect type' });
+      if (key === 'color')
+        return within(group).getByRole('textbox', { name: 'Color value' });
+      if (key === 'radius')
+        return within(group).getByRole('textbox', { name: 'Blur' });
+    }
     if (!field) throw new Error(`registry lost the ${key} ${type} field`);
     return fieldControl(group, field);
   };
-}
-
-/**
- * The typed-into parts a NEW composite opens empty, filled with the registry's
- * own former defaults.
- *
- * A create form no longer arrives holding values nobody chose, so the parts
- * these cases used to inherit have to be authored. They are authored to the
- * SAME sources the registry used to seed, so every expectation below still
- * reads as "what the author typed".
- */
-const TYPOGRAPHY_REQUIRED: readonly (readonly [string, string])[] = [
-  ['fontFamily', 'Inter'],
-  ['fontSize', '16'],
-  ['fontWeight', '400'],
-  ['lineHeight', '24'],
-  ['letterSpacing', '0'],
-];
-
-const SHADOW_REQUIRED_NUMBERS: readonly (readonly [string, string])[] = [
-  ['x', '0'],
-  ['y', '4'],
-  ['blur', '8'],
-  ['spread', '0'],
-];
-
-async function fillFields(
-  user: Awaited<ReturnType<typeof renderPanel>>['user'],
-  field: (key: string) => HTMLElement,
-  entries: readonly (readonly [string, string])[],
-) {
-  // No `clear` first: these are the parts a NEW Token opens blank, and this
-  // file's cost is per keystroke — see `renderPanel`.
-  for (const [key, source] of entries) {
-    await user.type(field(key), source);
-  }
 }
 
 function seedOneSet(doc: WorkspaceDoc) {
@@ -157,9 +140,11 @@ async function openCreate(
   await user.click(screen.getByRole('button', { name: 'Add token' }));
   const dialog = await screen.findByRole('dialog', { name: 'New Token' });
   if (within(dialog).queryByRole('radio', { name: type }) === null) {
-    await user.click(within(dialog).getByRole('button', { name: 'More' }));
-  }
-  await user.click(within(dialog).getByRole('radio', { name: type }));
+    await user.click(
+      within(dialog).getByRole('combobox', { name: 'More token types' }),
+    );
+    await user.click(await screen.findByRole('option', { name: type }));
+  } else await user.click(within(dialog).getByRole('radio', { name: type }));
   return dialog;
 }
 
@@ -314,6 +299,61 @@ describe('Tokens panel — Set status propagation', () => {
   });
 });
 
+describe('Tokens panel — line height Tokens', () => {
+  it.each([
+    {
+      source: '150%',
+      preview: '1.5',
+      expected: { unit: 'percent', value: 150 },
+    },
+    { source: '24px', preview: '24', expected: { unit: 'px', value: 24 } },
+    { source: '24', preview: '24', expected: { unit: 'px', value: 24 } },
+  ])(
+    'creates and applies line height $source to text',
+    async ({ source, preview, expected }) => {
+      const { user, doc } = await renderPanel();
+      const page = doc.getPages()[0]!;
+      attachSceneGraph(page.sceneGraph);
+      const text = createTestNode('text');
+      setPlainTextOnYFragment(text.components.text!.doc, 'Headline');
+      page.sceneGraph.addNode(text);
+
+      const dialog = await openCreate(user, 'Line height');
+      await user.type(within(dialog).getByLabelText('Name'), 'leading.roomy');
+      await user.type(within(dialog).getByLabelText('Value'), source);
+      await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+      const located = doc.tokenStore.getTokenAtPath('core', 'leading.roomy');
+      expect(located.kind).toBe('Found');
+      if (located.kind !== 'Found')
+        throw new Error('Line height Token was not created');
+      expect(doc.tokenStore.getToken(located.tokenId)).toMatchObject({
+        type: 'lineHeight',
+        value: { type: 'lineHeight', source },
+      });
+
+      act(() => {
+        useSelectionStore.getState().select({ kind: 'node', nodeId: text.id });
+      });
+      const list = within(screen.getByRole('region', { name: 'Tokens' }));
+      const pill = await list.findByRole('button', { name: /^roomy/ });
+      expect(pill.textContent).toContain(preview);
+      await user.click(pill);
+      await waitFor(() =>
+        expect(readTextMark(page.sceneGraph, text.id, 'lineHeight')).toEqual(
+          expected,
+        ),
+      );
+      expect(
+        Object.keys(
+          page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ??
+            {},
+        ),
+      ).toEqual(['text:lineHeight']);
+    },
+  );
+});
+
 describe('Tokens panel — composite value editors', () => {
   /**
    * A composite Token keeps every part it declares: Typography preserves its
@@ -328,7 +368,7 @@ describe('Tokens panel — composite value editors', () => {
     const { user } = await renderPanel();
 
     await openCreate(user, 'Typography');
-    const field = await compositeFields('typography');
+    const field = await compositeFields('typography', user);
 
     const fields = registryFields('typography');
     expect(fields.map((entry) => entry.key)).toContain('paragraphIndent');
@@ -337,21 +377,23 @@ describe('Tokens panel — composite value editors', () => {
     }
   });
 
-  /**
-   * Box Shadow applies shadow type, colour, x, y, blur, spread, its OPTIONAL
-   * BLEND MODE, and all entries of a multi-shadow value.
-   */
-  it('offers every box shadow field the registry declares', async () => {
+  it('offers every shadow field without list or blend controls', async () => {
     const { user } = await renderPanel();
-
-    await openCreate(user, 'Shadow');
-    const field = await compositeFields('shadow');
-
-    const fields = registryFields('shadow');
-    expect(fields.map((entry) => entry.key)).toContain('blendMode');
-    for (const entry of fields) {
-      expect(field(entry.key)).toBeTruthy();
+    await openCreate(user, 'Effect');
+    const group = await valueGroup();
+    expect(
+      within(group).getByRole('combobox', { name: 'Effect type' }),
+    ).toBeTruthy();
+    for (const name of ['X', 'Y', 'Blur', 'Spread']) {
+      expect(within(group).getByRole('textbox', { name })).toBeTruthy();
     }
+    expect(
+      within(group).getByRole('textbox', { name: 'Color value' }),
+    ).toBeTruthy();
+    expect(within(group).queryByText('Blend mode')).toBeNull();
+    expect(
+      within(group).queryByRole('button', { name: /Add entry/ }),
+    ).toBeNull();
   });
 
   /**
@@ -365,11 +407,6 @@ describe('Tokens panel — composite value editors', () => {
     const dialog = await openCreate(user, 'Typography');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.plain');
-    await fillFields(
-      user,
-      await compositeFields('typography'),
-      TYPOGRAPHY_REQUIRED,
-    );
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(readParts(doc, 'type.plain')).toBeTruthy());
@@ -393,68 +430,22 @@ describe('Tokens panel — composite value editors', () => {
   it('round-trips a composite colour part’s alpha', async () => {
     const { user, doc } = await renderPanel();
 
-    const dialog = await openCreate(user, 'Shadow');
-    const field = await compositeFields('shadow');
+    const dialog = await openCreate(user, 'Effect');
+    const field = await compositeFields('effect', user);
 
-    // The registry default is already translucent, so the control must SHOW the
-    // alpha rather than present an opaque value the user cannot get back. A
-    // COLOUR part still opens on its default — a swatch has to paint something
-    // — where the numbers beside it now open blank.
-    expect((field('color') as HTMLInputElement).value).toBe('#00000040');
+    // RGB is shown separately from alpha; the persisted source retains both.
+    expect((field('color') as HTMLInputElement).value).toBe('#000000');
 
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('shadow.card');
     await user.clear(field('color'));
     await user.type(field('color'), '#ff000080');
-    await fillFields(user, field, SHADOW_REQUIRED_NUMBERS);
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(readParts(doc, 'shadow.card')).toBeTruthy());
     expect(readParts(doc, 'shadow.card')).toMatchObject({
       color: '#ff000080',
     });
-  });
-
-  /**
-   * Box Shadow applies all entries of a MULTI-SHADOW value. The registry
-   * declares its cardinality as `one-or-many`, so the editor grows and shrinks
-   * the list rather than the type name deciding it.
-   */
-  it('adds and removes multi-shadow entries', async () => {
-    const { user, doc } = await renderPanel();
-
-    const dialog = await openCreate(user, 'Shadow');
-    await user.click(within(dialog).getByLabelText('Name'));
-    await user.keyboard('shadow.stack');
-
-    // The FIRST entry is the create seed, so its numbers are blank; the entries
-    // added below start from the registry defaults, because adding one is a
-    // deliberate act on a form already being filled in. Fill the seed before
-    // adding any, while its controls are still the only ones on screen.
-    await fillFields(
-      user,
-      await compositeFields('shadow'),
-      SHADOW_REQUIRED_NUMBERS,
-    );
-
-    await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
-    await user.click(within(dialog).getByRole('button', { name: /Add entry/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
-
-    await waitFor(() => expect(readParts(doc, 'shadow.stack')).toBeTruthy());
-    const stacked = readParts(doc, 'shadow.stack');
-    expect(Array.isArray(stacked)).toBe(true);
-    expect(stacked).toHaveLength(3);
-
-    // Removing one leaves the rest — and dropping to a single entry stores the
-    // object form the value model uses for `one`.
-    const editDialog = await openEdit(user, /^stack/);
-    await user.click(
-      within(editDialog).getByRole('button', { name: 'Remove entry 3' }),
-    );
-    await closeEditor(user, editDialog);
-
-    await waitFor(() => expect(readParts(doc, 'shadow.stack')).toHaveLength(2));
   });
 
   /**
@@ -468,15 +459,8 @@ describe('Tokens panel — composite value editors', () => {
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.heading');
 
-    const byKey = await compositeFields('typography');
+    const byKey = await compositeFields('typography', user);
 
-    // The three parts this case does not otherwise touch are still required,
-    // and a new Token opens with them blank.
-    await fillFields(user, byKey, [
-      ['fontFamily', 'Inter'],
-      ['fontSize', '16'],
-      ['fontWeight', '400'],
-    ]);
     // Units have to survive: line height authored in rem, letter spacing in %.
     await user.clear(byKey('lineHeight'));
     await user.type(byKey('lineHeight'), '1.5rem');
@@ -508,7 +492,7 @@ describe('Tokens panel — composite value editors', () => {
     // The pill's accessible name is the leaf segment followed by its preview,
     // so anchor on the leaf, don't bound it.
     const editDialog = await openEdit(user, /^heading/);
-    const editField = await compositeFields('typography');
+    const editField = await compositeFields('typography', user);
     await user.clear(editField('fontSize'));
     await user.type(editField('fontSize'), '32');
     await closeEditor(user, editDialog);
@@ -551,13 +535,7 @@ describe('Tokens panel — composite value editors', () => {
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.display');
     const fields = registryFields('typography');
-    const field = await compositeFields('typography');
-    await fillFields(user, field, [
-      ['fontFamily', 'Inter'],
-      ['fontSize', '16'],
-      ['fontWeight', '400'],
-      ['letterSpacing', '0'],
-    ]);
+    const field = await compositeFields('typography', user);
     await user.clear(field('lineHeight'));
     await user.type(field('lineHeight'), '120%');
     await user.clear(field('paragraphSpacing'));
@@ -596,7 +574,7 @@ describe('Tokens panel — composite value editors', () => {
 
     // UPDATE the Token; the bound layer follows, still complete.
     const editDialog = await openEdit(user, /^display/);
-    const editField = await compositeFields('typography');
+    const editField = await compositeFields('typography', user);
     await user.clear(editField('paragraphIndent'));
     await user.type(editField('paragraphIndent'), '24');
     await closeEditor(user, editDialog);

@@ -63,6 +63,72 @@ export interface CloneCanonicalJsonOptions {
   }) => void;
 }
 
+const TYPED_ARRAY_PROTOTYPE = Object.getPrototypeOf(Uint8Array.prototype);
+const typedArrayLength = Object.getOwnPropertyDescriptor(
+  TYPED_ARRAY_PROTOTYPE,
+  'length',
+)!.get!;
+const typedArrayBuffer = Object.getOwnPropertyDescriptor(
+  TYPED_ARRAY_PROTOTYPE,
+  'buffer',
+)!.get!;
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  TYPED_ARRAY_PROTOTYPE,
+  Symbol.toStringTag,
+)!.get!;
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(
+  ArrayBuffer.prototype,
+  'byteLength',
+)!.get!;
+const typedArraySet = Uint8Array.prototype.set;
+const arrayJoin = Array.prototype.join;
+const arrayFrom = Array.from;
+const canonicalByteArrays = new WeakMap<
+  object,
+  { readonly byteLength: number; text?: string }
+>();
+
+/** Copies binary input into an immutable JSON value. Canonical traversals may share this owned leaf. */
+export function createCanonicalByteArray(
+  input: Uint8Array,
+  maxByteLength: number,
+): readonly number[] {
+  if (typedArrayTag.call(input) !== 'Uint8Array')
+    throw new Error('Canonical bytes require a Uint8Array');
+  if (!Number.isSafeInteger(maxByteLength) || maxByteLength < 0)
+    throw new Error('Canonical byte bound must be a non-negative integer');
+  // Intrinsics read internal slots, never subclass iterators, getters or species.
+  const length: number = typedArrayLength.call(input);
+  if (length > maxByteLength)
+    throw new Error(`Canonical bytes exceed limit ${maxByteLength}`);
+  arrayBufferByteLength.call(typedArrayBuffer.call(input)); // reject shared memory
+  const owned = new Uint8Array(length);
+  typedArraySet.call(owned, input);
+  const shape: { length: number } = Object.create(null);
+  shape.length = length;
+  // Array.from uses CreateDataProperty, so inherited numeric setters cannot create holes.
+  const bytes: number[] = arrayFrom(shape, (_, index) => owned[index]!);
+  let byteLength = length === 0 ? 2 : length + 1;
+  for (let index = 0; index < length; index++) {
+    const byte = owned[index]!;
+    byteLength += byte < 10 ? 1 : byte < 100 ? 2 : 3;
+  }
+  Object.freeze(bytes);
+  canonicalByteArrays.set(bytes, { byteLength });
+  return bytes;
+}
+
+/** Only values minted by the codec carry this proof, never arbitrary frozen arrays. */
+export function isCanonicalByteArray(
+  value: unknown,
+): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    canonicalByteArrays.has(value)
+  );
+}
+
 /** Rejects values whose observable own-property shape cannot round-trip through JSON. */
 export function assertCanonicalJsonValue(
   value: unknown,
@@ -85,7 +151,7 @@ export function assertCanonicalJsonValue(
  * drift between "is it canonical", "copy it" and "print it":
  *
  * - `INSPECT_ONLY` returns the value itself;
- * - `CLONE` returns a fresh copy built from the captured descriptors;
+ * - `CLONE` copies captured descriptors, sharing only codec-owned immutable byte leaves;
  * - `TEXT` returns the canonical JSON text, built from the same captured
  *   descriptors in the same pass — so stringifying no longer walks the value a
  *   second time, and never reads a property through ordinary Get.
@@ -233,6 +299,21 @@ function inspectCanonicalJsonValue(
     }
     if (typeof current !== 'object')
       throw new Error(`${pathAt()} is not JSON-compatible`);
+    const binary = canonicalByteArrays.get(current);
+    if (binary) {
+      const bytes = current as readonly number[];
+      if (countBytes) {
+        addBytes(1);
+        requireByteCapacity(bytes.length === 0 ? 1 : bytes.length * 2);
+      }
+      if (clone)
+        beforeArrayAllocation?.({ path: pathAt(), length: bytes.length });
+      if (bytes.length > 0 && depth === CANONICAL_JSON_LIMITS.maxDepth)
+        throw new Error(`${pathAt()} exceeds maximum depth`);
+      if (countBytes) addBytes(binary.byteLength - 1);
+      if (text) return (binary.text ??= `[${arrayJoin.call(bytes, ',')}]`);
+      return bytes;
+    }
     if (stack.includes(current))
       throw new Error(`${pathAt()} contains a cycle`);
 

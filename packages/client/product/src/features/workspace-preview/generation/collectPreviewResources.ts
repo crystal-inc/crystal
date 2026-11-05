@@ -3,14 +3,19 @@ import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { findDocumentFonts } from '@repo/workspace/resources';
 import { fontTupleKey, nodeImageKeys, scanDocFonts } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
-import type { PreviewFontSource } from './previewFontSource';
+import {
+  createInstanceTreeWorkBudget,
+  resolveInstanceTreeResult,
+} from '@repo/engine/scene';
+import type { PreviewFontPage, PreviewFontSource } from './previewFontSource';
 import type {
   PreviewFontResource,
   PreviewImageResource,
   PreviewResources,
 } from './types';
 
-type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'loadImage'>;
+type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'loadImage'> &
+  Partial<Pick<WorkspaceDoc, 'componentIndex'>>;
 
 export interface CollectPreviewResourcesOptions {
   /**
@@ -36,25 +41,60 @@ export interface CollectPreviewResourcesOptions {
  */
 export async function collectPreviewResources(
   document: PreviewResourceDocument,
-  page: Pick<WorkspacePage, 'sceneGraph'>,
+  page: Pick<WorkspacePage, 'sceneGraph'> & Partial<Pick<WorkspacePage, 'id'>>,
   fonts: PreviewFontSource,
   options: CollectPreviewResourcesOptions = {},
 ): Promise<PreviewResources> {
+  const resourcePage = occurrenceResourcePage(document, page);
   const { images, missingImages } = await collectImages(
     document,
-    page,
+    resourcePage,
     options.missingImages ?? 'throw',
   );
   return {
     images,
     ...(options.missingImages === 'report' ? { missingImages } : {}),
-    fonts: await collectFonts(document, page, fonts),
+    fonts: await collectFonts(document, resourcePage, fonts),
   };
+}
+
+/** Resource enumeration includes each occurrence, whose font/image overrides may differ. */
+function occurrenceResourcePage(
+  document: PreviewResourceDocument,
+  page: Pick<WorkspacePage, 'sceneGraph'> & Partial<Pick<WorkspacePage, 'id'>>,
+): PreviewFontPage {
+  const instances = [...page.sceneGraph.getAllNodes().values()].filter(
+    (node) => node.components.instance,
+  );
+  if (instances.length === 0) return page;
+  if (!document.componentIndex || !page.id)
+    throw new Error(
+      'Workspace preview instances require their page and component context.',
+    );
+  const nodes = new Map(page.sceneGraph.getAllNodes());
+  const workBudget = createInstanceTreeWorkBudget();
+  for (const node of instances) {
+    const result = resolveInstanceTreeResult({
+      pageId: page.id,
+      graph: page.sceneGraph,
+      components: document.componentIndex,
+      instanceId: node.id,
+      workBudget,
+    });
+    if (result.status === 'rejected')
+      throw new Error(
+        'Workspace preview component resources exceeded the resolution budget.',
+      );
+    if (result.status !== 'resolved') continue;
+    for (const layer of result.tree.layers)
+      nodes.set(`occurrence:${node.id}:${layer.occurrenceKey}`, layer.node);
+  }
+  return { sceneGraph: { getAllNodes: () => nodes } };
 }
 
 async function collectImages(
   document: PreviewResourceDocument,
-  page: Pick<WorkspacePage, 'sceneGraph'>,
+  page: PreviewFontPage,
   missing: 'throw' | 'report',
 ): Promise<{
   images: readonly PreviewImageResource[];
@@ -101,7 +141,7 @@ async function readImage(
 
 async function collectFonts(
   document: PreviewResourceDocument,
-  page: Pick<WorkspacePage, 'sceneGraph'>,
+  page: PreviewFontPage,
   fonts: PreviewFontSource,
 ): Promise<readonly PreviewFontResource[]> {
   const embedded = embeddedFontsByTuple(document);

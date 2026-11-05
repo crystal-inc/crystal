@@ -1,3 +1,5 @@
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useAgentDocumentKey } from './useAgentDocumentKey';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import {
   EMPTY_AGENT_TIMELINE_SNAPSHOT,
@@ -25,30 +27,56 @@ export function useAgentTimeline(
   sessionId: string | null,
   documentId?: string,
 ): AgentTimelineSnapshot {
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const libraryId =
+    binding?.ref.origin.kind === 'local'
+      ? binding.ref.origin.libraryId
+      : undefined;
+  const documentKey = useAgentDocumentKey(documentId ?? '');
+  const subscribedScope = useRef<string | null>(null);
   const service = useAgentSessionService();
   const { timelines } = service;
   const settled = useRef<{
+    documentKey: string;
     sessionId: string;
     snapshot: AgentTimelineSnapshot;
   } | null>(null);
+  const disconnected = useRef<AgentTimelineSnapshot | null>(null);
   const subscribe = useCallback(
     (listener: () => void) => {
       if (sessionId === null) return noSubscription();
-      if (documentId) service.openReader?.(documentId, sessionId);
+      if (documentId) service.openReader?.(documentId, sessionId, libraryId);
+      subscribedScope.current = documentKey;
       return timelines.subscribe(sessionId, listener);
     },
-    [service, timelines, sessionId, documentId],
+    [service, timelines, sessionId, documentId, documentKey, libraryId],
   );
   const read = () => {
-    if (sessionId === null) return EMPTY_AGENT_TIMELINE_SNAPSHOT;
+    if (sessionId === null || subscribedScope.current !== documentKey)
+      return EMPTY_AGENT_TIMELINE_SNAPSHOT;
     const snapshot = timelines.getSnapshot(sessionId);
     if (isSettled(snapshot)) {
-      settled.current = { sessionId, snapshot };
+      settled.current = { documentKey, sessionId, snapshot };
       return snapshot;
     }
-    return settled.current?.sessionId === sessionId
-      ? settled.current.snapshot
-      : EMPTY_AGENT_TIMELINE_SNAPSHOT;
+    const previous =
+      settled.current?.sessionId === sessionId &&
+      settled.current.documentKey === documentKey
+        ? settled.current.snapshot
+        : EMPTY_AGENT_TIMELINE_SNAPSHOT;
+    if (
+      snapshot.connection === 'reconnecting' ||
+      snapshot.connection === 'lost'
+    ) {
+      if (
+        disconnected.current?.timeline !== previous.timeline ||
+        disconnected.current?.pending !== previous.pending ||
+        disconnected.current?.connection !== snapshot.connection
+      )
+        disconnected.current = { ...previous, connection: snapshot.connection };
+      return disconnected.current;
+    }
+    return previous;
   };
   return useSyncExternalStore(subscribe, read, read);
 }
@@ -67,6 +95,8 @@ export function useAgentTimelineReplaying(sessionId: string | null): boolean {
     [timelines, sessionId],
   );
   const read = () =>
-    sessionId !== null && !isSettled(timelines.getSnapshot(sessionId));
+    sessionId !== null &&
+    timelines.getSnapshot(sessionId).connection !== 'lost' &&
+    !isSettled(timelines.getSnapshot(sessionId));
   return useSyncExternalStore(subscribe, read, read);
 }

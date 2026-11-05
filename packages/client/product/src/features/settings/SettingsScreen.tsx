@@ -1,5 +1,8 @@
 import { LocalAccountSettings } from './LocalAccountSettings';
-import { useProductCapability } from '@/features/product-access/useProductAccess';
+import {
+  useDeviceAgentAvailable,
+  useProductCapability,
+} from '@/features/product-access/useProductAccess';
 import { ProfileScreen } from '@/features/profile';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { SettingsSection, SettingsReturnRoute } from '@/navigation/routes';
@@ -32,6 +35,7 @@ export function SettingsScreen({
 }) {
   const { navigate } = useNavigation();
   const cloud = useProductCapability('cloud-account');
+  const agents = useDeviceAgentAvailable();
   return (
     <SidebarAppShell
       label='Settings'
@@ -87,7 +91,7 @@ export function SettingsScreen({
             </div>
           ) : null}
           {section === 'appearance' ? <AppearanceSettings /> : null}
-          {section === 'agents' && cloud ? <AgentsSettings /> : null}
+          {section === 'agents' && agents ? <AgentsSettings /> : null}
         </div>
       </section>
     </SidebarAppShell>

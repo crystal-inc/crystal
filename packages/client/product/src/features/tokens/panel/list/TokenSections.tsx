@@ -63,6 +63,7 @@ export function TokenSections(props: TokenSectionsProps) {
                   type: section.type,
                   prefix: null,
                   anchor: event.currentTarget.getBoundingClientRect(),
+                  trigger: event.currentTarget,
                 })
               }
             />
@@ -95,6 +96,7 @@ export function TokenSections(props: TokenSectionsProps) {
             type: null,
             prefix: null,
             anchor: event.currentTarget.getBoundingClientRect(),
+            trigger: event.currentTarget,
           })
         }
       >

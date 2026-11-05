@@ -50,7 +50,9 @@ function sample(): CrystalDocument {
 
 const EXPECTED = `<Crystal version="1" baseFontSize={16}>
   <Tokens id="core" name="Core">
-    color.brand: color = "#5b6cff"
+    color color {
+      brand: #5b6cff;
+    }
   </Tokens>
   <Page id="p1" name="Home">
     <Frame id="hero" name="Hero" x={0} y={0} w={1440} h={720} fill="#0b1020" layout="column" gap={24}>

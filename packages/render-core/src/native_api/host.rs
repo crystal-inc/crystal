@@ -10,7 +10,7 @@ use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
 
 use crate::render::engine::{
-    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest, SelectionExportRequest,
 };
 use crate::render::Viewport;
 #[cfg(debug_assertions)]
@@ -798,8 +798,19 @@ impl RenderHost {
             })?
             .wait()?;
         Ok(match outcome {
-            ExportOutcome::Completed(bytes) => bytes,
+            ExportOutcome::Completed(artifact) => artifact.bytes,
             _ => Vec::new(),
+        })
+    }
+
+    /// Complete one addressed export without dropping the job's final framing metadata.
+    pub fn export_node_artifact(
+        &self,
+        request: NodeExportRequest,
+    ) -> Result<Option<crate::render::engine::RasterExportArtifact>, HostDead> {
+        Ok(match self.begin_node_export(request)?.wait()? {
+            ExportOutcome::Completed(artifact) => Some(artifact),
+            _ => None,
         })
     }
 
@@ -814,6 +825,27 @@ impl RenderHost {
             scale,
             contents_only,
             reply,
+        })
+    }
+
+    pub fn begin_selection_export(
+        &self,
+        request: SelectionExportRequest,
+    ) -> Result<ExportTicket, HostDead> {
+        self.begin_export(|accepted, outcome| Msg::ExportSelection {
+            request,
+            accepted,
+            outcome,
+        })
+    }
+
+    pub fn export_selection_artifact(
+        &self,
+        request: SelectionExportRequest,
+    ) -> Result<Option<crate::render::engine::RasterExportArtifact>, HostDead> {
+        Ok(match self.begin_selection_export(request)?.wait()? {
+            ExportOutcome::Completed(artifact) => Some(artifact),
+            _ => None,
         })
     }
 

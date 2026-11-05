@@ -1,11 +1,18 @@
-import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
+import {
+  AGENT_MAX_SELECTED_IDS,
+  type AgentEditorContext,
+} from '@repo/api-contracts';
+import { useAgentDocumentKey } from './useAgentDocumentKey';
 import { nodeSceneTargets } from '@repo/engine/scene';
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import { agentMessageText, removeDraftAttachment } from '../domain/agentDraft';
 import {
   AGENT_STREAM_CLOSED_NOTICE,
   AGENT_STREAM_RECONNECTING_NOTICE,
+  AGENT_CONNECTION_LOST_NOTICE,
+  AGENT_RETRY_CONTEXT_UNAVAILABLE,
+  AGENT_TURN_STOPPING_NOTICE,
   agentFailureMessage,
   composerNotices,
   GENERIC_DELIVERY_FAILURE,
@@ -46,6 +53,7 @@ import {
   useAgentTimeline,
   useAgentTimelineReplaying,
 } from './useAgentTimeline';
+import { useLocalAgentDocumentStatus } from './useLocalAgentDocumentStatus';
 
 export interface UseAgentChatInput {
   readonly documentId: string;
@@ -71,14 +79,19 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(input.documentId);
+  // Showing the panel is what mirrors a local document into the on-device agent.
+  const onDeviceStatus = useLocalAgentDocumentStatus(input.documentId);
+  const attachmentsAvailable =
+    service.attachmentsAvailable?.(input.documentId) ?? true;
   const snapshot = useAgentTimeline(input.sessionId, input.documentId);
   const replaying = useAgentTimelineReplaying(input.sessionId);
   const { activePageId } = usePages();
   const selectedIds = useSelectedIds();
   const graph = useSceneGraph();
   const { setSelection } = useSelectionActions();
+  const documentKey = useAgentDocumentKey(input.documentId);
   const composer = service.drafts.get(
-    input.documentId,
+    documentKey,
     input.sessionId,
     input.initialDraft,
   );
@@ -118,6 +131,18 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       ? input.draftModelId
       : (available[0]?.id ?? ''));
   const latest = turns.at(-1) ?? null;
+  const activeTurnId =
+    activeAgentTurn(snapshot.timeline)?.turnId ??
+    snapshot.pending.at(-1)?.turnId;
+  const stopping = useSyncExternalStore(
+    service.subscribeStatus,
+    () => activeTurnId !== undefined && service.isStopping(activeTurnId),
+  );
+  const deviceConnection = useSyncExternalStore(service.subscribeStatus, () =>
+    service.getConnectionStatus(input.sessionId, input.documentId),
+  );
+  const connectionLost =
+    snapshot.connection === 'lost' || deviceConnection === 'lost';
   const running =
     activeAgentTurn(snapshot.timeline) !== null || (latest?.pending ?? false);
   const retryableTurnId =
@@ -159,6 +184,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     existingAttachmentIds: readonly string[] = [],
     existingLocalFiles: readonly import('@repo/api-contracts').AgentLocalFile[] = [],
     fileMentions: readonly import('@repo/api-contracts').AgentFileMention[] = [],
+    context: AgentEditorContext = editorContext(),
   ): Promise<boolean> => {
     const trimmed = text.trim();
     if (trimmed.length === 0 || sendingRef.current) return false;
@@ -179,7 +205,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             documentId: input.documentId,
             model,
             text: trimmed,
-            editorContext: editorContext(),
+            editorContext: context,
             ...(selectedAttachments.length
               ? { attachments: selectedAttachments }
               : {}),
@@ -202,7 +228,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           ...(existingLocalFiles.length
             ? { localFiles: existingLocalFiles }
             : {}),
-          editorContext: editorContext(),
+          editorContext: context,
           ...(selectedAttachments.length
             ? { attachments: selectedAttachments }
             : {}),
@@ -231,8 +257,19 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       imageAttachmentsInvisible:
         attachments.some((attachment) => attachment.kind === 'image') &&
         models.find((model) => model.id === selectedModelId)?.vision === false,
+      ...(onDeviceStatus === 'legacy-history-retained'
+        ? { onDeviceDocument: 'legacy-history-retained' as const }
+        : onDeviceStatus === 'too-large'
+          ? { onDeviceDocument: 'too-large' as const }
+          : onDeviceStatus === 'recovering'
+            ? { onDeviceDocument: 'unavailable' as const }
+            : {}),
     }),
-    ...(snapshot.connection === 'reconnecting'
+    ...(stopping ? [AGENT_TURN_STOPPING_NOTICE] : []),
+    ...(connectionLost ? [AGENT_CONNECTION_LOST_NOTICE] : []),
+    ...(!connectionLost &&
+    (snapshot.connection === 'reconnecting' ||
+      deviceConnection === 'reconnecting')
       ? [AGENT_STREAM_RECONNECTING_NOTICE]
       : []),
     ...(snapshot.connection === 'closed' ? [AGENT_STREAM_CLOSED_NOTICE] : []),
@@ -247,9 +284,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       selectedModelId,
       modelLocked: running || sending,
       running,
+      connectionLost,
       sending,
       draft,
       attachments,
+      attachmentsAvailable,
       notices,
       title: session?.title ?? null,
       loading: replaying,
@@ -333,31 +372,38 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         setDraft((current) => removeDraftAttachment(current, attachmentId));
       },
       stop() {
-        const turn = activeAgentTurn(snapshot.timeline);
-        if (!turn) return;
+        if (!activeTurnId || stopping) return;
         service
-          .cancelTurn(turn.turnId)
+          .cancelTurn(activeTurnId)
+          .catch((error: unknown) =>
+            setSubmissionError(agentFailureMessage(error)),
+          );
+      },
+      retryConnection() {
+        void service
+          .retryConnection(input.sessionId, input.documentId)
+          .then(() => modelsQuery.refetch())
           .catch((error: unknown) =>
             setSubmissionError(agentFailureMessage(error)),
           );
       },
       retryTurn(turnId) {
-        const turn = turns.find((candidate) => candidate.turnId === turnId);
-        const attachmentIds =
-          snapshot.timeline.turns.find(
-            (candidate) => candidate.turnId === turnId,
-          )?.attachmentIds ?? [];
-        return turn?.userText
-          ? deliver(
-              turn.userText,
-              [],
-              attachmentIds,
-              snapshot.timeline.turns.find(
-                (candidate) => candidate.turnId === turnId,
-              )?.localFiles ?? [],
-              turn.fileMentions ?? [],
-            )
-          : Promise.resolve(false);
+        const turn = snapshot.timeline.turns.find(
+          (candidate) => candidate.turnId === turnId,
+        );
+        if (!turn?.userText) return Promise.resolve(false);
+        if (!turn.editorContext) {
+          setSubmissionError(AGENT_RETRY_CONTEXT_UNAVAILABLE);
+          return Promise.resolve(false);
+        }
+        return deliver(
+          turn.userText,
+          [],
+          turn.attachmentIds,
+          turn.localFiles ?? [],
+          turn.fileMentions ?? [],
+          turn.editorContext,
+        );
       },
       selectModel(modelId) {
         if (modelId !== selectedModelId) input.onNewChat(modelId);

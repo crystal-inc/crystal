@@ -121,7 +121,7 @@ describe('tokens canonical ops', () => {
     expect(r.error?.code).toBe('apply-token-failed');
   });
 
-  it('applyToken routes a multi-shadow Token through the composite Workspace target', async () => {
+  it('applyToken routes an Effect Token through the composite Workspace target', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     const detach = attachSceneGraph(page.sceneGraph);
@@ -135,28 +135,17 @@ describe('tokens canonical ops', () => {
       doc.tokenStore.addSet({ id: setId, name: 'shadows', tokens: {} });
       setTestToken(doc.tokenStore, setId, 'shadow.card', {
         name: 'shadow.card',
-        type: 'shadow',
+        type: 'effect',
         value: {
-          type: 'shadow',
-          parts: [
-            {
-              type: 'innerShadow',
-              color: '#ff000080',
-              x: '1',
-              y: '2',
-              blur: '3',
-              spread: '-1',
-              blendMode: 'multiply',
-            },
-            {
-              type: 'dropShadow',
-              color: '#0000ffff',
-              x: '4',
-              y: '5',
-              blur: '6',
-              spread: '0',
-            },
-          ],
+          type: 'effect',
+          parts: {
+            type: 'innerShadow',
+            color: '#ff000080',
+            x: '1',
+            y: '2',
+            radius: '3',
+            spread: '-1',
+          },
         },
       } as never);
     });
@@ -193,9 +182,9 @@ describe('tokens canonical ops', () => {
     const node = page.sceneGraph.getNode(inserted.data!.nodeId)!;
     expect(node.components.effects!.effects).toMatchObject([
       { referenceId: 'shadow-a', type: 'innerShadow', radius: 3 },
-      { referenceId: expect.any(String), type: 'dropShadow', radius: 6 },
     ]);
-    expect(Object.keys(node.components.valueSources!.sources)).toHaveLength(13);
+    expect(node.components.effects!.effects).toHaveLength(1);
+    expect(Object.keys(node.components.valueSources!.sources)).toHaveLength(6);
   });
 
   it('clearTokenBinding returns ok for a node (even with no binding at that target)', async () => {

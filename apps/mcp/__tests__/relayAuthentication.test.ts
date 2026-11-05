@@ -12,6 +12,8 @@ import {
   createRelayFetch,
   authenticateRelay,
 } from '../src/relayAuthentication.js';
+import { RELAY_PROTOCOL_VERSION } from '../src/relayProtocol.js';
+import { fakeRelay } from './_fakeRelay';
 
 test('background reconnect and shutdown never authorize a replacement listener', async () => {
   const key = randomBytes(32).toString('base64url');
@@ -160,6 +162,10 @@ test('a derived bearer cannot authorize another relay of the same installation',
     const identity = await authenticateRelay(config, credential, first.origin);
     assert.ok(identity);
     assert.notEqual(identity.clientToken, credential);
+    const challenge = await (
+      await fetch(first.origin + '/host/challenge')
+    ).json();
+    assert.equal(identity.relayId, challenge.relayId);
     const response = await fetch(second.origin + '/mcp', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + identity.clientToken },
@@ -168,5 +174,50 @@ test('a derived bearer cannot authorize another relay of the same installation',
   } finally {
     await first.close();
     await second.close();
+  }
+});
+
+test('the protocol version is covered by the relay proof', async (t) => {
+  const credential = randomBytes(32).toString('base64url');
+  const config = {
+    origin: 'http://127.0.0.1:0',
+    apiOrigin: 'https://api.crystal.design',
+    hostOrigins: ['tauri://localhost'],
+  };
+  const genuine = await fakeRelay(t, {
+    credential,
+    ...config,
+    signed: RELAY_PROTOCOL_VERSION,
+  });
+  assert.ok(await authenticateRelay(config, credential, genuine));
+  for (const signed of [undefined, RELAY_PROTOCOL_VERSION - 1]) {
+    const tampered = await fakeRelay(t, {
+      credential,
+      ...config,
+      signed,
+      reported: RELAY_PROTOCOL_VERSION,
+    });
+    assert.equal(
+      await authenticateRelay(config, credential, tampered),
+      undefined,
+    );
+  }
+});
+
+test('a real relay reports the current protocol version', async () => {
+  const credential = randomBytes(32).toString('base64url');
+  const relay = await startLocalServer({
+    port: 0,
+    apiOrigin: 'https://api.crystal.design',
+    hostOrigins: ['tauri://localhost'],
+    credential,
+  });
+  try {
+    const status = await (
+      await fetch(relay.origin + '/health?challenge=' + 'a'.repeat(43))
+    ).json();
+    assert.equal(status.protocolVersion, RELAY_PROTOCOL_VERSION);
+  } finally {
+    await relay.close();
   }
 });

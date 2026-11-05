@@ -5,15 +5,18 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
+import { CANDIDATE_RENDER_LIMITS } from '@repo/renderer';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   buildBackgroundRequest,
   buildCreateSessionRequest,
   buildExportRequest,
+  buildSelectionExportRequest,
   buildGeometryRequest,
   buildResizeSurfaceRequest,
   buildSessionRequest,
   buildViewportRequest,
+  detachedViewportDeviceSize,
   buildWaitRequest,
   DETACHED_RENDERER_COMMANDS,
   DETACHED_RENDERER_ERRORS,
@@ -242,6 +245,14 @@ describe('detached renderer wire v2', () => {
       setBackground: ['bgColor', 'dotColor', 'pattern', 'sessionId'],
       nodeExportGeometry: ['contentsOnly', 'id', 'scale', 'sessionId'],
       waitUntilFull: ['maxFrames', 'maxWallTimeMs', 'sessionId'],
+      exportSelection: [
+        'contentsOnly',
+        'format',
+        'nodeIds',
+        'quality',
+        'scale',
+        'sessionId',
+      ],
       exportNode: [
         'contentsOnly',
         'format',
@@ -353,7 +364,15 @@ describe('detached renderer wire v2', () => {
     ).toEqual(fixture.json.responses.settleExhausted);
     expect(
       parseDetachedExportResponse(bytes(fixture.json.responses.exportNodeHex)),
-    ).toEqual(bytes('89504e47'));
+    ).toEqual({
+      bytes: bytes('89504e47'),
+      geometry: {
+        deviceLeft: -3,
+        deviceTop: 7,
+        deviceWidth: 21,
+        deviceHeight: 9,
+      },
+    });
   });
 
   it('pins every JSON-representable limit and stable error', () => {
@@ -374,6 +393,10 @@ describe('detached renderer wire v2', () => {
         rejected: [-1, 0, 8.000001],
       },
       exportQuality: { accepted: [1, 100], rejected: [0, 101] },
+      viewportWorldDimension: {
+        accepted: [0.000001, 1_048_576],
+        rejected: [0, 1_048_577],
+      },
     });
     expect(DETACHED_RENDERER_LIMITS).toEqual({
       combinedResourceEntries: fixture.limits.combinedResourceEntries.accepted,
@@ -386,6 +409,7 @@ describe('detached renderer wire v2', () => {
       surfacePixels: fixture.limits.surfacePixels.accepted,
       viewportScale: fixture.limits.viewportScale.accepted[1],
       exportQuality: fixture.limits.exportQuality.accepted[1],
+      viewportWorldDimension: fixture.limits.viewportWorldDimension.accepted[1],
     });
     expect(fixture.errors).toEqual(DETACHED_RENDERER_ERRORS);
 
@@ -431,6 +455,61 @@ describe('detached renderer wire v2', () => {
     }
   });
 
+  it('bounds a viewport by its device pixels, and its world size only by the world limit', () => {
+    const viewport = (width: number, height: number, scale: number) => ({
+      sessionId: fixture.session.decimal,
+      x: 0,
+      y: 0,
+      scale,
+      width,
+      height,
+      dpr: 1,
+    });
+    expect(DETACHED_RENDERER_LIMITS.viewportWorldDimension).toBe(
+      CANDIDATE_RENDER_LIMITS.maxWorldDimension,
+    );
+    expect(DETACHED_RENDERER_LIMITS.surfaceDimension).toBe(
+      CANDIDATE_RENDER_LIMITS.maxDimension,
+    );
+    expect(DETACHED_RENDERER_LIMITS.surfacePixels).toBe(
+      CANDIDATE_RENDER_LIMITS.maxPixels,
+    );
+    // A tall page: 10 000 world units, drawn at 0.15 → 1 500 device px.
+    expect(buildViewportRequest(viewport(800, 10_000, 0.15))).toEqual(
+      viewport(800, 10_000, 0.15),
+    );
+    expect(buildViewportRequest(viewport(10_000, 800, 0.15))).toEqual(
+      viewport(10_000, 800, 0.15),
+    );
+    for (const world of fixture.limits.viewportWorldDimension.accepted) {
+      expect(() =>
+        buildViewportRequest(viewport(world, 1, 0.000001)),
+      ).not.toThrow();
+    }
+    for (const world of fixture.limits.viewportWorldDimension.rejected) {
+      expect(() => buildViewportRequest(viewport(world, 1, 0.000001))).toThrow(
+        DETACHED_RENDERER_INVALID_PAYLOAD,
+      );
+    }
+    // Device pixels: an axis past 8 192, or an area past the pixel budget.
+    expect(() => buildViewportRequest(viewport(10_000, 800, 1))).toThrow(
+      DETACHED_RENDERER_INVALID_PAYLOAD,
+    );
+    expect(() => buildViewportRequest(viewport(8_192, 8_192, 1))).toThrow(
+      DETACHED_RENDERER_INVALID_PAYLOAD,
+    );
+  });
+
+  it('sizes a viewport surface with the f32 arithmetic the Tauri half checks it with', () => {
+    // f64: ceil(800 × 0.15) = 120; f32 (Rust's set_viewport): ceil(120.00001) = 121.
+    expect(
+      detachedViewportDeviceSize({ width: 800, height: 10_000, scale: 0.15 }),
+    ).toEqual({ width: 121, height: 1_500 });
+    expect(
+      detachedViewportDeviceSize({ width: 20, height: 10, scale: 1 }),
+    ).toEqual({ width: 20, height: 10 });
+  });
+
   it('rejects narrow-field overflow and exact RGBA length mismatches', () => {
     expect(() =>
       packRegisterFont({
@@ -464,4 +543,38 @@ describe('detached renderer wire v2', () => {
       }),
     ).toThrow(fixture.errors.invalidPayload);
   });
+});
+
+it('owns a bounded unique selected-root export request in original order', () => {
+  const nodeIds = [7, 3];
+  const input = {
+    sessionId: fixture.session.decimal,
+    nodeIds,
+    scale: 1,
+    format: 0,
+    quality: 100,
+    contentsOnly: false,
+  };
+  const request = buildSelectionExportRequest(input);
+  nodeIds.reverse();
+  expect(request.nodeIds).toEqual([7, 3]);
+  expect(Object.isFrozen(request.nodeIds)).toBe(true);
+  for (const invalid of [
+    [],
+    [7, 7],
+    Array.from({ length: 33 }, (_, index) => index),
+    [-1],
+    [0x100000000],
+    [0.5],
+  ])
+    expect(() =>
+      buildSelectionExportRequest({ ...input, nodeIds: invalid }),
+    ).toThrow(DETACHED_RENDERER_INVALID_PAYLOAD);
+  expect(
+    buildSelectionExportRequest({
+      ...input,
+      nodeIds: [fixture.binary.registerFont.familyId, 7],
+      contentsOnly: true,
+    }),
+  ).toEqual(fixture.json.requests.exportSelection);
 });

@@ -1,10 +1,12 @@
 import { nextZoomLevel, zoomViewportToPoint } from '@repo/engine/geometry';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import type { CanvasStateBinding } from '../../engine/canvasStateBinding';
+import {
+  mainCanvasViewState,
+  type CanvasStateBinding,
+} from '../../engine/canvasStateBinding';
+import { mainCanvasSession } from '../../workspace/currentMainCanvasSession';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 function zoomTo(targetScale: number, binding?: CanvasStateBinding): void {
@@ -52,11 +54,19 @@ export function zoomTo100(binding?: CanvasStateBinding): void {
 }
 
 export function fitCanvas(): void {
-  focusNodes([...useSceneStore.getState().getRootIds()]);
+  const session = mainCanvasSession.read()?.session;
+  if (session && !session.binding.isCurrent()) return;
+  const ports = session?.binding.state ?? mainCanvasViewState;
+  focusNodes([...ports.scene.getState().getRootIds()], ports, session);
 }
 
 export function fitSelection(): void {
-  focusNodes([
-    ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
-  ]);
+  const session = mainCanvasSession.read()?.session;
+  if (session && !session.binding.isCurrent()) return;
+  const ports = session?.binding.state ?? mainCanvasViewState;
+  focusNodes(
+    [...sceneSelectionNodeIds(ports.selection.getState().selection)],
+    ports,
+    session,
+  );
 }

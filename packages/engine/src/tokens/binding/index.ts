@@ -20,6 +20,7 @@ export {
 export {
   writeResolvedValue,
   resolveAndWriteSource,
+  resolveBindingSourceLiteral,
   type ValueSourceWritePort,
 } from './writeBack';
 export {

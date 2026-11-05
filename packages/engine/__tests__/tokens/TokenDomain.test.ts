@@ -16,6 +16,7 @@ const EXPECTED_TYPES = [
   'borderRadius',
   'strokeWidth',
   'fontSize',
+  'lineHeight',
   'letterSpacing',
   'fontFamily',
   'fontWeight',
@@ -23,14 +24,14 @@ const EXPECTED_TYPES = [
   'textDecoration',
   'boolean',
   'typography',
-  'shadow',
+  'effect',
   'stroke',
 ] as const satisfies readonly TokenType[];
 
 describe('TokenDomain', () => {
   it('exposes the complete concrete catalog once in stable product order', () => {
     expect(TOKEN_DOMAIN.types.map(({ type }) => type)).toEqual(EXPECTED_TYPES);
-    expect(new Set(TOKEN_DOMAIN.types.map(({ type }) => type)).size).toBe(18);
+    expect(new Set(TOKEN_DOMAIN.types.map(({ type }) => type)).size).toBe(19);
     expect(TOKEN_DOMAIN.types.every(({ label }) => label.length > 0)).toBe(
       true,
     );
@@ -184,6 +185,22 @@ describe('TokenDomain', () => {
         },
       ).ok,
     ).toBe(false);
+  });
+
+  it('creates a line-height scale for text without exposing it as a geometry size', () => {
+    const draft = TOKEN_DOMAIN.create('lineHeight');
+    expect(draft).toEqual({
+      type: 'lineHeight',
+      value: { type: 'lineHeight', source: '150%' },
+      complete: true,
+    });
+    expect(TOKEN_DOMAIN.prepare(draft, {})).toMatchObject({ ok: true });
+    expect(TOKEN_DOMAIN.forProperty('text.lineHeight')?.types).toEqual([
+      'number', 'dimension', 'lineHeight',
+    ]);
+    expect(TOKEN_DOMAIN.forProperty('geometry.height')?.types).toEqual([
+      'number', 'dimension', 'sizing',
+    ]);
   });
 
   it('derives Property compatibility from appliesTo', () => {

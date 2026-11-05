@@ -49,7 +49,8 @@ export function buildStarterKit(
   };
 
   const basics = presetId === 'crystal-basics';
-  if (kit.core.length > 0) addSet(basics ? 'core' : kit.name, kit.core);
+  const coreName = kit.modes ? `${kit.name} / Core` : kit.name;
+  if (kit.core.length > 0) addSet(basics ? 'core' : coreName, kit.core);
   if (kit.modes) {
     const lightSetId = addSet(
       basics ? 'light' : `${kit.name} / Light`,

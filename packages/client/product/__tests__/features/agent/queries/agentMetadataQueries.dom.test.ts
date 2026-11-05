@@ -163,3 +163,64 @@ it('does not report ordinary pending or cancelled discovery as an owner reset', 
   finish([summary]);
   release();
 });
+
+it('shares one poller per local library while isolating identical document IDs', async () => {
+  vi.useFakeTimers();
+  const { queries, source } = setup();
+  const first = vi.fn(),
+    second = vi.fn(),
+    firstCanvas = vi.fn();
+  const stopFirst = queries.observeSessions('doc', first, undefined, 'first');
+  const stopCanvas = queries.observeSessions(
+    'doc',
+    firstCanvas,
+    undefined,
+    'first',
+  );
+  const stopSecond = queries.observeSessions(
+    'doc',
+    second,
+    undefined,
+    'second',
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(source.sessions).toHaveBeenCalledTimes(2);
+  await queries.sessions('doc', 'first');
+  await queries.sessions('doc', 'second');
+  expect(source.sessions).toHaveBeenCalledTimes(2);
+  expect(source.sessions).toHaveBeenCalledWith(
+    'doc',
+    expect.any(AbortSignal),
+    'first',
+  );
+  expect(source.sessions).toHaveBeenCalledWith(
+    'doc',
+    expect.any(AbortSignal),
+    'second',
+  );
+  await queries.invalidateSessions('doc', 'first');
+  expect(source.sessions).toHaveBeenCalledTimes(3);
+  stopFirst();
+  stopCanvas();
+  stopSecond();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(source.sessions).toHaveBeenCalledTimes(3);
+});
+
+it('invalidates active hosted and local model catalogues after provider discovery', async () => {
+  const { queries, source, client } = setup();
+  const hosted = new QueryObserver(client, queries.modelsOptions());
+  const local = new QueryObserver(
+    client,
+    queries.modelsOptions('doc', 'library'),
+  );
+  const stopHosted = hosted.subscribe(() => {});
+  const stopLocal = local.subscribe(() => {});
+  await queries.models();
+  await queries.models('doc', 'library');
+  expect(source.models).toHaveBeenCalledTimes(2);
+  await queries.invalidateModels();
+  expect(source.models).toHaveBeenCalledTimes(4);
+  stopHosted();
+  stopLocal();
+});

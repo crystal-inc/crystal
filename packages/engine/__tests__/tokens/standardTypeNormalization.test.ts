@@ -48,10 +48,7 @@ function isEntry(
   return '$value' in node && '$type' in node;
 }
 
-function entryAt(
-  tree: StandardTokenTree,
-  path: string,
-): StandardTokenEntry {
+function entryAt(tree: StandardTokenTree, path: string): StandardTokenEntry {
   let current: StandardTokenTree | StandardTokenEntry = tree;
   for (const segment of path.split('.')) {
     if (isEntry(current)) throw new Error(`Entry before '${segment}'`);
@@ -98,15 +95,15 @@ describe('renamed Token types', () => {
     },
     {
       path: 'elevation.card',
-      type: 'shadow',
+      type: 'effect',
       value: {
-        type: 'shadow',
+        type: 'effect',
         parts: {
           type: 'dropShadow',
           color: '#00000040',
           x: '0',
           y: '4',
-          blur: '8',
+          radius: '8',
           spread: '0',
         },
       },
@@ -128,7 +125,7 @@ describe('renamed Token types', () => {
     // `strokeWidth` keeps DTCG's `dimension` on the wire and names itself in
     // the Crystal extension; `shadow` and `stroke` are the canonical `$type`.
     expect(entryAt(tree, 'stroke.width').$type).toBe('dimension');
-    expect(entryAt(tree, 'elevation.card').$type).toBe('shadow');
+    expect(entryAt(tree, 'elevation.card').$type).toBe('effect');
     expect(entryAt(tree, 'outline.hairline').$type).toBe('stroke');
   });
 
@@ -140,7 +137,7 @@ describe('renamed Token types', () => {
     expect(
       [...tokensByPath(store)].map(([path, token]) => [path, token.type]),
     ).toEqual([
-      ['elevation.card', 'shadow'],
+      ['elevation.card', 'effect'],
       ['outline.hairline', 'stroke'],
       ['stroke.width', 'strokeWidth'],
     ]);
@@ -150,14 +147,13 @@ describe('renamed Token types', () => {
 describe('the Token type catalog', () => {
   const RETIRED = [
     'string',
-    'lineHeight',
     'paragraphSpacing',
     'paragraphIndent',
     'asset',
     'other',
   ] as const;
 
-  it('carries exactly the eighteen types the product models', () => {
+  it('carries exactly the nineteen types the product models', () => {
     expect(TOKEN_DOMAIN.types.map(({ type }) => type)).toEqual([
       'color',
       'number',
@@ -168,6 +164,7 @@ describe('the Token type catalog', () => {
       'borderRadius',
       'strokeWidth',
       'fontSize',
+      'lineHeight',
       'letterSpacing',
       'fontFamily',
       'fontWeight',
@@ -175,12 +172,12 @@ describe('the Token type catalog', () => {
       'textDecoration',
       'boolean',
       'typography',
-      'shadow',
+      'effect',
       'stroke',
     ]);
   });
 
-  it('no longer declares any of the six retired types', () => {
+  it('no longer declares any of the five retired types', () => {
     const declared = new Set(TOKEN_DOMAIN.types.map(({ type }) => type));
     expect(RETIRED.filter((type) => declared.has(type as never))).toEqual([]);
   });
@@ -248,12 +245,12 @@ describe('Tokens Studio spellings', () => {
     leadingLength: entry('lineHeights', '24px'),
     paraGap: entry('paragraphSpacing', 8),
     paraIndent: entry('paragraphIndent', 16),
-    elevation: entry('boxShadow', {
+    elevation: entry('effect', {
       type: 'dropShadow',
       color: '#00000040',
       x: 0,
       y: 4,
-      blur: 8,
+      radius: 8,
       spread: 0,
     }),
     // Retired — reported, never silent.
@@ -286,7 +283,7 @@ describe('Tokens Studio spellings', () => {
       leadingLength: 'dimension',
       paraGap: 'dimension',
       paraIndent: 'dimension',
-      elevation: 'shadow',
+      elevation: 'effect',
       flag: 'boolean',
     });
   });
@@ -313,7 +310,10 @@ describe('Tokens Studio spellings', () => {
       ['leadingRatio', "Converted standard type 'lineHeights' to 'number'"],
       ['leadingLength', "Converted standard type 'lineHeights' to 'dimension'"],
       ['paraGap', "Converted standard type 'paragraphSpacing' to 'dimension'"],
-      ['paraIndent', "Converted standard type 'paragraphIndent' to 'dimension'"],
+      [
+        'paraIndent',
+        "Converted standard type 'paragraphIndent' to 'dimension'",
+      ],
     ]);
   });
 
@@ -345,12 +345,12 @@ describe('Penpot spellings', () => {
     casing: entry('text-case', 'upper'),
     underline: entry('text-decoration', 'underline'),
     turn: entry('rotation', 45),
-    elevation: entry('shadow', {
+    elevation: entry('effect', {
       type: 'dropShadow',
       color: '#00000040',
       x: 0,
       y: 4,
-      blur: 8,
+      radius: 8,
       spread: 0,
     }),
   });
@@ -372,15 +372,18 @@ describe('Penpot spellings', () => {
       casing: 'textCase',
       underline: 'textDecoration',
       turn: 'number',
-      elevation: 'shadow',
+      elevation: 'effect',
     });
   });
 
   it('round-trips a Penpot-shaped document through one colour edit', () => {
     const { store } = importStandard(
       foreignDocument({
-        ...(document as { tokenSets: { set: { tokens: Record<string, StandardTokenEntry> } } })
-          .tokenSets.set.tokens,
+        ...(
+          document as {
+            tokenSets: { set: { tokens: Record<string, StandardTokenEntry> } };
+          }
+        ).tokenSets.set.tokens,
         brand: entry('color', '#000000ff'),
       }),
     );
@@ -415,7 +418,7 @@ describe('Penpot spellings', () => {
 });
 
 describe('DTCG spellings', () => {
-  it("lands a plain DTCG `dimension` on the general Dimension type", () => {
+  it('lands a plain DTCG `dimension` on the general Dimension type', () => {
     const { store } = importStandard(
       foreignDocument({
         gap: entry('dimension', 8),

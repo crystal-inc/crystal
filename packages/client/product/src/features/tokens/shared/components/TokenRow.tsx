@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { rgbaToCss, rgbaToHex8 } from '@repo/paint';
+import { rgbaToCss } from '@repo/paint';
 import {
   compatibleTargetsForToken,
   type BindingTarget,
@@ -8,14 +8,17 @@ import {
 } from '@repo/engine/tokens';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { useSelectedScene } from '@/features/editor/core/hooks';
+import { useTokenTargetSelection } from '../hooks/useTokenTargetSelection';
 import { useApplyToken } from '../hooks';
 import {
   useResolvedColor,
   useResolvedValue,
 } from '@/features/editor/core/values/hooks';
 import type { DisplayColor } from '@/features/editor/core/values/resolve/resolveColorForDisplay';
-import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/format';
+import {
+  formatResolved,
+  tokenValueToSourceText,
+} from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
@@ -103,7 +106,9 @@ function useRowTooltip(
     return {
       tooltip: lines.join('\n'),
       unresolved:
-        color !== null ? color.kind === 'unresolved' : (resolved?.error ?? false),
+        color !== null
+          ? color.kind === 'unresolved'
+          : (resolved?.error ?? false),
     };
   }, [path, token, resolved, color]);
 }
@@ -115,11 +120,7 @@ function resolvedTooltipLine(
 ): string | null {
   if (color !== null) {
     return color.kind === 'color'
-      ? // Eight digits, alpha included: this line is the exact answer, and a
-        // six-digit one would quietly drop a translucent Token's alpha AND
-        // stop matching its own stored literal, so the line below would print
-        // the same value twice.
-        `Resolved: ${rgbaToHex8(color.rgba)}`
+      ? `Resolved: ${formatResolved(color.rgba)}`
       : // Naming the reason is the difference between the panel reporting a
         // problem and the panel shrugging: "unresolved" alone leaves a typo, a
         // disabled Set and a reference loop looking identical.
@@ -190,7 +191,7 @@ export function TokenRow({
   // applies this token to the selection via the best-match binding target.
   // With no selection, falls back to the provided `onClick` (typically opens
   // edit form).
-  const { targets: selectedTargets } = useSelectedScene();
+  const selectedTargets = useTokenTargetSelection();
   const applyToken = useApplyToken();
   // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
   // a token to several explicit targets in ONE labeled transaction. Each
@@ -312,10 +313,7 @@ export function TokenRow({
               renderMenuNode(
                 n,
                 (legs) =>
-                  applyTokenFanout(
-                    { name: path, type: token.type },
-                    legs,
-                  ),
+                  applyTokenFanout({ name: path, type: token.type }, legs),
                 applyToken,
                 { name: path, type: token.type },
                 'apply',

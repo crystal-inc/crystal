@@ -1,3 +1,4 @@
+import { LocalAgentCaptureImageSchema } from '@repo/api-contracts/local-ai/helper';
 import {
   BrowserImageSchema,
   BrowserScreenshotOptionsSchema,
@@ -179,6 +180,46 @@ function pageCaptureFailure(
   return captureFailure('capture-failed');
 }
 
+/** Let native work settle late after cancellation; its hidden session is released immediately. */
+function untilCaptureAborted<T>(
+  work: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) {
+    void work.catch(() => undefined);
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    void work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+function diagnosticImage(value: unknown): {
+  mediaType: 'image/png' | 'image/jpeg';
+  base64: string;
+} {
+  const match =
+    typeof value === 'string'
+      ? /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/]*={0,2})$/.exec(value)
+      : null;
+  const checked = match
+    ? LocalAgentCaptureImageSchema.safeParse({
+        mediaType: match[1],
+        base64: match[2],
+      })
+    : null;
+  if (!checked?.success)
+    throw new Error(
+      'Native capture did not return a bounded diagnostic image.',
+    );
+  return checked.data;
+}
+
 function browserState(value: unknown): BrowserWireState {
   if (!value || typeof value !== 'object') throw invalidEvent();
   const state = value as Record<string, unknown>;
@@ -323,13 +364,15 @@ export function createNativeBrowserHost(
         (typeof cause === 'string' && OPEN_FAILURES[cause]) || 'capture-failed',
       );
     }
-    const close = async () => {
-      // Idempotent natively; a failed close leaves the session to its idle timeout.
-      await invoke('capture_session_close', { sessionId }).catch(
-        () => undefined,
-      );
-      free();
-    };
+    let closing: Promise<void> | undefined;
+    const close = () =>
+      (closing ??= (async () => {
+        // Idempotent natively; a failed close leaves the session to its idle timeout.
+        await invoke('capture_session_close', { sessionId }).catch(
+          () => undefined,
+        );
+        free();
+      })());
     if (typeof sessionId !== 'string') {
       free();
       return captureFailure('capture-failed');
@@ -350,27 +393,69 @@ export function createNativeBrowserHost(
     // open overlays stay out of the capture, and the guest is never restyled under them.
     async capturePage(request: BrowserCaptureRequest) {
       const { signal } = request;
+      if (
+        request.screenshot &&
+        (!Number.isFinite(request.screenshot.maxHeightPx) ||
+          request.screenshot.maxHeightPx < 1 ||
+          request.screenshot.maxHeightPx > 4096)
+      )
+        return captureFailure('limit');
       const opened = await openSession(request.url, request.viewport, signal);
       if (!opened.ok) return opened;
       const { sessionId, viewport, release } = opened;
       try {
-        return capturedResult(
-          await capturePage(captureHost(sessionId), {
-            viewport: { ...viewport, fullHeight: true },
-            limits: CAPTURE_LIMITS,
-            ...(signal ? { signal } : {}),
-            ...(request.rootPath
-              ? {
-                  root: {
-                    path: request.rootPath,
-                    ...(request.rootTag !== undefined
-                      ? { tag: request.rootTag }
-                      : {}),
-                  },
-                }
-              : {}),
-          }),
+        const result = capturedResult(
+          await untilCaptureAborted(
+            capturePage(captureHost(sessionId), {
+              viewport: { ...viewport, fullHeight: true },
+              limits: CAPTURE_LIMITS,
+              ...(signal ? { signal } : {}),
+              ...(request.rootPath
+                ? {
+                    root: {
+                      path: request.rootPath,
+                      ...(request.rootTag !== undefined
+                        ? { tag: request.rootTag }
+                        : {}),
+                    },
+                  }
+                : {}),
+            }),
+            signal,
+          ),
         );
+        if (request.screenshot && result.ok) {
+          signal?.throwIfAborted();
+          // Snapshot only the visible top. Native does not scroll an off-viewport snapshot rect.
+          await untilCaptureAborted(
+            invoke('capture_session_evaluate', {
+              sessionId,
+              source:
+                '() => { window.scrollTo({ left: 0, top: 0, behavior: "instant" }); return null; }',
+              argJson: 'null',
+              timeoutMs: CAPTURE_LIMITS.maxEvaluateMs,
+            }),
+            signal,
+          );
+          const image = await untilCaptureAborted(
+            invoke('capture_session_snapshot', {
+              sessionId,
+              rect: {
+                x: 0,
+                y: 0,
+                width: viewport.width,
+                height: Math.min(
+                  viewport.height,
+                  Math.floor(request.screenshot.maxHeightPx),
+                ),
+              },
+            }),
+            signal,
+          );
+          signal?.throwIfAborted();
+          return { ...result, screenshot: diagnosticImage(image) };
+        }
+        return result;
       } catch (error) {
         return pageCaptureFailure(error, signal);
       } finally {

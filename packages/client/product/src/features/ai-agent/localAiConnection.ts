@@ -1,10 +1,12 @@
-import { devTrace } from '@repo/shared';
+import { devTrace, nextUntilAborted, traceAgentTransport } from '@repo/shared';
 import type { ApiClient } from '@/shared/api/client';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { LocalAiHost } from '@/platform';
+import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import {
   LocalAiAssignmentSchema,
   LocalAiDeviceFrameSchema,
+  type LocalAiAssignment,
 } from '@repo/api-contracts';
 
 type ConnectionBinding = { deviceId: string; connectionId: string };
@@ -15,42 +17,33 @@ export interface LocalAiConnection {
   current(): ConnectionBinding | null;
 }
 
-const STREAM_END: IteratorResult<unknown> = { done: true, value: undefined };
-
-/**
- * The end of a connection's stream, reached when its request aborts. Aborting
- * the request is not enough on its own: WebKit leaves a read on an aborted
- * streaming response pending, so a connection that waited for the transport
- * to end its stream could never finish disposing.
- */
-function streamEnd(
-  iterator: AsyncIterator<unknown>,
-  signal: AbortSignal,
-): Promise<IteratorResult<unknown>> {
-  return new Promise((resolve) => {
-    const stop = () => {
-      void iterator.return?.().catch(() => undefined);
-      resolve(STREAM_END);
-    };
-    if (signal.aborted) stop();
-    else signal.addEventListener('abort', stop, { once: true });
-  });
-}
-
 /** Owns one authenticated device connection and its publication receipts. */
 export function createLocalAiConnection({
   host,
   session,
   api,
   onDisconnected,
+  beforeAssignment,
+  principals,
 }: {
   host: LocalAiHost;
   session: BrowserAuthSession;
   api: ApiClient;
   onDisconnected?: () => void;
+  beforeAssignment?(assignment: LocalAiAssignment): boolean;
+  /** Shared with the on-device agent: the helper stays bound while it holds the principal. */
+  principals?: HelperPrincipalLease;
 }): LocalAiConnection {
   let disposed = false;
   let boundUser: string | null = null;
+  let releasePrincipal: (() => Promise<void>) | undefined;
+  /** Retire this connection's principal; with a lease, only once no other holder remains. */
+  const unbind = async (): Promise<void> => {
+    const release = releasePrincipal;
+    releasePrincipal = undefined;
+    if (release) await release();
+    else if (!principals || principals.idle()) await host.bindPrincipal(null);
+  };
   let active: ConnectionBinding | null = null;
   let opening: Promise<ConnectionBinding> | null = null;
   let controller: AbortController | null = null;
@@ -82,33 +75,76 @@ export function createLocalAiConnection({
       assignment.fence.connectionId !== binding.connectionId
     )
       throw new Error('LOCAL_AI_STALE_ASSIGNMENT');
+    // Stop applies only to this host turn. Settlement replays committed receipts.
+    const mayExecute = () =>
+      assignment.settlementOnly || beforeAssignment?.(assignment) !== false;
+    if (!mayExecute()) return;
     const key = JSON.stringify(assignment.fence);
-    if (owned.has(key)) return;
+    // Settlement can arrive as soon as a failed execution is retired remotely.
+    // Wait for its local reader to release ownership; never drop that receipt drain.
+    while (owned.has(key)) {
+      if (!assignment.settlementOnly) return;
+      await owned.get(key)!.catch(() => undefined);
+      signal.throwIfAborted();
+      if (!samePrincipal(userId, sessionId) || active !== binding) return;
+    }
+    const trace = {
+      assignmentId: assignment.fence.assignmentId,
+      operationId:
+        assignment.command.kind === 'session.run-turn'
+          ? assignment.command.turn.requestId
+          : undefined,
+    };
+    traceAgentTransport('webview.assignment-received', trace);
     const work = (async () => {
       try {
         if (!assignment.settlementOnly) {
+          traceAgentTransport('webview.claim-start', trace);
           const claimed = await api.localAi.claim(assignment.fence);
-          if (claimed.stage === 'terminal') return;
+          traceAgentTransport('webview.claim-end', trace);
+          if (claimed.stage === 'terminal' || !mayExecute()) return;
           await api.localAi.started(assignment.fence);
+          traceAgentTransport('webview.started-end', trace);
         }
+        if (!mayExecute()) return;
         for await (const publication of host.execute(assignment, signal)) {
           if (!samePrincipal(userId, sessionId) || active !== binding)
             throw new Error('LOCAL_AI_STALE_CONNECTION');
+          const publicationTrace = { ...trace, sequence: publication.sequence };
+          traceAgentTransport('webview.publish-start', publicationTrace);
           const receipt = await api.localAi.publish(publication, { signal });
+          traceAgentTransport('webview.publish-end', publicationTrace);
           if (receipt.lastSequence !== publication.sequence)
             throw new Error('LOCAL_AI_BAD_RECEIPT');
+          traceAgentTransport('webview.ack-start', publicationTrace);
           await host.acknowledge(publication.fence, publication.sequence);
+          traceAgentTransport('webview.ack-end', publicationTrace);
         }
       } catch (error) {
+        traceAgentTransport('webview.assignment-failed', trace);
         if (!signal.aborted) {
           const diagnostic = {
             assignmentId: assignment.fence.assignmentId,
             command: assignment.command.kind,
-            code: error instanceof Error && /^LOCAL_AI_[A-Z0-9_]{1,96}$/.test(error.message)
-              ? error.message : 'LOCAL_AI_EXECUTION_FAILED',
+            code:
+              error instanceof Error &&
+              /^LOCAL_AI_[A-Z0-9_]{1,96}$/.test(error.message)
+                ? error.message
+                : 'LOCAL_AI_EXECUTION_FAILED',
           };
           devTrace('design-agent.local-assignment-failed', () => diagnostic);
           console.error('Local AI assignment failed', diagnostic);
+          if (samePrincipal(userId, sessionId) && active === binding) {
+            try {
+              await api.localAi.executionFailed(assignment.fence, {
+                signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+              });
+            } catch {
+              // A broken reporting channel must reconnect instead of leaving
+              // an apparently healthy device with an orphaned started assignment.
+              if (!signal.aborted && active === binding) controller?.abort();
+            }
+          }
         }
         throw error;
       }
@@ -131,7 +167,9 @@ export function createLocalAiConnection({
             throw new Error('LOCAL_AI_LOGIN_REQUIRED');
           const { userId, sessionId } = snapshot.principal;
           if (boundUser !== userId) {
+            releasePrincipal ??= principals?.hold(userId);
             await host.bindPrincipal(userId);
+            principals?.noteBound(userId);
             boundUser = userId;
           }
           if (disposed || !samePrincipal(userId, sessionId))
@@ -161,8 +199,7 @@ export function createLocalAiConnection({
             { signal: abort.signal },
           );
           const iterator = stream[Symbol.asyncIterator]();
-          const ended = streamEnd(iterator, abort.signal);
-          const nextFrame = () => Promise.race([iterator.next(), ended]);
+          const nextFrame = () => nextUntilAborted(iterator, abort.signal);
           const first = await nextFrame();
           const connected = first.done
             ? null
@@ -196,7 +233,8 @@ export function createLocalAiConnection({
               const wasActive = active === binding;
               if (wasActive) active = null;
               abort.abort();
-              if (wasActive && !disposed && samePrincipal(userId, sessionId)) onDisconnected?.();
+              if (wasActive && !disposed && samePrincipal(userId, sessionId))
+                onDisconnected?.();
               await Promise.allSettled(owned.values());
             }
           })();
@@ -206,7 +244,7 @@ export function createLocalAiConnection({
           controller?.abort();
           controller = null;
           active = null;
-          await host.bindPrincipal(null).catch(() => undefined);
+          await unbind().catch(() => undefined);
           boundUser = null;
           throw error;
         }
@@ -222,14 +260,14 @@ export function createLocalAiConnection({
       disposed = true;
       controller?.abort();
       active = null;
-      await host.bindPrincipal(null).catch(() => undefined);
+      await unbind().catch(() => undefined);
       await Promise.allSettled(
         [opening, processing, ...owned.values()].filter(
           (value) => value !== null,
         ),
       );
       // A bind already in flight may finish after the first retirement.
-      await host.bindPrincipal(null).catch(() => undefined);
+      await unbind().catch(() => undefined);
       boundUser = null;
     },
   };

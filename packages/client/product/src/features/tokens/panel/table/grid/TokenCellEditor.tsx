@@ -18,6 +18,7 @@ import { tokenValueToSourceText } from '@/features/editor/core/values/resolve/fo
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import { countNoun } from '@/shared/utils/countNoun';
 import { tokenTypeSummary } from '../../../shared/domain/tokenAuthoring';
+import { parseColorSource } from '../../../shared/domain/colorSource';
 import { useTokenDraft } from '../../../shared/hooks';
 import type { CellDirection } from '../domain/tableNavigation';
 import { CELL_INPUT } from './cellStyles';
@@ -234,9 +235,13 @@ export function TokenCellEditor({
         text={text}
         onTextChange={(next) => {
           setText(next);
+          const color =
+            token.value.type === 'color'
+              ? parseColorSource(next, token.value.source)
+              : null;
           draft.setValue({
             ...draft.value,
-            source: numeric ? next.trim() : next,
+            source: color?.ok ? color.value : numeric ? next.trim() : next,
           } as TokenValue);
         }}
         onCommit={() => undefined}

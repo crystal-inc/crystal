@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
+import { OverlayProvider } from '@repo/ui-kit/overlays';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
 import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
@@ -9,7 +10,10 @@ import {
   useProductRuntimeContext,
   type ProductRuntimeContext,
 } from '@/features/product-access/ProductAccessProvider';
-import { useProductCapability } from '@/features/product-access/useProductAccess';
+import {
+  useProductCapability,
+  useDeviceAgentAvailable,
+} from '@/features/product-access/useProductAccess';
 import { FullAccessRequired } from '@/features/product-access/ProductCapabilityBoundary';
 import { createAcquisitionContext } from '@/shared/acquisition/createAcquisitionContext';
 import { useRetireProductQueries } from '@/features/auth/queries/useRetireProductQueries';
@@ -203,7 +207,7 @@ function AppRoutes({
   const authenticated = auth.session.getSnapshot();
   const identity = useProductRuntimeContext();
   const collaboration = useProductCapability('collaboration');
-  const ai = useProductCapability('crystal-ai');
+  const ai = useDeviceAgentAvailable();
   const cloud = useProductCapability('cloud-projects');
   if (identity.kind === 'online' && authenticated.status !== 'authenticated')
     return null;
@@ -774,32 +778,33 @@ function ProductServiceAcquisition({
     <productServices.Provider
       acquire={async (signal) => {
         signal.throwIfAborted();
-        const stopFull = full
-          ? await getClientHost().startFullServices?.(signal)
-          : undefined;
+        const stopDeviceServices =
+          await getClientHost().startDeviceServices?.(signal);
         let services: ProductServices;
         try {
           signal.throwIfAborted();
           services = composition.createServices(context, queryClient);
         } catch (error) {
-          stopFull?.();
+          stopDeviceServices?.();
           throw error;
         }
         return {
           value: services,
           release: () => {
-            const stoppingFull = Promise.resolve(stopFull?.());
+            const stoppingDeviceServices = Promise.resolve(
+              stopDeviceServices?.(),
+            );
             retireQueries();
             if (transitions)
               transitions.retain(
                 async () => {
-                  await stoppingFull;
+                  await stoppingDeviceServices;
                   await services.dispose?.();
                 },
                 () => services.exportRecovery?.() ?? Promise.resolve(),
               );
             else
-              void stoppingFull
+              void stoppingDeviceServices
                 .then(() => services.dispose?.())
                 .catch(() => {});
           },
@@ -836,6 +841,7 @@ function MountedProduct({
       createWorkspaceDocumentService({
         session: auth.session,
         apiUrl: env.VITE_API_URL,
+        // No on-device agent here: only the account's services lease its principal.
         localLibrary: getClientHost().localLibrary,
       }),
     [services.documents, auth.session],
@@ -855,9 +861,10 @@ function MountedProduct({
       createDocumentSync={full ? services.createDocumentSync : undefined}
     >
       <WorkspaceDocumentsProvider service={documents}>
-        <AgentSessionProvider service={full ? services.agent : undefined}>
+        {/* Pro's agent serves hosted and local documents; Free's only local ones. */}
+        <AgentSessionProvider service={services.agent}>
           <ProductEditorLifetime auth={auth} documents={documents}>
-            {full && services.agent ? <AgentDiscoveryStartup /> : null}
+            {services.agent ? <AgentDiscoveryStartup /> : null}
             <WorkspaceCatalogProvider service={services.workspaceCatalog}>
               <WorkspacePreviewRuntimeProvider
                 service={services.workspacePreview}
@@ -883,5 +890,9 @@ function MountedProduct({
 }
 
 export function ProductApp({ composition }: ProductAppProps) {
-  return <ProductRuntime composition={composition} />;
+  return (
+    <OverlayProvider>
+      <ProductRuntime composition={composition} />
+    </OverlayProvider>
+  );
 }

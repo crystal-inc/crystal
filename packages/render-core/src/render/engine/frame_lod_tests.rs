@@ -92,6 +92,7 @@ fn label_threshold_updates_composition_without_changing_scene_tiles() {
             color: 0x9747FFFF,
             align: ChromeLabelAlign::Start,
             text: "Component label".into(),
+            pill: None,
         });
         let before = state.bake_factors.clone();
         compose(&mut state);

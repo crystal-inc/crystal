@@ -713,3 +713,86 @@ describe('agent timeline', () => {
     });
   });
 });
+
+describe('device recovery status', () => {
+  it.each(['turn.completed', 'turn.failed', 'turn.cancelled'] as const)(
+    'clears recovery after %s and ignores late recovery statuses',
+    (kind) => {
+      const active = fold(
+        event(1, { kind: 'turn.started', ordinal: 1 }),
+        event(2, { kind: 'device.recovery', status: 'running' }),
+      );
+      expect(active.turns[0]).toMatchObject({
+        phase: 'running',
+        recovering: true,
+      });
+      const terminal: AgentSessionEventPayload =
+        kind === 'turn.failed'
+          ? { kind, code: 'device-recovery-unavailable' }
+          : kind === 'turn.completed'
+            ? { kind }
+            : { kind: 'turn.cancelled' };
+      const settled = foldAgentEvents(active, [
+        event(3, terminal),
+        event(4, { kind: 'device.recovery', status: 'running' }),
+      ]);
+      expect(settled.turns[0]).toMatchObject({ recovering: false });
+      expect(settled.turns[0]?.phase).not.toBe('running');
+    },
+  );
+  it('ends recovery on its explicit completion while the turn continues', () => {
+    const timeline = fold(
+      event(1, { kind: 'turn.started', ordinal: 1 }),
+      event(2, { kind: 'device.recovery', status: 'running' }),
+      event(3, { kind: 'device.recovery', status: 'completed' }),
+    );
+    expect(timeline.turns[0]).toMatchObject({
+      phase: 'running',
+      recovering: false,
+    });
+    expect(timeline.turns[0]?.items).toEqual([]);
+  });
+});
+
+it('tracks recovery on the affected child and ignores recovery after that child ends', () => {
+  const timeline = fold(
+    event(1, { kind: 'turn.started', ordinal: 1 }),
+    event(2, {
+      kind: 'agent.spawned',
+      childSessionId: 'child',
+      childTurnId: 'child-turn',
+      toolCallId: 'spawn',
+      index: 0,
+      frameId: null,
+      name: 'Hero',
+      brief: 'Create hero',
+      modelId: 'local',
+    }),
+    event(3, { kind: 'turn.started', ordinal: 1 }, 'child-turn', ['child']),
+    event(4, { kind: 'device.recovery', status: 'running' }, 'child-turn', [
+      'child',
+    ]),
+  );
+  expect(timeline.turns[0]?.recovering).toBeUndefined();
+  expect(timeline.turns[0]?.items[0]).toMatchObject({
+    kind: 'child',
+    recovering: true,
+    done: false,
+  });
+  const settled = foldAgentEvents(timeline, [
+    event(
+      5,
+      { kind: 'turn.failed', code: 'device-recovery-unavailable' },
+      'child-turn',
+      ['child'],
+    ),
+    event(6, { kind: 'device.recovery', status: 'running' }, 'child-turn', [
+      'child',
+    ]),
+  ]);
+  expect(settled.turns[0]?.items[0]).toMatchObject({
+    kind: 'child',
+    recovering: false,
+    done: true,
+  });
+});

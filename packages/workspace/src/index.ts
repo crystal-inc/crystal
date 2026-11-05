@@ -221,9 +221,12 @@ export {
   propagateAllValueSources,
   captureValueSourceResolutions,
   propagateChangedValueSources,
+  reconcileValueSources,
+  type ValueSourceInvalidation,
   setPropertySource,
   setPropertySources,
   getNodeAwareResolutionSnapshot,
+  toPropertySourceTokenSnapshot,
   renameTokenWithConsumers,
   renameTokensWithConsumersBatch,
   type CreateTokenFailure,
@@ -260,3 +263,5 @@ export {
   type WorkspaceRef,
   type WorkspaceOrigin,
 } from './doc/WorkspaceRef';
+
+export { mergeHooks } from './doc/WorkspacePages';

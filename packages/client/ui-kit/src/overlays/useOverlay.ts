@@ -2,13 +2,17 @@ import { useLayoutEffect, useMemo } from 'react';
 import {
   useFloating,
   useInteractions,
-  useDismiss,
   useRole,
   autoUpdate,
+  useFloatingNodeId,
   type Placement,
   type UseFloatingReturn,
 } from './floating';
 import { overlayMiddleware } from './overlayMiddleware';
+import {
+  useOverlayInteractions,
+  type OverlayDismissOptions,
+} from './useOverlayInteractions';
 
 export interface OverlayVirtualAnchor {
   readonly contextElement?: HTMLElement;
@@ -30,11 +34,9 @@ type Interactions = ReturnType<typeof useInteractions>;
  * can't name across the pnpm symlink layout when inferring.
  */
 export interface UseOverlayReturn {
-  refs: UseFloatingReturn['refs'];
+  nodeId: string | undefined;
   /** Callback ref for the floating element. Use `ref={setFloating}` directly. */
   setFloating: UseFloatingReturn['refs']['setFloating'];
-  /** Callback ref for an element anchor (when not using the `anchor` option). */
-  setReference: UseFloatingReturn['refs']['setReference'];
   floatingStyles: UseFloatingReturn['floatingStyles'];
   context: UseFloatingReturn['context'];
   getReferenceProps: Interactions['getReferenceProps'];
@@ -57,15 +59,14 @@ export interface UseOverlayOptions {
    * value, never a throwaway rect.
    */
   anchor: OverlayAnchor | null;
+  /** Interaction owner, independent of a virtual or static positioning anchor. */
+  trigger?: HTMLElement | null;
   placement?: Placement;
   role?: 'menu' | 'listbox' | 'dialog' | 'tooltip';
   gap?: number;
   viewportPadding?: number;
   /** Defaults: escapeKey true, outsidePress true. */
-  dismiss?: {
-    escapeKey?: boolean;
-    outsidePress?: boolean | ((event: MouseEvent) => boolean);
-  };
+  dismiss?: OverlayDismissOptions;
 }
 
 /**
@@ -79,18 +80,21 @@ export function useOverlay({
   open,
   onOpenChange,
   anchor,
+  trigger,
   placement,
   role = 'dialog',
   gap,
   viewportPadding,
   dismiss,
 }: UseOverlayOptions): UseOverlayReturn {
+  const nodeId = useFloatingNodeId();
   const middleware = useMemo(
     () => overlayMiddleware({ gap, viewportPadding }),
     [gap, viewportPadding],
   );
 
   const floating = useFloating({
+    nodeId,
     open,
     onOpenChange,
     placement,
@@ -100,39 +104,40 @@ export function useOverlay({
 
   const { refs } = floating;
 
-  // Element anchors use the live reference; virtual/rect/point anchors go
-  // through setPositionReference. A null anchor (trigger not mounted yet)
-  // skips positioning — without this guard a `?? new DOMRect()` fallback in a
-  // caller would loop the effect.
+  // Floating UI keeps DOM interaction and positioning references separately.
+  // Reconcile both: setReference alone cannot replace an old virtual anchor.
   useLayoutEffect(() => {
-    if (!anchor) return;
-    if (anchor instanceof HTMLElement) {
-      refs.setReference(anchor);
-      return;
+    let positionReference: HTMLElement | OverlayVirtualAnchor | null = null;
+    if (anchor && 'getBoundingClientRect' in anchor) {
+      positionReference = anchor;
+    } else if (anchor) {
+      const rect =
+        anchor instanceof DOMRect
+          ? anchor
+          : new DOMRect(anchor.x, anchor.y, 0, 0);
+      positionReference = { getBoundingClientRect: () => rect };
     }
-    if ('getBoundingClientRect' in anchor) {
-      refs.setPositionReference(anchor);
-      return;
-    }
-    const rect =
-      anchor instanceof DOMRect
-        ? anchor
-        : new DOMRect(anchor.x, anchor.y, 0, 0);
-    refs.setPositionReference({ getBoundingClientRect: () => rect });
-  }, [anchor, refs]);
+    const domReference =
+      positionReference instanceof HTMLElement
+        ? positionReference
+        : (positionReference?.contextElement ?? null);
+    refs.setReference(trigger ?? domReference);
+    refs.setPositionReference(positionReference);
+  }, [anchor, trigger, refs]);
 
-  const dismissInteraction = useDismiss(floating.context, {
-    escapeKey: dismiss?.escapeKey ?? true,
-    outsidePress: dismiss?.outsidePress ?? true,
-  });
+  const dismissInteraction = useOverlayInteractions(
+    floating.context,
+    nodeId,
+    dismiss,
+    role !== 'tooltip',
+  );
   const roleInteraction = useRole(floating.context, { role });
 
   const interactions = useInteractions([dismissInteraction, roleInteraction]);
 
   return {
-    refs: floating.refs,
+    nodeId,
     setFloating: floating.refs.setFloating,
-    setReference: floating.refs.setReference,
     floatingStyles: floating.floatingStyles,
     context: floating.context,
     getReferenceProps: interactions.getReferenceProps,

@@ -16,6 +16,10 @@ import {
 } from '@repo/engine/scene';
 import { projectedSceneGraph } from './projectedSceneGraph';
 import { projectedComponentIndex } from './projectedComponentIndex';
+import {
+  projectInstanceLayoutNode,
+  type InstanceTextLayoutProjection,
+} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 export type EffectiveTransformPatches = ReadonlyMap<
   string,
@@ -23,6 +27,8 @@ export type EffectiveTransformPatches = ReadonlyMap<
 >;
 
 export interface ResolvedInstanceGeometryGraph extends SceneGraphLike {
+  /** Call-local admission outcomes; the geometry coordinator owns rescheduling. */
+  readonly textProjection?: InstanceTextLayoutProjection;
   /** First instance whose occurrence projection exceeded the shared budget. */
   /** Resolution reads overrides, variants and possibly another page without exact source permits. */
   readonly hasUnprovedGeometryInput: (nodeId: string) => boolean;
@@ -149,6 +155,8 @@ export function resolvedInstanceGeometryGraph(input: {
   readonly components: ComponentIndexReader;
   /** Caller-owned aggregate guard for all instance roots projected by this view. */
   readonly workBudget?: InstanceTreeWorkBudget;
+  /** One caller-owned text admission ledger for this read view. */
+  readonly textProjection?: InstanceTextLayoutProjection;
 }): ResolvedInstanceGeometryGraph {
   const components = projectedComponentIndex(
     input.pageId,
@@ -171,6 +179,14 @@ export function resolvedInstanceGeometryGraph(input: {
       components,
       instanceId: id,
       workBudget,
+      projectLayoutNode: (node, occurrenceKey, sourceNode) =>
+        projectInstanceLayoutNode(
+          input.textProjection,
+          id,
+          node,
+          occurrenceKey,
+          sourceNode,
+        ),
     });
     if (result.status === 'rejected') rejectedInstanceId ??= id;
     const node = result.status === 'resolved' ? result.tree.root.node : source;
@@ -178,6 +194,7 @@ export function resolvedInstanceGeometryGraph(input: {
     return node;
   });
   return Object.assign(graph, {
+    textProjection: input.textProjection,
     rejectedInstanceId: () => rejectedInstanceId,
     hasUnprovedGeometryInput: (id: string) =>
       isInstanceGeometryInput(input.graph, id),

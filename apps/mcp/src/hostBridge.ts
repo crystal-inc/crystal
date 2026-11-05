@@ -10,11 +10,15 @@ import {
   type McpExecutionPort,
   type McpToolResult,
 } from '@repo/api-contracts/mcp-host/relay';
-import type {
-  McpHostBinding,
-  VerifiedMcpHost,
+import {
+  localMcpHostAuthorizationSchema,
+  type McpHostBinding,
+  type VerifiedMcpHost,
+  type LocalMcpHostAuthorization,
+  type LocalMcpHostScope,
 } from '@repo/api-contracts/mcp-host/authority';
 import { HostAccessError } from './access.js';
+import { verifyLocalHostAuthorization } from './localHostAuthorization.js';
 
 const digest = (value: string) =>
   createHash('sha256').update(value).digest('hex');
@@ -29,12 +33,31 @@ type Pending = {
   resolve(result: McpToolResult): void;
   reject(error: Error): void;
 };
+type Authority =
+  | { kind: 'hosted'; grant: string }
+  | { kind: 'local'; authorization: LocalMcpHostAuthorization };
+type Principal = { userId: string; sessionId: string; expiresAt: number } & (
+  | { kind: 'hosted'; sessionGeneration: number }
+  | { kind: 'local'; localScope: LocalMcpHostScope }
+);
+function samePrincipal(left: Principal, right: Principal): boolean {
+  return (
+    left.userId === right.userId &&
+    left.sessionId === right.sessionId &&
+    left.kind === right.kind &&
+    (left.kind === 'hosted'
+      ? right.kind === 'hosted'
+      : right.kind === 'local' &&
+        left.localScope.libraryId === right.localScope.libraryId &&
+        left.localScope.documentId === right.localScope.documentId)
+  );
+}
 type Host = {
   hostId: string;
   surface: 'app' | 'plugin';
-  grant: string;
+  authority: Authority;
   key: string;
-  principal: VerifiedMcpHost;
+  principal: Principal;
   scope: ReturnType<typeof createCacheScope>;
   queue: HostCommand[];
   pending: Map<string, Pending>;
@@ -44,7 +67,7 @@ type Host = {
   };
 };
 type Caller = {
-  principal?: { userId: string; sessionId: string };
+  principal?: Principal;
   readonly served: Set<Host>;
 };
 function json(response: ServerResponse, status: number, value: unknown) {
@@ -75,6 +98,7 @@ async function body(request: IncomingMessage) {
 }
 export function createHostBridge(options: {
   origin(): string;
+  localCredential?: string;
   trace?(event: string, hostCount: number, detail?: string): void;
   allowedOrigins?(): readonly string[];
   verify(
@@ -89,6 +113,54 @@ export function createHostBridge(options: {
   const relayId = randomUUID();
   function binding(hostId: string): McpHostBinding {
     return { relayId, hostId, relayOrigin: options.origin() };
+  }
+  async function verify(
+    authority: Authority,
+    expectedBinding: McpHostBinding,
+    signal?: AbortSignal,
+  ): Promise<Principal> {
+    if (authority.kind === 'local') {
+      const claims = verifyLocalHostAuthorization(
+        options.localCredential ?? '',
+        authority.authorization,
+        expectedBinding,
+        Date.now(),
+      );
+      return {
+        kind: 'local',
+        userId: claims.scope.userId,
+        sessionId: claims.scope.sessionId,
+        localScope: claims.scope,
+        expiresAt: claims.expiresAt,
+      };
+    }
+    const verified = await options.verify(
+      authority.grant,
+      expectedBinding,
+      signal,
+    );
+    return {
+      kind: 'hosted',
+      userId: verified.userId,
+      sessionId: verified.sessionId,
+      sessionGeneration: verified.sessionGeneration,
+      expiresAt: verified.expiresAt,
+    };
+  }
+  function authorityFrom(input: Record<string, unknown>): Authority {
+    if ('authorization' in input) {
+      if ('grant' in input)
+        throw new HostAccessError('Invalid Crystal host authority.', 401);
+      const parsed = localMcpHostAuthorizationSchema.safeParse(
+        input.authorization,
+      );
+      if (!parsed.success)
+        throw new HostAccessError('Invalid Crystal local host authority.', 401);
+      return { kind: 'local', authorization: parsed.data };
+    }
+    if (typeof input.grant !== 'string' || input.grant.length > 128)
+      throw new HostAccessError('Invalid Crystal host authority.', 401);
+    return { kind: 'hosted', grant: input.grant };
   }
   function remove(
     host: Host,
@@ -120,8 +192,7 @@ export function createHostBridge(options: {
     if (
       !caller?.principal ||
       !host.pending.has(command.callId) ||
-      caller.principal.userId !== host.principal.userId ||
-      caller.principal.sessionId !== host.principal.sessionId
+      !samePrincipal(caller.principal, host.principal)
     )
       return false;
     caller.served.add(host);
@@ -140,8 +211,7 @@ export function createHostBridge(options: {
         const live = await authorized(host);
         if (
           caller.principal &&
-          live.principal.userId === caller.principal.userId &&
-          live.principal.sessionId === caller.principal.sessionId &&
+          samePrincipal(live.principal, caller.principal) &&
           hosts.get(live.key) === live
         )
           push(live, { kind: 'release-connection', connectionId });
@@ -149,16 +219,12 @@ export function createHostBridge(options: {
     );
   }
   async function authorized(host: Host, signal?: AbortSignal): Promise<Host> {
-    const grant = host.grant;
+    const authority = host.authority;
     const expected = host.principal;
     try {
-      const principal = await options.verify(
-        grant,
-        binding(host.hostId),
-        signal,
-      );
+      const principal = await verify(authority, binding(host.hostId), signal);
       if (
-        host.grant !== grant &&
+        host.authority !== authority &&
         !scope.disposed &&
         hosts.get(host.key) === host
       )
@@ -166,15 +232,16 @@ export function createHostBridge(options: {
       if (
         scope.disposed ||
         hosts.get(host.key) !== host ||
-        principal.userId !== expected.userId ||
-        principal.sessionId !== expected.sessionId ||
-        principal.sessionGeneration !== expected.sessionGeneration
+        !samePrincipal(principal, expected) ||
+        (principal.kind === 'hosted' &&
+          expected.kind === 'hosted' &&
+          principal.sessionGeneration !== expected.sessionGeneration)
       )
         throw new HostAccessError('Crystal host authorization ended.', 401);
       return host;
     } catch (error) {
       if (
-        host.grant !== grant &&
+        host.authority !== authority &&
         !scope.disposed &&
         hosts.get(host.key) === host
       )
@@ -229,18 +296,11 @@ export function createHostBridge(options: {
         throw new McpToolError('The MCP client connection ended.');
       options.trace?.('call', hosts.size, name);
       context.signal.throwIfAborted();
-      if (
-        caller.principal &&
-        (caller.principal.userId !== host.principal.userId ||
-          caller.principal.sessionId !== host.principal.sessionId)
-      )
+      if (caller.principal && !samePrincipal(caller.principal, host.principal))
         throw new McpToolError(
           'Crystal account or host session changed. Start a new MCP session.',
         );
-      caller.principal ??= {
-        userId: host.principal.userId,
-        sessionId: host.principal.sessionId,
-      };
+      caller.principal ??= host.principal;
       if (host.pending.size >= 32)
         throw new McpToolError(
           'Crystal host is busy. Wait for pending work to finish.',
@@ -348,22 +408,20 @@ export function createHostBridge(options: {
           const input = await body(request);
           if (
             Object.keys(input).some(
-              (key) => !['hostId', 'surface', 'grant'].includes(key),
+              (key) =>
+                !['hostId', 'surface', 'grant', 'authorization'].includes(key),
             ) ||
             typeof input.hostId !== 'string' ||
             !/^[0-9a-f-]{36}$/i.test(input.hostId) ||
             !['app', 'plugin'].includes(String(input.surface)) ||
-            typeof input.grant !== 'string' ||
-            input.grant.length > 128
+            ('authorization' in input && input.surface !== 'app')
           )
             throw new HostAccessError(
               'Invalid Crystal host registration.',
               400,
             );
-          const principal = await options.verify(
-            input.grant,
-            binding(input.hostId),
-          );
+          const authority = authorityFrom(input);
+          const principal = await verify(authority, binding(input.hostId));
           if (scope.disposed)
             throw new HostAccessError('Crystal host bridge is closing.', 503);
           const owners = [...hosts.values()];
@@ -373,7 +431,18 @@ export function createHostBridge(options: {
               409,
             );
           for (const host of owners)
-            if (host.hostId === input.hostId) remove(host);
+            if (host.hostId === input.hostId) {
+              if (
+                host.principal.kind !== principal.kind ||
+                (principal.kind === 'local' &&
+                  !samePrincipal(host.principal, principal))
+              )
+                throw new HostAccessError(
+                  'Crystal host registration changed its session.',
+                  401,
+                );
+              remove(host);
+            }
           if (hosts.size >= 8)
             throw new HostAccessError('Crystal host capacity reached.', 503);
           const hostToken = randomBytes(32).toString('base64url');
@@ -382,7 +451,7 @@ export function createHostBridge(options: {
           const host: Host = {
             hostId: input.hostId,
             surface: input.surface === 'app' ? 'app' : 'plugin',
-            grant: input.grant,
+            authority,
             principal,
             key,
             scope: owned,
@@ -398,27 +467,32 @@ export function createHostBridge(options: {
         if (path === '/host/renew' && request.method === 'POST') {
           const input = await body(request);
           if (
-            Object.keys(input).some((key) => key !== 'grant') ||
-            typeof input.grant !== 'string' ||
-            input.grant.length > 128
+            Object.keys(input).some(
+              (key) => !['grant', 'authorization'].includes(key),
+            )
           )
             throw new HostAccessError('Invalid Crystal host renewal.', 400);
-          const principal = await options.verify(
-            input.grant,
-            binding(host.hostId),
-          );
-          if (
-            scope.disposed ||
-            hosts.get(host.key) !== host ||
-            principal.userId !== host.principal.userId ||
-            principal.sessionId !== host.principal.sessionId ||
-            principal.sessionGeneration < host.principal.sessionGeneration
-          )
+          const authority = authorityFrom(input);
+          if (authority.kind !== host.authority.kind)
+            throw new HostAccessError(
+              'Crystal host renewal changed its authority.',
+              401,
+            );
+          const principal = await verify(authority, binding(host.hostId));
+          const unchanged =
+            (principal.kind === 'local' &&
+              samePrincipal(principal, host.principal)) ||
+            (principal.kind === 'hosted' &&
+              host.principal.kind === 'hosted' &&
+              principal.userId === host.principal.userId &&
+              principal.sessionId === host.principal.sessionId &&
+              principal.sessionGeneration >= host.principal.sessionGeneration);
+          if (scope.disposed || hosts.get(host.key) !== host || !unchanged)
             throw new HostAccessError(
               'Crystal host renewal changed its session.',
               401,
             );
-          host.grant = input.grant;
+          host.authority = authority;
           host.principal = principal;
           options.trace?.('renewed', hosts.size);
           json(response, 200, { expiresAt: principal.expiresAt });

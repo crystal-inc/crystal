@@ -4,6 +4,7 @@ import {
   createAgentSessionService,
   type AgentRequestCapture,
 } from '@/features/agent/application/agentSessionService';
+import { fakeAgentEventsMany } from '../_agentEventsMany';
 
 it.each(['reader-reset', 'account-retirement'] as const)(
   'a noncooperative old stream cannot bind or publish after %s',
@@ -18,19 +19,21 @@ it.each(['reader-reset', 'account-retirement'] as const)(
     const cancelTurn = vi.fn();
     const agent = {
       cancelTurn,
-      events: async (_value: unknown, { signal }: { signal: AbortSignal }) =>
-        ++opens === 1
-          ? (async function* () {
-              const event = await late;
-              delivered = true;
-              yield event;
-            })()
-          : (async function* () {
-              await new Promise((resolve) =>
-                signal.addEventListener('abort', resolve, { once: true }),
-              );
-              yield* [];
-            })(),
+      eventsMany: fakeAgentEventsMany(
+        async (_value: unknown, { signal }: { signal: AbortSignal }) =>
+          ++opens === 1
+            ? (async function* () {
+                const event = await late;
+                delivered = true;
+                yield event;
+              })()
+            : (async function* () {
+                await new Promise((resolve) =>
+                  signal.addEventListener('abort', resolve, { once: true }),
+                );
+                yield* [];
+              })(),
+      ),
     };
     const request: AgentRequestCapture = {
       api: { agent } as unknown as AgentRequestCapture['api'],

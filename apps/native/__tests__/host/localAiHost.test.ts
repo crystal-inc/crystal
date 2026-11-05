@@ -63,8 +63,10 @@ it('delivers only matching sequenced publications and never exposes provider rec
   for await (const event of host.execute(
     assignment,
     new AbortController().signal,
-  ))
+  )) {
     events.push(event);
+    await host.acknowledge(event.fence, event.sequence);
+  }
   expect(events.map((event) => event.event.kind)).toEqual([
     'bounded-event',
     'completed',
@@ -73,6 +75,9 @@ it('delivers only matching sequenced publications and never exposes provider rec
     'local_ai_execute',
     expect.objectContaining({ assignment, channel: expect.any(Object) }),
   );
+  expect(
+    invoke.mock.calls.filter(([command]) => command === 'local_ai_cancel'),
+  ).toEqual([]);
 });
 
 it('accepts a contiguous receipt replay after an acknowledged prefix', async () => {
@@ -115,6 +120,93 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
     events.push(event);
   expect(events.map(({ sequence }) => sequence)).toEqual([2, 3]);
 });
+
+it.each(
+  (
+    [
+      'publication-response-lost',
+      'helper-ack-failed',
+      'consumer-return',
+    ] as const
+  ).flatMap((failure) =>
+    ['bounded-turn', 'native-turn'].map((mode) => ({ failure, mode })),
+  ),
+)(
+  'cancels only the $mode terminal reader when its consumer stops after $failure',
+  async ({ failure, mode }) => {
+    const ownedAssignment =
+      mode === 'bounded-turn'
+        ? assignment
+        : {
+            ...assignment,
+            command: {
+              kind: 'agent-turn' as const,
+              workspaceId: 'agent',
+              sessionId: 'session',
+              inputId: 'native-input',
+              deadlineAtMs: Date.now() + 60_000,
+              userContent: [
+                { kind: 'text' as const, text: 'Edit the document' },
+              ],
+              appendInstructions: 'Use Crystal tools',
+              model: 'native-model',
+              toolSession: {
+                url: 'https://api.example.test/agent-turn-tools/turn/mcp',
+                bearer: 'turn-token',
+              },
+            },
+          };
+    const error = new Error(failure);
+    const invoke = vi.fn(
+      async (command: string, args?: Record<string, unknown>) => {
+        if (command === 'local_ai_execute') {
+          const channel = args?.channel as { onmessage(value: unknown): void };
+          channel.onmessage({
+            version: 1,
+            requestId: args?.requestId,
+            sequence: 1,
+            payload: {
+              kind: 'publication',
+              publication: {
+                fence: assignment.fence,
+                sequence: 1,
+                event: { kind: 'completed', outcome: 'completed' },
+              },
+            },
+          });
+        }
+        if (command === 'local_ai_acknowledge') throw error;
+        return null;
+      },
+    );
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    const consume = async () => {
+      for await (const publication of host.execute(
+        ownedAssignment,
+        new AbortController().signal,
+      )) {
+        if (failure === 'consumer-return') return;
+        if (failure === 'publication-response-lost') throw error;
+        await host.acknowledge(publication.fence, publication.sequence);
+      }
+    };
+
+    if (failure === 'consumer-return') await consume();
+    else await expect(consume()).rejects.toBe(error);
+
+    expect(
+      invoke.mock.calls.filter(([command]) => command === 'local_ai_cancel'),
+    ).toEqual([['local_ai_cancel', { fence: assignment.fence }]]);
+    expect(
+      invoke.mock.calls.filter(
+        ([command]) => command === 'local_ai_acknowledge',
+      ),
+    ).toHaveLength(failure === 'helper-ack-failed' ? 1 : 0);
+    expect(invoke).not.toHaveBeenCalledWith('local_ai_dispose');
+  },
+);
 
 it.each(['no-terminal-frame', 'cancel-unavailable'] as const)(
   'releases a pending publication on connection abort when the helper has %s',

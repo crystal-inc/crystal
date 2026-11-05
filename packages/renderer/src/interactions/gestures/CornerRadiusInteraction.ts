@@ -8,6 +8,7 @@ import {
 } from '@repo/shared';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { countedResolveSceneTarget } from '../helpers/countedResolveSceneTarget';
+import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import {
   affineBoxCenter,
   getRotatedCornersWorld,
@@ -69,6 +70,11 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   private cornerHandles() {
     const resolved = this.resolveSelectedTarget();
     if (resolved === null) return [];
+    if (resolved.rootInstance !== undefined)
+      return buildResolvedCornerRadiusHitHandles(
+        resolved,
+        this.context.state.getViewport(),
+      );
     // Match the drawn knobs during property previews. Presence gestures use
     // committed transforms as their decoding base; LocalScene does not.
     const useLocalGeometry =
@@ -124,12 +130,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   private resolveTarget(target: SceneTarget): ResolvedSceneTarget | null {
     return (
       countedResolveSceneTarget({
-        pageId: this.context.state.getActivePageId(),
-        graph: effectiveSceneGraph(
-          this.context.state.getGraph(),
-          this.context.localScene,
-        ),
-        components: this.context.state.getComponentIndex(),
+        ...drawnSceneRead(this.context),
         target,
       }) ?? null
     );

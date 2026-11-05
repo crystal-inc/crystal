@@ -1,7 +1,25 @@
 import type { Ref } from 'react';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import type { FieldTokenBinding } from './useFieldTokenBinding';
+
+const BACKGROUND_FADE_SIZE = '2px';
+const LEADING_FADE_MASK = edgeFadeMask('to right', BACKGROUND_FADE_SIZE, '0px');
+const TRAILING_FADE_MASK = edgeFadeMask(
+  'to right',
+  '0px',
+  BACKGROUND_FADE_SIZE,
+);
+
+export type FieldTokenTriggerSurface = 'field' | 'panel';
+
+const SURFACE_BACKGROUND: Record<FieldTokenTriggerSurface, string> = {
+  field:
+    'linear-gradient(var(--panel-input-bg), var(--panel-input-bg)), linear-gradient(var(--panel-bg), var(--panel-bg)), var(--app-surface-bg)',
+  panel:
+    'linear-gradient(var(--panel-bg), var(--panel-bg)), var(--app-surface-bg)',
+};
 
 /**
  * Where the trigger sits. The absolute placements reserve no layout width, so
@@ -43,6 +61,8 @@ interface FieldTokenTriggerProps {
   readonly placement?: FieldTokenTriggerPlacement;
   /** Where the picker hangs; defaults to the trigger itself. */
   readonly anchor?: () => DOMRect;
+  /** Match the field beneath the trigger, or the panel behind a standalone label. */
+  readonly surface?: FieldTokenTriggerSurface;
   readonly className?: string;
 }
 
@@ -62,9 +82,12 @@ export function FieldTokenTrigger({
   pinned = false,
   placement = 'value-start',
   anchor,
+  surface = 'field',
   className,
 }: FieldTokenTriggerProps) {
   const bound = binding.boundPath;
+  const fadeAtStart = placement === 'end';
+  const backgroundMask = fadeAtStart ? LEADING_FADE_MASK : TRAILING_FADE_MASK;
   return (
     <button
       ref={triggerRef}
@@ -92,7 +115,24 @@ export function FieldTokenTrigger({
         className,
       )}
     >
-      <SelectPoint3d aria-hidden='true' size={12} strokeWidth={1.5} />
+      <span
+        aria-hidden='true'
+        className={cn(
+          'pointer-events-none absolute inset-y-0 rounded-sm',
+          fadeAtStart ? '-left-px right-0' : 'left-0 -right-px',
+        )}
+        style={{
+          background: SURFACE_BACKGROUND[surface],
+          maskImage: backgroundMask,
+          WebkitMaskImage: backgroundMask,
+        }}
+      />
+      <SelectPoint3d
+        aria-hidden='true'
+        size={12}
+        strokeWidth={1.5}
+        className='relative'
+      />
     </button>
   );
 }

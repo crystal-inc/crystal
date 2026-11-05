@@ -12,6 +12,7 @@ import type {
 import type { CandidateRenderRequiredResourceV1 } from '../../src/render-core/candidateRenderContracts';
 import {
   createFrozenSceneResourceSource,
+  isVerifiedSceneResourceSource,
   type FrozenSceneFontResourceV1,
   type FrozenSceneImageResourceV1,
 } from '../../src/render-core/SceneResourceSource';
@@ -116,6 +117,15 @@ function orderedResourceBundle() {
 }
 
 describe('createFrozenSceneResourceSource', () => {
+  it('certifies only validated sources, not lookalike or proxy sources', () => {
+    const bundle = resourceBundle();
+    const source = createFrozenSceneResourceSource(bundle);
+    expect(isVerifiedSceneResourceSource(source)).toBe(true);
+    expect(isVerifiedSceneResourceSource({ ...source })).toBe(false);
+    expect(isVerifiedSceneResourceSource(new Proxy(source, {}))).toBe(false);
+    expect(() => createFrozenSceneResourceSource({ ...bundle, images: bundle.images.map(image => ({ ...image, bytes: [99] })) })).toThrow(/hash mismatch/);
+  });
+
   it('S1 exposes the frozen resource source constructor', () => {
     // Mutation caught: remove or rename the public constructor.
     expect(createFrozenSceneResourceSource).toBeTypeOf('function');

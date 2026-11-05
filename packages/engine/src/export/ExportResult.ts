@@ -214,13 +214,21 @@ export function createExportReportBuilder(): ExportReportBuilder {
  * {@link ExportReport}: a failed export still reports what it managed per element
  * before stopping.
  */
+/** Exact device-pixel framing produced alongside a node raster's encoded bytes. */
+export interface RasterExportGeometry {
+  readonly deviceLeft: number;
+  readonly deviceTop: number;
+  readonly deviceWidth: number;
+  readonly deviceHeight: number;
+}
+
 export type ExportResult =
-  | { readonly ok: true; readonly bytes: Uint8Array; readonly report: ExportReport }
+  | { readonly ok: true; readonly bytes: Uint8Array; readonly report: ExportReport; readonly geometry?: RasterExportGeometry }
   | { readonly ok: false; readonly error: ExportError; readonly report: ExportReport };
 
 /** Construct a successful {@link ExportResult}. */
-export function exportOk(bytes: Uint8Array, report: ExportReport): ExportResult {
-  return { ok: true, bytes, report };
+export function exportOk(bytes: Uint8Array, report: ExportReport, geometry?: RasterExportGeometry): ExportResult {
+  return { ok: true, bytes, report, ...(geometry ? { geometry } : {}) };
 }
 
 /** Construct a failed {@link ExportResult} — the partial report rides along. */

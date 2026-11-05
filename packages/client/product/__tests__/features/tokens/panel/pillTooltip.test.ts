@@ -15,7 +15,7 @@ describe('pillTooltip', () => {
     ).toEqual([
       'brand.primary',
       'Value: {palette.blue.600}',
-      'Resolved: #0000ffff',
+      'Resolved: #0000ff',
       'Set: acme-colors',
     ]);
   });

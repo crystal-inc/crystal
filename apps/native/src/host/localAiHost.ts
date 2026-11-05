@@ -1,3 +1,4 @@
+import { traceAgentTransport } from '@repo/shared';
 import {
   LocalAiHelperEnvelopeSchema,
   ProviderConnectionRequestSchema,
@@ -8,6 +9,7 @@ import {
   LocalFileRequestSchema,
   AgentModelDiscoverySchema,
   BrowserExecutionSchema,
+  BrowserInputSchema,
   type BrowserExecute,
   type BrowserInput,
   type CodeProject,
@@ -106,6 +108,45 @@ export function createNativeLocalAiHost(
     if (disposed) throw nativeError('DISPOSED');
   };
 
+  const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+      work
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', abort));
+    });
+  const executeBrowserWorkspace = async (
+    workspaceId: string,
+    ownerId: string,
+    input: BrowserInput,
+    operationId: string,
+    signal?: AbortSignal,
+  ) => {
+    available();
+    const entry = browsers.get(workspaceId);
+    if (!entry || principal !== ownerId || entry.principalId !== ownerId)
+      throw new Error(
+        'workspace-unavailable: open this workspace in Crystal with this account',
+      );
+    LocalAiIdSchema.parse(operationId);
+    const checked = BrowserInputSchema.parse(input);
+    const active = AbortSignal.any([
+      identityLifetime.signal,
+      entry.lifetime.signal,
+      AbortSignal.timeout(30_000),
+      ...(signal ? [signal] : []),
+    ]);
+    active.throwIfAborted();
+    const result = await untilAborted(
+      entry.execute(checked, operationId, active),
+      active,
+    );
+    active.throwIfAborted();
+    available();
+    return BrowserExecutionSchema.parse(result);
+  };
   const openProjectPreview = async (
     workspaceId: string,
     projectId: string,
@@ -138,7 +179,10 @@ export function createNativeLocalAiHost(
       ...(signal ? [signal] : []),
     ]);
     active.throwIfAborted();
-    await entry.open(result.project, active);
+    await untilAborted(
+      Promise.resolve(entry.open(result.project, active)),
+      active,
+    );
     active.throwIfAborted();
     available();
   };
@@ -156,6 +200,18 @@ export function createNativeLocalAiHost(
       codeProject: (workspaceId, input, operationId, signal) =>
         host.codeProject!(workspaceId, input, operationId, signal),
     }),
+    executeBrowserWorkspace,
+    async openCodeProjectPreview(workspaceId, principalId, project, signal) {
+      await openProjectPreview(
+        workspaceId,
+        project.id,
+        { project },
+        principalId,
+        identityLifetime.signal,
+        projectWorkspaces.get(workspaceId),
+        signal,
+      );
+    },
     async localFile(input) {
       available();
       const identitySignal = identityLifetime.signal;
@@ -471,6 +527,15 @@ export function createNativeLocalAiHost(
       available();
       signal.throwIfAborted();
       const assignment = LocalAiAssignmentSchema.parse(rawAssignment);
+      const trace = {
+        assignmentId: assignment.fence.assignmentId,
+        operationId:
+          assignment.command.kind === 'session.run-turn'
+            ? assignment.command.turn.requestId
+            : assignment.command.kind === 'agent-turn'
+              ? assignment.command.inputId
+              : undefined,
+      };
       const requestId = crypto.randomUUID();
       const browserTokens = new Set<string>();
       const identitySignal = identityLifetime.signal;
@@ -483,6 +548,7 @@ export function createNativeLocalAiHost(
       let expectedSequence: number | null = null;
       let error: Error | null = null;
       let ended = false;
+      let terminalAccepted = false;
       const queue: import('@repo/api-contracts').LocalAiPublication[] = [];
       let wake: (() => void) | null = null;
       const notify = () => {
@@ -516,30 +582,13 @@ export function createNativeLocalAiHost(
                 | null = null;
               let failure: string | null = null;
               try {
-                const entry = browsers.get(request.workspaceId);
-                if (
-                  !entry ||
-                  entry.principalId !== principal ||
-                  entry.principalId !== assignment.principalId
-                )
-                  throw new Error(
-                    'workspace-unavailable: open this workspace in Crystal with this account',
-                  );
-                const bounded = AbortSignal.any([
-                  signal,
-                  identitySignal,
-                  entry.lifetime.signal,
-                  AbortSignal.timeout(30_000),
-                ]);
-                bounded.throwIfAborted();
-                result = BrowserExecutionSchema.parse(
-                  await entry.execute(
-                    request.input,
-                    request.operationId,
-                    bounded,
-                  ),
+                result = await executeBrowserWorkspace(
+                  request.workspaceId,
+                  assignment.principalId,
+                  request.input,
+                  request.operationId,
+                  AbortSignal.any([signal, identitySignal]),
                 );
-                bounded.throwIfAborted();
               } catch (cause) {
                 failure =
                   cause instanceof Error
@@ -580,6 +629,11 @@ export function createNativeLocalAiHost(
           )
             throw nativeError('INVALID_PUBLICATION');
           expectedSequence = frame.sequence + 1;
+          traceAgentTransport('webview.publication-received', {
+            ...trace,
+            sequence: frame.sequence,
+            queueDepth: queue.length,
+          });
           queue.push(frame.payload.publication);
           if (frame.payload.publication.event.kind === 'completed')
             ended = true;
@@ -600,6 +654,7 @@ export function createNativeLocalAiHost(
       };
       signal.addEventListener('abort', cancel, { once: true });
       try {
+        traceAgentTransport('webview.native-execute-dispatched', trace);
         await invoke('local_ai_execute', {
           assignment,
           requestId,
@@ -638,6 +693,9 @@ export function createNativeLocalAiHost(
             )
               projectChanged(assignment.principalId);
             yield publication;
+            // Resuming the reader confirms the consumer finished publication/ACK.
+            // Merely receiving a terminal frame cannot release the helper's waiter.
+            if (publication.event.kind === 'completed') terminalAccepted = true;
           }
           signal.throwIfAborted();
           if (error) throw error;
@@ -648,7 +706,7 @@ export function createNativeLocalAiHost(
         }
       } finally {
         signal.removeEventListener('abort', cancel);
-        if (!ended || error !== null) cancel();
+        if (!terminalAccepted || error !== null) cancel();
       }
     },
     async acknowledge(fence, sequence) {

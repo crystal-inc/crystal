@@ -1,7 +1,18 @@
+import { LocalAiNativeToolActivitySchema } from './native-tool-activity';
+export {
+  LocalAiNativeToolActivitySchema,
+  LocalAiImageObservationSchema,
+  type LocalAiNativeToolActivity,
+  type LocalAiImageObservation,
+} from './native-tool-activity';
+import {
+  NativeUserContentPartSchema,
+  NativeTurnEventSchema,
+} from './native-turn';
 import { AgentFileMentionSchema } from '../agent/fileMentions';
 import { ContextCompactionActivitySchema } from '../agent/context-compaction';
 import { z } from 'zod';
-import { AgentLocalFileSchema, LocalFilePathSchema } from './files';
+import { AgentLocalFileSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import {
   CodeProjectCallSchema,
@@ -20,6 +31,8 @@ export const LOCAL_AI_LIMITS = Object.freeze({
   envelopeBytes: 48 * 1024 * 1024,
   chunkBytes: 64 * 1024,
   textCharacters: 1_000_000,
+  // Shared design policy accompanies native turns; syntax and examples remain on demand.
+  nativeInstructionsCharacters: 32_000,
 });
 const counter = z.number().int().nonnegative().safe();
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -49,7 +62,11 @@ export const LocalAiTurnSchema = z
           .object({
             role: z.enum(['system', 'user', 'assistant', 'tool']),
             content: text,
-            fileMentions: z.array(AgentFileMentionSchema).max(8).readonly().optional(),
+            fileMentions: z
+              .array(AgentFileMentionSchema)
+              .max(8)
+              .readonly()
+              .optional(),
             localFiles: z
               .array(AgentLocalFileSchema)
               .max(8)
@@ -59,7 +76,11 @@ export const LocalAiTurnSchema = z
               .array(
                 z
                   .object({
-                    mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+                    mediaType: z.enum([
+                      'image/png',
+                      'image/jpeg',
+                      'image/webp',
+                    ]),
                     base64: z
                       .string()
                       .min(1)
@@ -116,9 +137,61 @@ export const LocalAiSessionContinuitySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ephemeral') }).strict(),
   z.object({ kind: z.literal('conversation'), id: LocalAiIdSchema }).strict(),
 ]);
-export type LocalAiSessionContinuity = z.infer<typeof LocalAiSessionContinuitySchema>;
+export type LocalAiSessionContinuity = z.infer<
+  typeof LocalAiSessionContinuitySchema
+>;
 
 export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('agent-turn'),
+      workspaceId: LocalAiIdSchema,
+      sessionId: LocalAiIdSchema,
+      inputId: LocalAiIdSchema,
+      // Accepted from older backends for compatibility; native helpers ignore this task deadline.
+      deadlineAtMs: z.number().int().positive().safe().optional(),
+      conversation: LocalAiIdSchema.optional(),
+      userContent: z.array(NativeUserContentPartSchema).max(1024).readonly(),
+      appendInstructions: z.string().max(LOCAL_AI_LIMITS.nativeInstructionsCharacters),
+      model: LocalAiIdSchema,
+      effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+      toolSession: z
+        .object({
+          url: z
+            .string()
+            .url()
+            .max(4096)
+            .refine((value) => {
+              const url = new URL(value);
+              return (
+                (url.protocol === 'https:' ||
+                  (url.protocol === 'http:' &&
+                    ['localhost', '127.0.0.1', '[::1]'].includes(
+                      url.hostname,
+                    ))) &&
+                !url.username &&
+                !url.password &&
+                !url.search &&
+                !url.hash
+              );
+            }),
+          bearer: z.string().min(1).max(512),
+          toolNames: z.array(LocalAiIdSchema).max(128).readonly().optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal('agent-turn.cancel'), inputId: LocalAiIdSchema })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('agent-turn.steer'),
+      inputId: LocalAiIdSchema,
+      messageId: LocalAiIdSchema,
+      userContent: z.array(NativeUserContentPartSchema).max(1024).readonly(),
+    })
+    .strict(),
   BrowserCallSchema.extend({ kind: z.literal('browser.execute') }),
   CodeProjectCallSchema.extend({ kind: z.literal('project.execute') }),
   z
@@ -162,33 +235,6 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type LocalAiCommand = z.infer<typeof LocalAiCommandSchema>;
-export const LocalAiImageObservationSchema = z
-  .object({
-    kind: z.literal('image'),
-    references: z.array(z.string().min(1).max(4096)).min(1).max(4).readonly(),
-    path: LocalFilePathSchema,
-    deviceId: LocalAiIdSchema.optional(),
-  })
-  .strict();
-export type LocalAiImageObservation = z.infer<
-  typeof LocalAiImageObservationSchema
->;
-
-/** Provider-owned execution is progress, with references to live files for image observations. */
-export const LocalAiNativeToolActivitySchema = z
-  .object({
-    kind: z.literal('native-tool.activity'),
-    provider: z.enum(['claude', 'codex']),
-    callId: LocalAiIdSchema.max(256),
-    name: z.string().regex(/^[A-Za-z0-9_.:/-]{1,48}$/),
-    status: z.enum(['running', 'completed', 'failed']),
-    artifact: LocalAiImageObservationSchema.optional(),
-  })
-  .strict();
-export type LocalAiNativeToolActivity = z.infer<
-  typeof LocalAiNativeToolActivitySchema
->;
-
 export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
   ContextCompactionActivitySchema,
   LocalAiNativeToolActivitySchema,
@@ -276,6 +322,15 @@ export const LocalAiFailureCodeSchema = z.enum([
   'STALE_CONTROL_FENCE',
 ]);
 export const LocalAiEventSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('native-input-deferred'),
+      messageIds: z.array(LocalAiIdSchema).min(1).max(64).readonly(),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal('native-event'), event: NativeTurnEventSchema })
+    .strict(),
   z
     .object({ kind: z.literal('file.chunk'), base64: z.string().max(400_000) })
     .strict(),
@@ -513,7 +568,12 @@ export const LocalAiEnvelopeSchema = z
           error: z.literal('UNAVAILABLE').optional(),
         })
         .strict(),
-      z.object({ kind: z.literal('ok') }).strict(),
+      z
+        .object({
+          kind: z.literal('ok'),
+          legacyHistoryRetained: z.literal(true).optional(),
+        })
+        .strict(),
       z
         .object({
           kind: z.literal('error'),
@@ -524,6 +584,8 @@ export const LocalAiEnvelopeSchema = z
             'UNAVAILABLE',
             'UNCERTAIN',
             'UNAUTHORIZED',
+            'TOO_LARGE',
+            'NOT_OPEN',
           ]),
         })
         .strict(),

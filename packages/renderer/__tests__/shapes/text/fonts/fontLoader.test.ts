@@ -181,6 +181,11 @@ describe('FontLoader', () => {
     await loader.ensureFontLoaded('SomeUnknownFont', 400, false);
     expect(fetcher).not.toHaveBeenCalled();
     expect(loader.getLoadState('SomeUnknownFont', 400, false)).toBe('idle');
+    // The no-op is stated, not inferred: the manifest does not know it.
+    expect(loader.knowsFamily('SomeUnknownFont')).toBe(false);
+    expect(
+      loader.knowsFamily(BUILTIN_SAMPLE_MANIFEST.entries[0]!.family),
+    ).toBe(true);
   });
 
   it('fetch failure marks slot failed and re-throws', async () => {

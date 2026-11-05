@@ -1,4 +1,6 @@
 import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
+import { workspaceRefKey } from '@repo/workspace';
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { agentQueryKeys } from './queryKeys';
@@ -8,16 +10,20 @@ const openedSessionModelKey = (documentId: string, sessionId: string) =>
 
 /** Cache operations shared by the editor shell and agent chat. */
 export function useAgentQueryCache() {
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const key = binding ? workspaceRefKey(binding.ref) : undefined;
+  const documentId = binding?.ref.workspaceId;
   const queryClient = useQueryClient();
   const service = useOptionalAgentSessionService();
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const scoped = (id: string) => (id === documentId && key ? key : id);
+    return {
       openedSessionModel(
         documentId: string,
         sessionId: string,
       ): string | undefined {
         return queryClient.getQueryData<string>(
-          openedSessionModelKey(documentId, sessionId),
+          openedSessionModelKey(scoped(documentId), sessionId),
         );
       },
       rememberOpenedSessionModel(
@@ -26,15 +32,20 @@ export function useAgentQueryCache() {
         modelId: string,
       ): void {
         queryClient.setQueryData(
-          openedSessionModelKey(documentId, sessionId),
+          openedSessionModelKey(scoped(documentId), sessionId),
           modelId,
         );
       },
       refreshSessions(documentId: string): Promise<void> {
+        const libraryId =
+          binding?.ref.workspaceId === documentId &&
+          binding.ref.origin.kind === 'local'
+            ? binding.ref.origin.libraryId
+            : undefined;
         return service
-          ? service.queries.invalidateSessions(documentId)
+          ? service.queries.invalidateSessions(documentId, libraryId)
           : queryClient.invalidateQueries({
-              queryKey: agentQueryKeys.sessions(documentId),
+              queryKey: agentQueryKeys.sessions(scoped(documentId)),
             });
       },
       removeUndoableTurn(sessionId: string, turnId: string): void {
@@ -48,7 +59,6 @@ export function useAgentQueryCache() {
           queryKey: agentQueryKeys.undoableTurns(sessionId),
         });
       },
-    }),
-    [queryClient, service],
-  );
+    };
+  }, [queryClient, documentId, key, service, binding]);
 }

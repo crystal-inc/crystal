@@ -94,6 +94,7 @@
 
 .markdown-content [data-ai-chat-tail] {
   animation: var(--sd-animation) var(--sd-duration) var(--sd-easing) both;
+  animation-delay: var(--ai-chat-reveal-delay, 0ms);
 }
 
 @supports (mask-image: linear-gradient(to right, #000, transparent)) {

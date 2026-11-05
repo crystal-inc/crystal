@@ -1,3 +1,4 @@
+import { parseOnboardingState } from '../../../services/nativeRuntime/onboardingState.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -386,4 +387,105 @@ test('public canvas pointer receipt waits for trusted delivery and retires its l
     assert.fail('expected skipped receipt');
   assert.equal(skipped.status, 'skipped');
   clean();
+});
+
+test('native onboarding observation executes the same settled public state logic without page driver execution', async () => {
+  const question = 'Question 1: What will you create?';
+  let heading = 'What will you create?';
+  let enabled = true;
+  let hit: unknown;
+  let dashboard = false;
+  let skipY = 10;
+  let scrolls = 0;
+  const form = {
+    querySelectorAll(selector: string) {
+      if (selector === 'button') return [button];
+      assert.equal(selector, 'fieldset:not([inert])');
+      return [{ querySelector: () => ({ textContent: heading }) }];
+    },
+  };
+  const button = {
+    textContent: 'Skip',
+    isConnected: true,
+    parentElement: form,
+    getBoundingClientRect: () => ({
+      x: 10,
+      y: skipY,
+      width: 80,
+      height: 30,
+      bottom: skipY + 30,
+    }),
+    scrollIntoView() {
+      scrolls++;
+      skipY = 10;
+    },
+    matches: () => enabled,
+    contains: () => false,
+  };
+  hit = button;
+  const observe = async () =>
+    parseOnboardingState(
+      await runInNewContext(
+        `(function () { ${NATIVE_PAGE_RUNTIME_SCRIPT} }).apply(null, request)`,
+        {
+          request: ['onboarding-state', {}],
+          innerHeight: 500,
+          requestAnimationFrame: (callback: () => void) => callback(),
+          document: {
+            querySelector(selector: string) {
+              if (selector.includes('Dashboard navigation'))
+                return dashboard ? { getClientRects: () => [{}] } : null;
+              if (selector.includes('Onboarding progress'))
+                return { getAttribute: () => question };
+              assert.equal(selector, 'form[aria-label="Account onboarding"]');
+              return form;
+            },
+            elementFromPoint: () => hit,
+          },
+        },
+      ),
+    );
+  assert.equal((await observe()).kind, 'onboarding-state');
+  assert.deepEqual(await observe(), {
+    kind: 'onboarding-state',
+    dashboard: false,
+    question,
+    skipReady: true,
+    skipNeedsScroll: false,
+  });
+  heading = 'Previous exiting question';
+  assert.equal((await observe()).skipReady, false);
+  heading = 'What will you create?';
+  enabled = false;
+  assert.equal((await observe()).skipReady, false);
+  enabled = true;
+  hit = {};
+  assert.equal((await observe()).skipReady, false);
+  hit = button;
+  skipY = 600;
+  assert.equal((await observe()).skipReady, false);
+  assert.equal((await observe()).skipNeedsScroll, true);
+  assert.equal(
+    skipY,
+    600,
+    'observing an offscreen Skip must preserve scroll position',
+  );
+  assert.equal(scrolls, 0, 'only an explicit action may scroll onboarding');
+  dashboard = true;
+  assert.deepEqual(await observe(), {
+    kind: 'onboarding-state',
+    dashboard: true,
+    question: null,
+    skipReady: false,
+    skipNeedsScroll: false,
+  });
+  assert.throws(() =>
+    parseNativePageRuntimeResult('onboarding-state', {
+      kind: 'onboarding-state',
+      dashboard: true,
+      question: null,
+      skipReady: true,
+      skipNeedsScroll: false,
+    }),
+  );
 });

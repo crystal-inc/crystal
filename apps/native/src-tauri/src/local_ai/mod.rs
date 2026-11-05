@@ -10,7 +10,7 @@ pub use process::LocalAiProcessState;
 pub(crate) use process::{stop_child, verify_manifest};
 
 use serde_json::{json, Value};
-use tauri::{ipc::Channel, State};
+use tauri::{ipc::Channel, Manager, State};
 
 async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str) -> Result<Value, String> {
     let result = state.request(payload).await?;
@@ -26,6 +26,7 @@ pub async fn local_ai_bind_principal(tools: State<'_, repository_tools::Reposito
     tools.bind(principal_id.as_deref());
     files.bind(principal_id.as_deref());
     expect_kind(&state, json!({"kind":"bind-principal","principalId":principal_id}), "ok").await?;
+    state.note_principal(principal_id);
     Ok(())
 }
 
@@ -60,6 +61,45 @@ pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Ch
     state.execute(request_id, assignment, channel).await
 }
 
+/// One request to the on-device design agent's RPC contract. Every frame of the answer
+/// (`agent-rpc-head`, chunks, then `agent-rpc-end` or `error`) goes to `channel`.
+#[tauri::command]
+pub async fn local_agent_rpc(request: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    if request["kind"] != "agent-rpc" { return Err("LOCAL_AGENT_INVALID_REQUEST".into()); }
+    state.agent_rpc(request_id, request, channel).await
+}
+
+#[tauri::command]
+pub async fn local_agent_rpc_cancel(request_id: String, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
+    expect_kind(&state, json!({"kind":"agent-rpc-cancel","requestId":request_id}), "ok").await?;
+    Ok(())
+}
+
+/// The frames the editor sends about its document replicas.
+fn is_document_frame(kind: Option<&str>) -> bool {
+    matches!(kind, Some("document-open" | "document-update" | "document-sync" | "document-close"))
+}
+
+/// Mirrors the editor's replica of a document into the helper. Answers the helper's own
+/// reply: `ok` (`document-sync-result` for a sync), or `error` with its code (`UNAVAILABLE`
+/// when busy or superseded, `TOO_LARGE`, `NOT_OPEN`).
+#[tauri::command]
+pub async fn local_agent_document(frame: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if !is_document_frame(frame["kind"].as_str()) {
+        return Err("LOCAL_AGENT_INVALID_REQUEST".into());
+    }
+    state.request_raw(frame).await
+}
+
+/// The agent's writes into open documents, until `document-subscription-end` or `error`.
+/// A newer subscription replaces this one.
+#[tauri::command]
+pub async fn local_agent_document_subscribe(channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    let request_id = state.request_id();
+    state.stream(request_id, json!({"kind":"document-subscribe"}), channel).await
+}
+
 #[tauri::command]
 pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
@@ -67,6 +107,24 @@ pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: S
         return Err("LOCAL_AI_INVALID_BROWSER_RESPONSE".into());
     }
     expect_kind(&state, json!({"kind":"browser-response","requestToken":request_token,"result":result,"error":error}), "ok").await?;
+    Ok(())
+}
+
+/// The editor's one answer to an `editor-request` the helper pushed on the document
+/// subscription: exactly one of `result` and `error` (the helper validates their shape).
+fn editor_response_payload(request_token: String, result: Value, error: Value) -> Result<Value, String> {
+    if request_token.is_empty() || request_token.len() > 512 || result.is_null() == error.is_null() {
+        return Err("LOCAL_AGENT_INVALID_EDITOR_RESPONSE".into());
+    }
+    Ok(json!({"kind":"editor-response","requestToken":request_token,"result":result,"error":error}))
+}
+
+#[tauri::command]
+pub async fn local_agent_editor_response(webview: tauri::Webview, request_token: String, library_id: Option<String>, result: Value, error: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    crate::browser::trusted_caller(&webview)?;
+    let mut payload = editor_response_payload(request_token, result, error)?;
+    if let Some(id) = library_id { payload["libraryId"] = json!(id); }
+    expect_kind(&state, payload, "ok").await?;
     Ok(())
 }
 
@@ -88,10 +146,10 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub fn local_ai_dispose(tools: State<'_, repository_tools::RepositoryTools>, files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) {
+pub async fn local_ai_dispose(tools: State<'_, repository_tools::RepositoryTools>, files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     tools.shutdown();
     files.bind(None);
-    state.shutdown();
+    state.shutdown_async().await
 }
 
 #[tauri::command]
@@ -113,7 +171,7 @@ pub fn start_auth_discovery(app: &tauri::AppHandle) {
             .request(json!({"kind":"provider-auth-startup"}))
             .await;
         if !crate::startup::is_active(&app) {
-            app.state::<LocalAiProcessState>().shutdown();
+            let _ = app.state::<LocalAiProcessState>().shutdown_async().await;
         }
     });
 }
@@ -211,4 +269,56 @@ pub async fn local_repository_connection(request: Value, tools: State<'_, reposi
 }
 fn repository_error(code: &str) -> bool {
     matches!(code, "REPOSITORY_UNAVAILABLE" | "REPOSITORY_AUTH_REQUIRED" | "REPOSITORY_AUTH_FAILED" | "REPOSITORY_AUTH_TIMEOUT" | "REPOSITORY_ACCESS_DENIED" | "REPOSITORY_CANCELLED" | "REPOSITORY_ACCOUNT_CHANGED" | "REPOSITORY_RATE_LIMITED" | "REPOSITORY_INVALID_SOURCE" | "REPOSITORY_PROVIDER_UNAVAILABLE" | "REPOSITORY_CLONE_FAILED" | "REPOSITORY_TOOL_FAILED")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn document_commands_carry_only_replica_frames() {
+        for kind in ["document-open", "document-update", "document-sync", "document-close"] {
+            assert!(super::is_document_frame(Some(kind)), "{kind}");
+        }
+        for kind in ["document-subscribe", "agent-rpc", "bind-principal"] {
+            assert!(!super::is_document_frame(Some(kind)), "{kind}");
+        }
+        assert!(!super::is_document_frame(None));
+    }
+
+    #[test]
+    fn editor_response_carries_exactly_one_answer() {
+        use serde_json::{json, Value};
+        let result = json!({"op":"geometry","boxes":[],"textExtents":[],"substitutedFontIds":[],"diagnostics":[]});
+        let error = json!({"code":"failed","detail":"boom"});
+        assert_eq!(
+            super::editor_response_payload("t-1".into(), result.clone(), Value::Null).unwrap(),
+            json!({"kind":"editor-response","requestToken":"t-1","result":result,"error":null}),
+        );
+        assert_eq!(
+            super::editor_response_payload("t-1".into(), Value::Null, error.clone()).unwrap(),
+            json!({"kind":"editor-response","requestToken":"t-1","result":null,"error":error}),
+        );
+        for (token, result, error) in [
+            ("t", Value::Null, Value::Null),
+            ("t", result.clone(), error.clone()),
+            ("", result.clone(), Value::Null),
+        ] {
+            assert!(super::editor_response_payload(token.into(), result, error).is_err());
+        }
+        assert!(super::editor_response_payload("x".repeat(513), result, Value::Null).is_err());
+    }
+
+    #[test]
+    fn a_rendered_look_fits_one_helper_frame() {
+        use serde_json::{json, Value};
+        // A 24 MiB PNG (the contract's cap) is ~32 MiB of base64, well under the frame cap.
+        let png = "A".repeat(32 * 1024 * 1024);
+        let payload = super::editor_response_payload(
+            "t".into(),
+            json!({"op":"render","ok":true,"pngBase64":png}),
+            Value::Null,
+        ).unwrap();
+        let frame = json!({"version":1,"requestId":"r","sequence":0,"payload":payload});
+        super::protocol::validate_frame(&frame).unwrap();
+        assert!(serde_json::to_vec(&frame).unwrap().len() < super::protocol::MAX_FRAME_BYTES);
+    }
 }

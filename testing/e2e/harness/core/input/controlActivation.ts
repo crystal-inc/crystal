@@ -191,6 +191,7 @@ const CONTROL_BOUNDS_RESOLVERS = {
  * control. A `null` hit names an aim outside the window entirely.
  */
 interface PointerAimMiss {
+  readonly unavailable?: boolean;
   readonly point: Readonly<{ x: number; y: number }>;
   readonly rect: ElementBounds;
   readonly viewport: Readonly<{ width: number; height: number }>;
@@ -294,12 +295,18 @@ const AIM_CANDIDATES: readonly Readonly<{ x: number; y: number }>[] = [
 /** The first aim inside the control that the DOM says reaches it. */
 async function firstReachableAim(
   element: WebdriverIO.Element,
+  requireAvailable: boolean,
 ): Promise<AimOutcome> {
   let lastMiss: PointerAimMiss | null = null;
   for (const relative of AIM_CANDIDATES) {
-    const observation = await describePointerAim(element, relative);
+    const observation = await describePointerAim(
+      element,
+      relative,
+      requireAvailable,
+    );
     if (!('hit' in observation)) return { reached: observation.point };
     lastMiss = observation;
+    if (observation.unavailable) break;
   }
   return { miss: lastMiss };
 }
@@ -324,7 +331,8 @@ type AimOutcome =
 async function prepareControlForPointer(
   key: InputAdapterKey,
   element: ControlElement,
-  keyboard?: Pick<Keyboard, 'press'>,
+  keyboard: Pick<Keyboard, 'press'> | undefined,
+  requireAvailable: boolean,
 ): Promise<
   Readonly<{ x: number; y: number }> | PreparedControlActivation | null
 > {
@@ -341,12 +349,12 @@ async function prepareControlForPointer(
   // then authorize the point, rather than predicting which animation affects it.
   if (key === 'macos-native-pointer')
     await domElement.waitForStable({ timeout: POINTER_AIM_TIMEOUT_MS });
-  const near = await firstReachableAim(domElement);
+  const near = await firstReachableAim(domElement, requireAvailable);
   if (near.reached !== undefined) return near.reached;
 
   // The field's value can be deliberately covered by a binding pill. Typing
   // needs focus, which normal Tab navigation can provide through that layout.
-  if (keyboard !== undefined) {
+  if (keyboard !== undefined && !near.miss?.unavailable) {
     if (await canFocusControlWithKeyboard(domElement))
       return {
         activate: () =>
@@ -364,7 +372,7 @@ async function prepareControlForPointer(
   let settled: Readonly<{ x: number; y: number }> | null = null;
   await waitUntilValue(
     async () => {
-      const outcome = await firstReachableAim(domElement);
+      const outcome = await firstReachableAim(domElement, requireAvailable);
       if (outcome.reached !== undefined) {
         settled = outcome.reached;
         return observedValue(POINTER_AIM_REACHED);
@@ -415,12 +423,17 @@ export const POINTER_AIM_QUESTION = 'pointer-aim';
 /** The hit-tested point, or the obstruction explaining why it is unreachable. */
 async function describePointerAim(
   element: WebdriverIO.Element,
-  relative: Readonly<{ x: number; y: number }> = { x: 0.5, y: 0.5 },
+  relative: Readonly<{ x: number; y: number }>,
+  requireAvailable: boolean,
 ): Promise<
   PointerAimMiss | Readonly<{ point: Readonly<{ x: number; y: number }> }>
 > {
   const serialized = await element.execute(
-    (domElement, _question: string, at: { x: number; y: number }) => {
+    (
+      domElement,
+      _question: string,
+      at: { x: number; y: number; requireAvailable: boolean },
+    ) => {
       const rect = domElement.getBoundingClientRect();
       // Hit-test the same integer coordinates the physical input program uses.
       const point = {
@@ -428,20 +441,27 @@ async function describePointerAim(
         y: Math.round(rect.y + rect.height * at.y),
       };
       const hit = document.elementFromPoint(point.x, point.y);
-      if (hit !== null && domElement.contains(hit))
+      // Window activation can refresh authority after the caller's earlier wait.
+      // A geometrically reached but unavailable action cannot authorize input.
+      const unavailable =
+        at.requireAvailable &&
+        domElement.closest(':disabled, [aria-disabled="true"]') !== null;
+      if (!unavailable && hit !== null && domElement.contains(hit))
         return JSON.stringify({ point });
       return JSON.stringify({
         point,
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         viewport: { width: window.innerWidth, height: window.innerHeight },
-        hit:
-          hit === null
+        unavailable,
+        hit: unavailable
+          ? 'the control is semantically unavailable'
+          : hit === null
             ? null
             : `<${hit.localName}${hit.getAttribute('aria-label') === null ? '' : ` aria-label=${JSON.stringify(hit.getAttribute('aria-label'))}`}>`,
       });
     },
     POINTER_AIM_QUESTION,
-    relative,
+    { ...relative, requireAvailable },
   );
   const parsed: unknown = JSON.parse(serialized);
   return parsed as
@@ -561,6 +581,7 @@ export function createControlActivation(
         needsTextFocus && (key === 'web-bidi' || key === 'macos-native-pointer')
           ? createKeyboard(options.executeProgram)
           : undefined,
+        activationOptions.button !== 'secondary',
       );
       if (verifiedAim !== null && 'activate' in verifiedAim) return verifiedAim;
       // Scrolling happens only inside a container the caller named — see

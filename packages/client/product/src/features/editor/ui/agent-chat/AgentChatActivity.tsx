@@ -1,21 +1,46 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { ChevronDown } from '@repo/ui-kit/icons';
+import { AgentChatToolRow } from './AgentChatToolRow';
 
 /** Shared progress row; content adds the same disclosure used by tool histories. */
 export function AgentChatActivity({
   label,
+  labelContent,
   active,
   name = label,
   content = 'history',
+  timeline = false,
   children,
 }: {
   label: string;
+  labelContent?: ReactNode;
   active: boolean;
   name?: string;
   content?: 'history' | 'preview';
+  timeline?: boolean;
   children?: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  if (timeline)
+    return (
+      <div className='relative min-w-0 pl-7'>
+        <AgentChatToolRow
+          label={name}
+          labelContent={labelContent ?? label}
+          active={active}
+          current={active}
+          open={open}
+          onOpenChange={setOpen}
+        >
+          {children ? (
+            <div className='mt-2 flex min-w-0 flex-col gap-1.5'>
+              {content === 'preview' && !open ? null : children}
+            </div>
+          ) : null}
+        </AgentChatToolRow>
+      </div>
+    );
   const caption = (
     <span
       role={active ? 'status' : undefined}
@@ -23,7 +48,7 @@ export function AgentChatActivity({
       aria-atomic={active || undefined}
       className={active ? 'agent-chat-current-label' : undefined}
     >
-      {label}
+      {labelContent ?? label}
     </span>
   );
   if (!children)
@@ -74,7 +99,7 @@ export function AgentChatDisclosure({
         />
       </summary>
       {content === 'history' ? (
-        <ActivityItems>{children}</ActivityItems>
+        <AgentChatActivityItems>{children}</AgentChatActivityItems>
       ) : (
         <div className='mt-2 flex min-w-0 flex-col gap-1.5'>
           {content === 'preview' && !open ? null : children}
@@ -87,7 +112,7 @@ export function AgentChatDisclosure({
 const ACTIVITY_FADE_SIZE = '16px';
 const ACTIVITY_FADE_MASK = edgeFadeMask('to bottom', '0px', ACTIVITY_FADE_SIZE);
 
-function ActivityItems({ children }: { children: ReactNode }) {
+export function AgentChatActivityItems({ children }: { children: ReactNode }) {
   const measureRef = useCallback((viewport: HTMLDivElement | null) => {
     if (!viewport) return;
     const content = viewport.firstElementChild;

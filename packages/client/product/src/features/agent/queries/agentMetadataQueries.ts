@@ -14,10 +14,22 @@ import { agentQueryKeys } from './queryKeys';
 export function createAgentMetadataQueries(
   client: QueryClient,
   source: {
-    models(signal: AbortSignal): Promise<AgentModelCatalog>;
+    scope?(
+      documentId: string,
+      libraryId?: string,
+    ): {
+      key: string;
+      libraryId?: string;
+    };
+    models(
+      signal: AbortSignal,
+      documentId?: string,
+      libraryId?: string,
+    ): Promise<AgentModelCatalog>;
     sessions(
       documentId: string,
       signal: AbortSignal,
+      libraryId?: string,
     ): Promise<readonly AgentSessionSummary[]>;
   },
 ) {
@@ -32,6 +44,8 @@ export function createAgentMetadataQueries(
     observer: QueryObserver<readonly AgentSessionSummary[]>;
     listeners: Set<Listener>;
     stop(): void;
+    documentId: string;
+    libraryId?: string;
   };
   const entries = new Map<string, Entry>();
   const ownerListeners = new Set<() => void>();
@@ -43,7 +57,20 @@ export function createAgentMetadataQueries(
   const assertActive = () => {
     if (disposed) throw new Error('Agent metadata reader retired.');
   };
-  function modelsOptions() {
+  const scope = (documentId: string, libraryId?: string) =>
+    source.scope?.(documentId, libraryId) ?? {
+      key: libraryId
+        ? JSON.stringify(['local', libraryId, documentId])
+        : documentId,
+      libraryId,
+    };
+  // Hooks supply library proof; imperative captures can also prove an unbound local document.
+  function modelsOptions(
+    documentId?: string,
+    libraryId?: string,
+    onDevice?: true,
+  ) {
+    const document = documentId ? scope(documentId, libraryId) : undefined;
     return queryOptions<
       AgentModelCatalog,
       Error,
@@ -51,18 +78,29 @@ export function createAgentMetadataQueries(
       readonly unknown[]
     >({
       ...policy,
-      queryKey: [...agentQueryKeys.models(), owner, generation],
+      queryKey: [
+        ...agentQueryKeys.models(
+          onDevice || document?.libraryId ? document?.key : undefined,
+        ),
+        owner,
+        generation,
+      ],
       queryFn: async ({ signal }) => {
         assertActive();
         signal.throwIfAborted();
-        const result = await source.models(signal);
+        const result = await source.models(
+          signal,
+          documentId,
+          document?.libraryId,
+        );
         assertActive();
         signal.throwIfAborted();
         return result;
       },
     });
   }
-  function sessionsOptions(documentId: string) {
+  function sessionsOptions(documentId: string, libraryId?: string) {
+    const document = scope(documentId, libraryId);
     return queryOptions<
       readonly AgentSessionSummary[],
       Error,
@@ -70,19 +108,23 @@ export function createAgentMetadataQueries(
       readonly unknown[]
     >({
       ...policy,
-      queryKey: [...agentQueryKeys.sessions(documentId), owner, generation],
+      queryKey: [...agentQueryKeys.sessions(document.key), owner, generation],
       queryFn: async ({ signal }) => {
         assertActive();
         signal.throwIfAborted();
-        const result = await source.sessions(documentId, signal);
+        const result = await source.sessions(
+          documentId,
+          signal,
+          document.libraryId,
+        );
         assertActive();
         signal.throwIfAborted();
         return result;
       },
     });
   }
-  const observerOptions = (documentId: string) => ({
-    ...sessionsOptions(documentId),
+  const observerOptions = (documentId: string, libraryId?: string) => ({
+    ...sessionsOptions(documentId, libraryId),
     refetchInterval: (query: {
       state: { data: readonly AgentSessionSummary[] | undefined };
     }) =>
@@ -91,9 +133,9 @@ export function createAgentMetadataQueries(
           session.lastTurn?.status === 'queued' ||
           session.lastTurn?.status === 'running',
       ) ||
-      [...(entries.get(documentId)?.listeners ?? [])].some((listener) =>
-        listener.active?.(),
-      )
+      [
+        ...(entries.get(scope(documentId, libraryId).key)?.listeners ?? []),
+      ].some((listener) => listener.active?.())
         ? 3000
         : 30000,
   });
@@ -110,34 +152,45 @@ export function createAgentMetadataQueries(
     ownerRevision: () => generation,
     modelsOptions,
     sessionsOptions,
-    models() {
+    models(documentId?: string, libraryId?: string, onDevice?: true) {
       assertActive();
-      return client.fetchQuery(modelsOptions());
+      return client.fetchQuery(modelsOptions(documentId, libraryId, onDevice));
     },
-    sessions(documentId: string) {
+    sessions(documentId: string, libraryId?: string) {
       assertActive();
-      return client.fetchQuery(sessionsOptions(documentId));
+      return client.fetchQuery(sessionsOptions(documentId, libraryId));
     },
-    sessionsRevision(documentId: string) {
-      return `${generation}:${client.getQueryState(sessionsOptions(documentId).queryKey)?.dataUpdatedAt ?? 0}`;
+    sessionsRevision(documentId: string, libraryId?: string) {
+      return `${generation}:${client.getQueryState(sessionsOptions(documentId, libraryId).queryKey)?.dataUpdatedAt ?? 0}`;
     },
     observeSessions(
       documentId: string,
       notify: Listener['notify'],
       active?: () => boolean,
+      libraryId?: string,
     ) {
       assertActive();
-      let entry = entries.get(documentId);
+      // Capture library proof when acquiring the lease; future refreshes must not
+      // follow whichever document happens to be foreground later.
+      const document = scope(documentId, libraryId);
+      libraryId = document.libraryId;
+      const key = document.key;
+      let entry = entries.get(key);
       const listener = { notify, active };
       if (!entry) {
-        const observer = new QueryObserver(client, observerOptions(documentId));
+        const observer = new QueryObserver(
+          client,
+          observerOptions(documentId, libraryId),
+        );
         const created: Entry = {
           observer,
           listeners: new Set([listener]),
           stop() {},
+          documentId,
+          libraryId,
         };
         entry = created;
-        entries.set(documentId, entry);
+        entries.set(key, entry);
         created.stop = observer.subscribe((result) => {
           if (result.data === undefined) return;
           for (const reader of created.listeners) reader.notify(result.data);
@@ -150,17 +203,17 @@ export function createAgentMetadataQueries(
         if (released) return;
         released = true;
         entry.listeners.delete(listener);
-        if (!entry.listeners.size && entries.get(documentId) === entry) {
+        if (!entry.listeners.size && entries.get(key) === entry) {
           entry.stop();
           entry.observer.destroy();
-          entries.delete(documentId);
+          entries.delete(key);
         }
       };
     },
-    invalidateSessions(documentId: string) {
+    invalidateSessions(documentId: string, libraryId?: string) {
       if (disposed) return Promise.resolve();
       const filters = {
-        queryKey: sessionsOptions(documentId).queryKey,
+        queryKey: sessionsOptions(documentId, libraryId).queryKey,
         exact: true,
       };
       void client.cancelQueries(filters).catch(() => {});
@@ -168,7 +221,10 @@ export function createAgentMetadataQueries(
     },
     invalidateModels() {
       if (disposed) return Promise.resolve();
-      const filters = { queryKey: modelsOptions().queryKey, exact: true };
+      const filters = {
+        predicate: (query: { queryKey: readonly unknown[] }) =>
+          owned(query) && query.queryKey[1] === 'models',
+      };
       void client.cancelQueries(filters).catch(() => {});
       return client.invalidateQueries(filters);
     },
@@ -177,8 +233,10 @@ export function createAgentMetadataQueries(
       const previous = generation++;
       for (const listener of ownerListeners) listener();
       // Attach readers to fresh empty queries before retiring the previous generation.
-      for (const [documentId, entry] of entries) {
-        entry.observer.setOptions(observerOptions(documentId));
+      for (const entry of entries.values()) {
+        entry.observer.setOptions(
+          observerOptions(entry.documentId, entry.libraryId),
+        );
         for (const reader of entry.listeners) reader.notify(undefined);
       }
       client.removeQueries({

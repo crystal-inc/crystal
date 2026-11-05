@@ -20,6 +20,16 @@ import type { EngineSystem } from './SystemLayer';
 import { instanceAwareNodeBounds } from '../selection/projectSceneSelection';
 import { insertionIndexBounds } from '../rendering/helpers/insertionTargetBounds';
 import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
+import {
+  createInstanceLayoutNodeProjector,
+  createInstanceTextLayoutProjection,
+  instanceLayoutNodeProjector,
+} from './sceneGeometry/instanceTextLayoutProjection';
+import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
+import {
+  MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+  MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+} from '../text-metrics/types';
 
 const ALL_SENTINEL = '__all__';
 
@@ -277,6 +287,7 @@ export class SpatialIndexSystem implements EngineSystem {
     readonly version: number;
     readonly pageId: string;
     readonly components: ComponentIndexReader;
+    readonly textResourceVersion: object | null;
     /** Ids an overlay overrode when the boxes were derived. */
     readonly overlayIds: ReadonlySet<string>;
   } | null>(null);
@@ -291,8 +302,17 @@ export class SpatialIndexSystem implements EngineSystem {
       graph,
       context.spatialIndex,
       new Set([ALL_SENTINEL]),
-      instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
-        getNodeRotatedVisualBounds(graph, id),
+      instanceAwareNodeBounds(
+        {
+          pageId,
+          graph,
+          components,
+          projectLayoutNode: createInstanceLayoutNodeProjector(
+            context.getTextLayoutMetricsProvider?.(),
+            MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+          ),
+        },
+        (id) => getNodeRotatedVisualBounds(graph, id),
       ),
     );
     reconcileInsertionIndex(
@@ -353,11 +373,23 @@ export class SpatialIndexSystem implements EngineSystem {
       previous.graph === graph &&
       previous.version === graph.getVersion() &&
       previous.pageId === pageId &&
-      previous.components === components;
+      previous.components === components &&
+      previous.textResourceVersion === this.textResourceVersion();
     if (dirty.nodes.size > 0) this.fullBuild.current = null;
+    const textProjection = createInstanceTextLayoutProjection(
+      this.context.getTextLayoutMetricsProvider?.(),
+      resync
+        ? MAX_TEXT_MEASUREMENT_BYTES_PER_PASS
+        : MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+    );
     try {
       const bounds = instanceAwareNodeBounds(
-        { pageId, graph: settled, components },
+        {
+          pageId,
+          graph: settled,
+          components,
+          projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+        },
         (id) => getNodeRotatedVisualBounds(settled, id, fold?.geometry),
       );
       if (fresh) {
@@ -405,6 +437,12 @@ export class SpatialIndexSystem implements EngineSystem {
       this.context.insertionIndexGraph = graph;
       this.context.insertionIndexVersion = graph.getVersion();
       fold?.finish();
+      // A hot update keeps the interactive admission ceiling. Revisit roots
+      // whose text did not fit rather than leaving their broad-phase boxes stale.
+      for (const id of textProjection?.deferredInstanceIds ?? [])
+        this.context.dirtyTracker.markNode(id);
+      if (textProjection?.deferredInstanceIds.size)
+        this.context.requestRender();
     } finally {
       fold?.abort();
     }
@@ -413,6 +451,11 @@ export class SpatialIndexSystem implements EngineSystem {
   /** Every id an overlay overrides: a superset of what derived geometry settles. */
   private overlayIds(): ReadonlySet<string> {
     return new Set(this.context.localScene?.overriddenIds() ?? []);
+  }
+
+  private textResourceVersion(): object | null {
+    const provider = this.context.getTextLayoutMetricsProvider?.();
+    return provider ? textMetricsResourceVersion(provider) : null;
   }
 
   private recordFullBuild(
@@ -427,6 +470,7 @@ export class SpatialIndexSystem implements EngineSystem {
       version: graph.getVersion(),
       pageId,
       components,
+      textResourceVersion: this.textResourceVersion(),
       overlayIds,
     };
   }

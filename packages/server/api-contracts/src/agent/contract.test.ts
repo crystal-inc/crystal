@@ -23,6 +23,7 @@ describe('agent event vocabulary', () => {
     { kind: 'turn.started', ordinal: 1 },
     { kind: 'turn.completed' },
     { kind: 'turn.failed', code: 'model-rate-limited' },
+    { kind: 'turn.failed', code: 'interrupted' },
     { kind: 'turn.cancelled' },
     { kind: 'stream.ready' },
     { kind: 'message.delta', step: 0, attempt: 1, delta: 'Hel' },
@@ -384,8 +385,36 @@ describe('agent event vocabulary', () => {
         photoAttributions: [
           ...payload.photoAttributions,
           ...payload.photoAttributions,
+          ...payload.photoAttributions,
+          ...payload.photoAttributions,
           payload.photoAttributions[0],
         ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('carries credits for all eight search results while refusing a ninth', () => {
+    const photo = {
+      credit: 'Photo by Ana on Pexels',
+      pageUrl: 'https://www.pexels.com/photo/1/',
+    };
+    const payload = {
+      kind: 'tool.completed',
+      toolCallId: 'search',
+      name: 'search_images',
+      subject: null,
+      count: 0,
+      changedIds: [],
+      lint: null,
+      photoAttributions: Array.from({ length: 8 }, () => photo),
+    };
+    expect(AgentSessionEventPayloadSchema.safeParse(payload).success).toBe(
+      true,
+    );
+    expect(
+      AgentSessionEventPayloadSchema.safeParse({
+        ...payload,
+        photoAttributions: [...payload.photoAttributions, photo],
       }).success,
     ).toBe(false);
   });
@@ -468,6 +497,7 @@ describe('agent procedures', () => {
       'completeAttachmentUpload',
       'createSession',
       'events',
+      'eventsMany',
       'listModels',
       'listSessions',
       'listUndoableTurns',

@@ -1,4 +1,4 @@
-import { BLEND_MODES } from '@repo/paint';
+import { BLEND_MODES, EFFECT_TYPES } from '@repo/paint';
 import type { BindingTarget } from './binding/targets';
 
 export type TokenResolvedKind =
@@ -7,7 +7,7 @@ export type TokenResolvedKind =
   | 'boolean'
   | 'string'
   | 'typography'
-  | 'shadow'
+  | 'effect'
   | 'stroke';
 
 export type NumericPropertyUnit = 'unitless' | 'px' | 'rem' | 'em' | '%';
@@ -60,10 +60,17 @@ export interface CompositePropertySourceDefinition {
   readonly fields: readonly CompositePropertySourceFieldDefinition[];
 }
 
-export type CompositePropertySourceTarget = {
-  readonly kind: 'composite';
-  readonly property: 'text.typography' | 'effect.boxShadow' | 'border.all';
-};
+export type CompositePropertySourceTarget =
+  | {
+      readonly kind: 'composite';
+      readonly property: 'text.typography' | 'border.all';
+    }
+  | {
+      readonly kind: 'composite';
+      readonly property: 'effect.all';
+      readonly effectKey?: string;
+      readonly itemIndex?: number;
+    };
 
 export type PropertySourceTarget =
   | BindingTarget
@@ -100,12 +107,19 @@ const nonNegativeLength = numeric({
   materialization: 'number',
   range: { min: 0 },
 });
-const opacity = numeric({
+/** Ratio sources share the same unit and range contract across Properties and modifiers. */
+export const RATIO_SOURCE_POLICY = {
+  kind: 'numeric',
+  functions: NUMBER_FUNCTIONS,
   units: RATIO_UNITS,
   percentageBasis: 'ratio',
   materialization: 'number',
   range: { min: 0, max: 1 },
-});
+} as const satisfies NumericPropertySourceDefinition;
+const opacity: TokenPropertyContractDefinition = {
+  resolvedKind: 'number',
+  source: RATIO_SOURCE_POLICY,
+};
 
 const atomic = (
   resolvedKind: 'color' | 'boolean' | 'string',
@@ -148,7 +162,7 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'stroke.opacity': opacity,
   'stroke.width': nonNegativeLength,
   'stroke.style': atomic('string', ['solid', 'dashed', 'dotted']),
-  'effect.type': atomic('string', ['dropShadow', 'innerShadow']),
+  'effect.type': atomic('string', EFFECT_TYPES),
   'effect.color': color,
   'effect.radius': nonNegativeLength,
   'effect.spread': signedLength,
@@ -209,16 +223,15 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
       { key: 'textDecoration', property: 'text.textDecoration' },
     ]),
   },
-  'effect.boxShadow': {
-    resolvedKind: 'shadow',
+  'effect.all': {
+    resolvedKind: 'effect',
     source: composite([
       { key: 'type', property: 'effect.type' },
       { key: 'color', property: 'effect.color' },
       { key: 'x', property: 'effect.offsetX' },
       { key: 'y', property: 'effect.offsetY' },
-      { key: 'blur', property: 'effect.radius' },
+      { key: 'radius', property: 'effect.radius' },
       { key: 'spread', property: 'effect.spread' },
-      { key: 'blendMode', property: 'effect.blendMode' },
     ]),
   },
   'border.all': {

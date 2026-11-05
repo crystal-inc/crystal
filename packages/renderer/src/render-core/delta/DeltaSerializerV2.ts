@@ -51,6 +51,7 @@ import {
   devTraceObjectId,
 } from '@repo/shared';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+export type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { coreBlendMode } from './coreBlendWire';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
@@ -168,6 +169,7 @@ export class DeltaSerializerV2 {
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
   private readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
+  private readonly maxInstanceTextMeasurementBytes?: number;
   private readonly instanceResolution:
     | InstanceOverrideResolutionContext
     | undefined;
@@ -271,10 +273,12 @@ export class DeltaSerializerV2 {
     onForeignSourceChange?: () => void,
     assets?: AssetRegistry,
     getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
+    maxInstanceTextMeasurementBytes?: number,
   ) {
     this.graph = graph;
     this.localScene = localScene;
     this.getTextLayoutMetrics = getTextLayoutMetrics;
+    this.maxInstanceTextMeasurementBytes = maxInstanceTextMeasurementBytes;
     this.instanceResolution = instanceResolution;
     this.registry = new DeltaWireRegistry((nodeId) => {
       // A recursive REMOVE retires descendants without necessarily surfacing
@@ -570,6 +574,7 @@ export class DeltaSerializerV2 {
       coreBlendMode,
       effectiveScene: this.localScene,
       textLayoutMetrics: this.getTextLayoutMetrics?.(),
+      maxInstanceTextMeasurementBytes: this.maxInstanceTextMeasurementBytes,
       onDeferredInstanceText: (ids) => {
         for (const id of ids) this.collectingDeferred?.add(id);
       },

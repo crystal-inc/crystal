@@ -7,6 +7,7 @@ export async function ensureLocalRelay(
   config: LocalConfiguration,
   credential: string,
   onDescription: (catalog: ToolCatalog) => Promise<void>,
+  dataDirectory?: string,
 ) {
   const reuse = (origin: string) => ({
     origin,
@@ -20,6 +21,7 @@ export async function ensureLocalRelay(
     try {
       const server = await startLocalServer({
         port,
+        dataDirectory,
         apiOrigin: config.apiOrigin,
         hostOrigins: config.hostOrigins,
         credential,

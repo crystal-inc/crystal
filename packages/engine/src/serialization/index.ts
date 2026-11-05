@@ -7,4 +7,7 @@ export {
   isImageContentHash,
   validateComponents as validateNativeSceneComponents,
 } from './nativeSceneComponentValidation';
-export { reanchorNativeInstanceTextRanges } from './nativeSceneTextRanges';
+export {
+  createNativeSceneComponentContext,
+  reanchorNativeInstanceTextRanges,
+} from './nativeSceneTextRanges';

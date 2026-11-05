@@ -2,11 +2,12 @@ export {
   ColorPickerPopover,
   type ColorPickerExtraTab,
   type ColorPickerPopoverProps,
-  type ColorPickerSampleContext,
+  type ColorPickerColorContext,
   type ColorPickerStacking,
   type ColorPickerSurface,
 } from './ColorPickerPopover';
 export { PaintTypeSelect } from './PaintTypeSelect';
+export { paintTypeLabel } from './paintTypeLabel';
 export { ImagePaintEditor } from './ImagePaintEditor';
 export {
   PaintCategoryControl,

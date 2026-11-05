@@ -2,6 +2,8 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearE2EApplicationStorage } from '@/features/e2e-fixtures/appStorageReset';
+import { openDocumentImageCache } from '@/features/document-images/documentImageCache';
+import { openSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
 
 function openDatabase(name: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -25,6 +27,25 @@ describe('clearE2EApplicationStorage', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+  });
+
+  it('clears document caches while their account session is still mounted', async () => {
+    const images = openDocumentImageCache({ accountId: 'account' });
+    const mirrors = openSceneMirrorStore({ accountId: 'account' });
+    await Promise.all([
+      images.read('workspace', 'image'),
+      mirrors.read('workspace'),
+    ]);
+    try {
+      const result = await clearE2EApplicationStorage();
+      expect(result.indexedDbDatabases).toBe(2);
+      expect(await databaseNames()).toEqual([]);
+      expect(await images.read('workspace', 'image')).toBeNull();
+      expect(await mirrors.read('workspace')).toBeNull();
+    } finally {
+      images.close();
+      mirrors.close();
+    }
   });
 
   it('removes browser storage, every IndexedDB database, and every Cache Storage entry', async () => {

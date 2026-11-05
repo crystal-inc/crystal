@@ -95,6 +95,7 @@ export interface AgentChatTurnView {
   readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   readonly pending: boolean;
   readonly phase: AgentTurnPhase;
+  readonly recovering?: boolean;
   readonly timing: Readonly<{
     startedAtMs: number;
     endedAtMs: number | null;
@@ -112,9 +113,12 @@ export interface AgentChatState {
   readonly selectedModelId: string;
   readonly modelLocked: boolean;
   readonly running: boolean;
+  readonly connectionLost?: boolean;
   readonly sending: boolean;
   readonly draft: string;
   readonly attachments: readonly AiAttachmentRef[];
+  /** Whether the composer offers attachments (absent: it does). Local uploads require helper routing. */
+  readonly attachmentsAvailable?: boolean;
   readonly notices: readonly AiNotice[];
   readonly title: string | null;
   /** The session's history is still being replayed; its turns are not shown yet. */
@@ -133,6 +137,7 @@ export interface AgentChatActions {
   stop(): void;
   undoTurn(turnId: string): Promise<void>;
   retryTurn(turnId: string): Promise<boolean>;
+  retryConnection(): void;
   selectModel(modelId: string): void;
   selectLayers(ids: readonly string[]): void;
   zoomToFrame(frameId: string): void;
@@ -189,7 +194,10 @@ function itemViews(
       agentChildCardLabel(
         item.index ?? childPositions.get(item.childSessionId) ?? 0,
       ),
-    statusLabel: AGENT_SUBAGENT_STATUS_LABELS[item.status],
+    statusLabel:
+      item.recovering && !item.done
+        ? 'Recovering connection'
+        : AGENT_SUBAGENT_STATUS_LABELS[item.status],
     status: item.status,
     done: item.done,
     childSessionId: item.childSessionId,
@@ -348,6 +356,7 @@ export function buildAgentChatView(
       ...(localFiles?.length ? { localFiles } : {}),
       pending: false,
       phase: turn.phase,
+      ...(turn.recovering ? { recovering: true } : {}),
       timing:
         turn.startedAtMs !== null &&
         (turn.phase === 'running' || turn.endedAtMs !== null)

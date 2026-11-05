@@ -1,6 +1,7 @@
 import type { GradientPaint, Paint } from '@repo/paint';
 import { Select, type SelectOption } from '../inputs/Select';
 import type { ColorPickerCapabilities, EditablePaintType } from './types';
+import { paintTypeLabel } from './paintTypeLabel';
 
 interface PaintTypeSelectProps {
   paint: GradientPaint;
@@ -9,21 +10,11 @@ interface PaintTypeSelectProps {
   onChange: (type: GradientPaint['type']) => void;
 }
 
-const PAINT_TYPE_LABELS: Record<EditablePaintType, string> = {
-  solid: 'Solid',
-  'linear-gradient': 'Linear',
-  'radial-gradient': 'Radial',
-  'angular-gradient': 'Angular',
-  'diamond-gradient': 'Diamond',
-};
-
 function typeToOption(type: EditablePaintType): SelectOption {
-  return { value: type, label: PAINT_TYPE_LABELS[type] };
+  return { value: type, label: paintTypeLabel(type) };
 }
 
-function isGradientType(
-  type: Paint['type'],
-): type is GradientPaint['type'] {
+function isGradientType(type: Paint['type']): type is GradientPaint['type'] {
   return type !== 'solid' && type !== 'image';
 }
 

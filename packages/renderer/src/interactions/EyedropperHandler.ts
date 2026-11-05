@@ -13,6 +13,8 @@ import {
 } from '@repo/engine/scene';
 import { hitTestInstanceTree } from './helpers/hitTestInstanceTree';
 import { countedResolveSceneTarget } from './helpers/countedResolveSceneTarget';
+import { drawnSceneRead } from './helpers/drawnSceneRead';
+import { instanceEffectiveHitBox } from '../selection/projectSceneSelection';
 import type { RGBA } from '@repo/paint';
 import {
   BaseInputHandler,
@@ -190,28 +192,33 @@ export class EyedropperHandler extends BaseInputHandler {
     clientY: number,
   ): { target: SceneTarget; localPoint?: Point } | undefined {
     const state = this.context.state;
-    const graph = state.getGraph();
+    const read = drawnSceneRead(this.context);
+    const graph = read.graph;
     const rect = this.context.canvas.getBoundingClientRect();
     const point = screenToWorld(
       clientX - rect.left,
       clientY - rect.top,
       state.getViewport(),
     );
-    const id = hitTest(graph, point);
+    const id = hitTest(
+      graph,
+      point,
+      0,
+      undefined,
+      undefined,
+      0,
+      instanceEffectiveHitBox(read),
+    );
     if (!id) return undefined;
     const node = graph.getNode(id);
     const target = nodeSceneTarget(id);
     let resolved = countedResolveSceneTarget({
-      pageId: state.getActivePageId(),
-      graph,
-      components: state.getComponentIndex(),
+      ...read,
       target,
     });
     if (node && hasComponent(node, 'instance')) {
       const tree = resolveInstanceTree({
-        pageId: state.getActivePageId(),
-        graph,
-        components: state.getComponentIndex(),
+        ...read,
         instanceId: id,
       });
       const layer = tree && hitTestInstanceTree(tree, point);

@@ -9,6 +9,7 @@ import {
 import {
   asPureReference,
   preparePropertySource,
+  resolvePropertySourceNode,
   replaceReference,
   resolveAndWriteSource,
   type TokenResolutionSnapshot,
@@ -30,6 +31,7 @@ import {
   type ConsumerAddress,
 } from '../../indexes/ValueSourceIndex';
 import { applyEditIntentsToGraph } from '../applyEditIntents';
+import { remapPropertySourceNodeReferences } from './remapPropertySourceNodeReferences';
 import {
   collectSceneTargetTokenThemeOverrides,
   toPropertySourceTokenSnapshot,
@@ -138,21 +140,33 @@ export function planValueSourcePreviews(
               const key = JSON.stringify([
                 address.sceneTarget,
                 source.source,
-                bindingTarget.property,
+                bindingTarget,
               ]);
               if (composites.has(key)) continue;
               composites.add(key);
             }
-            const currentNode = resolveSceneTarget({
+            const resolvedNode = resolveSceneTarget({
               pageId,
               graph,
               components: doc.componentIndex,
               target: address.sceneTarget,
-            })?.node;
-            if (!currentNode) continue;
+            });
+            if (!resolvedNode) continue;
+            const effectiveNode = resolvePropertySourceNode(
+              { pageId, graph, components: doc.componentIndex },
+              resolvedNode,
+            );
+            const currentNode = options.referenceRemap
+              ? remapPropertySourceNodeReferences(
+                  effectiveNode,
+                  options.referenceRemap.oldPath,
+                  options.referenceRemap.newPath,
+                )
+              : effectiveNode;
             const prepared = preparePropertySource({
               sceneTarget: address.sceneTarget,
               bindingTarget,
+              preserveOverrides: true,
               authoredSource: source.source,
               tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
               environment: { baseFontSize: doc.tokenStore.getBaseFontSize() },

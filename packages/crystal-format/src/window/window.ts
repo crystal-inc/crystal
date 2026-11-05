@@ -1,3 +1,4 @@
+import { createAgentReferenceView, type AgentReferenceView } from '../text/agentReferenceView';
 import { childrenOf, parentKey } from '../model/document';
 import { elideDocumentInlineData } from '../model/inlineData';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
@@ -89,6 +90,12 @@ function ancestorIds(doc: CrystalDocument, id: string): string[] {
 }
 
 export function readWindow(source: CrystalDocument, options: WindowOptions): WindowResult {
+  const references = createAgentReferenceView(source);
+  try { return readWindowWithReferences(source, options, references); }
+  finally { references.dispose(); }
+}
+
+function readWindowWithReferences(source: CrystalDocument, options: WindowOptions, references: AgentReferenceView): WindowResult {
   // Elided before anything is measured, so every marginal cost is a cost of the printed text.
   const doc = options.inlineData === 'elide' ? elideDocumentInlineData(source) : source;
   const expanded = new Set<string>();
@@ -176,8 +183,8 @@ export function readWindow(source: CrystalDocument, options: WindowOptions): Win
       const node = doc.nodes.get(id);
       if (!node || (node.parentId !== null && added.has(node.parentId))) continue;
       const indent = indentFor(doc, node);
-      const before = pageSeen.has(node.pageId) ? printSubtree(doc, id, indent, { collapse }).length : 0;
-      cost += printSubtree(doc, id, indent, { collapse: after }).length - before;
+      const before = pageSeen.has(node.pageId) ? printSubtree(doc, id, indent, { collapse, inlineReferences: true, agentReferences: references }).length : 0;
+      cost += printSubtree(doc, id, indent, { collapse: after, inlineReferences: true, agentReferences: references }).length - before;
       if (!pageSeen.has(node.pageId) && !newPages.has(node.pageId)) {
         newPages.add(node.pageId);
         const page = doc.pages.find((p) => p.id === node.pageId);
@@ -190,7 +197,7 @@ export function readWindow(source: CrystalDocument, options: WindowOptions): Win
   // The mandatory render is the only render before the loop, and it seeds `used` — every
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
-  let used = print(doc, { pageIds: pages, collapse }).length;
+  let used = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse }).length;
 
   // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
   // stop condition — so a farther, cheaper candidate still gets its chance. A candidate is
@@ -209,7 +216,7 @@ export function readWindow(source: CrystalDocument, options: WindowOptions): Win
     used += marginal;
   }
 
-  const text = print(doc, { pageIds: pages, collapse });
+  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse });
 
   const collapsedIds = new Set<string>();
   for (const pageId of pages) {

@@ -14,7 +14,6 @@ import { useMountEffect } from '@repo/shared/react';
 import {
   useFloating,
   useInteractions,
-  useDismiss,
   useRole,
   useClick,
   useListNavigation,
@@ -36,6 +35,7 @@ import {
   type UseFloatingReturn,
 } from '../floating';
 import { overlayMiddleware } from '../overlayMiddleware';
+import { useOverlayInteractions } from '../useOverlayInteractions';
 import { FloatingContainer } from '../../containers/FloatingContainer';
 import { menuItemClassName } from '../menuItemClassName';
 import {
@@ -150,14 +150,21 @@ function useParentLevel(): MenuLevelValue | null {
  * reference + floating + items can consume the shared handles. The actual DOM
  * (trigger, portalled panel) is rendered by the compound parts.
  */
-function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
+function MenuLevel({
+  children,
+  root = false,
+}: {
+  children: ReactNode;
+  root?: boolean;
+}): JSX.Element {
   const tree = useFloatingTree();
   const nodeId = useFloatingNodeId();
   const parentId = useFloatingParentNodeId();
-  const isRoot = parentId == null;
+  const isRoot = root;
 
   // The enclosing level (only meaningful for a Sub — it's the parent menu).
-  const parentLevel = use(MenuLevelCtx);
+  const enclosingLevel = use(MenuLevelCtx);
+  const parentLevel = isRoot ? null : enclosingLevel;
 
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -226,10 +233,11 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
   const setButtonTrigger = useCallback((node: HTMLElement | null) => {
     buttonTriggerRef.current = node;
   }, []);
-  const dismiss = useDismiss(context, {
-    bubbles: true,
+  const dismiss = useOverlayInteractions(context, nodeId, {
     outsidePress: (event) =>
       !buttonTriggerRef.current?.contains(event.target as Node),
+    bubbles: { escapeKey: !isRoot, outsidePress: true },
+    capture: { escapeKey: isRoot },
   });
   const role = useRole(context, { role: 'menu' });
   // Submenus open on hover (with a safe-polygon grace area) AND on click of
@@ -336,7 +344,7 @@ function useTreeCoordination(
 }
 
 // ---------------------------------------------------------------------------
-// Root — wraps the whole subtree in a FloatingTree and the root MenuLevel.
+// Root — joins the enclosing overlay tree, or owns one when used standalone.
 // ---------------------------------------------------------------------------
 
 function Root({
@@ -346,13 +354,13 @@ function Root({
   children: ReactNode;
   appearance?: MenuAppearance;
 }): JSX.Element {
-  return (
+  const tree = useFloatingTree();
+  const menu = (
     <MenuAppearanceCtx value={appearance}>
-      <FloatingTree>
-        <MenuLevel>{children}</MenuLevel>
-      </FloatingTree>
+      <MenuLevel root>{children}</MenuLevel>
     </MenuAppearanceCtx>
   );
+  return tree ? menu : <FloatingTree>{menu}</FloatingTree>;
 }
 
 // ---------------------------------------------------------------------------

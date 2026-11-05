@@ -5,6 +5,7 @@ import type {
   TransportOutcome,
 } from '../ExportTransport';
 import { copyWasmExportBuffer } from '../result';
+import { decodeRasterExportGeometry } from '../rasterExportGeometry';
 import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
 import { decodeRasterExportStatus } from '../rasterExportStatus';
 import { ExportStepScheduler } from './ExportStepScheduler';
@@ -19,6 +20,10 @@ export interface RenderCoreExportExports {
     contentsOnly: number,
     textWorkingBytes: number,
   ): number;
+  /** Optional on older modules; selection export fails explicitly when unavailable. */
+  _export_selection?(idsPtr: number, idsLen: number, scale: number, format: number, quality: number, contentsOnly: number, textWorkingBytes: number): number;
+  _malloc?(bytes: number): number;
+  _free?(ptr: number): void;
   _export_region(
     viewportX: number,
     viewportY: number,
@@ -33,6 +38,7 @@ export interface RenderCoreExportExports {
   _export_cancel(id: number): void;
   _export_take(id: number): number;
   _export_take_len(): number;
+  _export_take_geometry(): number;
   _export_node_pdf(id: number, contentsOnly: number): number;
   _export_node_pdf_begin(id: number, contentsOnly: number): number;
   _export_node_pdf_job_status(id: number): number;
@@ -98,6 +104,8 @@ export class WasmExportTransport implements ExportTransport {
           // The editor's exports keep render-core's default text budget.
           0,
         )
+      : request.kind === 'selection'
+      ? this.submitSelection(request)
       : this.mod._export_region(
           request.viewportX,
           request.viewportY,
@@ -132,6 +140,26 @@ export class WasmExportTransport implements ExportTransport {
         }
       },
     };
+  }
+
+  private submitSelection(request: Extract<ExportRequest, { kind: 'selection' }>): number {
+    const mod = this.mod;
+    if (!mod._export_selection || !mod._malloc || !mod._free)
+      throw new Error('render-core selection export is unavailable');
+    if (request.nodeIds.length === 0 || request.nodeIds.length > 32
+      || request.nodeIds.some((id) => !Number.isInteger(id) || id < 0 || id > 0xffffffff))
+      throw new Error('invalid render-core selection roots');
+    const byteLength = request.nodeIds.length * 4;
+    const ptr = mod._malloc(byteLength);
+    if (!Number.isSafeInteger(ptr) || ptr <= 0) throw new Error('render-core selection allocation failed');
+    try {
+      if (ptr + byteLength > mod.HEAPU8.byteLength) throw new Error('render-core selection allocation exceeds heap');
+      const view = new DataView(mod.HEAPU8.buffer, mod.HEAPU8.byteOffset + ptr, byteLength);
+      request.nodeIds.forEach((id, index) => view.setUint32(index * 4, id, true));
+      return mod._export_selection(ptr, request.nodeIds.length, request.scale, request.format, request.quality, request.contentsOnly ? 1 : 0, 0);
+    } finally {
+      mod._free(ptr);
+    }
   }
 
   dispose(): void {
@@ -229,11 +257,16 @@ export class WasmExportTransport implements ExportTransport {
         const ptr = this.mod._export_take(id);
         const len = this.mod._export_take_len();
         const bytes = copyWasmExportBuffer(this.mod, ptr, len);
+        const geometryPtr = this.mod._export_take_geometry();
+        const geometryBytes = geometryPtr === 0 ? null : copyWasmExportBuffer(this.mod, geometryPtr, 16);
+        if (geometryPtr !== 0 && geometryBytes === null)
+          throw new Error('render-core produced an invalid export geometry pointer');
+        const geometry = geometryBytes ? decodeRasterExportGeometry(geometryBytes) : undefined;
         this.settle(
           id,
           pending,
           bytes
-            ? { kind: 'completed', bytes }
+            ? { kind: 'completed', bytes, ...(geometry ? { geometry } : {}) }
             : { kind: 'failed', detail: 'render-core produced an empty buffer or invalid pointer' },
         );
         return;

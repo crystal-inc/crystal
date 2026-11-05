@@ -9,6 +9,7 @@ mod retention;
 pub(crate) mod shared_store;
 pub(super) mod storage;
 pub(crate) mod update;
+mod verified;
 
 use catalog::Artifact;
 pub use catalog::Provider;
@@ -302,10 +303,24 @@ pub fn start_prefetch(app: &tauri::AppHandle) {
 
 /// Helper startup checks an already-installed tool without downloading. A
 /// missing pinned path remains missing; the adapter never gets a global name.
+/// A full verification is repeated only once the installation changed (see `verified`).
 fn validate_installed(artifact: &Artifact, executable: &std::path::Path) -> Result<(), String> {
+    static VERIFIED: std::sync::LazyLock<verified::VerifiedInstallations> =
+        std::sync::LazyLock::new(Default::default);
     if executable.exists() {
         storage::validate_installation_ancestors(executable, artifact)?;
-        storage::validate(executable, artifact, true)?;
+        // A package is verified as a whole tree; any other format is its one executable.
+        let root = if artifact.format == catalog::Format::CodexPackage {
+            executable
+                .parent()
+                .and_then(std::path::Path::parent)
+                .ok_or("PROVIDER_UNSAFE_STORAGE")?
+        } else {
+            executable
+        };
+        VERIFIED.check(executable, root, &artifact.identity(), || {
+            storage::validate(executable, artifact, true)
+        })?;
     }
     Ok(())
 }
@@ -360,7 +375,7 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
             if crate::startup::is_active(&app) {
                 let _ = app.emit("crystal://provider-tools-ready", ());
             } else {
-                app.state::<super::LocalAiProcessState>().shutdown();
+                let _ = app.state::<super::LocalAiProcessState>().shutdown_async().await;
             }
         }
     });

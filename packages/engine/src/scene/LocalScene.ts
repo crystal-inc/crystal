@@ -843,9 +843,18 @@ export class LocalScene implements LocalSceneView {
     return ids.values();
   }
 
-  isEmpty(excludedOwner?: OverlayOwner): boolean {
+  isEmpty(
+    excludedOwner?: OverlayOwner,
+    options?: LocalSceneReadOptions,
+  ): boolean {
     for (const [owner, state] of this.owners)
-      if (owner !== excludedOwner && !stateIsEmpty(state)) return false;
+      if (
+        owner !== excludedOwner &&
+        (!options?.normalOnly ||
+          this.ownerRoles.get(owner) !== 'derived-background') &&
+        !stateIsEmpty(state)
+      )
+        return false;
     return true;
   }
 

@@ -48,7 +48,7 @@ function expectedExecutionShape(
   const isolated = concreteSpecs
     .filter((spec) => executionForSpec(spec) === 'isolated')
     .map(e2eSpec);
-  return [resettable, ...isolated];
+  return resettable.length > 0 ? [resettable, ...isolated] : isolated;
 }
 
 test('automatic ownership prefers Embedded for ordinary creation', () => {
@@ -234,4 +234,21 @@ test('forcing the complete creation suite to Embedded rejects Mac2-owned text sp
     UnavailableSpecProfileError,
   );
   assert.equal(candidates.length, 23);
+});
+
+test('token journeys have an independent browser worker per spec', () => {
+  const paths = [
+    'specs/editor/tokens/tokens.authoring.e2e.ts',
+    'specs/editor/tokens/tokens.cascade.e2e.ts',
+    'specs/editor/tokens/tokens.effects.e2e.ts',
+    'specs/editor/tokens/tokens.inspector.e2e.ts',
+    'specs/editor/tokens/tokens.instance-ownership.e2e.ts',
+    'specs/editor/tokens/tokens.persistence.e2e.ts',
+    'specs/editor/tokens/tokens.references.e2e.ts',
+  ];
+  const plan = automaticPlan({ kind: 'suites', names: ['tokens'] });
+  assert.deepEqual(
+    partition(plan, MACOS_EMBEDDED_PROFILE.id).specs,
+    paths.map(e2eSpec),
+  );
 });

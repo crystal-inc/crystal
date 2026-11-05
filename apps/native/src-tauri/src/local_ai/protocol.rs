@@ -1,6 +1,8 @@
 use serde_json::Value;
 
-pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
+/// The helper's own line cap (`LOCAL_AGENT_LIMITS.frameBytes`): a document snapshot or an
+/// agent RPC body travels as one base64 line.
+pub const MAX_FRAME_BYTES: usize = 192 * 1024 * 1024;
 
 pub struct FrameDecoder {
     pending: Vec<u8>,
@@ -46,9 +48,7 @@ pub fn validate_frame(value: &Value) -> Result<(), String> {
     {
         return Err("LOCAL_AI_INVALID_FRAME".into());
     }
-    if serde_json::to_vec(value).map_err(|_| "LOCAL_AI_INVALID_FRAME")?.len() > MAX_FRAME_BYTES {
-        return Err("LOCAL_AI_FRAME_TOO_LARGE".into());
-    }
+    // Size is bounded where the bytes exist: the decoder's line, the writer's encoding.
     let payload = &value["payload"];
     let valid = match payload["kind"].as_str() {
         Some("repository-connection") => fields(payload, &["kind", "request", "runtime"], &[]) && repository_request(&payload["request"]) && repository_runtime(&payload["runtime"]),
@@ -137,5 +137,21 @@ mod tests {
             json!({"kind":"repository-connection-result","result":{"status":"pending","authorization":{"id":"id","userCode":"ABCD-1234","verificationUri":"https://evil.example/device"}}}),
             json!({"kind":"repository-connection-error","code":"stderr with credentials"}),
         ] { assert!(validate_frame(&frame(payload)).is_err()); }
+    }
+
+    #[test]
+    fn carries_frames_up_to_the_helpers_own_large_frame_cap() {
+        // The helper reads lines up to 192 MiB (document snapshots, agent RPC bodies).
+        assert_eq!(MAX_FRAME_BYTES, 192 * 1024 * 1024);
+        let data = "A".repeat(9 * 1024 * 1024);
+        let line = format!("{{\"version\":1,\"requestId\":\"r\",\"sequence\":0,\"payload\":{{\"kind\":\"document-agent-update\",\"documentId\":\"d\",\"update\":\"{data}\"}}}}\n");
+        let mut decoder = FrameDecoder::new();
+        let mut frames = Vec::new();
+        for chunk in line.as_bytes().chunks(16 * 1024) {
+            frames.extend(decoder.push(chunk).unwrap());
+        }
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["payload"]["update"].as_str().unwrap().len(), data.len());
+        decoder.finish().unwrap();
     }
 }

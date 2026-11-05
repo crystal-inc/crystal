@@ -41,12 +41,13 @@ export function useTokenPillActions(
         }
       },
       unbind: (entry) => void unbindToken(ref(entry)),
-      edit: (entry, anchor) =>
+      edit: (entry, anchor, trigger) =>
         void openEdit({
           setId: entry.setId,
           tokenId: entry.token.id,
           path: entry.token.path,
           anchor,
+          trigger,
         }),
       duplicate: (entry) =>
         void handleDuplicateToken(entry.setId, entry.token.path),

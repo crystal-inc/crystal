@@ -232,9 +232,16 @@ impl DetachedHost for FakeHost {
         _format: u32,
         _quality: u32,
         _contents_only: bool,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(vec![137, 80, 78, 71])
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]) })
+    }
+
+    fn export_selection(
+        &self, _node_ids: Vec<u32>, _scale: f32, _format: u32, _quality: u32, _contents_only: bool,
+    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]) })
     }
 
     fn shutdown(&mut self) {
@@ -789,6 +796,7 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         registry.geometry(id, 1, 2.0, true).unwrap(),
         Some([1, 2, 3, 4])
     );
+    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
     let evidence = registry.wait_until_full(id, 2, 10.0).unwrap();
     assert_eq!(evidence.status, RenderSettleStatus::Full);
     assert_eq!(
@@ -800,9 +808,14 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         INVALID_PAYLOAD
     );
     assert_eq!(
-        registry.export_node(id, 1, 2.0, 0, 100, true).unwrap(),
+        registry.export_node(id, 1, 2.0, 0, 100, true).unwrap().bytes,
         vec![137, 80, 78, 71]
     );
+    for node_ids in [vec![], vec![1, 1], (0..33).collect()] {
+        assert_eq!(registry.export_selection(id, node_ids, 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
+    }
+    assert_eq!(registry.export_selection(id, vec![1, 2], 1.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
+    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap().bytes, vec![137, 80, 78, 71]);
     assert_eq!(
         registry.resize_surface(id, 1, 1).unwrap_err(),
         INVALID_PAYLOAD
@@ -1392,6 +1405,67 @@ fn pure_validators_reject_boundaries_before_host_work() {
     trailing.push(0);
     assert_eq!(preflight_bulk_delta(&trailing), Err(INVALID_PAYLOAD));
     assert_eq!(BACKGROUND_UNREADY, "detached-renderer: background-unready");
+}
+
+#[test]
+fn a_viewport_is_bounded_by_device_pixels_and_its_world_size_only_by_the_world_limit() {
+    let fixture = wire_fixture();
+    let world = &fixture["limits"]["viewportWorldDimension"];
+    let sealed = || {
+        let registry = registry(Arc::new(FakeFacts::default()));
+        let id = registry.create_session().unwrap();
+        registry.seal_resources(id).unwrap();
+        (registry, id)
+    };
+
+    // A tall page: 10 000 world units drawn at 0.15. The surface is sized in
+    // f32 by both halves: 800 x 0.15 is 120.00001 -> 121.
+    for (width, height, device) in [
+        (800.0, 10_000.0, (121, 1_500)),
+        (10_000.0, 800.0, (1_500, 121)),
+    ] {
+        let (registry, id) = sealed();
+        registry.resize_surface(id, device.0, device.1).unwrap();
+        registry
+            .set_viewport(id, 0.0, 0.0, 0.15, width, height, 1.0)
+            .unwrap();
+    }
+
+    for value in world["accepted"].as_array().unwrap() {
+        let value = value.as_f64().unwrap() as f32;
+        let scale = 0.000_001_f32;
+        let (registry, id) = sealed();
+        registry
+            .resize_surface(id, (value * scale).ceil() as u32, 1)
+            .unwrap();
+        registry
+            .set_viewport(id, 0.0, 0.0, scale, value, 1.0 / scale, 1.0)
+            .unwrap();
+    }
+    for value in world["rejected"].as_array().unwrap() {
+        let (registry, id) = sealed();
+        registry.resize_surface(id, 2, 1).unwrap();
+        assert_eq!(
+            registry.set_viewport(
+                id,
+                0.0,
+                0.0,
+                0.000_001,
+                value.as_f64().unwrap() as f32,
+                1.0,
+                1.0,
+            ),
+            Err(INVALID_PAYLOAD.to_owned())
+        );
+    }
+
+    // Device pixels: an axis past 8 192 at scale 1 is refused before any host call.
+    let (registry, id) = sealed();
+    registry.resize_surface(id, 8_000, 800).unwrap();
+    assert_eq!(
+        registry.set_viewport(id, 0.0, 0.0, 1.0, 10_000.0, 800.0, 1.0),
+        Err(INVALID_PAYLOAD.to_owned())
+    );
 }
 
 #[test]
