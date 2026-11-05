@@ -156,6 +156,42 @@ test('controlled fresh build replaces stale outputs and packages matching commit
   ])
     assert.ok(listing.stdout.includes(path), path);
 });
+test('packages the generated capture runtime without requiring its ignored source copy in the archive', (t) => {
+  const f = fixture(t);
+  const built = f.build();
+  assert.equal(built.status, 0, built.stderr);
+  const packed = f.pack();
+  assert.equal(packed.status, 0, packed.stderr);
+  const tarball = packed.stdout.trim();
+  const listing = run(f.root, 'tar', ['-tzf', tarball]);
+  assert.equal(listing.status, 0, listing.stderr);
+  assert.ok(
+    listing.stdout.includes('apps/server/dist/assets/render-core-capture.js'),
+  );
+  assert.ok(
+    !listing.stdout.includes('apps/server/src/assets/render-core-capture.js'),
+  );
+  const capture = run(f.root, 'tar', [
+    '-xzOf',
+    tarball,
+    './apps/server/dist/assets/render-core-capture.js',
+  ]);
+  assert.equal(capture.status, 0, capture.stderr);
+  assert.equal(capture.stdout, 'fresh-capture');
+  const provenance = run(f.root, 'tar', [
+    '-xzOf',
+    tarball,
+    './RELEASE_PROVENANCE.json',
+  ]);
+  assert.equal(provenance.status, 0, provenance.stderr);
+  assert.ok(
+    JSON.parse(provenance.stdout).files.some(
+      (file) =>
+        file.path === 'apps/server/dist/assets/render-core-capture.js' &&
+        /^[a-f0-9]{64}$/.test(file.sha256),
+    ),
+  );
+});
 for (const change of [
   'public dirty',
   'public untracked',
@@ -164,6 +200,9 @@ for (const change of [
   'drift',
   'missing provenance',
   'stale api',
+  'stale capture runtime',
+  'missing capture runtime',
+  'unexpected copied asset',
   'missing SQL',
   'missing wasm',
   'missing CLI',
@@ -193,10 +232,16 @@ for (const change of [
       'missing SQL':
         'apps/server/dist/platform/persistence/migrations/067_trash.sql',
       'missing wasm': 'packages/render-core/dist/render_core.wasm',
+      'missing capture runtime':
+        'apps/server/dist/assets/render-core-capture.js',
       'missing CLI': 'apps/server/scripts/migrate-resource-catalog.ts',
     };
     if (removes[change]) rmSync(join(f.root, removes[change]));
     if (change === 'stale api') f.file('apps/server/dist/main/api.js', 'stale');
+    if (change === 'stale capture runtime')
+      f.file('apps/server/dist/assets/render-core-capture.js', 'stale');
+    if (change === 'unexpected copied asset')
+      f.file('apps/server/dist/assets/unexpected.js', 'stale');
     const result = f.pack({ ALLOW_SUBMODULE_DRIFT: '1' });
     assert.notEqual(result.status, 0, change);
     assert.equal(

@@ -13,6 +13,10 @@ const required = [
   'packages/render-core/dist/render_core.wasm',
   'apps/server/scripts/migrate-resource-catalog.ts',
 ];
+// Build outputs are required and fingerprinted, but have no tracked source copy in the archive.
+const generatedAssets = new Set([
+  'apps/server/dist/assets/render-core-capture.js',
+]);
 const copiedAssets = [
   [
     'apps/server/src/platform/persistence/migrations',
@@ -68,14 +72,16 @@ function files(root, directory) {
   return result;
 }
 export function releaseFiles(root) {
-  for (const path of required)
+  for (const path of [...required, ...generatedAssets])
     if (
       !lstatSync(join(root, path)).isFile() ||
       !readFileSync(join(root, path)).length
     )
       throw new Error(`Required release artifact missing or empty: ${path}`);
   for (const [source, target] of copiedAssets) {
-    const sources = files(root, source);
+    const sources = files(root, source).filter(
+      (path) => !generatedAssets.has(join(target, relative(source, path))),
+    );
     if (!sources.length)
       throw new Error(`Release asset source empty: ${source}`);
     for (const path of sources) {
@@ -83,7 +89,10 @@ export function releaseFiles(root) {
       if (digest(join(root, path)) !== digest(copied))
         throw new Error(`Built asset does not match source: ${path}`);
     }
-    if (files(root, target).length !== sources.length)
+    const targets = files(root, target).filter(
+      (path) => !generatedAssets.has(path),
+    );
+    if (targets.length !== sources.length)
       throw new Error(`Unexpected stale copied assets: ${target}`);
   }
   return [...files(root, 'apps/server/dist'), ...required.slice(1)]
