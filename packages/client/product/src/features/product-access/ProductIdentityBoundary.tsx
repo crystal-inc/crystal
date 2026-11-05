@@ -10,35 +10,12 @@ import {
   type LocalLibraryIdentity,
 } from '@/features/auth/localLibraryIdentity';
 import { ProductAccessBoundary } from './ProductAccessBoundary';
+import { isTransientProductAccessFailure } from './productAccessFailure';
 import {
   ProductAccessProvider,
   type ProductRuntimeContext,
 } from './ProductAccessProvider';
 
-function mayUseLocal(error: unknown): boolean {
-  if (typeof error === 'string') {
-    const status = /HTTP_(\d+)/.exec(error)?.[1];
-    return (
-      status === undefined ||
-      Number(status) >= 500 ||
-      status === '408' ||
-      status === '429'
-    );
-  }
-  if (typeof error !== 'object' || error === null) return false;
-  if ('code' in error) return error.code === 'LOCAL_VERIFICATION_UNAVAILABLE';
-  if ('status' in error && typeof error.status === 'number')
-    return error.status >= 500 || error.status === 408 || error.status === 429;
-  if ('cause' in error && error.cause !== undefined)
-    return mayUseLocal(error.cause);
-  return (
-    error instanceof TypeError ||
-    (error instanceof Error &&
-      /network|fetch|offline|unavailable|verify product access/i.test(
-        error.message,
-      ))
-  );
-}
 export function ProductIdentityBoundary({
   auth,
   children,
@@ -65,7 +42,7 @@ export function ProductIdentityBoundary({
     if (
       !host.localLibraryIdentity ||
       current?.allowOffline === false ||
-      !mayUseLocal(error)
+      !isTransientProductAccessFailure(error)
     )
       return fallback;
     const snapshot = auth.session.getSnapshot();
