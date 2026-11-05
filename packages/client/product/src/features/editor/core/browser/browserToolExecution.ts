@@ -8,6 +8,7 @@ import type {
   EditorPane,
   EditorPaneContent,
 } from '../workspace/EditorSpaceContext';
+import { pageEditorSpaceAnchor } from '../workspace/usePageEditorSpaceAnchor';
 import {
   normalizeBrowserUrl,
   type BrowserSession,
@@ -19,6 +20,7 @@ interface BrowserEditor {
   getVisibleContents(): readonly EditorPaneContent[];
   getAnchor(): string | null;
   getWorkspaceKey?(): string | undefined;
+  getMainAnchor?(): string | null;
   getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
   show(paneId: string): void;
@@ -33,7 +35,8 @@ export function createBrowserToolExecution(deps: {
   create(url: string, viewId: string): EditorPaneContent | null;
   assertAccess(): void;
 }): BrowserExecute {
-  const prefix = `page:${deps.workspaceKey ?? deps.workspaceId}:`;
+  const workspaceKey = deps.workspaceKey ?? deps.workspaceId;
+  const pagePrefix = pageEditorSpaceAnchor(workspaceKey, '');
   const tabs = () =>
     deps.editor
       .getContents(deps.workspaceKey)
@@ -74,14 +77,14 @@ export function createBrowserToolExecution(deps: {
         throw new Error(
           'unknown-view: browser tab no longer belongs to this workspace; use list',
         );
-      const anchor = deps.editor.getAnchor();
+      const anchor = (deps.editor.getMainAnchor ?? deps.editor.getAnchor)();
       const ownedBrowserAnchor = tabs().some(
         (tab) => anchor === `browser:${tab.adapter.descriptor.viewId}`,
       );
       const currentWorkspace = deps.editor.getWorkspaceKey?.();
       if (
-        currentWorkspace !== (deps.workspaceKey ?? deps.workspaceId) &&
-        !anchor?.startsWith(prefix) &&
+        currentWorkspace !== workspaceKey &&
+        !anchor?.startsWith(pagePrefix) &&
         !ownedBrowserAnchor
       )
         throw new Error(

@@ -1,8 +1,105 @@
+import { canvasReference } from '@repo/api-contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAgentComposerDrafts } from '@/features/agent/application/agentComposerDrafts';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function installDraftStorage() {
+  const values = new Map<string, string>();
+  const storage = {
+    get length() {
+      return values.size;
+    },
+    key: (index: number) => [...values.keys()][index] ?? null,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  };
+  vi.stubGlobal('window', { localStorage: storage });
+  return values;
+}
+
+it('restores unsent new and existing chats without mixing documents or accounts', () => {
+  installDraftStorage();
+  const drafts = createAgentComposerDrafts('account-a');
+  drafts.get('doc', null).setText('An unsent first message');
+  drafts.get('doc', 'chat').setText('A follow-up');
+  drafts.get('other-doc', null).setText('New chat in the other document');
+  drafts.get('doc', 'sent').setText('Already sent');
+  drafts.get('doc', 'sent').acceptSubmission('Already sent', []);
+  drafts.clear();
+
+  const reopened = createAgentComposerDrafts('account-a');
+  expect(reopened.get('doc', null).store.getState().text).toBe(
+    'An unsent first message',
+  );
+  expect(reopened.get('doc', 'chat').store.getState().text).toBe('A follow-up');
+  expect(reopened.get('doc', 'sent').store.getState().text).toBe('');
+  expect(reopened.get('other-doc', null).store.getState().text).toBe(
+    'New chat in the other document',
+  );
+  expect(
+    createAgentComposerDrafts('account-b').get('doc', 'chat').store.getState().text,
+  ).toBe('');
+  reopened.clear();
+});
+
+it('keeps live canvas selection out of the local copy until the user edits the draft', () => {
+  installDraftStorage();
+  const drafts = createAgentComposerDrafts('account');
+  const draft = drafts.get('doc', null);
+  const pill = canvasReference({ label: 'Hero', nodeIds: ['hero'] });
+  draft.canvasReferenceState.provisional = { offsetFromEnd: 2, baseText: 'Use ' };
+  draft.setText('Use ' + pill);
+  draft.restoreFailedPrompt('Earlier request');
+  expect(draft.store.getState().text).toBe('Earlier request\nUse ' + pill);
+
+  const otherInstance = createAgentComposerDrafts('account');
+  expect(otherInstance.get('doc', null).store.getState().text).toBe(
+    'Earlier request\nUse ',
+  );
+  otherInstance.clear();
+
+  draft.canvasReferenceState.provisional = null;
+  const pinnedText = 'Use ' + pill + ' please';
+  draft.setText(pinnedText);
+  drafts.clear();
+
+  const reopened = createAgentComposerDrafts('account');
+  expect(reopened.get('doc', null).store.getState().text).toBe(pinnedText);
+  reopened.clear();
+});
+
+it('expires a draft after 24 hours without edits and removes expired storage even for unopened chats', () => {
+  const storage = installDraftStorage();
+  vi.useFakeTimers();
+  const day = 24 * 60 * 60 * 1000;
+  const drafts = createAgentComposerDrafts('account');
+  drafts.get('doc', 'expired').setText('Abandoned');
+  drafts.clear();
+
+  const reopened = createAgentComposerDrafts('account');
+  const fresh = reopened.get('doc', null);
+  fresh.setText('One');
+  vi.advanceTimersByTime(day - 1);
+  fresh.setText('Two');
+  vi.advanceTimersByTime(1);
+  expect(fresh.store.getState().text).toBe('Two');
+  const anotherService = createAgentComposerDrafts('account');
+  expect([...storage.values()]).toHaveLength(1);
+  expect(anotherService.get('doc', 'expired').store.getState().text).toBe('');
+  anotherService.clear();
+
+  vi.advanceTimersByTime(day - 1);
+  expect(fresh.store.getState().text).toBe('');
+  expect(storage.size).toBe(0);
+  reopened.clear();
+});
 
 describe('composer draft file lifecycle', () => {
   it('retains a pasted file preview on navigation, releases it on removal and recreates it on undo', async () => {

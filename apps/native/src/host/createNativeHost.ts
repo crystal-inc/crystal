@@ -35,6 +35,7 @@ import {
 import { createNativeLocalAiHost } from './localAiHost';
 import { createNativeLocalAgentHost } from './localAgent';
 import { createNativeBrowserHost } from './browserHost';
+import { createExternalBrowserHost } from './externalBrowserHost';
 import { createNativeColorSampler } from './colorSampler';
 import { createNativeHaptics } from './haptics';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
@@ -172,6 +173,7 @@ interface CreateNativeHostOptions {
   readonly enableBrowser?: boolean;
   readonly enableLocalLibrary?: boolean;
   readonly enableLocalAi?: boolean;
+  readonly enableMixedFilePicker?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
@@ -229,6 +231,11 @@ export function createNativeHost(
             (command, args) => invoke(command, args),
             (receive) => new Channel<unknown>(receive),
             (url) => openUrl(url),
+            {
+              externalBrowsers: createExternalBrowserHost((command, args) =>
+                invoke(command, args),
+              ),
+            },
           ),
         }
       : {}),
@@ -236,7 +243,7 @@ export function createNativeHost(
     publicApplicationOrigin: () =>
       publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
     files: {
-      ...createNativeFileHost(),
+      ...createNativeFileHost(options.enableMixedFilePicker),
       exposesLocalFileReferences: true,
       subscribeLocalFileDrag,
     },

@@ -779,6 +779,7 @@ function useOwnedEditorSpace(
     getPanes: () => panesRef.current,
     getAnchor: currentAnchor,
     getWorkspaceKey: currentWorkspaceKey,
+    getMainAnchor: currentMainAnchor,
     checkpoint,
     getMainViewState: (key: string) => mainViews.current.get(key),
     saveMainViewState: (key: string, viewState: unknown) => {

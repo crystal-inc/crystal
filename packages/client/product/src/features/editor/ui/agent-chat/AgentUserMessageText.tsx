@@ -1,4 +1,5 @@
 import type { AgentFileMention } from '@repo/api-contracts';
+import { AiInlineCanvasReference } from '../ai/inline/AiInlineCanvasReference';
 import { splitAgentMessageMentions } from '@/features/agent/domain/agentMessageMentions';
 import { useCallback, useId, useState, type ReactNode } from 'react';
 
@@ -39,15 +40,16 @@ export function AgentUserMessageText({
         className='whitespace-pre-wrap break-words overflow-hidden'
         style={{ maxHeight: expanded ? undefined : `${VISIBLE_LINES}lh` }}
       >
-        {renderMention
-          ? splitAgentMessageMentions(text, mentions).map((part, index) =>
-              typeof part === 'string' ? (
-                part
-              ) : (
-                <span key={index}>{renderMention(part)}</span>
-              ),
-            )
-          : text}
+        {splitAgentMessageMentions(text, renderMention ? mentions : []).map(
+          (part, index) => {
+            if (typeof part === 'string') return part;
+            return 'nodeIds' in part ? (
+              <AiInlineCanvasReference key={index} reference={part} />
+            ) : (
+              <span key={index}>{renderMention?.(part)}</span>
+            );
+          },
+        )}
       </p>
       {overflowing ? (
         <button

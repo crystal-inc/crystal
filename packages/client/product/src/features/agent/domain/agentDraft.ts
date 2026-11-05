@@ -1,4 +1,24 @@
+import {
+  canvasReference,
+  splitCanvasReferences,
+  type CanvasReference,
+} from '@repo/api-contracts';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+
+export interface CanvasReferenceDraftState {
+  submittedIds: ReadonlySet<string> | null;
+  /** The offset survives prepending a recovered message. The base is safe to save locally. */
+  provisional?: { offsetFromEnd: number; baseText: string } | null;
+}
+
+export function restorableAgentDraftText(text: string): string {
+  return splitAgentDraft(text)
+    .map((part) => {
+      if (typeof part === 'string') return part;
+      return 'canvas' in part ? canvasReference(part.canvas) : '';
+    })
+    .join('');
+}
 
 /** Draft-only references keep identity when files are removed or reordered. */
 export const attachmentReference = (id: string): string =>
@@ -6,7 +26,15 @@ export const attachmentReference = (id: string): string =>
 
 export function splitAgentDraft(
   text: string,
-): readonly (string | { id: string })[] {
+): readonly (string | { id: string } | { canvas: CanvasReference })[] {
+  return splitCanvasReferences(text).flatMap<
+    string | { id: string } | { canvas: CanvasReference }
+  >((part) =>
+    typeof part === 'string' ? splitAttachments(part) : [{ canvas: part }],
+  );
+}
+
+function splitAttachments(text: string): (string | { id: string })[] {
   const result: (string | { id: string })[] = [];
   let end = 0;
   for (const match of text.matchAll(/\[\[attachment:([^\]\n]+)\]\]/g)) {
@@ -22,10 +50,12 @@ function resolveDraftReferences(
   text: string,
   attachments: readonly AiAttachmentRef[],
   format: (file: AiAttachmentRef, index: number) => string,
+  formatCanvas: (reference: CanvasReference) => string,
 ): string {
   return splitAgentDraft(text)
     .map((part) => {
       if (typeof part === 'string') return part;
+      if ('canvas' in part) return formatCanvas(part.canvas);
       const index = attachments.findIndex((file) => file.id === part.id);
       const file = attachments[index];
       return file ? format(file, index) : '';
@@ -33,7 +63,9 @@ function resolveDraftReferences(
     .join('');
 }
 
-/** Plain-text clipboard fallback retains the file name outside the application. */
+type ResolveCanvasLabel = (reference: CanvasReference) => string;
+
+/** Plain-text clipboard fallback retains names outside the application. */
 export function agentDraftText(
   text: string,
   attachments: readonly AiAttachmentRef[],
@@ -42,6 +74,7 @@ export function agentDraftText(
     text,
     attachments,
     (file, index) => `[${index + 1}: ${file.name}]`,
+    ({ label }) => `[${label}]`,
   );
 }
 
@@ -49,11 +82,17 @@ export function agentDraftText(
 export function agentMessageText(
   text: string,
   attachments: readonly AiAttachmentRef[],
+  resolveCanvasLabel?: ResolveCanvasLabel,
 ): string {
   return resolveDraftReferences(
     text,
     attachments,
     (_file, index) => `[F${index + 1}]`,
+    (reference) =>
+      canvasReference({
+        ...reference,
+        label: resolveCanvasLabel?.(reference) ?? reference.label,
+      }),
   );
 }
 

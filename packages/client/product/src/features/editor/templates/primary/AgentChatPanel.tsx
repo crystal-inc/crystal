@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { AgentFileMention } from '@repo/api-contracts';
 import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
 import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
 import type { ResolveAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentTrigger';
+import { useCanvasChatReferences } from '@/features/editor/ui/ai/composer/useCanvasChatReferences';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import { useCallback, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -13,6 +14,9 @@ import { useAgentLookImage } from '@/features/agent/queries/useAgentLookImage';
 import { AgentChat } from '@/features/editor/ui/agent-chat/AgentChat';
 import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
+import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import { AgentChatProjectEvents } from '@/features/editor/core/code-projects/AgentChatProjectEvents';
+import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/cards/AgentChatWorkspaceComponent';
 import { AgentChatFile } from '@/features/editor/ui/agent-chat/AgentChatFile';
 import {
   useAgentLocalFile,
@@ -63,14 +67,21 @@ function LocalFile({
 }) {
   const service = useAgentSessionService();
   const query = useAgentLocalFile(workspaceId, reference);
-  if (!query.data) return null;
-  if (render) return render(query.data);
+  const file = query.data;
+  if (!file?.previewUrl) return null;
+  const previewFile = { ...file, previewUrl: file.previewUrl };
+  if (render) return render(previewFile);
   return (
     <AgentChatFile
-      key={query.data.previewUrl}
-      file={query.data}
+      key={previewFile.previewUrl}
+      file={previewFile}
       alt={alt}
-      refresh={async () => (await query.refetch()).data ?? null}
+      refresh={async () => {
+        const next = (await query.refetch()).data;
+        return next?.previewUrl
+          ? { ...next, previewUrl: next.previewUrl }
+          : null;
+      }}
       open={async () => {
         const file = await query.refetch();
         if (file.data)
@@ -84,10 +95,18 @@ function LocalFile({
 }
 
 /** The editor panel owns the presentation; the session hook owns its server state. */
-export function AgentChatPanel(input: UseAgentChatInput) {
+export function AgentChatPanel({
+  editorRef,
+  ...input
+}: UseAgentChatInput & {
+  editorRef?: RefObject<AiPromptEditorHandle | null>;
+}) {
   const chat = useAgentChat(input);
+  const projects = useWorkspaceProjects(input.documentId);
   const service = useAgentSessionService();
-  const composerRef = useRef<AiPromptEditorHandle>(null);
+  const localComposerRef = useRef<AiPromptEditorHandle>(null);
+  const composerRef = editorRef ?? localComposerRef;
+  useCanvasChatReferences(composerRef);
   const panelRef = useRef<HTMLElement>(null);
   const [dropActive, setDropActive] = useState(false);
   const addPickedFiles = chat.actions.addPickedFiles;
@@ -153,13 +172,26 @@ export function AgentChatPanel(input: UseAgentChatInput) {
       aria-label='AI conversation'
       className='relative flex min-h-0 flex-1 flex-col'
     >
+      <AgentChatProjectEvents
+        key={input.documentId}
+        documentId={input.documentId}
+        refresh={projects.refresh}
+      />
       <AgentChat.Provider
         composerRef={composerRef}
         value={{
           ...chat,
           meta: {
             ...chat.meta,
+            projects,
             resolveAttachmentPreview,
+            renderComponent: (artifact) => (
+              <AgentChatWorkspaceComponent
+                key={artifact.id}
+                artifact={artifact}
+                documentId={input.documentId}
+              />
+            ),
             renderImageInspection: (sources, render) => (
               <AgentChatImageInspection
                 scope={`${input.documentId}:${input.sessionId ?? 'draft'}`}
@@ -171,7 +203,7 @@ export function AgentChatPanel(input: UseAgentChatInput) {
                       reference: source.file,
                     });
                     return file?.mediaType.startsWith('image/')
-                      ? file.previewUrl
+                      ? (file.previewUrl ?? null)
                       : null;
                   }
                   if (!input.sessionId) return null;
@@ -206,6 +238,13 @@ export function AgentChatPanel(input: UseAgentChatInput) {
               const path = mention.source.path;
               const reference = localFiles.find((file) => file.path === path);
               if (!reference) return null;
+              if (reference.mediaType === 'inode/directory')
+                return (
+                  <AiInlineAttachment
+                    attachment={{ ...attachment, kind: 'folder', path }}
+                    number={number}
+                  />
+                );
               return (
                 <LocalFile
                   workspaceId={input.documentId}
@@ -242,7 +281,7 @@ export function AgentChatPanel(input: UseAgentChatInput) {
         }}
       >
         <AgentChat.Timeline key={input.sessionId ?? 'draft'} />
-        <div className='shrink-0 px-1.5 pb-1.5 pt-1.5'>
+        <div className='shrink-0 px-1.5 pb-1.5'>
           <AgentChat.Composer />
         </div>
       </AgentChat.Provider>

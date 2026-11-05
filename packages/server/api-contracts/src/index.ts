@@ -5,6 +5,7 @@ import { sharingContract } from './sharing/contract';
 import { notificationsContract } from './notifications/contract';
 import { captureContract } from './capture/contract';
 import { agentContract } from './agent/contract';
+import { hostedAgentDocumentContract } from './agent/hosted-document';
 import { localAiContract } from './local-ai/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
@@ -18,6 +19,7 @@ export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
 export * from './agent/contract';
+export * from './agent/hosted-document';
 export * from './agent/context-compaction';
 export * from './agent/device-recovery';
 export * from './agent/attachments';
@@ -57,6 +59,7 @@ type ApiContract = {
   sharing: typeof sharingContract;
   notifications: typeof notificationsContract;
   agent: typeof agentContract;
+  agentDocument: typeof hostedAgentDocumentContract;
   localAi: typeof localAiContract;
   capture: typeof captureContract;
   canvasAutocomplete: typeof canvasAutocompleteContract;
@@ -72,6 +75,7 @@ export const apiContract: ApiContract = {
   sharing: sharingContract,
   notifications: notificationsContract,
   agent: agentContract,
+  agentDocument: hostedAgentDocumentContract,
   localAi: localAiContract,
   capture: captureContract,
   canvasAutocomplete: canvasAutocompleteContract,
@@ -124,10 +128,12 @@ export * from './notifications/contract';
 export type ApiContractClient = ContractRouterClient<typeof apiContract>;
 
 export * from './agent/artifacts';
+export * from './agent/chat-components';
 export * from './local-ai/files';
 
+export { canvasReference, splitCanvasReferences, type CanvasReference } from './agent/canvasReference';
 export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';
 export * from './github/connection';
 
 export { agentModelInputId, agentTurnIdFromModelInputId } from './agent/modelInputIdentity';
-export { NativeTurnEventSchema, NativeUserContentPartSchema, type NativeTurnEvent, type NativeUserContentPart } from './local-ai/native-turn';
+export { NativeTurnEventSchema, NativeUserContentPartSchema, UsageLimitResetsAtSchema, type NativeTurnEvent, type NativeUserContentPart } from './local-ai/native-turn';

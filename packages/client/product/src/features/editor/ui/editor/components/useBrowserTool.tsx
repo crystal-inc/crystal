@@ -5,31 +5,23 @@ import { getClientHost } from '@/platform';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { assertWorkspaceCanEdit } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { BrowserView } from './BrowserView';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import {
-  persistWorkspaceRef,
-  storedWorkspaceRefKey,
-} from '@/features/workspace-runtime/storedWorkspaceRef';
 
 /** Workspace attachment owns the same executor for in-app agents and MCP. */
 export function useBrowserTool(document: WorkspaceDoc) {
   const editor = useEditorSpace();
   const auth = useOptionalAuthServices();
-  const reference = getWorkspaceDocumentRef(document);
+  const { key: workspaceKey } = useWorkspaceViewIdentity();
   const [execute] = useState(() =>
     editor && getClientHost().browser
       ? createBrowserToolExecution({
           workspaceId: document.id,
-          ...(reference
-            ? {
-                workspaceKey: storedWorkspaceRefKey(
-                  persistWorkspaceRef(reference),
-                ),
-              }
+          ...(editor.tabsOwned || workspaceKey !== document.id
+            ? { workspaceKey }
             : {}),
           editor: {
             ...editor,

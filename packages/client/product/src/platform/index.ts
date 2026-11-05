@@ -6,6 +6,8 @@ export {
   type BrowserCaptureResult,
   type BrowserPrepareRequest,
   type BrowserHost,
+  type ExternalBrowserHost,
+  type ExternalBrowserApplication,
   type BrowserHtmlDocument,
   type BrowserPickerAction,
   type BrowserSession,

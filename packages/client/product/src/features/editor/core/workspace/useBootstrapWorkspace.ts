@@ -36,6 +36,7 @@ import { publishCurrentDoc, isCurrentDocScope } from '../engine/currentDoc';
 import { getDocumentPresence } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
+import { useSelectionStore } from '../stores/selection';
 import { attachSelectionPruning } from './selectionPruning';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
@@ -515,6 +516,11 @@ function attachActivePageScene(
     const nextSceneUnsub = attachSceneGraph(nextPage.sceneGraph);
     sceneUnsub();
     sceneUnsub = nextSceneUnsub;
+    // Retire the previous page's selection after publishing the new graph so
+    // scene subscribers can finish work scoped to the old attachment.
+    if (prev.activePageId !== null) {
+      useSelectionStore.getState().clearSelection('preview');
+    }
     docObserverHandle.rewireForScene(nextPage.sceneGraph);
   });
 

@@ -341,6 +341,7 @@ describe('agent session service', () => {
     expect(localFile).toHaveBeenCalledWith({
       action: 'register',
       path: file.path,
+      kind: 'file',
     });
     expect(toFile).not.toHaveBeenCalled();
     expect(agent.sendMessage).toHaveBeenCalledWith(
@@ -1486,6 +1487,63 @@ it('shares explicit hosted-document model reads with the hosted UI cache while r
       service.queries.modelsOptions().queryKey,
     );
   } finally {
+    service.dispose();
+  }
+});
+
+it('publishes background project changes to readers of the same captured document origin', async () => {
+  const h = setup();
+  h.service.dispose();
+  const { agent } = h;
+  const owner = new AbortController();
+  const service = createAgentSessionService({
+    api: { agent } as unknown as Pick<ApiClient, 'agent'>,
+    captureRequest: (documentId) => ({
+      api: { agent } as unknown as Pick<ApiClient, 'agent'>,
+      eventScope: `hosted:owner:${documentId}`,
+      signal: owner.signal,
+      getAuthorization: vi.fn(),
+    }),
+    connectDevice: async () => connected,
+    getAuthorization: vi.fn(),
+    uploadBaseUrl: '',
+  });
+  const updated = vi.fn();
+  const otherDocument = vi.fn();
+  const releaseProjects = service.subscribeProjectChanges('d1', updated);
+  const releaseOther = service.subscribeProjectChanges('d2', otherDocument);
+  await service.createSession({ documentId: 'd1', model: crystal });
+  agent.events.mockImplementation(
+    async (_: unknown, { signal }: { signal: AbortSignal }) =>
+      (async function* () {
+        yield {
+          seq: 1,
+          turnId: 't1',
+          sessionPath: [],
+          createdAt: '2026-11-04T12:00:00Z',
+          payload: {
+            kind: 'tool.completed',
+            toolCallId: 'project-call',
+            name: 'code_project',
+            subject: null,
+            count: 0,
+            changedIds: [],
+            lint: null,
+          },
+        } satisfies AgentSessionEvent;
+        await new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      })(),
+  );
+  const releaseBackground = service.timelines.subscribe('s1', () => {});
+  try {
+    await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce());
+    expect(otherDocument).not.toHaveBeenCalled();
+  } finally {
+    releaseProjects();
+    releaseOther();
+    releaseBackground();
     service.dispose();
   }
 });

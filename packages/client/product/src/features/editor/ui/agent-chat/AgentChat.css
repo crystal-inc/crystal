@@ -52,3 +52,9 @@
     color: var(--app-label-muted);
   }
 }
+
+/* Action artifacts share Markdown placement with media, but occupy a full row. */
+.ai-chat-image-results > .ai-chat-action-card {
+  flex-basis: 100%;
+  max-width: none;
+}

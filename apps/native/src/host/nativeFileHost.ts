@@ -1,4 +1,4 @@
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import type {
@@ -41,12 +41,41 @@ export function nativePickedFile(path: string): PickedFile {
   };
 }
 
-async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
+function nativePickedDirectory(path: string): PickedFile {
+  return {
+    kind: 'directory',
+    name: localFileName(path),
+    mediaType: 'inode/directory',
+    localReference: { path, name: localFileName(path) },
+    toFile: async () => {
+      throw new Error('DIRECTORY_CONTEXT_ONLY');
+    },
+  };
+}
+
+async function pickFiles(
+  request: PickFilesRequest,
+  enableMixedFilePicker: boolean,
+): Promise<PickFilesResult> {
   try {
+    if (request.kind === 'file-or-directory' && enableMixedFilePicker) {
+      const entries = await invoke<
+        { path: string; kind: 'file' | 'directory' }[] | null
+      >('pick_file_entries', { multiple: request.selection === 'multiple' });
+      if (!entries?.length) return { status: 'cancelled' };
+      const files = entries.map((entry) =>
+        entry.kind === 'directory'
+          ? nativePickedDirectory(entry.path)
+          : nativePickedFile(entry.path),
+      );
+      const [first, ...rest] = files;
+      if (!first) return { status: 'cancelled' };
+      return { status: 'selected', files: [first, ...rest] };
+    }
     const selected = await open({
       multiple: request.selection === 'multiple',
-      directory: false,
-      ...(request.filters?.length
+      directory: request.kind === 'directory',
+      ...(request.kind !== 'directory' && request.filters?.length
         ? {
             filters: request.filters.map((filter) => ({
               name: filter.label,
@@ -60,9 +89,11 @@ async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
     const paths = Array.isArray(selected) ? selected : [selected];
     const [first, ...rest] = paths;
     if (!first) return { status: 'cancelled' };
+    const picked =
+      request.kind === 'directory' ? nativePickedDirectory : nativePickedFile;
     return {
       status: 'selected',
-      files: [nativePickedFile(first), ...rest.map(nativePickedFile)],
+      files: [picked(first), ...rest.map(picked)],
     };
   } catch (error) {
     console.error('Native file selection failed', error);
@@ -70,12 +101,12 @@ async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
   }
 }
 
-export function createNativeFileHost(): Pick<
+export function createNativeFileHost(enableMixedFilePicker = false): Pick<
   ClientHost['files'],
   'pickFiles' | 'pickDirectory' | 'save'
 > {
   return {
-    pickFiles,
+    pickFiles: (request) => pickFiles(request, enableMixedFilePicker),
     async pickDirectory(): Promise<PickDirectoryResult> {
       try {
         const directory = await open({ directory: true, multiple: false });
