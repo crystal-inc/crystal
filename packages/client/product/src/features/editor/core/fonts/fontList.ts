@@ -1,81 +1,83 @@
+import {
+  GOOGLE_FONT_CATALOG,
+  GOOGLE_FONT_CATEGORIES,
+} from './googleFontCatalog.generated';
+
 export interface FontEntry {
   family: string;
+  /** Fontsource id of the family; derived from the family name when absent. */
+  id?: string;
   weights: number[];
   category: FontCategory;
   /**
-   * Whether this family ships an italic face on Google Fonts. Default true;
-   * set false for display/handwriting fonts that are upright-only (Bebas
-   * Neue, Pacifico, …). False here avoids a 404 CSS fetch on italic
-   * requests — the font registry's slant fallback then renders the upright
-   * face for italic runs.
+   * Whether this family ships an italic face. Default true; false for
+   * upright-only families, so an italic request never fetches a missing
+   * face and the registry's slant fallback renders the upright one.
    */
   italicCapable?: boolean;
 }
 
 export type FontCategory = 'sans-serif' | 'serif' | 'monospace' | 'display' | 'handwriting';
 
-export const FONT_LIST: FontEntry[] = [
-  // Sans-serif
-  { family: 'Inter', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Roboto', weights: [100, 300, 400, 500, 700, 900], category: 'sans-serif' },
-  { family: 'Open Sans', weights: [300, 400, 500, 600, 700, 800], category: 'sans-serif' },
-  { family: 'Montserrat', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Lato', weights: [100, 300, 400, 700, 900], category: 'sans-serif' },
-  { family: 'Poppins', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Nunito', weights: [200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Raleway', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Ubuntu', weights: [300, 400, 500, 700], category: 'sans-serif' },
-  { family: 'Nunito Sans', weights: [200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Work Sans', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Rubik', weights: [300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Karla', weights: [200, 300, 400, 500, 600, 700, 800], category: 'sans-serif' },
-  { family: 'Manrope', weights: [200, 300, 400, 500, 600, 700, 800], category: 'sans-serif' },
-  { family: 'DM Sans', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Outfit', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Plus Jakarta Sans', weights: [200, 300, 400, 500, 600, 700, 800], category: 'sans-serif' },
-  { family: 'Space Grotesk', weights: [300, 400, 500, 600, 700], category: 'sans-serif' },
-  { family: 'Figtree', weights: [300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-  { family: 'Archivo', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
-
-  // Serif
-  { family: 'Playfair Display', weights: [400, 500, 600, 700, 800, 900], category: 'serif' },
-  { family: 'Merriweather', weights: [300, 400, 700, 900], category: 'serif' },
-  { family: 'Lora', weights: [400, 500, 600, 700], category: 'serif' },
-  { family: 'PT Serif', weights: [400, 700], category: 'serif' },
-  { family: 'Noto Serif', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'serif' },
-  { family: 'Libre Baskerville', weights: [400, 700], category: 'serif' },
-  { family: 'EB Garamond', weights: [400, 500, 600, 700, 800], category: 'serif' },
-  { family: 'Crimson Text', weights: [400, 600, 700], category: 'serif' },
-  { family: 'DM Serif Display', weights: [400], category: 'serif', italicCapable: false },
-  { family: 'Cormorant Garamond', weights: [300, 400, 500, 600, 700], category: 'serif' },
-  { family: 'Bitter', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'serif' },
-  { family: 'Fraunces', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'serif' },
-
-  // Monospace
-  { family: 'Fira Code', weights: [300, 400, 500, 600, 700], category: 'monospace' },
-  { family: 'JetBrains Mono', weights: [100, 200, 300, 400, 500, 600, 700, 800], category: 'monospace' },
-  { family: 'Source Code Pro', weights: [200, 300, 400, 500, 600, 700, 800, 900], category: 'monospace' },
-  { family: 'IBM Plex Mono', weights: [100, 200, 300, 400, 500, 600, 700], category: 'monospace' },
-  { family: 'Roboto Mono', weights: [100, 200, 300, 400, 500, 600, 700], category: 'monospace' },
-  { family: 'Space Mono', weights: [400, 700], category: 'monospace' },
-
-  // Display
-  { family: 'Bebas Neue', weights: [400], category: 'display', italicCapable: false },
-  { family: 'Anton', weights: [400], category: 'display', italicCapable: false },
-  { family: 'Righteous', weights: [400], category: 'display', italicCapable: false },
-  { family: 'Abril Fatface', weights: [400], category: 'display', italicCapable: false },
-  { family: 'Lobster', weights: [400], category: 'display', italicCapable: false },
-  { family: 'Permanent Marker', weights: [400], category: 'display', italicCapable: false },
-  { family: 'Fredoka', weights: [300, 400, 500, 600, 700], category: 'display' },
-  { family: 'Sora', weights: [100, 200, 300, 400, 500, 600, 700, 800], category: 'display' },
-
-  // Handwriting
-  { family: 'Caveat', weights: [400, 500, 600, 700], category: 'handwriting' },
-  { family: 'Dancing Script', weights: [400, 500, 600, 700], category: 'handwriting' },
-  { family: 'Pacifico', weights: [400], category: 'handwriting', italicCapable: false },
-  { family: 'Satisfy', weights: [400], category: 'handwriting', italicCapable: false },
-  { family: 'Great Vibes', weights: [400], category: 'handwriting', italicCapable: false },
-  { family: 'Kalam', weights: [300, 400, 700], category: 'handwriting' },
+/**
+ * Families shown first in the picker, in this order. Everything else in the
+ * generated Google Fonts catalog follows; weights, italic availability and
+ * category always come from the catalog. The server's agent prompt names
+ * these same families (crystal-server `loadable-fonts.ts`).
+ */
+export const FEATURED_FONT_FAMILIES: readonly string[] = [
+  'Inter',
+  'Roboto',
+  'Open Sans',
+  'Montserrat',
+  'Lato',
+  'Poppins',
+  'Nunito',
+  'Raleway',
+  'Ubuntu',
+  'Nunito Sans',
+  'Work Sans',
+  'Rubik',
+  'Karla',
+  'Manrope',
+  'DM Sans',
+  'Outfit',
+  'Plus Jakarta Sans',
+  'Space Grotesk',
+  'Figtree',
+  'Archivo',
+  'Playfair Display',
+  'Merriweather',
+  'Lora',
+  'PT Serif',
+  'Noto Serif',
+  'Libre Baskerville',
+  'EB Garamond',
+  'Crimson Text',
+  'DM Serif Display',
+  'Cormorant Garamond',
+  'Bitter',
+  'Fraunces',
+  'Fira Code',
+  'JetBrains Mono',
+  'Source Code Pro',
+  'IBM Plex Mono',
+  'Roboto Mono',
+  'Space Mono',
+  'Bebas Neue',
+  'Anton',
+  'Righteous',
+  'Abril Fatface',
+  'Lobster',
+  'Permanent Marker',
+  'Fredoka',
+  'Sora',
+  'Caveat',
+  'Dancing Script',
+  'Pacifico',
+  'Satisfy',
+  'Great Vibes',
+  'Kalam',
 ];
 
 export const FONT_CATEGORIES: { label: string; value: FontCategory }[] = [
@@ -85,3 +87,28 @@ export const FONT_CATEGORIES: { label: string; value: FontCategory }[] = [
   { label: 'Display', value: 'display' },
   { label: 'Handwriting', value: 'handwriting' },
 ];
+
+function catalogEntries(): FontEntry[] {
+  return GOOGLE_FONT_CATALOG.map(([family, id, weights, category, italic]) => ({
+    family,
+    id,
+    weights: weights.split(',').map(Number),
+    category: GOOGLE_FONT_CATEGORIES[category]!,
+    italicCapable: italic === 1,
+  }));
+}
+
+/**
+ * Every family the editor can load: the featured families first, then the
+ * rest of the Google Fonts catalog (Fontsource), alphabetically.
+ */
+export const FONT_LIST: FontEntry[] = (() => {
+  const catalog = catalogEntries();
+  const byFamily = new Map(catalog.map((font) => [font.family, font]));
+  const featured = FEATURED_FONT_FAMILIES.flatMap((family) => {
+    const font = byFamily.get(family);
+    return font ? [font] : [];
+  });
+  const shown = new Set(featured.map((font) => font.family));
+  return [...featured, ...catalog.filter((font) => !shown.has(font.family))];
+})();
