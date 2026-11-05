@@ -1,5 +1,5 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
-import { useCallback } from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { useCallback, useLayoutEffect } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -17,20 +17,29 @@ import {
 } from '@/features/editor/core/browser/browserContent';
 import { createCodeModePreviewLifecycle } from '@/features/editor/core/code-mode/codeModePreviewLifecycle';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
-import type { BrowserHost } from '@/platform/BrowserHost';
+import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
+import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
+import {
+  storedWorkspaceRefKey,
+  type StoredWorkspaceRef,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
 
 afterEach(cleanup);
 
 const project = { id: 'project', name: 'App', workspaceId: 'workspace' };
-function setup(failStart = false) {
+function setup(failStart = false, reference?: StoredWorkspaceRef) {
   const ownerId = crypto.randomUUID();
   let editor!: NonNullable<ReturnType<typeof useEditorSpace>>;
   let tabs!: ReturnType<typeof useEditorTabsOwner>;
   const close = vi.fn(async () => {});
-  const create = vi.fn<BrowserHost['create']>(() => ({
-    readiness: Promise.resolve(),
-    getSnapshot: () => ({
-      url: null,
+  const screenshot = vi.fn(async () => ({
+    mediaType: 'image/png' as const,
+    base64: 'iVBORw0KGgo=',
+  }));
+  const reload = vi.fn();
+  const create = vi.fn<BrowserHost['create']>(() => {
+    let state: BrowserState = {
+      url: 'http://localhost:5173',
       title: 'App',
       loading: false,
       canGoBack: false,
@@ -40,20 +49,39 @@ function setup(failStart = false) {
       notice: null,
       focused: false,
       profilePersistent: false,
-      documentId: 0,
+      documentId: 1,
       picking: false,
       selection: null,
-    }),
-    subscribe: () => () => {},
-    navigate: async () => {},
-    back: async () => {},
-    forward: async () => {},
-    reload: async () => {},
-    stop: async () => {},
-    focus: async () => {},
-    updateView: async () => {},
-    close,
-  }));
+    };
+    const listeners = new Set<() => void>();
+    const emit = () => listeners.forEach((listener) => listener());
+    return {
+      readiness: Promise.resolve(),
+      getSnapshot: () => state,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      navigate: async (url) => {
+        state = { ...state, url, documentId: state.documentId + 1 };
+        emit();
+      },
+      reload: async () => {
+        reload();
+        state = { ...state, documentId: state.documentId + 1 };
+        emit();
+      },
+      screenshot,
+      back: async () => {},
+      forward: async () => {},
+      stop: async () => {},
+      focus: async () => {},
+      updateView: async () => {},
+      close,
+    };
+  });
   const host: BrowserHost = { create, openExternal: async () => {} };
   function Content({ request }: { request: BrowserContentRequest }) {
     useMountEffect(() => request.start(() => {}));
@@ -71,9 +99,13 @@ function setup(failStart = false) {
       { paneId, workspaceId: project.workspaceId, codeProject: project },
     )!;
   function Harness() {
-    editor = useEditorSpace()!;
-    tabs = useEditorTabsOwner();
-    const publish = editor.publishOutlet;
+    const currentEditor = useEditorSpace()!;
+    const currentTabs = useEditorTabsOwner();
+    useLayoutEffect(() => {
+      editor = currentEditor;
+      tabs = currentTabs;
+    }, [currentEditor, currentTabs]);
+    const publish = currentEditor.publishOutlet;
     const codeOutlet = useCallback(
       (element: HTMLDivElement | null) => publish('presentation', element),
       [publish],
@@ -102,16 +134,26 @@ function setup(failStart = false) {
   );
   act(() => {
     tabs.controller.open(
-      { kind: 'canvas', workspaceId: project.workspaceId, pageId: 'page-1' },
+      {
+        kind: 'canvas',
+        workspaceId: project.workspaceId,
+        pageId: 'page-1',
+        ...(reference ? { reference } : {}),
+      },
       'Page 1',
     );
     tabs.controller.open(
-      { kind: 'canvas', workspaceId: project.workspaceId, pageId: 'page-2' },
+      {
+        kind: 'canvas',
+        workspaceId: project.workspaceId,
+        pageId: 'page-2',
+        ...(reference ? { reference } : {}),
+      },
       'Page 2',
     );
   });
   const lifecycle = createCodeModePreviewLifecycle({
-    getVisibleContents: () => editor.getVisibleContents(),
+    getVisibleContents: () => editor.getVisiblePaneContents(),
     create: () => createContent(),
     present: (content) => editor.present(content),
     start: () => {
@@ -124,6 +166,9 @@ function setup(failStart = false) {
   };
   return {
     lifecycle,
+    reference,
+    screenshot,
+    reload,
     create,
     close,
     view,
@@ -234,4 +279,201 @@ it('a failed startup leaves Page 2 and the persisted Design layout unchanged', a
   expect(test.getTabs().controller.getSnapshot()).toBe(tabs);
   expect(test.saved()).toEqual(persisted);
   expect(test.close).toHaveBeenCalled();
+});
+
+function browserTool(
+  test: ReturnType<typeof setup>,
+  reference = test.reference,
+) {
+  const editor = test.getEditor();
+  return createBrowserToolExecution({
+    workspaceId: project.workspaceId,
+    ...(reference ? { workspaceKey: storedWorkspaceRefKey(reference) } : {}),
+    editor: {
+      ...editor,
+      getFocusedViewId: () => editor.space.getFocusedViewId(),
+    },
+    create: () => {
+      throw new Error('Must reuse the current guest');
+    },
+    assertAccess() {},
+  });
+}
+
+it.each([
+  undefined,
+  {
+    workspaceId: project.workspaceId,
+    origin: { kind: 'local', accountId: 'owner', libraryId: 'library' },
+  },
+  {
+    workspaceId: project.workspaceId,
+    origin: {
+      kind: 'hosted',
+      accountId: 'owner',
+      endpoint: 'https://api.example.test/',
+    },
+  },
+] satisfies (StoredWorkspaceRef | undefined)[])(
+  'exposes the Code preview to list, screenshot, reload and navigation without changing Design (%j)',
+  async (reference) => {
+    const test = setup(false, reference);
+    // The executor retains an acquired owner even across subsequent React renders.
+    const execute = browserTool(test);
+    const tabs = test.getTabs().controller.getSnapshot();
+    const panes = test.getEditor().getPanes();
+    const saved = test.saved();
+    act(() => {
+      test.lifecycle.open(project, true);
+    });
+    const listed = await execute({ action: 'list' }, 'list');
+    expect('views' in listed.result && listed.result.views).toEqual([
+      expect.objectContaining({
+        visible: true,
+        selected: true,
+        codeProject: { id: project.id, name: project.name },
+      }),
+    ]);
+    if (!('views' in listed.result)) throw new Error('Expected browser list');
+    const viewId = listed.result.views[0]!.viewId;
+    await execute({ action: 'screenshot', viewId, viewport: 'user' }, 'look');
+    expect(test.screenshot).toHaveBeenCalledWith(
+      expect.objectContaining({ viewport: 'user' }),
+      expect.any(AbortSignal),
+    );
+    await execute({ action: 'reload', viewId }, 'reload');
+    await execute(
+      { action: 'open', viewId, url: 'http://localhost:5173/settings' },
+      'navigate',
+    );
+    expect(test.reload).toHaveBeenCalledOnce();
+    expect(test.create).toHaveBeenCalledOnce();
+    expect(test.getTabs().controller.getSnapshot()).toBe(tabs);
+    expect(test.getEditor().getPanes()).toBe(panes);
+    expect(test.saved()).toEqual(saved);
+    act(() => test.lifecycle.hide());
+    expect((await execute({ action: 'list' }, 'after-hide')).result).toEqual({
+      views: [],
+    });
+    await expect(
+      execute({ action: 'screenshot', viewId }, 'retired'),
+    ).rejects.toThrow('unknown-view');
+  },
+);
+
+it('lists a borrowed Design browser once and hides it during Code preparation', async () => {
+  const test = setup();
+  const existing = test.createContent('side');
+  act(() => test.getEditor().open(existing));
+  const execute = browserTool(test);
+  act(() => test.lifecycle.prepare());
+  const preparing = await execute({ action: 'list' }, 'preparing');
+  expect('views' in preparing.result && preparing.result.views).toEqual([
+    expect.objectContaining({ visible: false }),
+  ]);
+  act(() => {
+    test.lifecycle.open(project, false);
+  });
+  const shown = await execute({ action: 'list' }, 'shown');
+  expect('views' in shown.result && shown.result.views).toEqual([
+    expect.objectContaining({
+      visible: true,
+      viewId: existing.adapter.descriptor.viewId,
+    }),
+  ]);
+  expect(test.create).toHaveBeenCalledOnce();
+});
+
+it('does not publish an in-flight screenshot after a permanent Code preview is hidden', async () => {
+  const test = setup();
+  const execute = browserTool(test);
+  act(() => {
+    test.lifecycle.open(project, false);
+  });
+  const result = (await execute({ action: 'list' }, 'list')).result;
+  if (!('views' in result)) throw new Error('Expected browser list');
+  let finish!: (image: { mediaType: 'image/png'; base64: string }) => void;
+  test.screenshot.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const work = execute(
+    { action: 'screenshot', viewId: result.views[0]!.viewId },
+    'look',
+  );
+  const rejected = expect(work).rejects.toThrow('unknown-view');
+  await waitFor(() => expect(test.screenshot).toHaveBeenCalledOnce());
+  act(() => test.lifecycle.hide());
+  expect(test.close).not.toHaveBeenCalled();
+  finish({ mediaType: 'image/png', base64: 'iVBORw0KGgo=' });
+  await rejected;
+});
+
+it('isolates saved browsers from two libraries with the same raw document ID', async () => {
+  const first: StoredWorkspaceRef = {
+    workspaceId: project.workspaceId,
+    origin: { kind: 'local', accountId: 'owner', libraryId: 'first' },
+  };
+  const second: StoredWorkspaceRef = {
+    ...first,
+    origin: {
+      ...first.origin,
+      kind: 'local',
+      libraryId: 'second',
+      accountId: 'owner',
+    },
+  };
+  const test = setup(false, first);
+  const firstBrowser = test.createContent('side');
+  act(() => test.getEditor().open(firstBrowser));
+  const firstTab = test.getTabs().controller.getSnapshot().activeTabId!;
+  const firstExecute = browserTool(test, first);
+  act(() => {
+    test.getTabs().controller.open(
+      {
+        kind: 'canvas',
+        workspaceId: project.workspaceId,
+        pageId: 'page-b',
+        reference: second,
+      },
+      'Library B',
+    );
+  });
+  const secondExecute = browserTool(test, second);
+  expect(
+    (await secondExecute({ action: 'list' }, 'before-code')).result,
+  ).toEqual({ views: [] });
+  await expect(
+    secondExecute(
+      { action: 'reload', viewId: firstBrowser.adapter.descriptor.viewId },
+      'foreign',
+    ),
+  ).rejects.toThrow('unknown-view');
+  expect(test.reload).not.toHaveBeenCalled();
+  act(() => {
+    test.lifecycle.open(project, false);
+  });
+  const secondList = (await secondExecute({ action: 'list' }, 'code')).result;
+  expect('views' in secondList && secondList.views).toEqual([
+    expect.objectContaining({ visible: true }),
+  ]);
+  if (!('views' in secondList)) throw new Error('Expected browser list');
+  expect(secondList.views[0]!.viewId).not.toBe(
+    firstBrowser.adapter.descriptor.viewId,
+  );
+  act(() => test.lifecycle.hide());
+  expect(
+    (await secondExecute({ action: 'list' }, 'after-code')).result,
+  ).toEqual({ views: [] });
+  act(() => test.getTabs().controller.activate(firstTab));
+  const restored = (await firstExecute({ action: 'list' }, 'first')).result;
+  expect('views' in restored && restored.views).toEqual([
+    expect.objectContaining({
+      viewId: firstBrowser.adapter.descriptor.viewId,
+      visible: true,
+    }),
+  ]);
+  expect(test.create).toHaveBeenCalledTimes(2);
 });

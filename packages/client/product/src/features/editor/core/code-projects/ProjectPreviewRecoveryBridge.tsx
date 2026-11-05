@@ -68,10 +68,7 @@ function BoundProjectPreviewRecoveryBridge({
               models: current.models,
               editor: current.editor
                 ? {
-                    getAnchor: current.editor.getAnchor,
-                    getPanes: current.editor.getPanes,
-                    getMaximizedPaneId: () =>
-                      current.editor!.layoutOwner.getSnapshot().maximizedPaneId,
+                    getVisibleContents: current.editor.getVisibleContents,
                   }
                 : null,
               startChat: current.workSpace.startChat,

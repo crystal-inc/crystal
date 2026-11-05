@@ -1,7 +1,7 @@
 import type { AgentSessionModelOption } from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from '../engine/currentDoc';
-import type { EditorPane } from '../workspace/EditorSpaceContext';
+import type { EditorPaneContent } from '../workspace/EditorSpaceContext';
 import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 import type { WorkSpaceValue } from '../../templates/primary/WorkSpaceContext';
 import type {
@@ -10,9 +10,7 @@ import type {
 } from './codeProjectPreviews';
 
 interface RecoveryEditor {
-  getAnchor(): string | null;
-  getPanes(): readonly EditorPane[];
-  getMaximizedPaneId(): string | null;
+  getVisibleContents(): readonly EditorPaneContent[];
 }
 interface RecoveryDependencies {
   readonly doc: WorkspaceDoc;
@@ -51,22 +49,13 @@ export async function startProjectPreviewRecovery(
           snapshot.project.workspaceId !== doc.id))
     )
       return false;
-    const anchor = editor.getAnchor();
-    const maximized = editor.getMaximizedPaneId();
     return editor
-      .getPanes()
+      .getVisibleContents()
       .some(
-        (pane) =>
-          !pane.hidden &&
-          (pane.anchor === null || pane.anchor === anchor) &&
-          (maximized === null || maximized === pane.id) &&
-          pane.tabs.some(
-            (tab) =>
-              pane.activeViewId === tab.adapter.descriptor.viewId &&
-              !tab.adapter.signal.aborted &&
-              tab.adapter.browser?.workspaceId === ref.workspaceId &&
-              tab.adapter.browser.codeProject?.id === ref.id,
-          ),
+        (tab) =>
+          !tab.adapter.signal.aborted &&
+          tab.adapter.browser?.workspaceId === ref.workspaceId &&
+          tab.adapter.browser.codeProject?.id === ref.id,
       );
   };
   if (!model || !admitted()) return null;

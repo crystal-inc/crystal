@@ -67,18 +67,24 @@ async function fixture() {
   if (!tab) throw new Error('Expected browser tab');
   let anchor = 'page:workspace:main';
   let hidden = false;
+  let presented = false;
   const editor = {
     getAnchor: () => anchor,
-    getPanes: (): EditorPane[] => [
-      {
-        id: 'side',
-        tabs: [tab],
-        activeViewId: 'preview',
-        hidden,
-        anchor: 'page:workspace:main',
-      },
-    ],
+    getPanes: (): EditorPane[] =>
+      presented
+        ? []
+        : [
+            {
+              id: 'side',
+              tabs: [tab],
+              activeViewId: 'preview',
+              hidden,
+              anchor: 'page:workspace:main',
+            },
+          ],
     getMaximizedPaneId: () => null,
+    getVisibleContents: () =>
+      !hidden && anchor === 'page:workspace:main' ? [tab] : [],
   };
   const startChat = vi.fn<WorkSpaceValue['startChat']>(
     (_content, _model, settle) => {
@@ -91,6 +97,9 @@ async function fixture() {
     editor,
     startChat,
     models: [hosted, local],
+    presentCodePreview: () => {
+      presented = true;
+    },
     navigate: () => {
       anchor = 'page:another:main';
     },
@@ -177,5 +186,20 @@ it('distinguishes a failed chat submission from temporarily unavailable admissio
       new AbortController().signal,
     ),
   ).rejects.toThrow('Preview recovery could not start.');
+  expect(deps.startChat).toHaveBeenCalledOnce();
+});
+
+it('recovers the visible Code preview even when it is outside the saved Design panes', async () => {
+  const deps = await fixture();
+  deps.presentCodePreview();
+  expect(deps.editor.getPanes()).toEqual([]);
+  expect(
+    await startProjectPreviewRecovery(
+      deps,
+      ref,
+      snapshot,
+      new AbortController().signal,
+    ),
+  ).toBe('recovery-chat');
   expect(deps.startChat).toHaveBeenCalledOnce();
 });

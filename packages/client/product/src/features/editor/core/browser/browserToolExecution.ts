@@ -15,45 +15,40 @@ import {
 
 interface BrowserEditor {
   getPanes(): readonly EditorPane[];
+  getContents(workspaceKey?: string): readonly EditorPaneContent[];
+  getVisibleContents(): readonly EditorPaneContent[];
   getAnchor(): string | null;
-  getMaximizedPaneId?(): string | null;
+  getWorkspaceKey?(): string | undefined;
   getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
   show(paneId: string): void;
   select(viewId: string): void;
 }
 
-/** Operates on canonical editor tabs; the platform only captures the guest already owned by a tab. */
+/** Operates on acquired editor content; the platform captures its existing browser guest. */
 export function createBrowserToolExecution(deps: {
   workspaceId: string;
+  workspaceKey?: string;
   editor: BrowserEditor;
   create(url: string, viewId: string): EditorPaneContent | null;
   assertAccess(): void;
 }): BrowserExecute {
-  const prefix = `page:${deps.workspaceId}:`;
+  const prefix = `page:${deps.workspaceKey ?? deps.workspaceId}:`;
   const tabs = () =>
     deps.editor
-      .getPanes()
-      .flatMap((pane) =>
-        pane.tabs.filter(
-          (tab) =>
-            tab.adapter.browser?.workspaceId === deps.workspaceId &&
-            !tab.adapter.signal.aborted,
-        ),
+      .getContents(deps.workspaceKey)
+      .filter(
+        (tab) =>
+          tab.adapter.browser?.workspaceId === deps.workspaceId &&
+          !tab.adapter.signal.aborted,
       );
   const page = (tab: EditorPaneContent): BrowserPage => {
     const browser = tab.adapter.browser!;
     const state = browser.getSnapshot();
     const viewId = tab.adapter.descriptor.viewId;
     const pane = deps.editor.getPanes().find((pane) => pane.tabs.includes(tab));
-    const selected = pane?.activeViewId === viewId;
-    const maximizedPaneId = deps.editor.getMaximizedPaneId?.() ?? null;
-    const visible =
-      !!pane &&
-      selected &&
-      !pane.hidden &&
-      (pane.anchor === null || pane.anchor === deps.editor.getAnchor()) &&
-      (maximizedPaneId === null || maximizedPaneId === pane.id);
+    const visible = deps.editor.getVisibleContents().includes(tab);
+    const selected = visible || pane?.activeViewId === viewId;
     return {
       viewId: tab.adapter.descriptor.viewId,
       url: state.url,
@@ -71,14 +66,24 @@ export function createBrowserToolExecution(deps: {
       AbortSignal.timeout(25_000),
       ...(signal ? [signal] : []),
     ]);
+    let target: EditorPaneContent | null = null;
     const guard = () => {
       bounded.throwIfAborted();
       deps.assertAccess();
+      if (target && !tabs().includes(target))
+        throw new Error(
+          'unknown-view: browser tab no longer belongs to this workspace; use list',
+        );
       const anchor = deps.editor.getAnchor();
       const ownedBrowserAnchor = tabs().some(
         (tab) => anchor === `browser:${tab.adapter.descriptor.viewId}`,
       );
-      if (!anchor?.startsWith(prefix) && !ownedBrowserAnchor)
+      const currentWorkspace = deps.editor.getWorkspaceKey?.();
+      if (
+        currentWorkspace !== (deps.workspaceKey ?? deps.workspaceId) &&
+        !anchor?.startsWith(prefix) &&
+        !ownedBrowserAnchor
+      )
         throw new Error(
           'workspace-unavailable: open this workspace before using browser',
         );
@@ -109,6 +114,7 @@ export function createBrowserToolExecution(deps: {
         'unknown-view: browser tab does not exist in this workspace; use list',
       );
     const owned = tab;
+    target = owned;
     const browser = owned.adapter.browser!;
     const active = AbortSignal.any([bounded, owned.adapter.signal]);
     const until = <T>(work: Promise<T>) =>
@@ -151,8 +157,10 @@ export function createBrowserToolExecution(deps: {
           }, maxWaitMs);
         done();
       });
-    deps.editor.show(owned.adapter.descriptor.paneId);
-    deps.editor.select(id);
+    if (!deps.editor.getVisibleContents().includes(owned)) {
+      deps.editor.show(owned.adapter.descriptor.paneId);
+      deps.editor.select(id);
+    }
     await wait(() => browser.getSession() !== null);
     const session: BrowserSession = browser.getSession()!;
     await until(session.readiness);

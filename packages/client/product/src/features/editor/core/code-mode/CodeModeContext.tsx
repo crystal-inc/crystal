@@ -146,7 +146,7 @@ function ProjectPreviewConnection({
   const session = useCanvasSession();
   const [lifecycle] = useState(() =>
     createCodeModePreviewLifecycle({
-      getVisibleContents: editor.getVisibleContents,
+      getVisibleContents: editor.getVisiblePaneContents,
       create: (reference) =>
         tabs.createBrowser(
           'presentation',
@@ -166,7 +166,7 @@ function ProjectPreviewConnection({
       if (owner.getMode() !== 'code' || project.getSnapshot().phase !== 'idle')
         return;
       const browser = editor
-        .getVisibleContents()
+        .getVisiblePaneContents()
         .find(
           (content) =>
             content.adapter.browser?.codeProject &&

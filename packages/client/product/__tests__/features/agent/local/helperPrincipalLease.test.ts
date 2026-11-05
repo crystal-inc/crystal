@@ -173,6 +173,8 @@ it('binds both native identities for a Free local browser call', async () => {
         workspaceId: 'doc',
         editor: {
           getPanes: () => [],
+          getContents: () => [],
+          getVisibleContents: () => [],
           getAnchor: () => 'page:doc:main',
           open() {},
           show() {},
