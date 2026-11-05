@@ -1,5 +1,6 @@
 import { createInterface, type Interface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   isJsonObject,
   MCP_LOCAL_PORT,
@@ -16,6 +17,7 @@ import {
   type ToolCatalog,
 } from './localConfiguration.js';
 import { startStdio } from './stdio.js';
+import { startReloadableStdio } from './reloadableStdio.js';
 import {
   mcpHostBindingSchema,
   localMcpHostScopeSchema,
@@ -28,6 +30,10 @@ async function start() {
     const path = process.argv[process.argv.indexOf('--connection') + 1];
     if (!process.argv.includes('--connection') || !path)
       throw new Error('MCP_CONNECTION_MISSING');
+    if (
+      await startReloadableStdio(path, dirname(fileURLToPath(import.meta.url)))
+    )
+      return;
     return startStdio(path);
   }
   const native = process.argv.includes('--native');
