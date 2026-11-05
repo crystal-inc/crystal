@@ -6,7 +6,10 @@ import {
 } from '@repo/api-contracts/mcp-host/relay';
 import { configureLocalClients } from './clientConfiguration.js';
 import { startLocalServer } from './localServer.js';
-import { acquireLocalRelay } from './localRelayConnection.js';
+import {
+  acquireLocalRelay,
+  publishLocalRelay,
+} from './localRelayConnection.js';
 import {
   writeCatalog,
   type LocalConfiguration,
@@ -181,6 +184,10 @@ async function start() {
                 scope,
                 request.expiresAt,
               );
+              // Registration and renewals identify the relay actually used by
+              // the desktop, even if an empty stdio relay displaced discovery.
+              if (binding.relayOrigin === localRelay!.origin)
+                await publishLocalRelay(connectionPath!, localRelay!.config);
               process.stdout.write(
                 JSON.stringify({ id: request.id, result }) + '\n',
               );
@@ -210,6 +217,10 @@ async function start() {
               configuration: configuration!,
               useSavedOrigin: true,
             });
+          } else {
+            // Keep this owned listener and its callers alive, but make it
+            // discoverable again when the desktop reconnects its workspace.
+            await publishLocalRelay(connectionPath!, localRelay!.config);
           }
           const result = { origin: localRelay!.origin, clients };
           process.stdout.write(
