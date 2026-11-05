@@ -55,6 +55,40 @@ interface MutableMarkedTextDoc {
 }
 
 describe('NativeSceneSnapshotV4', () => {
+  it('encodes paths already stored without optional vertex fields', () => {
+    const graph = createStandaloneSceneGraph();
+    const legacy = node('path', 'connector', {
+      path: {
+        fillRule: 'evenodd',
+        subPaths: [{
+          closed: false,
+          vertices: [
+            { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+            { x: 20, y: 30, handleIn: null, handleOut: null, vertexType: 'straight' },
+          ],
+        }],
+      },
+    });
+    const vertex = legacy.components.path!.subPaths[0]!.vertices[0]!;
+    Reflect.deleteProperty(vertex, 'handleIn');
+    Reflect.deleteProperty(vertex, 'handleOut');
+    Reflect.deleteProperty(vertex, 'vertexType');
+    graph.addNode(legacy);
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['connector']);
+    expect(snapshot.nodes[0]!.components.path).toEqual({
+      fillRule: 'evenodd',
+      subPaths: [{
+        closed: false,
+        vertices: [
+          { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+          { x: 20, y: 30, handleIn: null, handleOut: null, vertexType: 'straight' },
+        ],
+      }],
+    });
+    expect(graph.getNode('connector')?.components.path?.subPaths[0]?.vertices[0]).toEqual({ x: 0, y: 0 });
+  });
+
   it('rejects the legacy V3 discriminator without a compatibility reader', () => {
     expect(() =>
       parseNativeSceneSnapshot({ schemaVersion: 3, nodes: [], rootIds: [] }),

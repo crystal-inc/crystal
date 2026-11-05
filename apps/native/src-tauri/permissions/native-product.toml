@@ -5,6 +5,8 @@ identifier = "allow-native-product"
 description = "Native rendering, browser, plugin and AI adapters for the local product webview."
 commands.allow = [
   "browser_create",
+  "browser_list_external_apps",
+  "browser_open_external_app",
   "browser_update_view",
   "browser_navigate",
   "browser_back",
@@ -57,6 +59,7 @@ commands.allow = [
   "set_toolbar_glass_rects",
   "host_platform",
   "sample_screen_color",
+  "pick_file_entries",
   "perform_haptic",
   "perform_haptic",
   "restore_canvas_cursor",

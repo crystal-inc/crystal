@@ -1,3 +1,4 @@
+import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import {
   createMarkdownReveal,
   type MarkdownReveal,
@@ -22,7 +23,7 @@ import {
   type RefObject,
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { ChevronDown, Replace, Undo } from '@repo/ui-kit/icons';
+import { ChevronDown, Replace } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   AGENT_LOOK_IMAGE_ALT,
@@ -40,6 +41,14 @@ import type {
   AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
+import { formatShortcutKeys, isApplePlatform } from '@/shared/utils/keyboard';
+import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
+import { AgentChatProjects } from './AgentChatProjects';
+import {
+  AgentChatComponent,
+  type ChatComponentArtifact,
+} from './AgentChatComponent';
 import { AgentChatMessage } from './AgentChatArtifacts';
 import {
   AgentChatMarker as Marker,
@@ -47,6 +56,7 @@ import {
 } from './AgentChatToolRow';
 import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { AgentChatWork } from './AgentChatWork';
+import { AgentModelSwitchDialog, modelSwitchNeedsConfirmation } from './AgentModelSwitchDialog';
 import { AgentChatActivity } from './AgentChatActivity';
 import { AgentChatToolGroup, ImageSearchLabel } from './AgentChatToolGroup';
 import {
@@ -74,6 +84,8 @@ export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
       alt?: string,
     ): ReactNode;
     renderLookImage(assetRef: string, alt?: string): ReactNode;
+    renderComponent?(artifact: ChatComponentArtifact): ReactNode;
+    projects?: ReturnType<typeof useWorkspaceProjects>;
     renderImageInspection?(
       sources: readonly AgentInspectionImage[],
       render: (preview: ReactNode) => ReactNode,
@@ -116,6 +128,8 @@ function Provider({
     </AgentChatContext>
   );
 }
+
+const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
 
 function Timeline() {
   const { state, meta } = useAgentChatContext();
@@ -180,6 +194,10 @@ function Timeline() {
   return (
     <div
       ref={scrollRef}
+      style={{
+        maskImage: TIMELINE_FADE_MASK,
+        WebkitMaskImage: TIMELINE_FADE_MASK,
+      }}
       className='min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground'
     >
       <ol
@@ -279,6 +297,7 @@ function Turn({
         ) : null}
         <div className='flex min-w-0 flex-col gap-1.5'>
           <AgentChatWork
+            hasWork={activity.work.length > 0}
             phase={turn.phase}
             timing={turn.timing}
             recovering={turn.recovering}
@@ -331,6 +350,9 @@ function Turn({
           {activity.finalMessage ? (
             <Item item={activity.finalMessage} showRunning={false} />
           ) : null}
+          {activity.components.map((item) => (
+            <Item key={item.key} item={item} showRunning={false} />
+          ))}
           <TurnActions turn={turn} />
         </div>
       </article>
@@ -347,7 +369,9 @@ function ScopeItems({
   showRunning: boolean;
   currentKey?: string;
 }) {
-  return groupConsecutiveAgentTools(items).map((item) =>
+  return groupConsecutiveAgentTools(
+    items.filter((item) => item.kind !== 'ui'),
+  ).map((item) =>
     item.kind === 'tool-group' ? (
       <ToolGroup
         key={item.key}
@@ -429,11 +453,29 @@ function WorkBlock({
   current: AgentActivityView['current'];
 }) {
   const grouped = groupConsecutiveAgentTools(block.items);
-  if (grouped.length === 1 && grouped[0]!.kind === 'tool-group')
+  const onlyItem = grouped.length === 1 ? grouped[0] : undefined;
+  if (onlyItem?.kind === 'tool') {
+    const isCurrent = current?.key === onlyItem.key && current.label === onlyItem.label;
+    return (
+      <>
+        <ToolCard
+          key={onlyItem.detailSeverity ?? 'info'}
+          item={onlyItem}
+          showRunning={running}
+          currentKey={isCurrent ? currentKey : undefined}
+          inlineDetails
+        />
+        {current && !isCurrent ? (
+          <AgentChatActivity label={current.label} active={running} />
+        ) : null}
+      </>
+    );
+  }
+  if (onlyItem?.kind === 'tool-group')
     return (
       <>
         <ToolGroup
-          group={grouped[0]!}
+          group={onlyItem}
           showRunning={running}
           currentKey={currentKey}
         />
@@ -446,7 +488,7 @@ function WorkBlock({
   const label =
     last.kind === 'notice'
       ? last.notice.message
-      : activityLabel(last.label, last.statusLabel);
+      : activityLabel(last);
   const liveLabel =
     current && findAgentChatItem(block.items, current.key)
       ? current.label
@@ -502,8 +544,16 @@ function UserMessage({
   );
 }
 
-function activityLabel(label: string, statusLabel: string | null): string {
-  return statusLabel ? `${label} (${statusLabel})` : label;
+function activityLabel(
+  { label, status, statusLabel }: Pick<
+    Extract<AgentChatItemView, { kind: 'tool' | 'child' }>,
+    'label' | 'status' | 'statusLabel'
+  >,
+  timeline = false,
+): string {
+  return statusLabel && (timeline || status !== 'failed')
+    ? `${label} (${statusLabel})`
+    : label;
 }
 
 function Item({
@@ -554,6 +604,12 @@ function Item({
         </div>
       );
     }
+    case 'ui':
+      return (
+        meta.renderComponent?.(item.artifact) ?? (
+          <AgentChatComponent artifact={item.artifact} />
+        )
+      );
     case 'tool':
       return (
         <ToolCard
@@ -598,13 +654,15 @@ function ChildCard({
   showRunning?: boolean;
 }) {
   const { actions } = useAgentChatContext();
-  const label = activityLabel(item.label, item.statusLabel);
+  const label = activityLabel(item, timeline);
   return (
     <details
       aria-label={label}
       className={`relative min-w-0 text-title text-app-label-muted ${timeline ? 'pl-7 leading-5' : 'leading-6'}`}
     >
-      <summary className={`relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden ${timeline ? 'py-0.5 hover:bg-app-control-hover' : 'w-fit max-w-full'}`}>
+      <summary
+        className={`relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden ${timeline ? 'py-0.5 hover:bg-app-control-hover' : 'w-fit max-w-full'}`}
+      >
         {timeline ? <Marker active={showRunning && !item.done} inset /> : null}
         <span
           className={`min-w-0 truncate ${showRunning && !item.done && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
@@ -618,6 +676,7 @@ function ChildCard({
         />
       </summary>
       <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
+        {!timeline && item.status === 'failed' ? <p>{item.statusLabel}</p> : null}
         {item.brief ? (
           <p className='text-label text-foreground-secondary'>{item.brief}</p>
         ) : null}
@@ -679,16 +738,27 @@ function ToolCard({
   showRunning = true,
   currentKey,
   timeline = false,
+  inlineDetails = false,
 }: {
   item: Extract<AgentChatItemView, { kind: 'tool' }>;
   currentKey?: string;
   timeline?: boolean;
   showRunning?: boolean;
+  inlineDetails?: boolean;
 }) {
   const { actions, meta, resolveArtifact } = useAgentChatContext();
-  const [open, setOpen] = useState(item.detailSeverity !== undefined);
-  const label = activityLabel(item.label, item.statusLabel);
-  const hasDetail = Boolean(item.detail?.trim());
+  const [open, setOpen] = useState(
+    item.detailSeverity !== undefined && (timeline || item.status !== 'failed'),
+  );
+  const label = activityLabel(item, timeline);
+  const detail = item.detail?.trim() ? (
+    <InlineNotice
+      severity={item.detailSeverity ?? 'info'}
+      appearance={item.detailSeverity ? 'surface' : 'plain'}
+    >
+      {item.detail}
+    </InlineNotice>
+  ) : null;
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);
   const render = (preview: ReactNode) => {
     if (item.name === 'search_images')
@@ -696,37 +766,26 @@ function ToolCard({
         <AgentChatActivity
           name={label}
           label={label}
-          labelContent={
-            <>
-              <ImageSearchLabel label={item.label} />
-              {item.statusLabel ? ` (${item.statusLabel})` : null}
-            </>
-          }
+          labelContent={<ImageSearchLabel label={label} />}
           active={
             showRunning && item.status === 'running' && item.key === currentKey
           }
           content='preview'
           timeline={timeline}
         >
-          {preview || photoCredits(item).length > 0 || hasDetail ? (
+          {preview || photoCredits(item).length > 0 || detail ? (
             <>
               {preview}
               <PhotoCredits item={item} />
-              {hasDetail ? (
-                <InlineNotice
-                  severity={item.detailSeverity ?? 'info'}
-                  appearance={item.detailSeverity ? 'surface' : 'plain'}
-                >
-                  {item.detail}
-                </InlineNotice>
-              ) : null}
+              {detail}
             </>
           ) : null}
         </AgentChatActivity>
       );
     const imageInspection =
       AGENT_IMAGE_TOOLS.includes(item.name) || item.lookAssetRefs.length > 0;
-    if (AGENT_IMAGE_TOOLS.includes(item.name))
+    if (AGENT_IMAGE_TOOLS.includes(item.name)) {
+      const failure = item.status === 'failed' ? detail : null;
       return (
         <AgentChatActivity
           name={label}
@@ -737,12 +796,35 @@ function ToolCard({
           content='preview'
           timeline={timeline}
         >
-          {preview}
+          {preview || failure ? (
+            <>
+              {preview}
+              {failure}
+            </>
+          ) : null}
         </AgentChatActivity>
       );
+    }
+    const canSelectLayers = !inlineDetails && item.changedIds.length > 0;
     const expandable =
-      Boolean(preview) ||
-      (!imageInspection && (hasDetail || item.changedIds.length > 0));
+      Boolean(preview || (item.status === 'failed' && detail)) ||
+      (!imageInspection && (Boolean(detail) || canSelectLayers));
+    const details = expandable ? (
+      <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
+        {open || inlineDetails ? preview : null}
+        {detail}
+        {canSelectLayers ? (
+          <button
+            type='button'
+            aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`}
+            className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
+            onClick={() => actions.selectLayers(item.changedIds)}
+          >
+            {AGENT_TURN_ACTION_LABELS.selectLayers}
+          </button>
+        ) : null}
+      </div>
+    ) : null;
     return (
       <div className={timeline ? 'relative min-w-0 pl-7' : 'min-w-0'}>
         <AgentChatToolRow
@@ -751,35 +833,16 @@ function ToolCard({
           announceCurrent={!timeline}
           active={showRunning && item.status === 'running'}
           current={
-            showRunning && item.status === 'running' && item.key === currentKey
+            showRunning &&
+            item.key === currentKey &&
+            (item.status === 'running' || inlineDetails)
           }
           open={open}
           onOpenChange={setOpen}
         >
-          {expandable ? (
-            <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
-              {open ? preview : null}
-              {hasDetail ? (
-                <InlineNotice
-                  severity={item.detailSeverity ?? 'info'}
-                  appearance={item.detailSeverity ? 'surface' : 'plain'}
-                >
-                  {item.detail}
-                </InlineNotice>
-              ) : null}
-              {item.changedIds.length > 0 ? (
-                <button
-                  type='button'
-                  aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`}
-                  className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
-                  onClick={() => actions.selectLayers(item.changedIds)}
-                >
-                  {AGENT_TURN_ACTION_LABELS.selectLayers}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+          {inlineDetails ? null : details}
         </AgentChatToolRow>
+        {inlineDetails ? details : null}
         {item.subagents.length > 0 ? (
           <ul
             aria-label={AGENT_SUBAGENTS_LIST_LABEL}
@@ -883,42 +946,55 @@ const TURN_ACTION_CLASS =
 
 function TurnActions({ turn }: { turn: AgentChatTurnView }) {
   const { actions, meta } = useAgentChatContext();
-  const retry =
-    turn.outcome?.action === 'retry-turn' &&
-    meta.retryableTurnId === turn.turnId;
-  const undo = meta.undoableTurnIds.has(turn.turnId);
-  if (!retry && !undo) return null;
+  if (
+    turn.outcome?.action !== 'retry-turn' ||
+    meta.retryableTurnId !== turn.turnId
+  )
+    return null;
   return (
-    <div className='flex flex-wrap items-center gap-x-4'>
-      {retry ? (
-        <button
-          type='button'
-          className={TURN_ACTION_CLASS}
-          onClick={() => void actions.retryTurn(turn.turnId)}
-        >
-          <Replace aria-hidden='true' size={13} strokeWidth={1.7} />
-          {AI_NOTICE_ACTION_LABELS['retry-turn']}
-        </button>
-      ) : null}
-      {undo ? (
-        <button
-          type='button'
-          className={TURN_ACTION_CLASS}
-          onClick={() => void actions.undoTurn(turn.turnId)}
-        >
-          <Undo aria-hidden='true' size={13} strokeWidth={1.7} />
-          {AGENT_TURN_ACTION_LABELS.undo}
-        </button>
-      ) : null}
-    </div>
+    <button
+      type='button'
+      className={TURN_ACTION_CLASS}
+      onClick={() => void actions.retryTurn(turn.turnId)}
+    >
+      <Replace aria-hidden='true' size={13} strokeWidth={1.7} />
+      {AI_NOTICE_ACTION_LABELS['retry-turn']}
+    </button>
   );
 }
 
 function Composer() {
   const { state, actions, meta, composerRef } = useAgentChatContext();
+  const [pendingModel, setPendingModel] = useState<{
+    sessionId: string;
+    from: string;
+    to: string;
+  } | null>(null);
+  const modelChange = !state.modelLocked &&
+    pendingModel?.sessionId === meta.sessionId &&
+    pendingModel.from === state.selectedModelId
+      ? pendingModel
+      : null;
   const attachable = state.attachmentsAvailable !== false;
+  const projects = meta.projects;
+  const addFiles = () =>
+    void actions.addAttachments((files) =>
+      composerRef.current?.insertAttachments(files),
+    );
   return (
     <>
+      {modelChange ? (
+        <AgentModelSwitchDialog
+          from={modelChange.from}
+          to={modelChange.to}
+          models={state.models}
+          onClose={() => setPendingModel(null)}
+          onConfirm={() => {
+            setPendingModel(null);
+            actions.selectModel(modelChange.to);
+          }}
+        />
+      ) : null}
       <AiNotices
         scope='agent-chat-notice'
         className='mb-3'
@@ -929,10 +1005,27 @@ function Composer() {
           dismiss: actions.dismissNotice,
         }}
       />
+      <AgentChatProjects
+        projects={projects?.projects ?? []}
+        pending={projects?.pending ?? false}
+        error={projects?.error ?? null}
+        onDetach={(id) => {
+          void projects?.detach(id).catch(() => undefined);
+        }}
+        onConnect={() => {
+          void projects?.pickProject().catch(() => undefined);
+        }}
+      />
       <AiChatInput
         id='editor-ai-chat-composer'
         resolveAttachmentPreview={meta.resolveAttachmentPreview}
         editorRef={composerRef}
+        canvasReferenceState={meta.canvasReferenceState}
+        focusHint={
+          isApplePlatform
+            ? `${formatShortcutKeys(['ctrl', 'e'])} to focus`
+            : undefined
+        }
         onAttachFiles={attachable ? actions.addPickedFiles : undefined}
         onDraftAttachmentsChange={actions.syncDraftAttachments}
         value={state.draft}
@@ -945,26 +1038,38 @@ function Composer() {
             : undefined
         }
         onSubmit={(text) => void actions.send(text)}
-        action={state.running ? 'stop' : 'send'}
+        action={state.paused ? 'resume' : state.running ? 'stop' : 'send'}
         onStop={actions.stop}
+        onResume={state.sending ? undefined : actions.resume}
         cancelOnDoubleEscape={state.running}
         submitDisabled={state.sending || state.selectedModelId === ''}
         attachments={state.attachments}
-        onAddAttachments={
-          attachable
-            ? () =>
-                void actions.addAttachments((files) =>
-                  composerRef.current?.insertAttachments(files),
-                )
-            : undefined
+        attachmentActions={
+          <AgentChatAttachmentMenu
+            onFiles={attachable ? () => addFiles() : undefined}
+            onProject={
+              projects?.available
+                ? () => {
+                    void projects?.pickProject().catch(() => undefined);
+                  }
+                : undefined
+            }
+          />
         }
         onRemoveAttachment={actions.removeAttachment}
         actionLeading={
           <div className='flex min-w-0 items-center gap-1'>
             <AiModelSelect
               value={state.selectedModelId}
-              onChange={actions.selectModel}
+              onChange={(to) => {
+                const from = state.selectedModelId;
+                if (to === from) return;
+                if (meta.sessionId && modelSwitchNeedsConfirmation(from, to))
+                  setPendingModel({ sessionId: meta.sessionId, from, to });
+                else actions.selectModel(to);
+              }}
               models={state.models}
+              allowedModelIds={state.allowedModelIds}
               diagnostics={state.diagnostics}
               disabled={state.modelLocked}
             />

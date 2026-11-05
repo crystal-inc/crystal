@@ -13,6 +13,8 @@ export function agentTimelineItemKey(item: AgentTimelineItem): string {
       return `tool:${item.toolCallId}`;
     case 'child':
       return `child:${item.childSessionId}`;
+    case 'ui':
+      return `ui:${item.artifact.id}`;
     case 'notice':
       return `notice:${item.seq}`;
   }

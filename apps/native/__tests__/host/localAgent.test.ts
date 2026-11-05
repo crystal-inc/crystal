@@ -460,17 +460,23 @@ it('an editor update larger than one frame part is sent in ordered parts', async
   expect(joined.equals(Buffer.from(update))).toBe(true);
 });
 
-it('agent update parts are delivered once, reassembled', async () => {
+it('agent update parts are delivered once with their live receipt', async () => {
   const { host, channels } = nativeBridge();
   const listener = vi.fn();
   host.subscribeAgentUpdates(listener);
   await vi.waitFor(() => expect(channels).toHaveLength(1));
+  const commit = {
+    generation: 0,
+    serverSequence: 1,
+    stateHash: 'sha256:' + 'a'.repeat(64),
+    author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
+  };
   frames(channels[0]!, 'native-1', [
     { kind: 'document-agent-update', documentId: 'doc-1', update: 'AQI=', part: { id: 'p', index: 0, count: 2 } },
-    { kind: 'document-agent-update', documentId: 'doc-1', update: 'Aw==', part: { id: 'p', index: 1, count: 2 } },
+    { kind: 'document-agent-update', documentId: 'doc-1', update: 'Aw==', part: { id: 'p', index: 1, count: 2 }, commit },
   ]);
   expect(listener.mock.calls).toEqual([
-    [{ kind: 'update', documentId: 'doc-1', update: new Uint8Array([1, 2, 3]) }],
+    [{ kind: 'update', documentId: 'doc-1', update: new Uint8Array([1, 2, 3]), commit }],
   ]);
 });
 

@@ -5,3 +5,40 @@
   max-height: 150px;
   overflow-y: auto;
 }
+
+.ai-chat-input-field {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 8px;
+}
+
+.ai-chat-input-editor {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-chat-input-placeholder {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+
+.ai-chat-input-field .ai-prompt-editor .ProseMirror::before {
+  content: none;
+}
+
+.ai-chat-input-field textarea::placeholder {
+  color: transparent;
+}
+
+.ai-chat-focus-hint {
+  flex: none;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ai-chat-input-field:focus-within .ai-chat-focus-hint {
+  display: none;
+}
