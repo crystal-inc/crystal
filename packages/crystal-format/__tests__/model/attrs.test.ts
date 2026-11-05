@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode, readPlainText } from '@repo/engine/nodes';
+import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
@@ -238,6 +239,63 @@ describe('attrsFromComponents', () => {
     );
     expect(diagnostics).toEqual([]);
     expect(attrsFromComponents('frame', 'Child', components)).toEqual(attrs);
+  });
+
+  // Wrapped Fill line membership is decided by these two fields. Dropping them
+  // turns a settled wrapped layout into one whose lines depend on the previous
+  // solve, which the renderer's Auto Layout projection can never settle.
+  it('round-trips equal wrap tracks and the wrap basis of a Fill item', () => {
+    const container = createNode('frame', {
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          wrap: true,
+          wrapTrackSizing: 'equal',
+        },
+      },
+    });
+    const item = createNode('frame', {
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'hug' },
+        wrapBasis: 118,
+      },
+    });
+    for (const source of [container, item]) {
+      const attrs = attrsFromComponents('frame', 'F', source.components);
+      const { components, diagnostics } = componentsFromAttrs(
+        'frame',
+        attrs,
+        null,
+      );
+      expect(diagnostics).toEqual([]);
+      expect(components.children?.flexLayout).toEqual(
+        source.components.children?.flexLayout,
+      );
+      expect(components.layoutChild).toEqual(source.components.layoutChild);
+    }
+    expect(
+      attrsFromComponents('frame', 'F', container.components),
+    ).toMatchObject({ wrapTracks: 'equal' });
+    expect(attrsFromComponents('frame', 'F', item.components)).toMatchObject({
+      wrapBasis: 118,
+    });
+  });
+
+  it('refuses equal wrap tracks without wrapping and a negative wrap basis', () => {
+    expect(
+      componentsFromAttrs(
+        'frame',
+        { layout: 'row', wrapTracks: 'equal' },
+        null,
+      ).diagnostics.map((d) => `${d.code}:${d.attr}`),
+    ).toEqual(['invalid-attr:wrapTracks']);
+    expect(
+      componentsFromAttrs('frame', { wrapBasis: -1 }, null).diagnostics.map(
+        (d) => `${d.code}:${d.attr}`,
+      ),
+    ).toEqual(['invalid-attr:wrapBasis']);
   });
 });
 

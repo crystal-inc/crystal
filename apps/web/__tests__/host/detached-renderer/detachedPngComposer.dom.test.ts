@@ -123,6 +123,39 @@ function setup(output = png(7, 5)) {
 }
 
 describe('detached PNG composer', () => {
+  it('keeps an already framed integer pixel extent at a fractional export scale', async () => {
+    const fakes = setup(png(27, 20));
+    const result = await fakes.composer.compose({
+      roots: [], viewport: viewport(undefined, { width: 27 / 0.7, height: 20 / 0.7, scale: 0.7 }),
+      deviceSize: { width: 27, height: 20 }, signal: new AbortController().signal,
+    });
+    expect(result).toMatchObject({ width: 27, height: 20 });
+  });
+
+  it('preserves source-order overlap when the caller requests layered composition', async () => {
+    const fakes = setup();
+    await fakes.composer.compose({
+      roots: [root('back', 0, 0, 3, 3), root('front', 1, 1, 2, 2)],
+      viewport: viewport(), signal: new AbortController().signal, overlap: 'source-order',
+    });
+    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(1, fakes.bitmaps[0], 0, 0);
+    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(2, fakes.bitmaps[1], 1, 1);
+  });
+
+  it('encodes an OffscreenCanvas surface without requiring document or toBlob', async () => {
+    const fakes = setup();
+    const convertToBlob = vi.fn(async () => new Promise<Blob>((resolve) => {
+      fakes.canvas.toBlob((blob) => resolve(blob!));
+    }));
+    const surface = { width: 0, height: 0, getContext: fakes.canvas.getContext, convertToBlob };
+    const composer = createDetachedPngComposer({ ...fakes.dependencies, createCanvas: () => surface });
+    const result = await composer.compose({ roots: [], viewport: viewport(), signal: new AbortController().signal });
+    expect(convertToBlob).toHaveBeenCalledExactlyOnceWith({ type: 'image/png' });
+    expect(result).toMatchObject({ width: 7, height: 5 });
+    expect(result.pngBytes).toEqual(fakes.output);
+    expect(surface).toMatchObject({ width: 0, height: 0 });
+  });
+
   it('uses ceil device viewport dimensions, transparent clear, integer placement, and back-to-front three-argument draws', async () => {
     const fakes = setup();
     const roots = [root('back', -1, 3, 2, 2), root('front', 4, -2, 2, 1)];

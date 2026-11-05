@@ -27,7 +27,18 @@ import {
   SceneGeometrySystem,
   LayoutLiveEditSession,
 } from '../../src/systems/SceneGeometryProjection';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  componentLayerId,
+  resolveSceneTarget,
+  resolveSceneTargets,
+  hitTest,
+} from '@repo/engine/scene';
+import { visibleSceneRead } from '../../src/rendering/helpers/visibleSceneRead';
+import { instanceEffectiveHitBox } from '../../src/selection/projectSceneSelection';
+import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
+import { MarqueeSceneQuery } from '../../src/interactions/helpers/MarqueeSceneQuery';
+import { clearTextIntrinsicMetricsCache } from '../../src/systems/sceneGeometry/textIntrinsicSize';
 import { AutoLayoutSpacingInteraction } from '../../src/interactions/gestures/AutoLayoutSpacingInteraction';
 import {
   resolveAutoLayoutCanvasState,
@@ -279,6 +290,131 @@ function transformPointer(type: string, x: number, y: number): PointerEvent {
 }
 
 describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
+  it.each([
+    [2, false],
+    [60, false],
+    [2, true],
+  ] as const)(
+    'keeps the effective hugging column aligned with painted overridden instances (%s cards, delayed metrics %s)',
+    (count, delayedMetrics) => {
+      let metricsReady = !delayedMetrics;
+      const { graph, columnId, instanceIds } = cardDesign(count, {
+        inColumn: true,
+      });
+      const mirror = new BoxMirror();
+      const engine = new RenderCoreCanvasEngine(
+        { ...recordingHost(mirror), textLayoutMetrics: metricsTransport(120) },
+        document.createElement('canvas'),
+        { publishLegacyTextSources: false },
+      );
+      engine.systems.register(
+        new SceneGeometrySystem(
+          new SceneGeometryProjection({
+            getTextLayoutMetrics: () =>
+              metricsReady ? engine.getTextLayoutMetricsProvider() : null,
+          }),
+        ),
+      );
+      engine.systems.register(new SpatialIndexSystem());
+      let context!: SharedEngineContext;
+      const capture: EngineSystem = {
+        name: 'capture-instance-geometry',
+        init: (ctx) => {
+          context = ctx;
+        },
+        update: () => {},
+        destroy: () => {},
+      };
+      engine.systems.register(capture);
+      engine.init(
+        document.createElement('div'),
+        stateOver(graph).provider,
+        presence,
+      );
+      try {
+        metricsReady = true;
+        overrideProvider();
+        runUntilIdle();
+        if (count === 60) {
+          // A font/resource change invalidates all occurrence answers together.
+          // Hot geometry and indexing must settle their bounded deferred tails.
+          clearTextIntrinsicMetricsCache(
+            engine.getTextLayoutMetricsProvider()!,
+          );
+          for (const id of instanceIds)
+            context.dirtyTracker.markNodeComponents!(id, ['instanceOverrides']);
+          context.requestRender();
+          expect(runUntilIdle()).toBeLessThanOrEqual(8);
+        }
+        const effective = context.localScene.getEffectiveNode(columnId!)!
+          .components.transform;
+        expect(effective).toMatchObject({ width: 130, height: count * 30 });
+        const bounds = { x: 100, y: 25, width: 1, height: 1 };
+        expect(context.spatialIndex.search(bounds)).toContain(instanceIds[0]);
+        const marquee = new MarqueeSceneQuery(context);
+        marquee.begin();
+        const query = marquee.query(bounds);
+        expect(query.candidateIds).toContain(instanceIds[0]);
+        expect(query.nodeBounds(instanceIds[0]!)).toMatchObject({
+          width: 130,
+          height: 30,
+        });
+        expect(query.nodeCorners(instanceIds[0]!)?.[2]).toMatchObject({
+          x: 130,
+          y: 30,
+        });
+        marquee.destroy();
+        const read = visibleSceneRead(context);
+        expect(
+          instanceEffectiveHitBox(read)(instanceIds[0]!)?.node.components
+            .transform,
+        ).toMatchObject({ width: 130, height: 30 });
+        expect(
+          hitTest(
+            read.graph,
+            { x: 100, y: 25 },
+            0,
+            undefined,
+            new Set([instanceIds[0]!]),
+            0,
+            instanceEffectiveHitBox(read),
+          ),
+        ).toBe(instanceIds[0]);
+        const rootTarget = nodeSceneTarget(instanceIds[0]!);
+        const textTarget = {
+          kind: 'instance-layer' as const,
+          instanceId: instanceIds[0]!,
+          layerPath: [componentLayerId('label')],
+        };
+        expect(
+          resolveSceneTarget({ ...read, target: rootTarget })?.node.components
+            .transform,
+        ).toMatchObject({ width: 130, height: 30 });
+        expect(
+          resolveSceneTarget({ ...read, target: textTarget })?.node.components
+            .transform,
+        ).toMatchObject({ width: 120, height: 20 });
+        expect(
+          resolveSceneTargets({
+            ...read,
+            targets: [rootTarget, textTarget],
+          }).map(({ node }) => node.components.transform.height),
+        ).toEqual([30, 20]);
+        expect(mirror.all()).toContainEqual({
+          w: effective.width,
+          h: effective.height,
+        });
+        expect(graph.getNode(columnId!)!.components.transform).toMatchObject({
+          width: 10,
+          height: 10,
+        });
+      } finally {
+        engine.destroy();
+        graph.destroy();
+      }
+    },
+  );
+
   it('uses Side metrics throughout a canvas spacing drag and commit while Main publishes legacy metrics', async () => {
     const side = liveTextView(120, false);
     const main = liveTextView(180, true);

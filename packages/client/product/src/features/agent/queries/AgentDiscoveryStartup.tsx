@@ -4,7 +4,6 @@ import { useMountEffect } from '@repo/shared/react';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
-import { agentQueryKeys } from '@/features/agent/queries/queryKeys';
 
 /** Native download/account adoption starts in Rust; warm the session catalogue
  * before a route needs it and refresh after verified tools become available. */
@@ -27,7 +26,7 @@ function StartupQuery({ host }: { host: LocalAiHost }) {
       const snapshot = session.getSnapshot();
       if (stopped || snapshot.status !== 'authenticated') return;
       const filters = {
-        queryKey: agentQueryKeys.models(),
+        queryKey: ['agent', 'models'],
         exact: false,
         type: 'active',
       } satisfies QueryFilters;

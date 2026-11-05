@@ -2,32 +2,31 @@ import * as Y from 'yjs';
 
 import { parseTokenId } from './identity';
 import { assertValidIdentityString, isWellFormedUtf16 } from './validation';
-import { TOKEN_DESCRIPTION, TOKEN_PATH, TOKEN_SET_ID, TOKEN_TYPE, TOKEN_VALUE } from './keys';
-import type {
-  TokenValue,
-  ShadowPart,
-  ColorModifier,
-  Token,
-  TokenType,
-} from './types';
+import {
+  TOKEN_DESCRIPTION,
+  TOKEN_PATH,
+  TOKEN_SET_ID,
+  TOKEN_TYPE,
+  TOKEN_VALUE,
+} from './keys';
+import type { TokenValue, Token, TokenType } from './types';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
+import { persistedTokenValueSchema } from './tokenValueSchemas';
 
 const TOKEN_TYPES = COMPILED_TOKEN_REGISTRY.byType;
-const RECORD_FIELDS = new Set([TOKEN_PATH, TOKEN_TYPE, TOKEN_DESCRIPTION, TOKEN_VALUE]);
-const TYPOGRAPHY_FIELDS = new Set([
-  'fontFamily',
-  'fontSize',
-  'fontWeight',
-  'lineHeight',
-  'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
-  'textCase',
-  'textDecoration',
+const RECORD_FIELDS = new Set([
+  TOKEN_PATH,
+  TOKEN_TYPE,
+  TOKEN_DESCRIPTION,
+  TOKEN_VALUE,
 ]);
-const STROKE_FIELDS = new Set(['color', 'width', 'style']);
-const SHADOW_FIELDS = new Set(['type', 'color', 'x', 'y', 'blur', 'spread', 'blendMode']);
-const COLOR_SPACES = new Set(['srgb', 'hsl', 'lch', 'p3']);
+// Fixed catalogue, derived once from the immutable compiled Token registry.
+const VALUE_SCHEMAS = new Map(
+  COMPILED_TOKEN_REGISTRY.definitions.map((definition) => [
+    definition.type,
+    persistedTokenValueSchema(definition),
+  ]),
+);
 
 export interface PersistedTokenDecodeBudget {
   visitValueNode(depth: number): void;
@@ -62,7 +61,10 @@ export class PersistedTokenDecodeError extends Error {
   readonly failure: PersistedTokenDecodeFailure;
 
   constructor(reason: string) {
-    const failure = Object.freeze({ reason: 'InvalidPersistedToken' as const, detail: reason });
+    const failure = Object.freeze({
+      reason: 'InvalidPersistedToken' as const,
+      detail: reason,
+    });
     super(`Invalid persisted token: ${reason}`, { cause: failure });
     this.name = 'PersistedTokenDecodeError';
     this.reason = reason;
@@ -76,7 +78,8 @@ export function decodePersistedTokenRecord(
 ): Token {
   requireString(options.setId, 'set id', true);
   accountString(options.setId, options.budget);
-  const id = options.tokenId === undefined ? undefined : parseId(options.tokenId);
+  const id =
+    options.tokenId === undefined ? undefined : parseId(options.tokenId);
   if (id !== undefined) accountString(id, options.budget);
 
   for (const key of record.keys()) {
@@ -96,7 +99,8 @@ export function decodePersistedTokenRecord(
   accountString(type, options.budget);
 
   const value = clonePersistedValue(record.get(TOKEN_VALUE), options.budget);
-  validateTokenValueShape(type, value);
+  const parsed = VALUE_SCHEMAS.get(type)!.safeParse(value);
+  if (!parsed.success) fail(parsed.error.issues[0]?.message ?? 'invalid value');
 
   const token: Token = {
     ...(id === undefined ? {} : { id }),
@@ -167,7 +171,8 @@ export function preparePersistedTokenRecord(
   record.set(TOKEN_PATH, token.path);
   record.set(TOKEN_TYPE, token.type);
   record.set(TOKEN_VALUE, token.value);
-  if (token.description !== undefined) record.set(TOKEN_DESCRIPTION, token.description);
+  if (token.description !== undefined)
+    record.set(TOKEN_DESCRIPTION, token.description);
   return decodePersistedTokenRecord(record, {
     setId,
     tokenId: token.id,
@@ -180,82 +185,6 @@ function parseId(value: string) {
   } catch {
     return fail('invalid token id');
   }
-}
-
-function validateTokenValueShape(type: TokenType, value: unknown): void {
-  const object = requirePlainObject(value, 'value');
-  requireExactString(object, 'type', type);
-  if (type === 'typography' || type === 'stroke' || type === 'shadow') {
-    validateCompositeValue(type, object);
-  } else {
-    validatePrimitiveValue(type, object);
-  }
-}
-
-function validatePrimitiveValue(type: TokenType, value: Record<string, unknown>): void {
-  requireExactKeys(
-    value,
-    type === 'color' ? new Set(['type', 'source', 'modifier']) : new Set(['type', 'source']),
-  );
-  requireString(value.source, 'source', true);
-  if (type === 'color' && value.modifier !== undefined) validateColorModifier(value.modifier);
-}
-
-function validateColorModifier(value: unknown): asserts value is ColorModifier {
-  const modifier = requirePlainObject(value, 'color modifier');
-  if (!['lighten', 'darken', 'alpha', 'mix'].includes(String(modifier.type))) {
-    fail('unknown color modifier');
-  }
-  const isMix = modifier.type === 'mix';
-  requireExactKeys(
-    modifier,
-    new Set(isMix ? ['type', 'value', 'space', 'color'] : ['type', 'value', 'space']),
-  );
-  requireString(modifier.value, 'modifier value');
-  requireString(modifier.space, 'modifier space');
-  if (!COLOR_SPACES.has(modifier.space)) fail('unknown modifier color space');
-  if (isMix) requireString(modifier.color, 'modifier color');
-}
-
-function validateCompositeValue(
-  type: 'typography' | 'stroke' | 'shadow',
-  value: Record<string, unknown>,
-): void {
-  const hasSource = Object.prototype.hasOwnProperty.call(value, 'source');
-  const hasParts = Object.prototype.hasOwnProperty.call(value, 'parts');
-  if (hasSource === hasParts) fail('composite requires exactly one of source or parts');
-  requireExactKeys(value, new Set(hasSource ? ['type', 'source'] : ['type', 'parts']));
-  if (hasSource) {
-    requireString(value.source, 'source', true);
-    return;
-  }
-  if (type === 'typography') validateStringParts(value.parts, TYPOGRAPHY_FIELDS, 'typography');
-  else if (type === 'stroke') validateStringParts(value.parts, STROKE_FIELDS, 'stroke');
-  else validateShadowParts(value.parts);
-}
-
-function validateStringParts(value: unknown, allowed: ReadonlySet<string>, label: string): void {
-  const parts = requirePlainObject(value, `${label} parts`);
-  requireExactKeys(parts, allowed);
-  for (const part of Object.values(parts)) requireString(part, `${label} part`);
-}
-
-function validateShadowParts(value: unknown): void {
-  const parts = Array.isArray(value) ? value : [value];
-  if (parts.length === 0) fail('empty box shadow parts');
-  for (const part of parts) validateShadowPart(part);
-}
-
-function validateShadowPart(value: unknown): asserts value is ShadowPart {
-  const part = requirePlainObject(value, 'box shadow part');
-  requireExactKeys(part, SHADOW_FIELDS);
-  if (part.type !== 'innerShadow' && part.type !== 'dropShadow') {
-    fail('unknown box shadow type');
-  }
-  for (const key of ['color', 'x', 'y', 'blur', 'spread'] as const) {
-    requireString(part[key], `box shadow ${key}`);
-  }
-  if (part.blendMode !== undefined) requireString(part.blendMode, 'box shadow blend mode');
 }
 
 function clonePersistedValue(
@@ -278,7 +207,11 @@ function clonePersistedValue(
       accountString(key, budget);
       const target = current.target;
       if (isScalar(child)) {
-        setCloneValue(target, key, cloneScalar(child, budget, current.depth + 1));
+        setCloneValue(
+          target,
+          key,
+          cloneScalar(child, budget, current.depth + 1),
+        );
         continue;
       }
       assertContainer(child, budget, current.depth + 1);
@@ -353,13 +286,16 @@ function assertContainer(
   if (value === null || typeof value !== 'object') fail('unsupported value');
   if (!Array.isArray(value)) {
     const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) fail('non-plain value');
+    if (prototype !== Object.prototype && prototype !== null)
+      fail('non-plain value');
   }
   budget?.visitValueNode(depth);
 }
 
 function isScalar(value: unknown): value is null | string | number | boolean {
-  return value === null || ['string', 'number', 'boolean'].includes(typeof value);
+  return (
+    value === null || ['string', 'number', 'boolean'].includes(typeof value)
+  );
 }
 
 function cloneScalar(
@@ -368,28 +304,19 @@ function cloneScalar(
   depth: number,
 ): null | string | number | boolean {
   budget?.visitValueNode(depth);
-  if (typeof value === 'number' && !Number.isFinite(value)) fail('non-finite number');
+  if (typeof value === 'number' && !Number.isFinite(value))
+    fail('non-finite number');
   if (typeof value === 'string') accountString(value, budget);
   return value;
 }
 
-function requirePlainObject(value: unknown, label: string): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) fail(`invalid ${label}`);
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) fail(`invalid ${label}`);
-  return value as Record<string, unknown>;
-}
-
-function requireExactKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): void {
-  for (const key of Object.keys(value)) if (!allowed.has(key)) fail('unknown value field');
-}
-
-function requireExactString(value: Record<string, unknown>, key: string, expected: string): void {
-  if (value[key] !== expected) fail(`mismatched ${key}`);
-}
-
-function requireString(value: unknown, label: string, allowEmpty = false): asserts value is string {
-  if (typeof value !== 'string' || (!allowEmpty && value.length === 0)) fail(`invalid ${label}`);
+function requireString(
+  value: unknown,
+  label: string,
+  allowEmpty = false,
+): asserts value is string {
+  if (typeof value !== 'string' || (!allowEmpty && value.length === 0))
+    fail(`invalid ${label}`);
   assertWellFormed(value, label);
 }
 
@@ -397,7 +324,10 @@ function assertWellFormed(value: string, label: string): void {
   if (!isWellFormedUtf16(value)) fail(`malformed ${label}`);
 }
 
-function accountString(value: string, budget: PersistedTokenDecodeBudget | undefined): void {
+function accountString(
+  value: string,
+  budget: PersistedTokenDecodeBudget | undefined,
+): void {
   assertWellFormed(value, 'string');
   budget?.addUtf8Bytes(new TextEncoder().encode(value).byteLength);
 }

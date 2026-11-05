@@ -2,9 +2,22 @@ use std::collections::{HashMap, VecDeque};
 
 use super::request::{AcceptedExport, ExportRequestId};
 
+/// Pixels and framing produced by one retained export job, independent of frame caches.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RasterExportArtifact {
+    pub bytes: Vec<u8>,
+    /// Final device framing: world-aligned for nodes/selections, local crop axes for Slices.
+    pub node_geometry: Option<[i32; 4]>,
+}
+
+impl std::ops::Deref for RasterExportArtifact {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] { &self.bytes }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExportOutcome {
-    Completed(Vec<u8>),
+    Completed(RasterExportArtifact),
     Rejected,
     Cancelled,
     Failed,

@@ -27,7 +27,11 @@ export type AiNoticeSeverity = 'info' | 'warning' | 'error';
 export type AgentToolCardStatus = 'running' | 'completed' | 'failed';
 
 /** A follow-up the surface showing the notice can bind to a handler. */
-export type AiNoticeAction = 'retry-turn' | 'reload-models' | 'dismiss';
+export type AiNoticeAction =
+  | 'retry-turn'
+  | 'retry-connection'
+  | 'reload-models'
+  | 'dismiss';
 
 export interface AiNotice {
   /** Stable per cause, so a list can key on it and deduplicate by it. */
@@ -40,6 +44,7 @@ export interface AiNotice {
 export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
   {
     'retry-turn': 'Try again',
+    'retry-connection': 'Retry',
     'reload-models': 'Reload',
     dismiss: 'Dismiss',
   };
@@ -220,6 +225,11 @@ const KNOWN_FAILURES: Readonly<Record<string, string>> = {
   LOCAL_AI_LOGIN_REQUIRED: 'Sign in again to use local AI.',
   LOCAL_AI_SESSION_CHANGED: 'The session changed during the response.',
   AI_EXECUTION_UNAVAILABLE: 'AI is not available in this editor.',
+  // The on-device agent (local documents), by the helper's own codes.
+  LOCAL_AGENT_UNAVAILABLE: AVAILABILITY_MESSAGES['agent.device-disconnected'],
+  LOCAL_AGENT_UNAUTHORIZED: AVAILABILITY_MESSAGES['agent.device-disconnected'],
+  LOCAL_AGENT_TOO_LARGE: 'This file is too large for AI on this device.',
+  LOCAL_AGENT_NOT_OPEN: 'Open this file again to use AI on it.',
   DOCUMENT_SYNC_PENDING: 'This document is still syncing. Please try again.',
   'Message was cancelled': 'Sending was cancelled.',
 };
@@ -273,6 +283,7 @@ export function composerNotices({
   submissionFailure,
   runInProgress = false,
   imageAttachmentsInvisible = false,
+  onDeviceDocument,
 }: Readonly<{
   catalog?: Parameters<typeof modelCatalogNotice>[0];
   selectedModel?: Readonly<{
@@ -282,8 +293,29 @@ export function composerNotices({
   submissionFailure?: string | null;
   runInProgress?: boolean;
   imageAttachmentsInvisible?: boolean;
+  /** Why the on-device agent cannot work on this (local) document right now. */
+  onDeviceDocument?: 'unavailable' | 'too-large' | 'legacy-history-retained';
 }>): readonly AiNotice[] {
   const notices: AiNotice[] = [];
+  if (onDeviceDocument === 'too-large')
+    notices.push({
+      id: 'on-device:too-large',
+      severity: 'error',
+      message: KNOWN_FAILURES.LOCAL_AGENT_TOO_LARGE!,
+    });
+  else if (onDeviceDocument === 'unavailable')
+    notices.push({
+      id: 'on-device:unavailable',
+      severity: 'warning',
+      message: KNOWN_FAILURES.LOCAL_AGENT_UNAVAILABLE!,
+    });
+  if (onDeviceDocument === 'legacy-history-retained')
+    notices.push({
+      id: 'on-device:legacy-history-retained',
+      severity: 'warning',
+      message:
+        'Earlier on-device AI history is preserved on this Mac, but its library cannot be verified. This library starts separate AI history; earlier sessions, undo, and attachments have not been imported.',
+    });
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
   if (catalogNotice) notices.push(catalogNotice);
   else if (selectedModel && !runInProgress) {
@@ -354,6 +386,15 @@ export const AGENT_IMAGE_TOOLS: readonly string[] = [
 ];
 const AGENT_IMAGE_TOOL_LABEL = 'Viewed an image';
 
+export const AGENT_IMAGE_SEARCH_PROVIDER = {
+  name: 'Pexels',
+  url: 'https://www.pexels.com/',
+} as const;
+const IMAGE_SEARCH_LABELS: ActivityLabels = {
+  running: `Searching images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
+  completed: `Searched images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
+};
+
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
 const COMMAND_LABELS: ActivityLabels = {
   running: 'Running command',
@@ -386,9 +427,25 @@ export function agentToolCardLabel(
   }>,
 ): string {
   return activityLabelForStatus(
-    NATIVE_TOOL_LABELS[input.name] ?? { running: agentToolRunningLabel(input) },
+    (input.name === 'search_images'
+      ? IMAGE_SEARCH_LABELS
+      : NATIVE_TOOL_LABELS[input.name]) ?? {
+      running: agentToolRunningLabel(input),
+    },
     input.status,
   );
+}
+
+/** Consecutive calls use neutral or plural copy; each call retains its own title. */
+export function agentToolGroupLabel(
+  input: Readonly<{
+    name: string;
+    status: AgentToolCardStatus;
+  }>,
+): string {
+  return AGENT_IMAGE_TOOLS.includes(input.name)
+    ? 'Viewed images'
+    : agentToolCardLabel({ ...input, subject: null, count: 0 });
 }
 
 function agentToolRunningLabel({
@@ -411,8 +468,6 @@ function agentToolRunningLabel({
       return 'Searching icons';
     case 'place_icon':
       return subject ? `Icon: ${subject}` : 'Icon';
-    case 'search_images':
-      return 'Searching photos (Pexels)';
     case 'place_image':
       return subject ? `Photo: ${subject}` : 'Photo';
     case 'place_attachment':
@@ -446,6 +501,8 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   'device-not-bound':
     'This conversation lost its connection to the model on this device. Reconnect and try again.',
   'device-unreachable': 'Could not connect to local AI on your Mac.',
+  'device-recovery-unavailable':
+    'Could not confirm the local agent’s previous work. Changes made so far remain. Reconnect and try again.',
   'model-rate-limited':
     'The AI model received too many requests. Try again shortly.',
   'model-overloaded': 'The AI model is overloaded. Try again shortly.',
@@ -465,6 +522,7 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   'document-unavailable': 'The document was unavailable to the agent.',
   'retries-exhausted':
     'The agent could not complete this turn after several attempts.',
+  interrupted: 'This turn was interrupted. Try again to continue.',
   internal: 'The Crystal server encountered an error during this response.',
 };
 
@@ -594,6 +652,19 @@ export const AGENT_STREAM_RECONNECTING_NOTICE: AiNotice = {
   message: 'Reconnecting to the agent…',
 };
 
+export const AGENT_CONNECTION_LOST_NOTICE: AiNotice = {
+  id: 'agent-connection:lost',
+  severity: 'warning',
+  message: 'Connection lost. The agent’s current progress is unknown.',
+  action: 'retry-connection',
+};
+
+export const AGENT_TURN_STOPPING_NOTICE: AiNotice = {
+  id: 'agent-turn:stopping',
+  severity: 'info',
+  message: 'Stopping the agent… Changes made so far remain.',
+};
+
 export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
   id: 'agent-stream:closed',
   severity: 'error',
@@ -609,3 +680,6 @@ export const AGENT_TURN_ACTION_LABELS = {
 
 export const AGENT_SESSION_UNTITLED = 'New conversation';
 export const AGENT_LOOK_IMAGE_ALT = 'Design preview';
+
+export const AGENT_RETRY_CONTEXT_UNAVAILABLE =
+  'Could not restore this message’s original page and selection. Send a new message to continue.';

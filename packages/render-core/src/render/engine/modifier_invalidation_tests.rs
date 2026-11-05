@@ -501,7 +501,7 @@ fn export_bytes(state: &mut RenderState, id: u32) -> Vec<u8> {
         state.export_step(1000.0, &InstantClock::new());
         if let Some(outcome) = state.take_export_outcome(id) {
             return match outcome {
-                ExportOutcome::Completed(bytes) => bytes,
+                ExportOutcome::Completed(artifact) => artifact.bytes,
                 other => panic!("required export did not complete: {other:?}"),
             };
         }

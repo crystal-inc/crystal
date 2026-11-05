@@ -1,15 +1,18 @@
 import type { SceneGraph } from '@repo/engine/scene';
+import {
+  MAX_INSERTED_REVEAL_DEPTH,
+  type InsertedRevealNode,
+} from './insertedContentPolicy';
 
 const MAX_ADDRESSED_NODES = 256;
-/** Structural reveal units: unwrap a solitary new container, then keep each subtree atomic.
- * No names, content types, dimensions or agent-specific output conventions are inspected.
- * Existing descendants are never included in a hidden subtree.
+/** Capture insertion-relative trees in layer order, bounded by the reveal policy.
+ * Existing descendants protect their new containers from being hidden.
  */
 export function collectInsertedBlocks(
   graph: SceneGraph,
   wasPresent: (id: string) => boolean,
   ids: readonly string[],
-): readonly string[] {
+): readonly InsertedRevealNode[] {
   const added = new Set<string>();
   const protectedContainers = new Set<string>();
   const pending = [...ids];
@@ -53,13 +56,13 @@ export function collectInsertedBlocks(
       }
       return a.path.length - b.path.length;
     });
-  const safeBlocks = (id: string): string[] =>
-    protectedContainers.has(id) ? childIds(id).flatMap(safeBlocks) : [id];
-  let blocks = ordered.flatMap(({ id }) => safeBlocks(id));
-  while (blocks.length === 1) {
-    const children = childIds(blocks[0]!);
-    if (!children.length) break;
-    blocks = children.flatMap(safeBlocks);
-  }
-  return blocks;
+  const collect = (nodeId: string, depth: number): InsertedRevealNode => ({
+    nodeId,
+    canHideSubtree: !protectedContainers.has(nodeId),
+    children:
+      depth < MAX_INSERTED_REVEAL_DEPTH
+        ? childIds(nodeId).map((child) => collect(child, depth + 1))
+        : [],
+  });
+  return ordered.map(({ id }) => collect(id, 0));
 }

@@ -1,3 +1,4 @@
+import { compositeFieldApplies } from './compositeFieldApplicability';
 import { parseSource } from './source/parseSource';
 import type { TokenSourceGrammar } from './source/literalParsers';
 import {
@@ -6,19 +7,21 @@ import {
 } from './standardTypeNames';
 import { evaluateExpression } from './resolution/expression';
 import {
-  EXPRESSION_WHITELIST,
-  hardenedParser,
-} from './source/hardenedParser';
-import { substituteReferences } from './source/references';
+  authoredSourceSchema,
+  isEmptyTokenSource,
+} from './source/authoredSourceSchema';
+import { colorModifierSchema } from './tokenValueSchemas';
 import { validateTokenValue } from './validation';
 import type { TokenType } from './types';
 import {
   TOKEN_PROPERTY_CONTRACTS,
+  RATIO_SOURCE_POLICY,
   type CompositePropertySourceDefinition,
   type TokenPropertyContractDefinition,
   type TokenResolvedKind,
 } from './propertyContracts';
 import type {
+  TokenPropertyTarget,
   TokenAuthoringSchema,
   TokenStandardMapping,
   TokenValue,
@@ -30,13 +33,15 @@ type UntrustedTokenValueSchema =
   | Exclude<TokenValueSchema, { readonly kind: 'composite' }>
   | {
       readonly kind: 'composite';
-      readonly resolvedKind: 'typography' | 'shadow' | 'stroke';
+      readonly resolvedKind: 'typography' | 'effect' | 'stroke';
       readonly cardinality: 'one' | 'one-or-many';
       readonly fields: readonly {
         readonly key: string;
+        readonly sourceProperty?: TokenPropertyTarget;
         readonly type?: string;
         readonly required: boolean;
         readonly options?: readonly string[];
+        readonly visibleFor?: readonly string[];
       }[];
     };
 
@@ -65,54 +70,27 @@ export interface CompiledTokenRegistry {
   readonly definitions: readonly TokenRegistryDefinition[];
   readonly byType: ReadonlyMap<string, TokenRegistryDefinition>;
   readonly byProperty: ReadonlyMap<string, readonly TokenType[]>;
-  readonly byStandardType: ReadonlyMap<string, readonly TokenRegistryDefinition[]>;
+  readonly byStandardType: ReadonlyMap<
+    string,
+    readonly TokenRegistryDefinition[]
+  >;
 }
 
 function fail(type: string, detail: string): never {
   throw new Error(`Token type '${type}': ${detail}`);
 }
 
-export function isEmptyTokenSource(type: string, source: string): boolean {
-  return source.length === 0 && type === 'fontFamily';
-}
-
 function validateAuthoredSource(
   type: string,
   source: string,
   authoring: TokenAuthoringSchema,
+  options?: readonly string[],
 ): boolean {
-  if (isEmptyTokenSource(type, source)) return true;
-  const parsed = parseSource(source, type as TokenSourceGrammar);
-  if (parsed.kind === 'invalid') return false;
-  if (parsed.kind === 'reference') {
-    return authoring.functions.includes('reference');
-  }
-  if (parsed.kind === 'expression') {
-    if (!authoring.functions.includes('arithmetic')) return false;
-    let index = 0;
-    const placeholders = new Set<string>();
-    const substituted = substituteReferences(parsed.expr, () => {
-      const placeholder = `__ref_${index++}`;
-      placeholders.add(placeholder);
-      return placeholder;
-    });
-    try {
-      const expression = hardenedParser.parse(substituted);
-      return expression
-        .symbols()
-        .every(
-          (symbol) =>
-            placeholders.has(symbol) || EXPRESSION_WHITELIST.has(symbol),
-        );
-    } catch {
-      return false;
-    }
-  }
-  if (authoring.kind === 'fields') return false;
-  if (authoring.kind === 'number-source' && parsed.value.type === 'dimension') {
-    return authoring.units.includes(parsed.value.unit ?? 'unitless');
-  }
-  return true;
+  return authoredSourceSchema(
+    type as TokenSourceGrammar,
+    authoring,
+    options,
+  ).safeParse(source).success;
 }
 
 /**
@@ -153,19 +131,6 @@ export function compositeFieldGrammar(field: {
   return field.type ?? 'keyword';
 }
 
-function matchesOptions(
-  source: string,
-  options: readonly string[] | undefined,
-): boolean {
-  if (!options) return true;
-  const parsed = parseSource(source, 'keyword');
-  return (
-    parsed.kind === 'reference' ||
-    parsed.kind === 'expression' ||
-    options.includes(source)
-  );
-}
-
 function validateCompositeParts(
   definition: TokenRegistryDefinition,
   value: TokenValue,
@@ -188,6 +153,10 @@ function validateCompositeParts(
     if (Object.keys(part).some((key) => !allowedFields.has(key))) return false;
     for (const field of definition.value.fields) {
       const source = (part as Record<string, unknown>)[field.key];
+      if (!compositeFieldApplies(field, part as Record<string, unknown>)) {
+        if (source !== undefined) return false;
+        continue;
+      }
       if (source === undefined) {
         if (field.required) return false;
         continue;
@@ -200,8 +169,8 @@ function validateCompositeParts(
           compositeFieldGrammar(field),
           source,
           fieldAuthoring,
-        ) ||
-        !matchesOptions(source, field.options)
+          field.options,
+        )
       )
         return false;
     }
@@ -215,23 +184,13 @@ function validatesColorModifier(
 ): boolean {
   if (!('modifier' in value) || value.modifier === undefined) return true;
   if (!authoring.functions.includes('color-modifier')) return false;
-  const modifier = value.modifier as Record<string, unknown>;
-  const expectedKeys =
-    modifier.type === 'mix'
-      ? ['type', 'value', 'space', 'color']
-      : ['type', 'value', 'space'];
-  if (
-    !['lighten', 'darken', 'alpha', 'mix'].includes(String(modifier.type)) ||
-    !['srgb', 'hsl', 'lch', 'p3'].includes(String(modifier.space)) ||
-    Object.keys(modifier).some((key) => !expectedKeys.includes(key)) ||
-    typeof modifier.value !== 'string'
-  ) {
-    return false;
-  }
+  const parsed = colorModifierSchema.safeParse(value.modifier);
+  if (!parsed.success) return false;
+  const modifier = parsed.data;
   const numericAuthoring: TokenAuthoringSchema = {
     kind: 'number-source',
-    units: ['unitless', '%'],
-    functions: ['reference', 'arithmetic'],
+    units: RATIO_SOURCE_POLICY.units,
+    functions: RATIO_SOURCE_POLICY.functions,
   };
   if (!validateAuthoredSource('number', modifier.value, numericAuthoring)) {
     return false;
@@ -249,7 +208,30 @@ function validatesColorModifier(
 export type TokenValueSourceExpectation = readonly [
   source: string,
   expectedType: string,
+  property?: TokenPropertyTarget,
 ];
+
+/** A composite part uses the same Property contract as its inspector field. */
+export function compositeFieldProperty(
+  definition: Pick<TokenRegistryDefinition, 'appliesTo' | 'value'>,
+  key: string,
+): TokenPropertyTarget | null {
+  if (definition.value.kind === 'composite') {
+    const field = definition.value.fields.find(
+      (candidate) => candidate.key === key,
+    );
+    if (field?.sourceProperty) return field.sourceProperty;
+  }
+  const contracts: Readonly<Record<string, TokenPropertyContractDefinition>> =
+    TOKEN_PROPERTY_CONTRACTS;
+  for (const target of definition.appliesTo) {
+    const source = contracts[target]?.source;
+    if (source?.kind !== 'composite') continue;
+    const field = source.fields.find((candidate) => candidate.key === key);
+    if (field) return field.property;
+  }
+  return null;
+}
 
 export function tokenValueSourceExpectations(
   definition: TokenRegistryDefinition,
@@ -272,7 +254,11 @@ export function tokenValueSourceExpectations(
       for (const field of definition.value.fields) {
         const fieldSource = (part as Record<string, unknown>)[field.key];
         if (typeof fieldSource === 'string') {
-          expectations.push([fieldSource, compositeFieldGrammar(field)]);
+          expectations.push([
+            fieldSource,
+            compositeFieldGrammar(field),
+            compositeFieldProperty(definition, field.key) ?? undefined,
+          ]);
         }
       }
     }
@@ -314,10 +300,7 @@ export function isValidTokenValue(
   ]),
 ): value is TokenValue {
   if (!hasTokenValueDiscriminator(value)) return false;
-  const structural = validateTokenValue(
-    definition.type as TokenType,
-    value,
-  );
+  const structural = validateTokenValue(definition.type as TokenType, value);
   if (!structural.ok) return false;
   if ('source' in value && typeof value.source === 'string') {
     if (
@@ -329,9 +312,7 @@ export function isValidTokenValue(
       !validatesColorModifier(value, definition.authoring)
     )
       return false;
-    return definition.authoring.kind !== 'select'
-      ? true
-      : matchesOptions(value.source, definition.authoring.options);
+    return true;
   }
   return validateCompositeParts(definition, value, definitions);
 }
@@ -361,7 +342,10 @@ function validateCompositeProjection(
     }
     projectedFields.set(field.key, field);
   }
-  const registeredKeys = [...registeredFields.keys()].sort();
+  const registeredKeys = [...registeredFields]
+    .filter(([, field]) => field.sourceProperty === undefined)
+    .map(([key]) => key)
+    .sort();
   const projectedKeys = [...projectedFields.keys()].sort();
   if (registeredKeys.join('\0') !== projectedKeys.join('\0')) {
     fail(
@@ -370,7 +354,12 @@ function validateCompositeProjection(
     );
   }
 
-  for (const [key, projection] of projectedFields) {
+  const sourceFields = definition.value.fields.flatMap((field) =>
+    field.sourceProperty === undefined
+      ? []
+      : [[field.key, { property: field.sourceProperty }] as const],
+  );
+  for (const [key, projection] of [...projectedFields, ...sourceFields]) {
     const field = registeredFields.get(key)!;
     const fieldResolvedKind = compositeFieldResolvedKind(field, byType);
     const legContract = (
@@ -444,14 +433,16 @@ export function resolveStandardTokenType(
     readonly dimensional?: boolean;
   } = {},
 ): StandardTypeLookup {
-  const alias: StandardTypeResolution | undefined = Object.prototype.hasOwnProperty.call(
-    STANDARD_TYPE_NORMALIZATION,
-    standardType,
-  )
-    ? STANDARD_TYPE_NORMALIZATION[standardType]
-    : undefined;
+  const alias: StandardTypeResolution | undefined =
+    Object.prototype.hasOwnProperty.call(
+      STANDARD_TYPE_NORMALIZATION,
+      standardType,
+    )
+      ? STANDARD_TYPE_NORMALIZATION[standardType]
+      : undefined;
   if (alias) {
-    if (alias.kind === 'retired') return { kind: 'retired', reason: alias.reason };
+    if (alias.kind === 'retired')
+      return { kind: 'retired', reason: alias.reason };
     const type =
       alias.kind === 'by-value'
         ? options.dimensional
@@ -468,7 +459,8 @@ export function resolveStandardTokenType(
 
   const mapped = registry.byStandardType.get(standardType) ?? [];
   if (mapped.length === 0) return { kind: 'unknown' };
-  if (mapped.length === 1) return { kind: 'definition', definition: mapped[0]! };
+  if (mapped.length === 1)
+    return { kind: 'definition', definition: mapped[0]! };
   const exact =
     options.exactType === undefined
       ? undefined
@@ -618,7 +610,7 @@ export function compileTokenTypeRegistry(
       }
       if (
         (resolvedKind === 'typography' ||
-          resolvedKind === 'shadow' ||
+          resolvedKind === 'effect' ||
           resolvedKind === 'stroke') &&
         contract.source?.kind !== 'composite'
       ) {
@@ -668,7 +660,10 @@ export function compileTokenTypeRegistry(
     byType,
     byProperty,
     byStandardType: new Map(
-      [...standardMappings].map(([type, mapped]) => [type, Object.freeze([...mapped])]),
+      [...standardMappings].map(([type, mapped]) => [
+        type,
+        Object.freeze([...mapped]),
+      ]),
     ),
   };
 }

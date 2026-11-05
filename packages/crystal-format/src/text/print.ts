@@ -1,12 +1,18 @@
+import { createAgentReferenceView, type AgentReferenceView } from './agentReferenceView';
 import { ATTR_BY_NAME, ATTR_SPECS } from '../model/attrs';
 import { childrenOf, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { printRichText } from './richText';
+import { compactInlineReferences } from './inlineReferences';
 import { printThemes, printTokenSets } from './tokensSection';
 import { inertJson, printAttrValue } from './values';
 
 export interface PrintOptions {
+  /** @internal Shared by the window budget calculation and its final render. */
+  readonly agentReferences?: AgentReferenceView;
+  /** Short agent view; parse with sourceDocuments to retain hidden identities and fallback values. */
+  readonly inlineReferences?: boolean;
   /** Print this node collapsed: attributes with a `collapsedSummary` print their summary, and a container prints as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
   readonly collapse?: (node: CrystalNode) => boolean;
   /** Restrict to these pages, printed in the given order (default: all, in document order). */
@@ -26,7 +32,8 @@ function orderedAttrKeys(node: CrystalNode): string[] {
  * `<Tag id="…" name="…" x={…} …` — no closing `>`; attribute order is `ATTR_SPECS` order.
  * `collapsed`: an attribute with a `collapsedSummary` prints its summary in the same position.
  */
-export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: boolean } = {}): string {
+export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: boolean; readonly inlineReferences?: boolean } = {}): string {
+  if (options.inlineReferences) node = { ...node, attrs: compactInlineReferences(node.attrs) };
   const parts = [`<${tagForNode(node)} id=${printAttrValue(node.id)}`];
   if (node.attrs.name !== undefined) parts.push(`name=${printAttrValue(node.attrs.name)}`);
   for (const key of orderedAttrKeys(node)) {
@@ -42,12 +49,24 @@ export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: 
   return parts.join(' ');
 }
 
+function withAgentReferences<T>(doc: CrystalDocument, options: PrintOptions, render: (options: PrintOptions) => T): T {
+  if (!options.inlineReferences || options.agentReferences) return render(options);
+  const view = createAgentReferenceView(doc);
+  try { return render({ ...options, agentReferences: view }); }
+  finally { view.dispose(); }
+}
+
 /** One node's subtree at `indent`. Exported for the window builder and the projection cache. */
 export function printSubtree(doc: CrystalDocument, id: string, indent: string, options: PrintOptions = {}): string {
-  const node = doc.nodes.get(id);
-  if (!node) return '';
-  const collapsed = options.collapse?.(node) === true;
-  const open = `${indent}${printOpenTag(node, { collapsed })}`;
+  return withAgentReferences(doc, options, prepared => printSubtreeWithReferences(doc, id, indent, prepared));
+}
+
+function printSubtreeWithReferences(doc: CrystalDocument, id: string, indent: string, options: PrintOptions): string {
+  const original = doc.nodes.get(id);
+  if (!original) return '';
+  const node = options.inlineReferences ? options.agentReferences?.node(original) ?? original : original;
+  const collapsed = options.collapse?.(original) === true;
+  const open = `${indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences })}`;
   const tag = tagForNode(node);
   if (node.type === 'text') {
     return `${open}>${node.text ? printRichText(node.text) : ''}</${tag}>\n`;
@@ -56,7 +75,7 @@ export function printSubtree(doc: CrystalDocument, id: string, indent: string, o
   if (children.length === 0) return `${open} />\n`;
   if (collapsed) return `${open} />{/* ${children.length} children */}\n`;
   let out = `${open}>\n`;
-  for (const child of children) out += printSubtree(doc, child, `${indent}  `, options);
+  for (const child of children) out += printSubtreeWithReferences(doc, child, `${indent}  `, options);
   out += `${indent}</${tag}>\n`;
   return out;
 }
@@ -77,6 +96,10 @@ function pagesInOrder(pages: CrystalDocument['pages'], pageIds: readonly string[
 }
 
 export function print(doc: CrystalDocument, options: PrintOptions = {}): string {
+  return withAgentReferences(doc, options, prepared => printWithReferences(doc, prepared));
+}
+
+function printWithReferences(doc: CrystalDocument, options: PrintOptions): string {
   let out = `<Crystal version="1" baseFontSize=${printAttrValue(doc.baseFontSize)}>\n`;
   out += printTokenSets(doc.tokenSets, '  ');
   out += printThemes(doc.themeGroups, '  ');
@@ -89,7 +112,7 @@ export function print(doc: CrystalDocument, options: PrintOptions = {}): string 
       continue;
     }
     out += `${head}>\n`;
-    for (const root of roots) out += printSubtree(doc, root, '    ', options);
+    for (const root of roots) out += printSubtreeWithReferences(doc, root, '    ', options);
     out += '  </Page>\n';
   }
   out += '</Crystal>\n';

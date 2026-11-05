@@ -1,3 +1,4 @@
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { AgentSessionSummary } from '@repo/api-contracts';
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
@@ -39,6 +40,7 @@ export function createAgentCanvasActivityRegistry(input: {
     documentId: string,
     notify: (sessions: readonly AgentSessionSummary[] | undefined) => void,
     active: () => boolean,
+    libraryId?: string,
   ): () => void;
 }): AgentCanvasActivityRegistry {
   const entries = new Map<WorkspaceDoc, Entry>();
@@ -124,10 +126,12 @@ export function createAgentCanvasActivityRegistry(input: {
         };
         entries.set(document, created);
         entry = created;
+        const ref = getWorkspaceDocumentRef(document);
         created.releaseSessions = input.observeSessions(
           document.id,
           (sessions) => reconcile(created, sessions),
           () => created.store.getSnapshot().runs.length > 0,
+          ref?.origin.kind === 'local' ? ref.origin.libraryId : undefined,
         );
       }
       const owned = entry;

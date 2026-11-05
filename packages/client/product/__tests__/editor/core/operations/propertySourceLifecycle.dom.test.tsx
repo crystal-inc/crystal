@@ -37,7 +37,9 @@ type LegacyTokenThemeAction = Extract<
   | 'setActiveTheme'
   | 'clearActiveTheme'
 >;
-const legacyTokenThemeActionsAreAbsent: [LegacyTokenThemeAction] extends [never] ? true : false = true;
+const legacyTokenThemeActionsAreAbsent: [LegacyTokenThemeAction] extends [never]
+  ? true
+  : false = true;
 
 afterEach(() => {
   cleanup();
@@ -100,7 +102,17 @@ async function seedInstanceOpacity() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
-  return { doc, page, graph, layerId, child, instance, sceneTarget, wrapper, detachGraph };
+  return {
+    doc,
+    page,
+    graph,
+    layerId,
+    child,
+    instance,
+    sceneTarget,
+    wrapper,
+    detachGraph,
+  };
 }
 
 describe('Sizing Property-source public lifecycle', () => {
@@ -320,8 +332,17 @@ describe('Sizing Property-source public lifecycle', () => {
   });
 
   it('applies a Token to the exact selected instance descendant', async () => {
-    const { doc, page, graph, layerId, child, instance, sceneTarget, wrapper, detachGraph } =
-      await seedInstanceOpacity();
+    const {
+      doc,
+      page,
+      graph,
+      layerId,
+      child,
+      instance,
+      sceneTarget,
+      wrapper,
+      detachGraph,
+    } = await seedInstanceOpacity();
     const apply = renderHook(() => useApplyToken(), { wrapper });
 
     let result: Awaited<ReturnType<typeof apply.result.current>>;
@@ -383,13 +404,19 @@ describe('Sizing Property-source public lifecycle', () => {
   });
 
   it('applying the same Token twice leaves it bound and writes nothing the second time', async () => {
-    const { doc, page, sceneTarget, wrapper, detachGraph } = await seedInstanceOpacity();
+    const { doc, page, sceneTarget, wrapper, detachGraph } =
+      await seedInstanceOpacity();
     const apply = renderHook(() => useApplyToken(), { wrapper });
-    const opacity = { target: () => ({ kind: 'appearance', field: 'opacity' }) as const };
+    const opacity = {
+      target: () => ({ kind: 'appearance', field: 'opacity' }) as const,
+    };
 
     let first: Awaited<ReturnType<typeof apply.result.current>>;
     await act(async () => {
-      first = await apply.result.current({ name: 'card.opacity', type: 'opacity' }, opacity);
+      first = await apply.result.current(
+        { name: 'card.opacity', type: 'opacity' },
+        opacity,
+      );
     });
     expect(first!).toMatchObject({ applied: 1, alreadyApplied: false });
     const stackAfterFirst = doc.undo.undoStackLength;
@@ -401,11 +428,19 @@ describe('Sizing Property-source public lifecycle', () => {
     doc.ydoc.on('update', countUpdate);
     let second: Awaited<ReturnType<typeof apply.result.current>>;
     await act(async () => {
-      second = await apply.result.current({ name: 'card.opacity', type: 'opacity' }, opacity);
+      second = await apply.result.current(
+        { name: 'card.opacity', type: 'opacity' },
+        opacity,
+      );
     });
     doc.ydoc.off('update', countUpdate);
     expect(yjsUpdates).toBe(0);
-    expect(second!).toEqual({ applied: 0, skipped: 0, total: 1, alreadyApplied: true });
+    expect(second!).toEqual({
+      applied: 0,
+      skipped: 0,
+      total: 1,
+      alreadyApplied: true,
+    });
     expect(doc.undo.undoStackLength).toBe(stackAfterFirst);
     expect(
       doc.valueSourceIndex.getSource({
@@ -458,7 +493,9 @@ describe('Sizing Property-source public lifecycle', () => {
       [first.id, '{fade.a}'],
       [second.id, '{fade.b}'],
     ] as const) {
-      expect(await setValueSource({ nodeId, target: opacity, text })).toMatchObject({
+      expect(
+        await setValueSource({ nodeId, target: opacity, text }),
+      ).toMatchObject({
         ok: true,
       });
     }
@@ -478,7 +515,10 @@ describe('Sizing Property-source public lifecycle', () => {
 
     let removed: Awaited<ReturnType<typeof unbind.result.current>>;
     await act(async () => {
-      removed = await unbind.result.current({ name: 'fade.a', type: 'opacity' });
+      removed = await unbind.result.current({
+        name: 'fade.a',
+        type: 'opacity',
+      });
     });
     expect(removed!).toEqual({ removed: 1, total: 2 });
     expect(sourceOn(first.id)).toBeUndefined();
@@ -494,7 +534,10 @@ describe('Sizing Property-source public lifecycle', () => {
     };
     doc.ydoc.on('update', countUpdate);
     await act(async () => {
-      removed = await unbind.result.current({ name: 'fade.a', type: 'opacity' });
+      removed = await unbind.result.current({
+        name: 'fade.a',
+        type: 'opacity',
+      });
     });
     doc.ydoc.off('update', countUpdate);
     expect(removed!).toEqual({ removed: 0, total: 2 });
@@ -958,19 +1001,13 @@ describe('Sizing Property-source public lifecycle', () => {
         groupId: 'theme',
         sets: [{ setId: 'state', status: 'enabled' }],
       });
-      await actions.result.current.selectTokenTheme(
-        'theme',
-        'reference-theme',
-      );
+      await actions.result.current.selectTokenTheme('theme', 'reference-theme');
     });
     expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
       code: 'reference-only',
     });
     await act(async () => {
-      await actions.result.current.selectTokenTheme(
-        'theme',
-        'enabled-theme',
-      );
+      await actions.result.current.selectTokenTheme('theme', 'enabled-theme');
     });
     expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
 
@@ -1023,7 +1060,9 @@ describe('Sizing Property-source public lifecycle', () => {
         text: '{card.size}',
       }),
     ).toMatchObject({ ok: true });
-    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(32);
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+      32,
+    );
 
     const address = {
       pageId: page.id,
@@ -1047,14 +1086,20 @@ describe('Sizing Property-source public lifecycle', () => {
     expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
       code: 'incompatible-type',
     });
-    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(32);
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+      32,
+    );
     expect(doc.undo.undoStackLength).toBe(baselineDepth + 1);
 
     await doc.undo.undoAsync();
     expect(doc.tokenStore.getSetOrder()).toEqual(['fallback', 'override']);
-    expect(doc.tokenStore.getFlatContext().get('card.size')?.type).toBe('sizing');
+    expect(doc.tokenStore.getFlatContext().get('card.size')?.type).toBe(
+      'sizing',
+    );
     expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
-    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(32);
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+      32,
+    );
 
     await doc.undo.redoAsync();
     expect(doc.tokenStore.getSetOrder()).toEqual(['override', 'fallback']);
@@ -1079,28 +1124,17 @@ describe('Sizing Property-source public lifecycle', () => {
       tokens: {
         'shadow.card': {
           name: 'shadow.card',
-          type: 'shadow',
+          type: 'effect',
           value: {
-            type: 'shadow',
-            parts: [
-              {
-                type: 'innerShadow',
-                color: '#ff000080',
-                x: '1',
-                y: '2',
-                blur: '3',
-                spread: '-1',
-                blendMode: 'multiply',
-              },
-              {
-                type: 'dropShadow',
-                color: '#0000ffff',
-                x: '4',
-                y: '5',
-                blur: '6',
-                spread: '0',
-              },
-            ],
+            type: 'effect',
+            parts: {
+              type: 'innerShadow',
+              color: '#ff000080',
+              x: '1',
+              y: '2',
+              radius: '3',
+              spread: '-1',
+            },
           },
         },
       },
@@ -1136,7 +1170,7 @@ describe('Sizing Property-source public lifecycle', () => {
     await act(async () => {
       result = await apply.result.current({
         name: 'shadow.card',
-        type: 'shadow',
+        type: 'effect',
       });
     });
     expect(result!).toEqual({
@@ -1149,13 +1183,12 @@ describe('Sizing Property-source public lifecycle', () => {
       page.sceneGraph.getNode(card.id)!.components.effects!.effects,
     ).toMatchObject([
       { referenceId: 'shadow-a', type: 'innerShadow', radius: 3 },
-      { referenceId: expect.any(String), type: 'dropShadow', radius: 6 },
     ]);
     expect(
       Object.values(
         page.sceneGraph.getNode(card.id)!.components.valueSources!.sources,
       ),
-    ).toHaveLength(13);
+    ).toHaveLength(6);
 
     await doc.atomic('Remove bound shadow shapes', () =>
       page.sceneGraph.replaceCollectionItems(card.id, 'effects', []),
@@ -1166,7 +1199,7 @@ describe('Sizing Property-source public lifecycle', () => {
     await act(async () => {
       removed = await unbind.result.current({
         name: 'shadow.card',
-        type: 'shadow',
+        type: 'effect',
       });
     });
     expect(removed!).toEqual({ removed: 1, total: 1 });

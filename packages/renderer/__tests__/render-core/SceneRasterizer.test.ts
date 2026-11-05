@@ -1,3 +1,4 @@
+import { createCanonicalByteArray, installDevTrace } from '@repo/shared';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { buildTextDocFragment } from '@repo/engine/nodes';
@@ -95,7 +96,7 @@ describe('preflightSceneRasterizerRequest', () => {
     );
     expect(Object.isFrozen(result.value)).toBe(true);
     expect(result.value.snapshot).not.toBe(request.materialization.snapshot);
-    expect(result.value.resources).not.toBe(request.materialization.resources);
+    expect(result.value.resources).toBe(request.materialization.resources);
   });
 
   it('preserves explicit root order and rejects duplicate, foreign, empty, and oversized selections', () => {
@@ -737,6 +738,10 @@ describe('preflightSceneRasterizerRequest', () => {
       themeGroups: [],
       activeThemes: [],
     });
+    // Model a wire-decoded caller; certified in-process owners are reused.
+    request.materialization.resources = structuredClone(
+      request.materialization.resources,
+    );
     const NativeArray = globalThis.Array;
     const NativeUint8Array = globalThis.Uint8Array;
     const matchingArrayAllocations = vi.fn();
@@ -860,6 +865,67 @@ describe('preflightSceneRasterizerRequest', () => {
         actual: 80 * 1024 * 1024,
         maximum: 64 * 1024 * 1024,
       },
+    });
+  });
+
+  it('admits a viewport by the device pixels it draws, not its world size', () => {
+    const tall = validRequest();
+    tall.viewport.scale = 2000 / 9000;
+    tall.viewport.width = 1_440;
+    tall.viewport.height = 9_000;
+    expect(preflightSceneRasterizerRequest(tall)).toMatchObject({ ok: true });
+
+    const oversized = validRequest();
+    oversized.viewport.scale = 1;
+    oversized.viewport.width = 1_440;
+    oversized.viewport.height = 9_000;
+    expect(preflightSceneRasterizerRequest(oversized)).toMatchObject({
+      ok: false,
+      error: { kind: 'resource-limit', limit: 'dimension', actual: 9_000 },
+    });
+  });
+
+  it('accepts the optional font subset tag and fallback flag the resource bundle defines', () => {
+    const request = validRequest();
+    request.materialization.resources = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: [
+        {
+          id: 'inter',
+          family: 'Inter',
+          weight: 400,
+          style: 'normal',
+          bytes: [1],
+          subsetTag: 'latin',
+        },
+        {
+          id: 'fallback',
+          family: 'Fallback',
+          weight: 400,
+          style: 'normal',
+          bytes: [2],
+          isFallback: true,
+        },
+      ],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    });
+    expect(preflightSceneRasterizerRequest(request)).toMatchObject({
+      ok: true,
+    });
+
+    const badTag = JSON.parse(
+      JSON.stringify(request.materialization.resources),
+    );
+    badTag.fonts[0].subsetTag = 7;
+    const badTagRequest = validRequest();
+    badTagRequest.materialization.resources = badTag;
+    expect(preflightSceneRasterizerRequest(badTagRequest)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
     });
   });
 
@@ -1008,4 +1074,216 @@ describe('preflightSceneRasterizerRequest', () => {
     expect(result.ok).toBe(true);
     expect(elapsedMs).toBeLessThan(CANDIDATE_RENDER_LIMITS.defaultWallTimeMs);
   });
+});
+
+it.each([
+  ['latin', 'latin-ext'],
+  [undefined, 'latin-ext'],
+])(
+  'admits distinct physical subsets %j of one logical font tuple',
+  (...subsets) => {
+    const request = validRequest();
+    request.materialization.resources = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: subsets.map((subsetTag, index) => ({
+        id: `inter-${index}`,
+        family: 'Inter',
+        weight: 400,
+        style: 'normal' as const,
+        bytes: [index + 1],
+        ...(subsetTag === undefined ? {} : { subsetTag }),
+      })),
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    });
+    expect(preflightSceneRasterizerRequest(request)).toMatchObject({
+      ok: true,
+    });
+  },
+);
+
+it.each(['latin', 'latin-ext', undefined])(
+  'rejects duplicate physical font identity for subset %s',
+  (subsetTag) => {
+    const request = validRequest();
+    request.materialization.resources = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: ['a', 'b'].map((id, index) => ({
+        id,
+        family: 'Inter',
+        weight: 400,
+        style: 'normal' as const,
+        bytes: [index + 1],
+        ...(subsetTag === undefined ? {} : { subsetTag }),
+      })),
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    });
+    expect(preflightSceneRasterizerRequest(request)).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.resources.fonts[1]',
+      },
+    });
+  },
+);
+
+it('validates and owns optional selection fitting before allocating a host', () => {
+  const framing = { kind: 'fit-selection', maxEdgePx: 1568, maxScale: 2 };
+  const admitted = preflightSceneRasterizerRequest({
+    ...validRequest(),
+    framing,
+  });
+  expect(admitted.ok).toBe(true);
+  if (!admitted.ok) throw new Error('expected admission');
+  framing.maxEdgePx = 10;
+  expect(admitted.value.framing).toEqual({
+    kind: 'fit-selection',
+    maxEdgePx: 1568,
+    maxScale: 2,
+  });
+  expect(Object.isFrozen(admitted.value.framing)).toBe(true);
+  for (const bad of [
+    { kind: 'other', maxEdgePx: 100, maxScale: 2 },
+    { kind: 'fit-selection', maxEdgePx: 100, maxScale: 2, extra: true },
+    { kind: 'fit-selection', maxEdgePx: 0, maxScale: 2 },
+    { kind: 'fit-selection', maxEdgePx: 8193, maxScale: 2 },
+    { kind: 'fit-selection', maxEdgePx: Number.NaN, maxScale: 2 },
+    { kind: 'fit-selection', maxEdgePx: 100, maxScale: 9 },
+  ])
+    expect(
+      preflightSceneRasterizerRequest({ ...validRequest(), framing: bad }),
+    ).toMatchObject({ ok: false });
+});
+
+it('reports bounded preflight phases without snapshot or binary contents', () => {
+  const trace = installDevTrace();
+  try {
+    expect(preflightSceneRasterizerRequest(validRequest()).ok).toBe(true);
+    const phases = trace.entries.filter(
+      (entry) => entry.event === 'design-agent.raster-preflight-phase',
+    );
+    expect(phases.map((entry) => entry.details.operation)).toEqual([
+      'input-shape',
+      'snapshot-parse',
+      'resource-decode',
+      'snapshot-hash',
+      'resource-collect',
+    ]);
+    for (const phase of phases) {
+      expect(phase.details.elapsedMs).toEqual(expect.any(Number));
+      expect(Object.keys(phase.details).sort()).toEqual([
+        'elapsedMs',
+        'operation',
+        'requestElapsedMs',
+        'requestId',
+      ]);
+    }
+  } finally {
+    trace.dispose();
+  }
+});
+
+it('checks certified byte lengths without reflecting over each owned byte, but inspects raw wire bytes', () => {
+  const base = validRequest();
+  const resources = createNativeSceneResourceBundle({
+    ...base.materialization.resources,
+    fonts: [
+      {
+        id: 'test',
+        family: 'Inter',
+        weight: 400,
+        style: 'normal',
+        bytes: createCanonicalByteArray(new Uint8Array([1, 2, 255]), 3),
+      },
+    ],
+  });
+  const owned = resources.fonts[0]!.bytes;
+  const raw = structuredClone(resources);
+  const rawBytes = raw.fonts[0]!.bytes;
+  const originalOwnKeys = Reflect.ownKeys;
+  const originalDescriptor = Object.getOwnPropertyDescriptor;
+  let ownedKeys = 0;
+  let ownedByteDescriptors = 0;
+  let rawKeys = 0;
+  let rawByteDescriptors = 0;
+  const keys = vi.spyOn(Reflect, 'ownKeys').mockImplementation((value) => {
+    if (value === owned) ownedKeys++;
+    if (value === rawBytes) rawKeys++;
+    return originalOwnKeys(value);
+  });
+  const descriptors = vi
+    .spyOn(Object, 'getOwnPropertyDescriptor')
+    .mockImplementation((value, key) => {
+      if (String(key) !== 'length') {
+        if (value === owned) ownedByteDescriptors++;
+        if (value === rawBytes) rawByteDescriptors++;
+      }
+      return originalDescriptor(value, key);
+    });
+  try {
+    expect(
+      preflightSceneRasterizerRequest({
+        ...base,
+        materialization: { ...base.materialization, resources },
+      }).ok,
+    ).toBe(true);
+    expect(ownedKeys).toBe(0);
+    expect(ownedByteDescriptors).toBe(0);
+    expect(
+      preflightSceneRasterizerRequest({
+        ...base,
+        materialization: { ...base.materialization, resources: raw },
+      }).ok,
+    ).toBe(true);
+    expect(rawKeys).toBeGreaterThan(0);
+    expect(rawByteDescriptors).toBeGreaterThan(0);
+    const read = vi.fn(() => 1);
+    Object.defineProperty(rawBytes, '0', { enumerable: true, get: read });
+    expect(
+      preflightSceneRasterizerRequest({
+        ...base,
+        materialization: { ...base.materialization, resources: raw },
+      }),
+    ).toMatchObject({ ok: false, error: { kind: 'invalid-input' } });
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    keys.mockRestore();
+    descriptors.mockRestore();
+  }
+});
+
+
+it('retains the snapshot layout context for a descendant selection only when explicitly requested', () => {
+  const request = { ...validRequest(), selection: { rootIds: ['child'] } };
+  expect(preflightSceneRasterizerRequest(request).ok).toBe(false);
+  const result = preflightSceneRasterizerRequest({
+    ...request,
+    layoutContext: 'snapshot',
+  });
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error(result.error.kind);
+  expect(result.value.selection.rootIds).toEqual(['child']);
+  expect(result.value.nodeIds).toEqual(['child', 'root']);
+  expect(
+    result.value.snapshot.nodes.find((node) => node.id === 'child')?.parentId,
+  ).toBe('root');
+  expect(
+    preflightSceneRasterizerRequest({ ...request, layoutContext: 'unknown' })
+      .ok,
+  ).toBe(false);
+  expect(
+    preflightSceneRasterizerRequest({
+      ...request,
+      layoutContext: 'snapshot',
+      selection: { rootIds: ['foreign'] },
+    }).ok,
+  ).toBe(false);
 });

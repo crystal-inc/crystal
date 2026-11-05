@@ -1,9 +1,14 @@
+import { capturePreparedScene } from '@repo/renderer/render-core/capture';
+import { devTrace, devTraceId } from '@repo/shared';
+import { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '@repo/renderer/geometry-projection';
+import { createNativeSceneComponentContext } from '@repo/engine/serialization';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type {
   ExportElementOutcome,
   ExportReport,
   ExportResult,
+  RasterExportGeometry,
 } from '@repo/engine/export';
 import {
   type CandidateRenderGeometryResultV1,
@@ -31,6 +36,7 @@ import {
 import {
   createCandidateResourceDecoder,
   createDetachedPngComposer,
+  resolveDetachedRasterPlacement,
   type CandidateResourceDecoder,
   type DecodedCandidateResources,
   type DetachedPngComposer,
@@ -47,10 +53,12 @@ import {
   buildBackgroundRequest,
   buildCreateSessionRequest,
   buildExportRequest,
+  buildSelectionExportRequest,
   buildGeometryRequest,
   buildResizeSurfaceRequest,
   buildSessionRequest,
   buildViewportRequest,
+  detachedViewportDeviceSize,
   buildWaitRequest,
   DETACHED_RENDERER_COMMANDS,
   extractDetachedSessionId,
@@ -83,13 +91,19 @@ interface DetachedSerializer {
 type NativeInvoke = (command: string, args?: unknown) => Promise<unknown>;
 
 export interface DetachedRenderCoreExport {
+  exportSelection?(
+    nodeIds: readonly number[], scale: number, format: number, quality: number, contentsOnly: boolean,
+  ): Promise<{ readonly bytes: Uint8Array; readonly geometry: RasterExportGeometry }>;
   exportNode(
     id: number,
     scale: number,
     format: number,
     quality: number,
     contentsOnly: boolean,
-  ): Promise<Uint8Array | null>;
+  ): Promise<{
+    readonly bytes: Uint8Array;
+    readonly geometry: RasterExportGeometry;
+  }>;
 }
 
 function detachedExportTransport(
@@ -104,18 +118,13 @@ function detachedExportTransport(
       }
       const id = nextId++;
       const result: Promise<TransportOutcome> =
-        request.kind === 'node'
-          ? host
-              .exportNode(
-                request.nodeId,
-                request.scale,
-                request.format,
-                request.quality,
-                request.contentsOnly,
-              )
-              .then((bytes) =>
-                bytes && bytes.length > 0
-                  ? { kind: 'completed' as const, bytes }
+        request.kind === 'node' || (request.kind === 'selection' && host.exportSelection)
+          ? (request.kind === 'node'
+              ? host.exportNode(request.nodeId, request.scale, request.format, request.quality, request.contentsOnly)
+              : host.exportSelection!(request.nodeIds, request.scale, request.format, request.quality, request.contentsOnly))
+              .then((artifact) =>
+                artifact.bytes.length > 0
+                  ? { kind: 'completed' as const, ...artifact }
                   : {
                       kind: 'failed' as const,
                       detail: 'Detached native host produced no export bytes.',
@@ -127,7 +136,7 @@ function detachedExportTransport(
               }))
           : Promise.resolve({
               kind: 'failed',
-              detail: 'Detached native capture supports node PNG export only.',
+              detail: 'Detached native capture supports node or selection PNG export only.',
             });
       return Object.freeze({ id, result, cancel() {} });
     },
@@ -151,6 +160,7 @@ export interface DetachedRenderCoreHostNativeDependencies {
   readonly createSerializer: (
     graph: SceneGraph,
     localScene: unknown,
+    textLayoutMetrics: TextLayoutMetricsProvider,
   ) => DetachedSerializer;
   readonly createExportChannel: (
     host: DetachedRenderCoreExport,
@@ -170,8 +180,16 @@ const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
     tauriInvoke(command, args as Parameters<typeof tauriInvoke>[1]),
   createResourceDecoder: () => createCandidateResourceDecoder(),
   createLocalScene: (graph) => new LocalScene(graph),
-  createSerializer: (graph, localScene) =>
-    new DeltaSerializerV2(graph, localScene as LocalScene),
+  createSerializer: (graph, localScene, textLayoutMetrics) =>
+    new DeltaSerializerV2(
+      graph,
+      localScene as LocalScene,
+      createNativeSceneComponentContext(graph),
+      undefined,
+      undefined,
+      () => textLayoutMetrics,
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    ),
   createExportChannel: createDetachedRenderCoreExportChannel,
   createPngComposer: () => createDetachedPngComposer(),
   createTextMeasurementCore: () => createNativeTextMeasurementCore(),
@@ -420,6 +438,7 @@ export function createDetachedRenderCoreHostNative(
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
       let registeredGraph: SceneGraph | null = null;
+      let candidateMetrics: TextLayoutMetricsProvider | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
       const cacheScope = createCacheScope();
@@ -562,6 +581,37 @@ export function createDetachedRenderCoreHostNative(
           );
         }
         beginOperation();
+        const traceId = devTraceId('native-register');
+        const traceStartedAt = performance.now();
+        let phaseStartedAt = traceStartedAt;
+        let traceOperation = 'resource-decode';
+        const tracePhase = (status = 'value'): void => {
+          const at = performance.now();
+          try {
+            devTrace('design-agent.native-register-phase', {
+              requestId: traceId,
+              operation: traceOperation,
+              status,
+              elapsedMs: at - phaseStartedAt,
+              requestElapsedMs: at - traceStartedAt,
+              fontCount: resources?.fonts.length ?? 0,
+              imageCount: resources?.images.length ?? 0,
+              sumFontBytes:
+                resources?.fonts.reduce(
+                  (sum, font) => sum + font.bytes.byteLength,
+                  0,
+                ) ?? 0,
+              sumRgbaBytes:
+                resources?.images.reduce(
+                  (sum, image) => sum + image.rgba.byteLength,
+                  0,
+                ) ?? 0,
+            });
+          } catch {
+            /* Diagnostics cannot fail registration. */
+          }
+          phaseStartedAt = at;
+        };
         try {
           const start = finiteNow(dependencies.now);
           const deadline = start + input.remainingMs;
@@ -573,13 +623,24 @@ export function createDetachedRenderCoreHostNative(
           );
           assertLive();
           assertSignal(input.signal);
+          tracePhase();
+          traceOperation = 'serializer-create';
           const localScene = dependencies.createLocalScene(input.graph);
+          const textLayoutMetrics = createTextLayoutMetricsChannel(
+            sessionMeasurementCore.textLayoutMetrics,
+            (family, weight, italic) =>
+              serializer!.resolveFontId(family, weight, italic),
+          );
+          candidateMetrics = textLayoutMetrics;
           const nextSerializer = dependencies.createSerializer(
             input.graph,
             localScene,
+            textLayoutMetrics,
           );
           serializer = nextSerializer;
           registeredGraph = input.graph;
+          tracePhase();
+          traceOperation = 'font-upload';
           for (const font of resources.fonts) {
             const familyId = nextSerializer.resolveFontId(
               font.family,
@@ -621,6 +682,8 @@ export function createDetachedRenderCoreHostNative(
               'font registration',
             );
           }
+          tracePhase();
+          traceOperation = 'image-upload';
           for (const image of resources.images) {
             validateDetachedUnitResponse(
               await invokeBounded(
@@ -638,6 +701,8 @@ export function createDetachedRenderCoreHostNative(
               'RGBA registration',
             );
           }
+          tracePhase();
+          traceOperation = 'resource-seal';
           validateDetachedUnitResponse(
             await invokeBounded(
               DETACHED_RENDERER_COMMANDS.sealResources,
@@ -647,14 +712,18 @@ export function createDetachedRenderCoreHostNative(
             ),
             'resource seal',
           );
+          tracePhase();
+          traceOperation = 'measurement-ready';
           await awaitAbortable(
             sessionMeasurementCore.whenReady(),
             [input.signal, lifetime.signal],
             deadline - finiteNow(dependencies.now),
           );
+          tracePhase();
           stage = 'resources-ready';
           return resources.acknowledgements;
         } catch (error) {
+          tracePhase('failed');
           return await terminalize(error);
         } finally {
           operationActive = false;
@@ -682,11 +751,7 @@ export function createDetachedRenderCoreHostNative(
         }
         const result = dependencies.prepareCandidateGeometry(
           registeredGraph!,
-          createTextLayoutMetricsChannel(
-            sessionMeasurementCore.textLayoutMetrics,
-            (family, weight, italic) =>
-              serializer!.resolveFontId(family, weight, italic),
-          ),
+          candidateMetrics!,
         );
         stage = 'geometry-ready';
         return result;
@@ -725,10 +790,7 @@ export function createDetachedRenderCoreHostNative(
           if (!Number.isFinite(deadline)) throw deadlineError();
           const nextSerializer = serializer;
           const bulk = new Uint8Array(nextSerializer.serializeBulk());
-          const width = Math.ceil(input.viewport.width * input.viewport.scale);
-          const height = Math.ceil(
-            input.viewport.height * input.viewport.scale,
-          );
+          const { width, height } = detachedViewportDeviceSize(input.viewport);
           if (
             !Number.isSafeInteger(width) ||
             !Number.isSafeInteger(height) ||
@@ -807,7 +869,7 @@ export function createDetachedRenderCoreHostNative(
                 `Exact export geometry is unavailable for root ${rootId}.`,
               );
             }
-            retainedGeometry.set(rootId, geometry);
+            retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, geometry, input.viewport.scale)));
             rootBounds.push(
               Object.freeze({
                 rootId,
@@ -906,6 +968,19 @@ export function createDetachedRenderCoreHostNative(
 
       let typedExportChannel: ExportChannel | null = null;
       const nativeExport: DetachedRenderCoreExport = Object.freeze({
+        async exportSelection(
+          nodeIds: readonly number[],
+          scale: number,
+          format: number,
+          quality: number,
+          contentsOnly: boolean,
+        ) {
+          const raw = await dependencies.invoke(
+            DETACHED_RENDERER_COMMANDS.exportSelection,
+            buildSelectionExportRequest({ sessionId, nodeIds, scale, format, quality, contentsOnly }),
+          );
+          return parseDetachedExportResponse(raw);
+        },
         async exportNode(
           id: number,
           scale: number,
@@ -1019,6 +1094,11 @@ export function createDetachedRenderCoreHostNative(
             }
             return result;
           }
+          if (!result.geometry)
+            throw new Error(
+              'Detached node export is missing final artifact geometry.',
+            );
+          retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, result.geometry, viewport.scale)));
           const bytes = new Uint8Array(result.bytes);
           const digest = `sha256:${sha256Bytes(bytes)}`;
           exportFacts.set(
@@ -1028,6 +1108,63 @@ export function createDetachedRenderCoreHostNative(
           return Object.freeze({ ok: true, bytes, report: result.report });
         } finally {
           signal?.removeEventListener('abort', onAbort);
+          operationActive = false;
+        }
+      };
+
+      const exportSelectionPng = async function (
+        this: unknown,
+        viewport: SceneRasterizerViewportV1,
+        signal: AbortSignal,
+        remainingMs: number,
+      ) {
+        if (this !== capture)
+          throw new Error('Detached selection capture has a foreign receiver.');
+        assertCaptureReady();
+        assertSignal(signal);
+        if (composeUsed || exportFacts.size !== 0)
+          throw new Error('Detached selection capture is legal once, before individual exports.');
+        if (!viewportsMatch(viewport, appliedViewport!))
+          throw new Error('Detached selection capture viewport does not match the applied viewport.');
+        composeUsed = true;
+        beginOperation();
+        const onAbort = (): void => {
+          terminal ??= abortError();
+          stage = 'terminal';
+          lifetime.abort();
+          void ensureOwnedCleanup().catch(() => undefined);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+          typedExportChannel ??= dependencies.createExportChannel(
+            nativeExport,
+            (candidateRootId) => {
+              const generation = serializer;
+              const id = generation?.internedId(candidateRootId);
+              return id === undefined ? undefined : { id, generation };
+            },
+          );
+          const result = await capturePreparedScene({
+            kind: 'selection',
+            channel: typedExportChannel,
+            composer: pngComposer,
+            rootIds: selectedRootIds,
+            viewport,
+            signal,
+            remainingMs,
+          });
+          assertLive();
+          assertSignal(signal);
+          return {
+            pngBytes: result.bytes,
+            width: result.width,
+            height: result.height,
+            diagnostics: result.diagnostics,
+          };
+        } catch (error) {
+          return await terminalize(error);
+        } finally {
+          signal.removeEventListener('abort', onAbort);
           operationActive = false;
         }
       };
@@ -1122,6 +1259,7 @@ export function createDetachedRenderCoreHostNative(
       const capture: SceneRasterizerHostSessionV1['capture'] = Object.freeze({
         exportChannel,
         composePng,
+        exportSelectionPng,
       });
       const readiness: SceneRasterizerHostSessionV1['readiness'] =
         Object.freeze({

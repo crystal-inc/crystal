@@ -156,6 +156,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
    */
   removeNodeOnly(id: string): void;
   moveNode(id: string, newParentId: string | null, index?: number): void;
+  /** Move an existing subtree from another page graph, preserving its document identities. */
+  transferSubtreeFrom(source: SceneGraphLike, id: string, parentId: string | null, index?: number): void;
   reorderChildren(parentId: string, newOrder: readonly string[]): void;
   updateNode(
     id: string,

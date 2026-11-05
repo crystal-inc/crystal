@@ -3,10 +3,13 @@ import { ProductCapabilityUnavailableError } from '@/features/product-access/use
 import { useQuery } from '@tanstack/react-query';
 import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
 import { agentQueryKeys } from './queryKeys';
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
-/** The models a new session may pin: Crystal (Vertex) and this device's CLIs. Identity changes clear the query client. */
+/** Local documents and hosted sessions discover their own model catalogues. */
 export function useAgentModels() {
   const service = useOptionalAgentSessionService();
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const local = binding?.ref.origin.kind === 'local' ? binding.ref : undefined;
   const subscribe = useCallback(
     (notify: () => void) =>
       service ? service.queries.subscribeOwner(notify) : () => {},
@@ -17,7 +20,10 @@ export function useAgentModels() {
   return useQuery(
     {
       enabled: service !== null,
-      ...(service?.queries.modelsOptions() ?? {
+      ...(service?.queries.modelsOptions(
+        local?.workspaceId,
+        local?.origin.kind === 'local' ? local.origin.libraryId : undefined,
+      ) ?? {
         queryKey: [...agentQueryKeys.models(), 'unavailable'],
         queryFn: async () => {
           throw new ProductCapabilityUnavailableError();

@@ -1,4 +1,4 @@
-import { isRGBA, rgbaToHex } from '@repo/paint';
+import { isRGBA, rgbaToHex, cssToRgba } from '@repo/paint';
 import {
   type TokenValue,
   type ResolvedValue,
@@ -6,22 +6,32 @@ import {
   hasParts,
   hasSource,
 } from '@repo/engine/tokens';
-import { countNoun } from '@/shared/utils/countNoun';
+import { humanizeKey } from '@/shared/utils/humanizeKey';
 
 /** Convert an TokenValue to its source text representation for editing. */
 export function tokenValueToSourceText(value: TokenValue): string {
-  if (hasSource(value)) return value.source;
+  if (hasSource(value))
+    return value.type === 'color'
+      ? formatColorSource(value.source)
+      : value.source;
   if (hasParts(value)) {
     const parts = (value as { parts: unknown }).parts;
-    if (Array.isArray(parts)) {
-      return countNoun(parts.length, 'shadow');
-    }
     return Object.entries(parts as Record<string, unknown>)
       .filter(([, v]) => v !== undefined)
-      .map(([k, v]) => `${k}: ${v}`)
+      .map(
+        ([k, v]) =>
+          `${k}: ${k === 'color' && typeof v === 'string' ? formatColorSource(v) : v}`,
+      )
       .join(', ');
   }
   return '';
+}
+
+/** Display literal colors as RGB hex while preserving authored references and expressions. */
+export function formatColorSource(source: string): string {
+  if (containsReference(source)) return source;
+  const rgba = cssToRgba(source);
+  return rgba ? rgbaToHex(rgba) : source;
 }
 
 /** Format a resolved value for display (numbers, colors, booleans, strings). */
@@ -30,6 +40,9 @@ export function formatResolved(value: ResolvedValue): string {
   if (typeof value === 'boolean') return String(value);
   if (typeof value === 'string') return value;
   if (isRGBA(value)) return rgbaToHex(value);
+  if (typeof value === 'object' && value !== null && 'radius' in value) {
+    return `${humanizeKey(value.type)} · ${formatFieldNumber(value.radius, 3)}`;
+  }
   return String(value);
 }
 

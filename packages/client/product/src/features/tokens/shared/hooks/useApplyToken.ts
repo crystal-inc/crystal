@@ -17,7 +17,8 @@ import {
   applyToken,
   isTokenApplied,
 } from '@/features/editor/core/operations/values';
-import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
+import { useScenePageId } from '@/features/editor/core/hooks';
+import { useTokenTargetSelection } from './useTokenTargetSelection';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
@@ -38,7 +39,7 @@ export interface ApplyResult {
 export interface ApplyOptions {
   /**
    * Override the default binding target for atomic token types. Ignored
-   * for composite types (typography, border, boxShadow), which fan out to
+   * for composite types (typography, border, effect), which fan out to
    * fixed sub-field targets. Use to surface an "Apply as..." submenu where
    * the user picks a specific fill/stroke/etc. on a node with several.
    */
@@ -60,7 +61,7 @@ export interface ApplyOptions {
  * selection or no compatible nodes exist (caller can show a hint).
  */
 export function useApplyToken() {
-  const { targets: selectedTargets } = useSelectedScene();
+  const selectedTargets = useTokenTargetSelection();
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   return useCallback(

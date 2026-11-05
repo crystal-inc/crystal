@@ -13,7 +13,7 @@ import { TokenPresetsView } from '../presets/TokenPresetsView';
 export function TokensEmptyState({
   onCreate,
 }: {
-  readonly onCreate: (anchor: DOMRect) => void;
+  readonly onCreate: (anchor: DOMRect, trigger: HTMLButtonElement) => void;
 }) {
   const [view, setView] = useState<'intro' | 'presets'>('intro');
   const [focusPresetButton, setFocusPresetButton] = useState(false);
@@ -54,7 +54,10 @@ export function TokensEmptyState({
         <Button
           variant='primary'
           onClick={(event) =>
-            onCreate(event.currentTarget.getBoundingClientRect())
+            onCreate(
+              event.currentTarget.getBoundingClientRect(),
+              event.currentTarget,
+            )
           }
         >
           Create first token

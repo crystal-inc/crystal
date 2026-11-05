@@ -1,9 +1,4 @@
-import {
-  cleanup,
-  render,
-  screen,
-  within,
-} from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
@@ -126,3 +121,119 @@ it.each([
     expect(trigger.textContent).not.toContain('/');
   },
 );
+
+it('names local engines and their sign-in while preserving distinct model variants', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(
+    <AiModelSelect
+      value='device:claude-code-cli:sonnet'
+      onChange={onChange}
+      models={[
+        {
+          id: 'device:claude-code-cli:sonnet',
+          displayName: 'Claude Sonnet',
+          executionLocation: 'device',
+          availability: 'available',
+        },
+        {
+          id: 'device:claude-code-cli:opus',
+          displayName: 'Claude Opus',
+          executionLocation: 'device',
+          availability: 'available',
+        },
+        {
+          id: 'device:codex-cli:gpt-test',
+          displayName: 'GPT Test',
+          executionLocation: 'device',
+          availability: 'available',
+        },
+      ]}
+    />,
+  );
+  await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+  const list = within(screen.getByRole('listbox'));
+  expect(list.getByText('Claude')).toBeTruthy();
+  expect(list.getByText('Codex')).toBeTruthy();
+  expect(list.getByText('via your Claude Code sign-in')).toBeTruthy();
+  expect(list.getByText('via your Codex sign-in')).toBeTruthy();
+  expect(list.getByRole('option', { name: 'Claude Sonnet' })).toBeTruthy();
+  await user.click(list.getByRole('option', { name: 'Claude Opus' }));
+  expect(onChange).toHaveBeenCalledWith('device:claude-code-cli:opus');
+});
+
+it('keeps an older pinned model labelled while offering only the newest two family releases', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const catalogue: AgentModelSummary[] = ['5.7', '5.8', '5.9'].map(
+    (version) => ({
+      id: `gpt-${version}-sol`,
+      displayName: `GPT-${version} Sol`,
+      executionLocation: 'crystal',
+      availability: 'available',
+    }),
+  );
+  const { rerender } = render(
+    <AiModelSelect
+      models={catalogue}
+      value='gpt-5.7-sol'
+      onChange={onChange}
+    />,
+  );
+  const trigger = screen.getByRole('combobox', { name: 'AI model' });
+  expect(trigger.textContent).toContain('GPT-5.7 Sol');
+  expect(within(trigger).getByLabelText('AI Crystal')).toBeTruthy();
+  expect(onChange).not.toHaveBeenCalled();
+  await user.click(trigger);
+  let list = within(screen.getByRole('listbox'));
+  expect(
+    list.getAllByRole('option').map((option) => option.textContent),
+  ).toEqual(['GPT-5.8 Sol', 'GPT-5.9 Sol']);
+  await user.click(list.getByRole('option', { name: 'GPT-5.9 Sol' }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('gpt-5.9-sol');
+  rerender(
+    <AiModelSelect
+      models={[
+        ...catalogue,
+        {
+          id: 'gpt-5.10-sol',
+          displayName: 'GPT-5.10 Sol',
+          executionLocation: 'crystal',
+          availability: 'available',
+        },
+      ]}
+      value='gpt-5.7-sol'
+      onChange={onChange}
+    />,
+  );
+  expect(trigger.textContent).toContain('GPT-5.7 Sol');
+  await user.click(trigger);
+  list = within(screen.getByRole('listbox'));
+  expect(
+    list.getAllByRole('option').map((option) => option.textContent),
+  ).toEqual(['GPT-5.9 Sol', 'GPT-5.10 Sol']);
+  expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+it('applies availability and allowed-model constraints before limiting family releases', async () => {
+  const user = userEvent.setup();
+  render(
+    <AiModelSelect
+      models={['5.7', '5.8', '5.9', '5.10'].map((version) => ({
+        id: `gpt-${version}-sol`,
+        displayName: `GPT-${version} Sol`,
+        executionLocation: 'crystal',
+        availability: version === '5.9' ? 'unavailable' : 'available',
+      }))}
+      value='gpt-5.7-sol'
+      onChange={() => undefined}
+      allowedModelIds={['gpt-5.7-sol', 'gpt-5.8-sol', 'gpt-5.9-sol']}
+    />,
+  );
+  await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+  expect(
+    within(screen.getByRole('listbox'))
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['GPT-5.7 Sol', 'GPT-5.8 Sol']);
+});

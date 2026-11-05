@@ -7,9 +7,10 @@ import {
   CANDIDATE_RENDER_LIMITS,
   isCandidatePixelCountWithinLimits,
 } from '../candidateRenderLimits';
-import type {
-  FrozenSceneFontResourceV1,
-  FrozenSceneImageResourceV1,
+import {
+  isVerifiedSceneResourceSource,
+  type FrozenSceneFontResourceV1,
+  type FrozenSceneImageResourceV1,
 } from '../SceneResourceSource';
 import type { SceneRasterizerRegisterResourcesInputV1 } from '../candidateRenderHost';
 
@@ -427,6 +428,8 @@ export function createCandidateResourceDecoder(
   const decode = async (
     input: SceneRasterizerRegisterResourcesInputV1,
   ): Promise<DecodedCandidateResources> => {
+    const source = input.source;
+    const verifiedSource = isVerifiedSceneResourceSource(source);
     const deadline = dependencies.now() + input.remainingMs;
     let reservedDecodedPixels = 0;
     const checkBoundary = (): void => {
@@ -501,7 +504,7 @@ export function createCandidateResourceDecoder(
       required: Extract<CandidateRenderRequiredResourceV1, { kind: 'font' }>,
     ): Promise<DecodedEntry> => {
       checkBoundary();
-      const stored = input.source.getFontById(required.id);
+      const stored = source.getFontById(required.id);
       if (!stored)
         return { acknowledgement: unsupported(required, 'missing-source') };
       if (!fontMetadataMatches(required, stored)) {
@@ -517,7 +520,9 @@ export function createCandidateResourceDecoder(
           acknowledgement: unsupported(required, 'byte-length-mismatch'),
         };
       }
-      const actualHash = fontContentHash(stored);
+      const actualHash = verifiedSource
+        ? stored.contentHash
+        : fontContentHash(stored);
       checkBoundary();
       if (actualHash !== required.contentHash) {
         return {
@@ -568,7 +573,7 @@ export function createCandidateResourceDecoder(
 
     const prepareImage = (required: ImageRequirement): PreparedEntry => {
       checkBoundary();
-      const stored = input.source.getImage(required.id);
+      const stored = source.getImage(required.id);
       if (!stored) {
         return {
           kind: 'decoded',
@@ -613,7 +618,9 @@ export function createCandidateResourceDecoder(
           },
         };
       }
-      const actualHash = imageContentHash(stored);
+      const actualHash = verifiedSource
+        ? stored.contentHash
+        : imageContentHash(stored);
       checkBoundary();
       if (actualHash !== required.contentHash) {
         return {

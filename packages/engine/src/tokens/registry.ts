@@ -1,4 +1,4 @@
-import { BLEND_MODES } from '@repo/paint';
+import { EFFECT_TYPES } from '@repo/paint';
 import type { TokenPropertyTarget, TokenType } from './registryTypes';
 import {
   compileTokenTypeRegistry,
@@ -181,6 +181,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   numeric('fontSize', 'Font size', ['text.fontSize'], {
     standard: { dtcgType: 'fontSizes' },
   }),
+  numeric('lineHeight', 'Line height', ['text.lineHeight'], { source: '150%' }),
   numeric('letterSpacing', 'Letter spacing', ['text.letterSpacing']),
   text('fontFamily', 'Font family', ['text.fontFamily'], {
     source: '',
@@ -235,7 +236,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         { key: 'fontFamily', type: 'fontFamily', required: true },
         { key: 'fontSize', type: 'fontSize', required: true },
         { key: 'fontWeight', type: 'fontWeight', required: true },
-        { key: 'lineHeight', type: 'dimension', required: true },
+        { key: 'lineHeight', type: 'lineHeight', required: true },
         { key: 'letterSpacing', type: 'letterSpacing', required: true },
         { key: 'paragraphSpacing', type: 'dimension', required: false },
         { key: 'paragraphIndent', type: 'dimension', required: false },
@@ -272,49 +273,71 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     standard: { dtcgType: 'typography' },
   },
   {
-    type: 'shadow',
-    label: 'Shadow',
-    iconKey: 'shadow',
+    type: 'effect',
+    label: 'Effect',
+    iconKey: 'effect',
     value: {
       kind: 'composite',
-      resolvedKind: 'shadow',
-      cardinality: 'one-or-many',
+      resolvedKind: 'effect',
+      cardinality: 'one',
       fields: [
         {
           key: 'type',
           required: true,
-          options: ['dropShadow', 'innerShadow'],
+          options: EFFECT_TYPES,
         },
-        { key: 'color', type: 'color', required: true },
-        { key: 'x', type: 'dimension', required: true },
-        { key: 'y', type: 'dimension', required: true },
-        { key: 'blur', type: 'dimension', required: true },
-        { key: 'spread', type: 'dimension', required: true },
         {
-          key: 'blendMode',
+          key: 'color',
+          visibleFor: ['dropShadow', 'innerShadow'],
+          type: 'color',
+          required: true,
+        },
+        {
+          key: 'opacity',
+          sourceProperty: 'appearance.opacity',
+          visibleFor: ['dropShadow', 'innerShadow'],
+          type: 'opacity',
           required: false,
-          options: BLEND_MODES,
+        },
+        {
+          key: 'x',
+          visibleFor: ['dropShadow', 'innerShadow'],
+          type: 'dimension',
+          required: true,
+        },
+        {
+          key: 'y',
+          visibleFor: ['dropShadow', 'innerShadow'],
+          type: 'dimension',
+          required: true,
+        },
+        { key: 'radius', type: 'dimension', required: true },
+        {
+          key: 'spread',
+          visibleFor: ['dropShadow', 'innerShadow'],
+          type: 'dimension',
+          required: true,
         },
       ],
     },
     authoring: {
       kind: 'fields',
-      cardinality: 'one-or-many',
+      cardinality: 'one',
       functions: REFERENCE_FUNCTION,
     },
-    appliesTo: ['effect.boxShadow'],
+    appliesTo: ['effect.all'],
     defaultValue: {
-      type: 'shadow',
+      type: 'effect',
       parts: {
         type: 'dropShadow',
         color: '#00000040',
         x: '0',
         y: '4',
-        blur: '8',
+        radius: '8',
         spread: '0',
       },
     },
-    standard: { dtcgType: 'shadow' },
+    standard: { dtcgType: 'effect' },
   },
   {
     type: 'stroke',

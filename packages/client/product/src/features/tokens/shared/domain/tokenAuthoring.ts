@@ -1,4 +1,10 @@
-import { TOKEN_DOMAIN, type TokenCompositeField, type TokenType, type TokenTypeSummary, getDefaultTokenValue } from '@repo/engine/tokens';
+import {
+  TOKEN_DOMAIN,
+  type TokenCompositeField,
+  type TokenType,
+  type TokenTypeSummary,
+  getDefaultTokenValue,
+} from '@repo/engine/tokens';
 import { humanizeKey } from '@/shared/utils/humanizeKey';
 
 /**
@@ -58,13 +64,13 @@ export type CompositeEntry = Readonly<Record<string, string | undefined>>;
  *
  * Either a whole-composite `{reference}` or the parts — and every PART is a
  * source string whatever its declared type, which is what lets one editor serve
- * Typography, Border and Box Shadow. The engine's per-type `parts` shapes are
+ * Typography, Stroke and Effect. The engine's per-type `parts` shapes are
  * this record narrowed per type.
  */
 export interface CompositeValue {
   readonly type: TokenType;
   readonly source?: string;
-  readonly parts?: CompositeEntry | readonly CompositeEntry[];
+  readonly parts?: CompositeEntry;
 }
 
 /** The composite field schema of a composite Token type, in registry order. */
@@ -73,12 +79,6 @@ export function compositeFieldsOf(
 ): readonly TokenCompositeField[] {
   const { value } = tokenTypeSummary(type);
   return value.kind === 'composite' ? value.fields : [];
-}
-
-/** Whether a composite type carries one entry or a list of them. */
-export function compositeCardinality(type: TokenType): 'one' | 'one-or-many' {
-  const { value } = tokenTypeSummary(type);
-  return value.kind === 'composite' ? value.cardinality : 'one';
 }
 
 /** Which control authors one composite field. */
@@ -94,7 +94,7 @@ export type CompositeFieldControl =
  * same way the standalone Token of that type is.
  *
  * A field declaring `options` is enumerated regardless of its type: that is the
- * narrower statement, and it is how Box Shadow's `type`/`blendMode` and
+ * narrower statement, and it is how Effect's `type` and
  * Border's `style` restrict an otherwise free `string`.
  *
  * Enumerated options come from the REGISTRY rather than from a product list,
@@ -151,5 +151,5 @@ export function defaultCompositeFieldSource(
 
 /** A composite field's label, derived from its registry key. */
 export function compositeFieldLabel(key: string): string {
-  return humanizeKey(key);
+  return key === 'radius' ? 'Blur' : humanizeKey(key);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hasSource, hasParts, isMultiShadow } from '../../src/tokens/predicates';
-import type { TokenValue, ShadowPart } from '../../src/tokens/types';
+import { hasSource, hasParts } from '../../src/tokens/predicates';
+import type { TokenValue } from '../../src/tokens/types';
 
 describe('hasSource', () => {
   it('is true for a primitive value', () => {
@@ -39,24 +39,5 @@ describe('hasParts', () => {
   it('is false for a primitive', () => {
     const v: TokenValue = { type: 'color', source: '#ff0000' };
     expect(hasParts(v)).toBe(false);
-  });
-});
-
-describe('isMultiShadow', () => {
-  const single: ShadowPart = {
-    type: 'dropShadow',
-    color: '#000',
-    x: '0',
-    y: '2px',
-    blur: '4px',
-    spread: '0',
-  };
-
-  it('is true for an array', () => {
-    expect(isMultiShadow([single, single])).toBe(true);
-  });
-
-  it('is false for a single part', () => {
-    expect(isMultiShadow(single)).toBe(false);
   });
 });

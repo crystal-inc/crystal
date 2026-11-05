@@ -36,7 +36,7 @@ describe('token lines', () => {
 
   it('prints sets and themes with their tags', () => {
     expect(printTokenSets([{ id: 'core', name: 'Core', status: 'enabled', tokens: [brand] }], '  ')).toBe(
-      '  <Tokens id="core" name="Core">\n    color.brand: color = "#5b6cff"\n  </Tokens>\n',
+      '  <Tokens id="core" name="Core">\n    color color {\n      brand: #5b6cff;\n    }\n  </Tokens>\n',
     );
     expect(printTokenSets([{ id: 'dark', name: 'Dark', status: 'disabled', tokens: [] }], '')).toBe('<Tokens id="dark" name="Dark" status="disabled" />\n');
     expect(

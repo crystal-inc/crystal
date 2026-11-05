@@ -1,10 +1,7 @@
 import { useMemo } from 'react';
-import {
-  compatibleTargetsForToken,
-  type TokenType,
-} from '@repo/engine/tokens';
+import { compatibleTargetsForToken, type TokenType } from '@repo/engine/tokens';
 import type { BaseNode } from '@repo/engine/nodes';
-import { useSelectedScene } from '@/features/editor/core/hooks';
+import { useTokenTargetSelection } from '../../shared/hooks/useTokenTargetSelection';
 import {
   buildApplyMenu,
   type ApplyMenuNode,
@@ -38,7 +35,7 @@ function createApplyMenuLookup(node: BaseNode): ApplyMenuLookup {
  * applying still covers the whole selection.
  */
 export function useApplyMenuFor(): ApplyMenuLookup {
-  const { targets } = useSelectedScene();
+  const targets = useTokenTargetSelection();
   const node = targets[0]?.node;
   return useMemo(
     () => (node === undefined ? NO_LOOKUP : createApplyMenuLookup(node)),

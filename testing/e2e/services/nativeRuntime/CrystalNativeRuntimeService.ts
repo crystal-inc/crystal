@@ -1,4 +1,8 @@
 import {
+  parseOnboardingState,
+  type OnboardingState,
+} from './onboardingState.ts';
+import {
   parseCanvasPointerReceiptRequest,
   parseCanvasPointerReceiptResult,
   type CanvasPointerReceiptResult,
@@ -862,6 +866,11 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
           throw new Error('Native scene node size lost node identity');
         return result;
       },
+    );
+    browser.addCommand(
+      'crystalObserveOnboardingState',
+      async (): Promise<OnboardingState> =>
+        parseOnboardingState(await invoker.executePage('onboarding-state')),
     );
     browser.addCommand(
       'crystalLayerWindow',

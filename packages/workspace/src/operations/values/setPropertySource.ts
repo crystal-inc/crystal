@@ -1,5 +1,6 @@
 import {
   preparePropertySource,
+  resolvePropertySourceNode,
   type BindingTarget,
   type PreparedPropertySource,
   type PropertySourceError,
@@ -38,6 +39,7 @@ export interface SetPropertySourceInput {
   readonly modifier?: ColorModifier;
   /** Normalize an explicit edit of the displayed text Fill scope before binding. */
   readonly textFillScope?: true;
+  readonly preserveOverrides?: boolean;
 }
 
 export interface SetPropertySourcesInput {
@@ -64,12 +66,18 @@ export function setPropertySources(
 ): PropertySourcesResult {
   const tokens = mutation.tokens();
   const graph = mutation.scene(input.pageId);
-  const currentNode = resolveSceneTarget({
+  const resolvedNode = resolveSceneTarget({
     pageId: input.pageId,
     graph,
     components: doc.componentIndex,
     target: input.sceneTarget,
-  })?.node;
+  });
+  const currentNode =
+    resolvedNode &&
+    resolvePropertySourceNode(
+      { pageId: input.pageId, graph, components: doc.componentIndex },
+      resolvedNode,
+    );
   const tokenSnapshot = toPropertySourceTokenSnapshot(
     getNodeAwareResolutionSnapshot(doc, input.pageId, input.sceneTarget),
   );
@@ -136,7 +144,12 @@ export function setPropertySource(
     components: doc.componentIndex,
     target: input.sceneTarget,
   });
-  const currentNode = resolvedTarget?.node;
+  const currentNode =
+    resolvedTarget &&
+    resolvePropertySourceNode(
+      { pageId: input.pageId, graph, components: doc.componentIndex },
+      resolvedTarget,
+    );
   const tokenSnapshot =
     input.tokenSnapshot ??
     toPropertySourceTokenSnapshot(
@@ -146,6 +159,7 @@ export function setPropertySource(
     sceneTarget: input.sceneTarget,
     bindingTarget: input.bindingTarget,
     authoredSource: input.authoredSource,
+    preserveOverrides: input.preserveOverrides,
     tokenSnapshot,
     environment: { baseFontSize: tokens.getBaseFontSize() },
     ...(currentNode ? { currentNode } : {}),

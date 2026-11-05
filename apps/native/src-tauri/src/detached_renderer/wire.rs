@@ -9,7 +9,7 @@ pub(crate) const FONT_HEADER_BYTES: usize = 28;
 pub(crate) const RGBA_HEADER_BYTES: usize = 20;
 
 #[cfg(test)]
-pub(crate) const COMMANDS: [&str; 12] = [
+pub(crate) const COMMANDS: [&str; 13] = [
     "detached_renderer_create_session",
     "detached_renderer_destroy_session",
     "detached_renderer_register_font",
@@ -22,6 +22,7 @@ pub(crate) const COMMANDS: [&str; 12] = [
     "detached_renderer_node_export_geometry",
     "detached_renderer_wait_until_full",
     "detached_renderer_export_node",
+    "detached_renderer_export_selection",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -333,7 +334,11 @@ mod tests {
                     "accepted": [0.000_001, 8],
                     "rejected": [-1, 0, 8.000_001]
                 },
-                "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] }
+                "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] },
+                "viewportWorldDimension": {
+                    "accepted": [0.000_001, 1_048_576],
+                    "rejected": [0, 1_048_577]
+                }
             })
         );
         assert_eq!(

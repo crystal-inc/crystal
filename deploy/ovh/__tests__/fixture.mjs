@@ -35,7 +35,7 @@ export function fixture(t) {
   git(server, ['config', 'user.name', 'Fixture']);
   file(
     '.private/crystal-server/.gitignore',
-    'apps/server/dist/\n*.tsbuildinfo\n',
+    'apps/server/dist/\napps/server/src/assets/render-core-capture.js\n*.tsbuildinfo\n',
   );
   for (const path of [
     'src/platform/persistence/migrations/066_event.sql',
@@ -95,6 +95,7 @@ elif [ "$*" = "server:build" ]; then
  else
   printf fresh-api > apps/server/dist/main/api.js
  fi
+ printf fresh-capture > apps/server/src/assets/render-core-capture.js
  cp -R apps/server/src/assets apps/server/dist/assets
  mkdir -p apps/server/dist/platform/persistence
  cp -R apps/server/src/platform/persistence/migrations apps/server/dist/platform/persistence/migrations

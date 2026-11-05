@@ -1168,3 +1168,84 @@ it('sends screenshot options to native and cancels the same capture on abort', a
     captureId: capture!.captureId,
   });
 });
+
+it('takes a diagnostic top screenshot in the hidden session before closing it', async () => {
+  const native = captureTransport();
+  native.invoke.mockImplementation(async (command) => {
+    if (command === 'capture_session_open') return 'hidden';
+    if (command === 'capture_session_snapshot')
+      return 'data:image/png;base64,aGVsbG8=';
+    return undefined;
+  });
+  vi.mocked(capturePage).mockResolvedValueOnce({
+    layerTree: {},
+    warnings: [],
+    metrics: {},
+  } as never);
+  const result = await native.host.capturePage!({
+    ...REQUEST,
+    viewport: { width: 1440, height: 900, pixelRatio: 1 },
+    screenshot: { maxHeightPx: 4096 },
+  });
+  expect(result).toMatchObject({
+    ok: true,
+    screenshot: { mediaType: 'image/png', base64: 'aGVsbG8=' },
+  });
+  expect(native.invoke).toHaveBeenCalledWith('capture_session_snapshot', {
+    sessionId: 'hidden',
+    rect: { x: 0, y: 0, width: 1440, height: 900 },
+  });
+  expect(
+    native.invoke.mock.calls
+      .map(([name]) => name)
+      .indexOf('capture_session_snapshot'),
+  ).toBeLessThan(
+    native.invoke.mock.calls
+      .map(([name]) => name)
+      .indexOf('capture_session_close'),
+  );
+  expect(native.closed()).toEqual(['hidden']);
+});
+it('fails explicitly and closes when a requested hidden snapshot is unavailable', async () => {
+  const native = captureTransport();
+  vi.mocked(capturePage).mockResolvedValueOnce({
+    layerTree: {},
+    warnings: [],
+    metrics: {},
+  } as never);
+  await expect(
+    native.host.capturePage!({ ...REQUEST, screenshot: { maxHeightPx: 4096 } }),
+  ).resolves.toMatchObject({ ok: false, error: 'capture-failed' });
+  expect(native.closed()).toEqual(['s1']);
+});
+it('closes its hidden capture on cancellation while native snapshot is pending', async () => {
+  const native = captureTransport();
+  native.invoke.mockImplementation(async (command) => {
+    if (command === 'capture_session_open') return 'hidden';
+    if (command === 'capture_session_snapshot') return new Promise(() => {});
+    return undefined;
+  });
+  vi.mocked(capturePage).mockResolvedValueOnce({
+    layerTree: {},
+    warnings: [],
+    metrics: {},
+  } as never);
+  const controller = new AbortController();
+  const pending = native.host.capturePage!({
+    ...REQUEST,
+    screenshot: { maxHeightPx: 4096 },
+    signal: controller.signal,
+  });
+  await vi.waitFor(() =>
+    expect(native.invoke).toHaveBeenCalledWith(
+      'capture_session_snapshot',
+      expect.anything(),
+    ),
+  );
+  controller.abort();
+  await expect(pending).resolves.toMatchObject({
+    ok: false,
+    error: 'cancelled',
+  });
+  expect(native.closed()).toEqual(['hidden']);
+});

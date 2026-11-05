@@ -1,14 +1,18 @@
 import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
-import type { TokenSetStatus } from '@repo/engine/tokens';
-import { ABSENT_WHEN_SPECS, ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
+import { asPureReference, type TokenSetStatus } from '@repo/engine/tokens';
+import { ABSENT_WHEN_SPECS, ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, fillsFromAttrValue, type AttrDiagnostic } from '../model/attrs';
 import { nodeParentKey } from '../model/document';
+import { sameCanonical } from '../model/canonical';
 import { canonicalizeValue } from '../model/numbers';
 import { nodeTypeForTag } from '../model/tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
-import { parseTokenLine } from './tokensSection';
+import { parseTokenBody } from './tokensSection';
+import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
+import { lowerCompositeReferences } from './compositeReferences';
+import { createTextTokenContext } from './tokenContext';
 
 export interface ParseDiagnostic {
   readonly code: 'syntax' | 'unknown-tag' | 'unknown-attr' | 'invalid-attr' | 'missing-id' | 'duplicate-id' | 'truncated' | 'structure' | 'token';
@@ -26,6 +30,8 @@ export interface ParseDiagnostic {
 
 export interface ParseOptions {
   readonly mode: 'strict' | 'lenient';
+  /** Read/candidate snapshots retain identities and last valid values for short agent edits. */
+  readonly sourceDocuments?: readonly CrystalDocument[];
   /** Parse a bare element list (no `<Crystal>`) as children of this anchor. */
   readonly fragment?: { readonly pageId: string; readonly parentId: string | null };
 }
@@ -63,6 +69,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const pages: { id: string; name: string }[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
+  const compositeNodes = new Map<string, { attrs: CrystalAttrs; position: number }>();
   let produced = 0;
   const inFragment = options.fragment !== undefined;
   // A fragment's anchor occupies stack[0] but was never opened by any text in `text` — no
@@ -97,10 +104,21 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     return { at: null, insideRejected: false };
   };
 
-  const addNode = (tag: TagToken, type: NodeType, textDoc: CrystalTextDoc | null): string | null => {
+  const addNode = (
+    tag: TagToken,
+    type: NodeType,
+    textDoc: CrystalTextDoc | null,
+    textBindings: Record<string, CrystalAttrValue> = {},
+  ): string | null => {
     const { at, insideRejected } = lookupAnchor();
     if (!at) {
-      report('structure', insideRejected ? `<${tag.name}> is inside a rejected node` : `<${tag.name}> outside of a <Page>`, tag.start);
+      report(
+        'structure',
+        insideRejected
+          ? `<${tag.name}> is inside a rejected node`
+          : `<${tag.name}> outside of a <Page>`,
+        tag.start,
+      );
       return null;
     }
     let id = str(tag, 'id');
@@ -118,16 +136,86 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     for (const [key, value] of Object.entries(tag.attrs)) {
       if (key === 'id') continue;
       if (SUMMARY_ATTRS.has(key)) continue; // a collapsed line's summary: accepted, never stored
-      if (key !== 'name' && !ATTR_BY_NAME.has(key)) {
-        report('unknown-attr', `unknown attribute "${key}"`, tag.start, { nodeId: id, attr: key });
+      if (
+        key !== 'name' &&
+        !ATTR_BY_NAME.has(key) &&
+        !(
+          type === 'text' &&
+          (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography')
+        )
+      ) {
+        report('unknown-attr', `unknown attribute "${key}"`, tag.start, {
+          nodeId: id,
+          attr: key,
+        });
+        continue;
+      }
+      if (type === 'text' && (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography') &&
+          !(typeof value === 'string' && value.trim().startsWith('{') && asPureReference(value) !== null)) {
+        report('syntax', `${key}: expected a Token reference, e.g. "{type.body}"; write literal typography on a span`, tag.start, { nodeId: id, attr: key });
         continue;
       }
       attrs[key] = canonicalizeValue(value);
     }
-    if (tag.name === 'Instance' && typeof attrs.of !== 'string') report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, { nodeId: id, attr: 'of' });
+    if (Object.keys(textBindings).length > 0) {
+      const explicit = attrs.bind;
+      if (
+        explicit !== null &&
+        typeof explicit === 'object' &&
+        !Array.isArray(explicit)
+      ) {
+        for (const [key, source] of Object.entries(explicit)) {
+          if (Object.hasOwn(textBindings, key) && !sameCanonical(source, textBindings[key]))
+            report(
+              'syntax',
+              `inline text reference conflicts with bind target "${key}"`,
+              tag.start,
+              { nodeId: id, attr: 'bind' },
+            );
+        }
+      }
+      attrs.bind = {
+        ...(typeof explicit === 'object' && !Array.isArray(explicit)
+          ? explicit
+          : {}),
+        ...textBindings,
+      };
+    }
+    const fallback = options.sourceDocuments
+      ?.map((doc) => doc.nodes.get(id!))
+      .find((node) => node !== undefined);
+    const deferred: Record<string, CrystalAttrValue> = {};
+    for (const attr of ['typography', 'effects', 'stroke']) {
+      const value = attrs[attr];
+      if (
+        typeof value !== 'string' ||
+        !value.trim().startsWith('{') ||
+        asPureReference(value) === null
+      )
+        continue;
+      deferred[attr] = value;
+      if (attr === 'stroke') attrs.stroke = '#000000';
+      else delete attrs[attr];
+    }
+    if (Object.keys(deferred).length > 0)
+      compositeNodes.set(id, { attrs: deferred, position: tag.start });
+    const lowered = lowerInlineReferences(attrs, fallback?.attrs);
+    for (const error of lowered.errors)
+      report('syntax', error.message, tag.start, {
+        nodeId: id,
+        attr: error.attr,
+      });
+    for (const key of Object.keys(attrs)) delete attrs[key];
+    Object.assign(attrs, lowered.attrs);
+    if (tag.name === 'Instance' && typeof attrs.of !== 'string')
+      report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, {
+        nodeId: id,
+        attr: 'of',
+      });
     // A value the format treats as absent (e.g. `behavior={[]}`) is no attribute at all.
     for (const spec of ABSENT_WHEN_SPECS) {
-      if (spec.attr in attrs && spec.absentWhen!(attrs[spec.attr]!)) delete attrs[spec.attr];
+      if (spec.attr in attrs && spec.absentWhen!(attrs[spec.attr]!))
+        delete attrs[spec.attr];
     }
     // Lenient part-by-part repair first: a repairable attribute keeps its valid parts
     // instead of being dropped whole by the validation below.
@@ -149,7 +237,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       }
     }
     // Validation only: build components so every invalid value is reported (and dropped when lenient).
-    const { diagnostics: attrDiagnostics, name } = componentsFromAttrs(type, attrs, null);
+    const { diagnostics: attrDiagnostics, name } = componentsFromAttrs(
+      type,
+      attrs,
+      null,
+    );
     const reportedAttrs = new Set<string>();
     const dropInvalid = (found: readonly AttrDiagnostic[]): number => {
       let dropped = 0;
@@ -157,7 +249,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (d.code === 'unknown-attr') continue; // already reported above
         if (!reportedAttrs.has(d.attr)) {
           reportedAttrs.add(d.attr);
-          report('invalid-attr', d.message, tag.start, { nodeId: id, attr: d.attr });
+          report('invalid-attr', d.message, tag.start, {
+            nodeId: id,
+            attr: d.attr,
+          });
         }
         if (lenient && d.attr in attrs) {
           delete attrs[d.attr];
@@ -171,11 +266,22 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     // invalid attribute would be rejected whole by `applyPatch` — taking its subtree with it.
     // Every pass that continues deletes at least one attribute, so the attribute count bounds it.
     let dropped = dropInvalid(attrDiagnostics);
-    for (let pass = Object.keys(attrs).length; lenient && dropped > 0 && pass > 0; pass -= 1) {
+    for (
+      let pass = Object.keys(attrs).length;
+      lenient && dropped > 0 && pass > 0;
+      pass -= 1
+    ) {
       dropped = dropInvalid(componentsFromAttrs(type, attrs, null).diagnostics);
     }
     if (attrs.name === undefined) attrs.name = name;
-    const node: CrystalNode = { id, type, pageId: at.pageId, parentId: at.parentId, attrs: attrs as CrystalAttrs, text: type === 'text' ? (textDoc ?? emptyTextDoc()) : null };
+    const node: CrystalNode = {
+      id,
+      type,
+      pageId: at.pageId,
+      parentId: at.parentId,
+      attrs: attrs as CrystalAttrs,
+      text: type === 'text' ? (textDoc ?? emptyTextDoc()) : null,
+    };
     nodes.set(id, node);
     const key = nodeParentKey(node);
     const siblings = childOrder.get(key);
@@ -299,15 +405,9 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           const end = close === -1 ? text.length : close;
           if (close === -1) report('truncated', 'input ends inside <Tokens>', tag.start);
           const body = text.slice(pos, end);
-          let lineStart = pos;
-          for (const line of body.split('\n')) {
-            if (line.trim() !== '') {
-              const result = parseTokenLine(line);
-              if ('error' in result) report('token', result.error, lineStart);
-              else tokens.push(result.token);
-            }
-            lineStart += line.length + 1;
-          }
+          const parsedTokens = parseTokenBody(body);
+          tokens.push(...parsedTokens.tokens);
+          for (const error of parsedTokens.errors) report('token', error.message, pos + error.offset);
           pos = close === -1 ? text.length : close + '</Tokens>'.length;
         }
         tokens.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -369,17 +469,39 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         }
         let textDoc: CrystalTextDoc | null = null;
         let consumedClose = false;
+        let textBindings: Record<string, CrystalAttrValue> = {};
         if (type === 'text' && tag.kind === 'open') {
           const close = text.indexOf('</Text>', pos);
-          if (close === -1) report('truncated', 'input ends inside <Text>', tag.start);
+          if (close === -1)
+            report('truncated', 'input ends inside <Text>', tag.start);
           const raw = text.slice(pos, close === -1 ? text.length : close);
-          const rich = parseRichText(raw, lenient);
-          for (const error of rich.errors) report('syntax', `text content: ${error}`, tag.start, { nodeId: str(tag, 'id') });
+          const fallbackText = options.sourceDocuments
+            ?.map((doc) => doc.nodes.get(str(tag, 'id') ?? '')?.text)
+            .find((doc) => doc != null);
+          const fallbackNode = options.sourceDocuments
+            ?.map((doc) => doc.nodes.get(str(tag, 'id') ?? ''))
+            .find((node) => node !== undefined);
+          const fillAttr = fallbackNode?.attrs.fill ?? tag.attrs.fill;
+          const fallbackFill =
+            fillAttr === undefined
+              ? undefined
+              : fillsFromAttrValue(fillAttr).fills;
+          const rich = parseRichText(
+            raw,
+            lenient,
+            fallbackText ?? undefined,
+            fallbackFill,
+          );
+          textBindings = rich.bindings ?? {};
+          for (const error of rich.errors)
+            report('syntax', `text content: ${error}`, tag.start, {
+              nodeId: str(tag, 'id'),
+            });
           textDoc = rich.doc;
           pos = close === -1 ? text.length : close + '</Text>'.length;
           consumedClose = true;
         }
-        const id = addNode(tag, type, textDoc);
+        const id = addNode(tag, type, textDoc, textBindings);
         if (tag.kind === 'open' && !consumedClose) {
           if (id !== null) {
             const node = nodes.get(id)!;
@@ -407,6 +529,55 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     themeGroups: options.fragment ? [] : themeGroups,
     pages: options.fragment ? [] : pages,
   };
+  if (compositeNodes.size > 0) {
+    let context: ReturnType<typeof createTextTokenContext> | undefined;
+    try {
+      context = createTextTokenContext(doc, options.sourceDocuments, inFragment);
+      for (const [id, deferred] of compositeNodes) {
+        const current = nodes.get(id);
+        if (!current) continue;
+        const fallback = options.sourceDocuments
+          ?.map((source) => source.nodes.get(id))
+          .find((node) => node !== undefined);
+        const composite = lowerCompositeReferences({
+          node: { ...current, attrs: { ...current.attrs, ...deferred.attrs } },
+          fallback,
+          tokenSnapshot: context.forNode(current),
+          baseFontSize: options.fragment
+            ? (options.sourceDocuments?.[0]?.baseFontSize ?? baseFontSize)
+            : baseFontSize,
+        });
+        const lowered = lowerInlineReferences(
+          composite.node.attrs,
+          fallback?.attrs,
+        );
+        for (const error of [...composite.errors, ...lowered.errors])
+          report('syntax', error.message, deferred.position, {
+            nodeId: id,
+            attr: error.attr,
+          });
+        const node = { ...composite.node, attrs: lowered.attrs };
+        for (const error of componentsFromAttrs(
+          node.type,
+          node.attrs,
+          node.text,
+        ).diagnostics)
+          report('invalid-attr', error.message, deferred.position, {
+            nodeId: id,
+            attr: error.attr,
+          });
+        nodes.set(id, node);
+      }
+    } catch (error) {
+      report(
+        'syntax',
+        `cannot prepare composite reference: ${error instanceof Error ? error.message : String(error)}`,
+        [...compositeNodes.values()][0]!.position,
+      );
+    } finally {
+      context?.dispose();
+    }
+  }
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
   return { doc, diagnostics, ok };
 }

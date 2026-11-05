@@ -11,6 +11,7 @@ import {
   isCurrentFlexFlowChild,
   resolveFlexLayout,
   resolveTransformedFlowReservation,
+  type FlexLayout,
   type FlexLayoutResolution,
 } from '@repo/engine/layout';
 import {
@@ -311,7 +312,13 @@ export function autoLayoutInsertionInput(
           ]
         : [];
     });
-  const resolved = layout?.resolution ?? solveDrawnLayout(node, children);
+  const resolved =
+    layout?.resolution ??
+    solveDrawnLayout(
+      node,
+      children,
+      graph.getParent(parentId)?.components.children?.flexLayout ?? null,
+    );
   if (!resolved) return null;
   const flow = children.filter(isCurrentFlexFlowChild);
   let offset = 0;
@@ -348,11 +355,16 @@ export function autoLayoutInsertionInput(
 function solveDrawnLayout(
   node: BaseNode,
   children: readonly BaseNode[],
+  parentLayout: FlexLayout | null,
 ): FlexLayoutResolution | null {
-  const authored = createRuntimeFlexState(node, children, {
-    surface: 'canvas-insertion',
-    revision: 'crystal-flex-1',
-  });
+  const authored = createRuntimeFlexState(
+    node,
+    children,
+    { surface: 'canvas-insertion', revision: 'crystal-flex-1' },
+    undefined,
+    undefined,
+    parentLayout,
+  );
   if (!authored) return null;
   const canonical = canonicalizeFlexState(authored);
   if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)

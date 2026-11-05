@@ -347,6 +347,82 @@ describe('remaining atomic Property source contracts', () => {
     });
   });
 
+  it.each(['atomic', 'composite'] as const)(
+    'refuses a Property-owned opacity modifier whose Token became incompatible during %s refresh',
+    (kind) => {
+      const modifier = {
+        type: 'alpha',
+        value: '{alpha}',
+        space: 'srgb',
+      } as const;
+      const node = createTestNode('rect', {
+        effects: {
+          effects: [
+            {
+              referenceId: 'shadow',
+              type: 'dropShadow',
+              radius: 4,
+              visible: true,
+              color: { r: 1, g: 0, b: 0, a: 0.5 },
+              offset: { x: 0, y: 2 },
+              spread: 0,
+            },
+          ],
+        },
+        valueSources: {
+          sources: {
+            'effect:shadow:color': {
+              source: '{effect}',
+              subField: 'color',
+              modifier,
+            },
+          },
+        },
+      });
+      const values = new Map<string, TokenValue>([
+        ['brand', { type: 'color', source: '#ff0000ff' }],
+        ['alpha', { type: 'opacity', source: '0.5' }],
+        [
+          'effect',
+          {
+            type: 'effect',
+            parts: {
+              type: 'dropShadow',
+              color: '{brand}',
+              radius: '4',
+              x: '0',
+              y: '2',
+              spread: '0',
+            },
+          },
+        ],
+      ]);
+      const refresh = () =>
+        preparePropertySource({
+          sceneTarget: { kind: 'node', nodeId: node.id },
+          bindingTarget:
+            kind === 'atomic'
+              ? { kind: 'effect', effectKey: 'shadow', field: 'color' }
+              : {
+                  kind: 'composite',
+                  property: 'effect.all',
+                  effectKey: 'shadow',
+                },
+          authoredSource: kind === 'atomic' ? '{brand}' : '{effect}',
+          tokenSnapshot: { values, enabledPaths: new Set(values.keys()) },
+          environment: { baseFontSize: 16 },
+          currentNode: node,
+          ...(kind === 'atomic' ? { modifier } : { preserveOverrides: true }),
+        });
+      expect(refresh()).toMatchObject({ ok: true });
+      values.set('alpha', { type: 'sizing', source: '0.75' });
+      expect(refresh()).toMatchObject({
+        ok: false,
+        error: { code: 'incompatible-type' },
+      });
+    },
+  );
+
   it('resolves binding-owned modifier references without treating them as Color sources', () => {
     const node = createTestNode('rect');
     const modifier = {

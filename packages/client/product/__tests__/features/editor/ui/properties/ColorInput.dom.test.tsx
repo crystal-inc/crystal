@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -10,6 +11,7 @@ import { createNode } from '@repo/engine/nodes';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { ColorInput } from '@/features/editor/ui/properties/inputs/ColorInput';
+import { FULL_PAINT_PICKER } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { useFill } from '@/features/editor/ui/properties/hooks/useFill';
 import { useResolvedSceneTargets } from '@/features/editor/core/hooks/useSelectedScene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -56,6 +58,7 @@ function ColorField({ nodeId }: { nodeId: string }) {
       opacity={item.opacity}
       nodeId={nodeId}
       target={{ kind: 'fill', fillKey: item.referenceId, field: 'paint' }}
+      capabilities={FULL_PAINT_PICKER}
       ariaLabel={`Edit ${nodeId} color`}
       onPaintChange={(paint, opacity) => fill.updateFill(0, { paint, opacity })}
     />
@@ -112,10 +115,10 @@ async function setup({ image = false, bound = false, second = false } = {}) {
 }
 function ColorFields({ showA, second }: { showA: boolean; second: boolean }) {
   return (
-    <>
+    <aside data-app-shell-right-panel-surface=''>
       {showA ? <ColorField key='a' nodeId='a' /> : null}
       {second ? <ColorField key='b' nodeId='b' /> : null}
-    </>
+    </aside>
   );
 }
 function paint(doc: WorkspaceDoc, id = 'a') {
@@ -136,6 +139,107 @@ async function startHue(
 }
 
 describe('ColorInput with its real document and controls', () => {
+  it('preserves the mounted gradient picker and selected stop when its trigger is pressed again', async () => {
+    const { user, doc } = await setup();
+    const opener = screen.getByRole('button', { name: 'Edit a color' });
+    await user.click(opener);
+    await user.click(screen.getByRole('button', { name: 'Gradient' }));
+    await awaitWorkspaceActionsIdle(doc);
+    const picker = screen.getByRole('dialog', { name: 'Color picker' });
+    const gradientOpener = screen.getByRole('button', { name: 'Edit a color' });
+    const stop = screen.getByRole('slider', { name: 'Gradient stop 2' });
+    await user.click(stop);
+    expect(
+      within(picker).getByRole('textbox', { name: 'Hex color' }),
+    ).toHaveProperty('value', '#000000');
+    await user.click(gradientOpener);
+    expect(screen.getByRole('dialog', { name: 'Color picker' })).toBe(picker);
+    expect(screen.getByRole('slider', { name: 'Gradient stop 2' })).toBe(stop);
+    expect(
+      within(picker).getByRole('textbox', { name: 'Hex color' }),
+    ).toHaveProperty('value', '#000000');
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.getByRole('dialog', { name: 'Color picker' })).toBe(picker);
+    await user.click(gradientOpener);
+    expect(
+      within(picker).getByRole('textbox', { name: 'Hex color' }),
+    ).toHaveProperty('value', '#000000');
+  });
+
+  it('keeps the picker beside its field when switching between solid and gradient', async () => {
+    let fieldY = 240;
+    const measure = (element: HTMLElement): DOMRect => {
+      if (!element.isConnected) return new DOMRect();
+      if (element === document.body || element === document.documentElement)
+        return new DOMRect(0, 0, 1024, 768);
+      if (element.hasAttribute('data-app-shell-right-panel-surface'))
+        return new DOMRect(590, 84, 264, 600);
+      if (element.getAttribute('aria-label') === 'Color picker')
+        return new DOMRect(
+          0,
+          0,
+          264,
+          element.querySelector('[aria-label="Gradient type"]') ? 440 : 340,
+        );
+      return new DOMRect(700, fieldY, 18, 18);
+    };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        return measure(this);
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return measure(this).width;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return measure(this).height;
+      },
+    );
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(
+      1024,
+    );
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(
+      768,
+    );
+    const { user, doc } = await setup();
+    const anchor = screen.getByRole('button', { name: 'Edit a color' });
+    await user.click(anchor);
+    const picker = screen.getByRole('dialog', { name: 'Color picker' });
+    await waitFor(() => expect(picker.style.transform).toMatch(/, 240px\)$/));
+    const initialPosition = picker.style.transform;
+    for (const [category, type] of [
+      ['Gradient', 'linear-gradient'],
+      ['Solid', 'solid'],
+      ['Gradient', 'linear-gradient'],
+    ] as const) {
+      await user.click(screen.getByRole('button', { name: category }));
+      await awaitWorkspaceActionsIdle(doc);
+      await waitFor(() => expect(paint(doc).type).toBe(type));
+      // jsdom's ResizeObserver is inert; request the same live remeasurement.
+      await act(async () => {
+        fireEvent.resize(window);
+      });
+      await waitFor(() => expect(picker.style.transform).toBe(initialPosition));
+    }
+    fieldY = 600;
+    await act(async () => {
+      fireEvent.resize(window);
+    });
+    await waitFor(() => {
+      const top = Number(picker.style.transform.match(/, ([\d.-]+)px\)/)?.[1]);
+      expect(top).toBeGreaterThanOrEqual(12);
+      expect(top + measure(picker).height).toBeLessThanOrEqual(756);
+    });
+    fieldY = 240;
+    await act(async () => {
+      fireEvent.resize(window);
+    });
+    await waitFor(() => expect(picker.style.transform).toBe(initialPosition));
+  });
+
   it('passes workspace image bytes to the swatch and the open image editor', async () => {
     const { user } = await setup({ image: true });
     expect(screen.getByAltText('Image fill preview').getAttribute('src')).toBe(

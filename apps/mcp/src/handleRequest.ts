@@ -36,6 +36,7 @@ export function createMcpRequestHandler(
   const handle = async (
     request: IncomingMessage,
     response: ServerResponse,
+    parsedBody?: unknown,
   ): Promise<void> => {
     if (scope.disposed) {
       response.writeHead(503).end('MCP is shutting down.');
@@ -71,7 +72,7 @@ export function createMcpRequestHandler(
         response.writeHead(404).end();
         return;
       }
-      await session.transport.handleRequest(request, response);
+      await session.transport.handleRequest(request, response, parsedBody);
       return;
     }
     if (request.method !== 'POST') {
@@ -133,7 +134,7 @@ export function createMcpRequestHandler(
     };
     try {
       await server.connect(transport);
-      await transport.handleRequest(request, response);
+      await transport.handleRequest(request, response, parsedBody);
     } finally {
       opening--;
       if (!transport.sessionId || scope.disposed) await server.close();

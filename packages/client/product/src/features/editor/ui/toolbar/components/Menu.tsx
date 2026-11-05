@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type ReactElement,
 } from 'react';
-import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -140,7 +140,7 @@ function ToolbarMenuRoot({
 
   // Horizontal toolbar opens the menu above its trigger; vertical opens to the
   // right — matching the previous fixed-position behaviour.
-  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+  const { nodeId, setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (o) => {
       if (!o) closeMenu();
@@ -238,7 +238,7 @@ function ToolbarMenuRoot({
 
       {/* Dropdown — portaled to body and rendered on the shared opaque app surface. */}
       {open && (
-        <FloatingPortal>
+        <OverlayPortal nodeId={nodeId}>
           <div
             ref={setFloating}
             className='z-50 outline-none'
@@ -264,7 +264,7 @@ function ToolbarMenuRoot({
               <MenuContext value={{ closeMenu }}>{items}</MenuContext>
             </FloatingContainer>
           </div>
-        </FloatingPortal>
+        </OverlayPortal>
       )}
     </div>
   );

@@ -1,12 +1,19 @@
 /**
  * The Table's rows for one Set (spec §6): one section per non-empty registry
  * type, root Tokens first, then one heading per parent path, each ordered by
- * path segment with numbers compared as numbers.
+ * path segment with numbers compared as numbers. Effects use the shared
+ * subtype order within each parent path, retaining path order for ties.
  */
-import type { TokenType } from '@repo/engine/tokens';
-import { groupTokensByRegistryType } from '../../../shared/domain/tokenTypeGroups';
+import type {
+  TokenResolutionContextInput,
+  TokenType,
+} from '@repo/engine/tokens';
 import type { EffectiveTokenEntry } from '../../domain/effectiveTokens';
-import { matchesTokenQuery, parentPath } from '../../domain/tokenSections';
+import {
+  buildTokenSections,
+  matchesTokenQuery,
+  parentPath,
+} from '../../domain/tokenSections';
 
 export type TokenTableRow =
   | { readonly kind: 'heading'; readonly key: string; readonly prefix: string }
@@ -60,41 +67,31 @@ export function compareTokenPaths(a: string, b: string): number {
 export function buildTokenTableSections(
   entries: readonly EffectiveTokenEntry[],
   query: string,
+  context: TokenResolutionContextInput = new Map(),
 ): readonly TokenTableSection[] {
-  const matching = entries
+  const sorted = entries
     .filter((entry) => matchesTokenQuery(entry, query))
-    .map((entry) => ({ type: entry.token.type, entry }));
-
-  const sections: TokenTableSection[] = [];
-  for (const group of groupTokensByRegistryType(matching)) {
-    if (group.tokens.length === 0) continue;
-    const sorted = [...group.tokens].sort((a, b) =>
-      compareTokenPaths(a.entry.token.path, b.entry.token.path),
-    );
-    const rows: TokenTableRow[] = [];
-    // Starts at the root: compareTokenPaths puts root Tokens first, so the
-    // first non-root Token always opens a heading.
-    let current = '';
-    for (const { entry } of sorted) {
-      const prefix = parentPath(entry.token.path);
-      if (prefix !== '' && prefix !== current) {
-        rows.push({
+    .sort((a, b) => compareTokenPaths(a.token.path, b.token.path));
+  return buildTokenSections(sorted, '', context).map((section) => ({
+    type: section.type,
+    label: section.label,
+    count: section.count,
+    rows: section.groups.flatMap((group) => {
+      const rows: TokenTableRow[] = group.entries.map((entry) => ({
+        kind: 'token',
+        key: entry.token.id,
+        entry,
+      }));
+      if (group.prefix !== '') {
+        rows.unshift({
           kind: 'heading',
-          key: `heading:${group.type}:${prefix}`,
-          prefix,
+          key: `heading:${section.type}:${group.prefix}`,
+          prefix: group.prefix,
         });
       }
-      current = prefix;
-      rows.push({ kind: 'token', key: entry.token.id, entry });
-    }
-    sections.push({
-      type: group.type,
-      label: group.label,
-      count: sorted.length,
-      rows,
-    });
-  }
-  return sections;
+      return rows;
+    }),
+  }));
 }
 
 /** Token row keys in display order — what Tab walks. */

@@ -1,4 +1,7 @@
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createImageResourceRuntime } from './imageResources.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { ToolCatalog } from './localConfiguration.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
@@ -7,8 +10,10 @@ import { createHostBridge } from './hostBridge.js';
 import { createHostAuthority } from './access.js';
 import { createMcpRequestHandler } from './handleRequest.js';
 import { relayClientToken } from './relayAuthentication.js';
+import { RELAY_PROTOCOL_VERSION } from './relayProtocol.js';
 export async function startLocalServer(options: {
   port: number;
+  dataDirectory?: string;
   apiOrigin?: string;
   hostOrigins: readonly string[];
   credential?: string;
@@ -20,11 +25,12 @@ export async function startLocalServer(options: {
     origin: () => origin,
     allowedOrigins: () => options.hostOrigins,
     verify: createHostAuthority(() => options.apiOrigin),
+    localCredential: options.credential,
   });
   const clientToken = options.credential
     ? relayClientToken(options.credential, bridge.relayId)
     : undefined;
-  const handle = createMcpRequestHandler(
+  const images = createImageResourceRuntime(
     {
       async describe(context) {
         const result = await bridge.execution.execute(
@@ -69,13 +75,20 @@ export async function startLocalServer(options: {
       call: (name, input, context) =>
         bridge.execution.execute(name, input, context),
     },
-    {
-      origin: () => origin,
-      credential: () => clientToken,
-      allowUnauthenticated: options.allowUnauthenticated === true,
-      onConnectionClosed: bridge.releaseConnection,
-    },
+    join(
+      options.dataDirectory ?? join(tmpdir(), 'crystal-mcp-' + bridge.relayId),
+      'image-artifacts',
+    ),
   );
+  const handle = createMcpRequestHandler(images.runtime, {
+    origin: () => origin,
+    credential: () => clientToken,
+    allowUnauthenticated: options.allowUnauthenticated === true,
+    onConnectionClosed(connectionId) {
+      images.releaseConnection(connectionId);
+      void bridge.releaseConnection(connectionId);
+    },
+  });
   const http = createServer((request, response) => {
     const path = new URL(request.url ?? '/', origin).pathname;
     const work =
@@ -93,6 +106,7 @@ export async function startLocalServer(options: {
         apiOrigin: options.apiOrigin,
         hostOrigins: options.hostOrigins,
         relayId: bridge.relayId,
+        protocolVersion: RELAY_PROTOCOL_VERSION,
       };
       const proof =
         options.credential && challenge && /^[\w-]{43}$/.test(challenge)
@@ -143,6 +157,7 @@ export async function startLocalServer(options: {
     });
   } catch (error) {
     bridge.close();
+    images.close();
     await handle.close();
     throw error;
   }
@@ -150,6 +165,7 @@ export async function startLocalServer(options: {
     origin,
     async close() {
       bridge.close();
+      images.close();
       await handle.close();
       await new Promise<void>((resolve, reject) => {
         http.close((error) => (error ? reject(error) : resolve()));

@@ -55,6 +55,9 @@ export function openSceneMirrorStore(input: {
 }): SceneMirrorStore {
   const factory = input.indexedDB ?? globalThis.indexedDB;
   const kept = input.kept ?? SCENE_MIRRORS_KEPT;
+  // Deletion/upgrading retires this session handle just like explicit close;
+  // it must not reopen the database while another owner is resetting storage.
+  let closed = false;
   const opened: Promise<IDBDatabase | null> = factory
     ? new Promise((resolve) => {
         const request = factory.open(input.name ?? 'crystal-scene-mirrors', 1);
@@ -62,10 +65,25 @@ export function openSceneMirrorStore(input: {
           request.result.createObjectStore(MIRRORS);
           request.result.createObjectStore(INDEX);
         };
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => {
+          const database = request.result;
+          if (closed) {
+            database.close();
+            resolve(null);
+            return;
+          }
+          database.onversionchange = () => {
+            closed = true;
+            database.close();
+          };
+          resolve(database);
+        };
         // A picture that cannot be kept only means opening shows a placeholder.
         request.onerror = () => resolve(null);
-        request.onblocked = () => resolve(null);
+        request.onblocked = () => {
+          closed = true;
+          resolve(null);
+        };
       })
     : Promise.resolve(null);
   const key = (workspaceId: string) =>
@@ -81,7 +99,7 @@ export function openSceneMirrorStore(input: {
     fallback: T,
   ): Promise<T> => {
     const database = await opened;
-    if (!database) return fallback;
+    if (closed || !database) return fallback;
     return new Promise<T>((resolve) => {
       let result = fallback;
       try {
@@ -138,6 +156,7 @@ export function openSceneMirrorStore(input: {
         undefined,
       ),
     close() {
+      closed = true;
       void opened.then((database) => database?.close());
     },
   };

@@ -30,6 +30,7 @@ import {
   writeResolvedValue,
 } from '../../src/tokens';
 import { planEditIntent } from '../../src/operations';
+import { resolveEditDecision } from '../../src/nodes/propertySchema/accessors';
 import {
   componentLayerId,
   materializeInstancePropertyOverrides,
@@ -134,6 +135,38 @@ describe('semantic text fill ranges', () => {
       ],
     });
     expect(resolvePinnedTextRange(doc, range)).toBeNull();
+  });
+
+  it('uses a stable range baseline without reviving deleted paragraphs in detached targets', () => {
+    const text = {
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'old', marks: [{ type: 'fills', attrs: { value: fills('#ff0000') } }] }],
+      }],
+    };
+    const reference = createStandaloneTextFragment(text);
+    const range = captureTextRange(reference, { from: 1, to: 4 });
+    const node = createTestNode('text');
+    node.components.text!.doc = createStandaloneTextFragment(text);
+    const property = {
+      kind: 'collection-item-field', component: 'fills', itemId: 'text-fill', field: 'paint', range,
+    } as const;
+    const targets = [
+      { kind: 'node', nodeId: node.id } as const,
+      { kind: 'instance-layer', instanceId: 'instance', layerPath: [componentLayerId('label')] } as const,
+    ];
+    for (const target of targets) {
+      expect(resolveEditDecision({ property, targets: [{ target, node, textRangeReference: reference }] })).toEqual({ enabled: true });
+    }
+    reference.delete(0, reference.length);
+    node.components.text!.doc = createStandaloneTextFragment({
+      type: 'doc', content: [{ type: 'paragraph' }],
+    });
+    expect(resolvePinnedTextRange(reference, range)).toBeNull();
+    for (const target of targets) {
+      expect(resolveEditDecision({ property, targets: [{ target, node, textRangeReference: reference }] })).toEqual({ enabled: false, reason: 'unsupported' });
+    }
   });
 
   it('keeps a portable range source executable after a native snapshot recreates CRDT ids', () => {

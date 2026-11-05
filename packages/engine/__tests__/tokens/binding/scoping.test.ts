@@ -307,9 +307,9 @@ describe('expectedTypeForTarget — dimension subtypes', () => {
     const t: BindingTarget = { kind: 'text', field: 'fontSize' };
     expect(expectedTypeForTarget(t)).toBe('fontSize');
   });
-  it('text.lineHeight → dimension', () => {
+  it('text.lineHeight → lineHeight', () => {
     const t: BindingTarget = { kind: 'text', field: 'lineHeight' };
-    expect(expectedTypeForTarget(t)).toBe('dimension');
+    expect(expectedTypeForTarget(t)).toBe('lineHeight');
   });
   it('text.letterSpacing → letterSpacing', () => {
     const t: BindingTarget = { kind: 'text', field: 'letterSpacing' };

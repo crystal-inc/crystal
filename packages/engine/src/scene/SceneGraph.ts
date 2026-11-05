@@ -1,4 +1,5 @@
 import { copyChangeFacts, scanEvents, type ObserverBatch } from './observerBatch';
+import { prepareYjsSubtreeTransfer } from './yjsSubtreeTransfer';
 import type {
   SceneChangeFact,
   SceneChangeSource,
@@ -1084,6 +1085,16 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     index?: number,
     options?: AddNodeOptions,
   ): void {
+    this.addNodeWithBody(node, parentId, index, options);
+  }
+
+  private addNodeWithBody(
+    node: BaseNode,
+    parentId?: string | null,
+    index?: number,
+    options?: AddNodeOptions,
+    body?: TextBodyCarrier,
+  ): void {
     devTrace('scene-graph.add-node.begin', () => ({
       graphId: this.debugId,
       nodeId: node.id,
@@ -1128,7 +1139,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         );
         const yNode = buildNodeYMap(node, parentId ?? null, sysIndex, options);
         this.yNodes.set(node.id, yNode); // attach before nested-Y-type writes
-        populateNestedYTypes(yNode, node);
+        populateNestedYTypes(yNode, node, body);
         writes.recordCreated(node.id, {
           parentId: parentId ?? null,
           index: sysIndex,
@@ -1228,6 +1239,38 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       writes.recordRemoved(id);
       this.invalidateProjectedSiblings(writes);
     });
+  }
+
+  transferSubtreeFrom(
+    source: SceneGraphLike,
+    id: string,
+    parentId: string | null,
+    index?: number,
+  ): void {
+    if (source === this) {
+      this.moveNode(id, parentId, index);
+      return;
+    }
+    if (!(source instanceof SceneGraph))
+      throw new Error('Cannot transfer between different scene backends');
+    this.assertNotNotifying('transferSubtreeFrom');
+    source.assertNotNotifying('transferSubtreeFrom');
+    const subtree = prepareYjsSubtreeTransfer(
+      this, source, source.yNodes, id, parentId,
+    );
+    try {
+      this.batchUpdate(() => {
+        for (const [at, { node, body }] of subtree.entries()) {
+          this.addNodeWithBody(
+            node, node.parentId, at === 0 ? index : undefined, undefined, body,
+          );
+        }
+      });
+    } catch (error) {
+      this.removeNode(id);
+      throw error;
+    }
+    source.removeNode(id);
   }
 
   moveNode(id: string, newParentId: string | null, index?: number): void {

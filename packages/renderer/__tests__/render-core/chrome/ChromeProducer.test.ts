@@ -1,3 +1,5 @@
+import { cardDesign } from '../delta/_instanceTextDesign';
+import { type TextLayoutMetricsProvider } from '../../../src/text-metrics';
 import * as scopeBoxesModule from '../../../src/rendering/helpers/selectionScopeBoxes';
 import {
   LayoutLiveEditSession,
@@ -667,6 +669,93 @@ describe('ChromeProducer — live Auto Layout hover', () => {
 });
 
 describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
+  it('previews instance Hug sizing from bound occurrence text without changing the source', () => {
+    const { graph, instanceIds, columnId } = cardDesign(1, { inColumn: true });
+    const metrics: TextLayoutMetricsProvider = {
+      internFont: () => 1,
+      measureText: ({ revision }) => ({
+        revision,
+        logicalSize: { width: 120, height: 40 },
+        firstLine: { blockSize: 20, baselineFromTop: 15 },
+      }),
+    };
+    const context = makeContext({}, {
+      graph,
+      selectedIds: new Set([columnId!]),
+      componentIndex: createTestComponentIndex(graph, 'page'),
+    });
+    context.getTextLayoutMetricsProvider = () => metrics;
+    const store = autoLayoutCanvasPreviewStore(context);
+    const version = graph.getVersion();
+    try {
+      store.setPreview({
+        target: { kind: 'node', nodeId: columnId! },
+        kind: 'container-sizing', axis: 'horizontal', value: 'hug',
+      });
+      expect(store.resolve()).toEqual([{
+        axis: 'horizontal', label: '130',
+        points: [{ x: 0, y: 0 }, { x: 130, y: 0 }, { x: 130, y: 50 }, { x: 0, y: 50 }],
+      }]);
+      expect(graph.getVersion()).toBe(version);
+      expect(graph.getNode(instanceIds[0]!)!.components.transform).toMatchObject({ width: 30, height: 20 });
+    } finally {
+      store.clearPreview();
+      graph.destroy();
+    }
+  });
+
+  it('uses measured occurrence height for an instance min-width boundary', () => {
+    const { graph, instanceIds } = cardDesign(1);
+    const instanceId = instanceIds[0]!;
+    graph.updateComponent(instanceId, 'layoutChild', {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      bounds: { horizontal: { min: 70 }, vertical: {} },
+    });
+    const context = makeContext({}, {
+      graph, selectedIds: new Set([instanceId]),
+      componentIndex: createTestComponentIndex(graph, 'page'),
+    });
+    context.getTextLayoutMetricsProvider = () => ({
+      internFont: () => 1,
+      measureText: ({ revision }) => ({
+        revision, logicalSize: { width: 120, height: 40 },
+        firstLine: { blockSize: 20, baselineFromTop: 15 },
+      }),
+    });
+    const store = autoLayoutCanvasPreviewStore(context);
+    const version = graph.getVersion();
+    try {
+      store.setPreview({ target: { kind: 'node', nodeId: instanceId }, kind: 'bound', axis: 'horizontal', bound: 'min' });
+      expect(store.resolve()).toEqual([{
+        axis: 'horizontal', label: 'Min 70',
+        points: [{ x: 0, y: 0 }, { x: 70, y: 0 }, { x: 70, y: 50 }, { x: 0, y: 50 }],
+      }]);
+      expect(graph.getVersion()).toBe(version);
+    } finally {
+      store.clearPreview();
+      graph.destroy();
+    }
+  });
+
+  it('omits a sizing preview whose occurrence text cannot be measured within the batch', () => {
+    const { graph, columnId } = cardDesign(1, { inColumn: true, overrideFor: () => 'x'.repeat(5000) });
+    const context = makeContext({}, {
+      graph, selectedIds: new Set([columnId!]),
+      componentIndex: createTestComponentIndex(graph, 'page'),
+    });
+    const measureText = vi.fn<TextLayoutMetricsProvider['measureText']>();
+    context.getTextLayoutMetricsProvider = () => ({ internFont: () => 1, measureText });
+    const store = autoLayoutCanvasPreviewStore(context);
+    try {
+      store.setPreview({ target: { kind: 'node', nodeId: columnId! }, kind: 'container-sizing', axis: 'horizontal', value: 'hug' });
+      expect(store.resolve()).toEqual([]);
+      expect(measureText).not.toHaveBeenCalled();
+    } finally {
+      store.clearPreview();
+      graph.destroy();
+    }
+  });
+
   it('previews Fill and min/max boundaries without changing the scene', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createTestNode('frame', {

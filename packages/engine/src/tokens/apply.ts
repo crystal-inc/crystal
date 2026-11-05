@@ -65,6 +65,7 @@ const DEFAULT_APPLY: Readonly<Record<TokenType, DefaultApplyPolicy>> = {
   borderRadius: { properties: ['cornerRadius.all'], spread: 'one' },
   strokeWidth: { properties: ['stroke.width'], spread: 'all' },
   fontSize: { properties: ['text.fontSize'], spread: 'one' },
+  lineHeight: { properties: ['text.lineHeight'], spread: 'one' },
   letterSpacing: { properties: ['text.letterSpacing'], spread: 'one' },
   fontFamily: { properties: ['text.fontFamily'], spread: 'one' },
   fontWeight: { properties: ['text.fontWeight'], spread: 'one' },
@@ -72,7 +73,7 @@ const DEFAULT_APPLY: Readonly<Record<TokenType, DefaultApplyPolicy>> = {
   textDecoration: { properties: ['text.textDecoration'], spread: 'one' },
   boolean: { properties: ['appearance.visible'], spread: 'one' },
   typography: { properties: ['text.typography'], spread: 'one' },
-  shadow: { properties: ['effect.boxShadow'], spread: 'one' },
+  effect: { properties: ['effect.all'], spread: 'one' },
   stroke: { properties: ['border.all'], spread: 'one' },
 };
 

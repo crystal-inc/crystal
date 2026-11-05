@@ -90,6 +90,12 @@ export interface SceneRasterizerExportChannelV1 {
 
 export interface SceneRasterizerCaptureV1 {
   readonly exportChannel: SceneRasterizerExportChannelV1;
+  /** Render selected roots together so shared device pixels have one raster owner. */
+  exportSelectionPng?(
+    viewport: SceneRasterizerViewportV1,
+    signal: AbortSignal,
+    remainingMs: number,
+  ): SceneRasterizerComposeResultV1 | Promise<SceneRasterizerComposeResultV1>;
   composePng(
     roots: readonly SceneRasterizerOrderedRootExportV1[],
     viewport: SceneRasterizerViewportV1,

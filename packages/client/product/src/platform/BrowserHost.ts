@@ -65,6 +65,8 @@ export interface BrowserCaptureRequest {
    * tag means the page changed shape since the pick, and is refused rather than captured.
    */
   readonly rootTag?: string;
+  /** A diagnostic image of the viewport-visible top, captured before the hidden page closes. */
+  readonly screenshot?: { readonly maxHeightPx: number };
   /** Ends the capture early; it then resolves `cancelled` and its hidden page is closed. */
   readonly signal?: AbortSignal;
 }
@@ -101,6 +103,10 @@ export interface PreparedBrowserCapture {
 export type BrowserCaptureResult =
   | {
       readonly ok: true;
+      readonly screenshot?: {
+        readonly mediaType: 'image/png' | 'image/jpeg';
+        readonly base64: string;
+      };
       readonly layerTree: unknown;
       readonly warnings: readonly unknown[];
     }

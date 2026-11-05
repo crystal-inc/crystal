@@ -55,6 +55,7 @@ export function devApiProxy(apiOrigin: string, publicOrigin: string) {
     '/integrations/github': authenticationProxy(),
     '/rpc': httpProxy(),
     '/mcp': httpProxy(),
+    '/agent-turn-tools': httpProxy(),
     '/design-assets': httpProxy(),
     '/realtime': { target: apiOrigin, ws: true },
   };

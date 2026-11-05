@@ -33,7 +33,7 @@ export interface StrokeValue extends FillValue {
 
 export type EffectValue =
   | Readonly<{
-      type: 'Drop Shadow' | 'Inner Shadow';
+      type: 'Drop shadow' | 'Inner shadow';
       color: string;
       offsetX: number;
       offsetY: number;
@@ -41,7 +41,7 @@ export type EffectValue =
       spread: number;
     }>
   | Readonly<{
-      type: 'Blur' | 'Background Blur';
+      type: 'Blur' | 'Background blur';
       radius: number;
     }>;
 
@@ -125,7 +125,7 @@ export const OVERRIDE_COLLECTIONS = {
   ],
   baseEffects: [
     {
-      type: 'Drop Shadow',
+      type: 'Drop shadow',
       color: '#000000',
       offsetX: 0,
       offsetY: 4,
@@ -136,18 +136,18 @@ export const OVERRIDE_COLLECTIONS = {
   ],
   customEffectsA: [
     {
-      type: 'Inner Shadow',
+      type: 'Inner shadow',
       color: '#ff00ff',
       offsetX: 2,
       offsetY: 3,
       radius: 6,
       spread: 1,
     },
-    { type: 'Background Blur', radius: 7 },
+    { type: 'Background blur', radius: 7 },
   ],
   customEffectsB: [
     {
-      type: 'Drop Shadow',
+      type: 'Drop shadow',
       color: '#00ffff',
       offsetX: 1,
       offsetY: 5,
@@ -158,14 +158,14 @@ export const OVERRIDE_COLLECTIONS = {
   ],
   mainEffectsC: [
     {
-      type: 'Drop Shadow',
+      type: 'Drop shadow',
       color: '#0000ff',
       offsetX: 3,
       offsetY: 6,
       radius: 10,
       spread: 3,
     },
-    { type: 'Background Blur', radius: 11 },
+    { type: 'Background blur', radius: 11 },
   ],
   // A shadow with NO backdrop-reading effect beside it, reaching further than
   // one tile pitch.
@@ -181,7 +181,7 @@ export const OVERRIDE_COLLECTIONS = {
   // instance box never touches.
   mainWideShadowOnly: [
     {
-      type: 'Drop Shadow',
+      type: 'Drop shadow',
       color: '#0000ff',
       offsetX: 20,
       offsetY: 20,
@@ -191,7 +191,7 @@ export const OVERRIDE_COLLECTIONS = {
   ],
   mainSingleEffect: [
     {
-      type: 'Drop Shadow',
+      type: 'Drop shadow',
       color: '#000000',
       offsetX: 0,
       offsetY: 4,
@@ -201,7 +201,7 @@ export const OVERRIDE_COLLECTIONS = {
   ],
   instanceBCompleteEffects: [
     {
-      type: 'Drop Shadow',
+      type: 'Drop shadow',
       color: '#000000',
       offsetX: 0,
       offsetY: 4,

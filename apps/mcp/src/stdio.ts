@@ -8,7 +8,10 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
 import { acquireLocalRelay } from './localRelayConnection.js';
 import { readCatalog, writeCatalog } from './localConfiguration.js';
-import { parseHostResult } from '@repo/api-contracts/mcp-host/relay';
+import {
+  McpToolError,
+  parseHostResult,
+} from '@repo/api-contracts/mcp-host/relay';
 import { createRelayFetch } from './relayAuthentication.js';
 
 async function openApplication(path: string): Promise<void> {
@@ -182,6 +185,15 @@ export async function startStdio(connectionPath: string): Promise<void> {
       'Crystal is not open. Open Crystal and a workspace, then reload this MCP server to see its tools.',
   };
   const runtime: DesignMcpRuntime = {
+    async readResource(uri, context) {
+      const signal = AbortSignal.any([lifetime.signal, context.signal]);
+      signal.throwIfAborted();
+      // Resource identity belongs to the existing upstream MCP session. Never
+      // rediscover or reconnect to read a resource from a terminated session.
+      const current = connected;
+      if (!current) throw new McpToolError('Image resource is unavailable.');
+      return current.client.readResource({ uri }, { signal });
+    },
     async describe(context) {
       const signal = AbortSignal.any([lifetime.signal, context.signal]);
       try {
@@ -250,6 +262,9 @@ export async function startStdio(connectionPath: string): Promise<void> {
     }
     await server.close();
     await relay.close();
+    // The session is over; nothing else may keep this helper (and any relay
+    // it owned) alive behind a client that still holds the pipe open.
+    process.exit(0);
   }
   server.onclose = () => {
     void close();

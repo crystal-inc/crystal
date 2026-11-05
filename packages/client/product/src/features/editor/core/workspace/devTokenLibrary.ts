@@ -77,7 +77,7 @@ function addLibraryChild(
 /** A literal, a reference or an expression — the source string is all three. */
 function atomic(
   path: string,
-  type: Exclude<TokenType, 'typography' | 'shadow' | 'stroke'>,
+  type: Exclude<TokenType, 'typography' | 'effect' | 'stroke'>,
   source: string,
 ): LibraryToken {
   return { path, type, value: { type, source } as TokenValue };
@@ -279,59 +279,46 @@ const COMPONENTS: readonly LibraryToken[] = [
     value: { type: 'typography', source: '{typography.body}' },
   },
 
-  // A single shadow, and below it a stack of two — a shadow value is allowed to
-  // be one part or a list, and the list is the shape that gets forgotten.
+  // Reusable effects, including both kinds of blur.
   {
     path: 'shadow.card',
-    type: 'shadow',
+    type: 'effect',
     value: {
-      type: 'shadow',
+      type: 'effect',
       parts: {
         type: 'dropShadow',
         color: '#0f172a26',
         x: '0',
         y: '2px',
-        blur: '8px',
+        radius: '8px',
         spread: '0',
       },
     },
   },
   {
-    path: 'shadow.raised',
-    type: 'shadow',
+    path: 'effect.softBlur',
+    type: 'effect',
+    value: { type: 'effect', parts: { type: 'blur', radius: '8px' } },
+  },
+  {
+    path: 'effect.frosted',
+    type: 'effect',
     value: {
-      type: 'shadow',
-      parts: [
-        {
-          type: 'dropShadow',
-          color: '#0f172a1f',
-          x: '0',
-          y: '1px',
-          blur: '2px',
-          spread: '0',
-        },
-        {
-          type: 'dropShadow',
-          color: '#0f172a29',
-          x: '0',
-          y: '12px',
-          blur: '24px',
-          spread: '-6px',
-        },
-      ],
+      type: 'effect',
+      parts: { type: 'backgroundBlur', radius: '12px' },
     },
   },
   {
     path: 'shadow.inset',
-    type: 'shadow',
+    type: 'effect',
     value: {
-      type: 'shadow',
+      type: 'effect',
       parts: {
         type: 'innerShadow',
         color: '#0f172a33',
         x: '0',
         y: '1px',
-        blur: '2px',
+        radius: '2px',
         spread: '0',
       },
     },

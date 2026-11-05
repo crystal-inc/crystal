@@ -50,6 +50,7 @@ function conversationValue(
       attachLink: vi.fn(),
       removeAttachment: vi.fn(),
       undoTurn: vi.fn(async () => {}),
+      retryConnection: vi.fn(),
       retryTurn: vi.fn(async () => true),
       selectModel: vi.fn(),
       selectLayers: vi.fn(),
@@ -388,9 +389,9 @@ it('shares Thinking shimmer with only the current tool and stops it in history a
       changedIds: [],
       lint: null,
     });
-    expect(current().textContent).toBe('Running command');
+    expect(current().textContent).toBe('Ran command');
     const finishedLabel = host.querySelector(
-      '[aria-label="Running command"] .truncate',
+      '[aria-label="Ran command"] .truncate',
     )!;
     expect(getComputedStyle(finishedLabel).animationName).toBe('none');
     append({
@@ -405,7 +406,7 @@ it('shares Thinking shimmer with only the current tool and stops it in history a
     append({ kind: 'turn.completed' });
     expect(host.querySelector('.agent-chat-current-label')).toBeNull();
     const archivedLabel = host.querySelector(
-      '[aria-label="Running command"] .truncate',
+      '[aria-label="Ran command"] .truncate',
     )!;
     expect(getComputedStyle(archivedLabel).animationName).toBe('none');
   } finally {
@@ -413,5 +414,81 @@ it('shares Thinking shimmer with only the current tool and stops it in history a
     root.unmount();
     host.remove();
     styles.remove();
+  }
+});
+
+it('keeps a live reply reveal within its original duration when completion moves it out of work', async () => {
+  const session = cdp();
+  await session.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  let root = createRoot(host);
+  let timeline = EMPTY_AGENT_TIMELINE;
+  let seq = 0;
+  const append = (...payloads: AgentSessionEventPayload[]) => {
+    timeline = foldAgentEvents(
+      timeline,
+      payloads.map((payload) => ({
+        seq: ++seq,
+        turnId: 'reveal',
+        sessionPath: [],
+        createdAt: '2026-10-27T10:00:00.000Z',
+        payload,
+      })),
+    );
+  };
+  const render = () => {
+    const props = {
+      value: conversationValue(timeline),
+      children: createElement(AgentChat.Timeline),
+    };
+    flushSync(() => root.render(createElement(AgentChat.Provider, props)));
+  };
+  try {
+    append(
+      { kind: 'turn.queued', ordinal: 1, text: 'Write', attachmentIds: [] },
+      { kind: 'turn.started', ordinal: 1 },
+    );
+    render();
+    append({
+      kind: 'message.delta',
+      step: 0,
+      attempt: 1,
+      delta: 'Hello friend',
+    });
+    render();
+    const firstTail = host.querySelector('[data-ai-chat-tail]')!;
+    expect(getComputedStyle(firstTail).animationDuration).toBe('0.28s');
+    expect(host.querySelector('.markdown-content')?.textContent).toBe(
+      'Hello friend',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    append(
+      { kind: 'message.completed', step: 0, text: 'Hello friend' },
+      { kind: 'turn.completed' },
+    );
+    render();
+    const finalTail = host.querySelector('[data-ai-chat-tail]')!;
+    expect(finalTail).not.toBe(firstTail);
+    const delay = Number.parseFloat(getComputedStyle(finalTail).animationDelay);
+    expect(delay).toBeLessThanOrEqual(-0.08);
+    expect(getComputedStyle(finalTail).animationDuration).toBe('0.28s');
+    await Promise.all(
+      finalTail.getAnimations().map((animation) => animation.finished),
+    );
+    expect(getComputedStyle(finalTail).opacity).toBe('1');
+    root.unmount();
+    root = createRoot(host);
+    render();
+    expect(host.querySelector('[data-sd-animate]')).toBeNull();
+    expect(host.querySelector('.markdown-content')?.textContent).toBe(
+      'Hello friend',
+    );
+  } finally {
+    root.unmount();
+    host.remove();
+    await session.send('Emulation.setEmulatedMedia', { features: [] });
   }
 });

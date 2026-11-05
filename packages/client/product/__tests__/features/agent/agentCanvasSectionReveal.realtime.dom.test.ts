@@ -46,7 +46,7 @@ class Socket implements WorkspaceRealtimeSocket {
   }
 }
 
-it.each([1, 2, 3, 8])(
+it.each([1, 2, 3, 4, 8])(
   'existing hero → one canonical insert reveals %i content blocks after background growth',
   async (count) => {
     const doc = await WorkspaceTesting.open({
@@ -311,7 +311,8 @@ it.each([1, 2, 3, 8])(
       };
       vi.advanceTimersByTime(350);
       expect(hasOutline('content')).toBe(true);
-      if (count >= 3) {
+      const sequential = count >= 3 && count <= 4;
+      if (sequential) {
         expect(paint.find((item) => item.nodeId === 'content')).toBeUndefined();
         expect(paint.find((item) => item.nodeId === 'content-1')!.opacity).toBe(
           0,
@@ -332,9 +333,15 @@ it.each([1, 2, 3, 8])(
           expect(hasOutline(contentIds[index]!)).toBe(true);
           if (index < count - 1) vi.advanceTimersByTime(2000);
         }
+      } else {
+        // All content, including oversized groups, is ready after the same growth barrier.
+        for (const id of contentIds) {
+          expect(paint.find((item) => item.nodeId === id)).toBeUndefined();
+        }
       }
       expect(paint).toEqual([]);
-      expect(outlines()).toHaveLength(count >= 3 ? 1 : 2 + count);
+      // Simultaneous chrome retains the existing six-outline capacity.
+      expect(outlines()).toHaveLength(sequential ? 1 : Math.min(6, 2 + count));
     } finally {
       dispose();
       off();

@@ -1,3 +1,4 @@
+import { decodeRasterExportGeometry } from '@repo/renderer/render-core/readback/ExportChannel';
 import type { CandidateRendererIdentityV1 } from '@repo/renderer';
 
 /**
@@ -20,6 +21,7 @@ export const DETACHED_RENDERER_COMMANDS = Object.freeze({
   nodeExportGeometry: 'detached_renderer_node_export_geometry',
   waitUntilFull: 'detached_renderer_wait_until_full',
   exportNode: 'detached_renderer_export_node',
+  exportSelection: 'detached_renderer_export_selection',
 } as const);
 
 export const DETACHED_RENDERER_INVALID_PAYLOAD =
@@ -50,6 +52,13 @@ export const DETACHED_RENDERER_LIMITS = Object.freeze({
   surfacePixels: 64_000_000,
   viewportScale: 8,
   exportQuality: 100,
+  /**
+   * A viewport's WORLD size, which is not a surface: the surface it is drawn
+   * on is `ceil(world × scale)` device pixels, bounded below by
+   * `surfaceDimension` / `surfacePixels`. A tall page is drawn at a smaller
+   * scale rather than refused. Mirrors `CANDIDATE_RENDER_LIMITS.maxWorldDimension`.
+   */
+  viewportWorldDimension: 1_048_576,
 });
 
 function invalidPayload(): never {
@@ -134,6 +143,24 @@ export function buildResizeSurfaceRequest(
   return Object.freeze({ sessionId, width, height });
 }
 
+/**
+ * The device-pixel surface a viewport is drawn on: `ceil(world × scale)` per
+ * axis, computed in f32 because that is how the Tauri half receives the
+ * viewport and checks it against the surface it was resized to. In f64,
+ * 800 × 0.15 is 120; in f32 it is 120.00001, so the surface is 121.
+ */
+export function detachedViewportDeviceSize(viewport: {
+  readonly width: number;
+  readonly height: number;
+  readonly scale: number;
+}): { width: number; height: number } {
+  const scale = Math.fround(viewport.scale);
+  return {
+    width: Math.ceil(Math.fround(Math.fround(viewport.width) * scale)),
+    height: Math.ceil(Math.fround(Math.fround(viewport.height) * scale)),
+  };
+}
+
 export function buildViewportRequest(input: {
   readonly sessionId: string;
   readonly x: number;
@@ -155,19 +182,18 @@ export function buildViewportRequest(input: {
     input.scale > DETACHED_RENDERER_LIMITS.viewportScale ||
     input.width <= 0 ||
     input.height <= 0 ||
-    input.width > DETACHED_RENDERER_LIMITS.surfaceDimension ||
-    input.height > DETACHED_RENDERER_LIMITS.surfaceDimension
+    input.width > DETACHED_RENDERER_LIMITS.viewportWorldDimension ||
+    input.height > DETACHED_RENDERER_LIMITS.viewportWorldDimension
   ) {
     invalidPayload();
   }
-  const deviceWidth = Math.ceil(input.width * input.scale);
-  const deviceHeight = Math.ceil(input.height * input.scale);
+  const device = detachedViewportDeviceSize(input);
   if (
-    !Number.isSafeInteger(deviceWidth) ||
-    !Number.isSafeInteger(deviceHeight) ||
-    deviceWidth > DETACHED_RENDERER_LIMITS.surfaceDimension ||
-    deviceHeight > DETACHED_RENDERER_LIMITS.surfaceDimension ||
-    deviceWidth * deviceHeight > DETACHED_RENDERER_LIMITS.surfacePixels
+    !Number.isSafeInteger(device.width) ||
+    !Number.isSafeInteger(device.height) ||
+    device.width > DETACHED_RENDERER_LIMITS.surfaceDimension ||
+    device.height > DETACHED_RENDERER_LIMITS.surfaceDimension ||
+    device.width * device.height > DETACHED_RENDERER_LIMITS.surfacePixels
   ) {
     invalidPayload();
   }
@@ -252,6 +278,34 @@ export function buildExportRequest(input: {
   return Object.freeze({ ...input });
 }
 
+export function buildSelectionExportRequest(input: {
+  readonly sessionId: string;
+  readonly nodeIds: readonly number[];
+  readonly scale: number;
+  readonly format: number;
+  readonly quality: number;
+  readonly contentsOnly: boolean;
+}): Readonly<typeof input> {
+  if (
+    !Array.isArray(input.nodeIds) ||
+    input.nodeIds.length === 0 ||
+    input.nodeIds.length > 32
+  )
+    invalidPayload();
+  const nodeIds = [...input.nodeIds];
+  if (new Set(nodeIds).size !== nodeIds.length) invalidPayload();
+  for (const id of nodeIds)
+    buildExportRequest({
+      sessionId: input.sessionId,
+      id,
+      scale: input.scale,
+      format: input.format,
+      quality: input.quality,
+      contentsOnly: input.contentsOnly,
+    });
+  return Object.freeze({ ...input, nodeIds: Object.freeze(nodeIds) });
+}
+
 export function parseDetachedCreateResponse(value: unknown): Readonly<{
   sessionId: string;
   renderer: CandidateRendererIdentityV1;
@@ -259,7 +313,9 @@ export function parseDetachedCreateResponse(value: unknown): Readonly<{
   const response = asObject(value, 'create response');
   assertOwnKeys(response, ['sessionId', 'renderer'], 'create response');
   if (typeof response.sessionId !== 'string') {
-    throw new Error('Detached native create response has an invalid session id.');
+    throw new Error(
+      'Detached native create response has an invalid session id.',
+    );
   }
   parseDetachedSessionId(response.sessionId);
   const identity = asObject(response.renderer, 'renderer identity');
@@ -312,7 +368,9 @@ export function validateDetachedUnitResponse(
   description: string,
 ): void {
   if (value !== null && value !== undefined) {
-    throw new Error(`Detached native ${description} acknowledgement is invalid.`);
+    throw new Error(
+      `Detached native ${description} acknowledgement is invalid.`,
+    );
   }
 }
 
@@ -385,10 +443,19 @@ export function parseDetachedSettleResponse(
   });
 }
 
-export function parseDetachedExportResponse(value: unknown): Uint8Array | null {
-  if (value instanceof Uint8Array) return new Uint8Array(value);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
-  return null;
+export function parseDetachedExportResponse(value: unknown) {
+  const bytes =
+    value instanceof Uint8Array
+      ? new Uint8Array(value)
+      : value instanceof ArrayBuffer
+        ? new Uint8Array(value.slice(0))
+        : null;
+  if (!bytes || bytes.length <= 16)
+    throw new Error('Detached node export is missing its artifact framing.');
+  return Object.freeze({
+    geometry: decodeRasterExportGeometry(bytes.subarray(0, 16)),
+    bytes: bytes.slice(16),
+  });
 }
 
 function allocateWithSession(

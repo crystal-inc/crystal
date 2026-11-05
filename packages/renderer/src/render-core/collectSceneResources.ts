@@ -1,6 +1,8 @@
+import { createCanonicalByteArray } from '@repo/shared';
 import {
   collectNativeSceneSelectedNodeIds,
   createNativeSceneResourceBundle,
+  NATIVE_SCENE_RESOURCE_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneResourceBundleV2,
   type NativeSceneSnapshotV4,
@@ -459,11 +461,16 @@ function collectSceneResourcesWithOwnership(
       fontsById.set(resource.id, resource);
     }
   }
+  const physicalFonts = new Map<string, SelectedFontResourceV1>();
   for (const resource of source.listFonts()) {
-    if (resource.isFallback && !fontsById.has(resource.id)) {
-      fontsById.set(resource.id, resource);
+    if (fontReferences.get(resource.family)?.get(resource.weight)?.has(resource.style)) {
+      const key = JSON.stringify([resource.family, resource.weight, resource.style, resource.subsetTag ?? null]);
+      const previous = physicalFonts.get(key);
+      if (!previous || compareCodeUnits(resource.id, previous.id) < 0) physicalFonts.set(key, resource);
     }
+    if (resource.isFallback && !fontsById.has(resource.id)) fontsById.set(resource.id, resource);
   }
+  for (const resource of physicalFonts.values()) fontsById.set(resource.id, resource);
   const fonts = [...fontsById.values()];
   const imageResolutions = [...imageReferences.entries()]
     .sort(([left], [right]) => compareCodeUnits(left, right))
@@ -757,7 +764,9 @@ function collectSceneResourcesWithOwnership(
               ? {}
               : { subsetTag: font.subsetTag }),
             ...(font.isFallback ? { isFallback: true } : {}),
-            bytes: Array.from(font.bytes),
+            bytes: font.bytes instanceof Uint8Array
+              ? createCanonicalByteArray(font.bytes, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes)
+              : Array.from(font.bytes),
             contentHash: font.contentHash,
           })),
           images: images.map((image) => ({
@@ -765,7 +774,9 @@ function collectSceneResourcesWithOwnership(
             mimeType: image.mimeType,
             width: imageWidth(image),
             height: imageHeight(image),
-            bytes: Array.from(image.bytes),
+            bytes: image.bytes instanceof Uint8Array
+              ? createCanonicalByteArray(image.bytes, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes)
+              : Array.from(image.bytes),
             contentHash: image.contentHash,
           })),
           tokenSets,

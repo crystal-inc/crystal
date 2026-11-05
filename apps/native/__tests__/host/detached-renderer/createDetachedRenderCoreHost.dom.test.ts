@@ -1,3 +1,18 @@
+import { installDevTrace } from '@repo/shared';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import { createInstanceNode } from '@repo/engine/nodes';
+import { componentLayerId } from '@repo/engine/scene';
+import {
+  decodeNativeSceneSnapshot,
+  encodeNativeSceneSnapshot,
+} from '@repo/engine/serialization';
+import {
+  DecodedPoolV2,
+  applyDeltaV2ToPool,
+} from '../../../../../packages/renderer/__tests__/render-core/delta/_deltaDecodeV2';
 import type { SceneGraph } from '@repo/engine/scene';
 import { createExportReportBuilder, vectorOutcome } from '@repo/engine/export';
 import {
@@ -99,7 +114,7 @@ const WITH_RESOURCES = Object.freeze({
 }) satisfies DecodedCandidateResources;
 
 function graph(): SceneGraph {
-  return {} as SceneGraph;
+  return { getNode: () => undefined } as SceneGraph;
 }
 
 function registerInput(
@@ -125,6 +140,7 @@ function deferred<T>() {
 }
 
 interface SetupOptions {
+  readonly realSerializer?: boolean;
   readonly decoded?: DecodedCandidateResources;
   readonly composerError?: Error;
   readonly composerUndefined?: boolean;
@@ -134,6 +150,17 @@ interface SetupOptions {
     args: unknown,
     fallback: () => Promise<unknown>,
   ) => Promise<unknown>;
+}
+
+function framedExport(
+  bytes: Uint8Array,
+  geometry = [0, 0, 20, 10],
+): Uint8Array {
+  const framed = new Uint8Array(16 + bytes.length);
+  const view = new DataView(framed.buffer);
+  geometry.forEach((value, index) => view.setInt32(index * 4, value, true));
+  framed.set(bytes, 16);
+  return framed;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -157,7 +184,7 @@ function setup(options: SetupOptions = {}) {
     teardown: ReturnType<typeof vi.fn>;
   }> = [];
   const composer = {
-    compose: vi.fn(async () =>
+    compose: vi.fn<DetachedPngComposer['compose']>(async () =>
       Object.freeze({
         pngBytes: new Uint8Array([137, 80, 78, 71]),
         width: 20,
@@ -192,7 +219,8 @@ function setup(options: SetupOptions = {}) {
       case DETACHED_RENDERER_COMMANDS.waitUntilFull:
         return { status: 'full', frames: 1, elapsedMs: 0.5 };
       case DETACHED_RENDERER_COMMANDS.exportNode:
-        return new Uint8Array([1, 2, 3, 4]);
+      case DETACHED_RENDERER_COMMANDS.exportSelection:
+        return framedExport(new Uint8Array([1, 2, 3, 4]));
       default:
         throw new Error(`unexpected ${command}`);
     }
@@ -223,7 +251,7 @@ function setup(options: SetupOptions = {}) {
         resolveFontId: vi.fn(() => 31),
         resolveFontFaceId: vi.fn(() => 32),
         resolveAssetId: vi.fn(() => 41),
-        internedId: vi.fn((id: string) => (id === 'first' ? 11 : undefined)),
+        internedId: vi.fn((id: string) => (id === 'first' ? 11 : id === 'second' ? 12 : undefined)),
         dispose: vi.fn(),
       };
       serializers.push(serializer);
@@ -249,8 +277,15 @@ function setup(options: SetupOptions = {}) {
     prepareCandidateGeometry: vi.fn(() => ({ ok: true as const })),
     now: () => 0,
   };
+  const { createLocalScene, createSerializer, ...otherDependencies } =
+    dependencies;
   return {
-    factory: createDetachedRenderCoreHostNative(dependencies),
+    dependencies,
+    factory: createDetachedRenderCoreHostNative(
+      options.realSerializer
+        ? otherDependencies
+        : { ...otherDependencies, createLocalScene, createSerializer },
+    ),
     invoke,
     calls,
     decoders,
@@ -381,6 +416,7 @@ describe('createDetachedRenderCoreHostNative', () => {
     expect(Object.keys(session.capture)).toEqual([
       'exportChannel',
       'composePng',
+      'exportSelectionPng',
     ]);
     expect(Object.keys(session.capture.exportChannel)).toEqual(['exportNode']);
     await session.dispose();
@@ -1123,4 +1159,238 @@ describe('createDetachedRenderCoreHostNative', () => {
       [DETACHED_RENDERER_COMMANDS.destroySession, { sessionId: '2' }],
     ]);
   });
+});
+
+it('applies a portable component instance snapshot with normalized overrides through the default serializer', async () => {
+  const source = createStandaloneSceneGraph();
+  const root = createTestNode('frame');
+  root.id = 'first';
+  source.addNode(root);
+  const set = createTestNode('frame', {
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+  });
+  set.id = 'set';
+  source.addNode(set);
+  const variant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+  });
+  variant.id = 'variant';
+  source.addNode(variant, set.id);
+  const layerId = componentLayerId('tile');
+  const tile = createTestNode('rect', { componentLayer: { id: layerId } });
+  tile.id = 'tile';
+  source.addNode(tile, variant.id);
+  const instance = createInstanceNode({
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    componentSetId: set.id,
+    variantId: variant.id,
+  });
+  instance.id = 'instance';
+  instance.components.instanceOverrides = {
+    properties: [
+      {
+        layerPath: [layerId],
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: { kind: 'value', value: 0.5 },
+      },
+    ],
+  };
+  source.addNode(instance, root.id);
+  // The real rasterizer decodes a portable snapshot before registering it with the host.
+  const scene = decodeNativeSceneSnapshot(
+    encodeNativeSceneSnapshot(source, source.getRootIds()),
+  );
+  const fakes = setup({ realSerializer: true });
+  const session = await fakes.factory.createSession(
+    new AbortController().signal,
+  );
+  try {
+    await session.readiness.registerResources({
+      ...registerInput(),
+      graph: scene,
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1000,
+    });
+    await expect(
+      session.readiness.applySnapshot({
+        selection: { rootIds: [root.id] },
+        viewport: VIEWPORT,
+        signal: new AbortController().signal,
+        remainingMs: 1000,
+      }),
+    ).resolves.toMatchObject({ rootBounds: [{ rootId: root.id }] });
+    const payload = fakes.calls.find(
+      ([command]) => command === DETACHED_RENDERER_COMMANDS.applyDeltas,
+    )?.[1];
+    if (!(payload instanceof Uint8Array))
+      throw new Error('The host did not submit scene bytes');
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, payload.slice(8).buffer);
+    const overrides = pool
+      .sortedIds()
+      .flatMap((id) => pool.get(id)?.instanceOverrides?.records ?? []);
+    expect(overrides).toContainEqual(expect.objectContaining({ opacity: 0.5 }));
+    expect(scene.getNode(instance.id)?.components.instanceOverrides).toEqual(
+      source.getNode(instance.id)?.components.instanceOverrides,
+    );
+  } finally {
+    await session.dispose();
+    scene.destroy();
+    source.destroy();
+  }
+});
+
+it('composes the final signed framing carried with the PNG rather than early geometry', async () => {
+  const geometry = [-7, -9, 23, 11];
+  const full = await fullSession(
+    setup({
+      invoke: async (command, _args, fallback) =>
+        command === DETACHED_RENDERER_COMMANDS.exportNode
+          ? framedExport(new Uint8Array([1, 2, 3]), geometry)
+          : fallback(),
+    }),
+  );
+  const result = await full.session.capture.exportChannel.exportNode('first', {
+    scale: VIEWPORT.scale,
+    format: 'png',
+    contentsOnly: VIEWPORT.contentsOnly,
+    bounds: { width: 10, height: 5 },
+  });
+  if (!result.ok) throw new Error('expected successful export');
+  await full.session.capture.composePng(
+    [{ rootId: 'first', pngBytes: result.bytes, report: result.report }],
+    VIEWPORT,
+    new AbortController().signal,
+  );
+  expect(full.composer.compose).toHaveBeenCalledWith(
+    expect.objectContaining({
+      roots: [
+        expect.objectContaining({
+          geometry: {
+            deviceLeft: -7,
+            deviceTop: -9,
+            deviceWidth: 23,
+            deviceHeight: 11,
+          },
+        }),
+      ],
+    }),
+  );
+  await full.session.dispose();
+});
+
+it('binds occurrence serialization and candidate preparation to the same session metrics', async () => {
+  const ready = await readySession();
+  try {
+    const metrics = vi.mocked(ready.dependencies.createSerializer).mock
+      .calls[0]![2];
+    expect(metrics.internFont('Owned Face', 700, false)).toBe(31);
+    await ready.session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1000,
+    });
+    expect(ready.dependencies.prepareCandidateGeometry).toHaveBeenCalledWith(
+      ready.graph,
+      metrics,
+    );
+    expect(() =>
+      metrics.measureText({
+        nodeId: 'local',
+        revision: 1,
+        document: new Uint8Array([0]),
+        boxWidth: 10,
+        boxHeight: 10,
+      }),
+    ).toThrow();
+    expect(ready.measurementCores[0]!.textLayoutMetrics).toHaveBeenCalledOnce();
+  } finally {
+    await ready.session.dispose();
+  }
+});
+
+it('reports registration phase timings without font or image contents', async () => {
+  const trace = installDevTrace();
+  let ready: Awaited<ReturnType<typeof readySession>> | undefined;
+  try {
+    ready = await readySession(setup({ decoded: WITH_RESOURCES }));
+    const phases = trace.entries.filter(
+      (entry) => entry.event === 'design-agent.native-register-phase',
+    );
+    expect(phases.map((entry) => entry.details.operation)).toEqual([
+      'resource-decode',
+      'serializer-create',
+      'font-upload',
+      'image-upload',
+      'resource-seal',
+      'measurement-ready',
+    ]);
+    for (const phase of phases) {
+      expect(phase.details.elapsedMs).toEqual(expect.any(Number));
+      expect(phase.details.status).toBe('value');
+      expect(Object.keys(phase.details).sort()).toEqual([
+        'elapsedMs',
+        'fontCount',
+        'imageCount',
+        'operation',
+        'requestElapsedMs',
+        'requestId',
+        'status',
+        'sumFontBytes',
+        'sumRgbaBytes',
+      ]);
+    }
+  } finally {
+    await ready?.session.dispose();
+    trace.dispose();
+  }
+});
+
+
+it('exports the applied selection in one native job before composing its union image', async () => {
+  const fakes = await fullSession();
+  const result = await fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000);
+  expect(result).toMatchObject({ width: 20, height: 10 });
+  const selectionCalls = fakes.calls.filter(([command]) => command === DETACHED_RENDERER_COMMANDS.exportSelection);
+  expect(selectionCalls).toHaveLength(1);
+  expect(selectionCalls[0]![1]).toMatchObject({ nodeIds: [11], scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly });
+  expect(fakes.calls.some(([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode)).toBe(false);
+  expect(fakes.composer.compose).toHaveBeenCalledWith(expect.objectContaining({ roots: [{
+    rootId: 'selection', pngBytes: new Uint8Array([1, 2, 3, 4]),
+    geometry: { deviceLeft: 0, deviceTop: 0, deviceWidth: 20, deviceHeight: 10 },
+  }] }));
+  await expect(fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000)).rejects.toThrow('once');
+  await fakes.session.dispose();
+});
+
+
+it('places two Slice crop images at their prepared world anchors rather than both local origins', async () => {
+  const fakes = setup();
+  const scene = createStandaloneSceneGraph();
+  for (const [id, y] of [['first', 0], ['second', 10]] as const) {
+    const node = createTestNode('slice', { transform: { x: 0, y, width: 10, height: 5 } });
+    node.id = id;
+    scene.addNode(node);
+  }
+  const session = await fakes.factory.createSession(new AbortController().signal);
+  await session.readiness.registerResources({ ...registerInput(), graph: scene });
+  await session.readiness.prepareGeometry({ signal: new AbortController().signal, remainingMs: 1_000 });
+  const applied = await session.readiness.applySnapshot({ selection: { rootIds: ['first', 'second'] }, viewport: VIEWPORT, signal: new AbortController().signal, remainingMs: 1_000 });
+  await session.readiness.settleRender({ budget: { maxFrames: 4, maxWallTimeMs: 100 }, signal: new AbortController().signal });
+  const exports = [];
+  for (const [index, rootId] of ['first', 'second'].entries()) {
+    const result = await session.capture.exportChannel.exportNode(rootId, { format: 'png', scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly, bounds: applied.rootBounds[index]!.bounds });
+    if (!result.ok) throw new Error('Expected successful crop export');
+    exports.push({ rootId, pngBytes: result.bytes, report: result.report });
+  }
+  await session.capture.composePng(exports, VIEWPORT, new AbortController().signal);
+  const composed = fakes.composer.compose.mock.calls[0]![0];
+  expect(composed.roots.map(root => root.geometry.deviceTop)).toEqual([0, 20]);
+  await session.dispose();
+  scene.destroy();
 });

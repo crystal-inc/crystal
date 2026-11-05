@@ -2965,6 +2965,7 @@ describe('RenderCoreCanvasEngine', () => {
           return PTR;
         },
         _export_take_len: () => takeLen,
+        _export_take_geometry: () => 0,
         _export_node_pdf: () => PTR,
         _export_node_pdf_status: () => 3,
         _export_node_pdf_begin: () => 0x80000000,

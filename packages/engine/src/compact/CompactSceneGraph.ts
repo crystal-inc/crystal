@@ -753,6 +753,18 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     });
   }
 
+  transferSubtreeFrom(source: SceneGraphLike, id: string, parentId: string | null, index?: number): void {
+    if (!(source instanceof CompactSceneGraph) || source.store !== this.store)
+      throw new Error('Cannot transfer a subtree between different compact documents');
+    source.assertNotNotifying('transferSubtreeFrom');
+    if (!source.isMember(id)) throw new Error(`Cannot transfer missing node "${id}"`);
+    if (parentId !== null && !this.isMember(parentId)) throw new Error(`Cannot transfer into missing parent "${parentId}"`);
+    // Placement owns page membership for the whole subtree; its body and stable IDs stay untouched.
+    this.write('transferSubtreeFrom', () => {
+      this.store.set('node', id, COMPACT_PLACEMENT, this.placementValue(parentId, this.computeIndexAt(parentId, index)));
+    });
+  }
+
   moveNode(id: string, newParentId: string | null, index?: number): void {
     this.write('moveNode', () => {
       if (!this.isMember(id)) return;

@@ -5,7 +5,7 @@ import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { CursorManager } from '../../src/systems/CursorManager';
 import { CREATION_CURSOR, MAIN_CURSOR } from '../../src/interactions/cursors';
 
@@ -230,6 +230,8 @@ describe('EyedropperHandler pixel sampling', () => {
     const selectionMutation = vi.fn();
     handler.init({
       canvas,
+      localScene: new LocalScene(graph),
+      presence: { getLocalPresence: () => null },
       getPlugin: () => undefined,
       state: {
         getGraph: () => graph,

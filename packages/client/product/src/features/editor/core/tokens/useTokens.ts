@@ -898,17 +898,21 @@ export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
 /**
  * Effective Token definitions available to aliases/autocomplete. Each path
  * appears exactly once, owned by the winning enabled or Reference-only Set in
- * the canonical global cascade.
+ * the supplied cascade (global when no context is provided).
  */
-export function useParticipatingTokenSets(): ReadonlyMap<
-  string,
-  MaterializedTokenSet
-> {
-  return useTokenSnapshot(selectParticipatingTokenSets);
+export function useParticipatingTokenSets(
+  context?: ReadonlyMap<string, Token>,
+): ReadonlyMap<string, MaterializedTokenSet> {
+  const selector = useCallback(
+    (store: TokenStore) => selectParticipatingTokenSets(store, context),
+    [context],
+  );
+  return useTokenSnapshot(selector);
 }
 
 function selectParticipatingTokenSets(
   store: TokenStore,
+  context = store.getFlatContext(),
 ): ReadonlyMap<string, MaterializedTokenSet> {
   const groups = new Map<
     string,
@@ -919,7 +923,7 @@ function selectParticipatingTokenSets(
     const set = sets.get(setId);
     if (set) groups.set(setId, { name: set.name, tokens: new Map() });
   }
-  for (const token of store.getFlatContext().values()) {
+  for (const token of context.values()) {
     if (
       token.id === undefined ||
       token.setId === undefined ||

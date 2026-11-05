@@ -1,3 +1,11 @@
+import {
+  readCollaborationSubject,
+  type CollaborationSubject,
+} from './collaborationSubject.ts';
+import {
+  focusNativeCanvas,
+  waitForTeamsCanvasReady,
+} from './canvasReadiness.ts';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -7,14 +15,14 @@ import { encode } from 'fast-png';
 import { browser, expect } from '@wdio/globals';
 import { createHarness } from '../index.ts';
 import { readE2EAccount } from '../../config/e2eAccount.ts';
-import {
-  NATIVE_E2E_PROFILE,
-  NATIVE_E2E_APP_BUNDLE_PATH,
-} from '../../config/nativeE2EArtifact.ts';
+import { NATIVE_E2E_PROFILE } from '../../config/nativeE2EArtifact.ts';
 import { artifactPath } from '../../config/paths.ts';
 import { currentExecution } from '../core/runtime/execution.ts';
 import { requireNativePointerCommand } from '../../services/nativeRuntime/pointerCommands.ts';
-import { parseNativeHeldPointerProgramRequest } from '../../services/nativeRuntime/pointerProtocol.ts';
+import {
+  NATIVE_POINTER_PROTOCOL_VERSION,
+  parseNativeHeldPointerProgramRequest,
+} from '../../services/nativeRuntime/pointerProtocol.ts';
 import {
   createConfirmedE2EAccount,
   finishNativeTeamsOnboarding,
@@ -41,7 +49,6 @@ import {
   type Colour,
 } from './liveCollaboration.ts';
 import { decodeRgbaImage } from '../editor/visual/pngComparison.ts';
-import { MAIN_LAYERS_ACCESSIBLE_NAME } from '../editor/inspector.ts';
 import { observeCollaborationWire } from './collaborationWireEvidence.ts';
 import {
   nativeCaptureRequest,
@@ -133,7 +140,7 @@ export async function continueNativeHeld(
 ) {
   requireNativePointerCommand(browser, 'crystalBeginNativePointer');
   const request = parseNativeHeldPointerProgramRequest({
-    protocolVersion: 4,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     coordinateSpace: 'viewport-css-pixels',
     programId: label,
     ticks: [
@@ -155,39 +162,6 @@ export async function continueNativeHeld(
   return result;
 }
 
-export async function focusNativeCanvas(point: { x: number; y: number }) {
-  // Request OS activation at this explicit focus boundary. AppKit's in-app
-  // activation request can be refused after a browser handoff. Held pointer
-  // continuations never call this helper and still cancel on real window blur.
-  await promisify(execFile)(
-    '/usr/bin/open',
-    ['-a', NATIVE_E2E_APP_BUNDLE_PATH],
-    { timeout: 10_000 },
-  );
-  await createHarness().input.movePointerTo({
-    x: point.x - 1,
-    y: point.y - 1,
-    width: 2,
-    height: 2,
-  });
-  await browser.waitUntil(() => browser.execute(() => document.hasFocus()), {
-    timeout: TEAMS_TIMEOUT,
-    timeoutMsg: 'Actual native window must own input focus',
-  });
-  await browser.waitUntil(
-    () =>
-      browser.execute(
-        (p: { x: number; y: number }) =>
-          document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS',
-        point,
-      ),
-    {
-      timeout: TEAMS_TIMEOUT,
-      timeoutMsg: 'Native input must hit exposed product canvas',
-    },
-  );
-}
-
 /** Native uses the runner's real product bearer/Keychain session; canonical observation belongs to guest. */
 export async function withNativeCollaboration(
   test: (pair: {
@@ -200,6 +174,7 @@ export async function withNativeCollaboration(
     start: Bounds;
     ownerStart: Bounds;
     collaboratorColour: Colour;
+    subject: CollaborationSubject;
     recordWireStage?: (label: string) => Promise<void>;
   }) => Promise<void>,
 ) {
@@ -376,30 +351,11 @@ export async function withNativeCollaboration(
     };
     await recordPending('native-pending-before-ready');
     try {
-      await browser.waitUntil(
-        () =>
-          browser.execute(
-            () =>
-              !Array.from(document.querySelectorAll('[role="status"]')).some(
-                (el) =>
-                  /Connecting to verify this file|Editing is paused|View only/.test(
-                    el.textContent ?? '',
-                  ),
-              ),
-          ),
-        {
-          timeout: TEAMS_TIMEOUT,
-          timeoutMsg:
-            'Hosted native edit authority must become ready before physical authoring',
-        },
-      );
+      await waitForTeamsCanvasReady(browser, { renderer: 'Metal' });
     } catch (error) {
       await recordPending('native-pending-readiness-failure');
       throw error;
     }
-    await browser
-      .$('[aria-label="Canvas renderer: Metal"]')
-      .waitForExist({ timeout: TEAMS_TIMEOUT });
     const canvas = await canvasBounds(browser);
     const point = {
       x: Math.round(canvas.x + canvas.width * 0.5),
@@ -426,7 +382,8 @@ export async function withNativeCollaboration(
       width: 2,
       height: 2,
     });
-    await h.editor.selectLayerPath(['Rectangle 1']);
+    const subject = await readCollaborationSubject(ui);
+    await h.editor.selectLayerPath([subject.name]);
     expect(await (await h.editor.property('Width')).value()).toBe('100');
     expect(await (await h.editor.property('Height')).value()).toBe('100');
     await browser.waitUntil(
@@ -530,9 +487,7 @@ export async function withNativeCollaboration(
       await peer.openLink(editLink);
       await peer.control('Share').waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       await guest
-        .$(
-          `//*[@role='tree'][@aria-label='${MAIN_LAYERS_ACCESSIBLE_NAME}']//*[@role='treeitem'][@aria-label='Rectangle 1']`,
-        )
+        .$(subject.layerSelector)
         .waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       const roster = guest.$('[aria-label="Collaborators"] [aria-label="E2E"]');
       await roster.waitForDisplayed({ timeout: TEAMS_TIMEOUT });
@@ -586,6 +541,7 @@ export async function withNativeCollaboration(
         start,
         ownerStart,
         collaboratorColour,
+        subject,
         recordWireStage: diagnostics
           ? async (label) => {
               // execute and BiDi readback are passive: never activate or refocus

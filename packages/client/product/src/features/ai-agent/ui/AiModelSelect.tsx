@@ -2,6 +2,7 @@ import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
 } from '@repo/api-contracts';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import { Cloud, Computer } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
@@ -31,10 +32,12 @@ export function AiModelSelect({
   diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
 }) {
-  const selectable = models.filter(
-    (model) =>
-      model.availability === 'available' &&
-      (allowedModelIds === undefined || allowedModelIds.includes(model.id)),
+  const selectable = modelPickerChoices(
+    models.filter(
+      (model) =>
+        model.availability === 'available' &&
+        (allowedModelIds === undefined || allowedModelIds.includes(model.id)),
+    ),
   );
   const toOption = (model: AgentModelSummary) => ({
     value: model.id,
@@ -53,7 +56,35 @@ export function AiModelSelect({
       ? [
           {
             label: 'On this device',
-            options: local.map(toOption),
+            options: [
+              ...(['claude-code-cli', 'codex-cli'] as const).flatMap(
+                (adapterId) => {
+                  const engineModels = local.filter(
+                    (model) =>
+                      model.deviceModel?.adapterId === adapterId ||
+                      model.id.startsWith(`device:${adapterId}:`),
+                  );
+                  if (!engineModels.length) return [];
+                  return [
+                    {
+                      label: adapterId === 'codex-cli' ? 'Codex' : 'Claude',
+                      note:
+                        adapterId === 'codex-cli'
+                          ? 'via your Codex sign-in'
+                          : 'via your Claude Code sign-in',
+                      options: engineModels.map(toOption),
+                    },
+                  ];
+                },
+              ),
+              ...local
+                .filter(
+                  (model) =>
+                    !model.deviceModel &&
+                    !/^device:(?:claude-code-cli|codex-cli):/.test(model.id),
+                )
+                .map(toOption),
+            ],
             ...(localNote ? { note: localNote } : {}),
           },
         ]

@@ -2,7 +2,7 @@ import { type CSSProperties, type JSX, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
 import {
   FloatingFocusManager,
-  FloatingPortal,
+  OverlayPortal,
   useOverlay,
   type Placement,
 } from '../overlays';
@@ -75,8 +75,8 @@ export function Popover({
   focusTransparent,
   'aria-label': ariaLabel,
 }: PopoverProps): JSX.Element {
-  const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay(
-    {
+  const { nodeId, setFloating, floatingStyles, context, getFloatingProps } =
+    useOverlay({
       open: true,
       onOpenChange: (o) => {
         if (!o) onClose();
@@ -88,8 +88,7 @@ export function Popover({
       dismiss: focusTransparent
         ? { outsidePress: false }
         : { outsidePress: true },
-    },
-  );
+    });
 
   // `surfaceStyle` goes FIRST so the overlay engine's positioning always wins —
   // its type already excludes layout properties, this is the belt to that brace.
@@ -123,7 +122,7 @@ export function Popover({
     surface === 'glass' ? <Glass>{surfaceElement}</Glass> : surfaceElement;
 
   return (
-    <FloatingPortal>
+    <OverlayPortal nodeId={nodeId}>
       {focusTransparent ? (
         content
       ) : (
@@ -131,6 +130,6 @@ export function Popover({
           {content}
         </FloatingFocusManager>
       )}
-    </FloatingPortal>
+    </OverlayPortal>
   );
 }

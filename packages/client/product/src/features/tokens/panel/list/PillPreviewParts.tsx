@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { EFFECT_PRESENTATION } from '@/features/editor/ui/values/effect/effectPresentation';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { PillPreview } from '../domain/pillPreview';
 
@@ -34,6 +35,10 @@ export function PillLeading({ preview }: { preview: PillPreview }) {
       />
     );
   }
+  if (preview.kind === 'effect') {
+    const { Icon, label } = EFFECT_PRESENTATION[preview.effectType];
+    return <Icon size={12} aria-label={label} className='shrink-0' />;
+  }
   if (preview.kind === 'typography') {
     return (
       <span
@@ -49,7 +54,13 @@ export function PillLeading({ preview }: { preview: PillPreview }) {
 }
 
 /** The value text (or `?`) after a Token's name, per its preview. */
-export function PillTrailing({ preview, applied }: { preview: PillPreview; applied: boolean }) {
+export function PillTrailing({
+  preview,
+  applied,
+}: {
+  preview: PillPreview;
+  applied: boolean;
+}) {
   if (preview.kind === 'unresolved') {
     // Visual only: the owner describes "Unresolved" in words.
     return (

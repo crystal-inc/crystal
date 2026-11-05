@@ -1,4 +1,5 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import { devTrace } from '@repo/shared';
 import { projectedComponentIndex } from '../../rendering/helpers/projectedComponentIndex';
 import {
   resolveInstanceTreeResult,
@@ -16,7 +17,7 @@ import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import {
   projectInstanceLayoutNode,
   type InstanceTextLayoutProjection,
-} from './instanceTextLayoutProjection';
+} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 function sameGeometry(left: BaseNode, right: BaseNode): boolean {
   const a = left.components.transform;
@@ -39,7 +40,18 @@ export interface WireAutoLayoutProjection<
   readonly graph: Graph;
   /** Component reader whose active-page source nodes use the effective view. */
   readonly resolution: InstanceOverrideResolutionContext | undefined;
+  /**
+   * False when the Flex islands were still moving at the pass cap. `nodes`
+   * then carries the batch's geometry from before any Flex solve (instances
+   * still resolved), as the scene geometry projection keeps stored geometry
+   * when it cannot settle — a layout that never settles must not take the rest
+   * of the page off the wire with it.
+   */
+  readonly converged: boolean;
 }
+
+export const MAX_WIRE_LAYOUT_PASSES = 16;
+const MAX_TRACED_UNSETTLED_IDS = 16;
 
 export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   inputNodes: readonly BaseNode[],
@@ -103,6 +115,8 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
           ),
         };
   const nodes = new Map<string, BaseNode>();
+  // Each node as it entered the batch, before any Flex solve rewrote it.
+  const unsolved = new Map<string, BaseNode>();
   const occurrences = new Map<string, ResolveInstanceTreeResult>();
   const effective = (source: BaseNode): BaseNode => {
     const existing = nodes.get(source.id);
@@ -134,6 +148,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       }
       if (occurrenceResult.status === 'unavailable') {
         nodes.set(source.id, source);
+        unsolved.set(source.id, source);
         return source;
       }
       const occurrence = occurrenceResult.tree;
@@ -146,6 +161,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       };
     }
     nodes.set(source.id, node);
+    unsolved.set(source.id, node);
     return node;
   };
   /** The batch's settled node for `id`, projecting it on first sight. */
@@ -175,7 +191,8 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     }
     return children;
   };
-  for (let pass = 0; pass < 16; pass += 1) {
+  let unsettledIds: readonly string[] = [];
+  for (let pass = 0; pass < MAX_WIRE_LAYOUT_PASSES; pass += 1) {
     // Convergence concerns the complete pass: no node joined the batch and
     // every node the pass rewrote ends with its geometry from before it. Only
     // rewritten nodes are remembered (their first value this pass) instead of
@@ -196,6 +213,10 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         children,
         { surface: 'render-wire', revision: 'crystal-flex-1' },
         container.components.appearance.visible,
+        undefined,
+        (container.parentId
+          ? effectiveNode(container.parentId)?.components.children?.flexLayout
+          : null) ?? null,
       );
       if (authored === null) continue;
       const canonical = canonicalizeFlexState(authored);
@@ -247,8 +268,21 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         occurrences,
         graph: projectionGraph,
         resolution: effectiveResolution,
+        converged: true,
       };
     }
+    unsettledIds = [...rewritten.keys()];
   }
-  throw new Error('Wire Auto Layout projection did not converge');
+  devTrace('delta-serializer.layout-unsettled', () => ({
+    passes: MAX_WIRE_LAYOUT_PASSES,
+    unsettledCount: unsettledIds.length,
+    unsettledIds: unsettledIds.slice(0, MAX_TRACED_UNSETTLED_IDS),
+  }));
+  return {
+    nodes: unsolved,
+    occurrences,
+    graph: projectionGraph,
+    resolution: effectiveResolution,
+    converged: false,
+  };
 }

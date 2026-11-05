@@ -68,13 +68,14 @@ export function createFakeAgentSessionService(
       })(),
   });
   const queries = createAgentMetadataQueries(new QueryClient(), {
-    models: () => service.listModels(),
-    sessions: (documentId) => service.listSessions(documentId),
+    models: (_signal, documentId) => service.listModels(documentId),
+    sessions: (documentId, _signal, libraryId) =>
+      service.listSessions(documentId, libraryId),
   });
   const canvas = createAgentCanvasActivityRegistry({
     timelines,
-    observeSessions: (documentId, notify, active) =>
-      queries.observeSessions(documentId, notify, active),
+    observeSessions: (documentId, notify, active, libraryId) =>
+      queries.observeSessions(documentId, notify, active, libraryId),
   });
   const drafts = createAgentComposerDrafts();
   const service: AgentSessionService = {
@@ -114,6 +115,12 @@ export function createFakeAgentSessionService(
     registerPickedFile: async () => null,
     readLocalFile: async () => null,
     openLocalFile: async () => undefined,
+    isStopping: () => false,
+    subscribeStatus: () => () => undefined,
+    getConnectionStatus: () => 'idle',
+    retryConnection: vi.fn(async (sessionId: string | null) => {
+      if (sessionId !== null) timelines.retryConnection(sessionId);
+    }),
     cancelTurn: vi.fn(async () => 'requested' as const),
     listUndoableTurns: vi.fn(async () => [] as readonly string[]),
     undoTurn: vi.fn(async () => ({

@@ -1,7 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { agentTurnIdFromModelInputId } from '@repo/api-contracts';
+import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentBytes';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
-import { getClientHost } from './platform';
+import { getClientHost, LocalAgentEditorRequestError } from './platform';
 import {
   createPendingLocalRecovery,
   type PendingRecoveryPart,
@@ -25,12 +27,25 @@ import type { ProductAuthService, ProductServices } from './composition';
 import type { ProductRuntimeContext } from './features/product-access/ProductAccessProvider';
 import { ProductCapabilityUnavailableError } from './features/product-access/useProductAccess';
 import { createWorkspaceDocumentService } from './features/workspace-runtime/workspaceDocumentService';
-import { getWorkspaceDocumentRef } from './features/workspace-runtime/workspaceDocumentReferences';
-import { getCurrentDoc } from './features/editor/core/engine/currentDoc';
+import { getWorkspaceOriginKind } from './features/workspace-runtime/workspaceDocumentReferences';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { createWorkspacePreviewSource } from './features/workspace-preview/generation/workspacePreviewSource';
-import { createAiExecutionService } from './features/ai-agent/aiExecutionService';
-import { createAgentSessionService } from './features/agent/application/agentSessionService';
+import {
+  createAiExecutionService,
+  LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
+} from './features/ai-agent/aiExecutionService';
+import {
+  createAgentSessionService,
+  type AgentRequestCapture,
+} from './features/agent/application/agentSessionService';
+import {
+  createLocalAgentClient,
+  localAgentProcedure,
+} from './features/agent/local/localAgentClient';
+import { createLocalImageSearchBridge } from './features/agent/local/localImageSearchBridge';
+import { createLeasedLocalAgentHost } from './features/agent/local/leasedLocalAgentHost';
+import { localAgentDocuments } from './features/agent/local/localAgentDocuments';
+import { helperPrincipalLeaseFor } from './features/agent/local/helperPrincipalLease';
 import { createAccountApiClient } from './shared/api/client';
 import {
   type LocalLibraryIdentityStore,
@@ -51,6 +66,22 @@ import {
   openSceneMirrorStore,
   installSceneMirrorStore,
 } from './features/editor/core/render-mirror/sceneMirrorStore';
+/** An agent request named a document whose origin (local or hosted) is not known yet. */
+/** Agent procedures that read or write their document, so need its replica in the helper. */
+const LOCAL_AGENT_DOCUMENT_PROCEDURES: ReadonlySet<string> = new Set([
+  'createSession',
+  'listSessions',
+  'sendMessage',
+  'events',
+  'eventsMany',
+]);
+export class AgentDocumentOriginUnknownError extends Error {
+  readonly code = 'AGENT_DOCUMENT_ORIGIN_UNKNOWN';
+  constructor() {
+    super('The document is not open yet.');
+    this.name = 'AgentDocumentOriginUnknownError';
+  }
+}
 export const productAuth: ProductAuthService = {
   session: browserAuthSession,
   api: passwordAuthApi,
@@ -94,6 +125,204 @@ export function createProductServices(options: {
     context.kind === 'local-library'
       ? { kind: 'local', accountId, libraryId: context.libraryId }
       : undefined;
+  // The on-device design agent (macOS): every local document's AI runs there, for Free
+  // and Pro alike. The helper refuses agent work until this account is its principal,
+  // and the Pro device connection must not unbind it while the agent is in use.
+  // The principal is process-wide, so its lease is the installed host's: a replaced
+  // services instance disposing late can never unbind the account that replaced it.
+  const clientHost = getClientHost();
+  const localAgentHost = clientHost.localAgent;
+  const principals = helperPrincipalLeaseFor(clientHost);
+  const installedLocalHost = () => {
+    assertActive();
+    return clientHost.localAi;
+  };
+  const localDevice = ():
+    | Pick<LocalAiHost, 'deviceId' | 'localFile'>
+    | undefined => {
+    const host = installedLocalHost();
+    if (!host) return undefined;
+    return {
+      async deviceId() {
+        assertActive();
+        const id = await host.deviceId();
+        assertActive();
+        return id;
+      },
+      localFile:
+        host.localFile &&
+        (async (request) => {
+          assertActive();
+          const file = await host.localFile!(request);
+          assertActive();
+          return file;
+        }),
+    };
+  };
+  const assertLocalWorkspaceActive = (documentId: string) => {
+    assertActive();
+    const status = localAgentDocuments.status(documentId);
+    if (status === 'unavailable' || status === 'detached')
+      throw new LocalAgentEditorRequestError(
+        'unavailable',
+        'the local document is not open in the editor',
+      );
+  };
+  const leasedLocalAgent =
+    localAgentHost &&
+    createLeasedLocalAgentHost({
+      host: localAgentHost,
+      lease: principals,
+      principalId: accountId,
+      assertActive,
+      documentSignal(request) {
+        try {
+          if (!request.libraryId) throw new Error('Missing library');
+          const captured = localAgentDocuments.capture(
+            request.documentId,
+            accountId,
+            request.libraryId,
+          );
+          captured.assertActive();
+          return captured.signal;
+        } catch {
+          throw new LocalAgentEditorRequestError(
+            'unavailable',
+            'The local document is no longer open in this library.',
+          );
+        }
+      },
+      imageSearch: createLocalImageSearchBridge({
+        api: createAccountApiClient({
+          session,
+          userId: accountId,
+          beforeSend: assertActive,
+        }),
+        assertActive,
+        hasLocalDocument: (documentId) => {
+          const status = localAgentDocuments.status(documentId);
+          return status !== 'unavailable' && status !== 'detached';
+        },
+        signal: lifetime.signal,
+      }),
+      async browser(request, signal) {
+        assertLocalWorkspaceActive(request.documentId);
+        const ai = installedLocalHost();
+        if (!ai?.executeBrowserWorkspace)
+          throw new LocalAgentEditorRequestError(
+            'unavailable',
+            'Native workspace browsing is unavailable.',
+          );
+        const active = AbortSignal.any([lifetime.signal, signal]);
+        active.throwIfAborted();
+        const execution = await ai.executeBrowserWorkspace(
+          request.documentId,
+          accountId,
+          request.input,
+          request.operationId,
+          active,
+        );
+        active.throwIfAborted();
+        assertLocalWorkspaceActive(request.documentId);
+        return { op: 'browser', execution };
+      },
+      async projectPreview(request, signal) {
+        assertLocalWorkspaceActive(request.documentId);
+        const ai = installedLocalHost();
+        if (!ai?.openCodeProjectPreview)
+          throw new LocalAgentEditorRequestError(
+            'unavailable',
+            'Native project previews are unavailable.',
+          );
+        const active = AbortSignal.any([lifetime.signal, signal]);
+        active.throwIfAborted();
+        await ai.openCodeProjectPreview(
+          request.documentId,
+          accountId,
+          request.project,
+          active,
+        );
+        active.throwIfAborted();
+        assertLocalWorkspaceActive(request.documentId);
+        return { op: 'project-preview', opened: true };
+      },
+    });
+  const localAgent = leasedLocalAgent?.host;
+  const releaseLocalAgent = async () => {
+    if (localAgent) await localAgentDocuments.closeForHost(localAgent);
+    await leasedLocalAgent?.release();
+  };
+  /**
+   * A request for one document on the device agent. A procedure that reads or writes the
+   * document waits until its replica is mirrored into the helper (and keeps it mirrored),
+   * so it never reaches the helper first and fails as an unknown document.
+   */
+  const localAgentRequests = new WeakMap<AbortSignal, AgentRequestCapture>();
+  const localAgentRequestFor = (
+    documentId: string | undefined,
+    libraryId?: string,
+  ): AgentRequestCapture | undefined => {
+    if (!localAgent) return undefined;
+    let captured: ReturnType<typeof localAgentDocuments.capture> | undefined;
+    if (documentId) {
+      try {
+        captured = localAgentDocuments.capture(
+          documentId,
+          accountId,
+          libraryId,
+        );
+      } catch {
+        /* Metadata discovery is account-scoped, even before a document opens. */
+      }
+    }
+    const existing = captured && localAgentRequests.get(captured.signal);
+    if (existing) return existing;
+    const signal = captured
+      ? AbortSignal.any([lifetime.signal, captured.signal])
+      : lifetime.signal;
+    const scoped = {
+      async fetch(request: Request) {
+        assertActive();
+        captured?.assertActive();
+        const next = new Request(request, {
+          signal: AbortSignal.any([request.signal, signal]),
+        });
+        if (localAgentProcedure(request) !== 'listModels') {
+          if (!captured) throw new ProductCapabilityUnavailableError();
+          next.headers.set('x-crystal-local-library', captured.libraryId);
+        }
+        return localAgent.fetch(next);
+      },
+    };
+    const request: AgentRequestCapture = {
+      api: {
+        agent: createLocalAgentClient(scoped, async (request) => {
+          captured?.assertActive();
+          if (localAgentProcedure(request) !== 'listModels' && !captured)
+            throw new ProductCapabilityUnavailableError();
+          if (
+            documentId &&
+            LOCAL_AGENT_DOCUMENT_PROCEDURES.has(localAgentProcedure(request))
+          )
+            await localAgentDocuments.whenReady(documentId, signal);
+          captured?.assertActive();
+        }).agent,
+      },
+      getAuthorization: async () => ({
+        credential: '',
+        credentials: 'omit',
+        headers: {},
+      }),
+      signal,
+      onDevice: true,
+      upload: createLocalAgentUpload(scoped),
+      uploadBaseUrl: 'http://local-agent',
+    };
+    // Repeated captures of this exact registration share one cancellation owner and event source.
+    if (captured) localAgentRequests.set(captured.signal, request);
+    return request;
+  };
+  const localAgentRequest = localAgentRequestFor(undefined);
   let currentDocumentSync: DocumentSyncRuntime | null = null;
   let stopDocumentSync: (() => void) | undefined;
   const documents = createWorkspaceDocumentService({
@@ -101,6 +330,7 @@ export function createProductServices(options: {
     session: context.kind === 'online' ? session : undefined,
     apiUrl: env.VITE_API_URL,
     localLibrary: localLibraryHost,
+    localAgent,
     assertHosted: assertFull,
     ...(!full
       ? {
@@ -312,7 +542,42 @@ export function createProductServices(options: {
       releaseMirror?.();
     },
   };
-  if (!full) return common;
+  if (!full) {
+    if (!localAgentRequest) return common;
+    // Free: the agent exists only on this device, for local documents. Nothing here
+    // reaches the hosted API; attachments use the helper transport.
+    const agent = createAgentSessionService({
+      queryClient: options.queryClient,
+      waitForDocument: async (documentId) => {
+        await currentDocumentSync?.waitForReady(documentId);
+      },
+      captureRequest: (documentId, libraryId) => {
+        assertActive();
+        if (documentId && getWorkspaceOriginKind(documentId) === 'hosted')
+          throw new ProductCapabilityUnavailableError();
+        return localAgentRequestFor(documentId, libraryId)!;
+      },
+      api: localAgentRequest.api,
+      localDevice,
+      attachmentsAvailable: () => true,
+      connectDevice: async () => ({
+        kind: 'unavailable',
+        diagnostic: LOCAL_AI_DEVICE_REQUIRED_DIAGNOSTIC,
+      }),
+      uploadBaseUrl: '',
+      getAuthorization: localAgentRequest.getAuthorization,
+    });
+    return {
+      ...common,
+      agent,
+      async dispose() {
+        lifetime.abort(new ProductCapabilityUnavailableError());
+        agent.dispose();
+        await releaseLocalAgent();
+        await common.dispose?.();
+      },
+    };
+  }
   const api = createAccountApiClient({
     session,
     userId: accountId,
@@ -321,15 +586,19 @@ export function createProductServices(options: {
   let agentOrigin:
     | { scope: HostedCatalogScope; signal: AbortSignal }
     | undefined;
-  const captureAgentRequest = (documentId?: string) => {
+  const captureAgentRequest = (documentId?: string, libraryId?: string) => {
     assertFull();
-    const doc = getCurrentDoc();
-    if (
-      documentId &&
-      doc?.id === documentId &&
-      getWorkspaceDocumentRef(doc)?.origin.kind === 'local'
-    )
-      throw new ProductCapabilityUnavailableError();
+    if (documentId) {
+      // Route by the document's own origin, never by which document is current: a
+      // document not proven hosted must not fall through to the server.
+      const origin = getWorkspaceOriginKind(documentId);
+      if (origin === 'local') {
+        const request = localAgentRequestFor(documentId, libraryId);
+        if (request) return request;
+        throw new ProductCapabilityUnavailableError();
+      }
+      if (origin !== 'hosted') throw new AgentDocumentOriginUnknownError();
+    }
     try {
       agentOrigin?.scope.assertActive();
     } catch {
@@ -355,6 +624,15 @@ export function createProductServices(options: {
       : undefined;
     return {
       api: createHostedCatalogApi(scope, origin),
+      // Share only identical captured access contexts; never log this in-memory key.
+      eventScope: JSON.stringify([
+        scope.endpoint,
+        scope.userId,
+        scope.sessionId,
+        origin?.resource.kind ?? null,
+        origin?.resource.id ?? null,
+        origin?.linkId ?? null,
+      ]),
       getAuthorization: async () => {
         assertFull();
         const proof = await session.getRequestAuthorization();
@@ -366,8 +644,20 @@ export function createProductServices(options: {
   };
   const aiExecution = createAiExecutionService({
     localHost: options.localHost,
+    beforeAssignment: (assignment) => {
+      if (
+        assignment.settlementOnly ||
+        assignment.command.kind !== 'session.run-turn'
+      )
+        return true;
+      const turnId = agentTurnIdFromModelInputId(
+        assignment.command.turn.requestId,
+      );
+      return turnId === null || !agent.isStopping(turnId);
+    },
     session,
     api,
+    principals,
   });
   const agent = createAgentSessionService({
     queryClient: options.queryClient,
@@ -375,7 +665,10 @@ export function createProductServices(options: {
       await currentDocumentSync?.waitForReady(documentId);
     },
     captureRequest: captureAgentRequest,
+    attachmentsAvailable: (documentId) =>
+      getWorkspaceOriginKind(documentId) !== 'local' || !!localAgent,
     localFiles: () => options.localHost?.()?.localFile,
+    localDevice,
     api,
     connectDevice: () => {
       assertFull();
@@ -385,6 +678,13 @@ export function createProductServices(options: {
       assertFull();
       return aiExecution.discoverDeviceModels();
     },
+    retryDeviceConnection: () => {
+      assertFull();
+      return aiExecution.retryDeviceConnection();
+    },
+    getDeviceConnectionStatus: () => aiExecution.getConnectionStatus(),
+    subscribeDeviceConnectionStatus: (listener) =>
+      aiExecution.subscribeConnectionStatus(listener),
     subscribeDeviceConnected: (listener) =>
       aiExecution.subscribeConnected(listener),
     uploadBaseUrl: env.VITE_API_URL,
@@ -428,6 +728,7 @@ export function createProductServices(options: {
       stopDocumentSync?.();
       agentOrigin?.scope.destroy();
       agent.dispose();
+      await releaseLocalAgent();
       await aiExecution.dispose();
       await drainLocal();
     },

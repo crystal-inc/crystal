@@ -1,14 +1,20 @@
 import {
   canAcceptChildInGraph,
-  cloneTextDocFragment,
   createStandaloneTextFragment,
   type BaseNode,
   type NodeComponents,
   type OptionalComponentKey,
 } from '@repo/engine/nodes';
+import { EditIntentRejectedError } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  AtomicError,
+  captureValueSourceResolutions,
+  reconcileValueSources,
+  type ValueSourceResolutionSnapshot,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
 import { writeScopeAllows } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
@@ -97,27 +103,6 @@ function opSubjectId(op: CrystalPatchOp): string | undefined {
   }
 }
 
-/**
- * A lossless copy of a live engine node for a cross-page move: every field as
- * the source graph already holds it, reparented, with the ONE live Y-type a
- * `BaseNode` shadow carries — `components.text.doc`, a `Y.XmlFragment` still
- * attached to the SOURCE `Y.Doc` — replaced by a fresh detached clone. A
- * `Y.XmlFragment` can have exactly one parent, so handing the source's own
- * fragment to `target.addNode` would be wrong regardless of whether the
- * target's text-write path happens to tolerate it today. Every other
- * component is already a plain, structurally-shared POJO (`scene/shadow.ts`),
- * so it needs no cloning to be written into a different `Y.Doc`.
- */
-function cloneNodeForMove(node: BaseNode, parentId: string | null): BaseNode {
-  return {
-    ...node,
-    parentId,
-    components: node.components.text
-      ? { ...node.components, text: { ...node.components.text, doc: cloneTextDocFragment(node.components.text.doc) } }
-      : node.components,
-  };
-}
-
 class Writer {
   readonly rejected: ApplyRejection[] = [];
   readonly createdRoots: string[] = [];
@@ -143,6 +128,11 @@ class Writer {
    */
   readonly renamePreps = new Map<CrystalPatchOp, { readonly originalName: string; readonly tempRenameFailed: boolean }>();
   applied = 0;
+  readonly changedTokenPaths = new Set<string>();
+  readonly writtenNodes = new Set<string>();
+  readonly tokenScopeRoots = new Set<string>();
+  tokenContextChanged = false;
+  tokenEnvironmentChanged = false;
 
   private readonly workspace: WorkspaceDoc;
   private readonly authority: ApplyAuthority;
@@ -183,6 +173,7 @@ class Writer {
     switch (op.op) {
       case 'baseFontSize':
         this.workspace.tokenStore.setBaseFontSize(op.value);
+        this.tokenEnvironmentChanged = true;
         this.applied += 1;
         return;
       case 'page':
@@ -229,6 +220,7 @@ class Writer {
     } catch (error) {
       return rejectAdd('engine-error', String(error));
     }
+    this.writtenNodes.add(node.id);
     if (node.parentId === null) this.createdRoots.push(node.id);
     this.applied += 1;
   }
@@ -286,6 +278,8 @@ class Writer {
         graph.updateComponent(op.id, key, next as never);
       }
     }
+    this.writtenNodes.add(op.id);
+    if (dirty.has('themeOverrides')) this.tokenScopeRoots.add(op.id);
     this.applied += 1;
   }
 
@@ -294,6 +288,7 @@ class Writer {
     if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
     if (found.node.type !== 'text') return this.reject(op, 'invalid-attrs', `"${op.id}" is not a Text node`, op.id);
     found.graph.updateComponent(op.id, 'text', { doc: createStandaloneTextFragment(op.doc) });
+    this.writtenNodes.add(op.id);
     this.applied += 1;
   }
 
@@ -316,30 +311,14 @@ class Writer {
         return this.reject(op, 'engine-error', String(error), op.id);
       }
     } else {
-      // Cross-page: clone the whole subtree losslessly (the engine's own BaseNode shadow,
-      // never a round trip through the Crystal attrs model — see `cloneNodeForMove`), add
-      // every node into the target graph PARENTS-FIRST, and remove the source subtree only
-      // once every add has landed. A failed add rolls back whatever already reached the
-      // target (the subtree root's `removeNode` cascades to its own new children there) and
-      // leaves the source completely untouched — the atomic never commits a half-moved
-      // subtree, whether it ultimately rolls the whole action back or not.
-      const subtree: BaseNode[] = [];
-      const visit = (id: string, parentId: string | null): void => {
-        const current = found.graph.getNode(id);
-        if (!current) return;
-        subtree.push(cloneNodeForMove(current, parentId));
-        for (const child of found.graph.getChildIds(id)) visit(child, id);
-      };
-      visit(op.id, op.parentId);
       try {
-        subtree.forEach((n, i) => target.addNode(n, n.parentId, i === 0 ? index : undefined));
+        target.transferSubtreeFrom(found.graph, op.id, op.parentId, index);
       } catch (error) {
-        target.removeNode(subtree[0]!.id);
         return this.reject(op, 'engine-error', String(error), op.id);
       }
-      found.graph.removeNode(op.id);
     }
     if (op.parentId === null) this.createdRoots.push(op.id);
+    if (op.pageId !== found.pageId || op.parentId !== found.node.parentId) this.tokenScopeRoots.add(op.id);
     this.applied += 1;
   }
 
@@ -495,6 +474,7 @@ class Writer {
   }
 
   tokenSet(op: Extract<CrystalPatchOp, { op: 'tokenSet' }>): void {
+    this.tokenContextChanged = true;
     const store = this.workspace.tokenStore;
     if (op.action === 'add') {
       const others = store.getSetOrder().filter((id) => id !== op.set.id);
@@ -525,7 +505,10 @@ class Writer {
     const located = store.getTokenAtPath(op.setId, path);
     if (located.kind === 'TokenNameConflict') return this.reject(op, 'engine-error', `token "${path}" is ambiguous in set "${op.setId}"`, `${op.setId}/${path}`);
     if (op.action === 'remove') {
-      if (located.kind === 'Found') store.removeToken(located.tokenId);
+      if (located.kind === 'Found') {
+        store.removeToken(located.tokenId);
+        this.changedTokenPaths.add(path);
+      }
       this.applied += 1;
       return;
     }
@@ -539,6 +522,7 @@ class Writer {
       ...(op.token.description === undefined ? {} : { description: op.token.description }),
     });
     if (!result.ok) return this.reject(op, 'engine-error', `token "${path}": ${JSON.stringify(result)}`, `${op.setId}/${path}`);
+    this.changedTokenPaths.add(path);
     this.applied += 1;
   }
 
@@ -556,6 +540,7 @@ class Writer {
    * leaving whatever was active before untouched rather than crashing.
    */
   themes(op: Extract<CrystalPatchOp, { op: 'themes' }>): void {
+    this.tokenContextChanged = true;
     const store = this.workspace.tokenStore;
     const wanted = new Map<string, CrystalThemeGroup>(op.groups.map((g) => [g.id, g]));
     for (const [id, group] of store.getTokenThemeGroups()) {
@@ -599,19 +584,79 @@ class Writer {
 
 export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
-  await workspace.atomic(options.label, () => {
-    writer.prepareTokenSetRenames(patch);
-    for (const op of patch) {
-      // One op's unexpected engine throw is that op's rejection, never the whole patch's:
-      // an escaping error would roll the entire atomic back. (A throw part-way through an
-      // op can leave that op's earlier writes in place — Yjs has no nested rollback — so
-      // each op validates before it writes, and this guard is the backstop.)
-      try {
-        writer.dispatch(op);
-      } catch (error) {
-        writer.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
+  const sourceNodes: { pageId: string; nodeId: string }[] = [];
+  const refreshSourceIndex = () => {
+    if (sourceNodes.length === 0) return;
+    const index = workspace.valueSourceIndex;
+    for (const { pageId, nodeId } of sourceNodes)
+      index.refreshNode(pageId, nodeId, workspace.getPage(pageId)?.sceneGraph);
+  };
+  try {
+    await workspace.atomic(options.label, () => {
+      const before: ValueSourceResolutionSnapshot | null = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes')
+        ? captureValueSourceResolutions(workspace)
+        : null;
+      writer.prepareTokenSetRenames(patch);
+      for (const op of patch) {
+        // One op's unexpected engine throw is that op's rejection, never the whole patch's:
+        // an escaping error would roll the entire atomic back. (A throw part-way through an
+        // op can leave that op's earlier writes in place — Yjs has no nested rollback — so
+        // each op validates before it writes, and this guard is the backstop.)
+        try {
+          writer.dispatch(op);
+        } catch (error) {
+          writer.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
+        }
       }
-    }
-  });
+      // A local theme or reparent changes the context inherited by the subtree, not only its owner.
+      // Resolve those consumers through the same canonical source pipeline as UI edits.
+      for (const rootId of writer.tokenScopeRoots) {
+        const found = writer.locate(rootId);
+        if (!found) continue;
+        writer.writtenNodes.add(rootId);
+        for (const node of found.graph.getDescendants(rootId)) writer.writtenNodes.add(node.id);
+      }
+      // Compact graph hooks arrive after commit. Resolve against the sources authored
+      // in this transaction, never the previous index entries (or an empty new-node index).
+      for (const nodeId of writer.writtenNodes) {
+        const found = writer.locate(nodeId);
+        if (found) sourceNodes.push({ pageId: found.pageId, nodeId });
+      }
+      refreshSourceIndex();
+      // Settle Token changes against the final patch state, in the same undo/update.
+      if (writer.tokenEnvironmentChanged) reconcileValueSources(workspace, { kind: 'environment' });
+      else if (writer.tokenContextChanged && before !== null) reconcileValueSources(workspace, { kind: 'context', before });
+      else if (writer.changedTokenPaths.size > 0) reconcileValueSources(workspace, { kind: 'paths', paths: writer.changedTokenPaths });
+      // New/replaced consumers need resolution even when their Tokens did not change.
+      // Use the exact-owner index: inserting a section never walks the existing scene.
+      if (!writer.tokenEnvironmentChanged) {
+        const index = workspace.valueSourceIndex;
+        const consumers = sourceNodes.flatMap(({ pageId, nodeId }) =>
+          index.getConsumersForNode(pageId, nodeId));
+        if (consumers.length > 0) reconcileValueSources(workspace, { kind: 'consumers', consumers });
+      }
+    });
+  } catch (error) {
+    // A rejected authored binding is repairable input only after the whole write
+    // is known to be rolled back. Storage/rollback failures remain exceptions.
+    if (
+      !(error instanceof AtomicError) || !error.rolledBack ||
+      !(error.cause instanceof EditIntentRejectedError) ||
+      error.cause.intent.kind !== 'set-binding-source' ||
+      error.cause.decision.reason !== 'unsupported'
+    ) throw error;
+    const { target, binding } = error.cause.intent;
+    const id = target.kind === 'node' ? target.nodeId : target.instanceId;
+    const message = `Invalid binding ${JSON.stringify(binding)} on ${id}: the target is unsupported. Check the target and collection referenceId; nothing was written.`;
+    return {
+      applied: 0,
+      rejected: patch.map((op) => ({ op, ...(opSubjectId(op) === undefined ? {} : { id: opSubjectId(op) }), reason: 'invalid-attrs', message })),
+      createdRootIds: [],
+    };
+  } finally {
+    // A failed atomic may roll its nodes back. The index must follow that actual
+    // state too; this bounded refresh performs no document writes or notifications.
+    refreshSourceIndex();
+  }
   return { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots };
 }

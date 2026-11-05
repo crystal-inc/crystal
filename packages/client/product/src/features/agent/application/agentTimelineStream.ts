@@ -14,6 +14,7 @@ export type AgentStreamConnection =
   | 'connecting'
   | 'live'
   | 'reconnecting'
+  | 'lost'
   | 'closed';
 export interface AgentPendingTurn {
   readonly turnId: string;
@@ -39,7 +40,7 @@ export const EMPTY_AGENT_TIMELINE_SNAPSHOT: AgentTimelineSnapshot = {
   pending: [],
 };
 export const AGENT_STREAM_RECONNECT_DELAYS_MS: readonly number[] = [
-  250, 500, 1_000, 2_000, 5_000,
+  250, 1_000, 2_000, 5_000,
 ];
 /** Answers that will not change by asking again: the session is gone or no longer ours. */
 const FINAL_CODES = new Set([
@@ -70,6 +71,7 @@ export interface AgentTimelineStream {
   subscribe(listener: () => void): () => void;
   /** Accepted events only; the timeline snapshot has advanced before each callback. */
   subscribeEvents(listener: (event: AgentSessionEvent) => void): () => void;
+  retryConnection(): void;
   notePending(turn: AgentPendingTurn): void;
   dispose(): void;
 }
@@ -160,9 +162,9 @@ function activeCanvasTargetsAfterEvent(
 
 /**
  * One session's event log, followed live: opens `events(sinceSeq)`, folds what arrives, and on a
- * dropped or ended stream reopens from the last `seq` it folded (backoff 250 ms → 5 s, reset by any
- * event). The fold ignores re-delivered seqs, so a resume never doubles anything. A final answer
- * (`AGENT_NOT_FOUND`, `AGENT_ACCESS_DENIED`, …) closes it instead of retrying forever.
+ * dropped or ended stream retries from the last folded `seq` with bounded backoff (250 ms → 5 s).
+ * Only new durable events reset retries; replay/control frames cannot hide a broken connection.
+ * Re-delivered seqs are ignored. Exhaustion exposes Retry; final access failures close the stream.
  */
 export function createAgentTimelineStream(input: {
   open: OpenAgentEvents;
@@ -247,7 +249,11 @@ export function createAgentTimelineStream(input: {
   };
   const setConnection = (connection: AgentStreamConnection): void => {
     if (snapshot.connection !== connection) {
-      if (connection === 'reconnecting' || connection === 'closed') {
+      if (
+        connection === 'reconnecting' ||
+        connection === 'lost' ||
+        connection === 'closed'
+      ) {
         const { readyAtMs: _readyAtMs, ...unready } = snapshot;
         // Reconnect keeps ongoing scopes for replay reconciliation. Permanent
         // closure revokes them so a late consumer cannot acquire dead activity.
@@ -302,8 +308,28 @@ export function createAgentTimelineStream(input: {
     for (const listener of [...eventListeners]) listener(event);
   };
 
+  let failures = 0;
+  let retryWait: (() => void) | null = null;
+  const waitForReconnect = async (ms?: number): Promise<void> => {
+    if (controller.signal.aborted) return;
+    const waiting = new AbortController();
+    const wake = () => waiting.abort();
+    retryWait = wake;
+    controller.signal.addEventListener('abort', wake, { once: true });
+    try {
+      if (ms === undefined)
+        await new Promise<void>((resolve) =>
+          waiting.signal.addEventListener('abort', () => resolve(), {
+            once: true,
+          }),
+        );
+      else await sleep(ms, waiting.signal);
+    } finally {
+      if (retryWait === wake) retryWait = null;
+      controller.signal.removeEventListener('abort', wake);
+    }
+  };
   void (async () => {
-    let failures = 0;
     while (!controller.signal.aborted) {
       try {
         caughtUp = false;
@@ -313,11 +339,15 @@ export function createAgentTimelineStream(input: {
         );
         setConnection('live');
         for await (const event of events) {
-          failures = 0;
           if ('kind' in event) {
             // The `caught-up` control item; a `stream.ready` on this connection may already have certified it.
             if (!caughtUp) markCaughtUp(now());
-          } else apply(event);
+          } else {
+            const previousSeq = snapshot.timeline.lastSeq;
+            apply(event);
+            // Replayed/control items only prove transport opened; new progress rearms retries.
+            if (snapshot.timeline.lastSeq > previousSeq) failures = 0;
+          }
         }
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -331,17 +361,27 @@ export function createAgentTimelineStream(input: {
       if (controller.signal.aborted) return;
       caughtUp = false;
       notify({ kind: 'disconnected' });
-      setConnection('reconnecting');
-      await sleep(
-        delays[Math.min(failures, delays.length - 1)] ?? 5_000,
-        controller.signal,
-      );
-      failures += 1;
+      if (failures >= delays.length) {
+        setConnection('lost');
+        await waitForReconnect();
+      } else {
+        setConnection('reconnecting');
+        const delay = delays[failures++]!;
+        await waitForReconnect(delay);
+      }
     }
   })();
 
   return {
     getSnapshot: () => snapshot,
+    retryConnection() {
+      if (controller.signal.aborted || snapshot.connection === 'closed') return;
+      failures = 0;
+      if (retryWait) {
+        setConnection('reconnecting');
+        retryWait();
+      }
+    },
     observe(listener) {
       observers.add(listener);
       for (const event of [

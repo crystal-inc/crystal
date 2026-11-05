@@ -1,16 +1,18 @@
 import {
   TOKENS_FIXTURE,
+  TOKENS_LIBRARY_SETS,
   applyTokenFromMenu,
+  editTableCell,
   libraryNumberText,
   libraryTokenOfType,
-  openTokenForm,
   openTokensPanel,
   prepareTokensLibrary,
   runTokensCase,
-  saveTokenForm,
+  showTableSet,
   selectNode,
   waitForPropertyValue,
   waitForTokenBinding,
+  withTokensTable,
 } from './_tokensTestKit.ts';
 
 const SIZING = libraryTokenOfType('sizing').path;
@@ -31,9 +33,10 @@ describe('editor tokens — persistence', () => {
       await waitForTokenBinding(harness, 'Width', SIZING);
       await waitForPropertyValue(harness, 'Width', libraryNumberText(SIZING));
 
-      const form = await openTokenForm(harness, SIZING);
-      await (await form.property('Value')).typeValue('112');
-      await saveTokenForm(form);
+      await withTokensTable(harness, async () => {
+        await showTableSet(harness, TOKENS_LIBRARY_SETS.core.name);
+        await editTableCell(harness, `Value of ${SIZING}`, '112');
+      });
       await waitForPropertyValue(harness, 'Width', '112');
       await waitForTokenBinding(harness, 'Width', SIZING);
     });

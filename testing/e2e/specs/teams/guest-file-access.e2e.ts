@@ -23,6 +23,66 @@ import {
   TEAMS_TIMEOUT,
 } from '../../harness/teams/catalog.ts';
 
+async function waitForShareTriggerFocus(
+  ui: ReturnType<typeof teamsUi>,
+  name: string,
+  message: string,
+) {
+  type FocusObservation = {
+    focused: boolean;
+    candidates: number;
+    triggerDisabled: boolean | null;
+    active: {
+      tagName: string | null;
+      role: string | null;
+      label: string | null;
+      buttonText: string | null;
+    };
+  };
+  let first: FocusObservation | undefined;
+  let last: FocusObservation | undefined;
+  try {
+    await ui.driver.waitUntil(
+      async () => {
+        last = await ui.driver.execute((name: string) => {
+          const buttons = Array.from(
+            document.querySelectorAll('button'),
+          ).filter(
+            (button) =>
+              (button.getAttribute('aria-label') === name ||
+                (!button.hasAttribute('aria-label') &&
+                  button.textContent?.trim() === name)) &&
+              button.getClientRects().length > 0,
+          );
+          const active = document.activeElement;
+          return {
+            focused: buttons.length === 1 && active === buttons[0],
+            candidates: buttons.length,
+            triggerDisabled: buttons[0]?.disabled ?? null,
+            active: {
+              tagName: active?.tagName ?? null,
+              role: active?.getAttribute('role') ?? null,
+              label: active?.getAttribute('aria-label') ?? null,
+              // Never capture body text or form values in failure artifacts.
+              buttonText:
+                active instanceof HTMLButtonElement
+                  ? (active.textContent?.trim().slice(0, 128) ?? null)
+                  : null,
+            },
+          };
+        }, name);
+        first ??= last;
+        return last.focused;
+      },
+      { timeout: TEAMS_TIMEOUT, timeoutMsg: message },
+    );
+  } catch (cause) {
+    throw new Error(`${message}; focus=${JSON.stringify({ first, last })}`, {
+      cause,
+    });
+  }
+}
+
 describe('Teams guest access', () => {
   it('editor Share opens; nested invitation contains Tab focus; Escape closes only invitation and restores Share focus', async () => {
     await createTeamsOwner();
@@ -47,32 +107,19 @@ describe('Teams guest access', () => {
       .$('[aria-label="Invite to resource"]')
       .waitForDisplayed({ reverse: true, timeout: TEAMS_TIMEOUT });
     await ui.screen('Share');
-    await ui.driver.waitUntil(
-      () =>
-        ui.driver.execute(
-          () =>
-            document.activeElement?.textContent?.trim() === 'Invite by email',
-        ),
-      {
-        timeout: TEAMS_TIMEOUT,
-        timeoutMsg:
-          'Nested invitation Escape must restore its actual Share trigger focus',
-      },
+    await waitForShareTriggerFocus(
+      ui,
+      'Invite by email',
+      'Nested invitation Escape must restore its actual Share trigger focus',
     );
     await ui.press('Escape');
     await ui.driver
       .$('[aria-label="Share"][role="dialog"]')
       .waitForDisplayed({ reverse: true, timeout: TEAMS_TIMEOUT });
-    await ui.driver.waitUntil(
-      () =>
-        ui.driver.execute(
-          () => document.activeElement?.textContent?.trim() === 'Share',
-        ),
-      {
-        timeout: TEAMS_TIMEOUT,
-        timeoutMsg:
-          'Outer Share Escape must restore its actual editor Share trigger focus',
-      },
+    await waitForShareTriggerFocus(
+      ui,
+      'Share',
+      'Outer Share Escape must restore its actual editor Share trigger focus',
     );
   });
 
@@ -249,8 +296,11 @@ describe('Teams read-only authority through public editor actions', () => {
         email: `readonly-${id}@crystal.test`,
         password: `Pass-${id}`,
       };
-      await createConfirmedE2EAccount(credentials, viewer);
-      await switchE2EAccount(credentials);
+      const confirmedViewer = await createConfirmedE2EAccount(
+        credentials,
+        viewer,
+      );
+      await switchE2EAccount(confirmedViewer);
       await ui.openLink(viewLink);
       await ui.control('Share').waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       await ui.driver.waitUntil(

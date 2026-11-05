@@ -20,7 +20,7 @@ use super::{
     compute_node_export_geometry, export_encoded_format, parent_world_matrix,
     region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
     ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
-    PREVIEW_JPEG_QUALITY,
+    PREVIEW_JPEG_QUALITY, SelectionExportRequest, selection_export_bounds, outward_device_geometry,
 };
 use crate::export::framing::ExportFraming;
 use crate::render::engine::frame::remaining_budget_ms;
@@ -48,6 +48,7 @@ const ROOT_ID_ADMISSION_BYTES: usize = 16;
 enum ExportRootSelection {
     Single(u32),
     Document,
+    Selection,
 }
 
 #[derive(Clone, Copy)]
@@ -199,6 +200,23 @@ impl RenderState {
         )
     }
 
+    /// Paint selected subtrees into one retained surface, with export-owned text framing.
+    pub fn begin_selection_export(&mut self, request: SelectionExportRequest) -> ExportRequestId {
+        self.begin_selection_export_with_text_budget(request, DEFAULT_EXPORT_TEXT_WORKING_BYTES)
+    }
+
+    pub fn begin_selection_export_with_text_budget(
+        &mut self,
+        request: SelectionExportRequest,
+        text_working_bytes: usize,
+    ) -> ExportRequestId {
+        self.accept_export_with(
+            ExportRequest::Selection(request),
+            self.modifiers.clone(),
+            export_text_working_bytes(text_working_bytes),
+        )
+    }
+
     /// ENQUEUE an export of the complete ordered root list through the same
     /// resource preparation, offscreen paint and encoder as node export.
     /// `viewport_*` is a world-to-screen camera, so this never observes the live
@@ -250,11 +268,12 @@ impl RenderState {
             let id = accepted.id;
             let start = {
                 let shapes = self.pool.pinned(&accepted.pin);
-                match accepted.request {
+                match &accepted.request {
                     ExportRequest::Node(request) => {
-                        self.node_export_start(&shapes, &accepted.modifiers, request)
+                        self.node_export_start(&shapes, &accepted.modifiers, *request)
                     }
-                    ExportRequest::Region(request) => self.region_export_start(request),
+                    ExportRequest::Region(request) => self.region_export_start(*request),
+                    ExportRequest::Selection(request) => self.selection_export_start(&shapes, &accepted.modifiers, request),
                 }
             };
             let Some(start) = start else {
@@ -327,6 +346,8 @@ impl RenderState {
                     base,
                     device: raster_geometry.device,
                     paint_clip: Some(raster_geometry.exact_clip),
+                    // Slice bytes use its own crop axes, including rotated Slices.
+                    node_geometry: Some([0, 0, raster_geometry.device.0, raster_geometry.device.1]),
                 },
                 paint_scale: scale,
                 clear,
@@ -368,6 +389,44 @@ impl RenderState {
         })
     }
 
+    fn selection_export_start(
+        &self,
+        pool: &dyn crate::scene::shapes_pool::ShapeSource,
+        modifiers: &Modifiers,
+        request: &SelectionExportRequest,
+    ) -> Option<ExportStart> {
+        if !request.scale.is_finite()
+            || request.scale <= 0.0
+            || export_encoded_format(request.format).is_none()
+        {
+            return None;
+        }
+        let (x, y, w, h) = selection_export_bounds(
+            pool,
+            modifiers,
+            &EmptyTextLayoutProvider,
+            &request.node_ids,
+            request.contents_only,
+        )?;
+        outward_device_geometry(x, y, w, h, request.scale)?;
+        Some(ExportStart {
+            roots: ExportRootSelection::Selection,
+            modifiers: modifiers.clone(),
+            framing: ExportFramingPlan::Selection {
+                scale: request.scale,
+                contents_only: request.contents_only,
+            },
+            paint_scale: request.scale,
+            clear: if request.format == EXPORT_FORMAT_JPEG {
+                Color::WHITE
+            } else {
+                Color::TRANSPARENT
+            },
+            format: request.format,
+            quality: request.quality,
+        })
+    }
+
     /// The region twin of [`RenderState::node_export_start`].
     fn region_export_start(&self, request: RegionExportRequest) -> Option<ExportStart> {
         let background_rgb = request.background_rgb;
@@ -390,6 +449,7 @@ impl RenderState {
                 base,
                 device: geometry.device,
                 paint_clip: None,
+                node_geometry: None,
             },
             paint_scale: geometry.factor,
             clear,
@@ -432,6 +492,10 @@ impl RenderState {
                     &single[..]
                 }
                 ExportRootSelection::Document => shapes.roots(),
+                ExportRootSelection::Selection => match &accepted.request {
+                    ExportRequest::Selection(request) => request.node_ids.as_slice(),
+                    _ => unreachable!("selection roots belong to a selection request"),
+                },
             };
             materialize_export_roots(borrowed, RASTER_RESOURCE_SNAPSHOT_BYTES)
                 .map_err(ExportJobBuildError::Export)?
@@ -488,6 +552,7 @@ impl RenderState {
             asset_id_set: std::collections::HashSet::new(),
             font_family_ids: Vec::new(),
             font_family_id_set: std::collections::HashSet::new(),
+            node_geometry: None,
             bytes: None,
             failure: None,
         };
@@ -508,7 +573,34 @@ impl RenderState {
                 base,
                 device,
                 paint_clip,
-            } => (*base, *device, *paint_clip),
+                node_geometry,
+            } => {
+                job.node_geometry = *node_geometry;
+                (*base, *device, *paint_clip)
+            }
+            ExportFramingPlan::Selection {
+                scale,
+                contents_only,
+            } => {
+                let shapes = self.pool.pinned(&job.pin);
+                let Some((x, y, w, h)) = selection_export_bounds(
+                    &shapes,
+                    &job.modifiers,
+                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    &job.roots,
+                    *contents_only,
+                ) else {
+                    return false;
+                };
+                let Some((left, top, width, height)) = outward_device_geometry(x, y, w, h, *scale)
+                else {
+                    return false;
+                };
+                job.node_geometry = Some([left, top, width, height]);
+                let base = Matrix::scale((*scale, *scale))
+                    * Matrix::translate((-(left as f32 / *scale), -(top as f32 / *scale)));
+                (base, (width, height), None)
+            }
             ExportFramingPlan::Node {
                 id,
                 scale,
@@ -525,6 +617,7 @@ impl RenderState {
                 ) else {
                     return false;
                 };
+                job.node_geometry = Some([device_left, device_top, dw, dh]);
                 let origin_x = device_left as f32 / *scale;
                 let origin_y = device_top as f32 / *scale;
                 let parent_world = parent_world_matrix(&shapes, &job.modifiers, *id);
@@ -589,7 +682,10 @@ impl RenderState {
                     .take_active()
                     .expect("finished active export");
                 let outcome = match job.bytes.take() {
-                    Some(bytes) => ExportOutcome::Completed(bytes),
+                    Some(bytes) => ExportOutcome::Completed(super::RasterExportArtifact {
+                        bytes,
+                        node_geometry: job.node_geometry,
+                    }),
                     None => match job.failure {
                         Some(ExportJobFailure::ResourceLimit) => ExportOutcome::ResourceLimit,
                         Some(ExportJobFailure::ResourceBytes) => ExportOutcome::ResourceBytes,
@@ -1093,7 +1189,7 @@ impl RenderState {
             if job.effective_override_laid_out < job.effective_override_text.len() {
                 return;
             }
-            if matches!(&job.framing, ExportFramingPlan::Node { .. })
+            if matches!(&job.framing, ExportFramingPlan::Node { .. } | ExportFramingPlan::Selection { .. })
                 && !self.finalize_export_framing(job)
             {
                 job.surface = None;
@@ -1117,6 +1213,11 @@ impl RenderState {
             return;
         };
         {
+            let selection = match &job.framing {
+                ExportFramingPlan::Selection { contents_only, .. } => Some(*contents_only),
+                _ => None,
+            };
+            let union_geometry = job.node_geometry;
             let shapes = self.pool.pinned(&job.pin);
             let ExportJob {
                 roots,
@@ -1165,7 +1266,51 @@ impl RenderState {
                 *cleared = true;
             }
             while *painted_roots < roots.len() {
-                let end = (*painted_roots + EXPORT_PAINT_ROOTS_PER_SLICE).min(roots.len());
+                let count = if selection.is_some() {
+                    1
+                } else {
+                    EXPORT_PAINT_ROOTS_PER_SLICE
+                };
+                let end = (*painted_roots + count).min(roots.len());
+                let selected_base;
+                let root_base = if selection.is_some() {
+                    selected_base =
+                        *base * parent_world_matrix(&shapes, modifiers, roots[*painted_roots]);
+                    &selected_base
+                } else {
+                    &*base
+                };
+                canvas.save();
+                if selection == Some(true) {
+                    // Each ordinary Node export crops on its outward integer surface.
+                    // Preserve that crop when several nodes share this surface.
+                    let Some((left, top, width, height)) = compute_node_export_geometry(
+                        &shapes,
+                        modifiers,
+                        &text,
+                        roots[*painted_roots],
+                        *paint_scale,
+                        true,
+                    ) else {
+                        canvas.restore();
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    };
+                    let [union_left, union_top, _, _] =
+                        union_geometry.expect("selection framing is final");
+                    canvas.reset_matrix();
+                    canvas.clip_rect(
+                        Rect::from_xywh(
+                            (left - union_left) as f32,
+                            (top - union_top) as f32,
+                            width as f32,
+                            height as f32,
+                        ),
+                        ClipOp::Intersect,
+                        false,
+                    );
+                }
                 let paint_result = try_paint_export_root_slice(
                     canvas,
                     &shapes,
@@ -1174,9 +1319,10 @@ impl RenderState {
                     &instances,
                     &text,
                     &roots[*painted_roots..end],
-                    base,
+                    root_base,
                     *paint_scale,
                 );
+                canvas.restore();
                 if let Err(error) = paint_result {
                     job.failure = Some(match error {
                         crate::render::paint::PaintWalkError::Cycle => ExportJobFailure::SceneCycle,

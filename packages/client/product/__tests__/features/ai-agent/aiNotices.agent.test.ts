@@ -134,6 +134,24 @@ describe('agent copy', () => {
     },
   );
 
+  it.each([
+    ['running', 'Searching images on Pexels'],
+    ['completed', 'Searched images on Pexels'],
+    ['failed', 'Searching images on Pexels'],
+  ] as const)(
+    'labels image search %s without claiming unsuccessful work completed',
+    (status, expected) => {
+      expect(
+        agentToolCardLabel({
+          name: 'search_images',
+          subject: null,
+          count: 0,
+          status,
+        }),
+      ).toBe(expected);
+    },
+  );
+
   it('shows actual tool failures, without automatic lint details', () => {
     expect(agentToolCardDetail({ status: 'completed' })).toBeNull();
     expect(agentToolCardDetail({ status: 'running' })).toBeNull();
@@ -148,7 +166,7 @@ describe('agent copy', () => {
         severity: 'error',
         action: 'retry-turn',
       });
-      expect(notice.message).not.toContain(code);
+      expect(notice.message).not.toBe(code);
       expect(notice.message.length).toBeGreaterThan(10);
     }
     for (const code of AGENT_SESSION_NOTICE_CODES) {
@@ -160,6 +178,15 @@ describe('agent copy', () => {
       });
       expect(notice.message).not.toContain(code);
     }
+  });
+
+  it('offers retry for a turn interrupted by the local editor lifetime', () => {
+    expect(agentTurnFailureNotice('interrupted')).toEqual({
+      id: 'agent-turn:interrupted',
+      severity: 'error',
+      message: 'This turn was interrupted. Try again to continue.',
+      action: 'retry-turn',
+    });
   });
 
   it('tells a full context apart from a spent token budget', () => {

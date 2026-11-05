@@ -35,7 +35,7 @@ describe('useViewportStore — animation', () => {
   }
 
   it('animateTo lands on target after duration', () => {
-    const startScale = useViewportStore.getState().scale; // DEFAULT_VIEWPORT (1.25)
+    const startScale = useViewportStore.getState().scale; // DEFAULT_VIEWPORT
     useViewportStore.getState().animateTo({ x: 100, y: 200, scale: 2 }, 200);
     // First scheduled frame fires with p = 0 → still at start.
     tick(0);
