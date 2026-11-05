@@ -61,7 +61,15 @@ export async function localClientCredential(
     if (!isJsonObject(error) || error.code !== 'EEXIST') throw error;
   }
   await chmod(path, 0o600);
-  const token = (await readFile(path, 'utf8')).trim();
+  return readLocalClientCredential(dataDirectory);
+}
+
+export async function readLocalClientCredential(
+  dataDirectory: string,
+): Promise<string> {
+  const token = (
+    await readFile(join(dataDirectory, 'client-token'), 'utf8')
+  ).trim();
   if (!/^[\w-]{43}$/.test(token))
     throw new Error('MCP_CLIENT_CREDENTIAL_INVALID');
   return token;

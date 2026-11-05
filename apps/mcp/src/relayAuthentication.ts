@@ -10,12 +10,16 @@ export function relayClientToken(credential: string, relayId: string): string {
     .digest('base64url');
 }
 
-export async function authenticateRelay(
+/** Inspect a relay's signed identity even if it uses a different protocol.
+ * This does not grant a bearer to an incompatible listener. */
+export async function probeRelay(
   config: LocalConfiguration,
   credential: string,
   origin: string,
   signal?: AbortSignal,
-): Promise<{ clientToken: string; relayId: string } | undefined> {
+): Promise<
+  { protocolVersion: number; relayId: string } | 'missing' | undefined
+> {
   try {
     const challenge = randomBytes(32).toString('base64url');
     const response = await fetch(origin + '/health?challenge=' + challenge, {
@@ -31,7 +35,8 @@ export async function authenticateRelay(
       !isJsonObject(status) ||
       status.origin !== origin ||
       status.apiOrigin !== config.apiOrigin ||
-      status.protocolVersion !== RELAY_PROTOCOL_VERSION ||
+      typeof status.protocolVersion !== 'number' ||
+      !Number.isInteger(status.protocolVersion) ||
       !Array.isArray(status.hostOrigins) ||
       !status.hostOrigins.every((value) => typeof value === 'string') ||
       typeof status.relayId !== 'string' ||
@@ -60,12 +65,36 @@ export async function authenticateRelay(
     )
       return undefined;
     return {
-      clientToken: relayClientToken(credential, status.relayId),
+      protocolVersion: status.protocolVersion,
       relayId: status.relayId,
     };
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof TypeError &&
+      isJsonObject(error.cause) &&
+      error.cause.code === 'ECONNREFUSED'
+    )
+      return 'missing';
     return undefined;
   }
+}
+
+export async function authenticateRelay(
+  config: LocalConfiguration,
+  credential: string,
+  origin: string,
+  signal?: AbortSignal,
+): Promise<{ clientToken: string; relayId: string } | undefined> {
+  const identity = await probeRelay(config, credential, origin, signal);
+  if (
+    typeof identity !== 'object' ||
+    identity.protocolVersion !== RELAY_PROTOCOL_VERSION
+  )
+    return undefined;
+  return {
+    clientToken: relayClientToken(credential, identity.relayId),
+    relayId: identity.relayId,
+  };
 }
 
 /** Covers every SDK request, including background SSE retries and DELETE. */
