@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { ProductAccessProvider } from '@/features/product-access/ProductAccessProvider';
 import {
@@ -49,7 +50,47 @@ it('default-denies cloud capabilities and distinguishes offline identity from a 
   expect(screen.getByText('pro')).toBeTruthy();
 });
 
-it('can retry an unchanged verified access after a temporary failure', async () => {
+it('keeps verified access mounted through a temporary re-check failure', async () => {
+  const { ProductAccessBoundary } =
+    await import('@/features/product-access/ProductAccessBoundary');
+  const { signedInProductAuth } = await import('../auth/_testProductRuntime');
+  const { fireEvent, act } = await import('@testing-library/react');
+  const { vi } = await import('vitest');
+  const value = {
+    schemaVersion: 1 as const,
+    userId: 'test-user',
+    edition: 'pro' as const,
+    revision: '1',
+  };
+  const read = vi.fn(async () => value);
+  const auth = { ...signedInProductAuth(), access: { read } };
+  let mounts = 0;
+  function Product() {
+    const [id] = useState(() => ++mounts);
+    return <p>Product ready {id}</p>;
+  }
+  render(
+    <ProductAccessBoundary auth={auth}>{() => <Product />}</ProductAccessBoundary>,
+  );
+  await screen.findByText('Product ready 1');
+  for (const failure of [
+    new Error('Network unavailable'),
+    Object.assign(new Error('Could not verify product access'), {
+      status: 500,
+    }),
+  ]) {
+    read.mockRejectedValueOnce(failure);
+    await act(async () => {
+      fireEvent(window, new Event('focus'));
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(read.mock.calls.length));
+    expect(screen.getByText('Product ready 1')).toBeTruthy();
+  }
+  expect(mounts).toBe(1);
+});
+
+it('shows a refused re-check and can retry it', async () => {
   const { ProductAccessBoundary } =
     await import('@/features/product-access/ProductAccessBoundary');
   const { signedInProductAuth } = await import('../auth/_testProductRuntime');
@@ -69,7 +110,11 @@ it('can retry an unchanged verified access after a temporary failure', async () 
     </ProductAccessBoundary>,
   );
   await screen.findByText('Product ready');
-  read.mockRejectedValueOnce(new Error('Network unavailable'));
+  read.mockRejectedValueOnce(
+    Object.assign(new Error('Could not verify product access'), {
+      status: 403,
+    }),
+  );
   fireEvent(window, new Event('focus'));
   await screen.findByText('Crystal could not verify product access.');
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));

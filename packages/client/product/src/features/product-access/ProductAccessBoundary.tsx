@@ -5,6 +5,7 @@ import type { ProductAuthService } from '@/composition';
 import { getClientHost } from '@/platform';
 import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
 import { createProductAccessApi } from './productAccessApi';
+import { isTransientProductAccessFailure } from './productAccessFailure';
 import {
   ProductAccessProvider,
   type ProductRuntimeContext,
@@ -80,8 +81,18 @@ export function ProductAccessBoundary({
         transitions?.verified();
         setState({ access: latest });
       } catch (error) {
-        if (alive && ticket === epoch && !current.signal.aborted)
-          setState({
+        if (!alive || ticket !== epoch || current.signal.aborted) return;
+        // A periodic re-check that fails transiently (a server error, the
+        // network) keeps the access already verified: replacing it would
+        // unmount every product service and reopen the workspace, and the
+        // next check runs on the interval, on focus or when back online.
+        if (
+          latest &&
+          auth.session.getSnapshot().status === 'authenticated' &&
+          isTransientProductAccessFailure(error)
+        )
+          return;
+        setState({
             error:
               error instanceof Error
                 ? error
