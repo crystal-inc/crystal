@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
+import { RealtimeAuthorSchema } from '../workspace-realtime/author';
+import { HostedAgentDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
 import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
@@ -72,6 +75,12 @@ const UpdatePartSchema = z
   })
   .strict()
   .refine((part) => part.index < part.count, 'Part index out of range');
+// Present on the last frame of a live commit, absent for catch-up deltas.
+export const LocalAgentDocumentCommitSchema = AgentCanvasCommitReceiptSchema.extend({
+  author: RealtimeAuthorSchema,
+});
+export type LocalAgentDocumentCommit = z.infer<typeof LocalAgentDocumentCommitSchema>;
+
 export type LocalAgentUpdatePart = z.infer<typeof UpdatePartSchema>;
 
 /** `update` cut into parts of at most `partBytes` (views, not copies); one part when it fits. */
@@ -306,6 +315,23 @@ const RenderImagesSchema = z
 
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
+  z.object({
+    op: z.literal('hosted-document'),
+    documentId: LocalAiIdSchema,
+    libraryId: LocalAiIdSchema.optional(),
+    request: HostedAgentDocumentRequestSchema,
+  }).strict(),
+  z.object({
+    op: z.literal('hosted-access'),
+    documentId: LocalAiIdSchema,
+    libraryId: LocalAiIdSchema.optional(),
+  }).strict(),
+  z.object({
+    op: z.literal('hosted-image'),
+    documentId: LocalAiIdSchema,
+    libraryId: LocalAiIdSchema.optional(),
+    hash: z.string().min(1).max(512),
+  }).strict(),
   z
     .object({
       op: z.literal('image-search'),
@@ -535,6 +561,12 @@ export type LocalAgentImageSearchResult = z.infer<
 >;
 
 export const LocalAgentEditorResultSchema = z.union([
+  z.object({ op: z.literal('hosted-document'), result: HostedAgentDocumentResultSchema }).strict(),
+  z.object({ op: z.literal('hosted-access'), role: z.enum(['viewer', 'editor']).nullable() }).strict(),
+  z.object({
+    op: z.literal('hosted-image'),
+    bytesBase64: base64(LOCAL_AGENT_LIMITS.editorResponseBytes).nullable(),
+  }).strict(),
   LocalAgentImageSearchResultSchema,
   LocalAgentBrowserResultSchema,
   LocalAgentProjectPreviewResultSchema,
@@ -557,6 +589,9 @@ export const LocalAgentEditorErrorSchema = z
       'capture-busy',
       'capture-failed',
       'capture-timeout',
+      'document-conflict',
+      'document-access-denied',
+      'document-write-rejected',
     ]),
     detail: EditorTextSchema,
   })
@@ -700,10 +735,8 @@ const ProviderControlEnvelopeSchema = z
           kind: z.literal('document-open'),
           documentId: LocalAiIdSchema,
           libraryId: LocalAiIdSchema.optional(),
-          snapshot: base64(LOCAL_AGENT_LIMITS.frameBytes).refine(
-            (value) => value.length > 0,
-            'Snapshot is empty',
-          ),
+          snapshot: base64(LOCAL_AGENT_LIMITS.frameBytes),
+          hosted: z.literal(true).optional(),
         })
         .strict(),
       z
@@ -744,6 +777,7 @@ const ProviderControlEnvelopeSchema = z
           kind: z.literal('document-close'),
           documentId: LocalAiIdSchema,
           libraryId: LocalAiIdSchema.optional(),
+          preserveTurns: z.literal(true).optional(),
         })
         .strict(),
       // Long-lived: agent writes stream back until the helper retires or a new subscriber replaces it.
@@ -755,6 +789,7 @@ const ProviderControlEnvelopeSchema = z
           libraryId: LocalAiIdSchema.optional(),
           update: base64(LOCAL_AGENT_LIMITS.frameBytes),
           part: UpdatePartSchema.optional(),
+          commit: LocalAgentDocumentCommitSchema.optional(),
         })
         .strict(),
       z.object({ kind: z.literal('document-subscription-end') }).strict(),
@@ -800,6 +835,11 @@ const ProviderControlEnvelopeSchema = z
       value.payload.codex !== undefined ||
       value.payload.claude !== undefined,
     'At least one verified provider binding is required',
+  )
+  .refine(
+    ({ payload }) => payload.kind !== 'document-open' ||
+      (payload.hosted ? payload.snapshot === '' : payload.snapshot.length > 0),
+    'Local documents need a snapshot and Hosted documents use the live authority.',
   )
   .refine(
     (value) =>

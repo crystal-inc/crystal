@@ -189,7 +189,20 @@ export interface BrowserSession {
   setPickerBusy?(busy: boolean): Promise<void>;
 }
 
+/** System-registered HTTP(S) applications; IDs are opaque to product code. */
+export interface ExternalBrowserApplication {
+  readonly id: string;
+  readonly name: string;
+  readonly icon?: string;
+}
+export interface ExternalBrowserHost {
+  list(url: string): Promise<readonly ExternalBrowserApplication[]>;
+  open(url: string, applicationId: string): Promise<void>;
+}
+
 export interface BrowserHost {
+  /** Present where the OS exposes installed browsers. Opening revalidates the selection. */
+  readonly externalBrowsers?: ExternalBrowserHost;
   /** Opens a full HTTP(S) address with the system browser; errors reject. */
   openExternal(url: string): Promise<void>;
   create(options: {

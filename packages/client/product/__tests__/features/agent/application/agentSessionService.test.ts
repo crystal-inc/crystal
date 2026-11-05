@@ -336,6 +336,7 @@ describe('agent session service', () => {
     expect(localFile).toHaveBeenCalledWith({
       action: 'register',
       path: file.path,
+      kind: 'file',
     });
     expect(toFile).not.toHaveBeenCalled();
     expect(agent.sendMessage).toHaveBeenCalledWith(
@@ -1294,5 +1295,26 @@ it('does not resolve a helper-produced file without an installed native host', a
     expect(connectDevice).not.toHaveBeenCalled();
   } finally {
     service.dispose();
+  }
+});
+
+
+it('publishes project changes from a background session to the document owner, not another document', async () => {
+  const {agent, service} = setup();
+  const updated = vi.fn();
+  const otherDocument = vi.fn();
+  const releaseProjects = service.subscribeProjectChanges('d1', updated);
+  const releaseOther = service.subscribeProjectChanges('d2', otherDocument);
+  await service.createSession({documentId:'d1',model:crystal});
+  agent.events.mockImplementation(async (_: unknown, {signal}: {signal: AbortSignal}) => (async function* () {
+    yield {seq:1,turnId:'t1',sessionPath:[],createdAt:'2026-11-04T12:00:00Z',payload:{kind:'tool.completed',toolCallId:'project-call',name:'code_project',subject:null,count:0,changedIds:[],lint:null}} satisfies AgentSessionEvent;
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), {once:true}));
+  })());
+  const releaseBackground = service.timelines.subscribe('s1', () => {});
+  try {
+    await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce());
+    expect(otherDocument).not.toHaveBeenCalled();
+  } finally {
+    releaseProjects(); releaseOther(); releaseBackground(); service.dispose();
   }
 });

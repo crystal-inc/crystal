@@ -6,6 +6,7 @@ import {
   type CompactDocumentSession,
 } from '@/features/editor/core/workspace/compactDocumentSession';
 import type { CompactSnapshotLoad } from '@/features/editor/core/workspace/compactRealtimeClient';
+import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { DOC, ENDPOINT, FakeServer, FakeSocket, serverWithWorkspace } from './_compactFakeServer';
 
@@ -78,6 +79,52 @@ const snapshotFetches = (server: FakeServer) =>
   server.fetch.mock.calls.filter(([url]) => String(url).includes('/snapshot')).length;
 
 describe('compact document session', () => {
+  it.each(['inline', 'coalesced', 'mixed'] as const)(
+    'observes live agent writes in order with %s heads and loads missed writes silently',
+    async (delivery) => {
+      const { server, pageId } = await serverWithWorkspace();
+      server.inlineHeads = delivery === 'inline';
+      const a = await open(server, crypto.randomUUID());
+      const doc = await a.session.document;
+      documents.push(doc);
+      await a.session.connect();
+      const author = { kind: 'agent' as const, runId: 'turn', onBehalfOf: 'user' };
+      const nodeName = () => doc.getPage(pageId)!.sceneGraph.getNode('server-node')?.name;
+      const rename = (name: string) => server.commit({
+        opId: name,
+        baseSeq: server.seq,
+        ops: [{ op: 'set', kind: 'node', id: 'server-node', key: 'sys:name', value: name }],
+      }, author);
+      const observed: unknown[] = [];
+      const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+        if (event.author?.kind !== 'agent') return;
+        observed.push([event.phase, nodeName(), event.delivery, event.serverSequence, event.targets]);
+      });
+      try {
+        const initial = nodeName();
+        server.broadcastHeads = delivery !== 'coalesced';
+        const first = rename('First');
+        server.broadcastHeads = true;
+        server.inlineHeads = delivery !== 'coalesced';
+        const second = rename('Second');
+        await until(() => nodeName() === 'Second');
+        const target = { pageId, nodeId: 'server-node' };
+        expect(observed).toEqual([
+          ['before', initial, 'live', first.seq, undefined],
+          ['applied', 'First', 'live', first.seq, expect.arrayContaining([target])],
+          ['before', 'First', 'live', second.seq, undefined],
+          ['applied', 'Second', 'live', second.seq, expect.arrayContaining([target])],
+        ]);
+        a.sockets.at(-1)!.close(1006);
+        rename('Missed');
+        await until(() => nodeName() === 'Missed');
+        expect(observed).toHaveLength(4);
+      } finally {
+        stop();
+      }
+    },
+  );
+
   it('hands over a hydrated document before acquisition cancellation can strand it', async () => {
     const { server } = await serverWithWorkspace();
     const controller = new AbortController();

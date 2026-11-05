@@ -1,3 +1,4 @@
+import { componentNodeAddressKey } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { RealtimeAuthor } from '@repo/api-contracts';
 
@@ -11,23 +12,37 @@ export interface WorkspaceCanonicalActivity {
   readonly targets?: readonly { pageId: string; nodeId: string }[];
   readonly delivery: 'live' | 'reconcile' | 'backfill';
 }
+export type WorkspaceCanonicalCommit = Pick<
+  WorkspaceCanonicalActivity,
+  'generation' | 'serverSequence' | 'stateHash' | 'author'
+>;
 type Listener = (activity: WorkspaceCanonicalActivity) => void;
+type ListenerOrder = 'presentation' | 'after-presentation';
+type DocumentObservers = Record<ListenerOrder, Set<Listener>>;
 // Listener registry, weakly owned by the exact document acquisition, not a cache.
-const observers = new WeakMap<WorkspaceDoc, Set<Listener>>();
+const observers = new WeakMap<WorkspaceDoc, DocumentObservers>();
 
 export function subscribeWorkspaceCanonicalActivity(
   document: WorkspaceDoc,
   listener: Listener,
+  order: ListenerOrder = 'presentation',
 ): () => void {
-  let listeners = observers.get(document);
-  if (!listeners) {
-    listeners = new Set();
-    observers.set(document, listeners);
+  let entry = observers.get(document);
+  if (!entry) {
+    entry = { presentation: new Set(), 'after-presentation': new Set() };
+    observers.set(document, entry);
   }
+  const listeners = entry[order];
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) observers.delete(document);
+    if (
+      entry.presentation.size === 0 &&
+      entry['after-presentation'].size === 0 &&
+      observers.get(document) === entry
+    ) {
+      observers.delete(document);
+    }
   };
 }
 
@@ -36,11 +51,73 @@ export function publishWorkspaceCanonicalActivity(
   document: WorkspaceDoc,
   activity: WorkspaceCanonicalActivity,
 ): void {
-  for (const listener of [...(observers.get(document) ?? [])]) {
+  const entry = observers.get(document);
+  if (!entry) return;
+  // All views need their reveal deadlines before a store releases committed outlines.
+  for (const listener of [...entry.presentation, ...entry['after-presentation']]) {
     try {
       listener(activity);
     } catch (error) {
       console.error('[agent canvas activity] observer failed', error);
     }
   }
+}
+
+/** The document mutation stays synchronous. Only its visual presentation can be delayed. */
+export function observeWorkspaceCanonicalApply(
+  document: WorkspaceDoc,
+  commit: WorkspaceCanonicalCommit,
+  apply: () => void,
+): void {
+  if (!observers.has(document)) {
+    apply();
+    return;
+  }
+  publishWorkspaceCanonicalActivity(document, {
+    ...commit,
+    phase: 'before',
+    nodeIds: [],
+    delivery: 'live',
+  });
+  const changed = new Map<string, { pageId: string; nodeId: string }>();
+  const record = (target: { pageId: string; nodeId: string }) => {
+    if (changed.size < 4096)
+      changed.set(componentNodeAddressKey(target), target);
+  };
+  const pages = document.getPages();
+  // Inactive Compact pages can still be loading in the background.
+  const releases = pages
+    .filter((page) => page.isSceneGraphLoaded)
+    .map((page) =>
+      page.sceneGraph.subscribeAll((ids) => {
+        for (const id of ids) record({ pageId: page.id, nodeId: id });
+      }),
+    );
+  releases.push(
+    document.componentRegistry.subscribeComponentIndex((change) => {
+      for (const address of document.componentRegistry.affectedInstances(change))
+        record(address);
+    }),
+  );
+  try {
+    apply();
+  } finally {
+    for (const release of releases) release();
+  }
+  const existingPages = new Set(pages.map((page) => page.id));
+  for (const page of document.getPages()) {
+    if (existingPages.has(page.id) || !page.isSceneGraphLoaded) continue;
+    for (const nodeId of page.sceneGraph.getAllNodes().keys()) {
+      if (changed.size >= 4096) break;
+      record({ pageId: page.id, nodeId });
+    }
+  }
+  const targets = [...changed.values()];
+  publishWorkspaceCanonicalActivity(document, {
+    ...commit,
+    phase: 'applied',
+    nodeIds: [...new Set(targets.map((target) => target.nodeId))],
+    targets,
+    delivery: 'live',
+  });
 }

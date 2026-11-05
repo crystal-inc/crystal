@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import type {
@@ -320,7 +320,8 @@ describe('AgentChat compounds', () => {
     const row = screen.getByRole('group', { name: 'Compacting conversation…' });
     expect(row.closest('details')).toBeNull();
     expect(row.querySelector('summary')).toBeNull();
-    const before = screen.getByRole('group', { name: 'Work between messages' });
+    const before = screen.getByRole('group', { name: 'Reading page' });
+    expect(before.querySelector('summary')).toBeNull();
     expect(
       before.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -354,13 +355,11 @@ describe('AgentChat compounds', () => {
       count: 0,
     });
     mounted.rerender(content());
-    const groups = screen.getAllByRole('group', {
-      name: 'Work between messages',
-    });
-    expect(groups).toHaveLength(2);
-    expect(groups[0]).toBe(before);
+    expect(screen.getByRole('group', { name: 'Reading page' })).toBe(before);
+    const editing = screen.getByRole('group', { name: 'Editing' });
+    expect(editing.querySelector('summary')).toBeNull();
     expect(
-      user.compareDocumentPosition(groups[1]!) &
+      user.compareDocumentPosition(editing) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(screen.queryByText('Thinking…')).toBeNull();
@@ -712,7 +711,7 @@ describe('AgentChat compounds', () => {
     },
   );
 
-  it('keeps independent expandable tool blocks between messages and advances only the current status', async () => {
+  it('keeps grouped and single tools separate between messages and advances only the current status', async () => {
     const user = userEvent.setup();
     const chat = value();
     const tool = (
@@ -769,7 +768,7 @@ describe('AgentChat compounds', () => {
     const view = render(show(turn));
     const groups = [
       screen.getByRole('group', { name: 'Reading page' }),
-      screen.getByRole('group', { name: 'Work between messages' }),
+      screen.getByRole('group', { name: 'Editing third page' }),
     ];
     expect(groups[0]!.querySelector('summary')?.textContent).toBe(
       'Reading page',
@@ -874,8 +873,92 @@ describe('AgentChat compounds', () => {
     expect(actions.stop).toHaveBeenCalledOnce();
   });
 
-  it('keeps main messages outside the dotted activity history and shows only the latest live action', async () => {
+  it('reuses the primary button to resume a stopped generation with a draft', async () => {
     const user = userEvent.setup();
+    const chat = value();
+    let acceptResume!: () => void;
+    const resumeAccepted = new Promise<void>((resolve) => {
+      acceptResume = resolve;
+    });
+    function Conversation() {
+      const [paused, setPaused] = useState(false);
+      const [sending, setSending] = useState(false);
+      const [draft, setDraft] = useState('');
+      const state = {
+        ...chat.state,
+        running: !paused,
+        paused,
+        sending,
+        draft,
+        selectedModelId: 'model',
+      };
+      const chatActions = {
+        ...chat.actions,
+        setDraft,
+        stop: () => setPaused(true),
+        resume: () => {
+          setSending(true);
+          void resumeAccepted.then(() => {
+            setSending(false);
+            setPaused(false);
+          });
+        },
+      };
+      return (
+        <AgentChat.Provider value={{ ...chat, state, actions: chatActions }}>
+          <AgentChat.Composer />
+        </AgentChat.Provider>
+      );
+    }
+    render(<Conversation />);
+
+    const primary = screen.getByRole('button', { name: 'Stop generation' });
+    await user.click(primary);
+    expect(screen.getByRole('button', { name: 'Resume generation' })).toBe(
+      primary,
+    );
+
+    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
+    await user.type(prompt, 'Follow-up request');
+    await user.keyboard('{Enter}');
+    expect(actions.send).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Resume generation' })).toBe(
+      primary,
+    );
+
+    await user.click(primary);
+    expect(primary).toHaveProperty('disabled', true);
+    await act(async () => acceptResume());
+    expect(screen.getByRole('button', { name: 'Send' })).toBe(primary);
+    expect(prompt.textContent).toBe('Follow-up request');
+  });
+
+  it('labels paused activity without a live indicator or elapsed timer', () => {
+    const chat = value();
+    const turn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 'paused-turn',
+      userText: 'Make a hero',
+      attachmentCount: 0,
+      pending: false,
+      phase: 'paused',
+      timing: { startedAtMs: Date.now() - 6_000, endedAtMs: null },
+      outcome: null,
+      items: [],
+    };
+    render(
+      <AgentChat.Provider
+        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+
+    expect(screen.getByText('Paused')).toBeDefined();
+    expect(screen.queryByRole('status', { name: 'Current activity' })).toBeNull();
+    expect(screen.queryByRole('timer')).toBeNull();
+  });
+
+  it('keeps main messages outside the dotted activity history and shows only the latest live action', () => {
     const chat = value();
     const reading = {
       kind: 'tool' as const,
@@ -947,15 +1030,9 @@ describe('AgentChat compounds', () => {
       message.compareDocumentPosition(status) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
-    const tools = within(history).getAllByRole('group', {
-      name: 'Work between messages',
-    });
-    await user.click(tools[0]!.querySelector('summary')!);
-    expect((tools[0] as HTMLDetailsElement).open).toBe(true);
-    expect(
-      within(history).getByRole('group', { name: 'Reading page' }),
-    ).toBeTruthy();
-    expect(history.querySelector('.activity-dot')).toBeTruthy();
+    const readingRow = within(history).getByRole('group', { name: 'Reading page' });
+    expect(readingRow.querySelector('summary')).toBeNull();
+    expect(history.querySelector('.activity-dot')).toBeNull();
   });
 
   it('moves replaced work into history and removes the live status on completion', async () => {
@@ -1140,9 +1217,7 @@ describe('AgentChat compounds', () => {
       'What do you want to create?',
     );
     expect(document.activeElement).toBe(prompt);
-    expect(
-      screen.getByRole('button', { name: 'Add images or files' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
     expect(actions.send).not.toHaveBeenCalled();
   });
 
@@ -1242,6 +1317,7 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
     expect(screen.getByRole('timer').textContent).toContain('Worked for 1m 5s');
+    expect(screen.getByRole('timer').closest('details')).toBeNull();
     act(() => vi.advanceTimersByTime(15_000));
     expect(screen.getByRole('timer').textContent).toContain('Worked for 1m 5s');
   });
@@ -1294,6 +1370,7 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
     expect(screen.getByRole('timer').textContent).toContain('Stopped after 5s');
+    expect(screen.getByRole('timer').closest('details')).toBeNull();
   });
   it.each([
     ['read', 'Reading page', 'edit', 'Editing'],
@@ -1353,9 +1430,8 @@ describe('AgentChat compounds', () => {
         },
       );
       const view = render(content());
-      const group = screen.getByRole('group', {
-        name: 'Work between messages',
-      });
+      const firstRow = screen.getByRole('group', { name: firstLabel });
+      expect(firstRow.querySelector('summary')).toBeNull();
       expect(
         screen.getByRole('status', { name: 'Current activity' }).textContent,
       ).toBe(`${firstLabel}`);
@@ -1369,9 +1445,9 @@ describe('AgentChat compounds', () => {
         lint: null,
       });
       view.rerender(content());
-      expect(group.querySelector('summary')?.textContent).toBe(
-        firstLabel === 'Running command' ? 'Ran command' : firstLabel,
-      );
+      expect(screen.getByRole('group', {
+        name: firstLabel === 'Running command' ? 'Ran command' : firstLabel,
+      }).querySelector('summary')).toBeNull();
       append({
         kind: 'tool.started',
         step: 0,
@@ -1381,9 +1457,7 @@ describe('AgentChat compounds', () => {
         count: 0,
       });
       view.rerender(content());
-      expect(screen.getByRole('group', { name: 'Work between messages' })).toBe(
-        group,
-      );
+      expect(screen.getByRole('group', { name: 'Work between messages' }).querySelector('summary')).toBeTruthy();
       expect(
         screen.getAllByRole('status', { name: 'Current activity' }),
       ).toHaveLength(1);
@@ -1546,6 +1620,13 @@ describe('AgentChat compounds', () => {
       photoAttribution: null,
       subagents: [],
     };
+    const previousTool = {
+      ...tool,
+      key: 'tool:guide',
+      name: 'guide',
+      label: 'Guidance',
+      status: 'completed' as const,
+    };
     const running: AgentChatContextValue['state']['turns'][number] = {
       turnId: 't1',
       userText: 'Make a hero',
@@ -1555,7 +1636,7 @@ describe('AgentChat compounds', () => {
       timing: null,
       outcome: null,
 
-      items: [tool],
+      items: [previousTool, tool],
       activity: {
         entries: [
           { kind: 'status', key: 'thinking:1', status: 'thinking' },
@@ -1602,6 +1683,7 @@ describe('AgentChat compounds', () => {
     const writing: typeof running = {
       ...running,
       items: [
+        previousTool,
         doneTool,
         {
           kind: 'text',
@@ -2060,7 +2142,8 @@ describe('AgentChat compounds', () => {
     expect(screen.getAllByRole('link', { name: 'Pexels' })).toHaveLength(1);
   });
 
-  it('keeps failed image search visible in its collapsed activity label', () => {
+  it('shows a failed image search only inside its disclosure', async () => {
+    const user = userEvent.setup();
     render(
       <AgentChat.Provider value={value()}>
         <AgentChat.ToolCard
@@ -2081,10 +2164,13 @@ describe('AgentChat compounds', () => {
         />
       </AgentChat.Provider>,
     );
-    expect(
-      screen.getByRole('link', { name: 'Pexels' }).closest('summary')
-        ?.textContent,
-    ).toBe('Searching images on Pexels (Failed)');
+    const summary = screen
+      .getByRole('link', { name: 'Pexels' })
+      .closest('summary')!;
+    expect(summary.textContent).toBe('Searching images on Pexels');
+    expect(screen.queryByText('Failed.')).toBeNull();
+    await user.click(summary);
+    expect(screen.getByText('Failed.')).toBeTruthy();
   });
 
   it('does not repeat edit credits outside image search', () => {
@@ -2284,9 +2370,8 @@ describe('AgentChat compounds', () => {
     );
     const preview = screen.getByRole('group', { name: 'Viewed an image' });
     expect(preview.closest('[aria-label="Work between messages"]')).toBeNull();
-    expect(
-      screen.getAllByRole('group', { name: 'Work between messages' }),
-    ).toHaveLength(2);
+    expect(screen.getByRole('group', { name: 'Reading page' }).querySelector('summary')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Guidance' }).querySelector('summary')).toBeNull();
     expect(renderLookImage).not.toHaveBeenCalled();
     expect(screen.queryByRole('img', { name: 'Design preview' })).toBeNull();
     await user.click(
@@ -2405,8 +2490,9 @@ describe('AgentChat compounds', () => {
   });
 
   it.each([null, 'Failed.'])(
-    'does not offer an image disclosure when its preview is unavailable, with detail %s',
-    (detail) => {
+    'only offers a disclosure for a missing image if there is a failure to show (%s)',
+    async (detail) => {
+      const user = userEvent.setup();
       const chat = value();
       render(
         <AgentChat.Provider
@@ -2424,8 +2510,9 @@ describe('AgentChat compounds', () => {
               key: 'missing',
               name: 'look',
               label: 'Viewed an image',
-              status: 'completed',
-              statusLabel: null,
+              status: detail ? 'failed' : 'completed',
+              statusLabel: detail ? 'Failed' : null,
+              detailSeverity: detail ? 'error' : undefined,
               detail,
               changedIds: [],
               lookAssetRefs: ['missing-image'],
@@ -2436,9 +2523,17 @@ describe('AgentChat compounds', () => {
         </AgentChat.Provider>,
       );
       const row = screen.getByRole('group', { name: 'Viewed an image' });
-      expect(row.tagName).toBe('DIV');
-      expect(row.querySelector('summary')).toBeNull();
-      expect(row.querySelector('svg')).toBeNull();
+      const summary = row.querySelector('summary');
+      if (detail) {
+        expect(summary?.textContent).toBe('Viewed an image');
+        expect(row.hasAttribute('open')).toBe(false);
+        await user.click(summary!);
+        expect(screen.getByRole('alert').textContent).toBe(detail);
+      } else {
+        expect(row.tagName).toBe('DIV');
+        expect(summary).toBeNull();
+        expect(row.querySelector('svg')).toBeNull();
+      }
       expect(screen.queryByText('Preview')).toBeNull();
     },
   );
@@ -2587,7 +2682,7 @@ describe('AgentChat compounds', () => {
     expect(screen.queryByRole('region', { name: 'Design review' })).toBeNull();
   });
 
-  it('wires layer selection and only exposes undo for an undoable turn', async () => {
+  it('shows a single edit without a disclosure or layer selection action', async () => {
     const user = userEvent.setup();
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
@@ -2631,13 +2726,15 @@ describe('AgentChat compounds', () => {
     const tool = within(activity).getByRole('group', {
       name: 'Editing: Hero',
     });
-    await user.click(within(tool).getByText('Editing: Hero', { exact: true }));
-    await user.click(
-      screen.getByRole('button', {
+    expect(tool.querySelector('summary')).toBeNull();
+    expect(
+      within(activity).queryByRole('group', { name: 'Work between messages' }),
+    ).toBeNull();
+    expect(
+      within(activity).queryByRole('button', {
         name: 'Select changed layers: Editing: Hero',
       }),
-    );
-    expect(actions.selectLayers).toHaveBeenCalledWith(['hero']);
+    ).toBeNull();
     view.rerender(
       <AgentChat.Provider
         value={{
@@ -2649,8 +2746,7 @@ describe('AgentChat compounds', () => {
         <AgentChat.Timeline />
       </AgentChat.Provider>,
     );
-    await user.click(screen.getByRole('button', { name: 'Undo turn' }));
-    expect(actions.undoTurn).toHaveBeenCalledWith('t1');
+    expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
   });
 
   it('shows a loading thumbnail and later its image', () => {
@@ -2754,7 +2850,7 @@ describe('AgentChat compounds', () => {
     expect(alert.textContent).toBe('Model unavailable');
   });
 
-  it('offers Try again and Undo turn side by side for one turn', async () => {
+  it('offers Try again even when the turn can be undone', async () => {
     const user = userEvent.setup();
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
@@ -2789,15 +2885,9 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
     const retry = screen.getByRole('button', { name: 'Try again' });
-    const undo = screen.getByRole('button', { name: 'Undo turn' });
-    expect(retry.parentElement).toBe(undo.parentElement);
-    expect(
-      retry.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
+    expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
     await user.click(retry);
     expect(actions.retryTurn).toHaveBeenCalledWith('t1');
-    await user.click(undo);
-    expect(actions.undoTurn).toHaveBeenCalledWith('t1');
   });
 });
 
@@ -2833,6 +2923,23 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
   );
   append(
     { kind: 'turn.started', ordinal: 1 },
+    {
+      kind: 'tool.started',
+      step: 0,
+      toolCallId: 'icons',
+      name: 'search_icons',
+      subject: null,
+      count: 0,
+    },
+    {
+      kind: 'tool.completed',
+      toolCallId: 'icons',
+      name: 'search_icons',
+      subject: null,
+      count: 0,
+      changedIds: [],
+      lint: null,
+    },
     {
       kind: 'tool.started',
       step: 0,
@@ -3012,6 +3119,43 @@ describe('tool grouping and search disclosure', () => {
     items,
   });
 
+  it.each(['tool row', 'work summary'] as const)(
+    'keeps the %s neutral and exposes an edit error on expansion',
+    async (presentation) => {
+      const user = userEvent.setup();
+      const item = {
+        ...tool('edit', 'edit'),
+        label: 'Editing',
+        status: 'failed' as const,
+        statusLabel: 'Failed',
+        detail: 'Read this layer before editing.',
+        detailSeverity: 'error' as const,
+      };
+      render(
+        <AgentChat.Provider value={value()}>
+          {presentation === 'tool row' ? (
+            <AgentChat.ToolCard item={item} />
+          ) : (
+            <AgentChat.Turn turn={{ ...turn([item]), phase: 'completed' }} />
+          )}
+        </AgentChat.Provider>,
+      );
+      if (presentation === 'work summary')
+        await user.click(
+          screen.getByRole('group', { name: 'Agent activity' }).querySelector('summary')!,
+        );
+      const row = screen.getByRole('group', { name: 'Editing' });
+      if (presentation === 'tool row') {
+        expect(row.hasAttribute('open')).toBe(false);
+        expect(row.querySelector('summary')?.textContent).toBe('Editing');
+        await user.click(row.querySelector('summary')!);
+      } else {
+        expect(row.querySelector('summary')).toBeNull();
+      }
+      expect(screen.getByRole('alert').textContent).toBe(item.detail);
+    },
+  );
+
   it('uses one disclosure for homogeneous work, preserves its identity, and exposes all failures and results', async () => {
     const user = userEvent.setup();
     const first = {
@@ -3030,16 +3174,17 @@ describe('tool grouping and search disclosure', () => {
     );
     const view = render(content([first, second]));
     const group = screen.getByRole('group', {
-      name: 'Reading page (Failed)',
+      name: 'Reading page',
     });
     expect(group.closest('[aria-label="Work between messages"]')).toBeNull();
     await user.click(group.querySelector('summary')!);
+    expect(screen.getByText('Reading: failed (Failed)')).toBeTruthy();
     expect(screen.getByText('First failure')).toBeTruthy();
     await user.click(within(group).getByText('Reading: success'));
     expect(screen.getByText('Second result')).toBeTruthy();
     view.rerender(content([first, second, tool('third')]));
     const updated = screen.getByRole('group', {
-      name: 'Reading page (Failed)',
+      name: 'Reading page',
     });
     expect(updated).toBe(group);
     expect(updated.hasAttribute('open')).toBe(true);
@@ -3188,7 +3333,7 @@ describe('tool grouping and search disclosure', () => {
     expect(
       screen.getByRole('link', { name: 'Pexels' }).closest('summary')
         ?.textContent,
-    ).toBe('Searching images on Pexels (Failed)');
+    ).toBe('Searching images on Pexels');
   });
 
   it.each([1, 2])(
@@ -3269,4 +3414,109 @@ describe('tool grouping and search disclosure', () => {
       screen.getAllByRole('link', { name: 'Pexels' })[0]!.closest('summary'),
     ).not.toBeNull();
   });
+});
+
+it.each([
+  null,
+  'Done.',
+  '![Open](artifact:ui:visible) Done.',
+  '![Open](artifact:ui:visible) ![Again](artifact:ui:visible)',
+  '![Open][preview]\n\n[preview]: artifact:ui:visible',
+  '`![Open](artifact:ui:visible)`',
+  '![Open](artifact:ui:missing)',
+  '[^unused]: text ![Open](artifact:ui:visible)',
+  'https://example.com/![Open](artifact:ui:visible)',
+])(
+  'shows a published card once below the response even if the tool runs first: %s',
+  (text) => {
+    const base = value();
+    const event = (
+      seq: number,
+      payload: AgentSessionEventPayload,
+    ): AgentSessionEvent => ({
+      seq,
+      payload,
+      turnId: 'ui-turn',
+      sessionPath: [],
+      createdAt: '2026-11-05T00:00:00Z',
+    });
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      event(1, {
+        kind: 'artifact.available',
+        toolCallId: 'publish',
+        artifact: {
+          kind: 'ui',
+          component: 'action-card',
+          id: 'ui:visible',
+          title: 'Visit preview',
+          action: { type: 'open-browser', url: 'https://example.com' },
+          references: [],
+        },
+      }),
+      ...(text === null
+        ? []
+        : [event(2, { kind: 'message.completed', step: 0, text })]),
+      event(3, { kind: 'turn.completed' }),
+    ]);
+    const turns = buildAgentChatView({ timeline, pending: [] });
+    const input = {
+      ...base,
+      state: { ...base.state, turns, artifacts: timeline.artifacts },
+    };
+    render(
+      <AgentChat.Provider value={input}>
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    expect(screen.getAllByText('Visit preview')).toHaveLength(1);
+    expect(
+      screen.getAllByRole('button', { name: 'Open' }),
+    ).toHaveLength(1);
+    if (text?.includes('Done.')) {
+      const position = screen
+        .getByText('Done.')
+        .compareDocumentPosition(screen.getByText('Visit preview'));
+      expect(position & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    }
+  },
+);
+
+it.each([
+  ['device:claude-code-cli:claude-sonnet-5-5', 'device:claude-code-cli:claude-opus-5-5', true],
+  ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', true],
+  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-5.6-luna', false],
+] as const)('handles confirmation for a model switch from %s to %s', async (from, to, confirmation) => {
+  const user = userEvent.setup();
+  const chat = value();
+  render(
+    <AgentChat.Provider value={{
+      ...chat,
+      state: {
+        ...chat.state,
+        selectedModelId: from,
+        models: [
+          { id: from, displayName: 'Current model', executionLocation: 'device', availability: 'available', vision: true },
+          { id: to, displayName: 'Next model', executionLocation: 'device', availability: 'available', vision: true },
+        ],
+      },
+    }}>
+      <AgentChat.Composer />
+    </AgentChat.Provider>,
+  );
+  const pick = async () => {
+    await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+    await user.click(await screen.findByRole('option', { name: /^Next model/ }));
+  };
+  await pick();
+  if (confirmation) {
+    expect(actions.selectModel).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog', { name: 'Switch to Next model?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep current' }));
+    expect(actions.selectModel).not.toHaveBeenCalled();
+    await pick();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Switch model' }));
+  } else {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }
+  expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
 });

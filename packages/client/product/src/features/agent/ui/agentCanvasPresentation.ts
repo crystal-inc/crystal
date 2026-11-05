@@ -678,6 +678,11 @@ export function mountAgentCanvasPresentation(
   const offCanonical = source.subscribeCanonical((event) => {
     rebindPage();
     latestRow = keyOf(event);
+    if (event.phase === 'before' && event.author?.kind !== 'agent') {
+      for (const [key, { activity }] of pendingEffects)
+        if (activity.receipt && keyOf(activity.receipt) !== latestRow)
+          pendingEffects.delete(key);
+    }
     for (const effect of [...effects.values()])
       if (
         effect.receipt &&

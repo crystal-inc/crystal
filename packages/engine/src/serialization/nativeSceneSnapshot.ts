@@ -23,6 +23,7 @@ import {
   NODE_TYPES,
   referencedNodeIds,
   validateComponents,
+  withPathSubPathDefaults,
 } from './nativeSceneComponentValidation';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
@@ -556,6 +557,11 @@ function runtimeNodeToSnapshot(
           ),
         ),
       };
+    } else if (key === 'path' && node.components.path) {
+      components.path = cloneCanonicalJson({
+        ...node.components.path,
+        subPaths: withPathSubPathDefaults(node.components.path.subPaths),
+      });
     } else if (key === 'themeOverrides') {
       components.themeOverrides = cloneCanonicalJson(component);
     } else {

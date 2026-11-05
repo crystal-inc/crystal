@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type {
   AgentSessionModelOption,
   AgentSessionSummary,
@@ -66,7 +68,8 @@ function agentApi(models: AgentSessionModelOption[]) {
   };
 }
 
-function setup() {
+function setup(file?: import('@repo/api-contracts').AgentLocalFile, mixed = false) {
+  const localFile = vi.fn(async () => file ?? null);
   const local = agentApi([deviceModel]);
   const hosted = agentApi([crystalModel]);
   const owner = new AbortController();
@@ -96,6 +99,17 @@ function setup() {
         };
   const service = createAgentSessionService({
     captureRequest: capture,
+    ...(mixed
+      ? { captureOnDeviceRequest: () => capture('local-doc') }
+      : {}),
+    ...(file
+      ? {
+          localDevice: () => ({
+            localFile,
+            deviceId: async () => file.deviceId,
+          }),
+        }
+      : {}),
     api: { agent: hosted } as unknown as Pick<ApiClient, 'agent'>,
     connectDevice,
     discoverDeviceModels: vi.fn(async () => []),
@@ -111,6 +125,7 @@ function setup() {
   });
   return {
     service,
+    localFile,
     local,
     hosted,
     connectDevice,
@@ -301,6 +316,263 @@ it('on-device event outages exhaust retries and explicit Retry reopens the same 
     expect(h.connectDevice).not.toHaveBeenCalled();
     release();
   } finally {
+    h.service.dispose();
+  }
+});
+
+it.each(['inode/directory', 'text/plain'])(
+  'sends picked %s as registered local context without materializing bytes',
+  async (mediaType) => {
+    const file = {
+      deviceId: 'mac',
+      path: '/Users/test/references',
+      name: 'references',
+      mediaType,
+      byteLength: 0,
+      modifiedAt: 1000,
+    };
+    const h = setup(file);
+    const toFile = vi.fn(async () => {
+      throw new Error('Must not materialize');
+    });
+    try {
+      await h.service.createSession({
+        documentId: 'local-doc',
+        model: deviceModel,
+      });
+      const kind = mediaType === 'inode/directory' ? 'folder' : 'file';
+      await h.service.sendMessage({
+        documentId: 'local-doc',
+        sessionId: 'local-session',
+        text: 'Use [F1]',
+        editorContext: { pageId: 'p1', selectedIds: [] },
+        attachments: [
+          {
+            id: 'picked',
+            name: file.name,
+            path: file.path,
+            kind,
+            ...(kind === 'file' ? { file: { name: file.name, toFile } } : {}),
+          },
+        ],
+      });
+      expect(h.localFile).toHaveBeenCalledWith({
+        action: 'register',
+        path: file.path,
+        kind: kind === 'folder' ? 'directory' : 'file',
+      });
+      expect(h.local.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          localFiles: [file],
+          fileMentions: [
+            {
+              id: 'F1',
+              name: file.name,
+              kind,
+              source: { kind: 'local-file', path: file.path },
+            },
+          ],
+          attachmentIds: [],
+        }),
+      );
+      expect(toFile).not.toHaveBeenCalled();
+      expect(h.connectDevice).not.toHaveBeenCalled();
+    } finally {
+      h.service.dispose();
+    }
+  },
+);
+
+it.each(['folder', 'file'] as const)('rejects a selected %s replaced by the other entry kind before sending', async kind => {
+  const file = { deviceId: 'mac', path: '/Users/test/context', name: 'context', mediaType: kind === 'folder' ? 'text/plain' : 'inode/directory', byteLength: 0, modifiedAt: 1000 };
+  const h = setup(file);
+  try {
+    await h.service.createSession({ documentId: 'local-doc', model: deviceModel });
+    await expect(h.service.sendMessage({ documentId: 'local-doc', sessionId: 'local-session', text: 'Use context', editorContext: { pageId: 'p1', selectedIds: [] }, attachments: [{ id: 'picked', kind, name: file.name, path: file.path }] })).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
+    expect(h.local.sendMessage).not.toHaveBeenCalled();
+  } finally { h.service.dispose(); }
+});
+
+
+it('offers native CLIs and hosted models without contacting the server device bridge', async () => {
+  const h = setup(undefined, true);
+  try {
+    expect((await h.service.listModels('hosted-doc')).models).toEqual([
+      crystalModel,
+      deviceModel,
+    ]);
+    expect(h.connectDevice).not.toHaveBeenCalled();
+  } finally {
+    h.service.dispose();
+  }
+});
+
+it('pins new hosted-document CLI chats to the helper and existing CLI history to the server', async () => {
+  const h = setup(undefined, true);
+  const doc = await WorkspaceTesting.open({ workspaceId: 'hosted-doc' });
+  const local = { ...localSummary, documentId: doc.id };
+  const old = {
+    ...local,
+    sessionId: 'old-server-chat',
+    createdAt: '2026-10-29T10:00:00.000Z',
+  };
+  const hosted = {
+    ...local,
+    sessionId: 'crystal-chat',
+    model: {
+      id: crystalModel.id,
+      executionLocation: crystalModel.executionLocation,
+    },
+  };
+  h.local.createSession.mockResolvedValue(local);
+  h.local.listSessions.mockResolvedValue({ sessions: [local] });
+  h.hosted.createSession.mockResolvedValue(hosted);
+  h.hosted.listSessions.mockResolvedValue({ sessions: [old] });
+  h.local.sendMessage.mockResolvedValue({ turnId: 'local-turn' });
+  h.hosted.sendMessage.mockResolvedValue({ turnId: 'server-turn' });
+  setCurrentDoc(doc);
+  try {
+    expect(await h.service.listSessions(doc.id)).toEqual([local, old]);
+    const launch = h.service.captureLaunch(doc.id);
+    const prompt = {
+      documentId: doc.id,
+      text: 'Keep this CLI prompt on the device',
+      editorContext: { pageId: null, selectedIds: [] },
+    };
+    const opened = await launch.createSession({
+      documentId: doc.id,
+      model: deviceModel,
+    });
+    await launch.sendMessage({ ...prompt, sessionId: opened.sessionId });
+    await h.service.sendMessage({ ...prompt, sessionId: opened.sessionId });
+    await h.service.cancelTurn('local-turn');
+    expect(h.local.sendMessage).toHaveBeenCalledTimes(2);
+    expect(h.local.cancelTurn).toHaveBeenCalledWith({ turnId: 'local-turn' });
+    expect(h.hosted.sendMessage).not.toHaveBeenCalled();
+
+    h.service.openReader!(doc.id, old.sessionId);
+    const release = h.service.timelines.subscribe(old.sessionId, () => {});
+    try {
+      await vi.waitFor(() => expect(h.hosted.events).toHaveBeenCalled());
+      await h.service.sendMessage({
+        ...prompt,
+        sessionId: old.sessionId,
+        text: 'Continue legacy history',
+      });
+      await h.service.cancelTurn('server-turn');
+      expect(h.hosted.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: old.sessionId }),
+      );
+      expect(h.hosted.rebindSession).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: old.sessionId }),
+      );
+      expect(h.hosted.cancelTurn).toHaveBeenCalledWith({
+        turnId: 'server-turn',
+      });
+    } finally {
+      release();
+    }
+    expect(
+      await launch.createSession({ documentId: doc.id, model: crystalModel }),
+    ).toEqual(hosted);
+    expect(h.hosted.createSession).toHaveBeenCalledWith({
+      documentId: doc.id,
+      model: { kind: 'crystal', modelId: crystalModel.id },
+    });
+  } finally {
+    h.service.dispose();
+    setCurrentDoc(null);
+    await doc.destroy();
+  }
+});
+
+it('retains server history and never falls back to sending a native CLI prompt to the server when the helper fails', async () => {
+  const h = setup(undefined, true);
+  const old = {
+    ...localSummary,
+    documentId: 'hosted-doc',
+    sessionId: 'old-server-chat',
+  };
+  h.hosted.listSessions.mockResolvedValue({ sessions: [old] });
+  h.local.listSessions.mockRejectedValue(new Error('Helper unavailable'));
+  h.local.createSession.mockRejectedValue(new Error('Helper unavailable'));
+  try {
+    expect(await h.service.listSessions(old.documentId)).toEqual([old]);
+    await expect(
+      h.service.createSession({
+        documentId: old.documentId,
+        model: deviceModel,
+      }),
+    ).rejects.toThrow('Helper unavailable');
+    expect(h.hosted.createSession).not.toHaveBeenCalled();
+  } finally {
+    h.service.dispose();
+  }
+});
+
+it('opens a native CLI conversation link before the combined chat list has loaded', async () => {
+  const h = setup(undefined, true);
+  const local = { ...localSummary, documentId: 'hosted-doc' };
+  h.local.listSessions.mockResolvedValue({ sessions: [local] });
+  h.hosted.listSessions.mockResolvedValue({ sessions: [] });
+  h.service.openReader!(local.documentId, local.sessionId);
+  const release = h.service.timelines.subscribe(local.sessionId, () => {});
+  try {
+    await vi.waitFor(() => expect(h.local.events).toHaveBeenCalled());
+    expect(h.hosted.events).not.toHaveBeenCalled();
+  } finally {
+    release();
+    h.service.dispose();
+  }
+});
+
+it('opens an older Hosted conversation link outside the history list limit', async () => {
+  const h = setup(undefined, true);
+  h.local.listSessions.mockResolvedValue({ sessions: [] });
+  h.hosted.listSessions.mockResolvedValue({ sessions: [] });
+  h.service.openReader!('hosted-doc', 'older-chat');
+  const release = h.service.timelines.subscribe('older-chat', () => {});
+  try {
+    await vi.waitFor(() =>
+      expect(
+        h.service.timelines.getSnapshot('older-chat').readyAtMs,
+      ).toBeDefined(),
+    );
+    expect(h.local.events).not.toHaveBeenCalled();
+    await h.service.sendMessage({
+      documentId: 'hosted-doc',
+      sessionId: 'older-chat',
+      text: 'Continue the server chat',
+      editorContext: { pageId: null, selectedIds: [] },
+    });
+    expect(h.hosted.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'older-chat' }),
+    );
+  } finally {
+    release();
+    h.service.dispose();
+  }
+});
+
+it('returns server history after the native lookup deadline even if the helper has not replied', async () => {
+  const h = setup(undefined, true);
+  const hosted = {
+    ...localSummary,
+    documentId: 'hosted-doc',
+    sessionId: 'old-server-chat',
+  };
+  h.hosted.listSessions.mockResolvedValue({ sessions: [hosted] });
+  h.local.listSessions.mockReturnValue(new Promise(() => {}));
+  const deadline = new AbortController();
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockReturnValueOnce(deadline.signal);
+  try {
+    const listed = h.service.listSessions(hosted.documentId);
+    deadline.abort();
+    expect(await listed).toEqual([hosted]);
+  } finally {
+    timeout.mockRestore();
     h.service.dispose();
   }
 });

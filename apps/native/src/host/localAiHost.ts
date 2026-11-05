@@ -201,6 +201,9 @@ export function createNativeLocalAiHost(
         }),
       );
       identitySignal.throwIfAborted();
+      if (!preview) return null;
+      if (preview.file.mediaType === 'inode/directory') return preview.file;
+      if (!preview.token) throw nativeError('INVALID_FILE');
       return preview
         ? {
             ...preview.file,

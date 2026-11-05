@@ -289,11 +289,30 @@ it.each(
 );
 
 it.each([
-  { font: 'Arial, sans-serif', size: 14, lineHeight: 24, scale: 1 },
-  { font: 'Georgia, serif', size: 20, lineHeight: 34, scale: 1.25 },
+  {
+    font: 'Arial, sans-serif',
+    size: 14,
+    lineHeight: 24,
+    scale: 1,
+    kind: 'file',
+  },
+  {
+    font: 'Georgia, serif',
+    size: 20,
+    lineHeight: 34,
+    scale: 1.25,
+    kind: 'file',
+  },
+  {
+    font: 'Arial, sans-serif',
+    size: 16,
+    lineHeight: 24,
+    scale: 1,
+    kind: 'canvas',
+  },
 ])(
-  'measures one continuous selection for surrounding text and a reference at $size px ($font)',
-  async ({ font, size, lineHeight, scale }) => {
+  'measures one continuous selection for surrounding text and a $kind reference at $size px ($font)',
+  async ({ font, size, lineHeight, scale, kind }) => {
     const styles = await fixtureStyles();
     const host = document.createElement('div');
     host.setAttribute('data-selection-test', '');
@@ -303,7 +322,7 @@ it.each([
     const changed = vi.fn();
     function Composer() {
       const [value, setValue] = useState(
-        'Existing text\nAsd[[attachment:photo]]Dasd\nUntouched',
+        `Existing text\nAsd${kind === 'file' ? '[[attachment:photo]]' : '[Frame 1](crystal-node:frame-1)'}Dasd\nUntouched`,
       );
       return createElement(AiChatInput, {
         id: 'measured',
@@ -441,7 +460,7 @@ it.each(
     [true, false].map((editable) => ({ theme, editable })),
   ),
 )(
-  'keeps unselected reference numbers visible when only the last attachment is selected ($theme, editable: $editable)',
+  'keeps unselected text and reference numbers visible when only the last attachment is selected ($theme, editable: $editable)',
   async ({ theme, editable }) => {
     const styles = await fixtureStyles();
     const host = document.createElement('div');
@@ -458,7 +477,8 @@ it.each(
     }));
     function Composer() {
       const [value, setValue] = useState(
-        attachments.map((file) => `[[attachment:${file.id}]]`).join(''),
+        'Untouched ' +
+          attachments.map((file) => `[[attachment:${file.id}]]`).join(''),
       );
       return createElement(AiChatInput, {
         id: 'many-references',
@@ -497,6 +517,7 @@ it.each(
             : createElement(
                 'p',
                 null,
+                'Untouched ',
                 ...attachments.map((attachment, i) =>
                   createElement(AiInlineAttachment, {
                     key: attachment.id,
@@ -521,6 +542,8 @@ it.each(
         '[aria-label="Preview photo-0.png"]',
       )!;
       const beforeColor = getComputedStyle(first).color;
+      const untouched = document.createRange();
+      untouched.selectNodeContents(host.querySelector('p')!.firstChild!);
       const before = await commands.chatSelectionScreenshot();
       const last = host
         .querySelector('[aria-label="Preview photo-7.png"]')!
@@ -540,11 +563,14 @@ it.each(
       );
       expect(getComputedStyle(first).color).toBe(beforeColor);
       const after = await commands.chatSelectionScreenshot();
-      const afterPixels = await pixels(after, first.getBoundingClientRect());
-      const beforePixels = await pixels(before, first.getBoundingClientRect());
-      expect(afterPixels.every((pixel, i) => pixel === beforePixels[i])).toBe(
-        true,
-      );
+      for (const rect of [
+        first.getBoundingClientRect(),
+        untouched.getBoundingClientRect(),
+      ]) {
+        const original = await pixels(before, rect);
+        const selected = await pixels(after, rect);
+        expect(selected.every((pixel, i) => pixel === original[i])).toBe(true);
+      }
     } finally {
       document.getSelection()?.removeAllRanges();
       flushSync(() => root.unmount());

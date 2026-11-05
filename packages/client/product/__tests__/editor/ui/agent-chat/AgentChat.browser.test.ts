@@ -134,14 +134,15 @@ it('keeps connectors out of chat messages and bounds tool histories without coll
           kind: 'tool.started',
           step: 1,
           toolCallId: `read-${index}`,
-          name: 'read',
+          // Mixed work keeps the enclosing activity group after identical tools are grouped.
+          name: index % 2 === 0 ? 'read' : 'guide',
           subject: null,
           count: 0,
         },
         {
           kind: 'tool.completed',
           toolCallId: `read-${index}`,
-          name: 'read',
+          name: index % 2 === 0 ? 'read' : 'guide',
           subject: null,
           count: 0,
           changedIds: [],

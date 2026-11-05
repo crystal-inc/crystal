@@ -401,3 +401,19 @@ describe('agent chat view', () => {
     });
   });
 });
+
+it('shows an exhausted usage limit with the reset supplied by the provider', () => {
+  const usageLimitResetsAt = 1793902200;
+  const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+    at({ kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] }),
+    at({ kind: 'turn.failed', code: 'model-usage-limit', usageLimitResetsAt }),
+  ]);
+  const reset = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(usageLimitResetsAt * 1000);
+  expect(buildAgentChatView({ timeline, pending: [] })[0]?.outcome).toMatchObject({
+    severity: 'error',
+    message: `The AI usage limit was reached. Try again after ${reset}.`,
+  });
+});
