@@ -63,10 +63,13 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
   await writeFile(join(npmDirectory, 'legacy.pyc'), 'legacy cache');
   const mcpArtifact = join(root, 'mcp.mjs');
   await writeFile(mcpArtifact, 'process.stdout.write("mcp ready")');
+  const mcpWorkerArtifact = join(root, 'mcp-worker.mjs');
+  await writeFile(mcpWorkerArtifact, 'process.stdout.write("worker ready")');
   const manifest = await prepareLocalAi(
     {
       artifactDirectory,
       mcpArtifact,
+      mcpWorkerArtifact,
       nodeBinary,
       npmDirectory,
       targetArch: 'arm64',
@@ -99,6 +102,11 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
   );
   expect(await readFile(join(destination, 'mcp.mjs'), 'utf8')).toBe(
     await readFile(mcpArtifact, 'utf8'),
+  );
+  const worker = await readFile(join(destination, 'mcp-worker.mjs'));
+  expect(worker).toEqual(await readFile(mcpWorkerArtifact));
+  expect(manifest.assets['mcp-worker.mjs']).toBe(
+    'sha256:' + createHash('sha256').update(worker).digest('hex'),
   );
   expect(await readFile(join(destination, 'bin', 'node'), 'utf8')).toBe(
     'portable-node',
