@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./react": "./src/react/index.ts"
+    "./react": "./src/react/index.ts",
+    "./node/image-artifacts": "./src/node/imageArtifacts.ts",
+    "./node/agent-transport-trace": "./src/node/agentTransportTrace.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",

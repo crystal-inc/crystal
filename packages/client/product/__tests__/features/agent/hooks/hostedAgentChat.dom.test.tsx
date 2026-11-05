@@ -37,7 +37,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(events: AgentSessionEvent[] = []) {
+function setup(events: AgentSessionEvent[] = [], failCancelOnce = false) {
   const calls: Request[] = [];
   let settleSend!: (value: { turnId: string } | Error) => void;
   const sendReply = new Promise<{ turnId: string } | Error>((resolve) => {
@@ -72,7 +72,7 @@ function setup(events: AgentSessionEvent[] = []) {
           },
         });
       }
-      if (path.endsWith('/events'))
+      if (path.endsWith('/eventsMany'))
         return new Response(
           new ReadableStream({
             start(controller) {
@@ -85,7 +85,7 @@ function setup(events: AgentSessionEvent[] = []) {
               for (const item of items)
                 controller.enqueue(
                   new TextEncoder().encode(
-                    `event: message\ndata: ${JSON.stringify({ json: item })}\n\n`,
+                    `event: message\ndata: ${JSON.stringify({ json: { kind: 'event', sessionId: 'chat', item } })}\n\n`,
                   ),
                 );
               request.signal.addEventListener(
@@ -102,8 +102,13 @@ function setup(events: AgentSessionEvent[] = []) {
         if (reply instanceof Error) throw reply;
         return Response.json({ json: reply });
       }
-      if (path.endsWith('/cancelTurn'))
+      if (path.endsWith('/cancelTurn')) {
+        if (failCancelOnce) {
+          failCancelOnce = false;
+          throw new TypeError('fetch failed');
+        }
         return Response.json({ json: { result: 'requested' } });
+      }
       if (path.endsWith('/listUndoableTurns'))
         return Response.json({ json: { turnIds: ['ambiguous-turn'] } });
       if (path.endsWith('/undoTurn'))
@@ -176,14 +181,14 @@ it('cold-opens the actual hosted chat while the initial session list is still pe
   try {
     const chat = h.mount();
     await waitFor(() =>
-      expect(h.calls.some((request) => request.url.endsWith('/events'))).toBe(
-        true,
-      ),
+      expect(
+        h.calls.some((request) => request.url.endsWith('/eventsMany')),
+      ).toBe(true),
     );
     expect(chat.result.current.state.title).toBeNull();
     expect(
       h.calls
-        .find((request) => request.url.endsWith('/events'))
+        .find((request) => request.url.endsWith('/eventsMany'))
         ?.headers.get('x-crystal-resource-link'),
     ).toBe('first');
     await act(async () => h.releaseSessions());
@@ -196,21 +201,24 @@ it('cold-opens the actual hosted chat while the initial session list is still pe
   }
 });
 
-it('binds a recovered running turn before Stop and retains that HTTP origin after a new foreground reader', async () => {
-  const h = setup([
-    {
-      seq: 1,
-      turnId: 'replayed-turn',
-      sessionPath: [],
-      createdAt: '2026-01-01T00:00:00Z',
-      payload: {
-        kind: 'turn.queued',
-        ordinal: 1,
-        text: 'Recovered work',
-        attachmentIds: [],
+it('retries pending Stop with its original HTTP origin after a new foreground reader', async () => {
+  const h = setup(
+    [
+      {
+        seq: 1,
+        turnId: 'replayed-turn',
+        sessionPath: [],
+        createdAt: '2026-01-01T00:00:00Z',
+        payload: {
+          kind: 'turn.queued',
+          ordinal: 1,
+          text: 'Recovered work',
+          attachmentIds: [],
+        },
       },
-    },
-  ]);
+    ],
+    true,
+  );
   try {
     const chat = h.mount();
     await waitFor(() => expect(chat.result.current.state.running).toBe(true));
@@ -250,7 +258,7 @@ it('binds a recovered running turn before Stop and retains that HTTP origin afte
     ).toEqual(['first', 'first', 'first']);
     expect(
       h.calls
-        .filter((request) => request.url.endsWith('/events'))
+        .filter((request) => request.url.endsWith('/eventsMany'))
         .map((request) => request.headers.get('x-crystal-resource-link')),
     ).toEqual(['first', 'replacement']);
     reopened.unmount();

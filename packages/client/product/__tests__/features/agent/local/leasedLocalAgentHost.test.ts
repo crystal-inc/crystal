@@ -193,3 +193,12 @@ it('intercepts browser, project preview and image search requests and delegates 
   expect(handler).toHaveBeenCalledOnce();
   expect(assertActive).toHaveBeenCalledTimes(4);
 });
+
+it('rebinds and replays an unserved batch history read once after helper restart', async () => {
+  const { leased: host, host: raw, restart, sent } = leased();
+  await host.fetch(rpc('listSessions'));
+  restart();
+  await expect(host.fetch(rpc('eventsMany'))).resolves.toBeInstanceOf(Response);
+  expect(raw.bindPrincipal).toHaveBeenCalledTimes(2);
+  expect(sent).toEqual(['listSessions', 'eventsMany', 'eventsMany']);
+});

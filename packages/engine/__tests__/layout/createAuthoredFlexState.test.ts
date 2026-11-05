@@ -49,6 +49,76 @@ function layout(overrides: Partial<FlexLayout> = {}): FlexLayout {
 }
 
 describe('scene-node Flex decoding', () => {
+  it.each(['horizontal', 'vertical'] as const)(
+    'uses an enclosing Fill allocation for the container %s axis',
+    (axis) => {
+      const frame = parent(
+        layout({
+          direction: axis === 'horizontal' ? 'vertical' : 'horizontal',
+        }),
+      );
+      frame.components.layoutChild = {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { ...DEFAULT_FLEX_ITEM_LAYOUT.sizing, [axis]: 'fill' },
+      };
+      const fill = child({ [axis]: 'fill' });
+      const intrinsic = child({});
+      const authored = createAuthoredFlexState(
+        frame,
+        [fill, intrinsic],
+        PROVENANCE,
+      );
+      expect(authored?.container.sizing[axis]).toBe('hug');
+
+      const runtime = createRuntimeFlexState(
+        frame,
+        [fill, intrinsic],
+        PROVENANCE,
+        undefined,
+        undefined,
+        layout(),
+      )!;
+      const resolved = resolveFlexLayout(canonicalizeFlexState(runtime).state);
+      const dimension = axis === 'horizontal' ? 'width' : 'height';
+      expect(resolved.diagnostics).toEqual([]);
+      expect(resolved.container[dimension]).toBe(
+        axis === 'horizontal' ? 200 : 100,
+      );
+      expect(resolved.items.get(fill.id)?.[dimension]).toBe(
+        axis === 'horizontal' ? 180 : 80,
+      );
+      expect(frame.components.children?.flexLayout?.sizing[axis]).toBe('hug');
+    },
+  );
+
+  it.each(['root', 'absolute', 'hidden', 'wrapped cross axis'] as const)(
+    'preserves own Hug when Fill is not allocated: %s',
+    (reason) => {
+      const frame = parent(layout({ direction: 'vertical' }));
+      frame.components.layoutChild = {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: reason === 'absolute' ? 'absolute' : 'flow',
+      };
+      frame.components.appearance.visible = reason !== 'hidden';
+      const runtime = createRuntimeFlexState(
+        frame,
+        [child({ horizontal: 'fill' }), child({})],
+        PROVENANCE,
+        undefined,
+        undefined,
+        reason === 'root'
+          ? null
+          : layout({
+              direction:
+                reason === 'wrapped cross axis' ? 'vertical' : 'horizontal',
+              wrap: reason === 'wrapped cross axis',
+            }),
+      )!;
+      expect(runtime.container.sizing.horizontal).toBe('hug');
+    },
+  );
+
   it('keeps dormant hidden Fill authored, then projects a definite parent when it becomes visible', () => {
     const frame = parent(layout());
     const item = child({ horizontal: 'fill' }, false);

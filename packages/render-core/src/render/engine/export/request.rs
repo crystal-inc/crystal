@@ -30,9 +30,20 @@ pub struct NodeExportRequest {
     pub contents_only: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One raster job paints these non-nested subtrees in the supplied back-to-front order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelectionExportRequest {
+    pub node_ids: Vec<u32>,
+    pub scale: f32,
+    pub format: u32,
+    pub quality: u32,
+    pub contents_only: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum ExportRequest {
     Node(NodeExportRequest),
+    Selection(SelectionExportRequest),
     Region(super::RegionExportRequest),
 }
 

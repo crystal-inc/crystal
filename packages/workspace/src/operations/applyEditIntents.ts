@@ -142,7 +142,10 @@ function applyNodeProperty(
         if (property.field === 'fills') {
           applyPlannedTextFills(graph, nodeId, plan);
         } else {
-          graph.updateComponent(nodeId, 'text', { doc: text.doc });
+          // Preserve character identities, range bindings and active editor anchors.
+          graph.editTextBody(nodeId, (body) =>
+            body.replaceContent(textFragmentToPmJson(text.doc)),
+          );
         }
       }
       return;

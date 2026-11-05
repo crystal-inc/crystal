@@ -11,6 +11,7 @@ import {
   buildBackgroundRequest,
   buildCreateSessionRequest,
   buildExportRequest,
+  buildSelectionExportRequest,
   buildGeometryRequest,
   buildResizeSurfaceRequest,
   buildSessionRequest,
@@ -244,6 +245,14 @@ describe('detached renderer wire v2', () => {
       setBackground: ['bgColor', 'dotColor', 'pattern', 'sessionId'],
       nodeExportGeometry: ['contentsOnly', 'id', 'scale', 'sessionId'],
       waitUntilFull: ['maxFrames', 'maxWallTimeMs', 'sessionId'],
+      exportSelection: [
+        'contentsOnly',
+        'format',
+        'nodeIds',
+        'quality',
+        'scale',
+        'sessionId',
+      ],
       exportNode: [
         'contentsOnly',
         'format',
@@ -355,7 +364,15 @@ describe('detached renderer wire v2', () => {
     ).toEqual(fixture.json.responses.settleExhausted);
     expect(
       parseDetachedExportResponse(bytes(fixture.json.responses.exportNodeHex)),
-    ).toEqual(bytes('89504e47'));
+    ).toEqual({
+      bytes: bytes('89504e47'),
+      geometry: {
+        deviceLeft: -3,
+        deviceTop: 7,
+        deviceWidth: 21,
+        deviceHeight: 9,
+      },
+    });
   });
 
   it('pins every JSON-representable limit and stable error', () => {
@@ -526,4 +543,38 @@ describe('detached renderer wire v2', () => {
       }),
     ).toThrow(fixture.errors.invalidPayload);
   });
+});
+
+it('owns a bounded unique selected-root export request in original order', () => {
+  const nodeIds = [7, 3];
+  const input = {
+    sessionId: fixture.session.decimal,
+    nodeIds,
+    scale: 1,
+    format: 0,
+    quality: 100,
+    contentsOnly: false,
+  };
+  const request = buildSelectionExportRequest(input);
+  nodeIds.reverse();
+  expect(request.nodeIds).toEqual([7, 3]);
+  expect(Object.isFrozen(request.nodeIds)).toBe(true);
+  for (const invalid of [
+    [],
+    [7, 7],
+    Array.from({ length: 33 }, (_, index) => index),
+    [-1],
+    [0x100000000],
+    [0.5],
+  ])
+    expect(() =>
+      buildSelectionExportRequest({ ...input, nodeIds: invalid }),
+    ).toThrow(DETACHED_RENDERER_INVALID_PAYLOAD);
+  expect(
+    buildSelectionExportRequest({
+      ...input,
+      nodeIds: [fixture.binary.registerFont.familyId, 7],
+      contentsOnly: true,
+    }),
+  ).toEqual(fixture.json.requests.exportSelection);
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
+  createCanonicalByteArray,
   canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
@@ -243,4 +244,112 @@ describe('canonicalJsonByteLength', () => {
       ).length,
     );
   });
+});
+
+describe('createCanonicalByteArray', () => {
+  it('owns bytes once and reuses only its immutable array during canonical cloning', () => {
+    const source = new Uint8Array([0, 9, 100, 255]);
+    const bytes = createCanonicalByteArray(source, 4);
+    source.fill(42);
+    expect(bytes).toEqual([0, 9, 100, 255]);
+    expect(Object.isFrozen(bytes)).toBe(true);
+    const clone = cloneCanonicalJson({ bytes });
+    expect(clone.bytes).toBe(bytes);
+    expect(canonicalJsonStringify(clone)).toBe('{"bytes":[0,9,100,255]}');
+    expect(canonicalJsonByteLength(clone)).toBe(23);
+    expect(cloneCanonicalJson([0, 9])).not.toBe(bytes);
+  });
+
+  it('retains canonical byte/depth bounds and allocation guards', () => {
+    const bytes = createCanonicalByteArray(new Uint8Array([255, 0]), 2);
+    const guard = vi.fn();
+    expect(() =>
+      cloneCanonicalJson(
+        { bytes },
+        { maxBytes: 16, beforeArrayAllocation: guard },
+      ),
+    ).toThrow(/byte bound/);
+    expect(guard).toHaveBeenCalledWith({ path: 'value.bytes', length: 2 });
+    expect(canonicalJsonByteLength(bytes)).toBe(7);
+    guard.mockClear();
+    expect(() =>
+      cloneCanonicalJson(bytes, { maxBytes: 0, beforeArrayAllocation: guard }),
+    ).toThrow(/byte bound/);
+    expect(guard).not.toHaveBeenCalled();
+    const sentinel = new Error('caller guard');
+    expect(() =>
+      cloneCanonicalJson(bytes, {
+        beforeArrayAllocation: () => {
+          throw sentinel;
+        },
+      }),
+    ).toThrow(sentinel);
+    let nested: unknown = bytes;
+    for (let i = 0; i < 256; i++) nested = { nested };
+    expect(() => canonicalJsonStringify(nested)).toThrow(/maximum depth/);
+  });
+
+  it('ignores typed-array subclass hooks and inherited array toJSON', () => {
+    const hook = vi.fn(() => {
+      throw new Error('user hook');
+    });
+    class HostileBytes extends Uint8Array {
+      override get length(): number {
+        return hook();
+      }
+      override [Symbol.iterator](): ArrayIterator<number> {
+        return hook();
+      }
+      static get [Symbol.species](): Uint8ArrayConstructor {
+        return hook();
+      }
+    }
+    const bytes = createCanonicalByteArray(new HostileBytes([1, 2, 255]), 3);
+    Object.defineProperty(Array.prototype, 'toJSON', {
+      configurable: true,
+      value: hook,
+    });
+    try {
+      expect(canonicalJsonStringify(bytes)).toBe('[1,2,255]');
+      expect(cloneCanonicalJson(bytes)).toBe(bytes);
+    } finally {
+      Reflect.deleteProperty(Array.prototype, 'toJSON');
+    }
+    expect(hook).not.toHaveBeenCalled();
+    expect(() => createCanonicalByteArray(new Uint8Array(4), 3)).toThrow(
+      /limit/,
+    );
+    expect(() =>
+      createCanonicalByteArray(new Proxy(new Uint8Array([1]), {}), 1),
+    ).toThrow();
+    expect(() =>
+      createCanonicalByteArray(new Uint8Array(new SharedArrayBuffer(1)), 1),
+    ).toThrow();
+  });
+});
+
+it('mints byte data properties without inherited array index hooks', () => {
+  const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0');
+  const source = new Uint8Array([1, 2, 255]);
+  let calls = 0;
+  let bytes: readonly number[] | undefined;
+  Object.defineProperty(Array.prototype, '0', {
+    configurable: true,
+    get: () => {
+      calls++;
+      return 99;
+    },
+    set: () => {
+      calls++;
+    },
+  });
+  try {
+    bytes = createCanonicalByteArray(source, 3);
+  } finally {
+    if (previous) Object.defineProperty(Array.prototype, '0', previous);
+    else Reflect.deleteProperty(Array.prototype, '0');
+  }
+  expect(calls).toBe(0);
+  expect(bytes).toEqual([1, 2, 255]);
+  expect(canonicalJsonStringify(bytes)).toBe('[1,2,255]');
 });

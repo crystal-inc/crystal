@@ -98,6 +98,7 @@ function isNumericType(type: TokenType): boolean {
     type === 'number' ||
     type === 'opacity' ||
     type === 'fontSize' ||
+    type === 'lineHeight' ||
     type === 'letterSpacing' ||
     type === 'dimension' ||
     type === 'sizing' ||

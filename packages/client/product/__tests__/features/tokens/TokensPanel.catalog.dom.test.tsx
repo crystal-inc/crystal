@@ -299,6 +299,61 @@ describe('Tokens panel — Set status propagation', () => {
   });
 });
 
+describe('Tokens panel — line height Tokens', () => {
+  it.each([
+    {
+      source: '150%',
+      preview: '1.5',
+      expected: { unit: 'percent', value: 150 },
+    },
+    { source: '24px', preview: '24', expected: { unit: 'px', value: 24 } },
+    { source: '24', preview: '24', expected: { unit: 'px', value: 24 } },
+  ])(
+    'creates and applies line height $source to text',
+    async ({ source, preview, expected }) => {
+      const { user, doc } = await renderPanel();
+      const page = doc.getPages()[0]!;
+      attachSceneGraph(page.sceneGraph);
+      const text = createTestNode('text');
+      setPlainTextOnYFragment(text.components.text!.doc, 'Headline');
+      page.sceneGraph.addNode(text);
+
+      const dialog = await openCreate(user, 'Line height');
+      await user.type(within(dialog).getByLabelText('Name'), 'leading.roomy');
+      await user.type(within(dialog).getByLabelText('Value'), source);
+      await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+      const located = doc.tokenStore.getTokenAtPath('core', 'leading.roomy');
+      expect(located.kind).toBe('Found');
+      if (located.kind !== 'Found')
+        throw new Error('Line height Token was not created');
+      expect(doc.tokenStore.getToken(located.tokenId)).toMatchObject({
+        type: 'lineHeight',
+        value: { type: 'lineHeight', source },
+      });
+
+      act(() => {
+        useSelectionStore.getState().select({ kind: 'node', nodeId: text.id });
+      });
+      const list = within(screen.getByRole('region', { name: 'Tokens' }));
+      const pill = await list.findByRole('button', { name: /^roomy/ });
+      expect(pill.textContent).toContain(preview);
+      await user.click(pill);
+      await waitFor(() =>
+        expect(readTextMark(page.sceneGraph, text.id, 'lineHeight')).toEqual(
+          expected,
+        ),
+      );
+      expect(
+        Object.keys(
+          page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ??
+            {},
+        ),
+      ).toEqual(['text:lineHeight']);
+    },
+  );
+});
+
 describe('Tokens panel — composite value editors', () => {
   /**
    * A composite Token keeps every part it declares: Typography preserves its

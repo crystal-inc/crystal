@@ -36,6 +36,9 @@ export interface TextLayoutMetricsRequest {
  */
 export const MAX_SYNC_TEXT_MEASUREMENT_BYTES = 4 * 1024;
 
+/** Hard ceiling for callers that explicitly raise a whole-scene text budget. */
+export const MAX_TEXT_MEASUREMENT_BYTES_PER_PASS = 4 * 1024 * 1024;
+
 /**
  * Structural companions to the byte ceiling. Wrapper nodes do not occupy the
  * flattened TEXT wire, but converting an unbounded Yjs tree still costs

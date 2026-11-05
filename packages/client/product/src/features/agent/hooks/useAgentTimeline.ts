@@ -41,6 +41,7 @@ export function useAgentTimeline(
     sessionId: string;
     snapshot: AgentTimelineSnapshot;
   } | null>(null);
+  const disconnected = useRef<AgentTimelineSnapshot | null>(null);
   const subscribe = useCallback(
     (listener: () => void) => {
       if (sessionId === null) return noSubscription();
@@ -58,10 +59,24 @@ export function useAgentTimeline(
       settled.current = { documentKey, sessionId, snapshot };
       return snapshot;
     }
-    return settled.current?.sessionId === sessionId &&
+    const previous =
+      settled.current?.sessionId === sessionId &&
       settled.current.documentKey === documentKey
-      ? settled.current.snapshot
-      : EMPTY_AGENT_TIMELINE_SNAPSHOT;
+        ? settled.current.snapshot
+        : EMPTY_AGENT_TIMELINE_SNAPSHOT;
+    if (
+      snapshot.connection === 'reconnecting' ||
+      snapshot.connection === 'lost'
+    ) {
+      if (
+        disconnected.current?.timeline !== previous.timeline ||
+        disconnected.current?.pending !== previous.pending ||
+        disconnected.current?.connection !== snapshot.connection
+      )
+        disconnected.current = { ...previous, connection: snapshot.connection };
+      return disconnected.current;
+    }
+    return previous;
   };
   return useSyncExternalStore(subscribe, read, read);
 }
@@ -80,6 +95,8 @@ export function useAgentTimelineReplaying(sessionId: string | null): boolean {
     [timelines, sessionId],
   );
   const read = () =>
-    sessionId !== null && !isSettled(timelines.getSnapshot(sessionId));
+    sessionId !== null &&
+    timelines.getSnapshot(sessionId).connection !== 'lost' &&
+    !isSettled(timelines.getSnapshot(sessionId));
   return useSyncExternalStore(subscribe, read, read);
 }

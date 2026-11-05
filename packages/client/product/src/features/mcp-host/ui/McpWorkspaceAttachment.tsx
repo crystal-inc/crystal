@@ -53,26 +53,13 @@ export function McpWorkspaceAttachment({
 function WorkspaceAttachment({ document }: { document: WorkspaceDoc }) {
   const browser = useBrowserTool(document);
   const available = useMcpToolsAvailable();
-  const binding = useOptionalWorkspaceDocumentBinding();
-  const { session } = useAuthServices();
-  const snapshot = useSyncExternalStore(
-    session.subscribe,
-    session.getSnapshot,
-    session.getSnapshot,
-  );
-  const origin = binding?.ref.origin;
-  const identity =
-    snapshot.status === 'authenticated'
-      ? snapshot.principal.userId + ':' + snapshot.principal.sessionId
-      : snapshot.status;
   const mcp = getClientHost().mcp;
   const relayOrigin = mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
   return (
     <>
       <CodeProjectWorkspaceAttachment document={document} />
       {relayOrigin && available ? (
-        <ConnectedWorkspace
-          key={JSON.stringify([document.id, relayOrigin, identity, origin])}
+        <AuthenticatedWorkspaceAttachment
           document={document}
           relayOrigin={relayOrigin}
           resolveRelayOrigin={mcp?.resolveRelayOrigin}
@@ -82,17 +69,45 @@ function WorkspaceAttachment({ document }: { document: WorkspaceDoc }) {
     </>
   );
 }
+interface ConnectedWorkspaceProps {
+  document: WorkspaceDoc;
+  relayOrigin: string;
+  resolveRelayOrigin?: () => Promise<string>;
+  browser: BrowserExecute | undefined;
+}
+
+/** Availability owns authenticated admission; unavailable editor surfaces need no auth subscription. */
+function AuthenticatedWorkspaceAttachment(props: ConnectedWorkspaceProps) {
+  const { session } = useAuthServices();
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const snapshot = useSyncExternalStore(
+    session.subscribe,
+    session.getSnapshot,
+    session.getSnapshot,
+  );
+  const identity =
+    snapshot.status === 'authenticated'
+      ? snapshot.principal.userId + ':' + snapshot.principal.sessionId
+      : snapshot.status;
+  return (
+    <ConnectedWorkspace
+      key={JSON.stringify([
+        props.document.id,
+        props.relayOrigin,
+        identity,
+        binding?.ref.origin,
+      ])}
+      {...props}
+    />
+  );
+}
+
 function ConnectedWorkspace({
   document,
   relayOrigin,
   resolveRelayOrigin,
   browser,
-}: {
-  document: WorkspaceDoc;
-  relayOrigin: string;
-  resolveRelayOrigin?: () => Promise<string>;
-  browser: BrowserExecute | undefined;
-}) {
+}: ConnectedWorkspaceProps) {
   const { session, transitions } = useAuthServices();
   const binding = useOptionalWorkspaceDocumentBinding();
   const originFetch = useWorkspaceResourceTransport(document);

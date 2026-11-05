@@ -64,8 +64,13 @@ function snapshotComponents(graph: SceneGraph): ComponentIndexReader {
   };
 }
 
+/** Portable snapshots own a single identity space and their complete component source closure. */
+export function createNativeSceneComponentContext(graph: SceneGraph) {
+  return { pageId: SNAPSHOT_PAGE, components: snapshotComponents(graph) };
+}
+
 export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
-  const components = snapshotComponents(graph);
+  const { pageId, components } = createNativeSceneComponentContext(graph);
   return (
     node: BaseNode,
     capture: boolean,
@@ -78,14 +83,14 @@ export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
       const resolved =
         override.layerPath.length > 0
           ? resolveInstanceLayer({
-              pageId: SNAPSHOT_PAGE,
+              pageId,
               graph,
               components,
               instanceId: node.id,
               layerPath: override.layerPath,
             })
           : resolveSceneTarget({
-              pageId: SNAPSHOT_PAGE,
+              pageId,
               graph,
               components,
               target: { kind: 'node', nodeId: node.id },

@@ -80,6 +80,8 @@ export type ExportPreparation = (
 
 export interface ExportChannel {
   exportNode(nodeId: string, opts: ExportNodeOptions): Promise<ExportResult>;
+  /** Export up to 32 ordered roots together, rasterizing their union on one device grid. */
+  exportSelection(nodeIds: readonly string[], opts: RasterExportNodeOptions): Promise<ExportResult>;
   exportRegion(opts: ExportRegionOptions): Promise<ExportResult>;
   dispose(): void;
 }

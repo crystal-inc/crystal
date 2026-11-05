@@ -26,7 +26,7 @@ import {
 } from './instanceOverrideWire';
 import { borderContourFor } from './geometryWire';
 import { instanceComponentPropsSection } from './componentPropsWire';
-import type { InstanceTextLayoutProjection } from './instanceTextLayoutProjection';
+import type { InstanceTextLayoutProjection } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
 
 /** The token sections present on one node, plus their sectionMask. */
 export interface NodeSections {

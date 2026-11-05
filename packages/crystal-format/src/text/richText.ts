@@ -1,12 +1,15 @@
-import type { Fill } from '@repo/paint';
+import { hexToRgba, solidFill, type Fill } from '@repo/paint';
+import { asPureReference } from '@repo/engine/tokens';
+import { lowerRichTextReferences } from './richTextReferences';
 import { fillsFromAttrValue, fillsToAttrValue } from '../model/attrs';
 import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
+import { canonicalNumber, canonicalizeValue } from '../model/numbers';
 import { readTag } from './tokenizer';
 import { escapeText, printAttrValue, unescapeText } from './values';
 
 type Mark = {
   type: string;
-  attrs: { value: unknown; tokenRef: string | null };
+  attrs: { value: unknown; tokenRef: string | null; inlineSource?: string };
 };
 type Run = { type: 'text'; text: string; marks?: Mark[] };
 type Paragraph = {
@@ -103,7 +106,7 @@ function canonicalMarks(marks: unknown): Mark[] | undefined {
     .map((m) => ({
       type: m.type,
       attrs: {
-        value: m.attrs?.value ?? null,
+        value: canonicalizeValue((m.attrs?.value ?? null) as CrystalAttrValue),
         tokenRef: m.type === 'fills' ? null : (m.attrs?.tokenRef as string | null | undefined) ?? null,
       },
     }))
@@ -151,9 +154,9 @@ function canonicalParagraph(raw: {
           ? attrs.textAlign
           : PARAGRAPH_DEFAULTS.textAlign,
       paragraphSpacing:
-        typeof attrs.paragraphSpacing === 'number' ? attrs.paragraphSpacing : 0,
+        typeof attrs.paragraphSpacing === 'number' ? canonicalNumber(attrs.paragraphSpacing) : 0,
       paragraphIndent:
-        typeof attrs.paragraphIndent === 'number' ? attrs.paragraphIndent : 0,
+        typeof attrs.paragraphIndent === 'number' ? canonicalNumber(attrs.paragraphIndent) : 0,
       ...(attrs.textWrapStrategy === 'balance' ||
       attrs.textWrapStrategy === 'pretty'
         ? { textWrapStrategy: attrs.textWrapStrategy }
@@ -195,7 +198,7 @@ function canonicalBlock(raw: {
               : null,
           listSpacing:
             typeof item.attrs?.listSpacing === 'number'
-              ? item.attrs.listSpacing
+              ? canonicalNumber(item.attrs.listSpacing)
               : 0,
         },
         content: blocks,
@@ -216,7 +219,7 @@ function canonicalBlock(raw: {
       : {
           type: 'ordered_list',
           attrs: {
-            order: typeof raw.attrs?.order === 'number' ? raw.attrs.order : 1,
+            order: typeof raw.attrs?.order === 'number' ? canonicalNumber(raw.attrs.order) : 1,
           },
           content: items,
         };
@@ -224,7 +227,7 @@ function canonicalBlock(raw: {
   return null;
 }
 
-/** Fills defaults, sorts marks, merges adjacent identical runs, drops empty `content`. Total: any input yields a doc. */
+/** Canonical numeric precision, defaults and mark order; merges identical runs and drops empty `content`. */
 export function canonicalizeTextDoc(doc: unknown): CrystalTextDoc {
   const raw = (doc ?? {}) as { content?: unknown };
   const blocks = (
@@ -364,7 +367,9 @@ function marksFromSpan(
   const marks: Mark[] = [];
   for (const [attr, value] of Object.entries(attrs)) {
     if (attr === 'fillRef') {
-      errors.push('span: use a range Fill binding on the Text node instead of fillRef');
+      errors.push(
+        'span: use a range Fill binding on the Text node instead of fillRef',
+      );
       continue;
     }
     if (attr.endsWith('Ref')) continue;
@@ -374,14 +379,46 @@ function marksFromSpan(
       continue;
     }
     const ref = attrs[`${attr}Ref`];
-    const parsed = type === 'fills' ? fillsFromAttrValue(value) : null;
+    const inline =
+      typeof value === 'string' &&
+      value.trim().startsWith('{') &&
+      asPureReference(value) !== null;
+    if (inline && ref !== undefined) {
+      errors.push(`span: ${attr} reference conflicts with ${attr}Ref`);
+      continue;
+    }
+    const defaults: Record<string, unknown> = {
+      fontSize: 16,
+      fontFamily: 'Inter',
+      fontWeight: 400,
+      lineHeight: { unit: 'auto' },
+      letterSpacing: { unit: 'px', value: 0 },
+      textCase: 'none',
+      textDecoration: 'none',
+      fills: [solidFill(hexToRgba('#000000'))],
+    };
+    if (inline && !(type in defaults)) {
+      errors.push(`span: ${attr} does not support token references`);
+      continue;
+    }
+    const parsed =
+      type === 'fills' && !inline ? fillsFromAttrValue(value) : null;
     if (parsed?.error !== undefined) {
       errors.push(`span: ${parsed.error}`);
       continue;
     }
     marks.push({
       type,
-      attrs: { value: parsed?.fills ?? value, tokenRef: typeof ref === 'string' ? ref : null },
+      attrs: {
+        value: inline ? defaults[type] : (parsed?.fills ?? value),
+        tokenRef:
+          inline && type !== 'fills'
+            ? asPureReference(value as string)
+            : typeof ref === 'string'
+              ? ref
+              : null,
+        ...(inline ? { inlineSource: value as string } : {}),
+      },
     });
   }
   return marks;
@@ -440,7 +477,13 @@ function mergeMarks(outer: Mark[], inner: Mark[]): Mark[] {
 export function parseRichText(
   raw: string,
   lenient: boolean,
-): { doc: CrystalTextDoc; errors: string[] } {
+  fallback?: CrystalTextDoc,
+  fallbackFills?: readonly Fill[],
+): {
+  doc: CrystalTextDoc;
+  errors: string[];
+  bindings?: Record<string, CrystalAttrValue>;
+} {
   const errors: string[] = [];
   const root: Frame = {
     tag: 'root',
@@ -465,7 +508,12 @@ export function parseRichText(
     if (chunk !== '')
       frame.runs.push(
         frame.marks.length
-          ? { type: 'text', text: unescapeText(chunk), marks: [...frame.marks] }
+          ? {
+              type: 'text',
+              text: unescapeText(chunk),
+              // Lowering token references assigns per-run attrs; inherited marks must not alias.
+              marks: frame.marks.map((mark) => ({ ...mark, attrs: { ...mark.attrs } })),
+            }
           : { type: 'text', text: unescapeText(chunk) },
       );
   };
@@ -539,9 +587,21 @@ export function parseRichText(
     flushText(pos, tag.kind !== 'open' || BLOCK_TAGS.has(tag.name));
     errors.push(...tag.errors);
     if (tag.kind === 'close') {
-      const depth = stack.findIndex((f) => f.tag === tag.name);
+      let depth = -1;
+      for (let index = stack.length - 1; index > 0; index -= 1) {
+        if (stack[index]!.tag === tag.name) {
+          depth = index;
+          break;
+        }
+      }
       if (depth === -1) errors.push(`unexpected </${tag.name}>`);
-      else while (stack.length > depth) closeFrame();
+      else {
+        while (stack.length - 1 > depth) {
+          errors.push(`unclosed <${top().tag}>`);
+          closeFrame();
+        }
+        closeFrame();
+      }
     } else if (INLINE_TAGS.has(tag.name)) {
       const marks = mergeMarks(
         top().marks,
@@ -584,5 +644,15 @@ export function parseRichText(
   const blocks: Block[] = root.runs.length
     ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks]
     : root.blocks;
-  return { doc: canonicalizeTextDoc({ type: 'doc', content: blocks }), errors };
+  const lowered = lowerRichTextReferences(
+    { type: 'doc', content: blocks } as CrystalTextDoc,
+    fallback,
+    fallbackFills,
+  );
+  errors.push(...lowered.errors);
+  return {
+    doc: canonicalizeTextDoc(lowered.doc),
+    errors,
+    bindings: lowered.bindings,
+  };
 }

@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import '../../../../packages/client/product/__tests__/_setup/clientHost';
+import '../../../../packages/client/product/__tests__/_setup/localStorage';
 import '../../../../packages/client/product/__tests__/_setup/resizeObserver';
 import '../../../../packages/client/product/__tests__/features/onboarding/_existingAccountRpc';
 import { createElement, StrictMode } from 'react';

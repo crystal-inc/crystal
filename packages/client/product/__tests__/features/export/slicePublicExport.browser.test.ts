@@ -104,7 +104,8 @@ function wasmModule(bytes: Uint8Array): RenderCoreExportExports {
       takenLength = bytes.length;
       return 8;
     },
-    _export_take_len: () => takenLength,
+    _export_take_geometry: () => 0,
+      _export_take_len: () => takenLength,
     _export_node_pdf: () => 8,
     _export_node_pdf_begin: () => 8,
     _export_node_pdf_job_status: () => 3,

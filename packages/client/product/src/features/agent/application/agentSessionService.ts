@@ -1,4 +1,7 @@
-import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import {
+  getWorkspaceDocumentRef,
+  getWorkspaceOriginKind,
+} from '@/features/workspace-runtime/workspaceDocumentReferences';
 import {
   createAgentComposerDrafts,
   type AgentComposerDrafts,
@@ -24,6 +27,7 @@ import type {
 import {
   LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
   type AiDeviceConnection,
+  type AiDeviceConnectionStatus,
 } from '@/features/ai-agent/aiExecutionService';
 import type { ApiClient } from '@/shared/api/client';
 import type { RequestAuthorization } from '@/features/auth/authSession';
@@ -40,6 +44,7 @@ import {
   createAgentTimelineRegistry,
   type AgentTimelineRegistry,
 } from './agentTimelineRegistry';
+import { createAgentEventTransport } from './agentEventTransport';
 
 export interface AgentModelCatalog {
   readonly models: readonly AgentSessionModelOption[];
@@ -90,6 +95,13 @@ export interface AgentSessionService {
     input: Readonly<{ documentId: string; reference: AgentFileReference }>,
   ): Promise<void>;
   cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
+  isStopping(turnId: string): boolean;
+  subscribeStatus(listener: () => void): () => void;
+  getConnectionStatus(
+    sessionId: string | null,
+    documentId?: string,
+  ): AiDeviceConnectionStatus;
+  retryConnection(sessionId: string | null, documentId?: string): Promise<void>;
   listUndoableTurns(sessionId: string): Promise<readonly string[]>;
   undoTurn(turnId: string): Promise<AgentUndoTurnResult>;
   readAttachment(
@@ -108,6 +120,8 @@ export interface AgentRequestCapture {
   readonly api: Pick<ApiClient, 'agent'>;
   getAuthorization(): Promise<RequestAuthorization>;
   readonly signal?: AbortSignal;
+  /** Exact immutable API/account/resource-link origin; never included in diagnostics. */
+  readonly eventScope?: string;
   /**
    * The agent runs on this device (a local document): its own models, no device
    * connection to establish or rebind; attachments stay in the helper. Its lifetime is the product's,
@@ -126,6 +140,9 @@ export interface AgentSessionServiceDependencies {
   attachmentsAvailable?(documentId: string): boolean;
   readonly api: Pick<ApiClient, 'agent'>;
   connectDevice(): Promise<AiDeviceConnection>;
+  retryDeviceConnection?(): Promise<AiDeviceConnection>;
+  getDeviceConnectionStatus?(): AiDeviceConnectionStatus;
+  subscribeDeviceConnectionStatus?(listener: () => void): () => void;
   discoverDeviceModels?(): Promise<readonly AgentAvailabilityDiagnostic[]>;
   subscribeDeviceConnected?: (
     listener: (
@@ -152,6 +169,10 @@ export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
   const drafts = createAgentComposerDrafts();
+  const eventTransport = createAgentEventTransport<AgentRequestCapture>({
+    openBatch: (request, sessions, signal) =>
+      request.api.agent.eventsMany({ sessions: [...sessions] }, { signal }),
+  });
   const serviceLifetime = new AbortController();
   const mutationGuards = new WeakMap<AgentRequestCapture, () => void>();
   const assertMutation = (request: AgentRequestCapture) => {
@@ -168,6 +189,82 @@ export function createAgentSessionService(
   >();
   const readerRequests = new Map<string, AgentRequestCapture>();
   const turnRequests = new Map<string, AgentRequestCapture>();
+  // Canonical requests owned by this service and retired with their captured account.
+  const turnSessions = new Map<string, string>();
+  const stopRequests = new Map<
+    string,
+    {
+      sessionId: string | undefined;
+      request: Promise<AgentRequestCapture>;
+      accepted: boolean;
+      release?: () => void;
+      work?: Promise<'requested' | 'already-ended'>;
+    }
+  >();
+  const statusListeners = new Set<() => void>();
+  const changedStatus = () => {
+    for (const listener of statusListeners) listener();
+  };
+  const retireStop = (turnId: string): boolean => {
+    const stop = stopRequests.get(turnId);
+    if (!stop) return false;
+    stopRequests.delete(turnId);
+    stop.release?.();
+    return true;
+  };
+  const attemptStop = (
+    turnId: string,
+  ): Promise<'requested' | 'already-ended'> => {
+    const stop = stopRequests.get(turnId);
+    if (!stop || stop.accepted) return Promise.resolve('requested');
+    if (stop.work) return stop.work;
+    const work = (async () => {
+      const request = await stop.request;
+      request.signal?.throwIfAborted();
+      if (disposed || stopRequests.get(turnId) !== stop)
+        throw new Error('Agent stop request retired.');
+      const { result } = await request.api.agent.cancelTurn({ turnId });
+      request.signal?.throwIfAborted();
+      if (stopRequests.get(turnId) === stop) {
+        if (result === 'already-ended') retireStop(turnId);
+        else stop.accepted = true;
+        changedStatus();
+      }
+      return result;
+    })().catch((error: unknown) => {
+      const code = orpcErrorCode(error);
+      if (
+        code === 'UNAUTHORIZED' ||
+        code === 'FORBIDDEN' ||
+        code === 'AGENT_NOT_FOUND' ||
+        code === 'AGENT_ACCESS_DENIED'
+      ) {
+        if (stopRequests.get(turnId) === stop) {
+          retireStop(turnId);
+          changedStatus();
+        }
+      }
+      throw error;
+    });
+    stop.work = work;
+    void work
+      .finally(() => {
+        if (stop.work === work) delete stop.work;
+      })
+      .catch(() => undefined);
+    return work;
+  };
+  const retryPendingStops = async (sessionId: string) => {
+    for (const [turnId, stop] of stopRequests)
+      if (stop.sessionId === sessionId && !stop.accepted) {
+        try {
+          await attemptStop(turnId);
+        } catch (error) {
+          // A definitive access/session answer retires this Stop; outages keep it pending.
+          if (stopRequests.has(turnId)) throw error;
+        }
+      }
+  };
   let activeSignal: AbortSignal | undefined;
   const clearCaptured = () => {
     sessionRequests.clear();
@@ -176,13 +273,20 @@ export function createAgentSessionService(
     unresolvedSessions.clear();
     turnRecoveries.clear();
     turnRequests.clear();
+    turnSessions.clear();
+    for (const turnId of stopRequests.keys()) retireStop(turnId);
+    changedStatus();
     sessionLocations.clear();
     reboundConnection.clear();
     for (const timer of rebindTimers.values()) clearTimeout(timer);
     rebindTimers.clear();
+    rebindWork.clear();
+    rebindAttempts.clear();
+    eventTransport.clear();
     timelines.dispose();
   };
   const retireOwner = () => {
+    connectedDevice = null;
     drafts.clear();
     clearCaptured();
   };
@@ -210,8 +314,10 @@ export function createAgentSessionService(
     request.signal?.throwIfAborted();
     if (!request.onDevice && request.signal !== activeSignal) {
       activeSignal?.removeEventListener('abort', retireOwner);
-      if (activeSignal) drafts.clear();
-      clearCaptured();
+      if (activeSignal) {
+        drafts.clear();
+        clearCaptured();
+      }
       activeSignal = request.signal;
       activeSignal?.addEventListener('abort', retireOwner, { once: true });
     }
@@ -248,6 +354,7 @@ export function createAgentSessionService(
     request: AgentRequestCapture,
     signal: AbortSignal,
   ) => {
+    turnSessions.set(turnId, sessionId);
     if (turnRequests.get(turnId)?.signal?.aborted) turnRequests.delete(turnId);
     if (turnRequests.has(turnId) || turnRecoveries.has(turnId)) return;
     const sends = [...(pendingSends.get(sessionId) ?? [])];
@@ -303,15 +410,43 @@ export function createAgentSessionService(
     AiDeviceConnection,
     { kind: 'connected' }
   > | null = null;
+  let deviceDiscoveryRevision = 0;
   const reboundConnection = new Map<string, string>();
   const rebindTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const rebindWork = new Map<string, Promise<void>>();
+  // Canonical reconnect state, scoped to the captured account and each session/connection.
+  const rebindAttempts = new Map<
+    string,
+    {
+      connectionId: string;
+      count: number;
+      exhausted: boolean;
+      awaitingDiscovery?: boolean;
+    }
+  >();
+  const MAX_REBIND_ATTEMPTS = 4;
   const rebindWhenConnected = (
     sessionId: string,
     device: Extract<AiDeviceConnection, { kind: 'connected' }>,
     waitMs = 0,
     request = forSession(sessionId),
   ): void => {
-    if (reboundConnection.get(sessionId) === device.connectionId) return;
+    if (
+      reboundConnection.get(sessionId) === device.connectionId ||
+      rebindWork.has(sessionId)
+    )
+      return;
+    let attempt = rebindAttempts.get(sessionId);
+    if (!attempt || attempt.connectionId !== device.connectionId) {
+      attempt = {
+        connectionId: device.connectionId,
+        count: 0,
+        exhausted: false,
+      };
+      rebindAttempts.set(sessionId, attempt);
+    }
+    if (attempt.exhausted) return;
+    const currentAttempt = attempt;
     const old = rebindTimers.get(sessionId);
     if (old !== undefined) clearTimeout(old);
     if (disposed || request.signal?.aborted) return;
@@ -323,48 +458,118 @@ export function createAgentSessionService(
         connectedDevice?.connectionId !== device.connectionId
       )
         return;
-      void request.api.agent
-        .rebindSession({
-          sessionId,
-          device: {
-            deviceId: device.deviceId,
-            connectionId: device.connectionId,
-          },
+      currentAttempt.count++;
+      let discoveryRevision = deviceDiscoveryRevision;
+      const work = retryPendingStops(sessionId)
+        .then(() => {
+          request.signal?.throwIfAborted();
+          if (disposed || connectedDevice?.connectionId !== device.connectionId)
+            throw new Error('Agent connection retired.');
+          discoveryRevision = deviceDiscoveryRevision;
+          return request.api.agent.rebindSession({
+            sessionId,
+            device: {
+              deviceId: device.deviceId,
+              connectionId: device.connectionId,
+            },
+          });
         })
         .then(() => {
+          if (
+            disposed ||
+            request.signal?.aborted ||
+            connectedDevice?.connectionId !== device.connectionId
+          )
+            return;
           reboundConnection.set(sessionId, device.connectionId);
+          if (rebindAttempts.get(sessionId) === currentAttempt)
+            rebindAttempts.delete(sessionId);
         })
         .catch((error: unknown) => {
-          const code = orpcErrorCode(error);
+          if (rebindWork.get(sessionId) === work) rebindWork.delete(sessionId);
           if (
-            code !== 'AGENT_NOT_FOUND' &&
-            code !== 'AGENT_MODEL_UNAVAILABLE' &&
-            code !== 'UNAUTHORIZED' &&
-            code !== 'FORBIDDEN'
+            disposed ||
+            request.signal?.aborted ||
+            connectedDevice?.connectionId !== device.connectionId
           )
+            return;
+          const code = orpcErrorCode(error);
+          // A newer catalogue may have arrived before this older request failed.
+          if (
+            code === 'AGENT_MODEL_UNAVAILABLE' &&
+            discoveryRevision !== deviceDiscoveryRevision
+          ) {
+            if (rebindAttempts.get(sessionId) === currentAttempt)
+              rebindAttempts.delete(sessionId);
+            rebindWhenConnected(sessionId, device, 0, request);
+            return;
+          }
+          const permanent =
+            code === 'AGENT_NOT_FOUND' ||
+            code === 'AGENT_MODEL_UNAVAILABLE' ||
+            code === 'UNAUTHORIZED' ||
+            code === 'FORBIDDEN' ||
+            code === 'AGENT_ACCESS_DENIED' ||
+            code === 'LOCAL_AI_ACCESS_DENIED';
+          currentAttempt.awaitingDiscovery = code === 'AGENT_MODEL_UNAVAILABLE';
+          if (permanent || currentAttempt.count >= MAX_REBIND_ATTEMPTS) {
+            currentAttempt.exhausted = true;
+          } else
             rebindWhenConnected(
               sessionId,
               device,
               deps.rebindRetryDelayMs ?? 1_000,
               request,
             );
+        })
+        .finally(() => {
+          if (rebindWork.get(sessionId) === work) rebindWork.delete(sessionId);
+          changedStatus();
+          if (
+            !disposed &&
+            !request.signal?.aborted &&
+            connectedDevice &&
+            connectedDevice.connectionId !== device.connectionId
+          )
+            rebindWhenConnected(sessionId, connectedDevice, 0, request);
         });
+      rebindWork.set(sessionId, work);
+      changedStatus();
     }, waitMs);
     rebindTimers.set(sessionId, timer);
+    changedStatus();
   };
   const unsubscribeDevice = deps.subscribeDeviceConnected?.((device) => {
+    deviceDiscoveryRevision++;
     connectedDevice = device;
-    for (const [sessionId, location] of sessionLocations)
-      if (location === 'device' && !sessionRequests.get(sessionId)?.onDevice)
-        rebindWhenConnected(sessionId, device);
+    for (const [sessionId, location] of sessionLocations) {
+      if (location !== 'device' || sessionRequests.get(sessionId)?.onDevice)
+        continue;
+      // The same connection is announced again after discovery is published.
+      // Only a missing model gains a new attempt from that changed catalogue.
+      const attempt = rebindAttempts.get(sessionId);
+      if (
+        attempt?.connectionId === device.connectionId &&
+        attempt.awaitingDiscovery
+      )
+        rebindAttempts.delete(sessionId);
+      rebindWhenConnected(sessionId, device);
+    }
   });
+  const unsubscribeDeviceStatus =
+    deps.subscribeDeviceConnectionStatus?.(changedStatus);
   const timelines = createAgentTimelineRegistry({
     open: (sessionId) => {
       const request = readerRequests.get(sessionId) ?? forSession(sessionId);
       return async (sinceSeq, signal) => {
-        const events = await request.api.agent.events(
-          { sessionId, sinceSeq },
-          { signal },
+        await retryPendingStops(sessionId);
+        signal.throwIfAborted();
+        request.signal?.throwIfAborted();
+        const events = await eventTransport.open(
+          request,
+          sessionId,
+          sinceSeq,
+          signal,
         );
         return (async function* () {
           for await (const event of events) {
@@ -372,6 +577,16 @@ export function createAgentSessionService(
             // Recovered actions inherit this immutable reader, never a later URL/reader.
             if ('turnId' in event && event.turnId)
               rememberRecoveredTurn(sessionId, event.turnId, request, signal);
+            if (
+              !('kind' in event) &&
+              event.turnId &&
+              event.sessionPath.length === 0 &&
+              ['turn.completed', 'turn.failed', 'turn.cancelled'].includes(
+                event.payload.kind,
+              ) &&
+              retireStop(event.turnId)
+            )
+              changedStatus();
             yield event;
           }
         })();
@@ -465,6 +680,8 @@ export function createAgentSessionService(
       )
         sessionRequests.set(sessionId, request);
       readerRequests.set(sessionId, request);
+      await retryPendingStops(sessionId);
+      assertMutation(request);
       const current = timelines.getSnapshot(sessionId);
       // A live or locally accepted turn keeps its stream and accumulated deltas.
       // Idle sends still renew the reader's captured origin for a new turn.
@@ -495,7 +712,15 @@ export function createAgentSessionService(
             connectionId: device.connectionId,
           },
         });
+        assertMutation(request);
+        if (
+          connectedDevice &&
+          connectedDevice.connectionId !== device.connectionId
+        )
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
         reboundConnection.set(sessionId, device.connectionId);
+        rebindAttempts.delete(sessionId);
+        changedStatus();
         deviceId = device.deviceId;
       }
       if (attachments.length > 0 && existingAttachmentIds.length > 0)
@@ -584,6 +809,7 @@ export function createAgentSessionService(
         snapshot.timeline.turns.some((turn) => turn.turnId === turnId) ||
         snapshot.pending.some((turn) => turn.turnId === turnId);
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
+      turnSessions.set(turnId, sessionId);
       successful = true;
       // Steering returns the active turn. Its ordered message event owns the new
       // bubble; replaying optimistic turn setup would overwrite the active scope.
@@ -776,8 +1002,103 @@ export function createAgentSessionService(
     openLocalFile: async (input) => {
       await accessLocalFile(input, 'open');
     },
-    cancelTurn: async (turnId) =>
-      (await (await forTurn(turnId)).api.agent.cancelTurn({ turnId })).result,
+    isStopping: (turnId) => stopRequests.has(turnId),
+    subscribeStatus(listener) {
+      statusListeners.add(listener);
+      return () => {
+        statusListeners.delete(listener);
+      };
+    },
+    getConnectionStatus(sessionId, documentId) {
+      if (
+        (sessionId !== null && sessionRequests.get(sessionId)?.onDevice) ||
+        (documentId && getWorkspaceOriginKind(documentId) === 'local')
+      )
+        return 'idle';
+      if (sessionId !== null && sessionLocations.get(sessionId) === 'device') {
+        if (rebindAttempts.get(sessionId)?.exhausted) return 'lost';
+        if (rebindWork.has(sessionId) || rebindTimers.has(sessionId))
+          return 'reconnecting';
+      }
+      return sessionId === null || sessionLocations.get(sessionId) === 'device'
+        ? (deps.getDeviceConnectionStatus?.() ?? 'idle')
+        : 'idle';
+    },
+    async retryConnection(sessionId, documentId) {
+      if (disposed) return;
+      if (sessionId === null) {
+        if (documentId && capture(documentId).onDevice) return;
+        await (deps.retryDeviceConnection?.() ?? deps.connectDevice());
+        return;
+      }
+      const request = forSession(sessionId);
+      request.signal?.throwIfAborted();
+      // Reopening this same stream retries pending Stop before following progress.
+      const cancellation = retryPendingStops(sessionId);
+      timelines.retryConnection(sessionId);
+      await Promise.all([
+        cancellation,
+        !request.onDevice && sessionLocations.get(sessionId) === 'device'
+          ? (async () => {
+              if (!rebindWork.has(sessionId)) rebindAttempts.delete(sessionId);
+              reboundConnection.delete(sessionId);
+              const device = await (deps.retryDeviceConnection?.() ??
+                deps.connectDevice());
+              request.signal?.throwIfAborted();
+              if (disposed || device.kind !== 'connected') return;
+              if (
+                connectedDevice &&
+                connectedDevice.connectionId !== device.connectionId
+              )
+                return;
+              connectedDevice = device;
+              rebindWhenConnected(sessionId, device, 0, request);
+            })()
+          : Promise.resolve(),
+      ]);
+    },
+    async cancelTurn(turnId) {
+      if (!stopRequests.has(turnId)) {
+        const request = forTurn(turnId);
+        const stop: NonNullable<ReturnType<typeof stopRequests.get>> = {
+          sessionId: turnSessions.get(turnId),
+          request,
+          accepted: false,
+        };
+        stopRequests.set(turnId, stop);
+        const retired = () => {
+          if (stopRequests.get(turnId) === stop && retireStop(turnId))
+            changedStatus();
+        };
+        void request.then((captured) => {
+          if (stopRequests.get(turnId) !== stop) return;
+          if (captured.signal?.aborted) return retired();
+          captured.signal?.addEventListener('abort', retired, { once: true });
+          stop.release = () =>
+            captured.signal?.removeEventListener('abort', retired);
+        }, retired);
+        changedStatus();
+      }
+      try {
+        return await attemptStop(turnId);
+      } catch (error) {
+        const code = orpcErrorCode(error);
+        if (
+          code === 'UNAUTHORIZED' ||
+          code === 'FORBIDDEN' ||
+          code === 'AGENT_NOT_FOUND' ||
+          code === 'AGENT_ACCESS_DENIED' ||
+          disposed ||
+          !stopRequests.has(turnId)
+        ) {
+          retireStop(turnId);
+          changedStatus();
+          throw error;
+        }
+        // Transport failure is unconfirmed Stop, never a terminal turn or a new prompt.
+        return 'requested';
+      }
+    },
     listUndoableTurns: async (sessionId) => {
       const request = forSession(sessionId);
       const result = await request.api.agent.listUndoableTurns({ sessionId });
@@ -832,10 +1153,13 @@ export function createAgentSessionService(
       activeSignal?.removeEventListener('abort', retireOwner);
       retireOwner();
       unsubscribeDevice?.();
+      unsubscribeDeviceStatus?.();
+      statusListeners.clear();
       for (const timer of rebindTimers.values()) clearTimeout(timer);
       rebindTimers.clear();
       canvas.dispose();
       timelines.dispose();
+      eventTransport.dispose();
     },
   };
 }

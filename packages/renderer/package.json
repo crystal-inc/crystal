@@ -22,6 +22,7 @@
     "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts",
     "./core/PresenceProvider": "./src/core/PresenceProvider.ts",
     "./interactions/interactionCost": "./src/interactions/interactionCost.ts",
+    "./render-core/candidateRenderGeometry": "./src/render-core/candidateRenderGeometry.ts",
     "./render-core/mirror": "./src/render-core/mirror/sceneMirror.ts",
     "./render-core/delta/DeltaSerializerV2": "./src/render-core/delta/DeltaSerializerV2.ts",
     "./render-core/preview/PresenceModifierBridge": "./src/render-core/preview/PresenceModifierBridge.ts",
@@ -52,7 +53,9 @@
     "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts",
     "./render-core/browserCandidateRuntime": "./src/render-core/browserCandidateRuntime/index.ts",
     "./render-core/RenderCoreHost": "./src/render-core/RenderCoreHost.ts",
-    "./core/CanonicalSelectionSpatialFold": "./src/core/CanonicalSelectionSpatialFold.ts"
+    "./core/CanonicalSelectionSpatialFold": "./src/core/CanonicalSelectionSpatialFold.ts",
+    "./render-core/capture": "./src/render-core/capture/index.ts",
+    "./render-core/capture/browser": "./src/render-core/capture/browser.ts"
   },
   "scripts": {
     "test": "vitest run",

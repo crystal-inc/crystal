@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'vitest';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -64,14 +64,43 @@ test.each(['Free', 'Pro'])(
         nodeId: 'first',
         value: 'local edit',
       });
+      const look = CallToolResultSchema.parse(
+        await client.callTool({
+          name: 'look',
+          arguments: { nodeId: 'first' },
+        }),
+      );
+      assert.deepEqual(look.content[0], {
+        type: 'image',
+        mimeType: 'image/png',
+        data: fixtureImage,
+      });
+      assert.equal(look.content.length, 3);
+      const fileText = look.content[1];
+      assert.ok(fileText?.type === 'text');
+      assert.ok(fileText.text.startsWith('Image file: '));
+      const path = fileText.text.slice('Image file: '.length);
+      assert.ok(
+        path.startsWith(
+          join(await realpath(fixture.home), 'relay/image-artifacts') + '/',
+        ),
+      );
+      assert.equal((await readFile(path)).toString('base64'), fixtureImage);
+      const resource = look.content[2];
+      assert.ok(resource?.type === 'resource_link');
       assert.deepEqual(
-        CallToolResultSchema.parse(
-          await client.callTool({
-            name: 'look',
-            arguments: { nodeId: 'first' },
-          }),
-        ).content,
-        [{ type: 'image', mimeType: 'image/png', data: fixtureImage }],
+        (await client.readResource({ uri: resource.uri })).contents,
+        [
+          {
+            uri: resource.uri,
+            mimeType: 'image/png',
+            blob: fixtureImage,
+          },
+        ],
+      );
+      await assert.rejects(
+        second.readResource({ uri: resource.uri }),
+        /unavailable/,
       );
       const completed = CallToolResultSchema.parse(
         await client.callTool({

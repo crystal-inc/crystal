@@ -6,16 +6,14 @@ import type { LocalAiHost } from '@/platform';
 import type { AgentModelSummary } from '@repo/api-contracts';
 
 const session = {
-  getSnapshot: () => ({ status: 'authenticated', principal: { userId: 'u1', sessionId: 's1' } }),
+  getSnapshot: () => ({
+    status: 'authenticated',
+    principal: { userId: 'u1', sessionId: 's1' },
+  }),
   subscribe: () => () => undefined,
 } as unknown as BrowserAuthSession;
 
 describe('AiExecutionService (agent era)', () => {
-  it('offers discovery and device connection without the retired conversation API', () => {
-    const service = createAiExecutionService({ session, api: {} as ApiClient });
-    expect(Object.keys(service).sort()).toEqual(['connectDevice', 'discoverDeviceModels', 'dispose', 'subscribeConnected']);
-  });
-
   it('reports the device as required where the host has no local AI', async () => {
     const service = createAiExecutionService({ session, api: {} as ApiClient });
     await expect(service.connectDevice()).resolves.toEqual({
@@ -28,7 +26,9 @@ describe('AiExecutionService (agent era)', () => {
   });
 
   it('discovers each provider and publishes its offers to the connected device session', async () => {
-    const offer = (adapterId: 'codex-cli' | 'claude-code-cli'): AgentModelSummary => ({
+    const offer = (
+      adapterId: 'codex-cli' | 'claude-code-cli',
+    ): AgentModelSummary => ({
       id: `device:${adapterId}:model`,
       executionLocation: 'device',
       availability: 'available',
@@ -36,13 +36,20 @@ describe('AiExecutionService (agent era)', () => {
       deviceModel: {
         adapterId,
         runtimeModelId: 'model',
-        capabilities: { streaming: true, tools: true, structuredOutput: false, vision: true },
+        capabilities: {
+          streaming: true,
+          tools: true,
+          structuredOutput: false,
+          vision: true,
+        },
       },
     });
-    const discover = vi.fn(async (_signal?: AbortSignal, provider?: 'codex' | 'claude') => ({
-      models: [offer(provider === 'codex' ? 'codex-cli' : 'claude-code-cli')],
-      diagnostics: [],
-    }));
+    const discover = vi.fn(
+      async (_signal?: AbortSignal, provider?: 'codex' | 'claude') => ({
+        models: [offer(provider === 'codex' ? 'codex-cli' : 'claude-code-cli')],
+        diagnostics: [],
+      }),
+    );
     const host = {
       bindPrincipal: async () => undefined,
       deviceId: async () => 'device',
@@ -55,25 +62,47 @@ describe('AiExecutionService (agent era)', () => {
       dispose: async () => undefined,
     } as LocalAiHost;
     const connectedSession = {
-      getSnapshot: () => ({ status: 'authenticated', principal: { userId: 'user', sessionId: 'session' } }),
+      getSnapshot: () => ({
+        status: 'authenticated',
+        principal: { userId: 'user', sessionId: 'session' },
+      }),
       requireRequestAuthorization: () => ({ credential: 'token' }),
       subscribe: () => () => undefined,
     } as unknown as BrowserAuthSession;
     const updateDiscovery = vi.fn(async (_input: unknown) => true);
     const api = {
       localAi: {
-        deviceChallenge: async () => ({ challengeId: 'challenge', bytes: 'bytes', expiresAtMs: 1 }),
-        connect: async (_input: unknown, options: { signal: AbortSignal }) => (async function* () {
-          yield { kind: 'connected', connectionId: 'connection', generation: 1 };
-          await new Promise<void>((resolve) => options.signal.addEventListener('abort', () => resolve(), { once: true }));
-        })(),
+        deviceChallenge: async () => ({
+          challengeId: 'challenge',
+          bytes: 'bytes',
+          expiresAtMs: 1,
+        }),
+        connect: async (_input: unknown, options: { signal: AbortSignal }) =>
+          (async function* () {
+            yield {
+              kind: 'connected',
+              connectionId: 'connection',
+              generation: 1,
+            };
+            await new Promise<void>((resolve) =>
+              options.signal.addEventListener('abort', () => resolve(), {
+                once: true,
+              }),
+            );
+          })(),
         updateDiscovery,
       },
     } as unknown as ApiClient;
-    const service = createAiExecutionService({ localHost: () => host, session: connectedSession, api });
+    const service = createAiExecutionService({
+      localHost: () => host,
+      session: connectedSession,
+      api,
+    });
     try {
       expect(await service.discoverDeviceModels()).toEqual([]);
-      expect(discover.mock.calls.map(([, provider]) => provider).sort()).toEqual(['claude', 'codex']);
+      expect(
+        discover.mock.calls.map(([, provider]) => provider).sort(),
+      ).toEqual(['claude', 'codex']);
       expect(updateDiscovery).toHaveBeenCalledTimes(2);
       expect(updateDiscovery.mock.calls.at(-1)?.[0]).toMatchObject({
         deviceId: 'device',

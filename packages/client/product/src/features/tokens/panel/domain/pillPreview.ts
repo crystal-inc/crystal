@@ -65,6 +65,7 @@ const PILL_FAMILY: Record<TokenType, PillFamily> = {
   borderRadius: 'radius',
   strokeWidth: 'number',
   fontSize: 'number',
+  lineHeight: 'number',
   letterSpacing: 'number',
   fontFamily: 'text',
   fontWeight: 'number',

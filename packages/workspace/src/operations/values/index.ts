@@ -6,7 +6,6 @@ export {
   type ValueSourcePropagationOptions,
   type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';
-export { propagateChangedValueSourcesInOpenAction } from './propagateChangedValueSourcesInOpenAction';
 export {
   setPropertySource,
   setPropertySources,
@@ -38,3 +37,5 @@ export {
   planValueSourcePreviews,
   type ValueSourcePreviewOptions,
 } from './planValueSourcePreviews';
+
+export { reconcileValueSources, type ValueSourceInvalidation } from './reconcileValueSources';

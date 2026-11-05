@@ -55,4 +55,4 @@ export {
   createInstanceTextLayoutProjection,
   projectInstanceLayoutNode,
   type InstanceTextLayoutProjection,
-} from '../render-core/delta/instanceTextLayoutProjection';
+} from '../systems/sceneGeometry/instanceTextLayoutProjection';

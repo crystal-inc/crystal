@@ -10,12 +10,14 @@
 //! every OTHER export is asserted to have a `Msg` variant. Keep the two in sync:
 //!   * `init_gl` / `reinit_gl` — construction lives in the builder + the spawn
 //!     path, not a runtime message.
-//!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
+//!   * `render` / `needs_animation_frame` — the loop owns rendering and reads its
+//!     animation wake condition directly before sleeping or painting.
 //!   * `set_modifier_group` / `update_modifier_group` — group drag modifiers
 //!     travel in the atomic `FrameCommit` payload, not separate messages.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
-//!   * `export_step` / `export_status` / `export_take` — the render loop owns
+//!   * `export_step` / `export_status` / `export_take` / `export_take_geometry` —
+//!     completed framing rides inside the native artifact; the render loop owns
 //!     stepping and terminal publication,
 //!     for the same reason it owns rendering: the thread advances its own job
 //!     between frames and sends each explicit outcome to the request's ticket.
@@ -54,7 +56,7 @@ use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
 use crate::render::engine::{
-    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest, SelectionExportRequest,
 };
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 use crate::trace::FrameCommitReply;
@@ -313,6 +315,11 @@ pub(crate) enum Msg {
         id: u32,
         contents_only: bool,
         reply: Reply<PdfExportOutcome>,
+    },
+    ExportSelection {
+        request: SelectionExportRequest,
+        accepted: Reply<ExportRequestId>,
+        outcome: Reply<ExportOutcome>,
     },
     ExportRegion {
         request: RegionExportRequest,

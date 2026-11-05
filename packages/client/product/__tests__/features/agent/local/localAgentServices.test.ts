@@ -354,3 +354,67 @@ it('reopening the original library refreshes retired session and undo captures w
       .headers.get('x-crystal-local-library'),
   ).toBe('library');
 });
+
+it('batch history waits for the exact local document replica before entering the helper', async () => {
+  const doc = await openDoc('local');
+  const fake = fakeLocalAgentHost(doc.id);
+  withHost(fake.host);
+  offer(doc, fake.host);
+  const services = createProductServices({ context: freeContext });
+  owned.push(services);
+  let ready!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  const whenReady = vi
+    .spyOn(localAgentDocuments, 'whenReady')
+    .mockReturnValue(waiting);
+  services.agent!.openReader!(doc.id, 'local-session', 'library');
+  const release = services.agent!.timelines.subscribe(
+    'local-session',
+    () => {},
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(whenReady).toHaveBeenCalledWith(doc.id, expect.any(AbortSignal)),
+    );
+    expect(fake.order).not.toContain('rpc:eventsMany');
+    ready();
+    await vi.waitFor(() => expect(fake.order).toContain('rpc:eventsMany'));
+    const batch = fake.host.fetch.mock.calls.find(([request]) =>
+      request.url.endsWith('/eventsMany'),
+    )![0];
+    expect(batch.headers.get('x-crystal-local-library')).toBe('library');
+  } finally {
+    release();
+  }
+});
+
+it('sessions from the same local registration share one batch event source', async () => {
+  const doc = await openDoc('local');
+  const fake = fakeLocalAgentHost(doc.id);
+  withHost(fake.host);
+  offer(doc, fake.host);
+  const services = createProductServices({ context: freeContext });
+  owned.push(services);
+  vi.spyOn(localAgentDocuments, 'whenReady').mockResolvedValue();
+  services.agent!.openReader!(doc.id, 'local-session-1', 'library');
+  services.agent!.openReader!(doc.id, 'local-session-2', 'library');
+  const releases = ['local-session-1', 'local-session-2'].map((id) =>
+    services.agent!.timelines.subscribe(id, () => {}),
+  );
+  try {
+    await vi.waitFor(() => expect(fake.order).toContain('rpc:eventsMany'));
+    const calls = fake.host.fetch.mock.calls.filter(([request]) =>
+      request.url.endsWith('/eventsMany'),
+    );
+    expect(calls).toHaveLength(1);
+    const request = await calls[0]![0].clone().json();
+    expect(request.json.sessions).toEqual([
+      { sessionId: 'local-session-1', sinceSeq: 0 },
+      { sessionId: 'local-session-2', sinceSeq: 0 },
+    ]);
+  } finally {
+    for (const release of releases) release();
+  }
+});

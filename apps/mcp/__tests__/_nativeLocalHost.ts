@@ -24,8 +24,12 @@ const executable = fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url));
 export const fixtureImage =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/aQAAAAASUVORK5CYII=';
 
-export async function until(predicate: () => boolean, description: string) {
-  const deadline = Date.now() + 5000;
+export async function until(
+  predicate: () => boolean,
+  description: string,
+  timeout = 5000,
+) {
+  const deadline = Date.now() + timeout;
   while (!predicate()) {
     if (Date.now() >= deadline) throw new Error(`Timed out: ${description}`);
     await delay(10);
@@ -165,7 +169,7 @@ export class NativeFixture {
     this.send({ action: 'resolve' });
     return this.next();
   }
-  async proof(hostId = randomUUID()) {
+  async proof(hostId = randomUUID(), documentId = 'local-document') {
     const challenge = await (
       await fetch(this.connection.origin + '/host/challenge', {
         signal: AbortSignal.timeout(5000),
@@ -179,7 +183,7 @@ export class NativeFixture {
         userId: 'fixture-user',
         sessionId: 'fixture-session',
         libraryId: 'local-library',
-        documentId: 'local-document',
+        documentId,
       },
       expiresAt: Date.now() + 120_000,
     })) as LocalMcpHostAuthorization;

@@ -1513,10 +1513,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const children = this.context.localScene
       .getEffectiveChildEntries(parentId)
       .map((entry) => entry.node);
-    const authored = createRuntimeFlexState(frame, children, {
-      surface: 'drag-preview',
-      revision: 'crystal-flex-1',
-    });
+    const authored = createRuntimeFlexState(
+      frame,
+      children,
+      { surface: 'drag-preview', revision: 'crystal-flex-1' },
+      undefined,
+      undefined,
+      graph.getParent(parentId)?.components.children?.flexLayout ?? null,
+    );
     if (!authored) return null;
     const canonical = canonicalizeFlexState(authored);
     if (

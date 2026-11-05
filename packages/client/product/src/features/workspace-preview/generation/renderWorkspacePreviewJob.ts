@@ -1,12 +1,15 @@
 import type { ViewportState } from '@repo/engine/geometry';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneGraphLike } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
-import type {
-  ExportChannel,
-  RenderCoreHost,
-  RenderCoreExportExports,
-} from '@repo/renderer';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import type { prepareCandidateRenderGeometryReadWithMetrics } from '@repo/renderer/render-core/candidateRenderGeometry';
+import { capturePreparedScene } from '@repo/renderer/render-core/capture';
+import type { RenderCoreHost, RenderCoreExportExports } from '@repo/renderer';
+import {
+  DeltaSerializerV2,
+  type InstanceOverrideResolutionContext,
+} from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   WorkspaceDoc,
   type WorkspaceDocumentSnapshot,
@@ -22,7 +25,10 @@ import type {
 } from './types';
 import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
-export type PreviewClone = Pick<WorkspaceDoc, 'getPages' | 'destroy'>;
+export type PreviewClone = Pick<
+  WorkspaceDoc,
+  'getPages' | 'destroy' | 'componentIndex'
+>;
 export type PreviewSerializer = Pick<
   DeltaSerializerV2,
   | 'dispose'
@@ -35,6 +41,7 @@ export type PreviewSerializer = Pick<
 export interface PreviewHost {
   applyDeltas: RenderCoreHost['applyDeltas'];
   isContextLost: RenderCoreHost['isContextLost'];
+  textLayoutMetrics: NonNullable<RenderCoreHost['textLayoutMetrics']>;
   registerAsset: RenderCoreHost['registerAsset'];
   registerFont: RenderCoreHost['registerFont'];
   rasterExport: RenderCoreExportExports;
@@ -50,13 +57,16 @@ export interface RenderWorkspacePreviewJobDependencies {
   createSerializer(
     graph: WorkspacePage['sceneGraph'],
     localScene: LocalScene,
+    resolution: InstanceOverrideResolutionContext,
+    getTextLayoutMetrics: () => TextLayoutMetricsProvider | null,
   ): PreviewSerializer;
+  prepareGeometry: typeof prepareCandidateRenderGeometryReadWithMetrics;
   collectResources(
     document: WorkspaceDoc,
     page: WorkspacePage,
   ): Promise<PreviewResources>;
   resolveViewport(
-    graph: WorkspacePage['sceneGraph'],
+    graph: SceneGraphLike,
     framing: WorkspacePreviewFraming,
   ): ViewportState;
 }
@@ -142,6 +152,7 @@ export interface RenderPreviewPageOptions {
     RenderWorkspacePreviewJobDependencies,
     | 'createLocalScene'
     | 'createSerializer'
+    | 'prepareGeometry'
     | 'collectResources'
     | 'resolveViewport'
   >;
@@ -168,7 +179,14 @@ export async function renderPreviewPage({
   try {
     throwIfAborted(signal);
     const localScene = dependencies.createLocalScene(page.sceneGraph);
-    serializer = dependencies.createSerializer(page.sceneGraph, localScene);
+    const resolution = { pageId: page.id, components: document.componentIndex };
+    let textLayoutMetrics: TextLayoutMetricsProvider | null = null;
+    serializer = dependencies.createSerializer(
+      page.sceneGraph,
+      localScene,
+      resolution,
+      () => textLayoutMetrics,
+    );
     const resources = await awaitAbortable(
       dependencies.collectResources(document, page),
       signal,
@@ -178,8 +196,26 @@ export async function renderPreviewPage({
       throw new Error('Workspace preview WebGL context was lost.');
     }
 
-    const delta = serializer.serializeBulk();
+    if (typeof host.textLayoutMetrics !== 'function')
+      throw new Error('Workspace preview text metrics are unavailable.');
+
     pushResources(host, serializer, resources);
+    textLayoutMetrics = createTextLayoutMetricsChannel(
+      host.textLayoutMetrics,
+      (family, weight, italic) =>
+        serializer!.resolveFontId(family, weight, italic),
+    );
+    const prepared = dependencies.prepareGeometry(
+      page.sceneGraph,
+      localScene,
+      textLayoutMetrics,
+      resolution,
+    );
+    if (!prepared.ok)
+      throw new Error(
+        `Workspace preview geometry is unavailable: ${prepared.failure.kind}.`,
+      );
+    const delta = serializer.serializeBulk();
     const applyResult = await awaitAbortable(
       Promise.resolve(host.applyDeltas(delta)),
       signal,
@@ -188,7 +224,7 @@ export async function renderPreviewPage({
       throw new Error('Workspace preview bulk delta was rejected.');
     }
 
-    const viewport = dependencies.resolveViewport(page.sceneGraph, {
+    const viewport = dependencies.resolveViewport(prepared.graph, {
       width: framing.width,
       height: framing.height,
       fillRatio: framing.fillRatio,
@@ -197,19 +233,21 @@ export async function renderPreviewPage({
     debugWorkspacePreview('renderer.channel', {
       hasRegionExport: typeof host.rasterExport?._export_region === 'function',
     });
-    const result = await awaitAbortable(
-      exportRegion(channel, framing, background, viewport, signal),
+    const result = await capturePreparedScene({
+      kind: 'region',
+      channel,
+      options: {
+        viewport,
+        width: framing.width,
+        height: framing.height,
+        dpr: 1,
+        background: cssToRgb24(background),
+      },
       signal,
-    );
-    if (!result.ok) {
-      const detail = 'detail' in result.error ? result.error.detail : undefined;
-      throw new Error(
-        `Workspace preview region export failed: ${result.error.kind}${detail ? ` (${detail})` : ''}.`,
-      );
-    }
+    });
     return {
       bytes: result.bytes,
-      mimeType: 'image/jpeg',
+      mimeType: result.mimeType,
       ...(resources.missingImages
         ? { incomplete: resources.missingImages.length > 0 }
         : {}),
@@ -226,23 +264,6 @@ export async function renderPreviewPage({
       if (!hasPrimaryError) throw cleanupError;
     }
   }
-}
-
-function exportRegion(
-  channel: ExportChannel,
-  framing: WorkspacePreviewFraming,
-  background: string,
-  viewport: ViewportState,
-  signal: AbortSignal,
-) {
-  return channel.exportRegion({
-    viewport,
-    width: framing.width,
-    height: framing.height,
-    dpr: 1,
-    background: cssToRgb24(background),
-    signal,
-  });
 }
 
 function pushResources(

@@ -250,6 +250,54 @@ fn outward_device_geometry(
     Some((left, top, width, height))
 }
 
+/// Bound selection admission before any subtree preparation or root copying.
+pub const MAX_SELECTION_EXPORT_ROOTS: usize = 32;
+
+pub(super) fn selection_export_bounds(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    text_layout: &dyn TextLayoutProvider,
+    ids: &[u32],
+    contents_only: bool,
+) -> Option<(f32, f32, f32, f32)> {
+    if ids.is_empty() || ids.len() > MAX_SELECTION_EXPORT_ROOTS {
+        return None;
+    }
+    let mut selected = std::collections::HashSet::with_capacity(ids.len());
+    for &id in ids {
+        let shape = pool.get(id)?;
+        if !selected.insert(id)
+            || ExportFraming::for_kind(&shape.kind) == ExportFraming::DocumentRegion
+        {
+            return None;
+        }
+    }
+    let mut union: Option<(f32, f32, f32, f32)> = None;
+    for &id in ids {
+        let mut parent = pool.get(id)?.parent;
+        let mut hops = 0;
+        while parent != ROOT_PARENT {
+            if selected.contains(&parent) || hops >= 10_000 {
+                return None;
+            }
+            let Some(shape) = pool.get(parent) else {
+                break;
+            };
+            parent = shape.parent;
+            hops += 1;
+        }
+        let (x, y, w, h) = export_bounds(pool, modifiers, text_layout, id, contents_only)?;
+        if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        union = Some(match union {
+            None => (x, y, x + w, y + h),
+            Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x + w), b.max(y + h)),
+        });
+    }
+    union.map(|(l, t, r, b)| (l, t, r - l, b - t))
+}
+
 pub(super) fn compute_node_export_geometry(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,
@@ -258,6 +306,13 @@ pub(super) fn compute_node_export_geometry(
     scale: f32,
     contents_only: bool,
 ) -> Option<(i32, i32, i32, i32)> {
+    let shape = pool.get(id)?;
+    if ExportFraming::for_kind(&shape.kind) == ExportFraming::DocumentRegion {
+        // Slice rasterization uses its committed local crop, independently of
+        // ancestor rotation, editor gestures, or the world-axis bounding box.
+        let geometry = slice_raster_geometry(shape.w, shape.h, scale)?;
+        return Some((0, 0, geometry.device.0, geometry.device.1));
+    }
     let (x, y, w, h) = export_bounds(pool, modifiers, text_layout, id, contents_only)?;
     outward_device_geometry(x, y, w, h, scale)
 }
@@ -346,9 +401,9 @@ pub(super) mod queue;
 mod request;
 
 pub(super) use job::ExportJob;
-pub use queue::{ExportOutcome, ExportStatus, RasterExportStatus};
+pub use queue::{ExportOutcome, ExportStatus, RasterExportArtifact, RasterExportStatus};
 pub(super) use request::ExportRequest;
-pub use request::{ExportRequestId, NodeExportRequest};
+pub use request::{ExportRequestId, NodeExportRequest, SelectionExportRequest};
 
 #[cfg(test)]
 mod tests;

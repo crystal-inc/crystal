@@ -1,3 +1,4 @@
+import { mayRecoverProductAccess } from './productAccessFailure';
 import { LocalLibraryFailureView } from '@/features/local-library/LocalLibraryFailure';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -10,7 +11,6 @@ import {
   type LocalLibraryIdentity,
 } from '@/features/auth/localLibraryIdentity';
 import { ProductAccessBoundary } from './ProductAccessBoundary';
-import { isTransientProductAccessFailure } from './productAccessFailure';
 import {
   ProductAccessProvider,
   type ProductRuntimeContext,
@@ -42,7 +42,7 @@ export function ProductIdentityBoundary({
     if (
       !host.localLibraryIdentity ||
       current?.allowOffline === false ||
-      !isTransientProductAccessFailure(error)
+      !mayRecoverProductAccess(error, 'offline-library')
     )
       return fallback;
     const snapshot = auth.session.getSnapshot();
