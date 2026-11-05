@@ -59,11 +59,12 @@ pub(super) fn draw_labels(
 
         let font_px = label.font_size * dpr;
         let font = Font::from_typeface(typeface.clone(), font_px);
-        let (_, metrics) = font.metrics();
+        // Measured once per (text, size): labels repaint every frame.
+        let metrics = fonts.label_metrics(&font, &label.text, font_px);
         // Skia's ascent is NEGATIVE (up from the baseline) and its descent
         // positive, so the line's height is the difference.
         let text_h = metrics.descent - metrics.ascent;
-        let (advance, _) = font.measure_str(&label.text, None);
+        let advance = metrics.advance;
 
         // A plain label hugs its glyphs; a pill insets them by the producer's
         // padding, which is what its click quad was measured with.

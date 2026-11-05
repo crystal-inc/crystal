@@ -3,7 +3,7 @@ use skia_safe::{
     textlayout::{FontCollection, TypefaceFontProvider},
     Font, FontMgr, FontStyle, Typeface,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -118,7 +118,27 @@ pub struct FontStore {
     /// re-resolving through the provider. `Some` after `with_bundled`. `Typeface`
     /// is ref-counted, so cloning it out is cheap.
     inter_typeface: Option<Typeface>,
+    /// Chrome label measurements by `(text, font size bits)`, for the bundled
+    /// Inter. A measurement is a pure function of its key, so an entry never goes
+    /// stale; the map is cleared when it reaches `LABEL_METRICS_CAPACITY`. Labels
+    /// are painted every frame, and measuring re-shapes through the platform text
+    /// stack (CoreText on Apple) each time.
+    label_metrics: RefCell<HashMap<(String, u32), LabelMetrics>>,
 }
+
+/// A chrome label's single-line metrics at one device font size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LabelMetrics {
+    /// Advance width of the whole string.
+    pub advance: f32,
+    /// Skia's ascent: NEGATIVE, up from the baseline.
+    pub ascent: f32,
+    /// Skia's descent: positive, down from the baseline.
+    pub descent: f32,
+}
+
+/// Distinct label strings × sizes kept measured; a canvas shows far fewer.
+const LABEL_METRICS_CAPACITY: usize = 4096;
 
 impl FontStore {
     pub fn new() -> Self {
@@ -139,6 +159,7 @@ impl FontStore {
             provider_rebuilds: Cell::new(0),
             emoji_alias: None,
             inter_typeface: None,
+            label_metrics: RefCell::new(HashMap::new()),
         }
     }
 
@@ -487,6 +508,29 @@ impl FontStore {
     pub fn inter_typeface(&self) -> Option<&Typeface> {
         self.inter_typeface.as_ref()
     }
+
+    /// The single-line metrics of a chrome label in the bundled Inter at
+    /// `font_px` device units, measured once per `(text, size)`.
+    pub fn label_metrics(&self, font: &skia_safe::Font, text: &str, font_px: f32) -> LabelMetrics {
+        let key = (text.to_owned(), font_px.to_bits());
+        if let Some(metrics) = self.label_metrics.borrow().get(&key) {
+            return *metrics;
+        }
+        let (_, font_metrics) = font.metrics();
+        let (advance, _) = font.measure_str(text, None);
+        let metrics = LabelMetrics { advance, ascent: font_metrics.ascent, descent: font_metrics.descent };
+        let mut cache = self.label_metrics.borrow_mut();
+        if cache.len() >= LABEL_METRICS_CAPACITY {
+            cache.clear();
+        }
+        cache.insert(key, metrics);
+        metrics
+    }
+
+    #[cfg(test)]
+    pub(crate) fn label_metrics_len(&self) -> usize {
+        self.label_metrics.borrow().len()
+    }
 }
 
 /// Pure single-line label width: the advance width of `text` rendered with
@@ -525,6 +569,22 @@ pub fn font_style(weight: i32, italic: bool) -> FontStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn label_metrics_match_a_direct_measurement_and_are_kept_per_text_and_size() {
+        let store = FontStore::with_bundled();
+        let typeface = store.inter_typeface().expect("bundled Inter").clone();
+        let font = skia_safe::Font::from_typeface(typeface.clone(), 22.0);
+        let first = store.label_metrics(&font, "Frame 12", 22.0);
+        let (_, direct) = font.metrics();
+        assert_eq!(first.advance, measure_label_width(&typeface, "Frame 12", 22.0));
+        assert_eq!((first.ascent, first.descent), (direct.ascent, direct.descent));
+        assert_eq!(store.label_metrics(&font, "Frame 12", 22.0), first);
+        assert_eq!(store.label_metrics_len(), 1);
+        let larger = skia_safe::Font::from_typeface(typeface, 33.0);
+        assert!(store.label_metrics(&larger, "Frame 12", 33.0).advance > first.advance);
+        assert_eq!(store.label_metrics_len(), 2);
+    }
 
     #[test]
     fn registers_and_resolves_by_alias() {
