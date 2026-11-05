@@ -260,6 +260,7 @@ pub fn set_canvas_output_rect(
     full_window: bool,
     anchor_right: bool,
     clip: Option<CGRect>,
+    scale_content: bool,
 ) {
     CATransaction::begin();
     CATransaction::setDisableActions(true);
@@ -276,12 +277,15 @@ pub fn set_canvas_output_rect(
     // the old image. Respect the texture's vertical orientation on both OSes.
     // SAFETY: QuartzCore exports these immutable NSString constants for the
     // entire process lifetime. No mutable framework storage is accessed here.
+    // Presentation scaling keeps the drawable/camera fixed; ordinary pane resizing
+    // retains the pinned-edge behavior above until its next rendered frame arrives.
     let gravity = unsafe {
-        match (anchor_right, layer.contentsAreFlipped()) {
-            (false, false) => objc2_quartz_core::kCAGravityTopLeft,
-            (false, true) => objc2_quartz_core::kCAGravityBottomLeft,
-            (true, false) => objc2_quartz_core::kCAGravityTopRight,
-            (true, true) => objc2_quartz_core::kCAGravityBottomRight,
+        match (scale_content, anchor_right, layer.contentsAreFlipped()) {
+            (true, _, _) => objc2_quartz_core::kCAGravityResize,
+            (false, false, false) => objc2_quartz_core::kCAGravityTopLeft,
+            (false, false, true) => objc2_quartz_core::kCAGravityBottomLeft,
+            (false, true, false) => objc2_quartz_core::kCAGravityTopRight,
+            (false, true, true) => objc2_quartz_core::kCAGravityBottomRight,
         }
     };
     layer.setContentsGravity(gravity);

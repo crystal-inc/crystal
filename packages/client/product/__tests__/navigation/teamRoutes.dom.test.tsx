@@ -302,8 +302,9 @@ function hostedFixture(
       ...f.composition,
       createServices(
         context: import('@/features/product-access/ProductAccessProvider').ProductRuntimeContext,
+        queryClient: import('@tanstack/react-query').QueryClient,
       ) {
-        const services = f.composition.createServices(context);
+        const services = f.composition.createServices(context, queryClient);
         return {
           ...services,
           workspaceCatalog: {
@@ -697,8 +698,9 @@ it('keeps the legacy project collection and creation when a hosted runtime selec
     ...f.composition,
     createServices(
       context: import('@/features/product-access/ProductAccessProvider').ProductRuntimeContext,
+      queryClient: QueryClient,
     ) {
-      const services = f.composition.createServices(context);
+      const services = f.composition.createServices(context, queryClient);
       return {
         ...services,
         workspaceCatalog: {

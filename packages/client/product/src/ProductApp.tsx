@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
@@ -764,6 +765,7 @@ function ProductServiceAcquisition({
   context: ProductRuntimeContext;
   publishRuntime: PublishProductRuntime;
 }) {
+  const queryClient = useQueryClient();
   const retireQueries = useRetireProductQueries();
   const transitions = useOptionalAuthTransitions();
   const full = context.kind === 'online' && context.access.edition === 'pro';
@@ -778,7 +780,7 @@ function ProductServiceAcquisition({
         let services: ProductServices;
         try {
           signal.throwIfAborted();
-          services = composition.createServices(context);
+          services = composition.createServices(context, queryClient);
         } catch (error) {
           stopFull?.();
           throw error;

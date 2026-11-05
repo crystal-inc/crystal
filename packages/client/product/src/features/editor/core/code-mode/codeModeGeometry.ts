@@ -25,6 +25,7 @@ export const PIP_ANCHORS = [
 ] as const;
 export type PipAnchor = (typeof PIP_ANCHORS)[number];
 const INSET = 12;
+const SNAP_DISTANCE = 16;
 const RATIO = 1.5;
 
 export function clampPipRect(rect: PipRect, application: PipRect): PipRect {
@@ -81,7 +82,10 @@ export function resolvePipRect(
   );
 }
 
-export function nearestPipAnchor(rect: PipRect, bounds: PipBounds): PipAnchor {
+export function nearestPipAnchor(
+  rect: PipRect,
+  bounds: PipBounds,
+): PipAnchor | null {
   let best: PipAnchor = 'preview:bottom-right';
   let distance = Infinity;
   for (const anchor of PIP_ANCHORS) {
@@ -92,7 +96,7 @@ export function nearestPipAnchor(rect: PipRect, bounds: PipBounds): PipAnchor {
       distance = next;
     }
   }
-  return best;
+  return distance <= SNAP_DISTANCE ? best : null;
 }
 
 /** Keep the same scene centre while fitting its design viewport into the PiP. */
@@ -115,6 +119,20 @@ export function fitPipViewport(
   return {
     x: size.width / 2 - (visible.x + visible.width / 2 - viewport.x) * ratio,
     y: size.height / 2 - (visible.y + visible.height / 2 - viewport.y) * ratio,
+    scale: viewport.scale * ratio,
+  };
+}
+
+/** Preserve the scene centre and its visible width, reversibly across different aspect ratios. */
+export function resizePreviewViewport(
+  viewport: ViewportState,
+  before: Pick<PipRect, 'width' | 'height'>,
+  after: Pick<PipRect, 'width' | 'height'>,
+): ViewportState {
+  const ratio = after.width / before.width;
+  return {
+    x: after.width / 2 - (before.width / 2 - viewport.x) * ratio,
+    y: after.height / 2 - (before.height / 2 - viewport.y) * ratio,
     scale: viewport.scale * ratio,
   };
 }

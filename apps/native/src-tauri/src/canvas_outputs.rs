@@ -151,6 +151,13 @@ enum CanvasContentAnchor {
     Right,
 }
 
+/// Scaling a presented drawable is separate from resizing its rendering viewport.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum CanvasContentSizing {
+    Scale,
+}
+
 #[derive(serde::Deserialize)]
 struct CanvasClipRect {
     x: f64,
@@ -172,6 +179,7 @@ pub struct CanvasOutputRect {
     #[serde(default)]
     content_anchor: CanvasContentAnchor,
     clip: Option<CanvasClipRect>,
+    content_sizing: Option<CanvasContentSizing>,
 }
 
 #[tauri::command]
@@ -273,6 +281,7 @@ pub async fn set_canvas_output_rect(
                     full_window,
                     matches!(rect.content_anchor, CanvasContentAnchor::Right),
                     clip_frame,
+                    rect.content_sizing.is_some(),
                 );
             });
         let _ = tx.send(result);

@@ -1,0 +1,108 @@
+import { expect, it, vi } from 'vitest';
+import { createCodeModePresentation } from '@/features/editor/core/code-mode/codeModePresentation';
+
+const bounds = {
+  application: { x: 0, y: 0, width: 1200, height: 800 },
+  preview: { x: 400, y: 60, width: 780, height: 720 },
+};
+
+function setup() {
+  let advance = (_progress: number) => {};
+  const cancel = vi.fn();
+  const animate = vi.fn((update: (progress: number) => void) => {
+    advance = update;
+    return cancel;
+  });
+  const owner = createCodeModePresentation(animate);
+  owner.setBounds(bounds);
+  owner.setMode('code');
+  return {
+    owner,
+    animate,
+    cancel,
+    advance: (progress: number) => advance(progress),
+  };
+}
+
+it('moves both live openings together and publishes the same canvas geometry to its renderer', () => {
+  const { owner, advance } = setup();
+  const pip = owner.getRect();
+  owner.swapScreens();
+  expect(owner.getMainScreen()).toBe('canvas');
+  expect(owner.getCanvasRect()).toEqual(pip);
+  advance(0.5);
+  const canvas = owner.getCanvasRect();
+  expect(canvas.x).toBeGreaterThan(bounds.preview.x);
+  expect(canvas.x).toBeLessThan(pip.x);
+  expect(canvas.width).toBeGreaterThan(pip.width);
+  expect(canvas.width).toBeLessThan(bounds.preview.width);
+  expect(owner.getOpeningRect('app')).toEqual(canvas);
+  expect(owner.getRect()).toBe(pip);
+  advance(1);
+  expect(owner.getCanvasRect()).toBe(bounds.preview);
+  expect(owner.getOpeningRect('app')).toBe(pip);
+  expect(owner.isSwitching()).toBe(false);
+});
+
+it('reverses a rapid second click from the current position, ignoring retired animation frames', () => {
+  const { owner, advance, animate, cancel } = setup();
+  const pip = owner.getRect();
+  owner.swapScreens();
+  advance(0.4);
+  const halfway = owner.getCanvasRect();
+  const retired = animate.mock.calls[0]![0];
+  owner.swapScreens();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(owner.getCanvasRect()).toBe(halfway);
+  retired(1);
+  expect(owner.getCanvasRect()).toBe(halfway);
+  advance(1);
+  expect(owner.getCanvasRect()).toBe(pip);
+  expect(owner.getMainScreen()).toBe('app');
+});
+
+it.each(['resize', 'design', 'unmount'] as const)(
+  'settles a swap on %s with no late geometry updates',
+  (action) => {
+    const { owner, advance, cancel } = setup();
+    owner.swapScreens();
+    advance(0.3);
+    if (action === 'resize')
+      owner.setBounds({
+        ...bounds,
+        preview: { ...bounds.preview, width: 600 },
+      });
+    if (action === 'design') owner.setMode('design');
+    if (action === 'unmount') owner.finishTransition();
+    const final = owner.getCanvasRect();
+    expect(owner.isSwitching()).toBe(false);
+    expect(cancel).toHaveBeenCalledOnce();
+    advance(0.8);
+    expect(owner.getCanvasRect()).toBe(final);
+  },
+);
+
+it.each([
+  { width: 1000, height: 600 },
+  { width: 600, height: 900 },
+])(
+  'covers the PiP without blank strips for a $width × $height rendered viewport',
+  (viewport) => {
+    const owner = createCodeModePresentation();
+    owner.setBounds({
+      application: { x: 0, y: 0, width: 1600, height: 1000 },
+      preview: { x: 400, y: 60, ...viewport },
+    });
+    owner.setMode('code');
+    const opening = owner.getCanvasRect();
+    const transform = owner.getCanvasTransform();
+    expect(transform.offsetX).toBeLessThanOrEqual(0);
+    expect(transform.offsetY).toBeLessThanOrEqual(0);
+    expect(
+      transform.offsetX + viewport.width * transform.scale,
+    ).toBeGreaterThanOrEqual(opening.width);
+    expect(
+      transform.offsetY + viewport.height * transform.scale,
+    ).toBeGreaterThanOrEqual(opening.height);
+  },
+);

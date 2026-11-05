@@ -8,6 +8,15 @@ import {
   type CodeProjectLocalInput,
 } from './code-project';
 import { ManagedProviderSchema } from './providers/identity';
+import {
+  RepositoryConnectionRequestSchema,
+  RepositoryConnectionResultSchema,
+  RepositoryErrorCodeSchema,
+  RepositoryRuntimeSchema,
+  type RepositoryConnectionRequest,
+  type RepositoryConnectionResult,
+  type RepositoryRuntime,
+} from './repositories';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
 import {
@@ -64,6 +73,40 @@ const ProviderControlEnvelopeSchema = z
           operationId: LocalAiIdSchema,
           input: z.custom<CodeProjectLocalInput>(
             (value) => CodeProjectLocalInputSchema.safeParse(value).success,
+          ),
+          runtime: z
+            .custom<RepositoryRuntime>(
+              (value) => RepositoryRuntimeSchema.safeParse(value).success,
+            )
+            .optional(),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('repository-connection'),
+          request: z.custom<RepositoryConnectionRequest>(
+            (value) =>
+              RepositoryConnectionRequestSchema.safeParse(value).success,
+          ),
+          runtime: z.custom<RepositoryRuntime>(
+            (value) => RepositoryRuntimeSchema.safeParse(value).success,
+          ),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('repository-connection-result'),
+          result: z.custom<RepositoryConnectionResult>(
+            (value) =>
+              RepositoryConnectionResultSchema.safeParse(value).success,
+          ),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('repository-connection-error'),
+          code: z.custom<string>(
+            (value) => RepositoryErrorCodeSchema.safeParse(value).success,
           ),
         })
         .strict(),

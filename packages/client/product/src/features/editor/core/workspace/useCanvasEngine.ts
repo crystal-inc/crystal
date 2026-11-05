@@ -207,7 +207,19 @@ export function useCanvasEngine(
 
     const publishGeometry = createCanvasGeometryPublisher(state, !main);
     const publishOrigin = (): void => {
-      const rect = container.getBoundingClientRect();
+      // CSS presentation transforms must not feed back into renderer geometry.
+      const presentation =
+        main && codeMode?.getMode() === 'code'
+          ? codeMode.getCanvasViewportRect()
+          : null;
+      const rect = presentation
+        ? {
+            x: presentation.x,
+            y: presentation.y,
+            width: container.clientWidth,
+            height: container.clientHeight,
+          }
+        : container.getBoundingClientRect();
       publishGeometry({
         x: rect.x,
         y: rect.y,
@@ -713,6 +725,8 @@ export function useCanvasEngine(
             viewportHeight: window.innerHeight,
             viewportWidth: window.innerWidth,
             contentAnchor: main ? 'left' : 'right',
+            contentSizing:
+              main && codeMode?.getMode() === 'code' ? 'scale' : undefined,
             clip:
               clipped && openingRect
                 ? {

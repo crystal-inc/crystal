@@ -56,6 +56,10 @@ function setup(
   connection: AiDeviceConnection = connected,
   discoverDeviceModels?: () => Promise<readonly []>,
   localFile?: import('@/platform').LocalAiHost['localFile'],
+  connectionEvents?: Pick<
+    import('@/features/agent/application/agentSessionService').AgentSessionServiceDependencies,
+    'connectDevice' | 'subscribeDeviceConnected'
+  >,
 ) {
   const agent = {
     listModels: vi.fn(
@@ -93,6 +97,7 @@ function setup(
   const service = createAgentSessionService({
     api: { agent } as unknown as Pick<ApiClient, 'agent'>,
     connectDevice: async () => connection,
+    ...connectionEvents,
     localFiles: () => localFile,
     ...(discoverDeviceModels ? { discoverDeviceModels } : {}),
     uploadBaseUrl: 'https://api.crystal.design',
@@ -497,9 +502,13 @@ describe('agent session service', () => {
     expect(discoverDeviceModels.mock.invocationCallOrder[0]).toBeLessThan(
       agent.listModels.mock.invocationCallOrder[0]!,
     );
-    expect(agent.listModels).toHaveBeenCalledWith({
-      device: { deviceId: 'mac', connectionId: 'c1' },
-    });
+    expect(agent.listModels).toHaveBeenCalledWith(
+      {
+        device: { deviceId: 'mac', connectionId: 'c1' },
+      },
+      { signal: expect.any(AbortSignal) },
+    );
+    service.dispose();
   });
 
   it('says why device models are missing', async () => {
@@ -894,5 +903,39 @@ it('R172 real bound View document rejects launch and direct create/send with a f
     service.dispose();
     setCurrentDoc(null);
     await doc.destroy();
+  }
+});
+
+it('does not cancel its own first discovery or stale refresh when connecting publishes a device', async () => {
+  let notify:
+    | ((device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void)
+    | undefined;
+  let current = connected;
+  const { service, agent } = setup(connected, undefined, undefined, {
+    subscribeDeviceConnected(listener) {
+      notify = listener;
+      return () => {};
+    },
+    async connectDevice() {
+      notify?.(current);
+      return current;
+    },
+  });
+  try {
+    await expect(service.listModels()).resolves.toMatchObject({
+      models: [device, crystal],
+    });
+    current = { ...connected, connectionId: 'c2' };
+    await service.queries.invalidateModels();
+    await expect(service.listModels()).resolves.toMatchObject({
+      models: [device, crystal],
+    });
+    expect(agent.listModels).toHaveBeenCalledTimes(2);
+    expect(agent.listModels).toHaveBeenLastCalledWith(
+      { device: { deviceId: 'mac', connectionId: 'c2' } },
+      { signal: expect.any(AbortSignal) },
+    );
+  } finally {
+    service.dispose();
   }
 });

@@ -25,6 +25,8 @@ import type {
   ProviderPreparationProgress,
 } from '@repo/product/platform';
 
+import { createNativeRepositoryHost } from './repositoryHost';
+
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isProviderAuthUrl } from './connectors/browser/isProviderAuthUrl';
 
@@ -95,6 +97,11 @@ export function createNativeLocalAiHost(
     { principalId: string; execute: BrowserExecute; lifetime: AbortController }
   >();
   const projectWorkspaces = new Map<string, CodeProjectWorkspace>();
+  const projectListeners = new Set<(ownerId: string) => void>();
+  const projectChanged = (ownerId: string | null) => {
+    if (disposed || ownerId === null || principal !== ownerId) return;
+    for (const listener of projectListeners) listener(ownerId);
+  };
   const available = () => {
     if (disposed) throw nativeError('DISPOSED');
   };
@@ -136,7 +143,19 @@ export function createNativeLocalAiHost(
     available();
   };
 
-  return {
+  const host: LocalAiHost = {
+    repositories: createNativeRepositoryHost({
+      invoke,
+      channel,
+      openAuthUrl,
+      lifetime() {
+        available();
+        if (principal === null) throw new Error('REPOSITORY_UNAVAILABLE');
+        return identityLifetime.signal;
+      },
+      codeProject: (workspaceId, input, operationId, signal) =>
+        host.codeProject!(workspaceId, input, operationId, signal),
+    }),
     async localFile(input) {
       available();
       const identitySignal = identityLifetime.signal;
@@ -304,6 +323,13 @@ export function createNativeLocalAiHost(
       });
       await invoke('local_ai_prepare_provider', { provider, channel: events });
     },
+    onCodeProjectsChanged(listener) {
+      available();
+      projectListeners.add(listener);
+      return () => {
+        projectListeners.delete(listener);
+      };
+    },
     async codeProject(workspaceId, input, operationId, signal) {
       available();
       signal?.throwIfAborted();
@@ -311,23 +337,61 @@ export function createNativeLocalAiHost(
       const identitySignal = identityLifetime.signal;
       const entry = projectWorkspaces.get(workspaceId);
       const request = CodeProjectLocalInputSchema.parse(input);
-      const result = CodeProjectLocalResultSchema.parse(
-        await invoke('local_code_project', {
+      const cancel = () => {
+        if (
+          (request.action !== 'clone_repository' &&
+            request.action !== 'clone_source') ||
+          principal !== ownerId
+        )
+          return;
+        void invoke('local_code_project', {
           workspaceId,
-          input: request,
-          operationId,
-        }).catch((error: unknown) => {
-          throw error instanceof Error
-            ? error
-            : new Error(
-                typeof error === 'string'
-                  ? error
-                  : 'storage-failed: local project request failed',
-              );
-        }),
-      );
-      signal?.throwIfAborted();
+          input: { action: 'cancel_operation', operationId },
+          operationId: crypto.randomUUID(),
+        }).catch(() => undefined);
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+      identitySignal.addEventListener('abort', cancel, { once: true });
+      let result: ReturnType<typeof CodeProjectLocalResultSchema.parse>;
+      try {
+        result = CodeProjectLocalResultSchema.parse(
+          await invoke('local_code_project', {
+            workspaceId,
+            input: request,
+            operationId,
+          }).catch((error: unknown) => {
+            throw error instanceof Error
+              ? error
+              : new Error(
+                  typeof error === 'string'
+                    ? error
+                    : 'storage-failed: local project request failed',
+                );
+          }),
+        );
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+        identitySignal.removeEventListener('abort', cancel);
+      }
+      identitySignal.throwIfAborted();
       available();
+      // A successful mutation may have committed even if its caller stopped waiting.
+      // Retire the catalogue before rejecting that caller's cancelled result.
+      if (
+        ((request.action === 'create' ||
+          request.action === 'attach' ||
+          request.action === 'clone_repository' ||
+          request.action === 'clone_source') &&
+          'project' in result) ||
+        (request.action === 'reserve' &&
+          'reservation' in result &&
+          result.reservation.project !== null) ||
+        (request.action === 'release' &&
+          'released' in result &&
+          result.released)
+      )
+        projectChanged(ownerId);
+      signal?.throwIfAborted();
       if (request.action === 'open_preview')
         await openProjectPreview(
           workspaceId,
@@ -563,6 +627,16 @@ export function createNativeLocalAiHost(
                 // Local navigation cannot suppress the helper's durable receipt.
                 signal.throwIfAborted();
               });
+            if (
+              !signal.aborted &&
+              !identitySignal.aborted &&
+              assignment.command.kind === 'project.execute' &&
+              (assignment.command.input.action === 'create' ||
+                assignment.command.input.action === 'attach') &&
+              publication.event.kind === 'project-result' &&
+              'project' in publication.event.result
+            )
+              projectChanged(assignment.principalId);
             yield publication;
           }
           signal.throwIfAborted();
@@ -596,7 +670,9 @@ export function createNativeLocalAiHost(
       browsers.clear();
       for (const entry of projectWorkspaces.values()) entry.lifetime.abort();
       projectWorkspaces.clear();
+      projectListeners.clear();
       await invoke('local_ai_dispose');
     },
   };
+  return host;
 }

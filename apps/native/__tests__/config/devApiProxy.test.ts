@@ -81,6 +81,24 @@ it('serves auth, original assets and RPC through one origin without trusting for
   expect(session.headers.get('set-cookie')).toContain('HttpOnly');
   expect(session.headers.get('set-cookie')).toContain('SameSite=Strict');
   expect(session.headers.get('set-cookie')).not.toContain('Secure');
+  const github = await fetch(`${publicOrigin}/integrations/github/status`, {
+    headers: { 'Sec-Fetch-Site': 'same-origin' },
+  });
+  expect(github.status).toBe(200);
+  expect(await github.json()).toEqual({
+    path: '/integrations/github/status',
+    origin: publicOrigin,
+  });
+  const forgedGithub = await fetch(
+    `${publicOrigin}/integrations/github/status`,
+    {
+      headers: {
+        Origin: 'https://foreign.test',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+    },
+  );
+  expect(forgedGithub.status).toBe(403);
   const forged = await fetch(`${publicOrigin}/auth/session`, {
     headers: {
       Origin: 'https://foreign.test',
@@ -118,7 +136,13 @@ it('serves auth, original assets and RPC through one origin without trusting for
   });
 });
 
-it.each(['/rpc/probe', '/mcp/probe', '/auth/probe', '/design-assets/probe'])(
+it.each([
+  '/rpc/probe',
+  '/mcp/probe',
+  '/auth/probe',
+  '/integrations/github/probe',
+  '/design-assets/probe',
+])(
   'closes an interrupted upstream response on %s so consumers can reconnect',
   async (path) => {
     let interrupt: (() => void) | undefined;

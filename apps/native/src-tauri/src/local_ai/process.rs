@@ -247,7 +247,9 @@ impl LocalAiProcessState {
 
     async fn request_frame(&self, payload: Value) -> Result<Value, String> {
         self.ensure().await?;
-        let project_creation = payload["kind"] == "local-project-create";
+        let project_creation = payload["kind"] == "local-project-create"
+            || (payload["kind"] == "code-project" && matches!(payload["input"]["action"].as_str(), Some("clone_repository" | "clone_source")))
+            || (payload["kind"] == "repository-connection" && payload["request"]["action"] == "repositories");
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();
         lock(&self.inner).pending.insert(request_id.clone(), Pending::Single(sender));
@@ -255,8 +257,8 @@ impl LocalAiProcessState {
             lock(&self.inner).pending.remove(&request_id);
             return Err(error);
         }
-        // Project preparation owns its bounded subprocess deadlines. A second
-        // timeout here could report failure while queued creation later succeeds.
+        // Project preparation and repository clones own cancellation at the helper.
+        // A second timeout here could report failure before a later attachment.
         tauri::async_runtime::spawn_blocking(move || {
             if project_creation { receiver.recv().map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned()) }
             else { receiver.recv_timeout(Duration::from_secs(120)).map_err(|_| "LOCAL_AI_TIMEOUT".to_owned()) }

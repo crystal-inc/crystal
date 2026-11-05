@@ -6,6 +6,9 @@ import { commands, page } from '@vitest/browser/context';
 import { expect, it, vi } from 'vitest';
 import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
+import { attachFilePreviewCachePolicy } from '@/shared/file-preview/filePreviewCache';
+import embeddedFontUrl from '@/assets/fonts/InterVariable.ttf?url';
+import { docxWithEmbeddedFont } from './docxCacheFixtures';
 import {
   documentFixture,
   pdfFixture,
@@ -68,6 +71,7 @@ for (const kind of [
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    const retirePreviewCache = attachFilePreviewCachePolicy(client);
     const root = createRoot(host);
     const src = URL.createObjectURL(
       kind === 'pdf'
@@ -87,7 +91,14 @@ for (const kind of [
                 },
               )
             : kind === 'docx'
-              ? await paginatedDocxFixture()
+              ? new Blob([
+                  await docxWithEmbeddedFont(
+                    new Uint8Array(
+                      await (await fetch(embeddedFontUrl)).arrayBuffer(),
+                    ),
+                    await (await paginatedDocxFixture()).arrayBuffer(),
+                  ),
+                ])
               : await documentFixture(kind),
     );
     const closed = vi.fn();
@@ -189,6 +200,14 @@ for (const kind of [
         )
         .toBe('OK');
       if (kind === 'docx') {
+        await expect
+          .poll(() =>
+            [...document.fonts].some(
+              (face) =>
+                face.family === 'PreviewEmbedded' && face.status === 'loaded',
+            ),
+          )
+          .toBe(true);
         await expect
           .poll(
             () => document.querySelector('[data-docx-initial-layout-overlay]'),
@@ -456,8 +475,23 @@ for (const kind of [
           expect(closed).toHaveBeenCalledTimes(1);
         }
       }
+      if (kind === 'docx') {
+        flushSync(() => root.render(null));
+        expect(
+          client
+            .getQueryCache()
+            .findAll({
+              queryKey: ['file-preview-docx'],
+              predicate: (query) => query.state.data !== undefined,
+            }),
+        ).toHaveLength(1);
+        expect(
+          [...document.fonts].some((face) => face.family === 'PreviewEmbedded'),
+        ).toBe(false);
+      }
     } finally {
       flushSync(() => root.unmount());
+      retirePreviewCache();
       client.clear();
       painted.mockRestore();
       webdriver?.mockRestore();

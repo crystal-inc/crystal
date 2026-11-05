@@ -1,29 +1,34 @@
+import { useCallback, useSyncExternalStore } from 'react';
 import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
 import { useQuery } from '@tanstack/react-query';
 import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
-import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { agentQueryKeys } from './queryKeys';
 
-const ACTIVE = new Set(['queued', 'running']);
-
-/** This document's sessions; polled faster while one of them is working, for the sidebar's dot. */
+/** Chat and canvas lease one document poller; QueryClient owns the canonical list. */
 export function useAgentSessions(documentId: string) {
   const service = useOptionalAgentSessionService();
-  const documentSync = useDocumentSync();
-  return useQuery({
-    enabled: service !== null,
-    queryKey: agentQueryKeys.sessions(documentId),
-    queryFn: async () => {
-      if (!service) throw new ProductCapabilityUnavailableError();
-      await documentSync?.waitForReady(documentId);
-      return service.listSessions(documentId);
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      service
+        ? service.queries.observeSessions(documentId, () => notify())
+        : () => {},
+    [service, documentId],
+  );
+  const revision = () =>
+    service?.queries.sessionsRevision(documentId) ?? 'unavailable';
+  // The subscription also owns this reader's share of background discovery.
+  useSyncExternalStore(subscribe, revision, revision);
+  return useQuery(
+    {
+      ...(service?.queries.sessionsOptions(documentId) ?? {
+        queryKey: [...agentQueryKeys.sessions(documentId), 'unavailable'],
+        queryFn: async () => {
+          throw new ProductCapabilityUnavailableError();
+        },
+      }),
+      enabled: service !== null,
+      refetchOnWindowFocus: false,
     },
-    refetchInterval: (query) =>
-      query.state.data?.some(
-        (session) =>
-          session.lastTurn !== null && ACTIVE.has(session.lastTurn.status),
-      )
-        ? 3_000
-        : 30_000,
-  });
+    service?.queries.client,
+  );
 }

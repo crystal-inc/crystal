@@ -74,6 +74,7 @@ export interface AgentCanvasActivityStore {
   previewCommit(input: CanvasPreviewCommit): void;
   applied(receipt: CanvasCommitReceipt): void;
   consume(key: string): void;
+  reset(): void;
   dispose(): void;
 }
 
@@ -431,6 +432,22 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         return;
       }
       if (activities.delete(key) || pending.delete(key)) publish();
+    },
+    reset() {
+      if (disposed) return;
+      consumed.clear();
+      runs.clear();
+      activities.clear();
+      pending.clear();
+      connected.clear();
+      locallyPending.clear();
+      acceptedTurns.clear();
+      lastSeq.clear();
+      terminal.clear();
+      interrupted.clear();
+      cache.clear();
+      latestReceipt = null;
+      publish();
     },
     dispose() {
       disposed = true;

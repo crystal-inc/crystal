@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { RepositorySourceSchema } from './repositories';
 import type { CanonicalJsonValue } from '@repo/shared';
 import {
   CodeProjectPreviewConfigSchema,
@@ -9,6 +10,11 @@ export * from './code-project-preview';
 
 const name = z.string().trim().min(1).max(200);
 const directory = z.string().min(1).max(4096);
+const noControlOrWhitespace = (value: string) =>
+  [...value].every((character) => {
+    const code = character.charCodeAt(0);
+    return code > 32 && code !== 127;
+  });
 export const CodeProjectInputSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('create'),
@@ -48,7 +54,34 @@ export type CodeProjectInput = z.infer<typeof CodeProjectInputSchema>;
 /** Native app/helper controls; these are not exposed as agent tools. */
 export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({ action: z.literal('list'), allWorkspaces: z.literal(true) }),
+  z.strictObject({
+    action: z.literal('clone_source'),
+    source: RepositorySourceSchema,
+  }),
   CodeProjectInputSchema,
+  z.strictObject({
+    action: z.literal('clone_repository'),
+    repository: z.strictObject({
+      id: z.number().int().positive(),
+      owner: z
+        .string()
+        .min(1)
+        .max(39)
+        .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/),
+      name: z
+        .string()
+        .min(1)
+        .max(100)
+        .regex(/^[A-Za-z0-9_.-]+$/)
+        .refine((value) => value !== '.' && value !== '..'),
+      defaultBranch: z.string().min(1).max(1024).refine(noControlOrWhitespace),
+    }),
+    accessToken: z.string().min(1).max(8192).refine(noControlOrWhitespace),
+  }),
+  z.strictObject({
+    action: z.literal('cancel_operation'),
+    operationId: z.string().min(1).max(512),
+  }),
   z.strictObject({ action: z.literal('reserve'), leaseId: z.string().uuid() }),
   z.strictObject({
     action: z.literal('release'),
@@ -93,6 +126,7 @@ export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
 /** Reservation controls stay local; agent tool results retain their public schema. */
 export const CodeProjectLocalResultSchema = z.union([
   CodeProjectResultSchema,
+  z.strictObject({ cancelled: z.boolean() }),
   z.strictObject({
     reservation: z.strictObject({
       project: CodeProjectSchema.nullable(),

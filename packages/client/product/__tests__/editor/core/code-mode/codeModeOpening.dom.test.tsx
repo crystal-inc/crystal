@@ -19,6 +19,7 @@ import {
   useEditorMode,
 } from '@/features/editor/core/code-mode/CodeModeContext';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   EditorContentPresentation,
   useEditorSpace,
@@ -91,13 +92,15 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     );
   }
   const mounted = render(
-    <CanvasSessionProvider value={view.session}>
-      <EditorSpaceProvider>
-        <CodeModeProvider>
-          <Fixture />
-        </CodeModeProvider>
-      </EditorSpaceProvider>
-    </CanvasSessionProvider>,
+    <WorkspaceDocProvider value={doc}>
+      <CanvasSessionProvider value={view.session}>
+        <EditorSpaceProvider>
+          <CodeModeProvider>
+            <Fixture />
+          </CodeModeProvider>
+        </EditorSpaceProvider>
+      </CanvasSessionProvider>
+    </WorkspaceDocProvider>,
   );
   try {
     const canvas = screen.getByTestId('live-canvas');
@@ -111,18 +114,25 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     expect(
       screen.getByRole('button', { name: 'Code' }).getAttribute('aria-pressed'),
     ).toBe('true');
-    expect(screen.getByRole('status').textContent).toBe(
-      'Project previews are available in the desktop app.',
-    );
+    expect(
+      screen.getByRole('heading', { name: 'Start a project' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Open canvas',
+      }).disabled,
+    ).toBe(false);
     expect(screen.getByTestId('live-canvas')).toBe(canvas);
     expect(canvas.closest('[inert]')).not.toBeNull();
     const pip = screen.getByRole('region', { name: 'Canvas preview' });
     expect(pip.querySelector('header')).toBeNull();
     const navigation = screen.getByRole('button', {
-      name: /Canvas preview: drag/,
+      name: 'Show canvas',
     });
     act(() => captured.presentation?.move({ x: 30, y: 35 }));
     expect(pip.style.transform).toBe('translate(30px,35px)');
+    const beforePan = view.session.binding.state.viewport.getState();
+    const presentationScale = captured.presentation!.getCanvasTransform().scale;
     await user.keyboard('[Space>]');
     await user.pointer([
       {
@@ -135,10 +145,9 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     ]);
     await user.keyboard('[/Space]');
     expect(pip.style.transform).toBe('translate(30px,35px)');
-    expect(view.session.binding.state.viewport.getState()).toMatchObject({
-      x: 20,
-      y: 30,
-    });
+    const afterPan = view.session.binding.state.viewport.getState();
+    expect((afterPan.x - beforePan.x) * presentationScale).toBeCloseTo(20);
+    expect((afterPan.y - beforePan.y) * presentationScale).toBeCloseTo(30);
     await user.click(screen.getByRole('button', { name: 'Design' }));
     expect(
       screen.queryByText('Project previews are available in the desktop app.'),
@@ -153,9 +162,13 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
   }
 });
 
-it.each([false, true])(
-  'borrows the existing side browser in Code without a new session (another main browser: %s)',
-  async (overMain) => {
+it.each([
+  { overMain: false, late: false },
+  { overMain: true, late: false },
+  { overMain: false, late: true },
+])(
+  'borrows the existing side browser in Code without a new session (%j)',
+  async ({ overMain, late }) => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'code-mode-browser',
     });
@@ -240,8 +253,11 @@ it.each([false, true])(
     let tabs!: ReturnType<typeof useEditorTabsOwner>;
     let paneOwner!: NonNullable<ReturnType<typeof useEditorSpace>>;
     function Browser({ request }: { request: BrowserContentRequest }) {
+      const editor = useEditorSpace();
       useMountEffect(() => {
+        const unregister = editor?.space.register(request.adapter);
         request.start(() => {});
+        return unregister;
       });
       return (
         <EditorContentPresentation>
@@ -272,9 +288,11 @@ it.each([false, true])(
       { paneId: 'main', workspaceId: doc.id },
     )!;
     function Fixture() {
-      tabs = useEditorTabsOwner();
-      paneOwner = useEditorSpace()!;
+      const fixtureTabs = useEditorTabsOwner();
+      const fixtureEditor = useEditorSpace()!;
       useMountEffect(() => {
+        tabs = fixtureTabs;
+        paneOwner = fixtureEditor;
         tabs.controller.open(
           {
             kind: 'canvas',
@@ -309,26 +327,28 @@ it.each([false, true])(
       );
     }
     const mounted = render(
-      <CanvasSessionProvider value={view.session}>
-        <EditorTabsProvider
-          ownerId={ownerId}
-          createCanvas={() => null}
-          createBrowser={(paneId, url, workspaceId, codeProject) =>
-            createBrowserContent(
-              host,
-              (request) => <Browser request={request} />,
-              url,
-              { paneId, workspaceId, codeProject },
-            )
-          }
-        >
-          <EditorSpaceProvider persistence={{ ownerId, content: {} }}>
-            <CodeModeProvider>
-              <Fixture />
-            </CodeModeProvider>
-          </EditorSpaceProvider>
-        </EditorTabsProvider>
-      </CanvasSessionProvider>,
+      <WorkspaceDocProvider value={doc}>
+        <CanvasSessionProvider value={view.session}>
+          <EditorTabsProvider
+            ownerId={ownerId}
+            createCanvas={() => null}
+            createBrowser={(paneId, url, workspaceId, codeProject) =>
+              createBrowserContent(
+                host,
+                (request) => <Browser request={request} />,
+                url,
+                { paneId, workspaceId, codeProject },
+              )
+            }
+          >
+            <EditorSpaceProvider persistence={{ ownerId, content: {} }}>
+              <CodeModeProvider>
+                <Fixture />
+              </CodeModeProvider>
+            </EditorSpaceProvider>
+          </EditorTabsProvider>
+        </CanvasSessionProvider>
+      </WorkspaceDocProvider>,
     );
     const user = userEvent.setup();
     try {
@@ -336,10 +356,21 @@ it.each([false, true])(
         await user.click(
           screen.getByRole('button', { name: 'Open regular browser' }),
         );
+      if (late) {
+        await user.click(screen.getByRole('button', { name: 'Code' }));
+        expect(host.create).not.toHaveBeenCalled();
+      }
       await user.click(screen.getByRole('button', { name: 'Open preview' }));
-      expect(
-        screen.getByTestId('existing-browser').closest('#side-canvas-pane'),
-      ).not.toBeNull();
+      if (late)
+        await vi.waitFor(() =>
+          expect(
+            screen.getByTestId('existing-browser').closest('#side-canvas-pane'),
+          ).toBeNull(),
+        );
+      else
+        expect(
+          screen.getByTestId('existing-browser').closest('#side-canvas-pane'),
+        ).not.toBeNull();
       expect(host.create).toHaveBeenCalledTimes(overMain ? 2 : 1);
       const session = browser.adapter.browser!.getSession();
       const beforeTabs = tabs.controller.getSnapshot();
@@ -360,6 +391,34 @@ it.each([false, true])(
       ).toBeNull();
       expect(browser.adapter.browser!.getSession()).toBe(session);
       expect(screen.queryByTestId('regular-browser')).toBeNull();
+      const liveCanvas = mounted.container.querySelector('canvas');
+      const liveBrowser = screen.getByTestId('existing-browser');
+      act(() => paneOwner.space.focus(browser.adapter.descriptor.viewId));
+      expect(paneOwner.space.getFocusedViewId()).toBe(
+        browser.adapter.descriptor.viewId,
+      );
+      await user.click(screen.getByRole('button', { name: 'Show canvas' }));
+      expect(paneOwner.space.getFocusedViewId()).toMatch(/^code-mode-preview:/);
+      expect(
+        screen.queryByRole('region', { name: 'Canvas preview' }),
+      ).toBeNull();
+      expect(liveBrowser.closest('[data-app-pip]')).not.toBeNull();
+      expect(mounted.container.querySelector('canvas')).toBe(liveCanvas);
+      expect(screen.getByTestId('existing-browser')).toBe(liveBrowser);
+      expect(host.create).toHaveBeenCalledTimes(overMain ? 2 : 1);
+      expect(tabs.controller.getSnapshot()).toBe(beforeTabs);
+      expect(paneOwner.getPanes()).toBe(beforePanes);
+      screen
+        .getByRole<HTMLButtonElement>('button', { name: 'Show app' })
+        .focus();
+      await user.keyboard('[Enter]');
+      expect(
+        screen.getByRole('region', { name: 'Canvas preview' }),
+      ).toBeTruthy();
+      expect(liveBrowser.closest('[data-app-pip]')).toBeNull();
+      expect(browser.adapter.browser!.getSession()).toBe(session);
+      if (overMain)
+        await user.click(screen.getByRole('button', { name: 'Show canvas' }));
       await user.click(screen.getByRole('button', { name: 'Design' }));
       expect(
         screen.getByTestId('existing-browser').closest('#side-canvas-pane'),

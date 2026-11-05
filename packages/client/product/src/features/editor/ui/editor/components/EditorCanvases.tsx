@@ -18,9 +18,13 @@ import { editorWorkSurfacePanes } from '@/features/editor/core/workspace/useWork
 import { SplitPaneTile } from './SplitPaneTile';
 import { createPortal } from 'react-dom';
 import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
-import { useEditorMode } from '@/features/editor/core/code-mode/CodeModeContext';
+import {
+  useEditorMode,
+  useCodeModeMainScreen,
+  useCodeModeOwner,
+} from '@/features/editor/core/code-mode/CodeModeContext';
 import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
-import { MainCanvasOpening } from './MainCanvasOpening';
+import { CodeModeOpening } from './CodeModeOpening';
 import { CodeModeStartingProject } from './CodeModeStartingProject';
 
 /**
@@ -55,6 +59,8 @@ function canvasSurfaceStyle(
 export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
   const code = useEditorMode() === 'code';
+  const codeMode = useCodeModeOwner();
+  const mainScreen = useCodeModeMainScreen();
   const browserCutout = usePipCutoutRef();
   const trayCutout = usePipCutoutRef();
   const tileSlots = useSplitPaneTileSlots();
@@ -131,7 +137,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
 
   return (
     <>
-      <MainCanvasOpening
+      <CodeModeOpening
         hidden={hidden || !!mainContent}
         designRect={{
           x: mainLeft,
@@ -140,41 +146,69 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
           height: panes.main.height,
         }}
       >
-        {(floating, opening) => (
-          <div
-            data-canvas-surface='window'
-            className='absolute left-0 top-0 h-screen w-screen'
-            inert={!!mainContent || floating}
-            aria-hidden={!!mainContent || floating || undefined}
-            style={{
-              ...canvasSurfaceStyle(
-                floating ? 0 : mainLeft,
-                floating ? 0 : mainTop,
-                {
+        {(_floating, opening) => {
+          const canvasTransform =
+            code && codeMode ? codeMode.getCanvasTransform() : null;
+          return (
+            <div
+              data-canvas-surface='window'
+              data-canvas-presentation={code ? '' : undefined}
+              className='absolute left-0 top-0 h-screen w-screen'
+              inert={!!mainContent || code}
+              aria-hidden={!!mainContent || code || undefined}
+              style={{
+                ...canvasSurfaceStyle(code ? 0 : mainLeft, code ? 0 : mainTop, {
                   left: 0,
                   top: 0,
-                  width: opening.width,
-                  height: opening.height,
-                },
-              ),
-              visibility: mainContent && !floating ? 'hidden' : undefined,
-            }}
-          >
-            {main}
-          </div>
-        )}
-      </MainCanvasOpening>
-      <div
-        ref={mainOutlet}
-        className='absolute z-0 overflow-hidden'
-        style={{
-          ...place(panes.main),
-          pointerEvents: mainContent || code ? 'auto' : 'none',
-          visibility: hidden ? 'hidden' : undefined,
+                  width: code ? panes.main.width : opening.width,
+                  height: code ? panes.main.height : opening.height,
+                }),
+                visibility: mainContent && !code ? 'hidden' : undefined,
+                transformOrigin: 'top left',
+                transform: canvasTransform
+                  ? `translate(${canvasTransform.offsetX}px, ${canvasTransform.offsetY}px) scale(${canvasTransform.scale})`
+                  : undefined,
+              }}
+            >
+              {main}
+            </div>
+          );
+        }}
+      </CodeModeOpening>
+      <CodeModeOpening
+        content='app'
+        hidden={hidden || !mainContent}
+        designRect={{
+          x: mainLeft,
+          y: mainTop,
+          width: panes.main.width,
+          height: panes.main.height,
         }}
       >
-        {code && !mainContent ? <CodeModeStartingProject /> : null}
-      </div>
+        {(_floating, opening) => (
+          <div
+            ref={mainOutlet}
+            inert={code && mainScreen === 'canvas'}
+            className='absolute inset-0 overflow-hidden'
+            style={{ pointerEvents: mainContent || code ? 'auto' : 'none' }}
+          >
+            {code && !mainContent ? (
+              <div
+                data-code-mode-project-viewport
+                className='absolute left-0 top-0'
+                style={{
+                  width: panes.main.width,
+                  height: panes.main.height,
+                  transformOrigin: 'top left',
+                  transform: `scale(${opening.width / Math.max(1, panes.main.width)})`,
+                }}
+              >
+                <CodeModeStartingProject />
+              </div>
+            ) : null}
+          </div>
+        )}
+      </CodeModeOpening>
       {panes.side && editor ? (
         <div
           id='side-canvas-pane'

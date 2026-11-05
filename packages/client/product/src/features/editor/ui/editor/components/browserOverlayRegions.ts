@@ -2,7 +2,7 @@ import { createCacheScope } from '@repo/shared';
 import type { BrowserViewOcclusion } from '@/platform/BrowserHost';
 
 const OVERLAYS =
-  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal], [data-canvas-pip]';
+  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal], [data-canvas-pip], [data-app-pip]';
 // Module-owned: computed CSS color strings are immutable parse results.
 // At most 32 entries survive; CSS/theme changes use their new computed string.
 const colors = createCacheScope().boundedMap<
@@ -89,7 +89,11 @@ export function browserOverlayRegions(
       radius,
       ...(shadows.length ? { shadows } : {}),
       ...(kind === 'backdrop'
-        ? { color: backdropColor(style.backgroundColor) }
+        ? {
+            color: element.hasAttribute('data-app-pip')
+              ? ([0, 0, 0, 0] as const)
+              : backdropColor(style.backgroundColor),
+          }
         : {}),
     });
   };
@@ -100,6 +104,9 @@ export function browserOverlayRegions(
         ':scope > [data-dialog-surface]',
       );
       if (panel) surfaces.add(panel);
+    } else if (overlay.hasAttribute('data-app-pip')) {
+      // Paint the live guest, but route its entire read-only miniature to the swap button.
+      add(overlay, 'backdrop');
     } else surfaces.add(overlay);
   }
   // A listbox inside a dialog is already covered by its panel. Deduplication

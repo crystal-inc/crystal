@@ -154,3 +154,23 @@ describe('native files without desktop automation', () => {
     });
   });
 });
+
+describe('native project directories', () => {
+  it('selects one directory without materializing its files', async () => {
+    ports.open.mockResolvedValue(directory);
+    const selected = await createNativeFileHost().pickDirectory!();
+    expect(selected).toEqual({ status: 'selected', directory });
+    expect(ports.open).toHaveBeenCalledWith({
+      directory: true,
+      multiple: false,
+    });
+    expect(ports.readFile).not.toHaveBeenCalled();
+  });
+  it('returns cancellation without a directory or file reads', async () => {
+    ports.open.mockResolvedValue(null);
+    expect(await createNativeFileHost().pickDirectory!()).toEqual({
+      status: 'cancelled',
+    });
+    expect(ports.readFile).not.toHaveBeenCalled();
+  });
+});

@@ -23,8 +23,8 @@ export function devApiProxy(apiOrigin: string, publicOrigin: string) {
       configure?.(proxy);
     },
   });
-  return {
-    '/auth': httpProxy((proxy) => {
+  const authenticationProxy = () =>
+    httpProxy((proxy) => {
       proxy.on(
         'proxyReq',
         (proxyRequest: ClientRequest, request: IncomingMessage) => {
@@ -49,7 +49,10 @@ export function devApiProxy(apiOrigin: string, publicOrigin: string) {
           }
         },
       );
-    }),
+    });
+  return {
+    '/auth': authenticationProxy(),
+    '/integrations/github': authenticationProxy(),
     '/rpc': httpProxy(),
     '/mcp': httpProxy(),
     '/design-assets': httpProxy(),

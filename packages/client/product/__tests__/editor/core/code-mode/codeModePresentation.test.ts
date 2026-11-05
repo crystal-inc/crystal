@@ -66,8 +66,8 @@ describe('code mode presentation', () => {
     const owner = createCodeModePresentation();
     owner.setBounds(bounds);
     owner.setMode('code');
-    owner.move({ x: 30, y: 35 });
-    expect(owner.getRect()).toMatchObject({ x: 30, y: 35 });
+    owner.move({ x: 20, y: 20 });
+    expect(owner.getRect()).toMatchObject({ x: 20, y: 20 });
     owner.park();
     expect(owner.getRect()).toMatchObject({ x: 12, y: 12 });
     owner.setBounds({
@@ -76,6 +76,43 @@ describe('code mode presentation', () => {
     });
     expect(owner.getRect()).toMatchObject({ x: 32, y: 42 });
   });
+
+  it('keeps a freely dropped PiP in place through layout and screen changes', () => {
+    const owner = createCodeModePresentation();
+    owner.setBounds(bounds);
+    owner.setMode('code');
+    owner.move({ x: 450, y: 200 });
+    owner.park();
+    const dropped = owner.getRect();
+    expect(dropped).toMatchObject({ x: 450, y: 200 });
+    owner.setBounds({
+      ...bounds,
+      preview: { x: 500, y: 80, width: 680, height: 700 },
+    });
+    owner.swapScreens();
+    owner.setMode('design');
+    owner.setMode('code');
+    expect(owner.getRect()).toEqual(dropped);
+    owner.setBounds({
+      ...bounds,
+      application: { x: 0, y: 0, width: 700, height: 400 },
+    });
+    expect(owner.getRect()).toMatchObject({ x: 388, y: 188 });
+  });
+
+  it.each([
+    { offset: 16, expectedX: 412 },
+    { offset: 17, expectedX: 429 },
+  ])(
+    'only snaps within 16px of a parking point (%j)',
+    ({ offset, expectedX }) => {
+      const owner = createCodeModePresentation();
+      owner.setBounds(bounds);
+      owner.move({ x: 412 + offset, y: 72 });
+      owner.park();
+      expect(owner.getRect()).toMatchObject({ x: expectedX, y: 72 });
+    },
+  );
 
   it('keeps oversized PiP inside a small window without losing its aspect ratio', () => {
     const rect = resolvePipRect(
@@ -133,3 +170,25 @@ property.prop({
     expect(clampPipRect(fitted, app)).toEqual(fitted);
   },
 );
+
+it('swaps the Code screens without changing mode or the parked PiP rect', () => {
+  const owner = createCodeModePresentation();
+  const bounds = {
+    application: { x: 0, y: 0, width: 1200, height: 800 },
+    preview: { x: 400, y: 60, width: 780, height: 720 },
+  };
+  owner.setBounds(bounds);
+  owner.swapScreens();
+  expect(owner.getMainScreen()).toBe('app');
+  owner.setMode('code');
+  const pip = owner.getRect();
+  expect(owner.getCanvasRect()).toBe(pip);
+  owner.swapScreens();
+  expect(owner.getMode()).toBe('code');
+  expect(owner.getMainScreen()).toBe('canvas');
+  expect(owner.getCanvasRect()).toBe(bounds.preview);
+  expect(owner.getRect()).toBe(pip);
+  owner.swapScreens();
+  expect(owner.getMainScreen()).toBe('app');
+  expect(owner.getCanvasRect()).toBe(pip);
+});
