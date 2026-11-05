@@ -125,6 +125,7 @@ it('full_keeps_agent_startup and exposes the explicit local library entry', asyn
 });
 
 it('returns from a native local library to the existing full catalog', async () => {
+  const { catalog } = createFakeWorkspaceCatalog();
   const { fireEvent } = await import('@testing-library/react');
   const host = platform.getClientHost();
   const lib = localLibraryFixture();
@@ -154,24 +155,38 @@ it('returns from a native local library to the existing full catalog', async () 
       composition={{
         screens: {},
         auth,
-        createServices: (context) => ({
-          ...createProductServices({
+        createServices: (context, queryClient) => {
+          const services = createProductServices({
             context,
+            queryClient,
             session: auth.session,
             localLibraryHost: lib.host,
-          }),
-          workspacePreview: {
-            createRenderer: () => null,
-            createSource: vi.fn(),
-            queryOptions: {
-              networkMode: 'always',
-              staleTime: Infinity,
-              refetchOnWindowFocus: false,
-              retry: false,
+          });
+          return {
+            ...services,
+            workspaceCatalog: {
+              ...services.workspaceCatalog,
+              createWorkspaceCatalog: (signal, selection) =>
+                selection?.kind === 'local'
+                  ? services.workspaceCatalog.createWorkspaceCatalog(
+                      signal,
+                      selection,
+                    )
+                  : Promise.resolve(catalog),
             },
-            mutationOptions: { networkMode: 'always', retry: false },
-          },
-        }),
+            workspacePreview: {
+              createRenderer: () => null,
+              createSource: vi.fn(),
+              queryOptions: {
+                networkMode: 'always',
+                staleTime: Infinity,
+                refetchOnWindowFocus: false,
+                retry: false,
+              },
+              mutationOptions: { networkMode: 'always', retry: false },
+            },
+          };
+        },
       }}
     />,
   );

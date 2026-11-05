@@ -194,3 +194,122 @@ it('cannot reserve after its document owner retires', async () => {
   await owner.ensure();
   expect(execute).not.toHaveBeenCalled();
 });
+
+it('presents a connected project without reserving or returning it to the pool', async () => {
+  const { owner, execute, current, openPreview, closePreview } = setup();
+  await owner.openExisting({
+    id: 'connected',
+    name: 'Connected',
+    workspaceId: 'workspace-1',
+  });
+  expect(owner.getSnapshot().phase).toBe('opened');
+  expect(openPreview).toHaveBeenCalledWith(
+    { id: 'connected', name: 'Connected', workspaceId: 'workspace-1' },
+    false,
+  );
+  current.visible = false;
+  await owner.leave();
+  expect(execute).not.toHaveBeenCalled();
+  expect(closePreview).not.toHaveBeenCalled();
+});
+
+it('attaches a chosen directory through code_project and retries the same operation', async () => {
+  const { owner, execute, openPreview, current } = setup();
+  execute.mockRejectedValueOnce(new Error('Directory unavailable'));
+  await owner.attach('/projects/my app');
+  expect(owner.getSnapshot().phase).toBe('failed');
+  execute.mockResolvedValueOnce({ project });
+  await owner.ensure();
+  expect(execute.mock.calls.map((call) => call[1])).toEqual([
+    { action: 'attach', directory: '/projects/my app' },
+    { action: 'attach', directory: '/projects/my app' },
+  ]);
+  expect(owner.getSnapshot().phase).toBe('opened');
+  expect(openPreview).toHaveBeenCalledWith(
+    { id: project.id, name: project.name, workspaceId: 'workspace-1' },
+    false,
+  );
+  current.visible = false;
+  await owner.leave();
+  current.visible = true;
+  await owner.resumeExisting();
+  expect(owner.getSnapshot().phase).toBe('opened');
+  expect(execute).toHaveBeenCalledTimes(2);
+});
+
+it('does not open an attached directory after leaving Code', async () => {
+  const { owner, execute, current, openPreview } = setup();
+  let resolve!: (value: CodeProjectLocalResult) => void;
+  execute.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  const pending = owner.attach('/projects/existing');
+  await vi.waitFor(() => expect(resolve).toBeDefined());
+  current.visible = false;
+  const left = owner.leave();
+  resolve({ project });
+  await Promise.all([pending, left]);
+  expect(openPreview).not.toHaveBeenCalled();
+  expect(owner.getSnapshot().phase).toBe('idle');
+  expect(execute).toHaveBeenCalledOnce();
+});
+
+it('resumes a connected project after Design return without a new reservation', async () => {
+  const { owner, execute, current } = setup();
+  await owner.openExisting({
+    id: 'connected',
+    name: 'Connected',
+    workspaceId: 'workspace-1',
+  });
+  current.visible = false;
+  await owner.leave();
+  current.visible = true;
+  await owner.resumeExisting();
+  expect(owner.getSnapshot().phase).toBe('opened');
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it('leaves an untouched returned project idle on Code reentry', async () => {
+  const { owner, execute, current } = setup();
+  await owner.ensure();
+  current.visible = false;
+  await owner.leave();
+  current.visible = true;
+  await owner.resumeExisting();
+  expect(owner.getSnapshot().phase).toBe('idle');
+  expect(execute.mock.calls.map((call) => call[1].action)).toEqual([
+    'reserve',
+    'release',
+  ]);
+});
+
+it('waits for a retained lease before resuming it without a new allocation', async () => {
+  const { owner, execute, current, openPreview } = setup();
+  await owner.ensure();
+  let resolve!: (result: CodeProjectLocalResult) => void;
+  execute.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  current.visible = false;
+  const left = owner.leave();
+  await vi.waitFor(() => expect(resolve).toBeDefined());
+  current.visible = true;
+  const resumed = owner.resumeExisting();
+  resolve({ released: true, retained: true });
+  await Promise.all([left, resumed]);
+  expect(owner.getSnapshot().phase).toBe('opened');
+  expect(execute.mock.calls.map((call) => call[1].action)).toEqual([
+    'reserve',
+    'release',
+  ]);
+  expect(openPreview).toHaveBeenLastCalledWith(
+    { id: project.id, name: project.name, workspaceId: 'workspace-1' },
+    false,
+  );
+});

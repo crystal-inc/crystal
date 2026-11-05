@@ -1,13 +1,13 @@
 mod admission;
 mod catalog;
-mod download;
+pub(super) mod download;
 mod manager;
 mod providers;
 mod registry;
 mod releases;
 mod retention;
 pub(crate) mod shared_store;
-mod storage;
+pub(super) mod storage;
 pub(crate) mod update;
 
 use catalog::Artifact;

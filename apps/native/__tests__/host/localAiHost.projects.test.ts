@@ -533,3 +533,202 @@ it('passes reservation and release controls through without opening a tool previ
     unregister();
   }
 });
+
+it.each(['signal', 'account'] as const)(
+  'forwards %s cancellation independently while repository clone is pending',
+  async (reason) => {
+    let finish!: (result: unknown) => void;
+    const calls: { input: unknown; operationId: unknown }[] = [];
+    const host = createNativeLocalAiHost(
+      async (command, args) => {
+        if (command !== 'local_code_project') return null;
+        calls.push({ input: args?.input, operationId: args?.operationId });
+        if ((args?.input as { action: string }).action === 'cancel_operation')
+          return { cancelled: true };
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    await host.bindPrincipal('user-1');
+    const controller = new AbortController();
+    const work = host.codeProject!(
+      'workspace',
+      {
+        action: 'clone_repository',
+        repository: {
+          id: 123,
+          owner: 'crystal-inc',
+          name: 'private',
+          defaultBranch: 'main',
+        },
+        accessToken: 'fixture-token',
+      },
+      'clone-operation',
+      controller.signal,
+    );
+    const rejected = expect(work).rejects.toThrow();
+    if (reason === 'signal') controller.abort();
+    else await host.bindPrincipal('user-2');
+    expect(calls[1]?.input).toEqual({
+      action: 'cancel_operation',
+      operationId: 'clone-operation',
+    });
+    expect(calls[1]?.operationId).not.toBe('clone-operation');
+    finish({ project });
+    await rejected;
+  },
+);
+
+it('publishes account catalogue changes for project mutations, excluding reads and preview polling', async () => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command !== 'local_code_project') return null;
+      const input = args?.input as CodeProjectLocalInput;
+      if (input.action === 'list')
+        return {
+          projects: [
+            {
+              id: project.id,
+              name: project.name,
+              workspaceId: project.workspaceId,
+            },
+          ],
+        };
+      if (input.action === 'release')
+        return { released: true, retained: false };
+      if (input.action === 'reserve')
+        return { reservation: { project, leaseId: input.leaseId } };
+      return { project };
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const listener = vi.fn();
+  const stop = host.onCodeProjectsChanged!(listener);
+  for (const input of [
+    { action: 'list', allWorkspaces: true },
+    { action: 'get', projectId: project.id },
+    { action: 'preview_status', projectId: project.id },
+    { action: 'start_preview', projectId: project.id },
+    { action: 'stop_preview', projectId: project.id },
+  ] satisfies CodeProjectLocalInput[])
+    await host.codeProject!('workspace', input, crypto.randomUUID());
+  expect(listener).not.toHaveBeenCalled();
+  for (const input of [
+    { action: 'create', name: 'Created' },
+    { action: 'attach', directory: project.directory },
+    {
+      action: 'clone_source',
+      source: { kind: 'url', url: 'https://github.com/crystal-inc/app.git' },
+    },
+    { action: 'reserve', leaseId: crypto.randomUUID() },
+    { action: 'release', leaseId: crypto.randomUUID(), projectId: project.id },
+  ] satisfies CodeProjectLocalInput[])
+    await host.codeProject!('workspace', input, crypto.randomUUID());
+  expect(listener.mock.calls).toEqual(
+    Array.from({ length: 5 }, () => ['user-1']),
+  );
+  stop();
+  await host.codeProject!(
+    'workspace',
+    { action: 'attach', directory: project.directory },
+    'after-unsubscribe',
+  );
+  expect(listener).toHaveBeenCalledTimes(5);
+  host.onCodeProjectsChanged!(listener);
+  await host.dispose();
+  expect(() => host.onCodeProjectsChanged!(listener)).toThrow('DISPOSED');
+});
+
+it('invalidates metadata after an agent project mutation receipt, but not agent reads', async () => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute') publish(args);
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const changed = vi.fn();
+  host.onCodeProjectsChanged!(changed);
+  for (const input of [
+    { action: 'get', projectId: project.id },
+    { action: 'attach', directory: project.directory },
+  ] satisfies CodeProjectInput[]) {
+    await drain(host, {
+      ...assignment,
+      command: {
+        kind: 'project.execute',
+        workspaceId: 'workspace',
+        operationId: 'mutation',
+        input,
+      },
+    });
+  }
+  expect(changed).toHaveBeenCalledExactlyOnceWith('user-1');
+});
+
+it.each(['account', 'dispose', 'failure'] as const)(
+  'does not publish a late metadata mutation after %s',
+  async (reason) => {
+    let finish!: (result: unknown) => void;
+    let fail!: (reason: unknown) => void;
+    const host = createNativeLocalAiHost(
+      async (command) =>
+        command === 'local_code_project'
+          ? new Promise((resolve, reject) => {
+              finish = resolve;
+              fail = reject;
+            })
+          : null,
+      (onmessage) => ({ onmessage }),
+    );
+    await host.bindPrincipal('user-1');
+    const changed = vi.fn();
+    host.onCodeProjectsChanged!(changed);
+    const controller = new AbortController();
+    const work = host.codeProject!(
+      'workspace',
+      { action: 'attach', directory: project.directory },
+      'mutation',
+      controller.signal,
+    );
+    const rejected = expect(work).rejects.toThrow();
+    if (reason === 'account') await host.bindPrincipal('user-2');
+    if (reason === 'dispose') await host.dispose();
+    if (reason === 'failure') fail(new Error('failed'));
+    else finish({ project });
+    await rejected;
+    expect(changed).not.toHaveBeenCalled();
+  },
+);
+
+it('invalidates a committed mutation even when its caller stopped waiting', async () => {
+  let finish!: (result: unknown) => void;
+  const host = createNativeLocalAiHost(
+    async (command) =>
+      command === 'local_code_project'
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : null,
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const changed = vi.fn();
+  host.onCodeProjectsChanged!(changed);
+  const controller = new AbortController();
+  const work = host.codeProject!(
+    'workspace',
+    { action: 'attach', directory: project.directory },
+    'mutation',
+    controller.signal,
+  );
+  const rejected = expect(work).rejects.toThrow();
+  controller.abort();
+  finish({ project });
+  await rejected;
+  expect(changed).toHaveBeenCalledExactlyOnceWith('user-1');
+});

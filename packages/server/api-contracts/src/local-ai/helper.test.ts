@@ -98,3 +98,94 @@ it.each([
     expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
   },
 );
+
+it.each([
+  {
+    kind: 'repository-connection',
+    request: { action: 'status' },
+    runtime: {
+      git: null,
+      github: '/private/gh',
+      gitExecPath: '/private/git/libexec/git-core',
+    },
+  },
+  {
+    kind: 'repository-connection-result',
+    result: { status: 'connected', account: { id: 1, login: 'designer' } },
+  },
+  {
+    kind: 'repository-connection-result',
+    result: {
+      status: 'pending',
+      authorization: {
+        id: 'login',
+        userCode: 'ABCD-EFGH',
+        verificationUri: 'https://github.com/login/device',
+      },
+    },
+  },
+  { kind: 'repository-connection-error', code: 'REPOSITORY_AUTH_REQUIRED' },
+  {
+    kind: 'code-project',
+    workspaceId: 'workspace',
+    operationId: 'import',
+    input: {
+      action: 'clone_source',
+      source: { kind: 'url', url: 'git@gitlab.com:team/app.git' },
+    },
+    runtime: { git: '/private/git', github: null },
+  },
+])(
+  'accepts repository controls only on the local transport: $kind',
+  (payload) => {
+    const frame = { version: 1, requestId: 'repository', sequence: 0, payload };
+    expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(true);
+    expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
+    expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
+  },
+);
+
+it.each([
+  {
+    kind: 'repository-connection',
+    request: { action: 'status', accessToken: 'secret' },
+    runtime: { git: null, github: null },
+  },
+  {
+    kind: 'repository-connection',
+    request: { action: 'status' },
+    runtime: { git: 'git', github: null },
+  },
+  {
+    kind: 'repository-connection-result',
+    result: {
+      status: 'connected',
+      account: { id: 1, login: 'designer' },
+      accessToken: 'secret',
+    },
+  },
+  {
+    kind: 'repository-connection-result',
+    result: {
+      status: 'pending',
+      authorization: {
+        id: 'login',
+        userCode: 'ABCD-EFGH',
+        verificationUri: 'https://evil.example/device',
+      },
+    },
+  },
+  { kind: 'repository-connection-error', code: 'raw secret-bearing stderr' },
+])(
+  'rejects malformed or credential-bearing repository frames: $kind',
+  (payload) => {
+    expect(
+      LocalAiHelperEnvelopeSchema.safeParse({
+        version: 1,
+        requestId: 'repository',
+        sequence: 0,
+        payload,
+      }).success,
+    ).toBe(false);
+  },
+);

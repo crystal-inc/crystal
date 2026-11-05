@@ -1,6 +1,7 @@
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { getClientHost } from '@/platform';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
+import { animateCodeModeSwap } from './animateCodeModeSwap';
 import { createCodeModeProject } from './codeModeProject';
 import { createCodeModePreviewLifecycle } from './codeModePreviewLifecycle';
 import {
@@ -30,9 +31,12 @@ export function useCodeModeProject() {
 }
 const noSubscribe = () => () => {};
 const design = () => 'design' as const;
+const app = () => 'app' as const;
 
 export function CodeModeProvider({ children }: { children: ReactNode }) {
-  const [owner] = useState(createCodeModePresentation);
+  const [owner] = useState(() =>
+    createCodeModePresentation(animateCodeModeSwap),
+  );
   const session = useCanvasSession();
   const editor = useEditorSpace();
   const tabs = useOptionalEditorTabsOwner();
@@ -54,14 +58,15 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
       const next = owner.getMode();
       if (next === mode) return;
       mode = next;
-      if (next === 'code') void project.ensure();
-      else void project.leave();
+      if (next === 'design') void project.leave();
     });
-    if (mode === 'code') void project.ensure();
     return () => {
       unsubscribe();
       queueMicrotask(() => {
-        if (generation.current === current) project.dispose();
+        if (generation.current === current) {
+          owner.finishTransition();
+          project.dispose();
+        }
       });
     };
   });
@@ -92,6 +97,14 @@ export function useEditorMode() {
   return useSyncExternalStore(
     owner?.subscribe ?? noSubscribe,
     owner?.getMode ?? design,
+  );
+}
+
+export function useCodeModeMainScreen() {
+  const owner = useCodeModeOwner();
+  return useSyncExternalStore(
+    owner?.subscribe ?? noSubscribe,
+    owner?.getMainScreen ?? app,
   );
 }
 
@@ -130,6 +143,7 @@ function ProjectPreviewConnection({
   const editor = useEditorSpace()!;
   const tabs = useOptionalEditorTabsOwner()!;
   const owner = useCodeModeOwner()!;
+  const session = useCanvasSession();
   const [lifecycle] = useState(() =>
     createCodeModePreviewLifecycle({
       getVisibleContents: editor.getVisibleContents,
@@ -148,17 +162,41 @@ function ProjectPreviewConnection({
   useMountEffect(() => {
     const current = ++generation.current;
     const unbind = project.bindPreview(lifecycle.open, lifecycle.close);
+    const resumeConnected = () => {
+      if (owner.getMode() !== 'code' || project.getSnapshot().phase !== 'idle')
+        return;
+      const browser = editor
+        .getVisibleContents()
+        .find(
+          (content) =>
+            content.adapter.browser?.codeProject &&
+            content.adapter.browser.workspaceId === session.document.id,
+        )?.adapter.browser;
+      if (browser?.codeProject)
+        void project.openExisting({
+          ...browser.codeProject,
+          workspaceId: session.document.id,
+        });
+      else void project.resumeExisting();
+    };
     let mode = owner.getMode();
-    if (mode === 'code') lifecycle.prepare();
+    if (mode === 'code') {
+      lifecycle.prepare();
+      resumeConnected();
+    }
+    const stopConnected = editor.space.subscribe(resumeConnected);
     const unsubscribe = owner.subscribe(() => {
       const next = owner.getMode();
       if (next === mode) return;
       mode = next;
-      if (next === 'code') lifecycle.prepare();
-      else lifecycle.hide();
+      if (next === 'code') {
+        lifecycle.prepare();
+        resumeConnected();
+      } else lifecycle.hide();
     });
     return () => {
       unsubscribe();
+      stopConnected();
       unbind();
       lifecycle.hide();
       queueMicrotask(() => {

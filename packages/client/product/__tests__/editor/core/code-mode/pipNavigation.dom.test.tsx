@@ -296,3 +296,108 @@ it.each(['click', 'window drag', 'Space pan', 'middle pan'])(
     );
   },
 );
+
+it('switches the app on a completed click without panning the hidden canvas or switching after a drag', async () => {
+  const element = document.createElement('button');
+  document.body.append(element);
+  const viewport = createViewportStore();
+  viewport.getState().setViewport({ x: 10, y: 20, scale: 1 });
+  const select = vi.fn();
+  const navigation = connectPipNavigation(
+    element,
+    viewport,
+    { select, clear() {} },
+    { pan: false },
+  );
+  releases.push(navigation.dispose);
+  const user = userEvent.setup();
+  await user.click(element);
+  expect(select).toHaveBeenCalledTimes(1);
+  await user.pointer([
+    {
+      target: element,
+      keys: '[MouseLeft>]',
+      coords: { clientX: 20, clientY: 30 },
+    },
+    { coords: { clientX: 80, clientY: 30 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(select).toHaveBeenCalledTimes(1);
+  await user.keyboard('[Space>]');
+  await user.click(element);
+  await user.keyboard('[/Space]');
+  element.dispatchEvent(
+    new WheelEvent('wheel', { deltaY: 30, cancelable: true }),
+  );
+  await user.pointer([
+    { target: element, keys: '[MouseMiddle>]' },
+    { keys: '[/MouseMiddle]' },
+  ]);
+  expect(viewport.getState()).toMatchObject({ x: 10, y: 20, scale: 1 });
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(element.style.cursor).toBe('default');
+});
+
+it('keeps a physical click active when WebKit would blur a button on mousedown', () => {
+  const selection = { select: vi.fn(), clear: vi.fn() };
+  const { element, navigation } = setup(selection);
+  const activate = vi.fn();
+  element.addEventListener('click', (event) => {
+    if (navigation.canActivateClick(event)) activate();
+  });
+  const press = new MouseEvent('pointerdown', {
+    button: 0,
+    clientX: 20,
+    clientY: 30,
+    bubbles: true,
+  });
+  Object.defineProperty(press, 'pointerId', { value: 1 });
+  element.dispatchEvent(press);
+  const mouseDown = new MouseEvent('mousedown', {
+    button: 0,
+    bubbles: true,
+    cancelable: true,
+  });
+  element.dispatchEvent(mouseDown);
+  // WebKit's mouse default does not focus buttons and blurs our pointer focus.
+  if (!mouseDown.defaultPrevented) element.blur();
+  const release = new MouseEvent('pointerup', {
+    button: 0,
+    clientX: 20,
+    clientY: 30,
+    bubbles: true,
+  });
+  Object.defineProperty(release, 'pointerId', { value: 1 });
+  element.dispatchEvent(release);
+  element.dispatchEvent(new MouseEvent('click', { button: 0, detail: 1 }));
+  expect(activate).toHaveBeenCalledOnce();
+  expect(selection.select).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(element);
+});
+
+it('maps Space-pan and hover from a scaled presentation into the rendered viewport', async () => {
+  const element = document.createElement('button');
+  document.body.append(element);
+  const viewport = createViewportStore();
+  viewport.getState().setViewport({ x: 0, y: 0, scale: 1 });
+  const selection = { select: vi.fn(), clear: vi.fn(), hover: vi.fn() };
+  const navigation = connectPipNavigation(element, viewport, selection, {
+    transform: () => ({ scale: 0.5, offsetX: 0, offsetY: -20 }),
+  });
+  releases.push(navigation.dispose);
+  const user = userEvent.setup();
+  await user.pointer({ target: element, coords: { clientX: 25, clientY: 35 } });
+  expect(selection.hover).toHaveBeenLastCalledWith({ x: 50, y: 110 }, false);
+  await user.keyboard('[Space>]');
+  await user.pointer([
+    {
+      target: element,
+      keys: '[MouseLeft>]',
+      coords: { clientX: 25, clientY: 35 },
+    },
+    { coords: { clientX: 45, clientY: 65 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  expect(viewport.getState()).toMatchObject({ x: 40, y: 60 });
+  await user.keyboard('[/Space]');
+});

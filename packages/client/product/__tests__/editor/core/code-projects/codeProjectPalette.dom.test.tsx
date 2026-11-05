@@ -9,7 +9,7 @@ const data = vi.hoisted(() => {
   const projects: { id: string; name: string; workspaceId?: string }[] = [];
   return { projects };
 });
-vi.mock('@/features/editor/core/hooks/useCodeProjectOptions', () => ({
+vi.mock('@/features/editor/core/queries/useCodeProjectOptions', () => ({
   useCodeProjectOptions: () => ({
     data: data.projects,
     isFetching: false,

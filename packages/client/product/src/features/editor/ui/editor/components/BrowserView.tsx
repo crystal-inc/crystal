@@ -1,3 +1,7 @@
+import {
+  useCodeModeMainScreen,
+  useEditorMode,
+} from '@/features/editor/core/code-mode/CodeModeContext';
 import './browserView.css';
 import { ProjectBrowserPreview } from './ProjectBrowserPreview';
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -121,6 +125,9 @@ function BrowserControls({
 }) {
   const editor = useEditorSpace();
   const { theme } = useTheme();
+  const code = useEditorMode() === 'code';
+  const mainScreen = useCodeModeMainScreen();
+  const floating = code && mainScreen === 'canvas';
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [entry, setEntry] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -231,6 +238,7 @@ function BrowserControls({
       <div
         className='flex shrink-0 items-start gap-1.5 border-b border-[var(--panel-separator)] bg-[var(--app-surface-bg)]'
         style={{
+          display: floating ? 'none' : undefined,
           paddingInline: WORK_SURFACE_GUTTER,
           paddingTop: CONTROL_ROW_INSET,
           paddingBottom: CONTROL_ROW_INSET,
@@ -356,7 +364,7 @@ function BrowserControls({
           {actionError}
         </BrowserBanner>
       ) : null}
-      {state.url && !state.profilePersistent ? (
+      {!floating && state.url && !state.profilePersistent ? (
         <BrowserBanner role='status'>
           Browser data is kept for this session only.
         </BrowserBanner>

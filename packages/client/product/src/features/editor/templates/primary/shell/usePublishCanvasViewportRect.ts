@@ -43,7 +43,7 @@ export function usePublishCanvasViewportRect(
           },
         });
         if (code && codeMode) {
-          const rect = codeMode.getRect();
+          const rect = codeMode.getCanvasViewportRect();
           const visible = {
             x: 0,
             y: 0,

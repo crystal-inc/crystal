@@ -5,6 +5,7 @@ import type {
   ClientHost,
   LocalFileReference,
   PickedFile,
+  PickDirectoryResult,
   PickFilesRequest,
   PickFilesResult,
 } from '@repo/product/platform';
@@ -71,10 +72,20 @@ async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
 
 export function createNativeFileHost(): Pick<
   ClientHost['files'],
-  'pickFiles' | 'save'
+  'pickFiles' | 'pickDirectory' | 'save'
 > {
   return {
     pickFiles,
+    async pickDirectory(): Promise<PickDirectoryResult> {
+      try {
+        const directory = await open({ directory: true, multiple: false });
+        return typeof directory === 'string' && directory.length > 0
+          ? { status: 'selected', directory }
+          : { status: 'cancelled' };
+      } catch {
+        return { status: 'failed', code: 'system', retryable: true };
+      }
+    },
     async save(data, filename) {
       try {
         const path = await save({ defaultPath: filename });

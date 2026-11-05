@@ -3,6 +3,7 @@ import type { HapticFeedback } from '@repo/ui-kit/feedback/haptics';
 import type { LocalLibraryHost } from './localLibrary';
 export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
 import type { BrowserHost } from './BrowserHost';
+import type { RepositoryHost } from './RepositoryHost';
 import type {
   FrameMetricsSnapshot,
   RenderCoreHost,
@@ -32,6 +33,7 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  repositories?: RepositoryHost;
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
   localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
     | (import('@repo/api-contracts').AgentLocalFile & {
@@ -61,6 +63,8 @@ export interface LocalAiHost {
     operationId: string,
     signal?: AbortSignal,
   ): Promise<import('@repo/api-contracts').CodeProjectLocalResult>;
+  /** Local project catalogue changed for this account; preview status is separate. */
+  onCodeProjectsChanged?(listener: (ownerId: string) => void): () => void;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
 
@@ -131,6 +135,10 @@ export type PickFilesResult =
       readonly retryable: boolean;
     };
 
+export type PickDirectoryResult =
+  | { readonly status: 'selected'; readonly directory: string }
+  | Extract<PickFilesResult, { status: 'cancelled' | 'failed' }>;
+
 export interface LocalFileReference {
   readonly path: string;
   readonly name: string;
@@ -181,6 +189,7 @@ export interface FileHost {
     mimeType: string,
   ): Promise<SaveResult>;
   pickFiles(request: PickFilesRequest): Promise<PickFilesResult>;
+  pickDirectory?(): Promise<PickDirectoryResult>;
   readonly exposesLocalFileReferences?: true;
   subscribeLocalFileDrag?(
     listener: (event: LocalFileDragEvent) => void,
@@ -369,6 +378,8 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
     viewportWidth: number;
     /** Keep the previous native frame stationary while its opening resizes. */
     contentAnchor?: 'left' | 'right';
+    /** Present a fixed-resolution drawable through a scaled CSS wrapper. */
+    contentSizing?: 'scale';
     /** Visible opening in webview CSS pixels, independent of backing size. */
     clip?: { x: number; y: number; width: number; height: number };
   }): void;

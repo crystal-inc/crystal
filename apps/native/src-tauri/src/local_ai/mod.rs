@@ -4,6 +4,7 @@ mod video_poster;
 pub mod provider_tools;
 mod process;
 mod protocol;
+pub mod repository_tools;
 
 pub use process::LocalAiProcessState;
 pub(crate) use process::{stop_child, verify_manifest};
@@ -18,10 +19,11 @@ async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str
 }
 
 #[tauri::command]
-pub async fn local_ai_bind_principal(files: State<'_, file_previews::FilePreviewState>, principal_id: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_ai_bind_principal(tools: State<'_, repository_tools::RepositoryTools>, files: State<'_, file_previews::FilePreviewState>, principal_id: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     if let Some(id) = &principal_id {
         if id.is_empty() || id.len() > 512 { return Err("LOCAL_AI_INVALID_PRINCIPAL".into()); }
     }
+    tools.bind(principal_id.as_deref());
     files.bind(principal_id.as_deref());
     expect_kind(&state, json!({"kind":"bind-principal","principalId":principal_id}), "ok").await?;
     Ok(())
@@ -86,7 +88,8 @@ pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>
 }
 
 #[tauri::command]
-pub fn local_ai_dispose(files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) {
+pub fn local_ai_dispose(tools: State<'_, repository_tools::RepositoryTools>, files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) {
+    tools.shutdown();
     files.bind(None);
     state.shutdown();
 }
@@ -138,11 +141,19 @@ pub async fn local_project_create(name: Option<String>, directory: Option<String
 
 /// Local filesystem operations are dispatched only through the authenticated helper.
 #[tauri::command]
-pub async fn local_code_project(workspace_id: String, input: Value, operation_id: String, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+pub async fn local_code_project(workspace_id: String, input: Value, operation_id: String, tools: State<'_, repository_tools::RepositoryTools>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
     if workspace_id.is_empty() || workspace_id.len() > 512 || operation_id.is_empty() || operation_id.len() > 512 {
         return Err("invalid-arguments: invalid project invocation".into());
     }
-    let result = state.request(json!({"kind":"code-project", "workspaceId":workspace_id, "input":input, "operationId":operation_id})).await?;
+    if input["action"] == "cancel_operation" {
+        if let Some(id) = input["operationId"].as_str().filter(|id| !id.is_empty() && id.len() <= 512) { tools.cancel(&format!("clone:{workspace_id}:{id}")); }
+    }
+    let operation = if input["action"] == "clone_source" { Some(tools.control(format!("clone:{workspace_id}:{operation_id}"))?) } else { None };
+    let mut payload = json!({"kind":"code-project", "workspaceId":workspace_id, "input":input, "operationId":operation_id});
+    if payload["input"]["action"] == "clone_source" { payload["runtime"] = tools.runtime().await?; }
+    if let Some(operation) = &operation { operation.check()?; }
+    let result = state.request(payload).await?;
+    if let Some(operation) = &operation { operation.check()?; }
     if result["kind"] == "code-project-error" {
         return Err(result["message"].as_str().unwrap_or("storage-failed: local project request failed").into());
     }
@@ -173,4 +184,31 @@ pub async fn local_ai_file(files: State<'_, file_previews::FilePreviewState>, ap
         app.opener().open_path(validated, None::<&str>).map_err(|_| "LOCAL_AI_FILE_OPEN")?;
     }
     Ok(json!({ "file": file, "token": token, "canOpenExternally": can_open_externally }))
+}
+
+/// Repository controls are local-only. Paths are resolved for every invocation,
+/// never accepted from the webview or installed by restarting the helper.
+#[tauri::command]
+pub async fn local_repository_connection(request: Value, tools: State<'_, repository_tools::RepositoryTools>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    let action = request["action"].as_str().ok_or("REPOSITORY_UNAVAILABLE")?;
+    let object = request.as_object().ok_or("REPOSITORY_UNAVAILABLE")?;
+    let valid = if action == "status" { object.len() == 1 } else {
+        matches!(action, "start" | "poll" | "cancel" | "repositories") && object.len() == 2 && request["operationId"].as_str().is_some_and(|id| !id.is_empty() && id.len() <= 512)
+    };
+    if !valid { return Err("REPOSITORY_UNAVAILABLE".into()); }
+    let operation_id = request["operationId"].as_str().map(str::to_owned);
+    if action == "cancel" { if let Some(id) = &operation_id { tools.cancel(&format!("connection:{id}")); } }
+    let operation = if matches!(action, "start" | "repositories") { Some(tools.control(format!("connection:{}", operation_id.as_deref().unwrap_or_default()))?) } else { None };
+    let runtime = if action == "cancel" { json!({"git":null,"github":null}) } else { tools.connection_runtime().await? };
+    if let Some(operation) = &operation { operation.check()?; }
+    let result = state.request(json!({"kind":"repository-connection", "request":request, "runtime":runtime})).await.map_err(|_| "REPOSITORY_UNAVAILABLE")?;
+    if let Some(operation) = &operation { operation.check()?; }
+    if result["kind"] == "repository-connection-error" {
+        return Err(result["code"].as_str().filter(|code| repository_error(code)).unwrap_or("REPOSITORY_UNAVAILABLE").into());
+    }
+    if result["kind"] != "repository-connection-result" { return Err("REPOSITORY_UNAVAILABLE".into()); }
+    Ok(result["result"].clone())
+}
+fn repository_error(code: &str) -> bool {
+    matches!(code, "REPOSITORY_UNAVAILABLE" | "REPOSITORY_AUTH_REQUIRED" | "REPOSITORY_AUTH_FAILED" | "REPOSITORY_AUTH_TIMEOUT" | "REPOSITORY_ACCESS_DENIED" | "REPOSITORY_CANCELLED" | "REPOSITORY_ACCOUNT_CHANGED" | "REPOSITORY_RATE_LIMITED" | "REPOSITORY_INVALID_SOURCE" | "REPOSITORY_PROVIDER_UNAVAILABLE" | "REPOSITORY_CLONE_FAILED" | "REPOSITORY_TOOL_FAILED")
 }

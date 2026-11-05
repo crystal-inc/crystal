@@ -22,7 +22,7 @@ import type { CodeModePresentation } from '@/features/editor/core/code-mode/code
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { MainCanvasOpening } from '@/features/editor/ui/editor/components/MainCanvasOpening';
+import { CodeModeOpening } from '@/features/editor/ui/editor/components/CodeModeOpening';
 
 afterEach(() => {
   cleanup();
@@ -101,12 +101,12 @@ it('enters nested children with completed double-clicks through the native read-
       owner = presentation;
     });
     return (
-      <MainCanvasOpening
+      <CodeModeOpening
         designRect={{ x: 0, y: 0, width: 1200, height: 800 }}
         hidden={false}
       >
         {() => <canvas />}
-      </MainCanvasOpening>
+      </CodeModeOpening>
     );
   }
   const mounted = render(
@@ -134,8 +134,17 @@ it('enters nested children with completed double-clicks through the native read-
         .getState()
         .setViewport({ x: 0, y: 0, scale: 1 });
     });
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Show canvas' }));
+    act(() => owner?.finishTransition());
+    act(() =>
+      view.session.binding.state.viewport
+        .getState()
+        .setViewport({ x: 0, y: 0, scale: 1 }),
+    );
     const input = screen.getByRole('button', {
-      name: 'Canvas preview: drag to move, Space-drag to pan',
+      name: 'Canvas: click to select, Space-drag to pan',
     });
     vi.spyOn(Date, 'now').mockReturnValue(1000);
     const user = userEvent.setup();

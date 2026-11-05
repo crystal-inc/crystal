@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
 import { getClientHost } from './platform';
@@ -55,6 +56,7 @@ export const productAuth: ProductAuthService = {
   api: passwordAuthApi,
 };
 export function createProductServices(options: {
+  queryClient?: QueryClient;
   context: ProductRuntimeContext;
   session?: BrowserAuthSession;
   localLibraryHost?: LocalLibraryHost;
@@ -368,6 +370,10 @@ export function createProductServices(options: {
     api,
   });
   const agent = createAgentSessionService({
+    queryClient: options.queryClient,
+    waitForDocument: async (documentId) => {
+      await currentDocumentSync?.waitForReady(documentId);
+    },
     captureRequest: captureAgentRequest,
     localFiles: () => options.localHost?.()?.localFile,
     api,

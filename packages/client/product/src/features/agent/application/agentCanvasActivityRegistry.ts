@@ -14,7 +14,7 @@ interface Entry {
   readonly releaseCanonical: () => void;
   borrowers: number;
   disposed: boolean;
-  timer: ReturnType<typeof setTimeout> | null;
+  releaseSessions: (() => void) | null;
 }
 export interface AgentCanvasActivityRegistry {
   peek(document: WorkspaceDoc): AgentCanvasActivityStore | null;
@@ -35,7 +35,11 @@ export interface AgentCanvasActivityRegistry {
 /** One acquired document observes all its own sessions even when no chat is open. */
 export function createAgentCanvasActivityRegistry(input: {
   timelines: AgentTimelineRegistry;
-  listSessions(documentId: string): Promise<readonly AgentSessionSummary[]>;
+  observeSessions(
+    documentId: string,
+    notify: (sessions: readonly AgentSessionSummary[] | undefined) => void,
+    active: () => boolean,
+  ): () => void;
 }): AgentCanvasActivityRegistry {
   const entries = new Map<WorkspaceDoc, Entry>();
   let disposed = false;
@@ -53,46 +57,42 @@ export function createAgentCanvasActivityRegistry(input: {
   const releaseEntry = (entry: Entry) => {
     if (entry.disposed) return;
     entry.disposed = true;
-    if (entry.timer !== null) clearTimeout(entry.timer);
+    entry.releaseSessions?.();
     entry.releaseCanonical();
     for (const release of entry.sessions.values()) release();
     entry.sessions.clear();
     entry.store.dispose();
     entries.delete(entry.document);
   };
-  const discover = async (entry: Entry): Promise<void> => {
-    try {
-      const sessions = await input.listSessions(entry.document.id);
-      if (entry.disposed) return;
-      const active = sessions.filter(
-        (s) =>
-          s.lastTurn?.status === 'queued' || s.lastTurn?.status === 'running',
-      );
-      const present = new Set(active.map((s) => s.sessionId));
-      for (const [id, release] of entry.sessions) {
-        if (
-          !present.has(id) &&
-          !entry.store
-            .getSnapshot()
-            .runs.some((run) => run.key.startsWith(`${id}:`))
-        ) {
-          release();
-          entry.sessions.delete(id);
-          entry.store.disconnected(id);
-        }
-      }
-      for (const session of active) attach(entry, session.sessionId);
-    } catch {
-      // Session discovery does not own backend work; streams own access/disconnect state.
-    } finally {
-      if (!entry.disposed)
-        entry.timer = setTimeout(
-          () => {
-            void discover(entry);
-          },
-          entry.store.getSnapshot().runs.length > 0 ? 3_000 : 30_000,
-        );
+  const reconcile = (
+    entry: Entry,
+    sessions: readonly AgentSessionSummary[] | undefined,
+  ): void => {
+    if (entry.disposed) return;
+    if (!sessions) {
+      for (const release of entry.sessions.values()) release();
+      entry.sessions.clear();
+      entry.store.reset();
+      return;
     }
+    const active = sessions.filter(
+      (s) =>
+        s.lastTurn?.status === 'queued' || s.lastTurn?.status === 'running',
+    );
+    const present = new Set(active.map((s) => s.sessionId));
+    for (const [id, release] of entry.sessions) {
+      if (
+        !present.has(id) &&
+        !entry.store
+          .getSnapshot()
+          .runs.some((run) => run.key.startsWith(`${id}:`))
+      ) {
+        release();
+        entry.sessions.delete(id);
+        entry.store.disconnected(id);
+      }
+    }
+    for (const session of active) attach(entry, session.sessionId);
   };
   return {
     peek(document) {
@@ -109,7 +109,7 @@ export function createAgentCanvasActivityRegistry(input: {
           sessions: new Map(),
           borrowers: 0,
           disposed: false,
-          timer: null,
+          releaseSessions: null,
           releaseCanonical: subscribeWorkspaceCanonicalActivity(
             document,
             (activity) => {
@@ -124,7 +124,11 @@ export function createAgentCanvasActivityRegistry(input: {
         };
         entries.set(document, created);
         entry = created;
-        void discover(created);
+        created.releaseSessions = input.observeSessions(
+          document.id,
+          (sessions) => reconcile(created, sessions),
+          () => created.store.getSnapshot().runs.length > 0,
+        );
       }
       const owned = entry;
       owned.borrowers++;

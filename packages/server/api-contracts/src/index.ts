@@ -25,6 +25,7 @@ export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/code-project';
+export * from './local-ai/repositories';
 export * from './browser';
 export * from './local-ai/contract';
 export * from './canvas-autocomplete/contract';
@@ -121,3 +122,4 @@ export * from './agent/artifacts';
 export * from './local-ai/files';
 
 export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';
+export * from './github/connection';

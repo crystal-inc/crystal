@@ -53,7 +53,8 @@ it('routes commands away from the editable canvas in Code and restores its camer
     () => true,
   );
   owner.setMode('code');
-  expect(viewport.getState().scale).toBeLessThan(2);
+  expect(viewport.getState().scale).toBe(2);
+  expect(owner.getCanvasTransform().scale).toBeLessThan(1);
   await space.history.undo();
   expect(edits).toBe(0);
   space.focus('main-canvas');
@@ -197,6 +198,98 @@ it('owns native preview selection through scene removal, page replacement and De
     expect(getCanvasViewPresentation(selection)).toBeUndefined();
     expect(selection.getState().selection).toBe(original);
   } finally {
+    release();
+  }
+});
+
+it('preserves canvas camera and transient selection through repeated screen swaps', () => {
+  const owner = createCodeModePresentation();
+  owner.setBounds({
+    application: { x: 0, y: 0, width: 1200, height: 800 },
+    preview: { x: 400, y: 60, width: 780, height: 720 },
+  });
+  const viewport = createViewportStore();
+  viewport.getState().setViewport({ x: 100, y: 50, scale: 2 });
+  const viewportSize = createCanvasViewportSizeStore();
+  viewportSize
+    .getState()
+    .setVisible(
+      { x: 400, y: 60, width: 780, height: 720 },
+      { x: 400, y: 60, width: 780, height: 720 },
+    );
+  const selection = createSelectionStore();
+  const release = connectCodeModeCanvas(
+    owner,
+    { viewport, viewportSize, selection, scene: createSceneStore() },
+    createEditorSpace(),
+    () => true,
+  );
+  owner.setMode('code');
+  const readCamera = () => {
+    const { x, y, scale } = viewport.getState();
+    return { x, y, scale };
+  };
+  viewport.getState().setViewport({ x: 31, y: 47 });
+  const pipCamera = readCamera();
+  for (let i = 0; i < 3; i++) {
+    owner.swapScreens();
+    expect(viewport.getState().scale).toBe(pipCamera.scale);
+    owner.swapScreens();
+    expect(viewport.getState().scale).toBeCloseTo(pipCamera.scale);
+    expect(viewport.getState().x).toBeCloseTo(pipCamera.x);
+    expect(viewport.getState().y).toBeCloseTo(pipCamera.y);
+  }
+  owner.setMode('design');
+  expect(readCamera()).toEqual({ x: 100, y: 50, scale: 2 });
+  release();
+});
+
+it('keeps the rendered camera fixed while the presentation wrapper swaps or resizes', () => {
+  let advance = (_progress: number) => {};
+  const owner = createCodeModePresentation((update) => {
+    advance = update;
+    return () => {};
+  });
+  owner.setBounds({
+    application: { x: 0, y: 0, width: 1200, height: 800 },
+    preview: { x: 400, y: 60, width: 780, height: 720 },
+  });
+  const viewport = createViewportStore();
+  const viewportSize = createCanvasViewportSizeStore();
+  viewportSize
+    .getState()
+    .setVisible(
+      { x: 400, y: 60, width: 780, height: 720 },
+      { x: 400, y: 60, width: 780, height: 720 },
+    );
+  viewport.getState().setViewport({ x: 31, y: 47, scale: 2 });
+  const release = connectCodeModeCanvas(
+    owner,
+    {
+      viewport,
+      viewportSize,
+      selection: createSelectionStore(),
+      scene: createSceneStore(),
+    },
+    createEditorSpace(),
+    () => true,
+  );
+  owner.setMode('code');
+  const camera = viewport.getState();
+  const changed = vi.fn();
+  const unsubscribe = viewport.subscribe(changed);
+  try {
+    owner.swapScreens();
+    advance(0.25);
+    advance(0.5);
+    advance(1);
+    owner.swapScreens();
+    advance(1);
+    owner.resize({ width: 360, height: 240 }, { x: 600, y: 500 });
+    expect(changed).not.toHaveBeenCalled();
+    expect(viewport.getState()).toBe(camera);
+  } finally {
+    unsubscribe();
     release();
   }
 });

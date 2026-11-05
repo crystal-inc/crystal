@@ -1,3 +1,4 @@
+import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
 import { useQueryClient, type QueryFilters } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { getClientHost, type LocalAiHost } from '@/platform';
@@ -13,7 +14,9 @@ export function AgentDiscoveryStartup() {
 }
 
 function StartupQuery({ host }: { host: LocalAiHost }) {
-  const client = useQueryClient();
+  const defaultClient = useQueryClient();
+  const service = useOptionalAgentSessionService();
+  const client = service?.queries.client ?? defaultClient;
   const { session } = useAuthServices();
   useAgentModels();
   useMountEffect(() => {
@@ -25,7 +28,7 @@ function StartupQuery({ host }: { host: LocalAiHost }) {
       if (stopped || snapshot.status !== 'authenticated') return;
       const filters = {
         queryKey: agentQueryKeys.models(),
-        exact: true,
+        exact: false,
         type: 'active',
       } satisfies QueryFilters;
       const refresh = () =>

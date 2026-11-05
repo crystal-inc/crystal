@@ -5,7 +5,7 @@ import type { ViewportState } from '@repo/engine/geometry';
 import type { CanvasViewStatePorts } from '../engine/canvasStateBinding';
 import type { createEditorSpace } from '../editor-space/editorSpace';
 import type { CodeModePresentation } from './codeModePresentation';
-import { fitPipViewport } from './codeModeGeometry';
+import { fitPipViewport, resizePreviewViewport } from './codeModeGeometry';
 import { retainCanvasSnapshotCamera } from '../workspace/canvasViewSnapshot';
 
 /** Borrow one live renderer; only its camera, chrome and command focus change with presentation. */
@@ -24,7 +24,9 @@ export function connectCodeModeCanvas(
   let releaseViewPresentation: (() => void) | undefined;
   let releaseCamera: (() => void) | undefined;
   let mode = 'design';
+  let mainScreen = owner.getMainScreen();
   let saved: ViewportState | null = null;
+  let canvasSize = owner.getCanvasViewportRect();
   let visible = state.viewportSize.getState().visible;
   const stopSize = state.viewportSize.subscribe((next) => {
     if (owner.getMode() === 'design') visible = next.visible;
@@ -40,7 +42,29 @@ export function connectCodeModeCanvas(
   const stopFocus = space.subscribe(focusPreview);
   const synchronize = () => {
     const next = owner.getMode();
-    if (mode === next || !isCurrent()) return;
+    if (!isCurrent()) return;
+    const opening = owner.getCanvasViewportRect();
+    const screen = owner.getMainScreen();
+    if (next === 'code' && mainScreen !== screen && screen === 'canvas')
+      space.focus(viewId);
+    mainScreen = screen;
+    if (mode === next) {
+      if (
+        next === 'code' &&
+        canvasSize.width > 0 &&
+        canvasSize.height > 0 &&
+        opening.width > 0 &&
+        opening.height > 0 &&
+        (opening.width !== canvasSize.width ||
+          opening.height !== canvasSize.height)
+      ) {
+        const camera = state.viewport.getState();
+        // Only a real pane resize changes the rendered camera; PiP motion is compositing.
+        camera.setViewport(resizePreviewViewport(camera, canvasSize, opening));
+        canvasSize = opening;
+      }
+      return;
+    }
     mode = next;
     if (next === 'code') {
       unregister = space.register({
@@ -90,7 +114,8 @@ export function connectCodeModeCanvas(
       saved = { x: camera.x, y: camera.y, scale: camera.scale };
       state.viewport
         .getState()
-        .setViewport(fitPipViewport(saved, visible, owner.getRect()));
+        .setViewport(fitPipViewport(saved, visible, opening));
+      canvasSize = opening;
       space.focus(viewId);
     } else if (saved) {
       state.viewport.getState().setViewport(saved);
