@@ -124,8 +124,18 @@ function fixture() {
     workspaceId: 'workspace',
     editor: {
       getPanes: () => panes,
+      getContents: () => panes.flatMap((pane) => pane.tabs),
+      getVisibleContents: () =>
+        panes.flatMap((pane) =>
+          !pane.hidden &&
+          (pane.anchor === null || pane.anchor === anchor) &&
+          (maximizedPaneId === null || maximizedPaneId === pane.id)
+            ? pane.tabs.filter(
+                (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
+              )
+            : [],
+        ),
       getAnchor: () => anchor,
-      getMaximizedPaneId: () => maximizedPaneId,
       getFocusedViewId: () => focusedViewId,
       open,
       show() {},

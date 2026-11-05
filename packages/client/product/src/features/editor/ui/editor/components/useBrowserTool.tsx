@@ -8,22 +8,40 @@ import { assertWorkspaceCanEdit } from '@/features/editor/core/workspace/workspa
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import { BrowserView } from './BrowserView';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import {
+  persistWorkspaceRef,
+  storedWorkspaceRefKey,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
 
 /** Workspace attachment owns the same executor for in-app agents and MCP. */
 export function useBrowserTool(document: WorkspaceDoc) {
   const editor = useEditorSpace();
   const auth = useOptionalAuthServices();
+  const reference = getWorkspaceDocumentRef(document);
   const [execute] = useState(() =>
     editor && getClientHost().browser
       ? createBrowserToolExecution({
           workspaceId: document.id,
+          ...(reference
+            ? {
+                workspaceKey: storedWorkspaceRefKey(
+                  persistWorkspaceRef(reference),
+                ),
+              }
+            : {}),
           editor: {
             ...editor,
-            getMaximizedPaneId: () =>
-              editor.layoutOwner.getSnapshot().maximizedPaneId,
             getFocusedViewId: () => editor.space.getFocusedViewId(),
           },
-          assertAccess: () => assertWorkspaceCanEdit(document),
+          assertAccess: () => {
+            if (getCurrentDoc() !== document)
+              throw new Error(
+                'workspace-unavailable: browser workspace changed',
+              );
+            assertWorkspaceCanEdit(document);
+          },
           create: (url, viewId) =>
             createBrowserContent(
               getClientHost().browser,

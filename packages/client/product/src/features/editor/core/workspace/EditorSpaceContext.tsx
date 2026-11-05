@@ -2,6 +2,8 @@ import { requestTabPalette } from '../editor-tabs/tabPalette';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import {
   editorTabAnchor,
+  editorTabWorkspaceKey,
+  tabOwnerWorkspaceKey,
   mainViewAnchor,
   mainViewResource,
   type EditorTab,
@@ -141,6 +143,14 @@ export interface EditorSpacePersistence {
 }
 
 /** Tabs own canonical content, while an outlet owns only the currently visible runtime. */
+/** Canonical pages prove their own document; browser spaces retain their creating strip's identity. */
+function contentWorkspaceKey(tab: EditorTab) {
+  const view = mainViewResource(tab);
+  return view.kind === 'canvas' || view.reference
+    ? editorTabWorkspaceKey(view)
+    : tabOwnerWorkspaceKey(tab);
+}
+
 function useOwnedEditorSpace(
   space: ReturnType<typeof createEditorSpace>,
   persistence?: EditorSpacePersistence,
@@ -270,19 +280,34 @@ function useOwnedEditorSpace(
     new Map(),
   );
   // Presentation overrides are deliberately outside the persisted pane owners.
-  const [presentation, setPresentation] = useState<
-    { readonly content: EditorPaneContent | null } | undefined
-  >();
+  type Presentation =
+    | {
+        readonly content: EditorPaneContent | null;
+        readonly workspaceKey: string | undefined;
+      }
+    | undefined;
+  const [presentation, setPresentation] = useState<Presentation>();
+  const presentationRef = useRef<Presentation>(undefined);
+  const tabController = tabsOwner?.controller;
   const present = useCallback(
-    (content: EditorPaneContent | null | undefined) =>
-      setPresentation((previous) =>
+    (content: EditorPaneContent | null | undefined) => {
+      const previous = presentationRef.current;
+      const snapshot = tabController?.getSnapshot();
+      const tab = snapshot?.tabs.find(
+        (item) => item.id === snapshot.activeTabId,
+      );
+      const workspaceKey = tab ? contentWorkspaceKey(tab) : undefined;
+      const next =
         content === undefined
           ? undefined
-          : previous?.content === content
+          : previous?.content === content &&
+              previous.workspaceKey === workspaceKey
             ? previous
-            : { content },
-      ),
-    [],
+            : { content, workspaceKey };
+      presentationRef.current = next;
+      setPresentation(next);
+    },
+    [tabController],
   );
   const [workArea, setWorkArea] = useState(EMPTY_AREA);
   /** While a view is dragged over an unsplit work area: the side it would open on. */
@@ -307,6 +332,10 @@ function useOwnedEditorSpace(
   const currentTab = () => {
     const snapshot = tabsOwner?.controller.getSnapshot();
     return snapshot?.tabs.find((tab) => tab.id === snapshot.activeTabId);
+  };
+  const currentWorkspaceKey = () => {
+    const tab = currentTab();
+    return tab ? contentWorkspaceKey(tab) : undefined;
   };
   const currentAnchor = () => {
     const tab = currentTab();
@@ -678,21 +707,60 @@ function useOwnedEditorSpace(
     layoutOwner.maximize(paneId);
     space.focus(pane.activeViewId, { awaitRegistration: true });
   };
+  const getVisiblePaneContents = () => {
+    const maximized = layoutOwner.getSnapshot().maximizedPaneId;
+    return panesRef.current.flatMap((pane) =>
+      !pane.hidden &&
+      isHere(pane) &&
+      (maximized === null || maximized === pane.id)
+        ? pane.tabs.filter(
+            (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
+          )
+        : [],
+    );
+  };
   return {
     mainContent,
     presentation,
     present,
+    /** Acquired content in one logical document, including its transient presentation. */
+    getContents: (workspaceKey = currentWorkspaceKey()) => {
+      const snapshot = tabsOwner?.controller.getSnapshot();
+      const content = panesRef.current.flatMap((pane) => {
+        const belongs =
+          !workspaceKey ||
+          pane.anchor?.startsWith(`page:${workspaceKey}:`) ||
+          snapshot?.tabs.some(
+            (tab) =>
+              contentWorkspaceKey(tab) === workspaceKey &&
+              (pane.anchor === editorTabAnchor(tab) ||
+                pane.anchor === mainViewAnchor(tab)),
+          );
+        return belongs ? pane.tabs : [];
+      });
+      const shown = presentationRef.current;
+      if (
+        shown?.content &&
+        (!workspaceKey || shown.workspaceKey === workspaceKey)
+      )
+        content.push(shown.content);
+      return [
+        ...new Map(
+          content.map((item) => [item.adapter.descriptor.viewId, item]),
+        ).values(),
+      ];
+    },
+    // Code borrows the underlying Design pane without writing its saved navigation.
+    getVisiblePaneContents,
     getVisibleContents: () => {
-      const maximized = layoutOwner.getSnapshot().maximizedPaneId;
-      return panesRef.current.flatMap((pane) =>
-        !pane.hidden &&
-        isHere(pane) &&
-        (maximized === null || maximized === pane.id)
-          ? pane.tabs.filter(
-              (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
-            )
-          : [],
-      );
+      const shown = presentationRef.current;
+      return shown
+        ? shown.workspaceKey !== currentWorkspaceKey()
+          ? []
+          : shown.content
+            ? [shown.content]
+            : []
+        : getVisiblePaneContents();
     },
     mainFocus,
     closeOwned: (ownedAnchor: string) => {
@@ -710,6 +778,7 @@ function useOwnedEditorSpace(
     tabsOwned: tabsOwner !== null,
     getPanes: () => panesRef.current,
     getAnchor: currentAnchor,
+    getWorkspaceKey: currentWorkspaceKey,
     checkpoint,
     getMainViewState: (key: string) => mainViews.current.get(key),
     saveMainViewState: (key: string, viewState: unknown) => {
