@@ -15,6 +15,15 @@ interface EventRequest {
   readonly eventScope?: string;
   readonly signal?: AbortSignal;
 }
+export function sameAgentEventSource(first: EventRequest, second: EventRequest) {
+  return (
+    first.signal === second.signal &&
+    (second.eventScope !== undefined
+      ? first.eventScope === second.eventScope
+      : first.eventScope === undefined && first.api === second.api)
+  );
+}
+
 interface QueuedItem {
   readonly item: AgentSessionStreamItem;
   readonly chars: number;
@@ -188,12 +197,7 @@ export function createAgentEventTransport<Request extends EventRequest>(input: {
       if (readerCount >= MAX_AGENT_EVENT_READERS)
         return Promise.reject(new Error('Too many agent event readers.'));
       let group = [...groups].find(
-        ({ request: existing }) =>
-          existing.signal === request.signal &&
-          (request.eventScope !== undefined
-            ? existing.eventScope === request.eventScope
-            : existing.eventScope === undefined &&
-              existing.api === request.api),
+        ({ request: existing }) => sameAgentEventSource(existing, request),
       );
       if (!group) {
         const abort = () => closeGroup(created);

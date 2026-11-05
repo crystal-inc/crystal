@@ -1,4 +1,5 @@
 import type { AgentChatItemView, AgentChatTurnView } from './agentChatView';
+import { placeAgentComponents } from './agentComponentPlacement';
 import { isTerminalPhase } from './agentTimeline';
 import {
   buildAgentChatBlocks,
@@ -10,6 +11,7 @@ export interface AgentActivityView {
   readonly current: Readonly<{ key: string; label: string }> | null;
   readonly work: readonly AgentChatBlock[];
   readonly liveWorkKey: string | null;
+  readonly components: readonly Extract<AgentChatItemView, { kind: 'ui' }>[];
   readonly finalMessage: Extract<AgentChatItemView, { kind: 'text' }> | null;
 }
 
@@ -31,7 +33,7 @@ function activeItem(
   toolNames?: readonly string[],
 ): Exclude<
   AgentChatItemView,
-  { kind: 'text' | 'user-message' | 'notice' | 'activity' }
+  { kind: 'text' | 'user-message' | 'notice' | 'activity' | 'ui' }
 > | null {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]!;
@@ -56,7 +58,7 @@ function activeItem(
 function currentActivity(
   turn: AgentChatTurnView,
 ): AgentActivityView['current'] {
-  if (isTerminalPhase(turn.phase)) return null;
+  if (isTerminalPhase(turn.phase) || turn.phase === 'paused') return null;
   if (turn.phase === 'queued')
     return {
       key: `activity:${turn.turnId}:queued`,
@@ -106,12 +108,18 @@ function hasRunningActivity(items: readonly AgentChatItemView[]): boolean {
 export function buildAgentActivityView(
   turn: AgentChatTurnView,
 ): AgentActivityView {
-  const finalMessage =
+  const originalFinalMessage =
     turn.phase === 'completed'
       ? (turn.items.findLast((item) => item.kind === 'text') ?? null)
       : null;
+  const { components, finalMessage } = placeAgentComponents(
+    turn.items,
+    originalFinalMessage,
+  );
   const work = buildAgentChatBlocks(
-    turn.items.filter((item) => item !== finalMessage),
+    turn.items.filter(
+      (item) => item !== originalFinalMessage && item.kind !== 'ui',
+    ),
   );
   // User steering preserves an existing group, except across a standalone activity.
   const lastBoundary = work.findLastIndex(
@@ -126,8 +134,14 @@ export function buildAgentActivityView(
       block.items.some((item) => item.kind === 'tool' || item.kind === 'child'),
   );
   const liveWorkKey =
-    !isTerminalPhase(turn.phase) && lastWork > lastBoundary
+    !isTerminalPhase(turn.phase) && turn.phase !== 'paused' && lastWork > lastBoundary
       ? work[lastWork]!.key
       : null;
-  return { current: currentActivity(turn), work, liveWorkKey, finalMessage };
+  return {
+    current: currentActivity(turn),
+    work,
+    liveWorkKey,
+    finalMessage,
+    components,
+  };
 }

@@ -30,13 +30,14 @@ it('shows real recovery in the work header and returns to Working after reconcil
   };
   const turn = view(started, recovering);
   const { rerender } = render(
-    <AgentChatWork {...turn}>Saved progress</AgentChatWork>,
+    <AgentChatWork {...turn} hasWork>Saved progress</AgentChatWork>,
   );
   expect(screen.getByText('Recovering connection')).toBeTruthy();
   expect(screen.queryByText(/^Working/)).toBeNull();
   expect(screen.queryByRole('timer')).toBeNull();
   rerender(
     <AgentChatWork
+      hasWork
       {...view(started, recovering, {
         kind: 'device.recovery',
         status: 'completed',
@@ -54,7 +55,7 @@ it('ends pending recovery with a stopped header after the recovery budget fails'
     { kind: 'device.recovery', status: 'running' },
     { kind: 'turn.failed', code: 'device-recovery-unavailable' },
   );
-  render(<AgentChatWork {...turn}>Saved progress</AgentChatWork>);
+  render(<AgentChatWork {...turn} hasWork>Saved progress</AgentChatWork>);
   expect(screen.queryByText('Recovering connection')).toBeNull();
   expect(screen.getByText(/^Stopped/)).toBeTruthy();
 });

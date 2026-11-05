@@ -503,6 +503,8 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   'device-unreachable': 'Could not connect to local AI on your Mac.',
   'device-recovery-unavailable':
     'Could not confirm the local agent’s previous work. Changes made so far remain. Reconnect and try again.',
+  'model-usage-limit':
+    'The AI usage limit was reached. Try again when it resets.',
   'model-rate-limited':
     'The AI model received too many requests. Try again shortly.',
   'model-overloaded': 'The AI model is overloaded. Try again shortly.',
@@ -526,11 +528,22 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   internal: 'The Crystal server encountered an error during this response.',
 };
 
-export function agentTurnFailureNotice(code: AgentTurnFailureCode): AiNotice {
+export function agentTurnFailureNotice(
+  code: AgentTurnFailureCode,
+  usageLimitResetsAt?: number,
+): AiNotice {
+  let message = AGENT_TURN_FAILURE_MESSAGES[code];
+  if (code === 'model-usage-limit' && usageLimitResetsAt !== undefined) {
+    const reset = new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(usageLimitResetsAt * 1000);
+    message = `The AI usage limit was reached. Try again after ${reset}.`;
+  }
   return {
     id: `agent-turn:${code}`,
     severity: 'error',
-    message: AGENT_TURN_FAILURE_MESSAGES[code],
+    message,
     action: 'retry-turn',
   };
 }

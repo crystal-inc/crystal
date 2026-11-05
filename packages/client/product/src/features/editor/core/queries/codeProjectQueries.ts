@@ -1,7 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { LocalAiHost } from '@/platform/ClientHost';
 
-const projectKey = (ownerId: string) =>
+const projectKey = (ownerId: string | null) =>
   ['local-code-projects', ownerId] as const;
 
 /** App QueryClient owns account metadata: 30s freshness and 5min inactive GC.
@@ -9,16 +9,16 @@ const projectKey = (ownerId: string) =>
  * Workspace is request routing only: this catalogue includes all of the owner's workspaces.
  */
 export function codeProjectOptions(
-  ownerId: string,
+  ownerId: string | null,
   workspaceId: string,
   host: Pick<LocalAiHost, 'codeProject'> | undefined,
 ) {
   return queryOptions({
     queryKey: projectKey(ownerId),
-    enabled: !!host?.codeProject,
+    enabled: ownerId !== null && !!host?.codeProject,
     queryFn: async ({ signal }) => {
       signal.throwIfAborted();
-      if (!host?.codeProject) return [];
+      if (ownerId === null || !host?.codeProject) return [];
       const result = await host.codeProject(
         workspaceId,
         { action: 'list', allWorkspaces: true },

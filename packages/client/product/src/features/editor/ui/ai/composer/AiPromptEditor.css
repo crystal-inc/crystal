@@ -20,8 +20,8 @@
   outline: 1px solid var(--app-label-faint);
 }
 
-.ai-prompt-editor .ProseMirror::selection,
-.ai-prompt-editor .ProseMirror *::selection {
+.ai-prompt-editor:not([data-chat-selection-surface]) .ProseMirror::selection,
+.ai-prompt-editor:not([data-chat-selection-surface]) .ProseMirror *::selection {
   background: var(--text-selection-background);
   color: var(--text-selection-foreground);
 }

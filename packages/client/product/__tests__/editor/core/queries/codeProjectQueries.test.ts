@@ -20,7 +20,9 @@ function fixture() {
   clients.push(client);
   return client;
 }
-const projects = [{ id: 'app', name: 'App', workspaceId: 'one' }];
+const projects = [
+  { id: 'app', name: 'App', directory: '/tmp/app', workspaceId: 'one' },
+];
 
 it('reuses one account catalogue when palettes reopen or switch workspaces', async () => {
   const client = fixture();
@@ -65,7 +67,7 @@ it('refreshes inactive metadata on the next open after a host mutation and unsub
   codeProject.mockResolvedValue({
     projects: [
       ...projects,
-      { id: 'new', name: 'Imported', workspaceId: 'two' },
+      { id: 'new', name: 'Imported', directory: '/tmp/new', workspaceId: 'two' },
     ],
   });
   for (const listener of listeners) listener('owner');
@@ -109,7 +111,11 @@ it('discards a late initial list after mutation and refreshes active observers',
           finish = resolve;
         });
       }
-      return { projects: [{ id: 'new', name: 'New', workspaceId: 'one' }] };
+      return {
+        projects: [
+          { id: 'new', name: 'New', directory: '/tmp/new', workspaceId: 'one' },
+        ],
+      };
     },
   );
   const options = codeProjectOptions('owner', 'one', { codeProject });
@@ -122,7 +128,7 @@ it('discards a late initial list after mutation and refreshes active observers',
     expect(observer.getCurrentResult().data?.[0]?.id).toBe('new'),
   );
   expect(client.getQueryData(options.queryKey)).toEqual([
-    { id: 'new', name: 'New', workspaceId: 'one' },
+    { id: 'new', name: 'New', directory: '/tmp/new', workspaceId: 'one' },
   ]);
   stop();
 });

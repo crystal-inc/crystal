@@ -13,10 +13,15 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneGraph: () => null,
   useSelectionActions: () => ({ setSelection: vi.fn() }),
 }));
-vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  useWorkspaceDoc: () => ({ getPages: () => [] }),
-  useOptionalWorkspaceDocumentBinding: () => null,
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceDocContext',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
+    >()),
+    useWorkspaceDoc: () => ({ getPages: () => [] }),
+  }),
+);
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 

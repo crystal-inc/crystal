@@ -44,6 +44,7 @@ async function startNativeApp(): Promise<void> {
     enableColorSampling: platform === 'macos',
     enableHaptics: platform === 'macos',
     enableLocalAi,
+    enableMixedFilePicker: platform === 'macos',
   });
   if (enableLocalAi) {
     const deviceRuntime = createDeviceServicesRuntime({

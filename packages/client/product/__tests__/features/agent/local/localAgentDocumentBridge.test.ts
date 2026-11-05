@@ -9,6 +9,8 @@ import {
   LOCAL_AGENT_ORIGIN,
 } from '@/features/agent/local/localAgentDocumentBridge';
 
+import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+
 type Listener = (update: LocalAgentUpdate) => void;
 
 /**
@@ -114,6 +116,43 @@ it('forwards a user edit once, after the open', async () => {
   await flush();
   expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`, `push:${doc.id}`]);
   expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
+});
+
+it('observes one live write around apply and settles recovery silently', async () => {
+  const f = fakeHost();
+  const detach = attachLocalAgentDocument(doc, f.host);
+  const observed: unknown[] = [];
+  const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+    observed.push([event.phase, doc.ydoc.getMap('agent-probe').get('k'), event.serverSequence]);
+  });
+  try {
+    await flush();
+    const change = {
+      kind: 'update' as const,
+      documentId: doc.id,
+      update: agentUpdate(),
+      commit: {
+        generation: 0,
+        serverSequence: 1,
+        stateHash: 'sha256:' + '0'.repeat(64),
+        author: { kind: 'agent' as const, runId: 'turn', onBehalfOf: 'user' },
+      },
+    };
+    f.emit(change);
+    f.emit(change);
+    const recovery = new Y.Doc();
+    try {
+      recovery.getMap('agent-probe').set('recovered', true);
+      f.emit({ kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(recovery) });
+    } finally {
+      recovery.destroy();
+    }
+    expect(doc.ydoc.getMap('agent-probe').get('recovered')).toBe(true);
+    expect(observed).toEqual([['before', undefined, 1], ['applied', 1, 1]]);
+  } finally {
+    stop();
+    await detach();
+  }
 });
 
 it('applies agent updates untracked and never echoes them back', async () => {

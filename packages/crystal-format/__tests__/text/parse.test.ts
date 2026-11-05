@@ -27,6 +27,27 @@ const FULL = `<Crystal version="1" baseFontSize={16}>
 `;
 
 describe('parse (strict)', () => {
+  it.each([
+    { contour: { vertices: [{ x: 10 }] }, field: 'vertices[0].y' },
+    { contour: { closed: null, vertices: [] }, field: 'subPaths[0].closed' },
+    { contour: { vertices: null }, field: 'subPaths[0].vertices' },
+    { contour: { vertices: [{ x: 0, y: 0, handleIn: 0 }] }, field: 'vertices[0].handleIn' },
+    { contour: { vertices: [{ x: 0, y: 0, handleOut: { x: 0 } }] }, field: 'vertices[0].handleOut.y' },
+    { contour: { vertices: [{ x: 0, y: 0, vertexType: null }] }, field: 'vertices[0].vertexType' },
+    { contour: { vertices: [{ x: 0, y: 0, vertexType: 'smooth' }] }, field: 'vertices[0].vertexType' },
+  ])('reports invalid path data at $field before writing it', ({ contour, field }) => {
+    const { ok, diagnostics } = parse(
+      `<Path id="p" subPaths={${JSON.stringify([contour])}} />`,
+      { mode: 'strict', fragment: { pageId: 'page', parentId: null } },
+    );
+    expect(ok).toBe(false);
+    expect(diagnostics).toContainEqual(expect.objectContaining({
+      code: 'invalid-attr',
+      attr: 'subPaths',
+      message: expect.stringContaining(field),
+    }));
+  });
+
   it('parses a full document into pages, tokens, themes and ordered nodes', () => {
     const { doc, diagnostics, ok } = parse(FULL, { mode: 'strict' });
     expect(diagnostics).toEqual([]);

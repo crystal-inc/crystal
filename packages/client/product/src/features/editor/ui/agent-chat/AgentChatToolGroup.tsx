@@ -27,7 +27,7 @@ export function AgentChatToolGroup({
   const running = group.items.some((item) => item.status === 'running');
   const name = group.items[0]!.name;
   const status = running ? 'running' : failed ? 'failed' : 'completed';
-  const label = `${agentToolGroupLabel({ name, status })}${failed ? ` (${AGENT_TOOL_STATUS_LABELS.failed})` : ''}`;
+  const label = `${agentToolGroupLabel({ name, status })}${timeline && failed ? ` (${AGENT_TOOL_STATUS_LABELS.failed})` : ''}`;
   return (
     <div className={timeline ? 'relative min-w-0 pl-7' : 'min-w-0'}>
       <AgentChatToolRow

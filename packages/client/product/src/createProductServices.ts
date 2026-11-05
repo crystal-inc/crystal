@@ -44,7 +44,10 @@ import {
 } from './features/agent/local/localAgentClient';
 import { createLocalImageSearchBridge } from './features/agent/local/localImageSearchBridge';
 import { createLeasedLocalAgentHost } from './features/agent/local/leasedLocalAgentHost';
-import { localAgentDocuments } from './features/agent/local/localAgentDocuments';
+import {
+  hostedAgentLibraryId,
+  localAgentDocuments,
+} from './features/agent/local/localAgentDocuments';
 import { helperPrincipalLeaseFor } from './features/agent/local/helperPrincipalLease';
 import { createAccountApiClient } from './shared/api/client';
 import {
@@ -257,10 +260,14 @@ export function createProductServices(options: {
    * document waits until its replica is mirrored into the helper (and keeps it mirrored),
    * so it never reaches the helper first and fails as an unknown document.
    */
-  const localAgentRequests = new WeakMap<AbortSignal, AgentRequestCapture>();
+  const localAgentRequests = new WeakMap<
+    AbortSignal,
+    { request: AgentRequestCapture; owner: AbortSignal }
+  >();
   const localAgentRequestFor = (
     documentId: string | undefined,
     libraryId?: string,
+    owner = lifetime.signal,
   ): AgentRequestCapture | undefined => {
     if (!localAgent) return undefined;
     let captured: ReturnType<typeof localAgentDocuments.capture> | undefined;
@@ -276,13 +283,14 @@ export function createProductServices(options: {
       }
     }
     const existing = captured && localAgentRequests.get(captured.signal);
-    if (existing) return existing;
+    if (existing?.owner === owner) return existing.request;
     const signal = captured
-      ? AbortSignal.any([lifetime.signal, captured.signal])
-      : lifetime.signal;
+      ? AbortSignal.any([owner, captured.signal])
+      : owner;
     const scoped = {
       async fetch(request: Request) {
         assertActive();
+        signal.throwIfAborted();
         captured?.assertActive();
         const next = new Request(request, {
           signal: AbortSignal.any([request.signal, signal]),
@@ -304,7 +312,10 @@ export function createProductServices(options: {
             documentId &&
             LOCAL_AGENT_DOCUMENT_PROCEDURES.has(localAgentProcedure(request))
           )
-            await localAgentDocuments.whenReady(documentId, signal);
+            await localAgentDocuments.whenReady(
+              documentId,
+              AbortSignal.any([request.signal, signal]),
+            );
           captured?.assertActive();
         }).agent,
       },
@@ -319,7 +330,7 @@ export function createProductServices(options: {
       uploadBaseUrl: 'http://local-agent',
     };
     // Repeated captures of this exact registration share one cancellation owner and event source.
-    if (captured) localAgentRequests.set(captured.signal, request);
+    if (captured) localAgentRequests.set(captured.signal, { request, owner });
     return request;
   };
   const localAgentRequest = localAgentRequestFor(undefined);
@@ -548,9 +559,7 @@ export function createProductServices(options: {
     // reaches the hosted API; attachments use the helper transport.
     const agent = createAgentSessionService({
       queryClient: options.queryClient,
-      waitForDocument: async (documentId) => {
-        await currentDocumentSync?.waitForReady(documentId);
-      },
+      draftAccountId: accountId,
       captureRequest: (documentId, libraryId) => {
         assertActive();
         if (documentId && getWorkspaceOriginKind(documentId) === 'hosted')
@@ -572,7 +581,7 @@ export function createProductServices(options: {
       agent,
       async dispose() {
         lifetime.abort(new ProductCapabilityUnavailableError());
-        agent.dispose();
+        agent.dispose(lifetime.signal.reason);
         await releaseLocalAgent();
         await common.dispose?.();
       },
@@ -661,10 +670,24 @@ export function createProductServices(options: {
   });
   const agent = createAgentSessionService({
     queryClient: options.queryClient,
+    draftAccountId: accountId,
     waitForDocument: async (documentId) => {
-      await currentDocumentSync?.waitForReady(documentId);
+      if (getWorkspaceOriginKind(documentId) === 'hosted')
+        await currentDocumentSync?.waitForReady(documentId);
     },
     captureRequest: captureAgentRequest,
+    ...(localAgentRequest && {
+      captureOnDeviceRequest(documentId) {
+        assertFull();
+        if (documentId === undefined) return localAgentRequest;
+        if (getWorkspaceOriginKind(documentId) !== 'hosted') return undefined;
+        return localAgentRequestFor(
+          documentId,
+          hostedAgentLibraryId(env.VITE_API_URL),
+          agentOrigin?.signal,
+        );
+      },
+    }),
     attachmentsAvailable: (documentId) =>
       getWorkspaceOriginKind(documentId) !== 'local' || !!localAgent,
     localFiles: () => options.localHost?.()?.localFile,
@@ -727,7 +750,7 @@ export function createProductServices(options: {
       lifetime.abort(new ProductCapabilityUnavailableError());
       stopDocumentSync?.();
       agentOrigin?.scope.destroy();
-      agent.dispose();
+      agent.dispose(lifetime.signal.reason);
       await releaseLocalAgent();
       await aiExecution.dispose();
       await drainLocal();

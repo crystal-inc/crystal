@@ -31,4 +31,20 @@ function remove(key: string): void {
   }
 }
 
-export const appShellStorage = { get, set, remove };
+function keys(prefix: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const storage = window.localStorage;
+    const matching: string[] = [];
+    const search = namespaced(prefix);
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
+      if (key?.startsWith(search)) matching.push(key.slice(PREFIX.length));
+    }
+    return matching;
+  } catch {
+    return [];
+  }
+}
+
+export const appShellStorage = { get, set, remove, keys };

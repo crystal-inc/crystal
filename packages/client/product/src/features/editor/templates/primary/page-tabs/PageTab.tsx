@@ -159,7 +159,7 @@ export function PageTab({
   const content = !editing ? (
     <span
       className={cn(
-        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center [--editor-tab-label-fade-width:12px] text-label font-[420] leading-[1.25] transition-[padding] duration-75',
+        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center [--overflow-fade-width:12px] text-label font-[420] leading-[1.25] transition-[padding] duration-75',
         // An inactive tab has no surface, so only its title's position shows:
         // 4px before it, 6px to its trailing control, which ends flush with
         // the tab (pr-[5px] offsets the control's own 5px overhang).

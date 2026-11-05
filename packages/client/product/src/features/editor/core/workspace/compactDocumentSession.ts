@@ -35,6 +35,7 @@ import {
   type CompactTransport,
   type CompactWorkspaceOptions,
 } from '@repo/workspace';
+import { observeWorkspaceCanonicalApply } from './workspaceCanonicalActivity';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
@@ -295,6 +296,10 @@ export async function openCompactDocumentSession(
         }
       : undefined,
     head: input.head,
+    observeRemoteCommit: (commit, apply) => {
+      if (workspace) observeWorkspaceCanonicalApply(workspace, commit, apply);
+      else apply();
+    },
     document: null,
     cursor: reopen
       ? {

@@ -89,6 +89,10 @@ export const CodeProjectLocalInputSchema = z.union([
     projectId: z.string().min(1).max(200).optional(),
   }),
   z.strictObject({
+    action: z.literal('detach'),
+    projectId: z.string().min(1).max(200),
+  }),
+  z.strictObject({
     action: z.literal('start_preview'),
     projectId: z.string().min(1).max(200),
   }),
@@ -118,7 +122,12 @@ export const CodeProjectResultSchema = z.union([
   z.strictObject({ project: CodeProjectSchema }),
   z.strictObject({
     projects: z.array(
-      CodeProjectSchema.pick({ id: true, name: true, workspaceId: true }),
+      CodeProjectSchema.pick({
+        id: true,
+        name: true,
+        directory: true,
+        workspaceId: true,
+      }),
     ),
   }),
 ]);

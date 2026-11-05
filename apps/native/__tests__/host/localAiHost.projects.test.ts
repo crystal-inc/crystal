@@ -592,6 +592,7 @@ it('publishes account catalogue changes for project mutations, excluding reads a
             {
               id: project.id,
               name: project.name,
+              directory: project.directory,
               workspaceId: project.workspaceId,
             },
           ],
