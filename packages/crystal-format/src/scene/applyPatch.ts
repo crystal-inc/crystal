@@ -8,7 +8,11 @@ import {
 } from '@repo/engine/nodes';
 import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  captureValueSourceResolutions,
+  propagateChangedValueSourcesInOpenAction,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
 import { writeScopeAllows } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
@@ -597,9 +601,33 @@ class Writer {
   }
 }
 
+/**
+ * Ops that can change what an existing Property source resolves to: the Token
+ * values and their Sets, the Token Themes, the base font size, a node's own Theme
+ * override (`themes`), and a move (a node under another themed ancestor).
+ */
+function changesTokenResolution(op: CrystalPatchOp): boolean {
+  switch (op.op) {
+    case 'baseFontSize':
+    case 'tokenSet':
+    case 'token':
+    case 'themes':
+    case 'move':
+      return true;
+    case 'set':
+      return op.attrs.themes !== undefined || op.unset.includes('themes');
+    default:
+      return false;
+  }
+}
+
 export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
   await workspace.atomic(options.label, () => {
+    // Bound properties store their resolved value; a patch that changes what they
+    // resolve to re-materializes them in this same action, as the editor's own
+    // Theme and Token operations do.
+    const before = patch.some(changesTokenResolution) ? captureValueSourceResolutions(workspace) : null;
     writer.prepareTokenSetRenames(patch);
     for (const op of patch) {
       // One op's unexpected engine throw is that op's rejection, never the whole patch's:
@@ -612,6 +640,7 @@ export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, o
         writer.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
       }
     }
+    if (before) propagateChangedValueSourcesInOpenAction(workspace, before);
   });
   return { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots };
 }

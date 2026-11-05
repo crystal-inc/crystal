@@ -16,7 +16,8 @@ interface WorkspaceMutationScope {
   close(): void;
 }
 
-/** @internal WorkspaceActionRunner is the only lifecycle owner. */
+/** @internal Owned by WorkspaceActionRunner, and by `propagateChangedValueSourcesInOpenAction`
+ * for one call inside a writer's open atomic action. */
 export function createWorkspaceMutationContext(
   doc: WorkspaceDoc,
 ): WorkspaceMutationScope {

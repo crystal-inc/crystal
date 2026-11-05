@@ -221,6 +221,7 @@ export {
   propagateAllValueSources,
   captureValueSourceResolutions,
   propagateChangedValueSources,
+  propagateChangedValueSourcesInOpenAction,
   setPropertySource,
   setPropertySources,
   getNodeAwareResolutionSnapshot,
