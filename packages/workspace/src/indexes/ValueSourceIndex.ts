@@ -2,7 +2,7 @@ import {
   getOrCreateSet,
   sceneTargetKey,
   type NodeLifecycleHooks,
-  type SceneGraph,
+  type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
 import {
@@ -76,6 +76,13 @@ export class ValueSourceIndex {
     this.consumerKeysByNode.delete(key);
   }
 
+  /** Refresh one transaction-visible node before deferred graph lifecycle hooks run. */
+  refreshNode(pageId: string, nodeId: string, graph: SceneGraphLike | undefined): void {
+    const node = graph?.getNode(nodeId);
+    if (node) this.reconcileConsumersForNode(pageId, node);
+    else this.untrackNode(pageId, nodeId);
+  }
+
   getConsumersForToken(tokenPath: string): readonly ConsumerAddress[] {
     return [...(this.consumersByPath.get(tokenPath)?.entries() ?? [])]
       .sort(([left], [right]) => left.localeCompare(right))
@@ -88,7 +95,17 @@ export class ValueSourceIndex {
       .map(([, consumer]) => consumer.address);
   }
 
-  /** Bounded exact-owner lookup used by composite propagation diagnostics. */
+  /** Sources owned by this scene node, including overrides on its virtual instance layers. */
+  getConsumersForNode(pageId: string, nodeId: string): readonly ConsumerAddress[] {
+    return [...(this.consumerKeysByNode.get(this.nodeKey(pageId, nodeId)) ?? [])]
+      .sort((left, right) => left.localeCompare(right))
+      .flatMap((key) => {
+        const consumer = this.consumersByKey.get(key);
+        return consumer ? [consumer.address] : [];
+      });
+  }
+
+  /** Bounded exact-target lookup used by composite propagation diagnostics. */
   getConsumersForSceneTarget(
     pageId: string,
     sceneTarget: SceneTarget,
@@ -96,17 +113,9 @@ export class ValueSourceIndex {
     const ownerId =
       sceneTarget.kind === 'node' ? sceneTarget.nodeId : sceneTarget.instanceId;
     const targetKey = sceneTargetKey(sceneTarget);
-    return [
-      ...(this.consumerKeysByNode.get(this.nodeKey(pageId, ownerId)) ?? []),
-    ]
-      .sort((left, right) => left.localeCompare(right))
-      .flatMap((key) => {
-        const consumer = this.consumersByKey.get(key);
-        return consumer &&
-          sceneTargetKey(consumer.address.sceneTarget) === targetKey
-          ? [consumer.address]
-          : [];
-      });
+    return this.getConsumersForNode(pageId, ownerId).filter(
+      (address) => sceneTargetKey(address.sceneTarget) === targetKey,
+    );
   }
 
   getSource(address: ConsumerAddress): ValueSource | undefined {
@@ -120,7 +129,7 @@ export class ValueSourceIndex {
   }
 
   /** Full rebuild for a page — scan all nodes in the graph. */
-  rebuildPage(pageId: string, graph: SceneGraph): void {
+  rebuildPage(pageId: string, graph: SceneGraphLike): void {
     this.removePage(pageId);
     for (const [, node] of graph.getAllNodes()) {
       this.reconcileConsumersForNode(pageId, node);
@@ -141,7 +150,7 @@ export class ValueSourceIndex {
    */
   createHooksForPage(
     pageId: string,
-    getGraph: () => SceneGraph,
+    getGraph: () => SceneGraphLike,
   ): NodeLifecycleHooks {
     return {
       onNodeAdded: (node) => {

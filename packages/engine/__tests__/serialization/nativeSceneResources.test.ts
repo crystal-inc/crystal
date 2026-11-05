@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { hashCanonicalJsonValue } from '@repo/shared';
+import { createCanonicalByteArray, hashCanonicalJsonValue } from '@repo/shared';
 import {
   canonicalizeNativeSceneResourceBundle,
   createNativeSceneResourceBundle,
@@ -124,6 +124,35 @@ describe('NativeSceneResourceBundleV2', () => {
     expect(hashNativeSceneResourceBundle(value)).toBe(
       hashCanonicalJsonValue(value),
     );
+  });
+  it('reuses a certified immutable owner after enforcing caller limits', () => {
+    const value = bundle();
+    expect(
+      decodeNativeSceneResourceBundle(value, {
+        maxBinaryResourceCount: 2,
+        maxBinaryResourceBytes: 7,
+      }),
+    ).toBe(value);
+    const sentinel = Object.freeze({});
+    const onLimitExceeded = vi.fn(() => {
+      throw sentinel;
+    });
+    let thrown: unknown;
+    try {
+      decodeNativeSceneResourceBundle(value, {
+        maxBinaryResourceCount: 2,
+        maxBinaryResourceBytes: 2,
+        onLimitExceeded,
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(sentinel);
+    expect(onLimitExceeded).toHaveBeenCalledWith({
+      limit: 'binary-resource-bytes',
+      actual: 3,
+      maximum: 2,
+    });
   });
   it('still enforces stricter resource limits on previously verified owners', () => {
     const value = bundle();
@@ -998,4 +1027,17 @@ describe('NativeSceneResourceBundleV2', () => {
       }),
     ).toThrow(/unresolvable/i);
   });
+});
+
+
+it('retains exact canonical resource hashes with codec-owned binary leaves', () => {
+  const raw = bundle();
+  const typed = new Uint8Array(raw.fonts[0]!.bytes);
+  const bytes = createCanonicalByteArray(typed, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes);
+  const resources = createNativeSceneResourceBundle({ ...raw, fonts: [{ ...raw.fonts[0]!, bytes }] });
+  typed.fill(17);
+  expect(resources.fonts[0]!.bytes).toBe(bytes);
+  expect(resources.fonts[0]!.contentHash).toBe(raw.fonts[0]!.contentHash);
+  expect(canonicalizeNativeSceneResourceBundle(resources)).toBe(canonicalizeNativeSceneResourceBundle(raw));
+  expect(hashNativeSceneResourceBundle(resources)).toBe(hashNativeSceneResourceBundle(raw));
 });

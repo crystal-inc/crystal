@@ -48,6 +48,7 @@ commands.allow = [
   "read_frame_metrics",
   "sample_pixels",
   "begin_export_node",
+  "begin_export_selection",
   "begin_export_region",
   "await_export",
   "cancel_export",
@@ -106,4 +107,5 @@ commands.allow = [
   "detached_renderer_node_export_geometry",
   "detached_renderer_wait_until_full",
   "detached_renderer_export_node",
+  "detached_renderer_export_selection",
 ]

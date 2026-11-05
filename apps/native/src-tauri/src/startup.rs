@@ -14,11 +14,18 @@ pub fn activate(app: &tauri::AppHandle) {
     crate::local_ai::provider_tools::start_prefetch(app);
     crate::local_ai::start_auth_discovery(app);
 }
-pub fn deactivate(app: &tauri::AppHandle) {
+pub async fn deactivate(app: &tauri::AppHandle) -> Result<(), String> {
     app.state::<crate::local_ai::file_previews::FilePreviewState>().bind(None);
     app.state::<DeviceStartupState>()
         .0
         .store(false, Ordering::Release);
-    app.state::<crate::local_ai::LocalAiProcessState>()
-        .shutdown();
+    // Admission ends before either stop can wait on process or control I/O.
+    // The startup owner retires both device integrations together.
+    let ai = app.state::<crate::local_ai::LocalAiProcessState>();
+    let mcp = app.state::<crate::local_mcp::LocalMcpState>();
+    let (ai_result, mcp_result) = futures_util::future::join(
+        ai.shutdown_async(), mcp.shutdown_async(),
+    ).await;
+    ai_result?;
+    mcp_result
 }

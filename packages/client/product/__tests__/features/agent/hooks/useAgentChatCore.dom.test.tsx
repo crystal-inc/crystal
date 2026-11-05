@@ -1,3 +1,11 @@
+import { createAiExecutionService } from '@/features/ai-agent/aiExecutionService';
+import {
+  createAgentSessionService,
+  type AgentSessionService,
+} from '@/features/agent/application/agentSessionService';
+import type { LocalAiHost } from '@/platform';
+import type { BrowserAuthSession } from '@/features/auth/authSession';
+import type { ApiClient } from '@/shared/api/client';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
@@ -23,6 +31,8 @@ import {
 } from '../_fakeAgentSessionService';
 
 const editor = vi.hoisted(() => ({
+  activePageId: 'page-1',
+  selectedIds: ['exists'],
   setSelection: vi.fn(),
   getNode: vi.fn((id: string) => (id === 'exists' ? { id } : undefined)),
 }));
@@ -36,14 +46,16 @@ vi.mock(
   }),
 );
 vi.mock('@/features/editor/core/hooks', () => ({
-  usePages: () => ({ activePageId: 'page-1' }),
-  useSelectedIds: () => ['exists'],
+  usePages: () => ({ activePageId: editor.activePageId }),
+  useSelectedIds: () => editor.selectedIds,
   useSceneGraph: () => ({ getNode: editor.getNode }),
   useSelectionActions: () => ({ setSelection: editor.setSelection }),
 }));
 
 let localDoc: Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 beforeEach(async () => {
+  editor.activePageId = 'page-1';
+  editor.selectedIds = ['exists'];
   localDoc = await WorkspaceTesting.open({ workspaceId: 'doc-1' });
   setCurrentDoc(localDoc);
 });
@@ -71,6 +83,7 @@ function setup(
   override: Partial<UseAgentChatInput> = {},
   sessions: readonly AgentSessionSummary[] = [],
   models?: readonly AgentSessionModelOption[],
+  providedService?: AgentSessionService,
 ) {
   const fake = createFakeAgentSessionService({
     sessions,
@@ -91,7 +104,7 @@ function setup(
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <AgentSessionProvider service={fake.service}>
+      <AgentSessionProvider service={providedService ?? fake.service}>
         {children}
       </AgentSessionProvider>
     </QueryClientProvider>
@@ -577,6 +590,7 @@ describe('useAgentChatCore', () => {
       kind: 'turn.queued',
       ordinal: 1,
       text: 'make a logo',
+      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
       attachmentIds: ['attachment-1'],
     });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
@@ -595,6 +609,153 @@ describe('useAgentChatCore', () => {
       text: 'make a logo',
       editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
       attachmentIds: ['attachment-1'],
+    });
+    h.fake.service.dispose();
+  });
+
+  it('retries a replayed failed turn with its original context and files after changing pages', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    const localFiles = [
+      {
+        deviceId: 'original-device',
+        path: '/design/brief.pdf',
+        name: 'brief.pdf',
+        mediaType: 'application/pdf',
+        byteLength: 12,
+        modifiedAt: 123,
+      },
+    ];
+    const fileMentions = [
+      {
+        id: 'F1',
+        name: 'brief.pdf',
+        kind: 'file' as const,
+        source: { kind: 'local-file' as const, path: '/design/brief.pdf' },
+      },
+    ];
+    h.fake.emit(
+      's-existing',
+      't-original',
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Use @F1 to make a logo',
+        editorContext: { pageId: 'page-1', selectedIds: ['original-layer'] },
+        attachmentIds: ['attachment-1'],
+        localFiles,
+        fileMentions,
+      },
+      { kind: 'turn.failed', code: 'device-unreachable' },
+    );
+    await waitFor(() =>
+      expect(h.result.current.meta.retryableTurnId).toBe('t-original'),
+    );
+    h.unmount();
+    await waitFor(() =>
+      expect(
+        h.fake.service.timelines.getSnapshot('s-existing').timeline.turns,
+      ).toHaveLength(0),
+    );
+    editor.activePageId = 'page-2';
+    editor.selectedIds = ['different-layer'];
+    const reopened = renderHook(() => useAgentChatCore(h.input), {
+      wrapper: h.wrapper,
+    });
+    await waitFor(() =>
+      expect(reopened.result.current.meta.retryableTurnId).toBe('t-original'),
+    );
+    act(() => {
+      reopened.result.current.actions.setDraft('Unsent follow-up');
+      reopened.result.current.actions.attachLink('https://next.example/');
+    });
+    const unsentAttachments = reopened.result.current.state.attachments;
+    expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(
+        await reopened.result.current.actions.retryTurn('t-original'),
+      ).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      documentId: 'doc-1',
+      sessionId: 's-existing',
+      text: 'Use @F1 to make a logo',
+      editorContext: { pageId: 'page-1', selectedIds: ['original-layer'] },
+      attachmentIds: ['attachment-1'],
+      localFiles,
+      fileMentions,
+    });
+    expect(reopened.result.current.state.draft).toBe('Unsent follow-up');
+    expect(reopened.result.current.state.attachments).toEqual(
+      unsentAttachments,
+    );
+    reopened.unmount();
+    h.fake.service.dispose();
+  });
+
+  it('does not retry an older turn whose original editor context was not recorded', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    h.fake.emit(
+      's-existing',
+      't-legacy',
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Make a logo',
+        attachmentIds: [],
+      },
+      { kind: 'turn.failed', code: 'device-unreachable' },
+    );
+    await waitFor(() =>
+      expect(h.result.current.meta.retryableTurnId).toBe('t-legacy'),
+    );
+    await act(async () => {
+      expect(await h.result.current.actions.retryTurn('t-legacy')).toBe(false);
+    });
+    expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
+    expect(h.result.current.state.notices).toContainEqual(
+      expect.objectContaining({
+        id: 'submission:failed',
+        message:
+          'Could not restore this message’s original page and selection. Send a new message to continue.',
+      }),
+    );
+    h.fake.service.dispose();
+  });
+
+  it('ignores repeated Retry clicks while the original retry is awaiting acceptance', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    h.fake.emit(
+      's-existing',
+      't-original',
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Make a logo',
+        editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+        attachmentIds: [],
+      },
+      { kind: 'turn.failed', code: 'device-unreachable' },
+    );
+    await waitFor(() =>
+      expect(h.result.current.meta.retryableTurnId).toBe('t-original'),
+    );
+    let accept!: (value: { turnId: string }) => void;
+    vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    );
+    let first!: Promise<boolean>;
+    act(() => {
+      first = h.result.current.actions.retryTurn('t-original');
+    });
+    expect(h.result.current.state.sending).toBe(true);
+    expect(await h.result.current.actions.retryTurn('t-original')).toBe(false);
+    expect(h.fake.service.sendMessage).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      accept({ turnId: 't-retry' });
+      expect(await first).toBe(true);
     });
     h.fake.service.dispose();
   });
@@ -670,3 +831,166 @@ it.each(['replacement', 'closed'] as const)(
     }
   },
 );
+
+it('shows connection Retry for a running turn without resending the prompt or declaring completion', async () => {
+  const h = setup({ sessionId: 's1' }, [session('s1')]);
+  await waitFor(() => expect(h.result.current.state.loading).toBe(false));
+  h.fake.service.getConnectionStatus = () => 'lost';
+  act(() =>
+    h.fake.emit(
+      's1',
+      't1',
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Draw a card',
+        attachmentIds: [],
+      },
+      { kind: 'turn.started', ordinal: 1 },
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      h.result.current.state.notices.some(
+        (notice) => notice.action === 'retry-connection',
+      ),
+    ).toBe(true),
+  );
+  expect(h.result.current.state.running).toBe(true);
+  expect(h.result.current.state.turns[0]?.phase).toBe('running');
+  act(() => h.result.current.actions.retryConnection());
+  expect(h.fake.service.retryConnection).toHaveBeenCalledWith('s1', 'doc-1');
+  expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
+  h.fake.service.dispose();
+});
+
+it('recovers initial device startup from the draft Retry without creating a chat or sending a turn', async () => {
+  let recovered = false;
+  const deviceId = vi.fn(async () => {
+    if (!recovered) throw new TypeError('fetch failed');
+    return 'device';
+  });
+  const localModel: AgentSessionModelOption = {
+    id: 'device:codex:model',
+    displayName: 'Codex',
+    executionLocation: 'device',
+    availability: 'available',
+    vision: false,
+  };
+  const host = {
+    bindPrincipal: async () => undefined,
+    deviceId,
+    publicKey: async () => 'key',
+    signDeviceChallenge: async () => 'signature',
+    discover: async (_signal: unknown, provider: string) => ({
+      models:
+        provider === 'codex'
+          ? [
+              {
+                ...localModel,
+                deviceModel: {
+                  adapterId: 'codex-cli',
+                  runtimeModelId: 'model',
+                  capabilities: {
+                    streaming: true,
+                    tools: true,
+                    structuredOutput: false,
+                    vision: false,
+                  },
+                },
+              },
+            ]
+          : [],
+      diagnostics: [],
+    }),
+  } as unknown as LocalAiHost;
+  const auth = {
+    getSnapshot: () => ({
+      status: 'authenticated',
+      principal: { userId: 'user', sessionId: 'login' },
+    }),
+    subscribe: () => () => undefined,
+  } as unknown as BrowserAuthSession;
+  const createSession = vi.fn();
+  const sendMessage = vi.fn();
+  const api = {
+    agent: {
+      listSessions: async () => ({ sessions: [] }),
+      listModels: async (input: { device?: unknown }) => ({
+        models: input.device ? [localModel] : [],
+      }),
+      createSession,
+      sendMessage,
+    },
+    localAi: {
+      deviceChallenge: async () => ({
+        challengeId: 'challenge',
+        bytes: 'bytes',
+        expiresAtMs: 1,
+      }),
+      updateDiscovery: async () => true,
+      connect: async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          yield {
+            kind: 'connected',
+            connectionId: 'connection',
+            generation: 1,
+          };
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })(),
+    },
+  } as unknown as ApiClient;
+  const execution = createAiExecutionService({
+    localHost: () => host,
+    session: auth,
+    api,
+    reconnectDelaysMs: [0, 0, 0, 0],
+  });
+  const service = createAgentSessionService({
+    api,
+    connectDevice: () => execution.connectDevice(),
+    retryDeviceConnection: () => execution.retryDeviceConnection(),
+    discoverDeviceModels: () => execution.discoverDeviceModels(),
+    getDeviceConnectionStatus: () => execution.getConnectionStatus(),
+    subscribeDeviceConnectionStatus: (listener) =>
+      execution.subscribeConnectionStatus(listener),
+    uploadBaseUrl: '',
+    getAuthorization: async () => ({
+      credential: 'token',
+      credentials: 'include',
+      headers: {},
+    }),
+  });
+  const h = setup({}, [], [], service);
+  try {
+    await waitFor(() =>
+      expect(
+        h.result.current.state.notices.some(
+          (notice) => notice.action === 'retry-connection',
+        ),
+      ).toBe(true),
+    );
+    expect(deviceId).toHaveBeenCalledTimes(5);
+    expect(h.result.current.meta.sessionId).toBeNull();
+    recovered = true;
+    act(() => h.result.current.actions.retryConnection());
+    await waitFor(() =>
+      expect(h.result.current.state.selectedModelId).toBe(localModel.id),
+    );
+    expect(
+      h.result.current.state.notices.some(
+        (notice) => notice.action === 'retry-connection',
+      ),
+    ).toBe(false);
+    expect(deviceId).toHaveBeenCalledTimes(6);
+    expect(createSession).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  } finally {
+    h.unmount();
+    h.fake.service.dispose();
+    service.dispose();
+    await execution.dispose();
+  }
+});

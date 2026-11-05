@@ -47,7 +47,7 @@ export const TEXT_FIELD_SCHEMA = {
     storage: 'mark',
   },
   lineHeight: {
-    tokenType: 'dimension',
+    tokenType: 'lineHeight',
     inTypography: true,
     storage: 'mark',
     units: ['auto', 'px', 'percent'] as const,

@@ -221,7 +221,8 @@ export {
   propagateAllValueSources,
   captureValueSourceResolutions,
   propagateChangedValueSources,
-  propagateChangedValueSourcesInOpenAction,
+  reconcileValueSources,
+  type ValueSourceInvalidation,
   setPropertySource,
   setPropertySources,
   getNodeAwareResolutionSnapshot,
@@ -262,3 +263,5 @@ export {
   type WorkspaceRef,
   type WorkspaceOrigin,
 } from './doc/WorkspaceRef';
+
+export { mergeHooks } from './doc/WorkspacePages';

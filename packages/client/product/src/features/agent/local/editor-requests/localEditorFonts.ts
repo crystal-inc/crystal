@@ -60,16 +60,15 @@ export const editorFontResourceSource: FontResourceSource = {
 };
 
 export interface SceneFonts {
-  /** One face per (family, weight, italic): what the scene's text uses, then the fallbacks. */
+  /** All resident physical faces the scene uses, including Unicode subsets and fallbacks. */
   readonly faces: readonly LocalEditorFontFace[];
   /** Tuples the scene's text uses that no resident face serves. */
   readonly missing: readonly { family: string; weight: number; italic: boolean }[];
 }
 
 /**
- * The faces a scene's text is laid out with, after asking the editor to make them resident. One
- * face per tuple — the canonical one when a tuple has subsets too — because a resource bundle
- * carries one face per tuple; a tuple nothing serves is reported as missing.
+ * The same physical faces as the canvas, after ensuring residency. Subsets share a logical
+ * tuple but have distinct face identities; a tuple with no resident face is reported missing.
  */
 export async function collectSceneFonts(
   graph: SceneGraph,
@@ -85,20 +84,22 @@ export async function collectSceneFonts(
     }
     signal?.throwIfAborted();
   }
-  const byTuple = new Map<string, LocalEditorFontFace>();
+  const byFace = new Map<string, LocalEditorFontFace>();
+  const faceKey = (face: LocalEditorFontFace) => JSON.stringify([
+    face.family, face.weight, face.italic, face.subsetTag ?? null,
+  ]);
   const missing: { family: string; weight: number; italic: boolean }[] = [];
   for (const font of used) {
-    const face = source.faces(font.family, font.weight, font.italic)[0];
-    if (face) byTuple.set(fontTupleKey(font.family, font.weight, font.italic), face);
-    else missing.push({ family: font.family, weight: font.weight, italic: font.italic });
+    const faces = source.faces(font.family, font.weight, font.italic);
+    for (const face of faces) byFace.set(faceKey(face), face);
+    if (faces.length === 0) missing.push({ family: font.family, weight: font.weight, italic: font.italic });
   }
   for (const fallback of source.fallbacks()) {
-    const key = fontTupleKey(fallback.family, fallback.weight, fallback.italic);
-    const present = byTuple.get(key);
-    if (present) byTuple.set(key, { ...present, isFallback: true });
-    else byTuple.set(key, fallback);
+    const key = faceKey(fallback);
+    const present = byFace.get(key);
+    byFace.set(key, present ? { ...present, isFallback: true } : fallback);
   }
-  return { faces: [...byTuple.values()], missing };
+  return { faces: [...byFace.values()], missing };
 }
 
 export function measurableFaces(faces: readonly LocalEditorFontFace[]): MeasurableFontFace[] {

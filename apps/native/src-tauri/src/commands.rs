@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex};
 use render_core::export::pdf::PdfTerminalStatus;
 use render_core::native_api::{ExportTicket, HostDead, PdfExportOutcome, RenderHost};
 use render_core::render::engine::{
-    ExportOutcome, NodeExportRequest, RasterExportStatus, RegionExportRequest,
+    ExportOutcome, NodeExportRequest, RasterExportStatus, RegionExportRequest, SelectionExportRequest,
 };
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
@@ -742,6 +742,8 @@ fn reclaim_stored_export<T>(tickets: &Mutex<std::collections::HashMap<u32, T>>, 
 pub enum NativeExportOutcome {
     Completed {
         bytes: Vec<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        geometry: Option<[i32; 4]>,
     },
     Rejected,
     Cancelled,
@@ -759,10 +761,10 @@ impl From<ExportOutcome> for NativeExportOutcome {
     fn from(outcome: ExportOutcome) -> Self {
         match RasterExportStatus::for_outcome(&outcome) {
             RasterExportStatus::Completed => {
-                let ExportOutcome::Completed(bytes) = outcome else {
+                let ExportOutcome::Completed(artifact) = outcome else {
                     unreachable!("completed raster status owns completed bytes")
                 };
-                Self::Completed { bytes }
+                Self::Completed { bytes: artifact.bytes, geometry: artifact.node_geometry }
             }
             RasterExportStatus::Rejected => Self::Rejected,
             RasterExportStatus::Cancelled => Self::Cancelled,
@@ -817,6 +819,43 @@ pub async fn begin_export_node(
     let ticket = tauri::async_runtime::spawn_blocking(move || {
         host.begin_node_export(NodeExportRequest {
             node_id: id,
+            scale,
+            format,
+            quality,
+            contents_only,
+        })
+        .map_err(|_| "host dead".to_string())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    let tickets = crate::canvas_outputs::export_tickets(
+        state.inner(),
+        crate::canvas_outputs::output_id(&request)?,
+    )?;
+    Ok(remember_export_ticket(&tickets, ticket))
+}
+
+/// Accept one selected-subtree raster job with its retained scene and text framing.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn begin_export_selection(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    node_ids: Vec<u32>,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: bool,
+) -> Result<u32, String> {
+    if node_ids.is_empty()
+        || node_ids.len() > render_core::render::engine::MAX_SELECTION_EXPORT_ROOTS
+    {
+        return Err("invalid selection export roots".to_owned());
+    }
+    let host = clone_output_host(state.inner(), &request)?;
+    let ticket = tauri::async_runtime::spawn_blocking(move || {
+        host.begin_selection_export(SelectionExportRequest {
+            node_ids,
             scale,
             format,
             quality,

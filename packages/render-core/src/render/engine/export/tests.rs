@@ -89,7 +89,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     let first = queue.pop_queued().expect("first request");
     queue.activate(first.id, ());
     assert_eq!(queue.status(first_id), ExportStatus::Active);
-    queue.terminalize_active(ExportOutcome::Completed(vec![1, 2, 3]));
+    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None }));
     assert_eq!(queue.status(first_id), ExportStatus::Completed);
 
     let second = queue.pop_queued().expect("second request");
@@ -103,7 +103,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     );
     assert_eq!(
         queue.take_outcome(first_id),
-        Some(ExportOutcome::Completed(vec![1, 2, 3])),
+        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None })),
     );
     assert_eq!(queue.take_outcome(first_id), None);
     assert_eq!(queue.take_outcome(second_id), None);
@@ -987,4 +987,24 @@ fn export_text_budget_defaults_on_zero_and_clamps_to_its_ceiling() {
         DEFAULT_EXPORT_TEXT_WORKING_BYTES,
         "an export that does not ask keeps the default budget",
     );
+}
+
+
+#[test]
+fn selection_export_bounds_validate_roots_and_union_fractional_world_context() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(solid_rect(10, 100.0, 200.0, 100.0, 200.0, 0));
+    let mut a = solid_rect(1, 0.0, 0.0, 100.0, 923.44, 0xff0000ff);
+    a.parent = 10;
+    pool.upsert(a);
+    let mut b = solid_rect(2, 0.0, 923.44, 100.0, 973.16, 0x0000ffff);
+    b.parent = 10;
+    pool.upsert(b);
+    let modifiers = Modifiers::new();
+    let bounds = selection_export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, &[1, 2], false).unwrap();
+    assert_eq!((bounds.0, bounds.1, bounds.2), (100.0, 200.0, 100.0));
+    assert!((bounds.3 - 1896.6).abs() < 0.001);
+    for ids in [vec![], vec![1, 1], vec![10, 1], vec![999], vec![1; 33]] {
+        assert!(selection_export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, &ids, false).is_none(), "invalid roots {ids:?}");
+    }
 }

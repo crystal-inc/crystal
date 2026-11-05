@@ -1,18 +1,23 @@
 import { createInterface, type Interface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   isJsonObject,
   MCP_LOCAL_PORT,
 } from '@repo/api-contracts/mcp-host/relay';
 import { configureLocalClients } from './clientConfiguration.js';
 import { startLocalServer } from './localServer.js';
-import { acquireLocalRelay } from './localRelayConnection.js';
+import {
+  acquireLocalRelay,
+  publishLocalRelay,
+} from './localRelayConnection.js';
 import {
   writeCatalog,
   type LocalConfiguration,
   type ToolCatalog,
 } from './localConfiguration.js';
 import { startStdio } from './stdio.js';
+import { startReloadableStdio } from './reloadableStdio.js';
 import {
   mcpHostBindingSchema,
   localMcpHostScopeSchema,
@@ -25,6 +30,10 @@ async function start() {
     const path = process.argv[process.argv.indexOf('--connection') + 1];
     if (!process.argv.includes('--connection') || !path)
       throw new Error('MCP_CONNECTION_MISSING');
+    if (
+      await startReloadableStdio(path, dirname(fileURLToPath(import.meta.url)))
+    )
+      return;
     return startStdio(path);
   }
   const native = process.argv.includes('--native');
@@ -181,6 +190,10 @@ async function start() {
                 scope,
                 request.expiresAt,
               );
+              // Registration and renewals identify the relay actually used by
+              // the desktop, even if an empty stdio relay displaced discovery.
+              if (binding.relayOrigin === localRelay!.origin)
+                await publishLocalRelay(connectionPath!, localRelay!.config);
               process.stdout.write(
                 JSON.stringify({ id: request.id, result }) + '\n',
               );
@@ -210,6 +223,10 @@ async function start() {
               configuration: configuration!,
               useSavedOrigin: true,
             });
+          } else {
+            // Keep this owned listener and its callers alive, but make it
+            // discoverable again when the desktop reconnects its workspace.
+            await publishLocalRelay(connectionPath!, localRelay!.config);
           }
           const result = { origin: localRelay!.origin, clients };
           process.stdout.write(

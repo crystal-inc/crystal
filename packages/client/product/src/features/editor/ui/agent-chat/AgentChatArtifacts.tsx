@@ -1,11 +1,13 @@
 import { useMemo, type ReactNode } from 'react';
 import type { AgentArtifactResolver } from '@/features/agent/domain/agentArtifacts';
 import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
+import type { MarkdownReveal } from '@/shared/markdown/messageReveal';
 
 /** Artifact presentation is selected here; Markdown never loads native paths or remote URLs. */
 export function AgentChatMessage({
   content,
   streaming,
+  reveal,
   resolveArtifact,
   artifactSeq = 0,
   renderImage,
@@ -14,6 +16,7 @@ export function AgentChatMessage({
 }: Readonly<{
   content: string;
   streaming: boolean;
+  reveal?: MarkdownReveal;
   resolveArtifact: AgentArtifactResolver;
   artifactSeq?: number;
   fileDeviceId?: string;
@@ -43,6 +46,7 @@ export function AgentChatMessage({
     <MarkdownContent
       content={content}
       streaming={streaming}
+      reveal={reveal}
       renderArtifact={renderArtifact}
     />
   );

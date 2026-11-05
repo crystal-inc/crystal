@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildAgentChatBlocks,
   findAgentChatItem,
+  groupConsecutiveAgentTools,
 } from '@/features/agent/domain/agentChatBlocks';
 import type { AgentChatItemView } from '@/features/agent/domain/agentChatView';
 
@@ -123,5 +124,104 @@ describe('agent chat work blocks', () => {
       key: 'nested',
     });
     expect(findAgentChatItem(block.items, 'missing')).toBeUndefined();
+  });
+});
+
+describe('consecutive tool groups', () => {
+  it.each([
+    'guide',
+    'search_images',
+    'look',
+    'edit',
+    'read',
+    'native:codex:exec_command',
+    'custom_tool',
+  ])(
+    'groups exact consecutive %s calls, retaining every call and a stable first-call key',
+    (name) => {
+      const first = {
+        ...tool('first'),
+        name,
+        label: 'First subject',
+        status: 'running' as const,
+      };
+      const second = { ...tool('second'), name, label: 'Second subject' };
+      const grouped = groupConsecutiveAgentTools([first, second]);
+      expect(grouped).toEqual([
+        { kind: 'tool-group', key: 'tools:first', items: [first, second] },
+      ]);
+      const updated = groupConsecutiveAgentTools([
+        { ...first, status: 'completed' as const },
+        second,
+        { ...second, key: 'third' },
+      ]);
+      expect(updated[0]!.key).toBe(grouped[0]!.key);
+      expect(grouped[0]).toMatchObject({ items: [first, second] });
+      if (grouped[0]!.kind !== 'tool-group')
+        throw new Error('Expected tool group');
+      expect(grouped[0]!.items[0]).toBe(first);
+    },
+  );
+
+  it('seals runs at every message, notice, activity, child scope and different exact tool name', () => {
+    const first = tool('first');
+    const boundaries: AgentChatItemView[] = [
+      text('assistant'),
+      {
+        kind: 'user-message',
+        key: 'user',
+        text: 'Continue',
+        attachmentCount: 0,
+      },
+      {
+        kind: 'notice',
+        key: 'notice',
+        notice: { id: 'notice', severity: 'error', message: 'Problem' },
+      },
+      {
+        kind: 'activity',
+        name: 'compaction',
+        key: 'activity',
+        label: 'Compacting',
+        status: 'running',
+      },
+      { ...tool('native'), name: 'native:claude:Read' },
+      {
+        kind: 'child',
+        key: 'child',
+        label: 'Child',
+        status: 'completed',
+        statusLabel: null,
+        done: true,
+        childSessionId: 'child',
+        frameId: null,
+        brief: null,
+        items: [tool('inside')],
+      },
+    ];
+    for (const boundary of boundaries) {
+      const last = tool('last');
+      expect(groupConsecutiveAgentTools([first, boundary, last])).toEqual([
+        first,
+        boundary,
+        last,
+      ]);
+    }
+    expect(groupConsecutiveAgentTools([first])).toEqual([first]);
+    expect(groupConsecutiveAgentTools([tool('other-turn')])).toEqual([
+      tool('other-turn'),
+    ]);
+  });
+
+  it('retains errors before successful calls in order without mutating the scope', () => {
+    const items = [
+      { ...tool('failed'), status: 'failed' as const, detail: 'Unavailable' },
+      tool('success'),
+    ];
+    const snapshot = structuredClone(items);
+    expect(groupConsecutiveAgentTools(items)).toMatchObject([
+      { items: snapshot },
+    ]);
+    expect(items).toEqual(snapshot);
   });
 });

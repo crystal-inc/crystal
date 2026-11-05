@@ -1,3 +1,4 @@
+import { mayRecoverProductAccess } from './productAccessFailure';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { productAccessSchema, type ProductAccess } from '@repo/api-contracts';
@@ -5,7 +6,6 @@ import type { ProductAuthService } from '@/composition';
 import { getClientHost } from '@/platform';
 import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
 import { createProductAccessApi } from './productAccessApi';
-import { isTransientProductAccessFailure } from './productAccessFailure';
 import {
   ProductAccessProvider,
   type ProductRuntimeContext,
@@ -33,7 +33,7 @@ export function ProductAccessBoundary({
     let alive = true,
       epoch = 0,
       controller: AbortController | undefined;
-    let latest: ProductAccess | undefined;
+    let latest: { access: ProductAccess; sessionId: string } | undefined;
     const refresh = async () => {
       const ticket = ++epoch;
       controller?.abort();
@@ -50,7 +50,7 @@ export function ProductAccessBoundary({
         if (!owns()) return;
         if (access.userId !== principal.principal.userId)
           throw new Error('Product access belongs to another account');
-        if (latest && BigInt(access.revision) < BigInt(latest.revision))
+        if (latest && BigInt(access.revision) < BigInt(latest.access.revision))
           throw new Error('Product access revision went backwards');
         const local = getClientHost().localLibrary;
         if (local) {
@@ -74,32 +74,36 @@ export function ProductAccessBoundary({
           throw new Error('Product account changed');
         if (
           !latest ||
-          latest.revision !== access.revision ||
-          latest.edition !== access.edition
+          latest.access.revision !== access.revision ||
+          latest.access.edition !== access.edition ||
+          latest.sessionId !== now.principal.sessionId
         )
-          latest = access;
+          latest = { access, sessionId: now.principal.sessionId };
         transitions?.verified();
-        setState({ access: latest });
+        setState({ access: latest.access });
       } catch (error) {
         if (!alive || ticket !== epoch || current.signal.aborted) return;
-        // A periodic re-check that fails transiently (a server error, the
-        // network) keeps the access already verified: replacing it would
-        // unmount every product service and reopen the workspace, and the
-        // next check runs on the interval, on focus or when back online.
+        const owner = auth.session.getSnapshot();
+        // A transport outage cannot replace a still-verified runtime and abort its local work.
         if (
           latest &&
-          auth.session.getSnapshot().status === 'authenticated' &&
-          isTransientProductAccessFailure(error)
-        )
+          owner.status === 'authenticated' &&
+          owner.principal.userId === latest.access.userId &&
+          owner.principal.sessionId === latest.sessionId &&
+          owner.expiresAt > Date.now() &&
+          mayRecoverProductAccess(error, 'verified-runtime')
+        ) {
+          setState({ access: latest.access });
           return;
+        }
+        // A denied or invalid proof cannot be resurrected by a later network failure.
+        latest = undefined;
         setState({
-            error:
-              error instanceof Error
-                ? error
-                : new Error('Could not verify product access', {
-                    cause: error,
-                  }),
-          });
+          error:
+            error instanceof Error
+              ? error
+              : new Error('Could not verify product access', { cause: error }),
+        });
       }
     };
     const changed = () => void refresh();

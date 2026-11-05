@@ -23,9 +23,20 @@ import { projectedSceneGraph } from '../../rendering/helpers/projectedSceneGraph
 import {
   instanceAwareNodeBounds,
   instanceEffectiveHitBox,
+  type RendererSceneRead,
 } from '../../selection/projectSceneSelection';
 
+import {
+  createInstanceTextLayoutProjection,
+  instanceLayoutNodeProjector,
+  type InstanceTextLayoutProjection,
+} from '../../systems/sceneGeometry/instanceTextLayoutProjection';
+import { textMetricsResourceVersion } from '../../systems/sceneGeometry/textIntrinsicSize';
+
 interface MarqueeScene {
+  readonly textResourceVersion: object | null;
+  readonly textProjection: InstanceTextLayoutProjection | undefined;
+  readonly projectLayoutNode: RendererSceneRead['projectLayoutNode'];
   readonly source: SceneGraphLike;
   readonly version: number;
   readonly presence: GesturePresence | null;
@@ -77,6 +88,7 @@ export class MarqueeSceneQuery {
 
   query(bounds: Bounds): {
     graph: SceneGraphLike;
+    projectLayoutNode: RendererSceneRead['projectLayoutNode'];
     candidateIds: string[];
     nodeBounds: (id: string) => Bounds;
     nodeCorners: (id: string) => ReturnType<typeof getNodeWorldCorners>;
@@ -89,7 +101,9 @@ export class MarqueeSceneQuery {
       !this.scene.current ||
       this.scene.current.source !== source ||
       this.scene.current.version !== version ||
-      this.scene.current.presence !== presence
+      this.scene.current.presence !== presence ||
+      this.scene.current.textResourceVersion !== this.textResourceVersion() ||
+      (this.scene.current.textProjection?.deferredInstanceIds.size ?? 0) > 0
     ) {
       this.scope.clear();
       this.scene.current = this.capture(source, version, presence);
@@ -101,6 +115,7 @@ export class MarqueeSceneQuery {
         : this.scene.current.index.search(bounds);
     return {
       graph: this.scene.current.graph,
+      projectLayoutNode: this.scene.current.projectLayoutNode,
       candidateIds: extra?.length ? [...indexed, ...extra] : indexed,
       nodeBounds: this.scene.current.nodeBounds,
       nodeCorners: this.scene.current.nodeCorners,
@@ -124,16 +139,24 @@ export class MarqueeSceneQuery {
     version: number,
     presence: GesturePresence | null,
   ): MarqueeScene {
+    const textProjection = createInstanceTextLayoutProjection(
+      this.context.getTextLayoutMetricsProvider?.(),
+    );
+    const projectLayoutNode = instanceLayoutNodeProjector(textProjection);
+    const textResourceVersion = this.textResourceVersion();
     const local = this.context.localScene;
     if ((!local || local.isEmpty()) && !presence?.overrides.size) {
       return {
         source,
         version,
         presence,
+        textResourceVersion,
+        textProjection,
+        projectLayoutNode,
         graph: source,
         index: this.context.spatialIndex,
-        nodeBounds: this.cachedBounds(source),
-        nodeCorners: this.worldCorners(source),
+        nodeBounds: this.cachedBounds(source, projectLayoutNode),
+        nodeCorners: this.worldCorners(source, projectLayoutNode),
         selectionMode: (node) => this.selectionMode(source, node),
       };
     }
@@ -184,6 +207,7 @@ export class MarqueeSceneQuery {
     });
     const index = new SpatialIndex();
     const input = {
+      projectLayoutNode,
       pageId: this.context.state.getActivePageId(),
       graph,
       components: this.context.state.getComponentIndex(),
@@ -200,12 +224,20 @@ export class MarqueeSceneQuery {
       source,
       version,
       presence,
+      textResourceVersion,
+      textProjection,
+      projectLayoutNode,
       graph,
       index,
-      nodeBounds: this.cachedBounds(graph),
-      nodeCorners: this.worldCorners(graph),
+      nodeBounds: this.cachedBounds(graph, projectLayoutNode),
+      nodeCorners: this.worldCorners(graph, projectLayoutNode),
       selectionMode: (node) => this.selectionMode(graph, node),
     };
+  }
+
+  private textResourceVersion(): object | null {
+    const provider = this.context.getTextLayoutMetricsProvider?.();
+    return provider ? textMetricsResourceVersion(provider) : null;
   }
 
   private selectionMode(
@@ -221,8 +253,12 @@ export class MarqueeSceneQuery {
   }
 
   /** Instances share the effective placed box used by body hit testing. */
-  private worldCorners(graph: SceneGraphLike): MarqueeScene['nodeCorners'] {
+  private worldCorners(
+    graph: SceneGraphLike,
+    projectLayoutNode: RendererSceneRead['projectLayoutNode'],
+  ): MarqueeScene['nodeCorners'] {
     const effectiveBox = instanceEffectiveHitBox({
+      projectLayoutNode,
       pageId: this.context.state.getActivePageId(),
       graph,
       components: this.context.state.getComponentIndex(),
@@ -240,9 +276,13 @@ export class MarqueeSceneQuery {
 
   /** Lazy per-gesture bounds: untouched nodes cost nothing. The enclosing
    * capture is discarded on source, component, overlay or presence changes. */
-  private cachedBounds(graph: SceneGraphLike): (id: string) => Bounds {
+  private cachedBounds(
+    graph: SceneGraphLike,
+    projectLayoutNode: RendererSceneRead['projectLayoutNode'],
+  ): (id: string) => Bounds {
     const preciseBounds = instanceAwareNodeBounds(
       {
+        projectLayoutNode,
         pageId: this.context.state.getActivePageId(),
         graph,
         components: this.context.state.getComponentIndex(),

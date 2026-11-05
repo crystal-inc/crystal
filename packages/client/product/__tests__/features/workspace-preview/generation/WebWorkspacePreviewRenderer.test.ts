@@ -5,12 +5,20 @@ import {
   installWorkspaceImageStoreProvider,
 } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { prepareCandidateRenderGeometryReadWithMetrics } from '@repo/renderer/render-core/candidateRenderGeometry';
+import { LocalScene } from '@repo/engine/scene';
+import {
+  DeltaSerializerV2,
+  type InstanceOverrideResolutionContext,
+} from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { computeImageHash } from '@repo/shared';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { localLibraryFixture } from '../../workspace-runtime/_library';
 import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
 import { workspacePreviewCheckpoint } from '@/features/workspace-preview/lifecycle/connectWorkspacePreviewLifecycle';
 import { createProductServices } from '@/createProductServices';
+import { installClientHost } from '@/platform';
 import { registerImportedWorkspace } from '@/features/workspace-catalog/application/registerImportedWorkspace';
 import { DefaultWorkspacePreviewGenerator } from '@/features/workspace-preview/generation/DefaultWorkspacePreviewGenerator';
 import { createWorkspacePreviewSource } from '@/features/workspace-preview/generation/workspacePreviewSource';
@@ -19,7 +27,11 @@ import {
   WebWorkspacePreviewRenderer,
   type WebWorkspacePreviewRendererDependencies,
 } from '@/features/workspace-preview/generation/WebWorkspacePreviewRenderer';
-import { renderWorkspacePreviewJob } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
+import { createPreviewHostLease } from '@/features/workspace-preview/generation/PreviewHostLease';
+import {
+  renderPreviewPage,
+  renderWorkspacePreviewJob,
+} from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
 import type { PreviewResources } from '@/features/workspace-preview/generation/types';
 import {
   WORKSPACE_PREVIEW_HEIGHT,
@@ -76,6 +88,7 @@ function createFixture(
         statuses.delete(id);
         return 16;
       }),
+      _export_take_geometry: () => 0,
       _export_take_len: vi.fn(() => takeLen.value),
       _export_node_pdf: vi.fn(() => 16),
       _export_node_pdf_begin: vi.fn(() => 0x80000000),
@@ -90,6 +103,22 @@ function createFixture(
       _export_node_pdf_report_len: vi.fn(() => 0),
       HEAPU8: heap,
     },
+    textLayoutMetrics: vi.fn(
+      (
+        _document: Uint8Array,
+        width: number,
+        height: number,
+        revision: number,
+      ) => {
+        const bytes = new Uint8Array(28);
+        const view = new DataView(bytes.buffer);
+        view.setUint32(0, 1, true);
+        view.setUint32(4, revision, true);
+        view.setFloat32(8, width, true);
+        view.setFloat32(12, height, true);
+        return bytes;
+      },
+    ),
     isContextLost: vi.fn(() => false),
     registerAsset: vi.fn(),
     registerFont: vi.fn(),
@@ -120,7 +149,10 @@ function createFixture(
     // sibling dependencies below use.
     loadRenderCore: vi.fn(() => Promise.resolve(host as never)),
     createEphemeralFromSnapshot: vi.fn(() => Promise.resolve(clone as never)),
-    createLocalScene: vi.fn(() => ({}) as never),
+    createLocalScene: vi.fn((graph) => new LocalScene(graph)),
+    prepareGeometry: vi.fn<
+      WebWorkspacePreviewRendererDependencies['prepareGeometry']
+    >((graph) => ({ ok: true, graph })),
     createSerializer: vi.fn(() => serializer as never),
     collectResources: vi.fn(async () => ({
       images: [{ src: 'image-1', bytes: new Uint8Array([1]) }],
@@ -148,6 +180,7 @@ describe('WebWorkspacePreviewRenderer', () => {
   function nativeFixture() {
     return createFixture({
       createEphemeralFromSnapshot: WorkspaceDoc.createEphemeralFromSnapshot,
+      prepareGeometry: prepareCandidateRenderGeometryReadWithMetrics,
       collectResources: (doc, page) =>
         collectPreviewResources(doc, page, {
           ensureResident: async () => {},
@@ -155,6 +188,207 @@ describe('WebWorkspacePreviewRenderer', () => {
         }),
     });
   }
+  it.each([false, true])(
+    'renders component overrides after the source closes, cross-page=%s',
+    async (crossPage) => {
+      const doc = await WorkspaceDoc.createEphemeral({
+        workspaceId: 'preview-component',
+        backend: 'yjs',
+      });
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const variant = createNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
+      const set = createNode('frame', {
+        componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+      });
+      const instance = createNode('frame', {
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [],
+              property: {
+                kind: 'component-field',
+                component: 'transform',
+                path: ['width'],
+              },
+              value: { kind: 'value', value: 240 },
+            },
+          ],
+        },
+      });
+      graph.addNode(set);
+      graph.addNode(variant, set.id);
+      const targetId = crossPage
+        ? doc.addPage('Instances')
+        : doc.getPages()[0]!.id;
+      const target = doc.getPages().find((page) => page.id === targetId)!;
+      target.sceneGraph.addNode(instance);
+      const checkpoint = doc.captureSnapshot();
+      await doc.destroy();
+      const fixture = nativeFixture();
+      fixture.dependencies.createLocalScene = (graph) => new LocalScene(graph);
+      fixture.dependencies.createSerializer = (
+        graph,
+        local,
+        resolution?: InstanceOverrideResolutionContext,
+      ) => new DeltaSerializerV2(graph, local, resolution);
+      const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+      try {
+        await expect(
+          renderer.render({
+            ...request,
+            snapshot: checkpoint,
+            pageId: target.id,
+          }),
+        ).resolves.toMatchObject({ mimeType: 'image/jpeg' });
+        expect(fixture.host.applyDeltas).toHaveBeenCalledOnce();
+      } finally {
+        await renderer.destroy();
+      }
+    },
+  );
+
+  it('frames the computed height of a hugging layout instead of its authored placeholder', async () => {
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'preview-hug',
+      backend: 'yjs',
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const root = createNode('frame', {
+      transform: { width: 100, height: 10 },
+      children: {
+        clipContent: true,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'vertical',
+          distribution: { mode: 'packed', gap: 0 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+        },
+      },
+    });
+    graph.addNode(root);
+    for (let i = 0; i < 2; i++)
+      graph.addNode(
+        createNode('rect', {
+          transform: { width: 100, height: 80 },
+        }),
+        root.id,
+      );
+    const snapshot = doc.captureSnapshot();
+    await doc.destroy();
+    const fixture = nativeFixture();
+    fixture.dependencies.createLocalScene = (graph) => new LocalScene(graph);
+    fixture.dependencies.createSerializer = (graph, local, resolution) =>
+      new DeltaSerializerV2(graph, local, resolution);
+    fixture.dependencies.resolveViewport = (graph) => {
+      expect(graph.getNode(root.id)!.components.transform.height).toBe(160);
+      return { x: 0, y: 0, scale: 1 };
+    };
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    try {
+      await renderer.render({ ...request, snapshot });
+    } finally {
+      await renderer.destroy();
+    }
+  });
+
+  it('uses registered host fonts to prepare each bake without changing the worker replica', async () => {
+    const document = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'preview-replica',
+    });
+    const page = document.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const root = createNode('frame', {
+      transform: { width: 100, height: 10 },
+      children: {
+        clipContent: true,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'vertical',
+          distribution: { mode: 'packed', gap: 0 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+        },
+      },
+    });
+    graph.addNode(root);
+    const text = createNode('text', { transform: { width: 1, height: 1 } });
+    text.components.text!.autoResize = 'auto-both';
+    graph.addNode(text, root.id);
+    const fixture = nativeFixture();
+    fixture.dependencies.createSerializer = (
+      graph,
+      local,
+      resolution,
+      metrics,
+    ) =>
+      new DeltaSerializerV2(
+        graph,
+        local,
+        resolution,
+        undefined,
+        undefined,
+        metrics,
+      );
+    fixture.dependencies.collectResources = async () => ({
+      images: [],
+      fonts: [
+        {
+          family: 'Inter',
+          weight: 400,
+          italic: false,
+          bytes: new Uint8Array([9]),
+        },
+      ],
+    });
+    fixture.host.textLayoutMetrics.mockImplementation(
+      (_document, _width, _height, revision) => {
+        expect(fixture.host.registerFont).toHaveBeenCalledWith(
+          1,
+          1,
+          new Uint8Array([9]),
+          { weight: 400, italic: false },
+        );
+        const bytes = new Uint8Array(28),
+          view = new DataView(bytes.buffer);
+        view.setUint32(0, 1, true);
+        view.setUint32(4, revision, true);
+        view.setFloat32(8, 100, true);
+        view.setFloat32(12, 80, true);
+        return bytes;
+      },
+    );
+    fixture.dependencies.resolveViewport = (read) => {
+      expect(read.getNode(root.id)!.components.transform.height).toBe(80);
+      return { x: 0, y: 0, scale: 1 };
+    };
+    const lease = createPreviewHostLease(fixture.dependencies);
+    const version = graph.getVersion();
+    try {
+      for (let bake = 0; bake < 2; bake++) {
+        await renderPreviewPage({
+          document,
+          page,
+          framing: request,
+          background: request.background,
+          dependencies: fixture.dependencies,
+          hostLease: lease,
+          signal: new AbortController().signal,
+        });
+        expect(graph.getVersion()).toBe(version);
+        expect(graph.getNode(root.id)!.components.transform.height).toBe(10);
+        expect(graph.getNode(text.id)!.components.transform.height).toBe(1);
+      }
+      expect(fixture.host.textLayoutMetrics).toHaveBeenCalled();
+    } finally {
+      lease.destroy();
+      await document.destroy();
+    }
+  });
+
   it('renders a native checkpoint after its source closes without consulting cloud images of the same id', async () => {
     const lib = localLibraryFixture();
     const documents = createWorkspaceDocumentService({
@@ -193,6 +427,39 @@ describe('WebWorkspacePreviewRenderer', () => {
   });
 
   it('keeps the native image origin through the actual catalog repair generator and snapshot clone', async () => {
+    const releaseHost = installClientHost({
+      navigation: {
+        currentPath: () => '/',
+        currentQuery: () => '',
+        currentHash: () => '',
+        replace: () => {},
+        push: () => {},
+        back: () => {},
+        forward: () => {},
+        subscribe: () => () => {},
+      },
+      files: {
+        save: async () => 'saved',
+        pickFiles: async () => ({ status: 'cancelled' }),
+      },
+      renderer: {
+        kind: 'native',
+        createHost: () => {
+          throw new Error(
+            'The visible renderer must not serve catalog previews',
+          );
+        },
+      },
+      detachedRenderer: {
+        createSession: () => {
+          throw new Error(
+            'The candidate renderer must not serve catalog previews',
+          );
+        },
+      },
+      configureViewport: () => () => {},
+      sessionCarrier: { kind: 'cookie' },
+    });
     const lib = localLibraryFixture(crypto.randomUUID(), false);
     const services = createProductServices({
       context: {
@@ -255,6 +522,7 @@ describe('WebWorkspacePreviewRenderer', () => {
       await imported?.dispose();
       await catalog.destroy();
       await services.dispose?.();
+      releaseHost();
     }
   });
   it('bakes every card through one drawing context', async () => {

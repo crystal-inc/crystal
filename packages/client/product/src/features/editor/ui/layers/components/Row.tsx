@@ -20,6 +20,7 @@ import {
   useCanvasPorts,
   useCanvasSelectionStore,
 } from '@/features/editor/core/hooks/useCanvasState';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
@@ -76,6 +77,7 @@ export function LayersRow({
   setSize,
 }: LayersRowProps) {
   const ports = useCanvasPorts();
+  const session = useOptionalCanvasSession();
   const context = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
@@ -212,7 +214,7 @@ export function LayersRow({
               onPointerDown={(e) => e.stopPropagation()}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                if (nodeId !== null) focusNodes([nodeId], ports);
+                if (nodeId !== null) focusNodes([nodeId], ports, session);
               }}
             >
               <Icon size={12} {...iconProps} />

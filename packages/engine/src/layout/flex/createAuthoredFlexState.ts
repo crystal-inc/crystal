@@ -4,6 +4,7 @@ import type {
   AuthoredFlexItemState,
   AuthoredFlexState,
   FlexSourceProvenance,
+  FlexLayout,
 } from './types';
 import { resolveCurrentLayoutBox } from './resolveCurrentLayoutBox';
 
@@ -25,6 +26,7 @@ function createFlexState(
   dependencyPolicy: FlexDependencyPolicy,
   effectiveContainerVisible = container.components.appearance.visible,
   baselineOffsets: ReadonlyMap<string, number | null | undefined> = new Map(),
+  parentLayout: FlexLayout | null = null,
 ): AuthoredFlexState | null {
   const flexLayout = container.components.children?.flexLayout;
   if (!flexLayout) return null;
@@ -32,13 +34,26 @@ function createFlexState(
   const flowChildren = effectiveContainerVisible
     ? children.filter(isCurrentFlexFlowChild)
     : [];
+  const sizing = { ...flexLayout.sizing };
+  // A parent-allocated axis is definite for this occurrence's descendants.
+  // Preserve authored Hug so it resumes if the node leaves that flow.
+  if (
+    dependencyPolicy === 'preserve-container-snapshot' &&
+    effectiveContainerVisible &&
+    parentLayout &&
+    isCurrentFlexFlowChild(container)
+  ) {
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      if (
+        container.components.layoutChild?.sizing[axis] === 'fill' &&
+        (!parentLayout.wrap || parentLayout.direction === axis)
+      )
+        sizing[axis] = 'fixed';
+    }
+  }
   const horizontal = flexLayout.direction === 'horizontal';
-  const mainSizing = horizontal
-    ? flexLayout.sizing.horizontal
-    : flexLayout.sizing.vertical;
-  const crossSizing = horizontal
-    ? flexLayout.sizing.vertical
-    : flexLayout.sizing.horizontal;
+  const mainSizing = horizontal ? sizing.horizontal : sizing.vertical;
+  const crossSizing = horizontal ? sizing.vertical : sizing.horizontal;
   const mainAxis = horizontal ? 'horizontal' : 'vertical';
   const crossAxis = horizontal ? 'vertical' : 'horizontal';
   const wrappedCrossFill =
@@ -116,7 +131,6 @@ function createFlexState(
   });
 
   const containerLayoutBox = resolveCurrentLayoutBox(container);
-  const sizing = { ...flexLayout.sizing };
   if (dependencyPolicy === 'preserve-container-snapshot') {
     if (mainFillUnderHug || automaticDistributionUnderHug) {
       sizing[mainAxis] = 'fixed';
@@ -163,6 +177,9 @@ export function createAuthoredFlexState(
 
 /**
  * Decode an effective runtime occurrence without mutating its authored source.
+ * Parent-driven Fill makes that axis definite for nested layout, even when
+ * the container itself authors Hug. Supply the effective parent layout for
+ * occurrences that participate in an enclosing flow.
  * Visibility, variable modes, and instance overrides can reactivate a dormant
  * Fill/Auto dependency after the persisted graph was validated. In that case
  * the current snapshot supplies the otherwise missing definite size: the
@@ -175,6 +192,7 @@ export function createRuntimeFlexState(
   provenance: FlexSourceProvenance,
   effectiveContainerVisible = container.components.appearance.visible,
   baselineOffsets: ReadonlyMap<string, number | null | undefined> = new Map(),
+  parentLayout: FlexLayout | null = null,
 ): AuthoredFlexState | null {
   return createFlexState(
     container,
@@ -183,5 +201,6 @@ export function createRuntimeFlexState(
     'preserve-container-snapshot',
     effectiveContainerVisible,
     baselineOffsets,
+    parentLayout,
   );
 }

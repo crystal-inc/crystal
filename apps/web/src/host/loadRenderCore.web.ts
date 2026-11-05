@@ -219,6 +219,15 @@ export interface RenderCoreModule {
     contentsOnly: number,
     textWorkingBytes: number,
   ) => number;
+  _export_selection: (
+    idsPtr: number,
+    idsLen: number,
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: number,
+    textWorkingBytes: number,
+  ) => number;
   _export_region: (
     viewportX: number,
     viewportY: number,
@@ -233,6 +242,7 @@ export interface RenderCoreModule {
   _export_cancel: (id: number) => void;
   _export_take: (id: number) => number;
   _export_take_len: () => number;
+  _export_take_geometry: () => number;
   // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
   // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`

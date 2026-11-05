@@ -1,6 +1,6 @@
 use render_core::export::pdf::PdfTerminalStatus;
 use render_core::render::engine::{
-    ExportOutcome, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportRequest,
+    ExportOutcome, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportRequest, SelectionExportRequest, MAX_SELECTION_EXPORT_ROOTS,
 };
 use render_core::render::FrameType;
 
@@ -9,6 +9,7 @@ use super::state::{with_state_detached, with_state_mut};
 
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
+static mut EXPORT_GEOMETRY: Option<[i32; 4]> = None;
 static mut EXPORT_NODE_PDF_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_REPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_STATUS: i32 = 0;
@@ -29,6 +30,42 @@ pub extern "C" fn export_node(
             state.begin_node_export_with_text_budget(
                 NodeExportRequest {
                     node_id: id,
+                    scale,
+                    format,
+                    quality,
+                    contents_only: contents_only != 0,
+                },
+                text_working_bytes as usize,
+            )
+        })
+    })
+}
+
+/// Copy the bounded selected IDs before the addressed job retains its scene revision.
+#[no_mangle]
+pub extern "C" fn export_selection(
+    ids_ptr: *const u32,
+    ids_len: u32,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: u32,
+    text_working_bytes: u32,
+) -> u32 {
+    if ids_ptr.is_null()
+        || ids_ptr.align_offset(std::mem::align_of::<u32>()) != 0
+        || ids_len == 0
+        || ids_len as usize > MAX_SELECTION_EXPORT_ROOTS
+    {
+        return 0;
+    }
+    // The synchronous FFI caller owns this bounded input for this call only.
+    let node_ids = unsafe { std::slice::from_raw_parts(ids_ptr, ids_len as usize) }.to_vec();
+    with_state_mut(|state| {
+        state.map_or(0, |state| {
+            state.begin_selection_export_with_text_budget(
+                SelectionExportRequest {
+                    node_ids,
                     scale,
                     format,
                     quality,
@@ -94,15 +131,19 @@ pub extern "C" fn export_cancel(id: u32) {
 
 #[no_mangle]
 pub extern "C" fn export_take(id: u32) -> *const u8 {
-    let value =
-        with_state_mut(
-            |state| match state.and_then(|state| state.take_export_outcome(id)) {
-                Some(ExportOutcome::Completed(bytes)) => bytes,
-                _ => Vec::new(),
-            },
-        );
-    unsafe { EXPORT_BUF = value };
+    let artifact = with_state_mut(|state| match state.and_then(|state| state.take_export_outcome(id)) {
+        Some(ExportOutcome::Completed(artifact)) => Some(artifact),
+        _ => None,
+    });
+    let (bytes, geometry) = artifact.map_or((Vec::new(), None), |artifact| (artifact.bytes, artifact.node_geometry));
+    unsafe { EXPORT_BUF = bytes; EXPORT_GEOMETRY = geometry; };
     unsafe { (*(&raw const EXPORT_BUF)).as_ptr() }
+}
+
+/// Metadata belongs to the bytes from the immediately preceding addressed take.
+#[no_mangle]
+pub extern "C" fn export_take_geometry() -> *const i32 {
+    unsafe { (*&raw const EXPORT_GEOMETRY).as_ref().map_or(std::ptr::null(), |geometry| geometry.as_ptr()) }
 }
 
 #[no_mangle]

@@ -16,8 +16,7 @@ interface WorkspaceMutationScope {
   close(): void;
 }
 
-/** @internal Owned by WorkspaceActionRunner, and by `propagateChangedValueSourcesInOpenAction`
- * for one call inside a writer's open atomic action. */
+/** @internal Action runners and atomic document reconciliation own the scope lifecycle. */
 export function createWorkspaceMutationContext(
   doc: WorkspaceDoc,
 ): WorkspaceMutationScope {

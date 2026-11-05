@@ -181,8 +181,9 @@ function fixture(
           })),
         inserted: fresh
           .filter((id) => !sectionIds.has(id))
-          .map((nodeId) => ({
+          .map((nodeId, revealStep) => ({
             nodeId,
+            revealStep,
             ancestorIds: source.getAncestorIds?.(nodeId) ?? [],
           })),
       };

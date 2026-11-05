@@ -1,3 +1,7 @@
+import { cardDesign } from '../render-core/delta/_instanceTextDesign';
+import { createTestComponentIndex } from '@repo/engine/testing';
+import { createInstanceLayoutNodeProjector } from '../../src/systems/sceneGeometry/instanceTextLayoutProjection';
+import { type TextLayoutMetricsProvider } from '../../src/text-metrics';
 import { perCornerValue, uniformValue } from '@repo/shared';
 /**
  * Corner-handle gestures operate from projected chrome geometry; there is no
@@ -131,6 +135,52 @@ function pe(type: string, screenX: number, screenY: number): PointerEvent {
 }
 
 describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
+  it.each([0, 45])('hits the measured instance corner knobs at rotation %s without changing stored geometry', (rotation) => {
+    const { ctx } = setup();
+    const { graph, instanceIds } = cardDesign(1);
+    const instanceId = instanceIds[0]!;
+    graph.updateComponent(instanceId, 'transform', { rotation });
+    const components = createTestComponentIndex(graph, 'page');
+    const metrics: TextLayoutMetricsProvider = {
+      internFont: () => 1,
+      measureText: ({ revision }) => ({
+        revision,
+        logicalSize: { width: 120, height: 40 },
+        firstLine: { blockSize: 20, baselineFromTop: 15 },
+      }),
+    };
+    const context: SharedEngineContext = {
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => graph,
+        getComponentIndex: () => components,
+        getSelection: () => nodeSelection([instanceId]),
+      },
+      localScene: new LocalScene(graph),
+      worldTransformCache: new WorldTransformCache(),
+      getTextLayoutMetricsProvider: () => metrics,
+    };
+    const version = graph.getVersion();
+    try {
+      const resolved = resolveSceneTarget({
+        pageId: 'page', graph, components,
+        target: { kind: 'node', nodeId: instanceId },
+        projectLayoutNode: createInstanceLayoutNodeProjector(metrics),
+      })!;
+      expect(resolved.node.components.transform).toMatchObject({ width: 130, height: 50 });
+      const handles = buildResolvedCornerRadiusHitHandles(resolved, context.state.getViewport());
+      expect(handles).toHaveLength(4);
+      const interaction = new CornerRadiusInteraction(context);
+      for (const handle of handles)
+        expect(interaction.hitDistance(handle.screenX, handle.screenY)).toBe(0);
+      expect(graph.getVersion()).toBe(version);
+      expect(graph.getNode(instanceId)!.components.transform).toMatchObject({ width: 30, height: 20 });
+    } finally {
+      graph.destroy();
+    }
+  });
+
   it('starts a gesture from projected corner-handle geometry', () => {
     const { ctx } = setup();
     const handles = buildCornerRadiusHitHandles({

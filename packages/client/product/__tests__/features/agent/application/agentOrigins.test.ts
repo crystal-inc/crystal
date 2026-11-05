@@ -105,7 +105,7 @@ it('captures a fresh new turn while retaining the old pending turn HTTP origin f
   );
   const unsubscribe = service.timelines.subscribe('chat', () => {});
   await vi.waitFor(() =>
-    expect(calls.some((call) => call.path.endsWith('/events'))).toBe(true),
+    expect(calls.some((call) => call.path.endsWith('/eventsMany'))).toBe(true),
   );
   links.remember('https://crystal.test/workspace/file?linkId=replacement');
   await service.listSessions('file');
@@ -145,7 +145,7 @@ it('captures a fresh new turn while retaining the old pending turn HTTP origin f
   await vi.waitFor(() =>
     expect(
       calls
-        .filter((call) => call.path.endsWith('/events'))
+        .filter((call) => call.path.endsWith('/eventsMany'))
         .map((call) => call.link),
     ).toEqual(['first', 'replacement']),
   );

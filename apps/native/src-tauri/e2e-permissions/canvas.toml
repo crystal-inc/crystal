@@ -7,7 +7,7 @@ commands.allow = [
   "set_canvas_resource_budget", "discard_canvas_derived_resources",
   "set_debug_tiles", "set_phantom_check", "register_font", "register_asset",
   "register_asset_rgba", "text_extents", "text_layout_snapshot",
-  "read_frame_metrics", "sample_pixels", "begin_export_node",
+  "read_frame_metrics", "sample_pixels", "begin_export_node", "begin_export_selection",
   "begin_export_region", "await_export", "cancel_export", "export_node_pdf",
   "create_canvas_output", "set_canvas_output_rect", "close_canvas_output",
   "read_canvas_output_geometry", "capture_canvas_window",
@@ -17,7 +17,7 @@ commands.allow = [
   "detached_renderer_seal_resources", "detached_renderer_resize_surface",
   "detached_renderer_set_viewport", "detached_renderer_set_background",
   "detached_renderer_apply_deltas", "detached_renderer_node_export_geometry",
-  "detached_renderer_wait_until_full", "detached_renderer_export_node",
+  "detached_renderer_wait_until_full", "detached_renderer_export_node", "detached_renderer_export_selection",
 ]
 
 [[permission]]

@@ -49,6 +49,7 @@ function wasmTransport(status: number): WasmExportTransport {
     _export_status: () => 0,
     _export_cancel: () => {},
     _export_take: () => 0,
+    _export_take_geometry: () => 0,
     _export_take_len: () => 0,
     _export_node_pdf: () => 0,
     _export_node_pdf_status: () => status,
