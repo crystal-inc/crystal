@@ -96,7 +96,6 @@ Barrel exports from `./src/index.ts`:
 | `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                       | product workspace metadata and visits                                                     |
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`    | native snapshot hydration and Token Set resource mapping                                  |
 | `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources` | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
-| `captureValueSourceResolutions`, `propagateChangedValueSourcesInOpenAction` | re-evaluation of the consumers whose Token dependencies changed, for a writer inside its own open `doc.atomic` (a `.crystal` patch) rather than a `WorkspaceActionRunner` action |
 | `inspectRawWorkspaceUpdateProtection`                                                   | checks raw updates before document persistence                                            |
 | `inspectWorkspaceSnapshot`                                                              | checks a complete state before it becomes a stored document, without building it          |
 
