@@ -1,5 +1,6 @@
 import {
   LOCAL_AGENT_LIMITS,
+  LocalAgentDocumentCommitSchema,
   LocalAgentEditorRequestSchema,
   LocalAgentEditorResultSchema,
   createLocalAgentUpdateAssembler,
@@ -369,13 +370,18 @@ export function createNativeLocalAgentHost(
           seen.add(key);
           const part = payload.part as LocalAgentUpdatePart | undefined;
           const update = part ? agentParts.accept(key, part, bytes) : bytes;
-          if (update)
+          if (payload.commit !== undefined && !update)
+            throw new Error('LOCAL_AGENT_UPDATE_COMMIT_BEFORE_LAST_PART');
+          if (update) {
+            const commit = LocalAgentDocumentCommitSchema.optional().parse(payload.commit);
             deliver({
               kind: 'update',
               documentId,
               update,
+              ...(commit ? { commit } : {}),
               ...(libraryId ? { libraryId } : {}),
             });
+          }
         } else if (payload.kind === 'document-resync-required') {
           const documentId = stringField(payload, 'documentId');
           const libraryId =
@@ -598,7 +604,7 @@ export function createNativeLocalAgentHost(
       });
     },
 
-    async openDocument(documentId, snapshot, libraryId) {
+    async openDocument(documentId, snapshot, libraryId, options) {
       const key = documentKey(documentId, libraryId);
       cancelEditorDocument(key);
       documentOwners.set(key, {});
@@ -609,6 +615,7 @@ export function createNativeLocalAgentHost(
         documentId,
         ...(libraryId ? { libraryId } : {}),
         snapshot: bytesToBase64(snapshot),
+        ...(options?.hosted ? { hosted: true } : {}),
       });
       if (reply.legacyHistoryRetained)
         deliver({

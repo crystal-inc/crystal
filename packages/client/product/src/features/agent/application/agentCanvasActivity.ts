@@ -83,6 +83,8 @@ const LIMIT = 128;
 const CANVAS_LIFECYCLE_KINDS = new Set<AgentSessionEvent['payload']['kind']>([
   'turn.queued',
   'turn.started',
+  'turn.paused',
+  'turn.resumed',
   'turn.completed',
   'turn.failed',
   'turn.cancelled',
@@ -227,7 +229,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       const payload = event.payload;
       if (!CANVAS_LIFECYCLE_KINDS.has(payload.kind)) return;
       const fresh = delivery === 'live' || acceptedTurns.has(owner);
-      if (payload.kind === 'turn.queued' || payload.kind === 'turn.started') {
+      if (payload.kind === 'turn.queued' || payload.kind === 'turn.started' || payload.kind === 'turn.resumed') {
         if (!terminal.has(owner))
           runs.set(owner, {
             key: owner,
@@ -241,13 +243,14 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       } else if (
         payload.kind === 'turn.completed' ||
         payload.kind === 'turn.failed' ||
-        payload.kind === 'turn.cancelled'
+        payload.kind === 'turn.cancelled' ||
+        payload.kind === 'turn.paused'
       ) {
         runs.delete(owner);
         locallyPending.delete(owner);
         acceptedTurns.delete(owner);
-        terminal.add(owner);
-        if (payload.kind !== 'turn.completed') interrupted.add(owner);
+        if (payload.kind !== 'turn.paused') terminal.add(owner);
+        if (payload.kind !== 'turn.completed' && payload.kind !== 'turn.paused') interrupted.add(owner);
         retireWorking(owner);
         while (acceptedTurns.size > LIMIT)
           acceptedTurns.delete(acceptedTurns.values().next().value!);

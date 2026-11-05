@@ -6,6 +6,14 @@ const IMAGE_EXTENSION = /\.(?:jpe?g|png|webp|gif|avif|heic|bmp)$/i;
 
 export function attachmentFromPickedFile(file: PickedFile): AiAttachmentRef {
   const reference = file.localReference;
+  if (file.kind === 'directory' || file.mediaType === 'inode/directory') {
+    return {
+      id: `attachment-${generateId()}`,
+      name: file.name,
+      kind: 'folder',
+      ...(reference ? { path: reference.path } : {}),
+    };
+  }
   return {
     id: `attachment-${generateId()}`,
     name: file.name,

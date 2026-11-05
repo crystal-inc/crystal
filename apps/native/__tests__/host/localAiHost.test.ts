@@ -1,6 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { createNativeLocalAiHost } from '../../src/host/localAiHost';
 
+vi.mock('@tauri-apps/api/core', () => ({
+  convertFileSrc: (path: string, protocol: string) =>
+    `${protocol}://localhost/${path}`,
+}));
+
 const assignment = {
   fence: {
     assignmentId: 'assignment-1',
@@ -979,3 +984,53 @@ it.each([
     }
   },
 );
+
+it('returns directory metadata without a preview URL or external-open affordance', async () => {
+  const file = {
+    deviceId: 'device-1',
+    path: '/Users/test/references',
+    name: 'references',
+    mediaType: 'inode/directory',
+    byteLength: 0,
+    modifiedAt: 1000,
+  };
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_ai_file'
+      ? {
+          file,
+          canOpenExternally: false,
+        }
+      : null,
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await host.bindPrincipal('user-1');
+  expect(
+    await host.localFile!({ action: 'register', path: file.path, kind: 'directory' }),
+  ).toEqual(file);
+});
+
+it('retains ordinary file preview tokens and native-open metadata', async () => {
+  const file = {
+    deviceId: 'device-1',
+    path: '/Users/test/reference.png',
+    name: 'reference.png',
+    mediaType: 'image/png',
+    byteLength: 100,
+    modifiedAt: 1000,
+  };
+  const token = '00000000-0000-4000-8000-000000000000';
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_ai_file'
+      ? { file, token, canOpenExternally: true }
+      : null,
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await host.bindPrincipal('user-1');
+  expect(
+    await host.localFile!({ action: 'register', path: file.path }),
+  ).toEqual({
+    ...file,
+    previewUrl: `crystal-file://localhost/${token}?mtime=1000`,
+    canOpenExternally: true,
+  });
+});

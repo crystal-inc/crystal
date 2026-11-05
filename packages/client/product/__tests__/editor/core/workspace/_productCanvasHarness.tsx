@@ -803,7 +803,10 @@ export async function openWorkspaceMenu(
   );
 }
 
-export function persistedProduct(docs: readonly WorkspaceDoc[]) {
+export function persistedProduct(
+  docs: readonly WorkspaceDoc[],
+  { primaryLayout = false }: { primaryLayout?: boolean } = {},
+) {
   const { catalog } = createFakeWorkspaceCatalog();
   const summaries: WorkspaceSummary[] = docs.map((doc, index) => ({
     id: doc.id as WorkspaceId,
@@ -858,7 +861,7 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
   return (
     <ProductApp
       composition={createTestProductComposition({
-        screens: { editor: RoutedEditor },
+        screens: primaryLayout ? {} : { editor: RoutedEditor },
         services: {
           ...local,
           auth: signedInProductAuth(),

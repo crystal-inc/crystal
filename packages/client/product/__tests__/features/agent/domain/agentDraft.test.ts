@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { canvasReference } from '@repo/api-contracts';
+import { splitAgentMessageMentions } from '@/features/agent/domain/agentMessageMentions';
 import {
   agentDraftText,
   agentMessageText,
@@ -29,9 +31,7 @@ it('removes every use of a removed file without changing other draft content', (
   ).toBe('A  B [[attachment:b]] C ');
 });
 
-it('renders only explicitly mapped message aliases and appends unmentioned files', async () => {
-  const { splitAgentMessageMentions } =
-    await import('@/features/agent/domain/agentMessageMentions');
+it('renders only explicitly mapped message aliases and appends unmentioned files', () => {
   const file = {
     id: 'F2',
     name: 'file [name].txt',
@@ -56,4 +56,22 @@ it('preserves readable clipboard text independently of compact message aliases',
     'Use [1: photo.png]',
   );
   expect(agentMessageText('Use [[attachment:a]]', files)).toBe('Use [F1]');
+});
+
+it('restores a canvas reference and a file reference from the same sent message', () => {
+  const canvas = { label: 'Hero [F1]', nodeIds: ['hero (wide)', 'footer'] };
+  const file = { id: 'a', name: 'brief.pdf', kind: 'file' as const };
+  const mention = {
+    id: 'F1',
+    name: file.name,
+    kind: file.kind,
+    source: { kind: 'attachment' as const, attachmentId: 'uploaded' },
+  };
+  const draft = `Compare ${canvasReference(canvas)} with [[attachment:a]].`;
+  expect(agentDraftText(draft, [file])).toBe(
+    'Compare [Hero [F1]] with [1: brief.pdf].',
+  );
+  expect(
+    splitAgentMessageMentions(agentMessageText(draft, [file]), [mention]),
+  ).toEqual(['Compare ', canvas, ' with ', mention, '.']);
 });

@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Slice, Schema, type Node as ProseMirrorNode } from 'prosemirror-model';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, splitBlock } from 'prosemirror-commands';
@@ -20,7 +20,12 @@ import {
   agentDraftText,
   attachmentReference,
   splitAgentDraft,
+  type CanvasReferenceDraftState,
 } from '@/features/agent/domain/agentDraft';
+import { canvasReference, type CanvasReference } from '@repo/api-contracts';
+import { AiInlineCanvasReference } from '../inline/AiInlineCanvasReference';
+import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { type ResolveAttachmentPreview } from '../AiAttachmentTrigger';
 import { AiInlineAttachment } from '../AiInlineAttachment';
 import {
@@ -30,13 +35,21 @@ import {
   hasChatClipboardNodes,
 } from '../clipboard/chatClipboardNodes';
 import {
-  captureAttachmentNodes,
-  restoreAttachmentNodes,
-} from '../clipboard/attachmentClipboard';
+  captureComposerClipboard,
+  restoreComposerClipboard,
+} from '../clipboard/composerClipboard';
 import './AiPromptEditor.css';
 
+const PROVISIONAL_CANVAS_REFERENCE = 'provisionalCanvasReference';
+
 export interface AiPromptEditorHandle {
-  focus(): void;
+  focus(position?: 'end'): void;
+  updateCanvasReference(
+    reference: CanvasReference | null,
+    restoring?: boolean,
+  ): void;
+  commitCanvasReference(): void;
+  markSubmitted(): void;
   removeAttachment(id: string): boolean;
   insertAttachments(
     attachments: readonly AiAttachmentRef[],
@@ -50,14 +63,38 @@ interface Props {
   attachments: readonly AiAttachmentRef[];
   onChange(value: string): void;
   onDraftAttachmentsChange?(attachments: readonly AiAttachmentRef[]): void;
-  onAttachFiles(files: readonly PickedFile[]): readonly AiAttachmentRef[];
+  onAttachFiles?(files: readonly PickedFile[]): readonly AiAttachmentRef[];
   inputRef?: Ref<AiPromptEditorHandle>;
+  canvasReferenceState?: CanvasReferenceDraftState;
   autoFocus?: boolean;
   disabled: boolean;
   placeholder: string;
   descriptionId?: string;
   onKeyDown: KeyboardEventHandler<HTMLDivElement>;
   onBlur(): void;
+}
+
+function referenceNodeSpec(
+  type: string,
+  attrs: Record<string, { default?: unknown }>,
+  label: (node: ProseMirrorNode) => string,
+) {
+  return {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    selectable: true,
+    attrs,
+    toDOM: (node: ProseMirrorNode) =>
+      chatClipboardNodeDOM({ type, attrs: node.attrs, text: label(node) }),
+    parseDOM: [
+      {
+        tag: `span${CHAT_CLIPBOARD_NODE_SELECTOR}`,
+        getAttrs: (element: HTMLElement) =>
+          parseChatClipboardNode(element, type),
+      },
+    ],
+  };
 }
 
 const schema = new Schema({
@@ -70,27 +107,49 @@ const schema = new Schema({
       parseDOM: [{ tag: 'p' }],
     },
     text: { group: 'inline' },
-    attachment: {
-      inline: true,
-      group: 'inline',
-      atom: true,
-      selectable: true,
-      attrs: { id: {}, file: { default: null } },
-      toDOM: (node) =>
-        chatClipboardNodeDOM({
-          type: 'attachment',
-          attrs: node.attrs,
-          text: node.attrs.file?.name ?? '',
-        }),
-      parseDOM: [
-        {
-          tag: `span${CHAT_CLIPBOARD_NODE_SELECTOR}`,
-          getAttrs: (element) => parseChatClipboardNode(element, 'attachment'),
-        },
-      ],
+    attachment: referenceNodeSpec(
+      'attachment',
+      { id: {}, file: { default: null } },
+      (node) => node.attrs.file?.name ?? '',
+    ),
+    canvasReference: {
+      ...referenceNodeSpec(
+        'canvasReference',
+        { reference: {}, documentKey: { default: null } },
+        (node) => node.attrs.reference.label,
+      ),
+      selectable: false,
     },
   },
 });
+
+function stepOverCanvasReference(direction: -1 | 1, extend = false): Command {
+  return (state, dispatch, view) => {
+    const selection = state.selection;
+    if (
+      view?.composing ||
+      !(selection instanceof TextSelection) ||
+      (!extend && !selection.empty)
+    )
+      return false;
+    const { $head } = selection;
+    const node = direction === -1 ? $head.nodeBefore : $head.nodeAfter;
+    if (node?.type !== schema.nodes.canvasReference) return false;
+    const head = $head.pos + direction * node.nodeSize;
+    dispatch?.(
+      state.tr
+        .setSelection(
+          TextSelection.create(
+            state.doc,
+            extend ? selection.anchor : head,
+            head,
+          ),
+        )
+        .scrollIntoView(),
+    );
+    return true;
+  };
+}
 
 function draftDocument(
   value: string,
@@ -104,19 +163,34 @@ function draftDocument(
         splitAgentDraft(line).map((part) =>
           typeof part === 'string'
             ? schema.text(part)
-            : schema.nodes.attachment.create({
-                id: part.id,
-                file: files.find((file) => file.id === part.id) ?? null,
-              }),
+            : 'canvas' in part
+              ? schema.nodes.canvasReference.create({ reference: part.canvas })
+              : schema.nodes.attachment.create({
+                  id: part.id,
+                  file: files.find((file) => file.id === part.id) ?? null,
+                }),
         ),
       ),
     ),
   );
 }
+function serializeReference(node: ProseMirrorNode): string {
+  return node.type === schema.nodes.canvasReference
+    ? canvasReference(node.attrs.reference)
+    : attachmentReference(node.attrs.id);
+}
+
 function draftText(doc: ProseMirrorNode): string {
-  return doc.textBetween(0, doc.content.size, '\n', (node) =>
-    attachmentReference(node.attrs.id),
-  );
+  return doc.textBetween(0, doc.content.size, '\n', serializeReference);
+}
+
+function provisionalReference(state: EditorState, position: number) {
+  const node = state.doc.nodeAt(position);
+  if (node?.type !== schema.nodes.canvasReference) return null;
+  return {
+    offsetFromEnd: state.doc.content.size - position,
+    baseText: draftText(state.tr.delete(position, position + node.nodeSize).doc),
+  };
 }
 
 function pickedFiles(
@@ -130,20 +204,56 @@ function pickedFiles(
   }));
 }
 
+function canvasReferenceAt(doc: ProseMirrorNode, position: number) {
+  if (position < 0 || position >= doc.content.size) return undefined;
+  const node = doc.nodeAt(position);
+  if (node?.type !== schema.nodes.canvasReference) return undefined;
+  const reference: CanvasReference = node.attrs.reference;
+  return reference;
+}
+
+function sameCanvasReference(a: CanvasReference, b: CanvasReference): boolean {
+  return (
+    a.nodeIds.length === b.nodeIds.length &&
+    a.nodeIds.every((id) => b.nodeIds.includes(id))
+  );
+}
+
+function hasCanvasReference(
+  doc: ProseMirrorNode,
+  reference: CanvasReference,
+): boolean {
+  let found = false;
+  doc.descendants((node) => {
+    if (found) return false;
+    if (node.type !== schema.nodes.canvasReference) return;
+    found = sameCanvasReference(node.attrs.reference, reference);
+    return false;
+  });
+  return found;
+}
+
 /** ProseMirror owns selection, composition, clipboard and atomic reference undo. */
 export function AiPromptEditor(props: Props) {
-  const latest = useRef(props);
+  const workspace = useOptionalWorkspaceDoc();
+  const documentKey = useAgentDocumentKey(workspace?.id);
+  const latest = useRef({ ...props, workspace, documentKey });
   useLayoutEffect(() => {
-    latest.current = props;
+    latest.current = { ...props, workspace, documentKey };
   });
   const editor = useRef<EditorView | null>(null);
-  const nextAttachmentViewId = useRef(0);
-  const [attachmentViews, setAttachmentViews] = useState<
+  const activeCanvasIds = useRef<readonly string[]>([]);
+  const standaloneCanvasState = useRef<CanvasReferenceDraftState>({
+    submittedIds: null,
+  });
+  const canvasState = () =>
+    latest.current.canvasReferenceState ?? standaloneCanvasState.current;
+  const nextReferenceViewId = useRef(0);
+  const [referenceViews, setReferenceViews] = useState<
     readonly {
       key: string;
       dom: HTMLSpanElement;
-      id: string;
-      file: AiAttachmentRef | null;
+      node: ProseMirrorNode;
     }[]
   >([]);
   const pendingAttachments = useRef<readonly AiAttachmentRef[]>([]);
@@ -191,7 +301,82 @@ export function AiPromptEditor(props: Props) {
     view.focus();
   };
   useImperativeHandle(props.inputRef, () => ({
-    focus: () => editor.current?.focus(),
+    focus: (position) => {
+      const view = editor.current;
+      if (!view) return;
+      if (position === 'end')
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)),
+        );
+      view.focus();
+    },
+    commitCanvasReference: () => {
+      const state = canvasState();
+      const view = editor.current;
+      activeCanvasIds.current = [];
+      if (!state.provisional || !view) return;
+      state.provisional = null;
+      latest.current.onChange(draftText(view.state.doc));
+    },
+    markSubmitted: () => {
+      const state = canvasState();
+      state.provisional = null;
+      state.submittedIds = new Set(activeCanvasIds.current);
+    },
+    updateCanvasReference: (reference, restoring) => {
+      const view = editor.current;
+      if (!view || latest.current.disabled || view.composing) return;
+      activeCanvasIds.current = reference?.nodeIds ?? [];
+      const state = canvasState();
+      const existingPosition = state.provisional
+        ? view.state.doc.content.size - state.provisional.offsetFromEnd
+        : null;
+      const existingReference =
+        existingPosition === null
+          ? undefined
+          : canvasReferenceAt(view.state.doc, existingPosition);
+      const existing = existingReference ? existingPosition : null;
+      if (reference) {
+        const submitted = state.submittedIds;
+        if (
+          submitted?.size === reference.nodeIds.length &&
+          reference.nodeIds.every((id) => submitted.has(id))
+        )
+          return;
+        state.submittedIds = null;
+        if (existingReference && sameCanvasReference(existingReference, reference))
+          return;
+        if (restoring && hasCanvasReference(view.state.doc, reference))
+          reference = null;
+      }
+      if (existing === null && !reference) {
+        state.provisional = null;
+        return;
+      }
+
+      const position =
+        existing ??
+        (restoring
+          ? TextSelection.atEnd(view.state.doc).to
+          : view.state.selection.to);
+      const transaction = view.state.tr;
+      if (restoring) transaction.setMeta('addToHistory', false);
+      if (reference) {
+        transaction.setMeta(PROVISIONAL_CANVAS_REFERENCE, position);
+        transaction.replaceWith(
+          position,
+          existing === null ? position : position + 1,
+          schema.nodes.canvasReference.create({ reference }),
+        );
+        if (existing === null)
+          transaction.setSelection(
+            TextSelection.near(transaction.doc.resolve(position + 1)),
+          );
+      } else {
+        transaction.delete(position, position + 1);
+      }
+      if (transaction.docChanged) view.dispatch(closeHistory(transaction));
+    },
     removeAttachment: (id) => {
       const view = editor.current;
       if (!view || latest.current.disabled) return false;
@@ -213,10 +398,34 @@ export function AiPromptEditor(props: Props) {
   }));
   const mount = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
+    const createReferenceView = (node: ProseMirrorNode) => {
+      const dom = document.createElement('span');
+      dom.contentEditable = 'false';
+      dom.className = 'ai-prompt-reference';
+      const referenceView = {
+        key: String(nextReferenceViewId.current++),
+        dom,
+        node,
+      };
+      setReferenceViews((current) => [...current, referenceView]);
+      return {
+        dom,
+        stopEvent: () => node.type === schema.nodes.attachment,
+        ignoreMutation: () => true,
+        destroy: () => {
+          if (editor.current)
+            setReferenceViews((current) =>
+              current.filter((item) => item !== referenceView),
+            );
+        },
+      };
+    };
+    const doc = draftDocument(latest.current.value, latest.current.attachments);
     const view = new EditorView(element, {
       state: EditorState.create({
         schema,
-        doc: draftDocument(latest.current.value, latest.current.attachments),
+        doc,
+        selection: TextSelection.atEnd(doc),
         plugins: [
           history(),
           keymap({
@@ -224,6 +433,10 @@ export function AiPromptEditor(props: Props) {
             'Mod-Shift-z': redo,
             'Mod-y': redo,
             'Shift-Enter': splitBlock,
+            ArrowLeft: stepOverCanvasReference(-1),
+            ArrowRight: stepOverCanvasReference(1),
+            'Shift-ArrowLeft': stepOverCanvasReference(-1, true),
+            'Shift-ArrowRight': stepOverCanvasReference(1, true),
           }),
           keymap(baseKeymap),
         ],
@@ -245,10 +458,11 @@ export function AiPromptEditor(props: Props) {
           let previousReferences = 0;
           let nextReferences = 0;
           view.state.doc.descendants((node) => {
-            if (node.type.name === 'attachment') previousReferences++;
+            if (node.isAtom && node.isInline && !node.isText)
+              previousReferences++;
           });
           transaction.doc.descendants((node) => {
-            if (node.type.name === 'attachment') nextReferences++;
+            if (node.isAtom && node.isInline && !node.isText) nextReferences++;
           });
           if (nextReferences < previousReferences) closeHistory(transaction);
         }
@@ -272,6 +486,11 @@ export function AiPromptEditor(props: Props) {
           });
           if (cleanup.docChanged)
             next = next.apply(cleanup.setMeta('addToHistory', false));
+          const position = transaction.getMeta(PROVISIONAL_CANVAS_REFERENCE);
+          canvasState().provisional =
+            typeof position === 'number'
+              ? provisionalReference(next, cleanup.mapping.map(position))
+              : null;
         }
         view.updateState(next);
         if (transaction.docChanged) {
@@ -282,18 +501,31 @@ export function AiPromptEditor(props: Props) {
         }
       },
       transformCopied: (slice) =>
-        captureAttachmentNodes(slice, allAttachments()),
-      transformPasted: (slice) => restoreAttachmentNodes(slice),
+        captureComposerClipboard(
+          slice,
+          allAttachments(),
+          latest.current.workspace,
+          latest.current.documentKey,
+        ),
+      transformPasted: (slice) =>
+        restoreComposerClipboard(
+          slice,
+          Boolean(latest.current.onAttachFiles),
+          latest.current.documentKey,
+        ),
       clipboardTextSerializer: (slice) =>
         agentDraftText(
-          slice.content.textBetween(0, slice.content.size, '\n', (node) =>
-            attachmentReference(node.attrs.id),
+          slice.content.textBetween(
+            0,
+            slice.content.size,
+            '\n',
+            serializeReference,
           ),
           allAttachments(),
         ),
       handlePaste(_view, event, slice) {
         const files = pickedFiles(event.clipboardData?.files);
-        if (files.length) {
+        if (files.length && latest.current.onAttachFiles) {
           event.preventDefault();
           insertAttachments(latest.current.onAttachFiles(files));
           return true;
@@ -318,7 +550,7 @@ export function AiPromptEditor(props: Props) {
       },
       handleDrop(_view, event) {
         const files = pickedFiles(event.dataTransfer?.files);
-        if (!files.length) return false;
+        if (!files.length || !latest.current.onAttachFiles) return false;
         event.preventDefault();
         if (getClientHost().files.exposesLocalFileReferences) return true;
         insertAttachments(latest.current.onAttachFiles(files), {
@@ -328,29 +560,8 @@ export function AiPromptEditor(props: Props) {
         return true;
       },
       nodeViews: {
-        attachment(node) {
-          const dom = document.createElement('span');
-          dom.contentEditable = 'false';
-          dom.className = 'ai-prompt-attachment';
-          const attachmentView = {
-            key: String(nextAttachmentViewId.current++),
-            dom,
-            id: String(node.attrs.id),
-            file: node.attrs.file,
-          };
-          setAttachmentViews((current) => [...current, attachmentView]);
-          return {
-            dom,
-            stopEvent: () => true,
-            ignoreMutation: () => true,
-            destroy: () => {
-              if (editor.current)
-                setAttachmentViews((current) =>
-                  current.filter((item) => item !== attachmentView),
-                );
-            },
-          };
-        },
+        attachment: createReferenceView,
+        canvasReference: createReferenceView,
       },
     });
     editor.current = view;
@@ -365,23 +576,36 @@ export function AiPromptEditor(props: Props) {
     if (!view) return;
     if (draftText(view.state.doc) !== props.value) {
       const doc = draftDocument(props.value, props.attachments);
-      if (props.value === '')
+      if (props.value === '') {
+        canvasState().provisional = null;
         view.updateState(
           EditorState.create({ schema, doc, plugins: view.state.plugins }),
         );
-      else {
+      } else {
         const from = view.state.doc.content.findDiffStart(doc.content);
         const end = view.state.doc.content.findDiffEnd(doc.content);
-        if (from !== null && end)
-          view.dispatch(
-            view.state.tr
-              .replace(
-                from,
-                Math.max(from, end.a),
-                doc.slice(from, Math.max(from, end.b)),
-              )
-              .setMeta('addToHistory', false),
-          );
+        if (from !== null && end) {
+          const transaction = view.state.tr
+            .replace(
+              from,
+              Math.max(from, end.a),
+              doc.slice(from, Math.max(from, end.b)),
+            )
+            .setMeta('addToHistory', false);
+          const provisional = canvasState().provisional;
+          if (provisional) {
+            const offset = provisional.offsetFromEnd;
+            const before = canvasReferenceAt(
+              view.state.doc,
+              view.state.doc.content.size - offset,
+            );
+            const position = transaction.doc.content.size - offset;
+            const after = canvasReferenceAt(transaction.doc, position);
+            if (before && after && sameCanvasReference(before, after))
+              transaction.setMeta(PROVISIONAL_CANVAS_REFERENCE, position);
+          }
+          view.dispatch(transaction);
+        }
       }
     }
   }, [props.value, props.attachments]);
@@ -402,9 +626,17 @@ export function AiPromptEditor(props: Props) {
         onBlur={props.onBlur}
         className='ai-prompt-editor ai-chat-input-text text-title leading-6 text-foreground'
       />
-      {attachmentViews.map(({ key, dom, id, file: original }) => {
-        const index = attachments.findIndex((file) => file.id === id);
-        const file = attachments[index] ?? original;
+      {referenceViews.map(({ key, dom, node }) => {
+        if (node.type === schema.nodes.canvasReference)
+          return createPortal(
+            <AiInlineCanvasReference reference={node.attrs.reference} />,
+            dom,
+            key,
+          );
+        const index = attachments.findIndex(
+          (file) => file.id === node.attrs.id,
+        );
+        const file = attachments[index] ?? node.attrs.file;
         if (!file) return null;
         return createPortal(
           <AiInlineAttachment

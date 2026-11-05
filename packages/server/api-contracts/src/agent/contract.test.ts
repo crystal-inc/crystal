@@ -83,6 +83,14 @@ describe('agent event vocabulary', () => {
       toolCallId: 'c2',
       artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
     },
+    {
+      kind: 'artifact.available',
+      toolCallId: 'card-1',
+      artifact: {
+        kind: 'ui', component: 'action-card', id: 'ui:card-1', title: 'Connect project',
+        action: { type: 'connect-project', directory: '/tmp/project' }, references: [],
+      },
+    },
     { kind: 'review.lint', round: 1, errorCount: 2, warningCount: 0 },
 
     {
@@ -501,10 +509,12 @@ describe('agent procedures', () => {
       'listModels',
       'listSessions',
       'listUndoableTurns',
+      'pauseTurn',
       'prepareAttachmentUpload',
       'readAttachment',
       'readLookImage',
       'rebindSession',
+      'resumeTurn',
       'sendMessage',
       'undoTurn',
     ]);

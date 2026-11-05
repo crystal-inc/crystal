@@ -1,3 +1,4 @@
+import { pickFiles } from '../../../_setup/clientHost';
 import { createAiExecutionService } from '@/features/ai-agent/aiExecutionService';
 import {
   createAgentSessionService,
@@ -102,9 +103,10 @@ function setup(
     onNewChat,
     ...override,
   };
+  let currentService = providedService ?? fake.service;
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <AgentSessionProvider service={providedService ?? fake.service}>
+      <AgentSessionProvider service={currentService}>
         {children}
       </AgentSessionProvider>
     </QueryClientProvider>
@@ -113,10 +115,36 @@ function setup(
     ({ value }: { value: UseAgentChatInput }) => useAgentChatCore(value),
     { initialProps: { value: input }, wrapper },
   );
-  return { ...hook, fake, client, input, wrapper, onOpenSession, onNewChat };
+  return {
+    ...hook,
+    fake,
+    client,
+    input,
+    wrapper,
+    onOpenSession,
+    onNewChat,
+    changeService: (service: AgentSessionService) => {
+      currentService = service;
+    },
+  };
 }
 
 describe('useAgentChatCore', () => {
+  it('sends the inline canvas IDs in order even when another node is selected', async () => {
+    const h = setup({ sessionId: 's-existing' });
+    const text = 'Compare [Hero](crystal-node:hero) to [2 nodes](crystal-node:hero,footer)';
+    await act(async () => {
+      expect(await h.result.current.actions.send(text)).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({
+      documentId: 'doc-1',
+      sessionId: 's-existing',
+      text,
+      editorContext: { pageId: 'page-1', selectedIds: ['hero', 'footer'] },
+    });
+    h.fake.service.dispose();
+  });
+
   it('restores text and inline files after leaving and reopening a chat, isolated by document and session', () => {
     const h = setup({ sessionId: 's-existing' });
     act(() => {
@@ -370,6 +398,8 @@ describe('useAgentChatCore', () => {
   it('creates a session with the draft model and editor context on first send', async () => {
     const h = setup({ initialDraft: 'Make a card' });
     await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    const canvasState = h.result.current.meta.canvasReferenceState!;
+    canvasState.submittedIds = new Set(['exists']);
     let accepted = false;
     await act(async () => {
       accepted = await h.result.current.actions.send('  Make a card  ');
@@ -387,6 +417,13 @@ describe('useAgentChatCore', () => {
     });
     expect(h.onOpenSession).toHaveBeenCalledWith('s1');
     expect(h.result.current.state.draft).toBe('');
+    expect(canvasState.submittedIds).toBeNull();
+    expect(
+      h.fake.service.drafts.get('doc-1', 's1').canvasReferenceState.submittedIds,
+    ).toEqual(new Set(['exists']));
+    expect(
+      h.fake.service.drafts.get('doc-2', 's1').canvasReferenceState.submittedIds,
+    ).toBeNull();
     h.fake.service.dispose();
   });
 
@@ -584,6 +621,42 @@ describe('useAgentChatCore', () => {
     h.fake.service.dispose();
   });
 
+  it('pauses a native turn and resumes the same turn without resending its message', async () => {
+    const model = { ...session('s-existing').model, canPauseTurn: true as const };
+    const h = setup({ sessionId: 's-existing' }, [{ ...session('s-existing'), model }]);
+    const pauseTurn = vi.fn(async () => 'requested' as const);
+    const resumeTurn = vi.fn(async () => 'requested' as const);
+    Object.assign(h.fake.service, { pauseTurn, resumeTurn });
+    h.fake.emit('s-existing', 't-original', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'make a dashboard',
+      editorContext: { pageId: 'page-1', selectedIds: [] },
+      attachmentIds: [],
+    });
+    await waitFor(() => {
+      expect(h.result.current.state.running).toBe(true);
+      expect(h.result.current.state.title).toBe('Existing task');
+    });
+    act(() => h.result.current.actions.stop());
+    expect(pauseTurn).toHaveBeenCalledWith('t-original');
+    expect(h.fake.service.cancelTurn).not.toHaveBeenCalled();
+
+    h.fake.emit('s-existing', 't-original', { kind: 'turn.paused' });
+    await waitFor(() => expect(h.result.current.state.paused).toBe(true));
+    expect(h.result.current.state.running).toBe(false);
+    expect(h.result.current.meta.retryableTurnId).toBeNull();
+    act(() => h.result.current.actions.resume?.());
+    expect(resumeTurn).toHaveBeenCalledWith('t-original');
+    expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
+
+    h.fake.emit('s-existing', 't-original', { kind: 'turn.resumed' });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+    expect(h.result.current.state.paused).toBe(false);
+    expect(h.result.current.state.turns.map((turn) => turn.turnId)).toEqual(['t-original']);
+    h.fake.service.dispose();
+  });
+
   it('stops the active turn and retries its original text after cancellation', async () => {
     const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
     h.fake.emit('s-existing', 't-original', {
@@ -757,6 +830,21 @@ describe('useAgentChatCore', () => {
       accept({ turnId: 't-retry' });
       expect(await first).toBe(true);
     });
+    h.fake.service.dispose();
+  });
+
+  it('sends the new model on the next message in the existing chat', async () => {
+    const nextModel = { ...SCRIPTED_MODEL, id: 'other-model', displayName: 'Other' };
+    const h = setup({ sessionId: 's1' }, [session('s1')], [SCRIPTED_MODEL, nextModel]);
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(2));
+    act(() => h.result.current.actions.selectModel(nextModel.id));
+    expect(h.result.current.state.selectedModelId).toBe(nextModel.id);
+    expect(h.onNewChat).not.toHaveBeenCalled();
+    await act(async () => { expect(await h.result.current.actions.send('Continue here')).toBe(true); });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: 's1',
+      model: nextModel,
+    }));
     h.fake.service.dispose();
   });
 
@@ -994,3 +1082,103 @@ it('recovers initial device startup from the draft Retry without creating a chat
     await execution.dispose();
   }
 });
+
+describe.each(['file', 'directory'] as const)(
+  'pending %s picker scope',
+  (kind) => {
+    it.each([
+      'chat',
+      'document',
+      'return-to-chat',
+      'unmount',
+      'account-service',
+    ] as const)(
+      'discards a picked attachment after %s changes',
+      async (change) => {
+        const h = setup({ sessionId: 'original-chat' });
+        const anotherAccount = createFakeAgentSessionService();
+        let finish!: (result: Awaited<ReturnType<typeof pickFiles>>) => void;
+        pickFiles.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+        );
+        const onAdded = vi.fn();
+        let work!: Promise<void>;
+        act(() => {
+          work = h.result.current.actions.addAttachments(onAdded);
+        });
+        await waitFor(() => expect(finish).toBeTypeOf('function'));
+        if (change === 'unmount') h.unmount();
+        else if (change === 'account-service') {
+          h.changeService(anotherAccount.service);
+          h.rerender({ value: h.input });
+        } else {
+          const next =
+            change === 'document'
+              ? { documentId: 'another-document' }
+              : { sessionId: 'another-chat' };
+          h.rerender({ value: { ...h.input, ...next } });
+          if (change === 'return-to-chat') h.rerender({ value: h.input });
+        }
+        await act(async () => {
+          finish({
+            status: 'selected',
+            files: [
+              {
+                kind,
+                name: 'selected',
+                localReference: { path: '/selected', name: 'selected' },
+                toFile: async () => new File([], 'selected'),
+              },
+            ],
+          });
+          await work;
+        });
+        expect(onAdded).not.toHaveBeenCalled();
+        expect(
+          h.fake.service.drafts.get('doc-1', 'original-chat').store.getState()
+            .attachments,
+        ).toEqual([]);
+        if (change !== 'unmount')
+          expect(h.result.current.state.attachments).toEqual([]);
+        h.unmount();
+        h.fake.service.dispose();
+        anotherAccount.service.dispose();
+        h.client.clear();
+      },
+    );
+    it('keeps the selected attachment when the originating chat remains mounted', async () => {
+      const h = setup({ sessionId: 'original-chat' });
+      pickFiles.mockResolvedValueOnce({
+        status: 'selected',
+        files: [
+          {
+            kind,
+            name: 'selected',
+            localReference: { path: '/selected', name: 'selected' },
+            toFile: async () => new File([], 'selected'),
+          },
+        ],
+      });
+      const onAdded = vi.fn();
+      await act(() => h.result.current.actions.addAttachments(onAdded));
+      expect(pickFiles).toHaveBeenLastCalledWith({
+        selection: 'multiple',
+        kind: 'file-or-directory',
+      });
+      expect(h.result.current.state.attachments).toMatchObject([
+        {
+          name: 'selected',
+          kind: kind === 'directory' ? 'folder' : 'file',
+          path: '/selected',
+        },
+      ]);
+      expect(onAdded).toHaveBeenCalledOnce();
+      h.unmount();
+      h.fake.service.dispose();
+      h.client.clear();
+    });
+  },
+);

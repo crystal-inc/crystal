@@ -778,6 +778,34 @@ describe('live canvas chrome', () => {
   });
 });
 
+it('drops a deferred outline when a newer user write settles the animation', () => {
+  const f = fixture();
+  const ids = ['first', 'second', 'third'];
+  f.before();
+  ids.forEach((id, index) => f.geometry.set(id, box(30 + index)));
+  f.canonical({
+    ...receipt,
+    phase: 'applied',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+    nodeIds: ids,
+    delivery: 'live',
+  });
+  f.store.applied({ ...receipt, nodeIds: ids });
+  f.emit({ ...f.activity('committed'), nodeIds: ids, createdIds: ids });
+  expect(f.revealPaint().find((item) => item.nodeId === 'third')?.opacity).toBe(0);
+
+  f.canonical({
+    ...receipt,
+    phase: 'before',
+    serverSequence: receipt.serverSequence + 1,
+    author: { kind: 'user' },
+    nodeIds: [],
+    delivery: 'live',
+  });
+  vi.advanceTimersByTime(80);
+  expect(f.effects('edit')).toEqual([]);
+});
+
 it('holds only UI scans and child outlines until section reveal finishes; canonical geometry is immediate', () => {
   const f = fixture();
   f.sectionIds.add('section');

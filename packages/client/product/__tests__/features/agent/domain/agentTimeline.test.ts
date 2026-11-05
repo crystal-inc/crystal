@@ -21,6 +21,43 @@ const fold = (...events: AgentSessionEvent[]) =>
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent timeline', () => {
+  it('persists action cards in the artifact catalog without adding inspection images', () => {
+    const artifact = {
+      kind: 'ui' as const,
+      component: 'action-card' as const,
+      id: 'action:1',
+      title: 'Focus',
+      action: { type: 'open-focus' as const, pageId: 'p1', nodeId: 'frame' },
+      references: [],
+    };
+    const events = [
+      event(1, {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'c1',
+        name: 'show_in_chat',
+        subject: null,
+        count: 0,
+      }),
+      event(2, { kind: 'artifact.available', toolCallId: 'c1', artifact }),
+      event(3, {
+        kind: 'message.completed',
+        step: 0,
+        text: '![Focus](artifact:action:1)',
+      }),
+    ];
+    const timeline = fold(...events);
+    expect(timeline.artifacts).toEqual([{ seq: 2, artifact }]);
+    expect(
+      timeline.turns[0]?.items.filter((item) => item.kind === 'ui'),
+    ).toEqual([{ kind: 'ui', seq: 2, artifact }]);
+    expect(foldAgentEvents(timeline, events)).toBe(timeline);
+    expect(
+      timeline.turns[0]?.items.find((item) => item.kind === 'tool'),
+    ).toMatchObject({ name: 'show_in_chat', lookAssetRefs: [] });
+    expect(foldAgentEvents(EMPTY_AGENT_TIMELINE, events)).toEqual(timeline);
+  });
+
   it('keeps the pre-steering image version when completion appends a continuation', () => {
     const first = {
       kind: 'image' as const,

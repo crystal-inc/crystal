@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { getClientHost } from '@/platform';
-import { useEditorTabsOwner } from '../hooks/useEditorTabs';
+import { useCodeProjectOwnerId } from '../code-projects/useCodeProjectOwnerId';
 
 /** Account-scoped local metadata; project contents stay in ordinary local directories. */
 export function useCodeProjectOptions(workspaceId: string) {
-  const { ownerId } = useEditorTabsOwner();
+  const ownerId = useCodeProjectOwnerId();
   const host = getClientHost().localAi;
   return useQuery({
     queryKey: ['local-code-projects', ownerId, workspaceId],
-    enabled: !!host?.codeProject,
+    enabled: !!host?.codeProject && ownerId !== null,
     queryFn: async ({ signal }) => {
       if (!host?.codeProject) return [];
       const result = await host.codeProject(

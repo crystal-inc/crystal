@@ -1,5 +1,15 @@
 import { createStore } from 'zustand/vanilla';
-import { splitAgentDraft } from '../domain/agentDraft';
+import {
+  splitAgentDraft,
+  type CanvasReferenceDraftState,
+} from '../domain/agentDraft';
+import {
+  AGENT_DRAFT_TTL_MS,
+  agentDraftStorageKey,
+  pruneExpiredAgentDrafts,
+  readSavedAgentDraft,
+  saveAgentDraft,
+} from './agentComposerDraftStorage';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 interface ComposerDraftState {
@@ -7,14 +17,17 @@ interface ComposerDraftState {
   readonly attachments: readonly AiAttachmentRef[];
 }
 
-function createComposerDraft(initialText: string) {
+function createComposerDraft(initialText: string, storageKey?: string) {
+  const saved = storageKey ? readSavedAgentDraft(storageKey) : undefined;
   const store = createStore<ComposerDraftState>(() => ({
-    text: initialText,
+    text: saved?.text ?? initialText,
     attachments: [],
   }));
+  const canvasReferenceState: CanvasReferenceDraftState = { submittedIds: null };
   const previews = new Map<string, string>();
   const pendingPreviews = new Map<string, Promise<void>>();
   let retired = false;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
   const releasePreview = (id: string) => {
     const url = previews.get(id);
     if (url) URL.revokeObjectURL(url);
@@ -26,15 +39,50 @@ function createComposerDraft(initialText: string) {
     for (const id of previews.keys()) if (!ids.has(id)) releasePreview(id);
     store.setState({ attachments });
   };
+  const scheduleExpiry = (expiresAt: number) => {
+    expiry = setTimeout(() => {
+      for (const id of previews.keys()) releasePreview(id);
+      canvasReferenceState.submittedIds = null;
+      canvasReferenceState.provisional = null;
+      store.setState({ text: '', attachments: [] });
+      if (storageKey) readSavedAgentDraft(storageKey);
+    }, Math.max(0, expiresAt - Date.now()));
+  };
+  if (saved) scheduleExpiry(saved.expiresAt);
+
+  const persist = (text: string) => {
+    if (!storageKey) return;
+    clearTimeout(expiry);
+    const expiresAt = Date.now() + AGENT_DRAFT_TTL_MS;
+    saveAgentDraft(
+      storageKey,
+      canvasReferenceState.provisional?.baseText ?? text,
+      expiresAt,
+    );
+    if (text) scheduleExpiry(expiresAt);
+  };
   return {
     store,
+    canvasReferenceState,
     setText(next: string | ((current: string) => string)) {
-      if (!retired)
-        store.setState({
-          text: typeof next === 'function' ? next(store.getState().text) : next,
-        });
+      if (retired) return;
+      const current = store.getState().text;
+      const text = typeof next === 'function' ? next(current) : next;
+      persist(text);
+      if (text !== current) store.setState({ text });
     },
     setAttachments,
+    restoreFailedPrompt(text: string) {
+      const current = store.getState().text;
+      const prefix = text + '\n';
+      if (current === text || current.startsWith(prefix)) {
+        this.setText(current);
+        return;
+      }
+      const { provisional } = canvasReferenceState;
+      if (provisional) provisional.baseText = prefix + provisional.baseText;
+      this.setText(current ? prefix + current : text);
+    },
     /** Retire a submitted draft as one unit; a newer draft owns both its text and files. */
     acceptSubmission(text: string, attachments: readonly AiAttachmentRef[]) {
       if (retired) return;
@@ -47,7 +95,7 @@ function createComposerDraft(initialText: string) {
       const sameText = current.text.trim() === text.trim();
       const referencedIds = new Set(
         splitAgentDraft(current.text).flatMap((part) =>
-          typeof part === 'string' ? [] : [part.id],
+          typeof part !== 'string' && 'id' in part ? [part.id] : [],
         ),
       );
       const nextAttachments = !sameAttachments
@@ -58,6 +106,7 @@ function createComposerDraft(initialText: string) {
       const retainedIds = new Set(nextAttachments.map((file) => file.id));
       for (const id of previews.keys())
         if (!retainedIds.has(id)) releasePreview(id);
+      if (sameText) persist('');
       store.setState({
         text: sameText ? '' : current.text,
         attachments: nextAttachments,
@@ -72,6 +121,7 @@ function createComposerDraft(initialText: string) {
         retired ||
         attachment.path ||
         attachment.kind === 'link' ||
+        attachment.kind === 'folder' ||
         !attachment.file ||
         typeof URL.createObjectURL !== 'function' ||
         previews.has(attachment.id)
@@ -108,6 +158,7 @@ function createComposerDraft(initialText: string) {
     },
     dispose() {
       retired = true;
+      clearTimeout(expiry);
       for (const id of previews.keys()) releasePreview(id);
       pendingPreviews.clear();
       store.setState({ text: '', attachments: [] });
@@ -115,8 +166,9 @@ function createComposerDraft(initialText: string) {
   };
 }
 
-/** Unsent composer state survives editor/chat navigation, scoped to the signed-in agent service. */
-export function createAgentComposerDrafts() {
+/** Text survives service restarts on this device. File handles stay in memory. */
+export function createAgentComposerDrafts(accountId?: string) {
+  if (accountId) pruneExpiredAgentDrafts();
   const documents = new Map<
     string,
     Map<string | null, ReturnType<typeof createComposerDraft>>
@@ -130,7 +182,11 @@ export function createAgentComposerDrafts() {
       }
       let draft = sessions.get(sessionId);
       if (!draft) {
-        draft = createComposerDraft(initialText);
+        const storageKey =
+          accountId && documentId
+            ? agentDraftStorageKey(accountId, documentId, sessionId)
+            : undefined;
+        draft = createComposerDraft(initialText, storageKey);
         sessions.set(sessionId, draft);
       }
       return draft;

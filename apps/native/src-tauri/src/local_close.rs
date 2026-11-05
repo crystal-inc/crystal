@@ -30,6 +30,10 @@ struct State {
 #[derive(Default)]
 pub struct CloseGate(Mutex<State>);
 impl CloseGate {
+    pub(crate) fn is_pending(&self) -> bool {
+        self.0.lock().is_ok_and(|state| state.pending.is_some())
+    }
+
     pub fn arm(&self) -> Result<Armed, String> {
         let mut state = self.0.lock().map_err(|_| "Close owner unavailable")?;
         let owner = Uuid::new_v4().to_string();

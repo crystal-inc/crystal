@@ -1,3 +1,4 @@
+import { MARKDOWN_REMARK_PLUGINS } from './markdownSyntax';
 import { createMarkdownReveal, type MarkdownReveal } from './messageReveal';
 import type { ReactNode } from 'react';
 import { createContext, memo, use, useMemo, useState } from 'react';
@@ -6,7 +7,6 @@ import { defaultUrlTransform } from 'react-markdown';
 import {
   Block,
   Streamdown,
-  defaultRemarkPlugins,
   type BlockProps,
   type Components,
 } from 'streamdown';
@@ -59,16 +59,6 @@ type MarkdownNode = {
   properties?: Record<string, unknown>;
   children?: MarkdownNode[];
 };
-
-function remarkSkipHtml() {
-  // Without rehype-raw Streamdown escapes HTML before skipHtml runs. Drop the
-  // original Markdown HTML nodes first, matching react-markdown's skipHtml.
-  return function removeHtml(node: MarkdownNode) {
-    if (!node.children) return;
-    node.children = node.children.filter((child) => child.type !== 'html');
-    node.children.forEach(removeHtml);
-  };
-}
 
 // One reveal edge per message, including text split across emphasis or links.
 // Earlier words remain settled when a burst arrives or wraps to another line.
@@ -159,7 +149,6 @@ function rehypeImageResults() {
   };
 }
 
-const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkSkipHtml];
 const PLUGINS = { cjk };
 const REHYPE_PLUGINS: [] = [];
 const ARTIFACT_REHYPE_PLUGINS = [rehypeImageResults];
@@ -210,7 +199,11 @@ export const MarkdownContent = memo(function MarkdownContent({
   className?: string;
   streaming?: boolean;
   reveal?: MarkdownReveal;
-  renderArtifact?: (reference: string, alt: string) => ReactNode;
+  renderArtifact?: (
+    reference: string,
+    alt: string,
+    offset?: number,
+  ) => ReactNode;
 }>) {
   const [localReveal] = useState(() => createMarkdownReveal(!streaming));
   const reveal = externalReveal ?? localReveal;
@@ -219,8 +212,12 @@ export const MarkdownContent = memo(function MarkdownContent({
       renderArtifact
         ? {
             ...COMPONENTS,
-            img: ({ src, alt }) =>
-              src ? renderArtifact(src, alt ?? '') : <span>{alt}</span>,
+            img: ({ src, alt, node }) =>
+              src ? (
+                renderArtifact(src, alt ?? '', node?.position?.start.offset)
+              ) : (
+                <span>{alt}</span>
+              ),
           }
         : COMPONENTS,
     [renderArtifact],
@@ -236,7 +233,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         className={`markdown-content space-y-0 ${className ?? ''}`}
         components={components}
         plugins={PLUGINS}
-        remarkPlugins={REMARK_PLUGINS}
+        remarkPlugins={MARKDOWN_REMARK_PLUGINS}
         rehypePlugins={
           renderArtifact ? ARTIFACT_REHYPE_PLUGINS : REHYPE_PLUGINS
         }
