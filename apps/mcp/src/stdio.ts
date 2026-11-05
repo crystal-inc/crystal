@@ -1,18 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { dirname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
 import { acquireLocalRelay } from './localRelayConnection.js';
-import { readCatalog, writeCatalog } from './localConfiguration.js';
+import {
+  readCatalog,
+  readLocalConfiguration,
+  writeCatalog,
+} from './localConfiguration.js';
 import {
   McpToolError,
   parseHostResult,
 } from '@repo/api-contracts/mcp-host/relay';
-import { createRelayFetch } from './relayAuthentication.js';
+import { authenticateRelay, createRelayFetch } from './relayAuthentication.js';
 
 async function openApplication(path: string): Promise<void> {
   if (path.endsWith('.app')) {
@@ -72,6 +77,8 @@ export async function startStdio(connectionPath: string): Promise<void> {
     catalog: Awaited<ReturnType<DesignMcpRuntime['describe']>>,
   ) => writeCatalog(directory, catalog);
   let relay = await acquireLocalRelay(connectionPath, saveCatalog);
+  const ownedRelays = new Map<string, typeof relay>();
+  if (relay.owned) ownedRelays.set(relay.origin, relay);
   const lifetime = new AbortController();
   // One live connection and one in-flight initialization belong to this stdio
   // session. They are released when stdin closes; no shared client state.
@@ -81,21 +88,54 @@ export async function startStdio(connectionPath: string): Promise<void> {
   let opening: Promise<NonNullable<typeof connected>> | undefined;
   let discovering: Promise<void> | undefined;
   async function discoverRelay() {
-    if (relay.owned) return;
     if (!discovering) {
       discovering = (async () => {
-        // Another helper can move after this stdio process was initialized.
-        // Authenticate current discovery before sending any bearer credential.
-        const next = await acquireLocalRelay(connectionPath, saveCatalog);
-        if (
-          next.origin !== relay.origin ||
-          next.credential !== relay.credential
-        ) {
+        const previous = relay;
+        let next: typeof relay;
+        if (previous.owned) {
+          // Keep a working upstream (and its in-flight calls) attached. A
+          // failed call clears it; the next request can rediscover safely.
+          if (connected || opening) return;
+          const configured = await readLocalConfiguration(connectionPath);
+          if (isDeepStrictEqual(configured, previous.config)) return;
+          // Discovery of a replacement is reuse-only. A failed challenge must
+          // never publish a new empty relay over the desktop's discovery.
+          if (
+            !(await authenticateRelay(
+              configured,
+              previous.credential,
+              configured.origin,
+            ))
+          )
+            return;
+          next = {
+            ...previous,
+            origin: configured.origin,
+            config: configured,
+            owned: false,
+            close: async () => {},
+          };
+        } else {
+          next = await acquireLocalRelay(connectionPath, saveCatalog);
+        }
+        const changed =
+          next.origin !== previous.origin ||
+          next.credential !== previous.credential;
+        if (changed) {
           const current = connected;
           connected = undefined;
           await current?.client.close();
         }
-        relay = next;
+        // A previously owned listener may be rediscovered after visiting a
+        // native relay. Restore its ownership as well as its close handle.
+        const owner = ownedRelays.get(next.origin);
+        relay =
+          owner?.credential === next.credential
+            ? { ...next, owned: true, close: owner.close }
+            : next;
+        if (relay.owned) ownedRelays.set(relay.origin, relay);
+        // Borrowers may still be using any relay this session started. Keep
+        // those listeners alive until their owning stdio lifetime ends.
       })().finally(() => {
         discovering = undefined;
       });
@@ -261,7 +301,9 @@ export async function startStdio(connectionPath: string): Promise<void> {
       await current.client.close();
     }
     await server.close();
-    await relay.close();
+    await Promise.allSettled(
+      [...ownedRelays.values()].map((owned) => owned.close()),
+    );
     // The session is over; nothing else may keep this helper (and any relay
     // it owned) alive behind a client that still holds the pipe open.
     process.exit(0);
