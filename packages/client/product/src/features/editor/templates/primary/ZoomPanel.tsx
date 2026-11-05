@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { modKeySymbol } from '@/shared/utils/keyboard';
-import { useSelectedIds } from '@/features/editor/core/hooks';
+import { useCanvasViewSelection } from '@/features/editor/core/hooks/useCanvasViewSelection';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import {
   fitCanvas,
   fitSelection,
@@ -34,7 +36,7 @@ function ZoomActionButton({
     <button
       type='button'
       disabled={disabled}
-      onClick={onClick}
+      onClick={() => onClick()}
       className='flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:active:bg-transparent'
     >
       <span>{label}</span>
@@ -50,7 +52,8 @@ function ZoomActionButton({
 /** The view menu behind the zoom capsule. Actions route through the shared
  *  `zoomActions` module, so the menu and the keyboard shortcuts can't drift. */
 export function ZoomPanel() {
-  const selectedIds = useSelectedIds();
+  const selectedIds = sceneSelectionNodeIds(useCanvasViewSelection());
+  const session = useOptionalCanvasSession();
 
   return (
     <FloatingContainer
@@ -63,26 +66,29 @@ export function ZoomPanel() {
       <ZoomActionButton
         label='Zoom in'
         shortcut={formatZoomShortcut('+')}
-        onClick={zoomIn}
+        onClick={() => zoomIn(session?.binding)}
       />
       <ZoomActionButton
         label='Zoom out'
         shortcut={formatZoomShortcut('−')}
-        onClick={zoomOut}
+        onClick={() => zoomOut(session?.binding)}
       />
       <ZoomActionButton
         label='Zoom to 100%'
         shortcut={formatZoomShortcut('0')}
-        onClick={zoomTo100}
+        onClick={() => zoomTo100(session?.binding)}
       />
       <div
         aria-hidden='true'
         className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
       />
-      <ZoomActionButton label='Fit canvas' onClick={fitCanvas} />
+      <ZoomActionButton
+        label='Fit canvas'
+        onClick={() => fitCanvas(session ?? undefined)}
+      />
       <ZoomActionButton
         label='Fit selection'
-        onClick={fitSelection}
+        onClick={() => fitSelection(session ?? undefined)}
         disabled={selectedIds.size === 0}
       />
     </FloatingContainer>

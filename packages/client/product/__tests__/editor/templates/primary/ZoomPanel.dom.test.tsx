@@ -102,6 +102,7 @@ describe('ZoomPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: label }));
 
       expect(command).toHaveBeenCalledTimes(1);
+      expect(command).toHaveBeenCalledWith(undefined);
       for (const otherCommand of [
         zoomIn,
         zoomOut,

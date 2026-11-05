@@ -14,6 +14,7 @@ import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSe
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { CodeModeOpening } from '@/features/editor/ui/editor/components/CodeModeOpening';
+import { EditorZoomControl } from '@/features/editor/templates/primary/InspectorControls';
 
 afterEach(cleanup);
 it('routes native canvas hover and selection without an overlay or agent context and drops it on leaving Code', async () => {
@@ -45,6 +46,7 @@ it('routes native canvas hover and selection without an overlay or agent context
       <CodeModeOpening
         designRect={{ x: 0, y: 0, width: 1200, height: 800 }}
         hidden={false}
+        controls={<EditorZoomControl />}
       >
         {() => <canvas data-testid='same-renderer' />}
       </CodeModeOpening>
@@ -98,6 +100,7 @@ it('routes native canvas hover and selection without an overlay or agent context
         .setViewport({ x: 0, y: 0, scale: 1 });
     });
     expect(view.session.state.getSelection().targets.size).toBe(0);
+    expect(screen.queryByRole('button', { name: /view options/ })).toBeNull();
     await userEvent
       .setup()
       .click(screen.getByRole('button', { name: 'Show canvas' }));
@@ -110,6 +113,23 @@ it('routes native canvas hover and selection without an overlay or agent context
     const input = screen.getByRole('button', {
       name: 'Canvas: click to select, Space-drag to pan',
     });
+    act(() => {
+      view.session.binding.state.viewportSize.getState().setSize(1200, 800);
+      view.session.binding.state.viewport
+        .getState()
+        .setViewport({ scale: 0.75 });
+    });
+    await user.click(screen.getByRole('button', { name: /Open view options/ }));
+    expect(
+      screen
+        .getByRole('button', { name: 'Fit selection' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Zoom to 100%' }));
+    expect(view.session.binding.state.viewport.getState().scale).toBe(1);
+    await user.click(
+      screen.getByRole('button', { name: /Close view options/ }),
+    );
     await user.pointer({ target: input, coords: { clientX: 30, clientY: 40 } });
     expect(view.session.state.getSelection().hoveredTarget).toEqual(
       nodeSceneTarget('test-rect'),
@@ -133,21 +153,50 @@ it('routes native canvas hover and selection without an overlay or agent context
     ).toBeNull();
     expect(view.session.state.isEditable()).toBe(false);
     expect(view.session.state.getContainerLabelVisibility?.()).toBe('visible');
+    await user.click(screen.getByRole('button', { name: /Open view options/ }));
+    expect(
+      screen
+        .getByRole('button', { name: 'Fit selection' })
+        .hasAttribute('disabled'),
+    ).toBe(false);
+    await user.click(
+      screen.getByRole('button', { name: /Close view options/ }),
+    );
     expect(view.session.binding.state.selection.getState().selection).toBe(
       designSelection,
     );
+    act(() => input.focus());
     await user.keyboard('[Delete]');
     expect(page.sceneGraph.getNode('test-rect')).toBeDefined();
     await user.keyboard('[Escape]');
     expect(view.session.state.getSelection().targets.size).toBe(0);
     await user.click(input);
     act(() => captured.owner?.setMode('design'));
+    expect(screen.queryByRole('button', { name: /view options/ })).toBeNull();
+    expect(
+      screen.queryByRole('region', { name: 'View and zoom options' }),
+    ).toBeNull();
     expect(mounted.container.querySelector('[data-pip-selection]')).toBeNull();
     expect(screen.getByTestId('same-renderer')).toBe(canvas);
     expect(view.session.state.getSelection().targets.size).toBe(1);
     act(() => captured.owner?.setMode('code'));
     expect(view.session.state.getSelection().targets.size).toBe(0);
     expect(view.session.state.getSelection().hoveredTarget).toBeNull();
+    act(() => captured.owner?.finishTransition());
+    act(() => {
+      if (captured.owner?.getMainScreen() !== 'canvas')
+        captured.owner?.swapScreens();
+      captured.owner?.finishTransition();
+    });
+    await user.click(screen.getByRole('button', { name: /Open view options/ }));
+    act(() => {
+      captured.owner?.swapScreens();
+      captured.owner?.finishTransition();
+    });
+    expect(screen.queryByRole('button', { name: /view options/ })).toBeNull();
+    expect(
+      screen.queryByRole('region', { name: 'View and zoom options' }),
+    ).toBeNull();
   } finally {
     releaseRenderer();
     mounted.unmount();

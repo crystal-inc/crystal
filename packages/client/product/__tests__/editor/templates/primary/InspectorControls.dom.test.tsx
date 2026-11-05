@@ -95,6 +95,7 @@ describe('EditorZoomControl', () => {
 
   it('exposes and toggles the floating view menu', async () => {
     const user = userEvent.setup();
+    useViewportStore.getState().setViewport({ scale: 1.25 });
     renderControls();
 
     const closedCapsule = screen.getByRole('button', {
@@ -165,6 +166,7 @@ describe('EditorZoomControl', () => {
   });
 
   it('composes zoom and the panel toggle in one controls group', () => {
+    useViewportStore.getState().setViewport({ scale: 1.25 });
     renderControls();
 
     const controls = screen.getByTestId('inspector-controls');
