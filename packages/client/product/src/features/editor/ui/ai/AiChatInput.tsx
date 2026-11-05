@@ -263,11 +263,13 @@ export function AiChatInput({
               </span>
             ) : null}
           </div>
-          <span
-            className={`ai-chat-focus-hint text-label ${PROMPT_GUIDANCE_CLASS}`}
-          >
-            {focusHint}
-          </span>
+          {!value ? (
+            <span
+              className={`ai-chat-focus-hint text-label ${PROMPT_GUIDANCE_CLASS}`}
+            >
+              {focusHint}
+            </span>
+          ) : null}
         </div>
       ) : (
         promptInput
