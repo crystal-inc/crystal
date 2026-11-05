@@ -420,7 +420,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
     await toggle.click();
     await expect.element(input).toHaveTextContent('Inspect Hero');
     const hint = page.getByText('⌘E to focus');
-    await expect.element(hint).toBeVisible();
+    expect(hint.query()).toBeNull();
     await toggle.click();
     await toggle.click();
     await expect.element(input).toHaveTextContent('Inspect Hero');
@@ -433,7 +433,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
     select('hero');
     await expect.element(input).toHaveTextContent('Inspect Hero');
     await input.click();
-    await expect.element(hint).not.toBeVisible();
+    expect(hint.query()).toBeNull();
     await userEvent.keyboard('{End} please');
     await toggle.click();
     selection.clearSelection();
@@ -450,6 +450,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
     await toggle.click();
     await toggle.click();
     await expect.element(input).toHaveTextContent('');
+    await expect.element(hint).toBeVisible();
 
     await toggle.click();
     select('hero');
