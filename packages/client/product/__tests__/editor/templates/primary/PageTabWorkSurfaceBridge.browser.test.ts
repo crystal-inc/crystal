@@ -7,7 +7,7 @@ import {
   PageTabWorkSurfaceBridge,
   usePageTabWorkSurfaceCandidate,
 } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
-import { TitlebarSurface } from '@/features/editor/templates/primary/TitlebarSurface';
+import { ConnectedPageTabSurface } from '@/features/editor/templates/primary/page-tabs/ConnectedPageTabSurface';
 import type { WorkSurfaceTopExtension } from '@/shared/app-shell';
 import { tabViewportOverflow } from '@/features/editor/templates/primary/page-tabs/tabStripLayout';
 import '../../../_setup/clientHost';
@@ -181,13 +181,18 @@ describe('page-tab work-surface position tracking', () => {
   it('follows the scrolling tab and keeps the canvas shadow when the tab scrolls away', async () => {
     const renderInactive = vi.fn();
     function Tab({ active }: { active: boolean }) {
-      const { candidateRef } = usePageTabWorkSurfaceCandidate(active);
+      const { candidateRef, connected } =
+        usePageTabWorkSurfaceCandidate(active);
       if (!active) renderInactive();
-      return createElement('span', {
-        ref: candidateRef,
-        'data-active-tab': active || undefined,
-        style: { flex: '0 0 118px', height: 42 },
-      });
+      return createElement(
+        'span',
+        {
+          ref: candidateRef,
+          'data-active-tab': active || undefined,
+          style: { flex: '0 0 118px', height: 42, position: 'relative' },
+        },
+        connected ? createElement(ConnectedPageTabSurface) : null,
+      );
     }
 
     const shell = document.createElement('div');
@@ -198,7 +203,6 @@ describe('page-tab work-surface position tracking', () => {
     const bridgeProps = {
       canvasColor: '#fff',
       children: [
-        createElement(TitlebarSurface, { key: 'paint' }),
         createElement(
           'div',
           {
@@ -223,60 +227,58 @@ describe('page-tab work-surface position tracking', () => {
       ],
     };
     root.render(createElement(PageTabWorkSurfaceBridge, bridgeProps));
-    const path = () =>
-      shell
-        .querySelector('[data-work-surface-contour-path] path')
-        ?.getAttribute('d');
-    const opening = () =>
-      shell.querySelector<HTMLElement>('[data-editor-titlebar-surface]')?.style
-        .backgroundPosition;
-    await vi.waitFor(() => expect(path()).toBeTruthy());
+    await vi.waitFor(() =>
+      expect(shell.querySelector('[data-page-tab-contour]')).not.toBeNull(),
+    );
+    const frameShadow = shell.querySelector<HTMLElement>(
+      '[data-work-surface-frame-shadow]',
+    )!;
+    const viewport = shell.querySelector<HTMLElement>('.editor-tab-viewport')!;
+    const activeTab = viewport.querySelector('[data-active-tab]')!;
+    const findTabShadow = () =>
+      activeTab.querySelector('[data-page-tab-contour]');
     await settleLayout();
     renderInactive.mockClear();
 
-    const viewport = shell.querySelector<HTMLElement>('.editor-tab-viewport')!;
-    const before = { path: path(), opening: opening() };
-    const after = new Promise((resolve) => {
-      viewport.addEventListener(
-        'scroll',
-        () => {
-          resolve({ path: path(), opening: opening() });
-        },
-        { once: true },
-      );
+    const tabShadow = findTabShadow()!;
+    const initialShadowLeft = tabShadow.getBoundingClientRect().left;
+    const initialTabLeft = activeTab.getBoundingClientRect().left;
+    const frameLeft = frameShadow.getBoundingClientRect().left;
+    const cancelScrollHandlers = (event: Event) =>
+      event.stopImmediatePropagation();
+    viewport.addEventListener('scroll', cancelScrollHandlers, {
+      capture: true,
     });
-    viewport.scrollLeft = 56;
-    const painted = await after;
-    expect(painted).toEqual({
-      path: expect.any(String),
-      opening: expect.any(String),
-    });
-    expect(painted).not.toHaveProperty('path', before.path);
-    expect(painted).not.toHaveProperty('opening', before.opening);
+    try {
+      // The scrolling layer can advance before any main-thread scroll event.
+      for (const left of [22, 56, 130]) {
+        viewport.scrollLeft = left;
+        await new Promise(requestAnimationFrame);
+        expect(activeTab.getBoundingClientRect().left - initialTabLeft).toBe(
+          -left,
+        );
+        expect(tabShadow.getBoundingClientRect().left - initialShadowLeft).toBe(
+          -left,
+        );
+        expect(frameShadow.getBoundingClientRect().left).toBe(frameLeft);
+      }
+    } finally {
+      viewport.removeEventListener('scroll', cancelScrollHandlers, {
+        capture: true,
+      });
+    }
     expect(renderInactive).not.toHaveBeenCalled();
 
-    const active = viewport.querySelector('[data-active-tab]')!;
-    viewport.scrollLeft = 130;
-    await vi.waitFor(() => expect(path()).toBeTruthy());
-    expect(active.getBoundingClientRect().left).toBeLessThan(
-      viewport.getBoundingClientRect().left,
-    );
-    expect(active.getBoundingClientRect().right).toBeGreaterThan(
-      viewport.getBoundingClientRect().left,
-    );
-
     viewport.scrollLeft = 350;
-    await vi.waitFor(() => expect(path()).toBeUndefined());
-    expect(active.getBoundingClientRect().right).toBeLessThan(
+    await vi.waitFor(() => expect(findTabShadow()).toBeNull());
+    expect(activeTab.getBoundingClientRect().right).toBeLessThan(
       viewport.getBoundingClientRect().left,
     );
-    const shadow = shell.querySelector<HTMLElement>(
-      '[data-work-surface-frame-shadow]',
-    );
-    expect(shadow?.style.boxShadow).toBe('var(--app-contour-shadow)');
+    expect(frameShadow.style.boxShadow).toBe('var(--app-contour-shadow)');
+    expect(frameShadow.isConnected).toBe(true);
 
     viewport.scrollLeft = 0;
-    await vi.waitFor(() => expect(path()).toBe(before.path));
+    await vi.waitFor(() => expect(findTabShadow()).not.toBeNull());
   });
 
   it('stops measuring once titlebar layout settles and when disconnected', async () => {
