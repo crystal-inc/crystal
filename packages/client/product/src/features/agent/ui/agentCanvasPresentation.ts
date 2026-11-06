@@ -14,6 +14,10 @@ import {
   agentCanvasTintAlpha,
 } from './agentCanvasAnimations';
 import { createCacheScope } from '@repo/shared';
+import {
+  createAgentImageReveal,
+  type AgentImageRevealSource,
+} from './image-reveal/agentImageReveal';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import type {
   AgentCanvasActivityStore,
@@ -26,14 +30,13 @@ import {
   type CanvasQuad,
 } from './agentCanvasGeometry';
 
-export interface AgentCanvasPresentationSource {
+export interface AgentCanvasPresentationSource extends AgentImageRevealSource {
   readonly documentVisibility?: 'browser' | 'native-window';
   readonly store: AgentCanvasActivityStore;
   getAnimationPort(): CanvasAnimationPort | undefined;
   subscribeRenderer?(listener: () => void): () => void;
   getTints(): readonly number[];
   subscribeTints?(listener: () => void): () => void;
-  getGeometry(id: string): CanvasQuad | null;
   captureGeometry(): (id: string) => CanvasQuad | null;
   captureChanges?(isGrowing: (id: string) => boolean): ScenePresentationReader;
   getAncestorIds?(id: string): readonly string[];
@@ -42,7 +45,6 @@ export interface AgentCanvasPresentationSource {
   getFrameLabel(id: string): ContainerLabelPresentation | null;
   subscribeFrameLabels?(listener: () => void): () => void;
   getFrameIds(ids: readonly string[]): readonly string[];
-  getPageId(): string;
   subscribeGeometry(listener: () => void): () => void;
   subscribeCanonical(
     listener: (event: WorkspaceCanonicalActivity) => void,
@@ -111,6 +113,7 @@ export function mountAgentCanvasPresentation(
       : null;
   const effects = new Map<string, Effect>();
   const sceneMotion = createAgentScenePresentation(source);
+  const imageReveal = createAgentImageReveal(source, () => publish());
   // View-only, bounded backlog; retaining a scan never delays its RPC response.
   const pendingEffects = new Map<
     string,
@@ -165,6 +168,7 @@ export function mountAgentCanvasPresentation(
     if (pageId === attachedPageId) return false;
     attachedPageId = pageId;
     animations.clearPage();
+    imageReveal.clear();
     clearSceneMotion();
     pendingEffects.clear();
     for (const effect of [...effects.values()]) remove(effect);
@@ -273,6 +277,12 @@ export function mountAgentCanvasPresentation(
     const tints = source.getTints();
     const values: CanvasAnimationInstance[] = [];
     if (!hidden) {
+      values.push(
+        ...imageReveal.instances(
+          reduced(),
+          (id) => sceneMotion.readyAt(id, true, now, 'edit') <= now,
+        ),
+      );
       for (const [id, frame] of workingFrames)
         if (frame.visible)
           values.push({
@@ -700,6 +710,7 @@ export function mountAgentCanvasPresentation(
       event.author?.kind === 'agent'
     )
       before.set(keyOf(event), source.captureGeometry());
+    imageReveal.canonical(event, hidden);
     if (event.phase === 'applied') {
       for (const effect of [...effects.values()]) {
         if (
@@ -740,6 +751,7 @@ export function mountAgentCanvasPresentation(
   const onVisibility = () => {
     hidden = documentIsHidden();
     if (hidden) {
+      imageReveal.clear();
       clearSceneMotion();
       pendingEffects.clear();
       if (raf !== null) cancelAnimationFrame(raf);
@@ -781,6 +793,7 @@ export function mountAgentCanvasPresentation(
     offTints?.();
     offFrameLabels?.();
     offCanonical();
+    imageReveal.clear();
     clearSceneMotion();
     pendingEffects.clear();
     document.removeEventListener('pointerdown', onInteract, true);

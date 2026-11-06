@@ -64,7 +64,7 @@ function WorkDuration({
   );
 }
 
-/** Keep live work visible. Only recorded work can be disclosed once the turn stops. */
+/** Keep work visible while a turn runs or is paused. Archive it after the turn ends. */
 export function AgentChatWork({
   phase,
   timing,
@@ -78,6 +78,7 @@ export function AgentChatWork({
   connectionLost?: boolean;
 }) {
   const running = phase === 'running' || phase === 'queued';
+  const showWork = running || phase === 'paused';
   const label = (
     <WorkDuration
       key={`${phase}:${timing?.startedAtMs ?? ''}:${running && !!connectionLost}:${!!recovering}`}
@@ -87,7 +88,7 @@ export function AgentChatWork({
       connectionLost={running && connectionLost}
     />
   );
-  if (running || !hasWork)
+  if (showWork || !hasWork)
     return (
       <div
         role='group'
@@ -95,7 +96,7 @@ export function AgentChatWork({
         className='flex min-w-0 flex-col gap-2'
       >
         {label}
-        {running ? (
+        {showWork ? (
           <div className='flex min-w-0 flex-col gap-1.5'>{children}</div>
         ) : null}
       </div>

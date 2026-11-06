@@ -12,6 +12,10 @@ import type {
 } from '@repo/renderer';
 import type { CanvasQuad } from './agentCanvasGeometry';
 import manifest from './canvas-animation-assets/manifest.json';
+import {
+  photoAnimationClips,
+  photoLoadingImage,
+} from './image-reveal/photoAnimationClips';
 // Inline these small masks so the shared registry can load them on web and
 // tauri without a host-specific URL or a runtime request.
 // The manifest remains authoritative when a source export changes a filename.
@@ -40,13 +44,19 @@ const outline: CanvasAnimationClip = {
 };
 export const agentCanvasAnimationCatalog: CanvasAnimationCatalog = {
   ...exported,
-  images: exported.images.map((image) => {
-    const src = imageSources[`./canvas-animation-assets/${image.src}`];
-    if (!src)
-      throw new Error(`Missing generated canvas animation image: ${image.src}`);
-    return { ...image, src };
-  }),
-  clips: [...exported.clips, outline],
+  sourceFingerprint: `${exported.sourceFingerprint}:photo-v1`,
+  images: [
+    ...exported.images.map((image) => {
+      const src = imageSources[`./canvas-animation-assets/${image.src}`];
+      if (!src)
+        throw new Error(
+          `Missing generated canvas animation image: ${image.src}`,
+        );
+      return { ...image, src };
+    }),
+    photoLoadingImage,
+  ],
+  clips: [...exported.clips, outline, ...photoAnimationClips],
 };
 
 export function agentCanvasWorldPlacement(

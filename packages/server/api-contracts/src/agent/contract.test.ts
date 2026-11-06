@@ -416,9 +416,20 @@ describe('agent event vocabulary', () => {
       lint: null,
       photoAttributions: Array.from({ length: 8 }, () => photo),
     };
-    expect(AgentSessionEventPayloadSchema.safeParse(payload).success).toBe(
-      true,
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload);
+    const withThumbnail = (thumbnailUrl: string) => ({
+      ...payload,
+      photoAttributions: [{ ...photo, thumbnailUrl }],
+    });
+    const canonical = withThumbnail(
+      'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?w=280',
     );
+    expect(AgentSessionEventPayloadSchema.parse(canonical)).toEqual(canonical);
+    expect(
+      AgentSessionEventPayloadSchema.safeParse(
+        withThumbnail('https://example.com/thumbnail.jpg'),
+      ).success,
+    ).toBe(false);
     expect(
       AgentSessionEventPayloadSchema.safeParse({
         ...payload,

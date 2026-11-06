@@ -263,14 +263,9 @@ export function useEditorTabActions() {
     name?: string,
   ) => {
     const stillCurrent = captureNavigation();
-    const activePageId = ports.page.getState().activePageId;
-    const pageId = await runWorkspaceAction(doc, 'Add page', () => {
-      const id = doc.addPage(name ?? nextPageName(doc.getPages()));
-      const active = activePageId ? doc.getPage(activePageId) : undefined;
-      if (active)
-        doc.movePagesToGroup([id], active.groupId, { after: active.id });
-      return id;
-    });
+    const pageId = await runWorkspaceAction(doc, 'Add page', () =>
+      doc.addPage(name ?? nextPageName(doc.getPages())),
+    );
     if (!stillCurrent()) return;
     const page = doc.getPage(pageId);
     if (!page) return;

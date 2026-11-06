@@ -1,4 +1,6 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { fromWorkspace } from '@repo/crystal-format';
+import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
@@ -102,6 +104,39 @@ export function createLocalAgentDocuments(
             throw localAgentError('NOT_OPEN');
           const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
           lifetime.throwIfAborted();
+          if (request.op === 'hosted-snapshot') {
+            if (!entry.hosted) throw localAgentError('NOT_OPEN');
+            await entry.doc.loadRemainingPages();
+            lifetime.throwIfAborted();
+            const access = getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
+            if (access !== 'edit' && access !== 'view')
+              throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not accessible.');
+            const { generation, serverSequence, stateHash, connectivity } =
+              workspaceHeadRegistry.storeFor(entry.doc.id).getSnapshot();
+            const pending = entry.doc.compactDocument?.pendingBatches.length;
+            const head = connectivity === 'online' && !pending &&
+              generation !== null && serverSequence !== null && stateHash !== null
+              ? { generation, serverSequence, stateHash }
+              : null;
+            const revision = entry.doc.getRevision();
+            if (request.knownRevision === revision)
+              return { op: request.op, head, revision, document: null };
+            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder } = fromWorkspace(entry.doc);
+            return {
+              op: request.op,
+              head,
+              revision,
+              document: {
+                version,
+                baseFontSize,
+                tokenSets: tokenSets.map((set) => ({ ...set })),
+                themeGroups: themeGroups.map((group) => ({ ...group })),
+                pages: pages.map((page) => ({ ...page })),
+                nodes: Array.from(nodes, ([id, node]) => [id, { ...node }]),
+                childOrder: Array.from(childOrder, ([id, ids]) => [id, [...ids]]),
+              },
+            };
+          }
           if (request.op === 'hosted-document') {
             if (!entry.hosted || request.request.documentId !== request.documentId)
               throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not attached.');

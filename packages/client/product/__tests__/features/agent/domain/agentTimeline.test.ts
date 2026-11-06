@@ -151,6 +151,37 @@ describe('agent timeline', () => {
     expect(foldAgentEvents(timeline, events)).toBe(timeline);
   });
 
+  it('keeps queued steering below the full streaming reply until delivery', () => {
+    const events = [
+      event(1, { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: 'out' }),
+      event(2, { kind: 'message.received', pending: true, messageId: 'm1', text: '', attachmentIds: ['reference'] }),
+      event(3, { kind: 'message.received', pending: true, messageId: 'm2', text: 'Use blue', attachmentIds: [] }),
+      event(4, { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: 'line' }),
+      event(5, { kind: 'message.delivered', messageId: 'm1' }),
+      event(6, { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: '.' }),
+      event(7, { kind: 'message.completed', step: 0, text: 'outline.' }),
+      event(8, { kind: 'message.delivered', messageId: 'm1' }),
+      event(9, { kind: 'message.delta', messageId: 'after', step: 1, attempt: 1, delta: 'Updated.' }),
+    ];
+    const waiting = fold(...events.slice(0, 4));
+    expect(waiting.turns[0]?.items).toMatchObject([
+      { kind: 'text', text: 'outline' },
+    ]);
+    expect(waiting.turns[0]?.pendingMessages).toMatchObject([
+      { messageId: 'm1', attachmentIds: ['reference'] },
+      { messageId: 'm2', text: 'Use blue' },
+    ]);
+
+    const delivered = foldAgentEvents(waiting, events.slice(4));
+    expect(delivered).toEqual(fold(...events));
+    expect(delivered.turns[0]?.items).toMatchObject([
+      { kind: 'text', text: 'outline.', final: true },
+      { kind: 'user-message', messageId: 'm1' },
+      { kind: 'text', text: 'Updated.' },
+    ]);
+    expect(delivered.turns[0]?.pendingMessages).toMatchObject([{ messageId: 'm2' }]);
+  });
+
   it('places completion-only continuation after the accepted steering message', () => {
     const timeline = fold(
       event(1, { kind: 'message.delta', step: 0, attempt: 1, delta: 'Before' }),

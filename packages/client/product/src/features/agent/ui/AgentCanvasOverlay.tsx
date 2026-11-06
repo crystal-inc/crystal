@@ -6,6 +6,7 @@ import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/work
 import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
 import { createAgentCanvasTints } from './agentCanvasAnimations';
 import { mountAgentCanvasPresentation } from './agentCanvasPresentation';
+import { canvasNodeImageSources } from './image-reveal/agentImageReveal';
 import {
   readAgentCanvasGeometry,
   readAgentCanvasFrameIds,
@@ -40,6 +41,20 @@ export function AgentCanvasOverlay() {
         store: lease.store,
         getGeometry: (id) => readAgentCanvasGeometry(session, id),
         captureGeometry: () => captureAgentCanvasGeometry(session),
+        imageAssets: {
+          captureSources() {
+            const nodes = session.binding.state.scene
+              .getState()
+              .graph?.getAllNodes();
+            return (id) => canvasNodeImageSources(nodes?.get(id));
+          },
+          readSources: (id) =>
+            canvasNodeImageSources(
+              session.binding.state.scene.getState().graph?.getNode(id),
+            ),
+          waitUntilReady: (src) =>
+            session.getEngine()?.waitForImageAsset?.(src) ?? null,
+        },
         captureChanges: (isGrowing) =>
           captureScenePresentation(session, isGrowing),
         getAncestorIds: (id) =>

@@ -312,15 +312,20 @@ describe('agent timeline stream', () => {
     stream.dispose();
   });
 
-  it('stops for good when the session is gone or forbidden', async () => {
-    const open = vi.fn<OpenAgentEvents>(async () => {
-      throw new ORPCError('AGENT_NOT_FOUND', { status: 404 });
-    });
+  it('clears cached history and stops reconnecting when the session is deleted', async () => {
+    const open = vi.fn<OpenAgentEvents>(async () =>
+      (async function* () {
+        yield event(1, { kind: 'turn.started', ordinal: 1 });
+        yield event(2, { kind: 'message.completed', step: 0, text: 'Expired answer' });
+        throw new ORPCError('AGENT_NOT_FOUND', { status: 404 });
+      })(),
+    );
     const stream = createAgentTimelineStream({ open, sleep: immediately });
     await vi.waitFor(() =>
       expect(stream.getSnapshot().connection).toBe('closed'),
     );
     expect(open).toHaveBeenCalledTimes(1);
+    expect(stream.getSnapshot().timeline.turns).toEqual([]);
     stream.dispose();
   });
 

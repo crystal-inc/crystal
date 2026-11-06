@@ -118,6 +118,10 @@ export function createEditorResourceOrigin(
           throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is unavailable.');
         if (status === 400 || status === 422)
           throw new LocalAgentEditorRequestError('document-write-rejected', 'The server rejected this document change.');
+        if (status === 408 || status === 504)
+          throw new LocalAgentEditorRequestError('timeout', 'The document server did not respond in time.');
+        if (status === 502 || status === 503 || error instanceof TypeError)
+          throw new LocalAgentEditorRequestError('unavailable', 'The document server could not be reached.');
         throw error;
       }
     },

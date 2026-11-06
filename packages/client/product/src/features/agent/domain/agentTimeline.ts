@@ -2,6 +2,7 @@ import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
   AgentArtifact,
   AgentEditorContext,
+  AgentPhotoAttribution,
   AgentSessionEvent,
   AgentSessionEventPayload,
   AgentSessionNoticeCode,
@@ -59,10 +60,7 @@ export interface AgentToolItem {
     credit: string;
     pageUrl: string;
   }> | null;
-  readonly photoAttributions: readonly Readonly<{
-    credit: string;
-    pageUrl: string;
-  }>[];
+  readonly photoAttributions: readonly Readonly<AgentPhotoAttribution>[];
 }
 export interface AgentComponentItem {
   readonly kind: 'ui';
@@ -113,6 +111,7 @@ export interface AgentTimelineTurn {
   readonly failureCode: AgentTurnFailureCode | null;
   readonly usageLimitResetsAt?: number;
   readonly items: readonly AgentTimelineItem[];
+  readonly pendingMessages?: readonly AgentUserMessageItem[];
   readonly activity?: AgentActivityTrace;
   readonly undone: Readonly<{
     result: 'undone' | 'partial';
@@ -168,8 +167,30 @@ function settleItems(
   });
 }
 
-function startsMessageSegment(item: AgentTimelineItem): boolean {
-  return item.kind === 'user-message' || item.kind === 'activity';
+function hasMessageBoundary(
+  items: readonly AgentTimelineItem[],
+  index: number,
+  text: AgentTextItem,
+): boolean {
+  // Native deltas identify the reply they belong to, even if delivery happened
+  // before its final delta. Only a new reply belongs below the user message.
+  return items.slice(index + 1).some(
+    (item) => item.kind === 'activity' ||
+      (item.kind === 'user-message' && text.messageId === undefined),
+  );
+}
+
+function userMessage(
+  payload: Extract<AgentSessionEventPayload, { kind: 'message.received' }>,
+): AgentUserMessageItem {
+  return {
+    kind: 'user-message',
+    messageId: payload.messageId,
+    text: payload.text,
+    attachmentIds: payload.attachmentIds,
+    ...(payload.fileMentions?.length ? { fileMentions: payload.fileMentions } : {}),
+    ...(payload.localFiles?.length ? { localFiles: payload.localFiles } : {}),
+  };
 }
 
 function newTool(toolCallId: string, name: string): AgentToolItem {
@@ -234,21 +255,7 @@ function applyItem(
           item.kind === 'user-message' && item.messageId === payload.messageId,
       )
         ? items
-        : [
-            ...items,
-            {
-              kind: 'user-message',
-              messageId: payload.messageId,
-              text: payload.text,
-              attachmentIds: payload.attachmentIds,
-              ...(payload.fileMentions?.length
-                ? { fileMentions: payload.fileMentions }
-                : {}),
-              ...(payload.localFiles?.length
-                ? { localFiles: payload.localFiles }
-                : {}),
-            },
-          ];
+        : [...items, userMessage(payload)];
     case 'message.delta': {
       const imageContext = artifactSeq === undefined ? {} : { artifactSeq };
       const identity =
@@ -283,7 +290,7 @@ function applyItem(
           final: false,
         };
         if (
-          items.slice(index + 1).some(startsMessageSegment) ||
+          hasMessageBoundary(items, index, text) ||
           (payload.messageId !== undefined &&
             payload.messageId !== text.messageId)
         )
@@ -302,7 +309,7 @@ function applyItem(
         );
       }
       if (
-        items.slice(index + 1).some(startsMessageSegment) ||
+        hasMessageBoundary(items, index, text) ||
         (payload.messageId !== undefined &&
           payload.messageId !== text.messageId)
       )
@@ -344,9 +351,7 @@ function applyItem(
         ];
       const text = items[index] as AgentTextItem;
       if (text.final) return items;
-      const boundaryAfterLast = items
-        .slice(index + 1)
-        .some(startsMessageSegment);
+      const boundaryAfterLast = hasMessageBoundary(items, index, text);
       let offset = 0;
       // Completion contains the full step, including text before steering. Reconcile
       // it over the existing segment boundaries instead of repeating that prefix.
@@ -587,6 +592,26 @@ function applyToTurn(
   )
     return turn;
   switch (payload.kind) {
+    case 'message.received': {
+      if (!payload.pending)
+        return { ...turn, items: applyItem(turn.items, payload, seq, artifactSeq) };
+      const pending = turn.pendingMessages ?? [];
+      return pending.some((item) => item.messageId === payload.messageId) ||
+        turn.items.some((item) => item.kind === 'user-message' && item.messageId === payload.messageId)
+        ? turn
+        : { ...turn, pendingMessages: [...pending, userMessage(payload)] };
+    }
+    case 'message.delivered': {
+      const pending = turn.pendingMessages;
+      if (!pending) return turn;
+      const message = pending.find((item) => item.messageId === payload.messageId);
+      if (!message) return turn;
+      return {
+        ...turn,
+        pendingMessages: pending.filter((item) => item !== message),
+        items: [...turn.items, message],
+      };
+    }
     case 'device.recovery':
       return { ...turn, recovering: payload.status === 'running' };
     case 'turn.queued':
