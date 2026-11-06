@@ -120,6 +120,7 @@ import {
   WrapText as IconoirWrapText,
   Xmark as IconoirXmark,
 } from 'iconoir-react';
+import { Play as IconoirPlaySolid } from 'iconoir-react/solid';
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, 'strokeWidth'> & {
   size?: string | number;
@@ -348,6 +349,7 @@ export const PickElement = createIcon(IconoirSelectWindow, 'PickElement');
 export const Pin = createIcon(IconoirPin, 'Pin');
 export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
 export const Play = createIcon(IconoirPlay, 'Play');
+export const PlaySolid = createIcon(IconoirPlaySolid, 'PlaySolid');
 export const Pause = createIcon(IconoirPause, 'Pause');
 export const Volume = createIcon(IconoirSoundHigh, 'Volume');
 export const VolumeOff = createIcon(IconoirSoundOff, 'VolumeOff');

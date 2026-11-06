@@ -13,6 +13,7 @@ tauri = { version = "~2.11.5", features = ["dynamic-acl"] }
 # Only the protected backend is linked; legacy file-based Keychain is never queried.
 keyring = { package = "keyring-core", version = "1.0.1" }
 apple-native-keyring-store = { version = "1.0.2", features = ["protected"] }
+security-framework = "3"
 
 
 

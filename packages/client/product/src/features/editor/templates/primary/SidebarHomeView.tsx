@@ -330,7 +330,7 @@ const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2';
 
 /**
- * The row heading the canvas column: open the Tokens, start a task.
+ * The row heading the canvas column: start a task, open Tokens.
  *
  * Presentational — the column hands it the work space's state and actions —
  * so the loading surface can draw the same row, inert, before the editor (and
@@ -355,17 +355,6 @@ export function WorkspaceActions({
       aria-label='Workspace actions'
       className='pointer-events-auto flex shrink-0 items-center gap-1.5'
     >
-      <button
-        type='button'
-        aria-label='Tokens'
-        aria-pressed={tokensPressed}
-        className={ACTION_CONTROL_CLASS}
-        style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
-        onClick={onShowTokens}
-      >
-        <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
-      </button>
-
       {tasksAvailable ? (
         <button
           type='button'
@@ -376,10 +365,21 @@ export function WorkspaceActions({
         >
           <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
           <span className='truncate text-foreground-subtle font-medium'>
-            New task
+            New chat
           </span>
         </button>
       ) : null}
+
+      <button
+        type='button'
+        aria-label='Tokens'
+        aria-pressed={tokensPressed}
+        className={ACTION_CONTROL_CLASS}
+        style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
+        onClick={onShowTokens}
+      >
+        <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
+      </button>
     </div>
   );
 }

@@ -1,10 +1,14 @@
 use apple_native_keyring_store::protected::{AccessPolicy, Cred};
 use keyring::{Entry, Error as KeyringError};
+use security_framework::base::Error as SecurityError;
 
 use crate::store::{CredentialError, RefreshToken, RefreshTokenStore};
 
 /// The Keychain account the refresh token is filed under, within its service.
 pub const REFRESH_TOKEN_ACCOUNT: &str = "refresh-token";
+
+// Security.framework returns errSecInteractionNotAllowed for locked protected items.
+const ERR_SEC_INTERACTION_NOT_ALLOWED: i32 = -25308;
 
 /// One policy for both native credentials. No cloud sync, shared group or
 /// user-presence requirement. Never query the legacy login keychain: doing so
@@ -74,6 +78,13 @@ impl RefreshTokenStore for KeychainStore {
 fn credential_error(error: &KeyringError) -> CredentialError {
     match error {
         KeyringError::NoStorageAccess(_) => CredentialError::StoreUnavailable,
+        KeyringError::PlatformFailure(error)
+            if error
+                .downcast_ref::<SecurityError>()
+                .is_some_and(|error| error.code() == ERR_SEC_INTERACTION_NOT_ALLOWED) =>
+        {
+            CredentialError::StoreUnavailable
+        }
         KeyringError::BadEncoding(_) => CredentialError::StoredValueUnreadable,
         _ => CredentialError::StoreFailure,
     }
@@ -82,6 +93,7 @@ fn credential_error(error: &KeyringError) -> CredentialError {
 #[cfg(test)]
 mod tests {
     use keyring::Error as KeyringError;
+    use security_framework::base::Error as SecurityError;
 
     use super::{credential_error, KeychainIdentityStore, KeychainStore};
     use crate::store::{testing::assert_store_contract, CredentialError, RefreshTokenStore};
@@ -105,6 +117,20 @@ mod tests {
             std::io::Error::other("locked"),
         )));
         assert_eq!(error, CredentialError::StoreUnavailable);
+    }
+
+    #[test]
+    fn a_locked_protected_item_is_unavailable_and_missing_entitlements_are_failures() {
+        let platform_error =
+            |code| KeyringError::PlatformFailure(Box::new(SecurityError::from_code(code)));
+        assert_eq!(
+            credential_error(&platform_error(-25308)),
+            CredentialError::StoreUnavailable
+        );
+        assert_eq!(
+            credential_error(&platform_error(-34018)),
+            CredentialError::StoreFailure
+        );
     }
 
     #[test]

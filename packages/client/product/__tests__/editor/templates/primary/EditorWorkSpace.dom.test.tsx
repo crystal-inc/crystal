@@ -348,7 +348,7 @@ describe('editor work space', () => {
   it('opens a draft chat in the same slot', async () => {
     const { user } = await renderEditor();
     const add = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New task',
+      name: 'New chat',
     });
     await waitFor(() => expect(add.disabled).toBe(false));
     await user.click(add);
@@ -363,7 +363,7 @@ describe('editor work space', () => {
   it('reopens the active chat with its draft focused and leaves canvas text editing alone', async () => {
     const { user, fake } = await renderEditor();
     const add = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New task',
+      name: 'New chat',
     });
     await waitFor(() => expect(add.disabled).toBe(false));
     await user.click(add);
@@ -431,7 +431,7 @@ describe('editor work space', () => {
   it('resets an open AI panel through the editor lifetime port', async () => {
     const { user } = await renderEditor();
     const add = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New task',
+      name: 'New chat',
     });
     await waitFor(() => expect(add.disabled).toBe(false));
     await user.click(add);

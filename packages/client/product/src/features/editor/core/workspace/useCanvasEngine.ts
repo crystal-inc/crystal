@@ -94,6 +94,7 @@ interface LiveEngine {
   readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
   readonly pointing?: RenderCoreCanvasEngine['pointing'];
   readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
+  waitForImageAsset?: RenderCoreCanvasEngine['waitForImageAsset'];
   readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
@@ -443,6 +444,7 @@ export function useCanvasEngine(
         pointing: live.pointing,
         sceneReveal: live.sceneReveal,
         canvasAnimations: live.canvasAnimations,
+        waitForImageAsset: (src) => live.waitForImageAsset?.(src) ?? null,
         eyedropper:
           live.interactions && glCanvas
             ? createCanvasEyedropperPort(live.interactions, glCanvas)
