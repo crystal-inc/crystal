@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
-import { HostedAgentDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
+import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedAgentDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
 import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
@@ -316,6 +316,12 @@ const RenderImagesSchema = z
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
   z.object({
+    op: z.literal('hosted-snapshot'),
+    documentId: LocalAiIdSchema,
+    libraryId: LocalAiIdSchema.optional(),
+    knownRevision: z.string().max(128).optional(),
+  }).strict(),
+  z.object({
     op: z.literal('hosted-document'),
     documentId: LocalAiIdSchema,
     libraryId: LocalAiIdSchema.optional(),
@@ -561,6 +567,12 @@ export type LocalAgentImageSearchResult = z.infer<
 >;
 
 export const LocalAgentEditorResultSchema = z.union([
+  z.object({
+    op: z.literal('hosted-snapshot'),
+    revision: z.string().max(128),
+    head: HostedAgentDocumentHeadSchema.nullable(),
+    document: HostedAgentDocumentProjectionSchema.nullable(),
+  }).strict(),
   z.object({ op: z.literal('hosted-document'), result: HostedAgentDocumentResultSchema }).strict(),
   z.object({ op: z.literal('hosted-access'), role: z.enum(['viewer', 'editor']).nullable() }).strict(),
   z.object({

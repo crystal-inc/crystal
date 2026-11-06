@@ -45,8 +45,6 @@ function labelOf(status: WorkspaceSyncStatus): string {
   switch (status.kind) {
     case 'delayed':
       return 'Sync delayed';
-    case 'reconnecting':
-      return 'Reconnecting…';
     case 'offline':
       return 'Offline';
     case 'failed':
@@ -58,7 +56,7 @@ function labelOf(status: WorkspaceSyncStatus): string {
 
 /**
  * Top-bar sync health. The live region is always mounted and filled only
- * while the document is not syncing normally, so each change is announced.
+ * for sync problems worth surfacing, so each change is announced.
  * Offline and stopped states offer a retry, except a retired protocol, which
  * needs an app update; every other state recovers itself.
  */

@@ -153,23 +153,10 @@ export function PageTab({
       <X aria-hidden='true' size={10} viewBox='6 6 12 12' strokeWidth={1.5} />
     </button>
   );
-  // Keep the measured activation surface full-width. Its foreground is one
-  // flex row: the label can shrink to zero, and only visible controls consume
-  // space. Their widths never need to be measured or reserved in padding.
   const content = !editing ? (
     <span
       className={cn(
-        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center [--overflow-fade-width:12px] text-label font-[420] leading-[1.25] transition-[padding] duration-75',
-        // An inactive tab has no surface, so only its title's position shows:
-        // 4px before it, 6px to its trailing control, which ends flush with
-        // the tab (pr-[5px] offsets the control's own 5px overhang).
-        active || connected
-          ? 'gap-0.5 px-3.5'
-          : shortcutHint
-            ? // Holding ⌘ widens the tab so its ⌘N reads as its own, clear
-              // of the next title, rather than hanging between the two.
-              'gap-1.5 pr-[13px] pl-1'
-            : 'gap-1.5 pr-[5px] pl-1',
+        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center gap-0.5 px-3.5 [--overflow-fade-width:12px] text-label font-[420] leading-[1.25]',
         active
           ? 'text-foreground'
           : 'text-app-label-muted group-hover:text-foreground',
@@ -241,29 +228,7 @@ export function PageTab({
                   ],
             PAGE_STRIP_FOCUS_RING_CLASS_NAME,
           )}
-        >
-          {/* An inactive tab is as wide as its title: this invisible copy
-              gives the button that width — 4px before the title and, after
-              it, the 6px gap and 20px slot of the close control or ⌘N hint,
-              so neither ever covers the title. With the strip's 6px gap that
-              puts every title 36px after the previous one. The visible label
-              stays the overlay above, fading only past the maximum width. */}
-          {(!active && !connected) || segments ? (
-            <span
-              aria-hidden='true'
-              className={cn(
-                'invisible flex whitespace-nowrap transition-[padding] duration-75',
-                active || connected
-                  ? 'pr-[36px] pl-3.5'
-                  : shortcutHint
-                    ? 'pr-[34px] pl-1'
-                    : 'pr-[26px] pl-1',
-              )}
-            >
-              {segments ? <SplitSegments segments={segments} /> : name}
-            </span>
-          ) : null}
-        </button>
+        />
       )}
       {content}
     </span>

@@ -1,13 +1,14 @@
+import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { projectTabStrip } from '@/features/editor/core/editor-tabs/tabStripProjection';
 import { useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import './page-tabs/pageTabs.css';
-import { Plus } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
-import { usePageActions } from '@/features/editor/core/hooks/usePage';
+import { usePageActions, usePages } from '@/features/editor/core/hooks/usePage';
 import { useEditorTabShortcuts } from '@/features/editor/core/hooks/useEditorTabShortcuts';
 import {
   EDITOR_TAB_SLOT_CLASS_NAME,
@@ -24,17 +25,16 @@ import {
 } from '@/features/editor/core/editor-tabs/editorTabs';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
-import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
+import {
+  requestDocumentPages,
+  requestTabPalette,
+} from '@/features/editor/core/editor-tabs/tabPalette';
 import { useAgentCanvasRuns } from '@/features/agent/hooks/useAgentCanvasRuns';
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
-import { AddSpaceButton } from './page-tabs/AddSpaceButton';
+import { AddTabButton } from './page-tabs/AddTabButton';
 import { PageTab, type PageTabMenuItem } from './page-tabs/PageTab';
 import { SplitDropPreview } from './page-tabs/SplitDropPreview';
-import {
-  PAGE_TAB_INACTIVE_WIDTH_CLASS_NAME,
-  PAGE_TAB_WIDTH_CLASS_NAME,
-  PAGE_STRIP_FOCUS_RING_CLASS_NAME,
-} from './page-tabs/styles';
+import { connectEditorTabStrip } from './page-tabs/tabStripLayout';
 
 const TAB_STRIP_MASK = edgeFadeMask(
   'to right',
@@ -46,6 +46,7 @@ export function TopBarPages() {
   const { tabs, activeTabId } = useEditorTabs();
   const actions = useEditorTabActions();
   const pageActions = usePageActions();
+  const { pages: documentPages } = usePages();
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
@@ -53,11 +54,14 @@ export function TopBarPages() {
   const workingPageIds = new Set(agentRuns.flatMap((run) => run.pageIds));
   const { stripRef, zone, detached, onDragStart, onDragEnd, consumedByDrag } =
     useEditorTabDrag();
+  useMountEffect(() => {
+    if (stripRef.current) return connectEditorTabStrip(stripRef.current);
+  });
   const [editing, setEditing] = useState<string | null>(null);
   const { pages, spaces, orderedTabs, shortcutNumbers } = projectTabStrip(
     tabs,
     identity.key,
-    doc.getPages().map((page) => page.id),
+    documentPages.map((page) => page.id),
     activeTabId,
   );
   const showShortcuts = useEditorTabShortcuts(
@@ -165,9 +169,7 @@ export function TopBarPages() {
     return (
       <ContextMenu key={tab.id}>
         <ContextMenu.Trigger
-          // The active tab's shoulders reach 12px past its edges; the margin
-          // keeps the titles and controls beside it clear of them.
-          className={`${EDITOR_TAB_SLOT_CLASS_NAME} h-full ${active ? 'mx-2' : ''} ${resource.kind === 'split' ? (active ? 'w-max min-w-[94px] max-w-[260px] flex-[0_1_auto]' : 'w-max min-w-0 max-w-[260px] flex-[0_1_auto]') : active || editing === tab.id ? PAGE_TAB_WIDTH_CLASS_NAME : PAGE_TAB_INACTIVE_WIDTH_CLASS_NAME}`}
+          className={`${EDITOR_TAB_SLOT_CLASS_NAME} h-full ${ownPage ? '' : 'editor-tab-slot--space'}`}
         >
           <PageTab
             id={tab.id}
@@ -276,43 +278,56 @@ export function TopBarPages() {
     );
   };
   return (
-    <div className='editor-tab-strip pointer-events-auto h-full w-full min-w-0'>
-      <div
-        ref={stripRef}
-        role='tablist'
-        aria-label='Open views'
-        style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
-        className='editor-tab-viewport'
-      >
-        <SplitDropPreview zone={zone} />
-        <DragProvider onDragStart={onDragStart} onDragEnd={onDragEnd}>
-          {pages.map(renderTab)}
-          <button
-            type='button'
-            title='New page'
-            onClick={() => void actions.createPage('main')}
-            // An inactive tab's 4px lead less the plus glyph's ~3px inset, so
-            // "New page" sits 36px after the last title, like every title.
-            className={`flex h-[30px] shrink-0 items-center gap-1.5 rounded-[9px] pr-2 pl-px text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground ${PAGE_STRIP_FOCUS_RING_CLASS_NAME}`}
+    <div
+      ref={stripRef}
+      role='tablist'
+      aria-label='Open views'
+      // The tab fill covers the static tray shadow at their join.
+      className='editor-tab-strip pointer-events-auto relative h-full w-full min-w-0'
+      style={{ zIndex: APP_SHELL_FOREGROUND_Z_INDEX + 1 }}
+    >
+      <SplitDropPreview zone={zone} />
+      <DragProvider onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        <div className='editor-tab-lane editor-tab-lane--pages'>
+          <div
+            className='editor-tab-viewport'
+            style={{
+              maskImage: TAB_STRIP_MASK,
+              WebkitMaskImage: TAB_STRIP_MASK,
+            }}
           >
-            <Plus size={14} strokeWidth={1.75} aria-hidden='true' />
-            New page
-          </button>
-          {/* Pages on the left, everything else — splits, browsers — on
-              the right, each list ending in its own "add". */}
-          <span
-            role='separator'
-            aria-orientation='vertical'
-            className={`mx-4 shrink-0 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
+            <div className='editor-tab-row'>{pages.map(renderTab)}</div>
+          </div>
+          <AddTabButton
+            label='New page'
+            onClick={() => void actions.createPage('main')}
           />
-          {spaces.length ? (
-            <div role='group' aria-label='Spaces' className='contents'>
-              {spaces.map(renderTab)}
-            </div>
-          ) : null}
-          <AddSpaceButton />
-        </DragProvider>
-      </div>
+        </div>
+        <span
+          role='separator'
+          aria-orientation='vertical'
+          className={`editor-tab-divider mx-4 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
+        />
+        <div className='editor-tab-lane editor-tab-lane--spaces'>
+          <div
+            role='group'
+            aria-label='Spaces'
+            hidden={spaces.length === 0}
+            className='editor-tab-viewport'
+            style={{
+              maskImage: TAB_STRIP_MASK,
+              WebkitMaskImage: TAB_STRIP_MASK,
+            }}
+          >
+            <div className='editor-tab-row'>{spaces.map(renderTab)}</div>
+          </div>
+          <AddTabButton
+            label='Add new space'
+            title='Add new space (⌘T)'
+            onClick={requestTabPalette}
+          />
+        </div>
+      </DragProvider>
       {detached ? <DetachedTabChip tab={detached} /> : null}
     </div>
   );

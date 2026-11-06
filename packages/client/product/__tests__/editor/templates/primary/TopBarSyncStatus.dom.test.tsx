@@ -37,7 +37,7 @@ describe('TopBarSyncStatus', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it.each(['connecting', 'online'] as const)(
+  it.each(['connecting', 'reconnecting', 'online'] as const)(
     'keeps the live region empty while %s',
     (connectivity) => {
       renderStatus(connectivity);
@@ -48,7 +48,6 @@ describe('TopBarSyncStatus', () => {
 
   it.each([
     ['degraded', 'Sync delayed', false],
-    ['reconnecting', 'Reconnecting…', false],
     ['offline', 'Offline', true],
     ['failed', 'Sync stopped', true],
     ['revoked', 'Access removed', false],
