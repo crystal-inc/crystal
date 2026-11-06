@@ -586,7 +586,6 @@ function PrimaryEditorBody({
                     <PageTabConnectedWorkSurfaceFrame
                       contentInset={canvasChrome}
                       leftInset={WORK_SURFACE_GUTTER}
-                      shadow='inset'
                       surfaceRef={canvasViewportRef}
                     >
                       <div

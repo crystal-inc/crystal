@@ -178,7 +178,7 @@ describe('page-tab work-surface position tracking', () => {
     );
   });
 
-  it('moves the painted contour and titlebar opening without rendering inactive tabs', async () => {
+  it('follows the scrolling tab and keeps the canvas shadow when the tab scrolls away', async () => {
     const renderInactive = vi.fn();
     function Tab({ active }: { active: boolean }) {
       const { candidateRef } = usePageTabWorkSurfaceCandidate(active);
@@ -218,7 +218,6 @@ describe('page-tab work-surface position tracking', () => {
         createElement(PageTabConnectedWorkSurfaceFrame, {
           key: 'frame',
           leftInset: 6,
-          shadow: 'inset',
           style: { height: 600 },
         }),
       ],
@@ -255,6 +254,29 @@ describe('page-tab work-surface position tracking', () => {
     expect(painted).not.toHaveProperty('path', before.path);
     expect(painted).not.toHaveProperty('opening', before.opening);
     expect(renderInactive).not.toHaveBeenCalled();
+
+    const active = viewport.querySelector('[data-active-tab]')!;
+    viewport.scrollLeft = 130;
+    await vi.waitFor(() => expect(path()).toBeTruthy());
+    expect(active.getBoundingClientRect().left).toBeLessThan(
+      viewport.getBoundingClientRect().left,
+    );
+    expect(active.getBoundingClientRect().right).toBeGreaterThan(
+      viewport.getBoundingClientRect().left,
+    );
+
+    viewport.scrollLeft = 350;
+    await vi.waitFor(() => expect(path()).toBeUndefined());
+    expect(active.getBoundingClientRect().right).toBeLessThan(
+      viewport.getBoundingClientRect().left,
+    );
+    const shadow = shell.querySelector<HTMLElement>(
+      '[data-work-surface-frame-shadow]',
+    );
+    expect(shadow?.style.boxShadow).toBe('var(--app-contour-shadow)');
+
+    viewport.scrollLeft = 0;
+    await vi.waitFor(() => expect(path()).toBe(before.path));
   });
 
   it('stops measuring once titlebar layout settles and when disconnected', async () => {
