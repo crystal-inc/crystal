@@ -161,6 +161,7 @@ it('centers the smaller focus hint on the placeholder line', async () => {
       parseFloat(placeholderStyle.fontSize),
     );
     expect(hintStyle.color).toBe(placeholderStyle.color);
+    expect(getComputedStyle(f.input, '::before').content).toBe('none');
     const hintRect = hint.getBoundingClientRect();
     const placeholderRect = placeholder.getBoundingClientRect();
     expect(hintRect.y + hintRect.height / 2).toBeCloseTo(
