@@ -113,7 +113,6 @@ export function EditorLoadingSurface({
                 <PageTabConnectedWorkSurfaceFrame
                   contentInset={PANE_INSETS}
                   leftInset={WORK_SURFACE_GUTTER}
-                  shadow='inset'
                 />
               </div>
             </div>

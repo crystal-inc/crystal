@@ -306,16 +306,14 @@ describe('primary editor AppShell composition', () => {
     expect(topLeftMask?.style.backgroundImage).toContain('var(--app-shell-bg)');
   });
 
-  it('casts the editor chrome shadow inward over the canvas', () => {
+  it('keeps the outer canvas contour when the tab is disconnected', () => {
     const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const shadow = container.querySelector<HTMLElement>(
       '[data-work-surface-frame-shadow]',
     );
 
-    expect(shadow?.style.boxShadow).toBe(
-      'var(--app-work-surface-inset-shadow)',
-    );
+    expect(shadow?.style.boxShadow).toBe('var(--app-contour-shadow)');
   });
 
   it('keeps the canvas flush beneath the titlebar', () => {

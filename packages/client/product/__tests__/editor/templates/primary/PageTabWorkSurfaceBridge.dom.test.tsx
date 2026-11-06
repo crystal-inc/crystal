@@ -473,7 +473,6 @@ function BridgeHarness({ showCandidate }: { showCandidate: boolean }) {
       <PageTabConnectedWorkSurfaceFrame
         data-testid='frame'
         leftInset={6}
-        shadow='inset'
       />
       {showCandidate ? <Candidate /> : null}
     </PageTabWorkSurfaceBridge>
