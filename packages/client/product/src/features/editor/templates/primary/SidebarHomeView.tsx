@@ -365,7 +365,7 @@ export function WorkspaceActions({
         >
           <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
           <span className='truncate text-foreground-subtle font-medium'>
-            New task
+            New chat
           </span>
         </button>
       ) : null}
