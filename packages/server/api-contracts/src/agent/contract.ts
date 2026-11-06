@@ -4,6 +4,7 @@ import { ContextCompactionActivitySchema } from './context-compaction';
 import { DeviceRecoveryActivitySchema } from './device-recovery';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
+import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema } from '../local-ai/files';
 import { LocalAiIdSchema } from '../local-ai/id';
 import { UsageLimitResetsAtSchema } from '../local-ai/native-turn';
@@ -45,6 +46,20 @@ const ToolName = z.string().min(1).max(64);
 const ToolCallId = z.string().min(1).max(512);
 const Subject = z.string().max(200).nullable();
 const Lint = z.object({ errorCount: Count, warningCount: Count }).strict();
+const AgentPhotoCreditSchema = z
+  .object({
+    credit: z.string().min(1).max(200),
+    pageUrl: z
+      .string()
+      .url()
+      .max(2048)
+      .refine((value) => new URL(value).protocol === 'https:'),
+  })
+  .strict();
+const AgentPhotoAttributionSchema = AgentPhotoCreditSchema.extend({
+  thumbnailUrl: StockImageWireSchema.shape.thumbnailUrl.optional(),
+});
+export type AgentPhotoAttribution = z.infer<typeof AgentPhotoAttributionSchema>;
 
 /** Validated canvas work, scoped to its real nodes rather than the model's raw tool input. */
 export const AgentCanvasTargetSchema = z
@@ -321,6 +336,7 @@ export const AgentSessionEventPayloadSchema = z
     z
       .object({
         kind: z.literal('message.received'),
+        pending: z.literal(true).optional(),
         messageId: AgentTurnIdSchema,
         text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
         fileMentions: z
@@ -337,6 +353,7 @@ export const AgentSessionEventPayloadSchema = z
           .max(AGENT_MAX_ATTACHMENTS),
       })
       .strict(),
+    z.object({ kind: z.literal('message.delivered'), messageId: AgentTurnIdSchema }).strict(),
     z
       .object({
         kind: z.literal('turn.started'),
@@ -423,30 +440,9 @@ export const AgentSessionEventPayloadSchema = z
           .max(Number.MAX_SAFE_INTEGER)
           .optional(),
         lint: Lint.nullable(),
-        photoAttribution: z
-          .object({
-            credit: z.string().min(1).max(200),
-            pageUrl: z
-              .string()
-              .url()
-              .max(2048)
-              .refine((value) => new URL(value).protocol === 'https:'),
-          })
-          .strict()
-          .optional(),
+        photoAttribution: AgentPhotoCreditSchema.optional(),
         photoAttributions: z
-          .array(
-            z
-              .object({
-                credit: z.string().min(1).max(200),
-                pageUrl: z
-                  .string()
-                  .url()
-                  .max(2048)
-                  .refine((value) => new URL(value).protocol === 'https:'),
-              })
-              .strict(),
-          )
+          .array(AgentPhotoAttributionSchema)
           .min(1)
           .max(8)
           .optional(),

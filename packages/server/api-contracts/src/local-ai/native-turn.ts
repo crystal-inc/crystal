@@ -27,6 +27,8 @@ export const NativeUserContentPartSchema = z.discriminatedUnion('kind', [
 ]);
 export type NativeUserContentPart = z.infer<typeof NativeUserContentPartSchema>;
 export const NativeTurnEventSchema = z.union([
+  // Without a message ID this confirms the initial prompt in a relayed CLI turn.
+  z.object({ kind: z.literal('input.delivered'), messageId: id.optional() }).strict(),
   z
     .object({ kind: z.literal('text-delta'), messageId: id, delta: text })
     .strict(),

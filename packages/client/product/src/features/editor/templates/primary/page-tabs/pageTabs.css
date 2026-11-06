@@ -1,43 +1,105 @@
-/* The full-width host leaves "New page" after short lists and pins its column
-   beside the scroll viewport when the tabs exhaust the available space. */
+/* Card widths follow the window from 900px to 620px, then hold their floor. */
 .editor-tab-strip {
   --tab-strip-paint-gutter: 12px;
-  display: grid;
-  grid-template-columns: minmax(0, max-content) max-content;
-  grid-template-rows: minmax(0, 1fr);
-  min-height: 0;
+  --tab-card-shrink: clamp(0px, calc((900px - 100vw) / 14), 20px);
+  display: flex;
   align-items: center;
-  gap: 6px;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+@container (width < 300px) {
+  .editor-tab-divider {
+    margin-inline: 6px;
+  }
+}
+
+.editor-tab-lane {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+}
+
+.editor-tab-lane--pages {
+  flex: 0 1 auto;
+  inline-size: var(--tab-pages-width, 50%);
+}
+
+.editor-tab-lane--spaces {
+  flex: none;
+  inline-size: var(--tab-spaces-width, 50%);
+  min-inline-size: var(--tab-spaces-min, 0px);
+  max-inline-size: 100%;
 }
 
 .editor-tab-viewport {
-  display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   height: calc(100% + 1px);
   margin-bottom: -1px;
-  align-items: center;
-  gap: 6px;
-  padding-block: 6px 7px;
-
-  /* Connected-tab shoulders extend 12px beyond the control. This is real
-     paint space in the viewport, not extra width assigned to the tab.
-     Without these gutters one fitting tab creates scrollable overflow. */
-  padding-inline: var(--tab-strip-paint-gutter);
-  scroll-padding-inline: var(--tab-strip-paint-gutter);
-  /* The trailing gutter is paint space, not extra distance to the plus.
-     Overlap it with the next grid column so the control gap stays 6px. */
-  margin-inline-end: calc(-1 * var(--tab-strip-paint-gutter));
   overflow-x: auto;
   overflow-y: hidden;
-
-  /* Native scrollbars must not consume the connector's vertical space.
-     Trackpad/keyboard horizontal scrolling remains available on overflow. */
   scrollbar-width: none;
 }
 
-.editor-tab-viewport::-webkit-scrollbar {
+.editor-tab-viewport::-webkit-scrollbar,
+.editor-tab-viewport[hidden] {
   display: none;
+}
+
+.editor-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: max-content;
+  height: 100%;
+  padding: 6px var(--tab-strip-paint-gutter) 7px;
+}
+
+.editor-tab-lane--spaces .editor-tab-viewport {
+  scroll-padding-inline: 16px;
+  scroll-snap-type: x mandatory;
+}
+
+.editor-tab-lane--spaces
+  .editor-tab-viewport:is([data-wheel-scrolling], :has([data-strip-dragging])) {
+  scroll-snap-type: none;
+}
+
+.editor-tab-slot {
+  flex: none;
+  inline-size: calc(114px - var(--tab-card-shrink));
+  min-inline-size: 0;
+  margin-inline: 4px;
+}
+
+.editor-tab-slot--space {
+  inline-size: calc(130px - var(--tab-card-shrink));
+  scroll-snap-align: start;
+}
+
+.editor-tab-add {
+  --add-icon-only-width: 30px;
+  --add-glyph-width: 14px;
+  --add-gap: 6px;
+  --add-start: 1px;
+  --add-end: 8px;
+  position: relative;
+  gap: var(--add-gap);
+  padding-inline: var(--add-start) var(--add-end);
+}
+
+.editor-tab-add[data-icon-only] {
+  inline-size: var(--add-icon-only-width);
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.editor-tab-add[data-icon-only] .editor-tab-add-label {
+  position: absolute;
+  visibility: hidden;
 }
 
 /* Keep the separator's width reserved: revealing it must not create overflow

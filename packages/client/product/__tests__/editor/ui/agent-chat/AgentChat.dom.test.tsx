@@ -8,6 +8,7 @@ import type {
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -97,6 +98,60 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('shows queued steering below live work and moves it above the next reply on delivery', () => {
+    const base = value();
+    const events: AgentSessionEventPayload[] = [
+      { kind: 'turn.queued', ordinal: 1, text: 'Explain', attachmentIds: [] },
+      { kind: 'turn.started', ordinal: 1 },
+      { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: 'An out' },
+      { kind: 'message.received', pending: true, messageId: 'follow', text: 'Use blue', attachmentIds: [] },
+      { kind: 'message.completed', step: 0, text: 'An outline.' },
+    ];
+    const content = () => (
+      <AgentChat.Provider value={{
+        ...base,
+        state: {
+          ...base.state,
+          turns: buildAgentChatView({
+            timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, events.map((payload, index) => ({
+              seq: index + 1,
+              turnId: 'turn',
+              sessionPath: [],
+              createdAt: '2026-10-29T10:00:00Z',
+              payload,
+            }))),
+            pending: [],
+          }),
+        },
+      }}>
+        <AgentChat.Timeline />
+      </AgentChat.Provider>
+    );
+    const { rerender } = render(content());
+    const work = screen.getByRole('group', { name: 'Agent activity' });
+    const outline = screen.getByText('An outline.');
+    expect(work.contains(outline)).toBe(true);
+    expect(work.compareDocumentPosition(screen.getByText('Use blue')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    events.push(
+      { kind: 'message.delivered', messageId: 'follow' },
+      { kind: 'message.completed', step: 1, text: 'The outline is blue.' },
+    );
+    rerender(content());
+    const followUp = screen.getByText('Use blue');
+    expect(screen.getAllByText('Use blue')).toHaveLength(1);
+    expect(work.contains(followUp)).toBe(true);
+    expect(outline.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const reply = screen.getByText(
+      (_, element) =>
+        element?.tagName === 'P' &&
+        element.textContent === 'The outline is blue.',
+    );
+    expect(
+      followUp.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it.each([false, true])(
     'reveals new replies through batched completion (existing live text: %s)',
     (existingText) => {
@@ -917,6 +972,7 @@ describe('AgentChat compounds', () => {
     expect(screen.getByRole('button', { name: 'Resume generation' })).toBe(
       primary,
     );
+    expect(primary.querySelector('path[fill="currentColor"]')).not.toBeNull();
 
     const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
     await user.type(prompt, 'Follow-up request');
@@ -933,7 +989,7 @@ describe('AgentChat compounds', () => {
     expect(prompt.textContent).toBe('Follow-up request');
   });
 
-  it('labels paused activity without a live indicator or elapsed timer', () => {
+  it('keeps paused history visible without a live indicator or elapsed timer', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
       turnId: 'paused-turn',
@@ -943,7 +999,7 @@ describe('AgentChat compounds', () => {
       phase: 'paused',
       timing: { startedAtMs: Date.now() - 6_000, endedAtMs: null },
       outcome: null,
-      items: [],
+      items: [{ kind: 'text', key: 'partial', text: 'Partial answer.', streaming: false }],
     };
     render(
       <AgentChat.Provider
@@ -954,6 +1010,7 @@ describe('AgentChat compounds', () => {
     );
 
     expect(screen.getByText('Paused')).toBeDefined();
+    expect(screen.getByText('Partial answer.').closest('details')).toBeNull();
     expect(screen.queryByRole('status', { name: 'Current activity' })).toBeNull();
     expect(screen.queryByRole('timer')).toBeNull();
   });
@@ -3387,6 +3444,69 @@ describe('tool grouping and search disclosure', () => {
       }
     },
   );
+
+  it('shows fallback thumbnails and numbered credits inside an expanded Pexels search group', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const thumbnailUrl =
+      'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?w=280';
+    const timeline = foldAgentEvents(
+      EMPTY_AGENT_TIMELINE,
+      [1, 2].map(
+        (seq): AgentSessionEvent => ({
+          seq,
+          turnId: 'group-turn',
+          sessionPath: [],
+          createdAt: '2026-11-05T00:00:00Z',
+          payload: {
+            kind: 'tool.completed',
+            toolCallId: `search-${seq}`,
+            name: 'search_images',
+            subject: null,
+            count: 0,
+            changedIds: [],
+            lint: null,
+            photoAttributions: [
+              {
+                credit: 'Photo by Author on Pexels',
+                pageUrl: 'https://www.pexels.com/photo/1/',
+                thumbnailUrl,
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    render(
+      <AgentChat.Provider value={chat}>
+        <AgentChat.Turn
+          turn={buildAgentChatView({ timeline, pending: [] })[0]!}
+        />
+      </AgentChat.Provider>,
+    );
+
+    const label = 'Searched images on Pexels';
+    const [group] = screen.getAllByRole('group', { name: label });
+    await user.click(group!.querySelector('summary')!);
+    const calls = within(group!).getAllByRole('group', { name: label });
+    expect(calls).toHaveLength(2);
+    const [firstCall] = calls;
+    expect(within(firstCall!).queryByRole('img')).toBeNull();
+    await user.click(firstCall!.querySelector('summary')!);
+    const image = within(firstCall!).getByRole('img');
+    expect(image.getAttribute('src')).toBe(thumbnailUrl);
+    expect(image.getAttribute('loading')).toBe('lazy');
+    expect(image.getAttribute('referrerpolicy')).toBe('no-referrer');
+    const credit = within(firstCall!).getByRole('link', { name: 'by Author' });
+    expect(credit.closest('ol')).toBeTruthy();
+    expect(credit.getAttribute('href')).toBe('https://www.pexels.com/photo/1/');
+
+    fireEvent.error(image);
+    expect(within(firstCall!).queryByRole('img')).toBeNull();
+    expect(within(firstCall!).getByRole('link', { name: 'by Author' })).toBe(
+      credit,
+    );
+  });
 
   it('keeps repeated empty searches arrowless, then exposes every call after results arrive', () => {
     const chat = value();
