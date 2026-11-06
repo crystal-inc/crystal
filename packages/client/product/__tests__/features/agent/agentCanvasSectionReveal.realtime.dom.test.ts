@@ -22,6 +22,10 @@ import {
 import type { CanvasAnimationInstance, SceneReveal } from '@repo/renderer';
 import { captureScenePresentation } from '@/features/agent/ui/scene-presentation/captureScenePresentation';
 
+import type { LocalAgentUpdate } from '@/platform';
+import { attachLocalAgentDocument } from '@/features/agent/local/localAgentDocumentBridge';
+import { fakeLocalAgentHost } from './local/_fakeLocalAgentHost';
+
 class Socket implements WorkspaceRealtimeSocket {
   readyState = 0;
   private listeners = new Map<string, Set<(event: never) => void>>();
@@ -46,9 +50,17 @@ class Socket implements WorkspaceRealtimeSocket {
   }
 }
 
-it.each([1, 2, 3, 4, 8])(
-  'existing hero → one canonical insert reveals %i content blocks after background growth',
-  async (count) => {
+it.each([
+  ['Hosted Yjs', 1, false],
+  ['Hosted Yjs', 2, false],
+  ['Hosted Yjs', 3, false],
+  ['Hosted Yjs', 4, false],
+  ['Hosted Yjs', 8, false],
+  ['On-device', 3, false],
+  ['On-device', 8, true],
+] as const)(
+  '%s reveals %i content blocks after background growth (early receipt: %s)',
+  async (transport, count, earlyReceipt) => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'section-reveal-realtime',
     });
@@ -139,35 +151,51 @@ it.each([1, 2, 3, 4, 8])(
     store.ready('agent');
     const socket = new Socket();
     const head = createWorkspaceHeadController(doc.id);
-    const client = createWorkspaceRealtimeClient({
-      document: doc,
-      endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v2', 'proof'],
-      head,
-      webSocketFactory: () => socket,
-      createUpdateId: () => 'local-1',
-      scheduleReconnect: () => () => {},
-      currentUserId: () => 'user-1',
-    });
-    const started = client.start();
-    socket.readyState = 1;
-    socket.dispatch('open', {});
     const initialHash = `sha256:${'a'.repeat(64)}`;
-    const initialVector = Y.encodeStateVector(doc.ydoc);
-    socket.message({
-      kind: 'accepted',
-      documentId: doc.id,
-      access: 'editor',
-      generation: 1,
-      currentServerSeq: 0,
-      stateHash: initialHash,
-      snapshotUpdateDigest: `sha256:${sha256(Y.encodeStateAsUpdate(doc.ydoc))}`,
-      stateVector: Buffer.from(initialVector).toString('base64'),
-      sync: Buffer.from(
-        Y.encodeStateAsUpdate(doc.ydoc, initialVector),
-      ).toString('base64'),
-    });
-    await started;
+    let closeDocument: () => Promise<void>;
+    let receiveLocal: ((update: LocalAgentUpdate) => void) | undefined;
+    if (transport === 'On-device') {
+      const { host } = fakeLocalAgentHost(doc.id);
+      await new Promise<void>((resolve) => {
+        closeDocument = attachLocalAgentDocument(doc, {
+          ...host,
+          subscribeAgentUpdates(listener) {
+            receiveLocal = listener;
+            return () => { receiveLocal = undefined; };
+          },
+        }, { onStatus: (status) => { if (status === 'in-sync') resolve(); } });
+      });
+    } else {
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v2', 'proof'],
+        head,
+        webSocketFactory: () => socket,
+        createUpdateId: () => 'local-1',
+        scheduleReconnect: () => () => {},
+        currentUserId: () => 'user-1',
+      });
+      closeDocument = () => client.dispose();
+      const started = client.start();
+      socket.readyState = 1;
+      socket.dispatch('open', {});
+      const initialVector = Y.encodeStateVector(doc.ydoc);
+      socket.message({
+        kind: 'accepted',
+        documentId: doc.id,
+        access: 'editor',
+        generation: 1,
+        currentServerSeq: 0,
+        stateHash: initialHash,
+        snapshotUpdateDigest: `sha256:${sha256(Y.encodeStateAsUpdate(doc.ydoc))}`,
+        stateVector: Buffer.from(initialVector).toString('base64'),
+        sync: Buffer.from(
+          Y.encodeStateAsUpdate(doc.ydoc, initialVector),
+        ).toString('base64'),
+      });
+      await started;
+    }
     vi.useFakeTimers({
       toFake: [
         'requestAnimationFrame',
@@ -208,6 +236,25 @@ it.each([1, 2, 3, 4, 8])(
                 .join(' ')
             : '',
         );
+    const off = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+      if (event.phase === 'applied') {
+        const editedFirst = (a: string, b: string) =>
+          Number(b.startsWith('existing-')) - Number(a.startsWith('existing-'));
+        store.applied(
+          count === 8
+            ? {
+                ...event,
+                nodeIds: [...event.nodeIds].sort(editedFirst),
+                targets:
+                  event.targets &&
+                  [...event.targets].sort((a, b) =>
+                    editedFirst(a.nodeId, b.nodeId),
+                  ),
+              }
+            : event,
+        );
+      }
+    }, 'after-presentation');
     const dispose = mountAgentCanvasPresentation(root, {
       getAnimationPort: () => animationPort,
       getTints: () => [0x123456ff, 0xdcecffff, 0xf3f7ffff],
@@ -230,37 +277,14 @@ it.each([1, 2, 3, 4, 8])(
       subscribeCanonical: (listener) =>
         subscribeWorkspaceCanonicalActivity(doc, listener),
     });
-    const off = subscribeWorkspaceCanonicalActivity(doc, (event) => {
-      if (event.phase === 'applied') {
-        const editedFirst = (a: string, b: string) =>
-          Number(b.startsWith('existing-')) - Number(a.startsWith('existing-'));
-        store.applied(
-          count === 8
-            ? {
-                ...event,
-                nodeIds: [...event.nodeIds].sort(editedFirst),
-                targets:
-                  event.targets &&
-                  [...event.targets].sort((a, b) =>
-                    editedFirst(a.nodeId, b.nodeId),
-                  ),
-              }
-            : event,
-        );
-      }
-    });
     const stateHash = `sha256:${sha256(`${initialHash}\0sha256:${sha256(bytes)}`)}`;
-    try {
-      socket.message({
-        kind: 'headAdvanced',
-        documentId: doc.id,
-        generation: 1,
-        serverSeq: 1,
-        stateHash,
-        updateId: 'server-1',
-        update: Buffer.from(bytes).toString('base64'),
-        author: { kind: 'agent', runId: 'turn-1', onBehalfOf: 'user-1' },
-      });
+    const receipt = {
+      generation: transport === 'On-device' ? 0 : 1,
+      serverSequence: 1,
+      stateHash,
+    };
+    const author = { kind: 'agent' as const, runId: 'turn-1', onBehalfOf: 'user-1' };
+    const commit = () =>
       store.receive(
         'agent',
         {
@@ -277,11 +301,29 @@ it.each([1, 2, 3, 4, 8])(
             nodeIds: ['landing', 'section', ...contentIds],
             createdIds: ['section', ...contentIds],
             removedIds: [],
-            receipt: { generation: 1, serverSequence: 1, stateHash },
+            receipt,
           },
         },
         'live',
       );
+    try {
+      if (earlyReceipt) commit();
+      if (transport === 'On-device') {
+        expect(receiveLocal).toBeDefined();
+        receiveLocal!({ kind: 'update', documentId: doc.id, update: bytes, commit: { ...receipt, author } });
+      } else {
+        socket.message({
+          kind: 'headAdvanced',
+          documentId: doc.id,
+          generation: receipt.generation,
+          serverSeq: receipt.serverSequence,
+          stateHash,
+          updateId: 'server-1',
+          update: Buffer.from(bytes).toString('base64'),
+          author,
+        });
+      }
+      if (!earlyReceipt) commit();
       for (const id of contentIds)
         expect(page.sceneGraph.getNode(id)).toBeDefined();
       expect(
@@ -349,7 +391,7 @@ it.each([1, 2, 3, 4, 8])(
       root.remove();
       vi.useRealTimers();
       vi.unstubAllGlobals();
-      await client.dispose();
+      await closeDocument!();
       view.close();
       await doc.destroy();
     }

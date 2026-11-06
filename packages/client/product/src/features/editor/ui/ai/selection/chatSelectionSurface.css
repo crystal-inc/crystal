@@ -7,6 +7,10 @@
   background: transparent !important;
   color: var(--text-selection-foreground);
 }
+[data-chat-selection-only-inline]::selection,
+[data-chat-selection-only-inline] *::selection {
+  color: inherit;
+}
 [data-chat-selection-layer] {
   position: absolute;
   inset: 0;

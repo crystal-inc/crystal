@@ -3,7 +3,7 @@
  * `applyOps`, and a fake socket wired to it.
  */
 import { vi } from 'vitest';
-import { encodeCompactSnapshotEnvelope } from '@repo/api-contracts';
+import { encodeCompactSnapshotEnvelope, type RealtimeAuthor } from '@repo/api-contracts';
 import {
   CompactDocumentState,
   applyOps,
@@ -25,7 +25,7 @@ export const GENESIS = `sha256:${'0'.repeat(64)}`;
 export const hashOf = (bytes: Uint8Array) => `sha256:${sha256(bytes)}`;
 const chain = (previous: string, updateHash: string) => `sha256:${sha256(`${previous}\0${updateHash}`)}`;
 
-export type Row = { seq: number; batch: ClientBatch; bytes: Uint8Array; stateHash: string };
+export type Row = { seq: number; batch: ClientBatch; bytes: Uint8Array; stateHash: string; author?: RealtimeAuthor };
 
 /**
  * An in-memory v4 server: the real `applyOps` at its head, the op log, idempotency by opId, a
@@ -68,13 +68,13 @@ export class FakeServer {
   }
 
   /** A write made by another party straight into the log. */
-  commit(batch: ClientBatch): Row {
+  commit(batch: ClientBatch, author?: RealtimeAuthor): Row {
     const existing = this.rows.find((row) => row.batch.opId === batch.opId);
     if (existing) return existing;
     const result = applyOps(this.state, batch, this.seq + 1);
     if (result.status !== 'accepted') throw new Error(`fixture batch refused: ${result.rejection.code}`);
     const bytes = encodeBatch(batch);
-    const row = { seq: this.seq + 1, batch, bytes, stateHash: chain(this.stateHash, hashOf(bytes)) };
+    const row = { seq: this.seq + 1, batch, bytes, stateHash: chain(this.stateHash, hashOf(bytes)), author };
     this.rows.push(row);
     if (this.broadcastHeads) for (const socket of this.sockets) socket.deliver(this.headFrame(row));
     return row;
@@ -87,7 +87,7 @@ export class FakeServer {
       generation: this.generation,
       seq: row.seq,
       stateHash: row.stateHash,
-      author: { kind: 'user' },
+      author: row.author ?? { kind: 'user' },
       ...(this.inlineHeads
         ? { batch: { seq: row.seq, opId: row.batch.opId, actorId: 'user', ops: row.batch.ops } }
         : {}),
@@ -133,7 +133,7 @@ export class FakeServer {
       const batches = this.rows.slice(cursor.serverSeq - this.baseSeq).map((row) => ({
         batch: { seq: row.seq, opId: row.batch.opId, actorId: 'user', ops: row.batch.ops },
         stateHash: row.stateHash,
-        author: { kind: 'user' },
+        author: row.author ?? { kind: 'user' },
       }));
       return socket.deliver({ kind: 'missingBatches', ...head, batches, complete: true });
     }
@@ -167,7 +167,7 @@ export class FakeServer {
         stateHash: row.stateHash,
         byteLength: row.bytes.byteLength,
         update: encodeBase64(row.bytes),
-        author: { kind: 'user' },
+        author: row.author ?? { kind: 'user' },
       }));
       return Response.json({
         documentId: DOC,

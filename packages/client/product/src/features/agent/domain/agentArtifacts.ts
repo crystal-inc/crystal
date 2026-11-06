@@ -63,7 +63,7 @@ export function resolveInspectionImages(
     if (!reference.startsWith('artifact:'))
       return [{ kind: 'image', assetRef: reference }];
     const artifact = resolve(reference);
-    if (!artifact) return [];
+    if (!artifact || artifact.kind === 'ui') return [];
     return artifact.kind === 'file'
       ? [{ kind: 'file', file: artifact.file }]
       : [{ kind: 'image', assetRef: artifact.assetRef }];

@@ -91,6 +91,25 @@ describe('AiChatInput', () => {
     ).toBe(true);
   });
 
+  it('shows the focus shortcut only while the prompt is empty', () => {
+    const props = {
+      id: 'test-ai-input',
+      surface: 'work-surface' as const,
+      focusHint: '⌘E to focus',
+      onValueChange: vi.fn(),
+    };
+    const view = render(<AiChatInput {...props} value='' />);
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(screen.queryByText(props.focusHint)).not.toBeNull();
+
+    view.rerender(<AiChatInput {...props} value='Unsent draft' />);
+    expect(screen.queryByText(props.focusHint)).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBe(input);
+
+    view.rerender(<AiChatInput {...props} value='' />);
+    expect(screen.queryByText(props.focusHint)).not.toBeNull();
+  });
+
   it('uses the shared 14px title size for prompt text and its placeholder', () => {
     render(<Harness onSubmit={vi.fn()} />);
 

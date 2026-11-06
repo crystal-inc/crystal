@@ -282,6 +282,41 @@ describe('compact realtime client (v4)', () => {
     expect(a.client.cursor).toEqual({ generation: 1, serverSeq: 2, stateHash: server.stateHash });
   });
 
+  it('catches up silently after disconnecting during a gap fetch', async () => {
+    const server = new FakeServer();
+    server.commit(page('p1'));
+    server.inlineHeads = false;
+    const observeRemoteCommit = vi.fn((_, apply: () => void) => apply());
+    let gapSignal: AbortSignal | null | undefined;
+    const a = connect(server, {
+      observeRemoteCommit,
+      fetch(input, init) {
+        if (!String(input).includes('/updates?') || gapSignal) return server.fetch(input);
+        gapSignal = init?.signal;
+        return new Promise<Response>((_, reject) => {
+          gapSignal?.addEventListener('abort', () => reject(gapSignal?.reason), { once: true });
+        });
+      },
+    });
+    const connectivity: string[] = [];
+    const release = a.head.store.subscribe(() => {
+      connectivity.push(a.head.store.getSnapshot().connectivity);
+    });
+    try {
+      await a.client.start();
+      server.commit(page('p2'), { kind: 'agent', runId: 'turn', onBehalfOf: 'user' });
+      await until(() => gapSignal !== undefined);
+      a.sockets.at(-1)!.close(1006);
+      await until(() => a.client.cursor?.serverSeq === 2);
+      expect(connectivity).not.toContain('failed');
+      expect(observeRemoteCommit).not.toHaveBeenCalled();
+      expect(a.document.committed.exists('page', 'p2')).toBe(true);
+    } finally {
+      release();
+      await a.client.dispose();
+    }
+  });
+
   it('closes an out-of-order gap: its own acknowledgement before another client\'s earlier row', async () => {
     const server = new FakeServer();
     server.commit(page('p1'));

@@ -83,6 +83,14 @@ describe('agent event vocabulary', () => {
       toolCallId: 'c2',
       artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
     },
+    {
+      kind: 'artifact.available',
+      toolCallId: 'card-1',
+      artifact: {
+        kind: 'ui', component: 'action-card', id: 'ui:card-1', title: 'Connect project',
+        action: { type: 'connect-project', directory: '/tmp/project' }, references: [],
+      },
+    },
     { kind: 'review.lint', round: 1, errorCount: 2, warningCount: 0 },
 
     {
@@ -408,9 +416,20 @@ describe('agent event vocabulary', () => {
       lint: null,
       photoAttributions: Array.from({ length: 8 }, () => photo),
     };
-    expect(AgentSessionEventPayloadSchema.safeParse(payload).success).toBe(
-      true,
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload);
+    const withThumbnail = (thumbnailUrl: string) => ({
+      ...payload,
+      photoAttributions: [{ ...photo, thumbnailUrl }],
+    });
+    const canonical = withThumbnail(
+      'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?w=280',
     );
+    expect(AgentSessionEventPayloadSchema.parse(canonical)).toEqual(canonical);
+    expect(
+      AgentSessionEventPayloadSchema.safeParse(
+        withThumbnail('https://example.com/thumbnail.jpg'),
+      ).success,
+    ).toBe(false);
     expect(
       AgentSessionEventPayloadSchema.safeParse({
         ...payload,
@@ -501,10 +520,12 @@ describe('agent procedures', () => {
       'listModels',
       'listSessions',
       'listUndoableTurns',
+      'pauseTurn',
       'prepareAttachmentUpload',
       'readAttachment',
       'readLookImage',
       'rebindSession',
+      'resumeTurn',
       'sendMessage',
       'undoTurn',
     ]);

@@ -75,7 +75,7 @@ describe('editor agent — durable turn Undo', () => {
     await harness.app.prepareScenario('empty');
     await harness.editor.setPanels('open');
 
-    await harness.input.clickControl(await named('New task'));
+    await harness.input.clickControl(await named('New chat'));
     await named('AI conversation');
     await waitUntil(
       async () =>
@@ -146,7 +146,7 @@ describe('editor agent — durable turn Undo', () => {
 
     const workspaceUrl = await browser.getUrl();
     await browser.refresh();
-    await named('New task');
+    await named('New chat');
     await harness.input.clickControl(await named('Add a card'));
     await named('Undo turn', TURN_TIMEOUT_MS);
     await named('Response complete', TURN_TIMEOUT_MS);
@@ -166,7 +166,7 @@ describe('editor agent — durable turn Undo', () => {
     try {
       second = await harness.app.session.contexts.openIndependent();
       await browser.url(workspaceUrl);
-      await named('New task');
+      await named('New chat');
       await harness.input.clickControl(await named('Add a card'));
       await named('Undo turn', TURN_TIMEOUT_MS);
 

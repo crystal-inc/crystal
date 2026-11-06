@@ -379,6 +379,9 @@ pub fn run() {
         // never sees the provider credential; the server then hands the result
         // back through a `crystal-auth://callback` deep link.
         .plugin(tauri_plugin_opener::init())
+        // TODO(macOS): Consider registering Crystal as an HTTP(S) URL handler.
+        // Route incoming links to the built-in browser at launch and while running.
+        // Decide where to open links when no document is active.
         .plugin(tauri_plugin_deep_link::init())
         .manage(AppState {
             host: Mutex::new(None),
@@ -636,6 +639,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_close::local_close_complete,
             browser::browser_create,
+            browser::external_apps::browser_list_external_apps,
+            browser::external_apps::browser_open_external_app,
             browser::browser_update_view,
             browser::browser_navigate,
             browser::browser_back,
@@ -725,6 +730,8 @@ pub fn run() {
             commands::host_platform,
             #[cfg(target_os = "macos")]
             platform::macos::color_sampler::sample_screen_color,
+            #[cfg(target_os = "macos")]
+            platform::macos::file_picker::pick_file_entries,
             #[cfg(target_os = "macos")]
             platform::macos::haptics::perform_haptic,
             #[cfg(target_os = "macos")]

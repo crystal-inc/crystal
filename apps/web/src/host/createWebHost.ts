@@ -56,6 +56,12 @@ function acceptValue(request: PickFilesRequest): string {
 }
 
 function pickBrowserFiles(request: PickFilesRequest): Promise<PickFilesResult> {
+  if (request.kind === 'directory' || request.kind === 'file-or-directory')
+    return Promise.resolve({
+      status: 'failed',
+      code: 'unavailable',
+      retryable: false,
+    });
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';

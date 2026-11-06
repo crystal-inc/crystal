@@ -45,6 +45,7 @@ import {
   type Rejection,
 } from '@repo/document-ops';
 import { devTrace, sha256Async } from '@repo/shared';
+import type { WorkspaceCanonicalCommit } from './workspaceCanonicalActivity';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
 import {
   CanonicalUpdateHttpError,
@@ -138,6 +139,7 @@ export type CompactBatchRejection = Readonly<{
 }>;
 
 export interface CompactRealtimeClientOptions {
+  readonly observeRemoteCommit?: (commit: WorkspaceCanonicalCommit, apply: () => void) => void;
   readonly documentId: string;
   readonly roomId?: string;
   readonly endpoint: string;
@@ -307,6 +309,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   let socket: WorkspaceRealtimeSocket | null = null;
   let socketProtocols: readonly [string, ...string[]] | null = null;
   let live = false;
+  // The welcome head fences catch-up from writes made on the active subscription.
+  let liveAfterSequence: number | null = null;
   let disposed = false;
   let connectionAttempts = 0;
   let connectEpoch = 0;
@@ -368,10 +372,20 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
 
   const isSeen = (seq: number): boolean => seq <= applied || seenAbove.has(seq);
 
-  const applyRemote = (batch: BroadcastBatch, stateHash: string | undefined): void => {
-    if (isSeen(batch.seq) || !document) return;
-    document.applyRemote(batch);
-    markSeen(batch.seq, stateHash);
+  const applyRemote = (
+    batch: BroadcastBatch,
+    stateHash: string,
+    commit?: WorkspaceCanonicalCommit,
+  ): void => {
+    const current = document;
+    if (isSeen(batch.seq) || !current) return;
+    const apply = () => {
+      current.applyRemote(batch);
+      markSeen(batch.seq, stateHash);
+    };
+    if (commit && options.observeRemoteCommit)
+      options.observeRemoteCommit(commit, apply);
+    else apply();
   };
 
   const flushCollaboration = (): boolean => {
@@ -507,12 +521,24 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         const batch = clientBatchSchema.safeParse(decoded);
         if (!batch.success) throw new WorkspaceRealtimeProtocolError('REPLAYED_ROW_NOT_A_BATCH');
         await idle();
+        if (abort.signal.aborted) return;
+        const commit = liveAfterSequence !== null && row.serverSeq > liveAfterSequence
+          ? {
+              generation: row.generation,
+              serverSequence: row.serverSeq,
+              stateHash: row.stateHash,
+              author: row.author,
+            }
+          : undefined;
         applyRemote(
           { seq: row.serverSeq, opId: batch.data.opId, actorId: actorOf(row.author), ops: batch.data.ops },
           row.stateHash,
+          commit,
         );
       }
     } catch (error) {
+      // A replay owned by a retired socket must not fail its replacement.
+      if (abort.signal.aborted) return;
       // History the server no longer has, or a moved generation: start over from a snapshot.
       if (error instanceof CanonicalUpdateHttpError && (error.status === 410 || error.status === 409))
         throw new ResyncRequired(true);
@@ -542,7 +568,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         throw new TerminalRefusal(frame.reason);
       case 'snapshotPointer':
         await loadSnapshotAt(frame);
-        return goLive(frame.access);
+        return goLive(frame.access, frame.serverSeq);
       case 'accepted':
       case 'missingBatches': {
         if (generation !== null && frame.generation !== generation) throw new ResyncRequired(true);
@@ -555,11 +581,11 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         if (frame.kind === 'missingBatches') {
           await idle();
           for (const { batch, stateHash } of frame.batches) applyRemote(batch, stateHash);
-          goLive(frame.access);
+          goLive(frame.access, frame.serverSeq);
           if (!frame.complete || applied < frame.serverSeq) await replay(frame.serverSeq);
           return;
         }
-        return goLive(frame.access);
+        return goLive(frame.access, frame.serverSeq);
       }
       case 'batchAccepted':
         if (frame.generation !== generation) return;
@@ -588,9 +614,19 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       case 'headAdvanced':
         if (frame.generation !== generation) throw new ResyncRequired(true);
         target = Math.max(target, frame.seq);
-        if (frame.batch && frame.batch.seq === frame.seq) {
+        // A head-only notification may precede this inline batch. Replay the gap
+        // first so the canvas observes each write against its actual prior scene.
+        if (frame.batch && frame.batch.seq === frame.seq && frame.seq === applied + 1) {
           await idle();
-          applyRemote(frame.batch, frame.stateHash);
+          const commit = liveAfterSequence !== null && frame.seq > liveAfterSequence
+            ? {
+                generation: frame.generation,
+                serverSequence: frame.seq,
+                stateHash: frame.stateHash,
+                author: frame.author,
+              }
+            : undefined;
+          applyRemote(frame.batch, frame.stateHash, commit);
         } else if (isSeen(frame.seq)) {
           markSeen(frame.seq, frame.stateHash);
         }
@@ -631,9 +667,13 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     options.onRoomAccess?.(access);
   };
 
-  const goLive = (access: 'owner' | 'editor' | 'commenter' | 'viewer'): void => {
+  const goLive = (
+    access: 'owner' | 'editor' | 'commenter' | 'viewer',
+    serverSequence: number,
+  ): void => {
     options.onRoomAccess?.(access);
     live = true;
+    liveAfterSequence = serverSequence;
     backoff.reset();
     options.head.setConnectivity('online');
     publishHead();
@@ -652,6 +692,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   /** Everything that lives for one socket; every path that loses a socket passes here. */
   const socketLost = (): void => {
     live = false;
+    liveAfterSequence = null;
     replayAbort?.abort();
     cancelGap?.();
     cancelGap = null;

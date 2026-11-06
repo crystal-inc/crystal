@@ -88,6 +88,7 @@ export function projectAgentActivity(
     switch (payload.kind) {
       case 'context.compaction':
       case 'turn.started':
+      case 'turn.resumed':
       case 'tool.started':
       case 'tool.failed':
       case 'agent.spawned':

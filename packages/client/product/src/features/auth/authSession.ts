@@ -696,27 +696,34 @@ export function createBrowserAuthSession(
         }
       } catch (error) {
         if (generation !== authorityGeneration) return;
-        if (generation === authorityGeneration) {
-          if (error instanceof RefreshTemporarilyUnavailableError) {
-            refreshFailure = error;
-            // One retry owner, bounded at 30s. Auth I/O cannot bypass this backoff.
-            const delay = Math.min(
-              30_000,
-              1_000 * 2 ** Math.min(refreshFailures++, 5),
-            );
-            retryAt = Date.now() + delay;
-            refreshTimer = setTimeout(() => {
-              refreshTimer = null;
-              void refresh().catch(() => undefined);
-            }, delay);
-          } else
-            clearAuthority(
-              error instanceof AuthSessionUnavailableError
-                ? UNAUTHENTICATED
-                : failed(error),
-            );
-        }
-        throw error;
+        // The desktop credential store can be briefly inaccessible while the session is still valid.
+        const failure =
+          carrier().kind === 'bearer' &&
+          error !== null &&
+          typeof error === 'object' &&
+          'code' in error &&
+          error.code === 'credential-store-unavailable'
+            ? new RefreshTemporarilyUnavailableError()
+            : error;
+        if (failure instanceof RefreshTemporarilyUnavailableError) {
+          refreshFailure = failure;
+          // One retry owner, bounded at 30s. Auth I/O cannot bypass this backoff.
+          const delay = Math.min(
+            30_000,
+            1_000 * 2 ** Math.min(refreshFailures++, 5),
+          );
+          retryAt = Date.now() + delay;
+          refreshTimer = setTimeout(() => {
+            refreshTimer = null;
+            void refresh().catch(() => undefined);
+          }, delay);
+        } else
+          clearAuthority(
+            failure instanceof AuthSessionUnavailableError
+              ? UNAUTHENTICATED
+              : failed(failure),
+          );
+        throw failure;
       }
     })().finally(() => {
       if (refreshInFlight === pending) refreshInFlight = null;

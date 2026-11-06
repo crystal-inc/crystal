@@ -5,6 +5,8 @@ import { LocalAiNativeToolActivitySchema } from './native-tool-activity';
 const text = z.string().max(1_000_000);
 const id = LocalAiIdSchema.max(256);
 const counter = z.number().int().nonnegative().safe();
+/** Provider-reported reset as Unix seconds, within the JavaScript Date range. */
+export const UsageLimitResetsAtSchema = z.number().int().positive().max(8_640_000_000_000);
 export const NativeUserContentPartSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text }).strict(),
   z
@@ -25,6 +27,8 @@ export const NativeUserContentPartSchema = z.discriminatedUnion('kind', [
 ]);
 export type NativeUserContentPart = z.infer<typeof NativeUserContentPartSchema>;
 export const NativeTurnEventSchema = z.union([
+  // Without a message ID this confirms the initial prompt in a relayed CLI turn.
+  z.object({ kind: z.literal('input.delivered'), messageId: id.optional() }).strict(),
   z
     .object({ kind: z.literal('text-delta'), messageId: id, delta: text })
     .strict(),
@@ -87,11 +91,14 @@ export const NativeTurnEventSchema = z.union([
           'conversation-unavailable',
           'account-changed',
           'model-rerouted',
+          'usage-limit',
+          'rate-limited',
           'provider-error',
           'protocol-error',
         ])
         .optional(),
       message: z.string().max(500).optional(),
+      usageLimitResetsAt: UsageLimitResetsAtSchema.optional(),
     })
     .strict(),
 ]);

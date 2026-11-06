@@ -6,6 +6,7 @@ import type { AgentChatTurnView } from '@/features/agent/domain/agentChatView';
 const WORK_LABELS = {
   queued: 'Waiting',
   running: 'Working',
+  paused: 'Paused',
   completed: 'Worked',
   failed: 'Stopped',
   cancelled: 'Stopped',
@@ -63,28 +64,31 @@ function WorkDuration({
   );
 }
 
-/** The work starts once: live content cannot be collapsed until the turn ends. */
+/** Keep work visible while a turn runs or is paused. Archive it after the turn ends. */
 export function AgentChatWork({
   phase,
   timing,
   connectionLost,
   recovering,
+  hasWork,
   children,
 }: Pick<AgentChatTurnView, 'phase' | 'timing' | 'recovering'> & {
+  hasWork: boolean;
   children: ReactNode;
   connectionLost?: boolean;
 }) {
   const running = phase === 'running' || phase === 'queued';
+  const showWork = running || phase === 'paused';
   const label = (
     <WorkDuration
       key={`${phase}:${timing?.startedAtMs ?? ''}:${running && !!connectionLost}:${!!recovering}`}
       phase={phase}
-      timing={timing}
+      timing={phase === 'paused' ? null : timing}
       recovering={phase === 'running' && recovering}
       connectionLost={running && connectionLost}
     />
   );
-  if (running)
+  if (showWork || !hasWork)
     return (
       <div
         role='group'
@@ -92,7 +96,9 @@ export function AgentChatWork({
         className='flex min-w-0 flex-col gap-2'
       >
         {label}
-        <div className='flex min-w-0 flex-col gap-1.5'>{children}</div>
+        {showWork ? (
+          <div className='flex min-w-0 flex-col gap-1.5'>{children}</div>
+        ) : null}
       </div>
     );
   return (

@@ -42,31 +42,16 @@ export function usePageActions() {
   const doc = useWorkspaceDoc();
   const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
-  /**
-   * A new page lands right AFTER the active one (in its group), named the next
-   * "Page N" — where the reader is working, not at the far end of the strip.
-   */
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
       const stillCurrent = captureNavigation();
-      const activeId = ports.page.getState().activePageId;
-      const id = await runWorkspaceAction(doc, 'Add page', () => {
-        const added = doc.addPage(name ?? nextPageName(doc.getPages()));
-        const active = activeId ? doc.getPage(activeId) : undefined;
-        if (active) {
-          const groupId =
-            active.groupId !== null &&
-            doc.getPageGroups().some((group) => group.id === active.groupId)
-              ? active.groupId
-              : null;
-          doc.movePagesToGroup([added], groupId, { after: active.id });
-        }
-        return added;
-      });
+      const id = await runWorkspaceAction(doc, 'Add page', () =>
+        doc.addPage(name ?? nextPageName(doc.getPages())),
+      );
       if (stillCurrent()) setActivePageId(id);
       return id;
     },
-    [doc, setActivePageId, ports, captureNavigation],
+    [doc, setActivePageId, captureNavigation],
   );
 
   /**
