@@ -91,6 +91,7 @@ import { workspaceViewIdentity } from './workspaceViewIdentity';
 interface LiveEngine {
   readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
   readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
+  waitForImageAsset?: RenderCoreCanvasEngine['waitForImageAsset'];
   readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
@@ -427,6 +428,7 @@ export function useCanvasEngine(
         containerLabels: live.containerLabels,
         sceneReveal: live.sceneReveal,
         canvasAnimations: live.canvasAnimations,
+        waitForImageAsset: (src) => live.waitForImageAsset?.(src) ?? null,
         eyedropper:
           live.interactions && glCanvas
             ? createCanvasEyedropperPort(live.interactions, glCanvas)

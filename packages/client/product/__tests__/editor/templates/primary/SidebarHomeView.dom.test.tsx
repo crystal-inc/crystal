@@ -55,7 +55,7 @@ describe('editor sidebar', () => {
 
   it('lists document sessions and opens the selected one', async () => {
     const { doc, fake, queryClient, user } = await renderView({ layers: true });
-    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id));
+    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id, undefined));
     fake.setSessions([{
       sessionId: 's1', documentId: doc.id,
       model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },

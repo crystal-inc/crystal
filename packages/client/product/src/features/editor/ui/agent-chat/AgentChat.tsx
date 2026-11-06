@@ -22,6 +22,10 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import {
+  StockImageWireSchema,
+  type AgentPhotoAttribution,
+} from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
 import { ChevronDown, Replace } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
@@ -88,7 +92,7 @@ export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
     projects?: ReturnType<typeof useWorkspaceProjects>;
     renderImageInspection?(
       sources: readonly AgentInspectionImage[],
-      render: (preview: ReactNode) => ReactNode,
+      render: (preview: ReactNode, loading?: boolean) => ReactNode,
     ): ReactNode;
   };
 }
@@ -354,6 +358,9 @@ function Turn({
             <Item key={item.key} item={item} showRunning={false} />
           ))}
           <TurnActions turn={turn} />
+          {turn.pendingMessages?.map((item) => (
+            <Item key={item.key} item={item} showRunning={false} />
+          ))}
         </div>
       </article>
     </MessageReveals>
@@ -760,7 +767,7 @@ function ToolCard({
     </InlineNotice>
   ) : null;
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);
-  const render = (preview: ReactNode) => {
+  const render = (preview: ReactNode, loading = false) => {
     if (item.name === 'search_images')
       return (
         <AgentChatActivity
@@ -776,7 +783,10 @@ function ToolCard({
           {preview || photoCredits(item).length > 0 || detail ? (
             <>
               {preview}
-              <PhotoCredits item={item} />
+              <PhotoCredits
+                item={item}
+                showThumbnails={!preview && !loading}
+              />
               {detail}
             </>
           ) : null}
@@ -868,7 +878,9 @@ function ToolCard({
   return render(sources.length ? <InspectionImages sources={sources} /> : null);
 }
 
-function photoCredits(item: Extract<AgentChatItemView, { kind: 'tool' }>) {
+function photoCredits(
+  item: Extract<AgentChatItemView, { kind: 'tool' }>,
+): readonly Readonly<AgentPhotoAttribution>[] {
   return (
     item.photoAttributions?.length
       ? item.photoAttributions
@@ -880,8 +892,10 @@ function photoCredits(item: Extract<AgentChatItemView, { kind: 'tool' }>) {
 
 function PhotoCredits({
   item,
+  showThumbnails,
 }: {
   item: Extract<AgentChatItemView, { kind: 'tool' }>;
+  showThumbnails: boolean;
 }) {
   const credits = photoCredits(item);
   if (credits.length === 0) return null;
@@ -890,6 +904,12 @@ function PhotoCredits({
       <ol className='list-decimal space-y-1 pl-5 text-label leading-5 text-foreground-secondary'>
         {credits.map((photo, index) => {
           const url = pexelsPhotoUrl(photo.pageUrl);
+          const thumbnail =
+            showThumbnails && photo.thumbnailUrl
+              ? StockImageWireSchema.shape.thumbnailUrl.safeParse(
+                  photo.thumbnailUrl,
+                )
+              : null;
           return url ? (
             <li key={`${url}:${index}`}>
               <ExternalBrowserLink
@@ -901,6 +921,13 @@ function PhotoCredits({
                   .replace(/^Photo by /, '')
                   .replace(/ on Pexels$/, '')}
               </ExternalBrowserLink>
+              {thumbnail?.success ? (
+                <PexelsThumbnail
+                  key={thumbnail.data}
+                  src={thumbnail.data}
+                  alt={`Pexels result ${index + 1}`}
+                />
+              ) : null}
             </li>
           ) : null;
         })}
@@ -915,6 +942,22 @@ function PhotoCredits({
         </ExternalBrowserLink>
       </p>
     </>
+  );
+}
+
+function PexelsThumbnail({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading='lazy'
+      decoding='async'
+      referrerPolicy='no-referrer'
+      className='mt-1 block h-20 w-28 rounded-[8px] object-cover'
+      onError={() => setFailed(true)}
+    />
   );
 }
 

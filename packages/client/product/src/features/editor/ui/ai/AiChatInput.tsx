@@ -18,7 +18,7 @@ import {
   type AiPromptEditorHandle,
 } from './composer/AiPromptEditor';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { ChevronRight, Play, Plus } from '@repo/ui-kit/icons';
+import { ChevronRight, PlaySolid, Plus } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiAttachmentChip } from './AiAttachmentChip';
 import { AiAttachmentPreview } from './AiAttachmentPreview';
@@ -147,7 +147,7 @@ export function AiChatInput({
   const hasContent = Boolean(value.trim()) || attachments.length > 0;
   const primaryAction = action === 'resume' || !hasContent ? action : 'send';
   const actionLabel = ACTION_LABELS[primaryAction];
-  const ActionIcon = primaryAction === 'resume' ? Play : ChevronRight;
+  const ActionIcon = primaryAction === 'resume' ? PlaySolid : ChevronRight;
   const canSend =
     !inputDisabled && !submitDisabled && !sendDisabled && hasContent;
   const submit = () => {

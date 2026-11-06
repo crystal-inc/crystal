@@ -15,6 +15,7 @@ export interface CanvasEngineResetPort {
   readonly id: string;
   readonly sceneReveal?: SceneRevealPort;
   readonly canvasAnimations?: CanvasAnimationPort;
+  waitForImageAsset?(src: string): Promise<boolean> | null;
   readonly containerLabels?: ContainerLabelSource;
   readonly eyedropper?: CanvasEyedropperPort;
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;

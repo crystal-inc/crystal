@@ -507,6 +507,13 @@ export class RenderCoreGraphBinding {
     this.canvasAnimations.rebind();
   }
 
+  /** Null means this renderer already holds the asset. */
+  waitForImageAsset(src: string): Promise<boolean> | null {
+    return this.assetPushChannel.isPushed(src)
+      ? null
+      : this.assetPushChannel.ensurePushed(src);
+  }
+
   registerAsset(src: string, bytes: Uint8Array): void {
     this.assetRegistry.register(src, bytes);
   }

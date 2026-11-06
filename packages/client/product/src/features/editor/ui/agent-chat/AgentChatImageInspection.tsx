@@ -42,7 +42,7 @@ export function AgentChatImageInspection({
   scope: string;
   sources: readonly AgentInspectionImage[];
   read(source: AgentInspectionImage): Promise<string | null>;
-  children(preview: ReactNode): ReactNode;
+  children(preview: ReactNode, loading: boolean): ReactNode;
 }>) {
   const queries = useQueries({
     queries: sources.map((source) => ({
@@ -82,5 +82,6 @@ export function AgentChatImageInspection({
         ))}
       </div>
     ) : null,
+    queries.some((query) => query.isPending),
   );
 }

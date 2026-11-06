@@ -85,7 +85,8 @@ export default defineConfig({
     // invalidates shared modules without polling the filesystem.
     watch: {
       useFsEvents: false,
-      ignored: ['**/src-tauri/target/**'],
+      // Packaging replaces the helper's bundled npm docs. They are not frontend inputs.
+      ignored: ['**/src-tauri/target/**', '**/src-tauri/resources/local-ai/**'],
     },
     // The signed dev app keeps its native document origin and loads modules
     // from Vite. Restrict cross-origin asset access to that app and this preview.

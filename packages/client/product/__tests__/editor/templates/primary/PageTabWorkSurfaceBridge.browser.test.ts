@@ -1,6 +1,16 @@
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectPageTabWorkSurfaceGeometry } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
+import {
+  connectPageTabWorkSurfaceGeometry,
+  PageTabConnectedWorkSurfaceFrame,
+  PageTabWorkSurfaceBridge,
+  usePageTabWorkSurfaceCandidate,
+} from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
+import { TitlebarSurface } from '@/features/editor/templates/primary/TitlebarSurface';
 import type { WorkSurfaceTopExtension } from '@/shared/app-shell';
+import { tabViewportOverflow } from '@/features/editor/templates/primary/page-tabs/tabStripLayout';
+import '../../../_setup/clientHost';
 
 const disconnects: Array<() => void> = [];
 
@@ -18,7 +28,7 @@ async function settleLayout() {
   }
 }
 
-function mountTitlebar() {
+function mountTitlebar({ scrollable = false } = {}) {
   const shell = document.createElement('div');
   shell.style.width = '1000px';
   const titlebar = document.createElement('header');
@@ -36,7 +46,16 @@ function mountTitlebar() {
   const candidate = document.createElement('span');
   candidate.style.cssText = 'display:block;width:118px;height:42px;flex:none';
   candidate.textContent = 'Page 1';
-  strip.append(candidate);
+  if (scrollable) {
+    strip.className = 'editor-tab-viewport';
+    strip.style.cssText += ';width:480px;overflow-x:auto';
+    candidate.style.marginLeft = '220px';
+    const rest = document.createElement('div');
+    rest.style.cssText = 'width:350px;flex:none';
+    strip.append(candidate, rest);
+  } else {
+    strip.append(candidate);
+  }
   titlebar.append(workspace, strip);
   const frame = document.createElement('div');
   frame.style.cssText = 'width:100%;height:600px';
@@ -57,6 +76,7 @@ function mountTitlebar() {
   );
   return {
     workspace,
+    strip,
     onMeasure,
     geometry: () => geometry,
     bounds: () => ({
@@ -115,6 +135,126 @@ describe('page-tab work-surface position tracking', () => {
     const renamed = fixture.bounds();
     expect(renamed.left).not.toBe(editing.left);
     await vi.waitFor(() => expect(fixture.geometry()?.left).toBe(renamed.left));
+  });
+
+  it('keeps the contour aligned throughout a scroll without repeated idle measurements', async () => {
+    const fixture = mountTitlebar({ scrollable: true });
+    await settleLayout();
+    fixture.onMeasure.mockClear();
+
+    const errors: number[] = [];
+    fixture.strip.addEventListener('scroll', () => {
+      const { fadeLeft, fadeRight } = tabViewportOverflow(fixture.strip, 480);
+      fixture.strip.style.setProperty('--tab-strip-fade-left', fadeLeft + 'px');
+      fixture.strip.style.setProperty(
+        '--tab-strip-fade-right',
+        fadeRight + 'px',
+      );
+      errors.push(
+        Math.abs((fixture.geometry()?.left ?? 0) - fixture.bounds().left),
+      );
+    });
+
+    for (const left of [5, 15, 30, 50, 70, 90, 70, 35, 10, 0]) {
+      const scrolled = new Promise<void>((resolve) => {
+        fixture.strip.addEventListener('scroll', () => resolve(), {
+          once: true,
+        });
+      });
+      fixture.strip.scrollLeft = left;
+      await scrolled;
+    }
+    await settleLayout();
+
+    // Report the raw values so the same run compares behavior and work.
+    console.info('scroll contour', {
+      maxErrorPx: Math.max(...errors),
+      scrollEvents: errors.length,
+      measurements: fixture.onMeasure.mock.calls.length,
+    });
+    expect(Math.max(...errors)).toBeLessThan(1);
+    expect(fixture.onMeasure.mock.calls.length).toBeLessThanOrEqual(
+      errors.length,
+    );
+  });
+
+  it('moves the painted contour and titlebar opening without rendering inactive tabs', async () => {
+    const renderInactive = vi.fn();
+    function Tab({ active }: { active: boolean }) {
+      const { candidateRef } = usePageTabWorkSurfaceCandidate(active);
+      if (!active) renderInactive();
+      return createElement('span', {
+        ref: candidateRef,
+        'data-active-tab': active || undefined,
+        style: { flex: '0 0 118px', height: 42 },
+      });
+    }
+
+    const shell = document.createElement('div');
+    shell.style.cssText = 'width:1000px;height:660px;position:relative';
+    document.body.append(shell);
+    const root = createRoot(shell);
+    disconnects.push(() => root.unmount());
+    const bridgeProps = {
+      canvasColor: '#fff',
+      children: [
+        createElement(TitlebarSurface, { key: 'paint' }),
+        createElement(
+          'div',
+          {
+            key: 'strip',
+            className: 'editor-tab-viewport',
+            style: {
+              display: 'flex',
+              overflowX: 'auto',
+              width: 480,
+              marginLeft: 100,
+            },
+          },
+          Array.from({ length: 80 }, (_, index) =>
+            createElement(Tab, { key: index, active: index === 1 }),
+          ),
+        ),
+        createElement(PageTabConnectedWorkSurfaceFrame, {
+          key: 'frame',
+          leftInset: 6,
+          shadow: 'inset',
+          style: { height: 600 },
+        }),
+      ],
+    };
+    root.render(createElement(PageTabWorkSurfaceBridge, bridgeProps));
+    const path = () =>
+      shell
+        .querySelector('[data-work-surface-contour-path] path')
+        ?.getAttribute('d');
+    const opening = () =>
+      shell.querySelector<HTMLElement>('[data-editor-titlebar-surface]')?.style
+        .backgroundPosition;
+    await vi.waitFor(() => expect(path()).toBeTruthy());
+    await settleLayout();
+    renderInactive.mockClear();
+
+    const viewport = shell.querySelector<HTMLElement>('.editor-tab-viewport')!;
+    const before = { path: path(), opening: opening() };
+    const after = new Promise((resolve) => {
+      viewport.addEventListener(
+        'scroll',
+        () => {
+          resolve({ path: path(), opening: opening() });
+        },
+        { once: true },
+      );
+    });
+    viewport.scrollLeft = 56;
+    const painted = await after;
+    expect(painted).toEqual({
+      path: expect.any(String),
+      opening: expect.any(String),
+    });
+    expect(painted).not.toHaveProperty('path', before.path);
+    expect(painted).not.toHaveProperty('opening', before.opening);
+    expect(renderInactive).not.toHaveBeenCalled();
   });
 
   it('stops measuring once titlebar layout settles and when disconnected', async () => {

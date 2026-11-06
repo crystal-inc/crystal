@@ -359,7 +359,16 @@ export function createAgentTimelineStream(input: {
         const code = orpcErrorCode(error);
         if (code !== undefined && FINAL_CODES.has(code)) {
           notify({ kind: 'disconnected' });
-          setConnection('closed');
+          if (code === 'AGENT_NOT_FOUND' || code === 'NOT_FOUND') {
+            current.clear();
+            terminals.clear();
+            latestCommits.clear();
+            publish({
+              ...EMPTY_AGENT_TIMELINE_SNAPSHOT,
+              connection: 'closed',
+              activeCanvasTargets: EMPTY_CANVAS_TARGETS,
+            });
+          } else setConnection('closed');
           return;
         }
       }

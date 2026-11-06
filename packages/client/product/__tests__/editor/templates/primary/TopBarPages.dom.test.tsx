@@ -2,7 +2,12 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
-import { renderTopBar, strip, openDocumentPages } from './_topBarPagesHarness';
+import {
+  renderTopBar,
+  strip,
+  tabNames,
+  openDocumentPages,
+} from './_topBarPagesHarness';
 
 const bridge = vi.hoisted(() => ({ connected: true }));
 vi.mock(
@@ -26,21 +31,26 @@ afterEach(() => {
 });
 
 describe('persistent view tabs', () => {
-  it('creates the next document page and activates it from New page', async () => {
-    const { user, doc } = await renderTopBar();
+  it('appends and activates the next page when an earlier tab is selected', async () => {
+    const { user, doc } = await renderTopBar({
+      setup: (doc) => void doc.addPage('Page 2'),
+    });
+    expect(
+      within(strip()).getByRole('tab', { name: 'Page 1', selected: true }),
+    ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'New page' }));
-    await waitFor(() =>
-      expect(doc.getPages().map((page) => page.name)).toEqual([
-        'Page 1',
-        'Page 2',
-      ]),
-    );
     expect(
       await within(strip()).findByRole('tab', {
-        name: 'Page 2',
+        name: 'Page 3',
         selected: true,
       }),
     ).toBeTruthy();
+    expect(doc.getPages().map((page) => page.name)).toEqual([
+      'Page 1',
+      'Page 2',
+      'Page 3',
+    ]);
+    expect(tabNames()).toEqual(['Page 1', 'Page 2', 'Page 3']);
   });
 
   it('connects only the active tab to the work surface', async () => {
@@ -148,22 +158,28 @@ describe('document page management', () => {
     });
   }
 
-  it('adds the next numbered page and activates its view from the pages dialog', async () => {
-    const { user, doc } = await renderTopBar();
+  it('appends the next page outside the active group from the pages dialog', async () => {
+    const { user, doc } = await renderTopBar({
+      setup: (doc) => {
+        doc.addPage('Page 2');
+        doc.addPageGroup('Design', 'blue', [doc.getPages()[0]!.id]);
+      },
+    });
     const dialog = await openDocumentPages(user);
     await user.click(within(dialog).getByRole('button', { name: 'New page' }));
-    await waitFor(() =>
-      expect(doc.getPages().map((page) => page.name)).toEqual([
-        'Page 1',
-        'Page 2',
-      ]),
-    );
     expect(
       await within(strip()).findByRole('tab', {
-        name: 'Page 2',
+        name: 'Page 3',
         selected: true,
       }),
     ).toBeTruthy();
+    expect(doc.getPages().map((page) => page.name)).toEqual([
+      'Page 1',
+      'Page 2',
+      'Page 3',
+    ]);
+    expect(doc.getPages()[2]?.groupId).toBeNull();
+    expect(tabNames()).toEqual(['Page 1', 'Page 2', 'Page 3']);
   });
 
   it('collapses and expands stored groups inside the pages dialog', async () => {
