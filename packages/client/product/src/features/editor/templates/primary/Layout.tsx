@@ -80,7 +80,6 @@ import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
 import { Collaborators } from '@/features/editor/core/workspace/collaboration/Collaborators';
 import { TopBarWorkspace } from './TopBarWorkspace';
-import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 import {
   editorChromeEntranceProps,
@@ -117,14 +116,6 @@ interface NavigationActions {
   forward(): void;
   returnToDashboard(): void;
 }
-
-/* Transparent, because `TitlebarSurface` paints the bar instead — it is the
-   only thing that knows where to stop for the active tab. `bg-app-shell` rides
-   on the bar as a class, so the flat colour has to be cleared here or the
-   shell's grey sits in the opening. */
-const EDITOR_CHROME_SURFACE_STYLE = {
-  backgroundColor: 'transparent',
-} satisfies CSSProperties;
 
 const EMPTY_AGENT_MODELS = [] as const;
 
@@ -415,25 +406,7 @@ function PrimaryEditorBody({
                 canvasColor={PANE_TRAY_FILL}
               >
                 <div className='flex flex-col flex-1 min-w-0'>
-                  <AppShell.TopBar
-                    aria-label='Editor titlebar'
-                    style={EDITOR_CHROME_SURFACE_STYLE}
-                    backdrop={
-                      <TitlebarSurface
-                        // The contour is canvas-frame-local, while this
-                        // backdrop spans the panel and canvas together.
-                        frameLeftOffset={
-                          workSpacePanel.state.collapsed
-                            ? 0
-                            : workSpacePanel.state.size
-                        }
-                        // No canvas lies under the tab — the panes are inset
-                        // below it — so the tab is filled with the tray it
-                        // opens into.
-                        silhouetteFill={PANE_TRAY_FILL}
-                      />
-                    }
-                  >
+                  <AppShell.TopBar aria-label='Editor titlebar'>
                     {workSpace.open ? (
                       <div
                         className='pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
@@ -586,7 +559,6 @@ function PrimaryEditorBody({
                     <PageTabConnectedWorkSurfaceFrame
                       contentInset={canvasChrome}
                       leftInset={WORK_SURFACE_GUTTER}
-                      shadow='inset'
                       surfaceRef={canvasViewportRef}
                     >
                       <div

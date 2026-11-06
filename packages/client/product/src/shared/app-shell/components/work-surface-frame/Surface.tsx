@@ -21,8 +21,16 @@ type WorkSurfaceFrameLayerProps = Pick<
   'cornerRadius' | 'leftInset' | 'topInset'
 >;
 
+const frameShadows = {
+  outset: 'var(--app-surface-shadow)',
+  inset: 'var(--app-work-surface-inset-shadow)',
+  contour: 'var(--app-contour-shadow)',
+};
+
+export type WorkSurfaceShadow = keyof typeof frameShadows;
+
 interface WorkSurfaceFrameShadowProps extends WorkSurfaceFrameLayerProps {
-  inset: boolean;
+  shadow: WorkSurfaceShadow;
   topExtension?: WorkSurfaceTopExtension | null;
 }
 
@@ -42,17 +50,15 @@ function frameBounds({
 }
 
 /**
- * The frame's edge: its `box-shadow`, outset or inset. A frame connected to a
- * tab is the white card the tab rises from — it reads against the shell by
- * tone, and its edge is the hairline `ContourStroke` along the card-and-tab
- * outline, which no `box-shadow` could follow.
+ * The frame uses a box shadow for its plain outline. A connected tab needs
+ * the SVG contour to trace the shape shared by the tab and the frame.
  */
 export function WorkSurfaceFrameShadow({
-  inset,
+  shadow,
   topExtension,
   ...bounds
 }: WorkSurfaceFrameShadowProps) {
-  if (inset && topExtension) {
+  if (shadow !== 'outset' && topExtension) {
     return (
       <ContourStroke
         extension={topExtension}
@@ -69,9 +75,7 @@ export function WorkSurfaceFrameShadow({
       data-work-surface-frame-shadow=''
       style={{
         ...frameBounds(bounds),
-        boxShadow: inset
-          ? 'var(--app-work-surface-inset-shadow)'
-          : 'var(--app-surface-shadow)',
+        boxShadow: frameShadows[shadow],
         pointerEvents: 'none',
         zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
       }}

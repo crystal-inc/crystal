@@ -10,7 +10,7 @@ import type {
 
 /** A non-healthy sync state worth showing; `null` when there is nothing to say. */
 export type WorkspaceSyncStatus =
-  | Readonly<{ kind: 'delayed' | 'reconnecting' | 'revoked' }>
+  | Readonly<{ kind: 'delayed' | 'revoked' }>
   | Readonly<{ kind: 'offline'; retry: (() => void) | null }>
   | Readonly<{
       kind: 'failed';
@@ -28,11 +28,11 @@ function syncStatusOf(
   const connectivity = head.connectivity;
   switch (connectivity) {
     case 'connecting':
+    case 'reconnecting':
     case 'online':
       return null;
     case 'degraded':
       return { kind: 'delayed' };
-    case 'reconnecting':
     case 'revoked':
       return { kind: connectivity };
     case 'offline':

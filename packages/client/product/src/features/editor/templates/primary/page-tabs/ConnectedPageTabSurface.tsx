@@ -1,35 +1,41 @@
-import { usePageTabWorkSurfaceExtension } from './PageTabWorkSurfaceBridge';
+import { useId } from 'react';
+import {
+  ContourLayers,
+  OutsideClip,
+} from '@/shared/app-shell/components/work-surface-frame/ContourStroke';
+import { createWorkSurfaceTabContourPath } from '@/shared/app-shell/components/work-surface-frame/contour';
+import { usePageTabWorkSurfaceShape } from './PageTabWorkSurfaceBridge';
 
-// The titlebar paints behind the entire tab strip. Paint the connected tab's
-// silhouette here too, above the workspace outline, so its lower border cannot
-// cross the tab. The card-and-tab outline (`ContourStroke`) draws above it.
 export function ConnectedPageTabSurface() {
-  const { topExtension } = usePageTabWorkSurfaceExtension();
-  if (!topExtension) return null;
-  const { height, topRadius, shoulderRadius } = topExtension;
-  const fill = 'var(--page-tab-connected-bg)';
+  const clipId = useId();
+  const shape = usePageTabWorkSurfaceShape();
+  if (!shape) return null;
+
+  const { width, height, shoulderRadius } = shape;
+  const totalWidth = width + shoulderRadius * 2;
+  const outline = createWorkSurfaceTabContourPath(shape);
+  // Lap one pixel over the tray and cover its straight shadow beneath the tab.
+  const fill = `${outline} V ${height + 1} H 0 Z`;
   return (
-    <span
+    <svg
       aria-hidden='true'
-      className='pointer-events-none absolute inset-x-0 top-0 -z-10'
+      data-page-tab-contour=''
+      className='pointer-events-none absolute top-0 -z-10 overflow-visible'
       style={{
-        height: height + 1,
-        borderRadius: `${topRadius}px ${topRadius}px 0 0`,
-        background: fill,
+        left: -shoulderRadius,
+        stroke: 'var(--app-work-surface-contour)',
       }}
+      width={totalWidth}
+      height={height + 1}
+      fill='none'
     >
-      {(['left', 'right'] as const).map((side) => (
-        <span
-          key={side}
-          className='absolute bottom-px'
-          style={{
-            [side]: -shoulderRadius,
-            width: shoulderRadius,
-            height: shoulderRadius,
-            backgroundImage: `radial-gradient(circle at top ${side}, transparent ${shoulderRadius}px, ${fill} ${shoulderRadius}px)`,
-          }}
-        />
-      ))}
-    </span>
+      <defs>
+        <OutsideClip id={clipId} d={fill} />
+      </defs>
+      <path d={fill} fill='var(--page-tab-connected-bg)' stroke='none' />
+      <g clipPath={`url(#${clipId})`}>
+        <ContourLayers d={outline} />
+      </g>
+    </svg>
   );
 }

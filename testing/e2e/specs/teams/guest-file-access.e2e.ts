@@ -358,8 +358,8 @@ describe('Teams read-only authority through public editor actions', () => {
         ).toEqual(before);
         await ui.click('Plugins');
       }
-      if (await ui.control('New task').isEnabled()) {
-        await ui.click('New task');
+      if (await ui.control('New chat').isEnabled()) {
+        await ui.click('New chat');
         await ui.screen('AI conversation');
         const composer = ui.driver.$('textarea[aria-label="Ask AI"]');
         if (await composer.isEnabled()) {
@@ -382,7 +382,7 @@ describe('Teams read-only authority through public editor actions', () => {
             );
           } else await expect(send).toBeDisabled();
         } else await expect(composer).toBeDisabled();
-      } else await expect(ui.control('New task')).toBeDisabled();
+      } else await expect(ui.control('New chat')).toBeDisabled();
       expect(
         await readCanonicalWorkspace(
           observer,

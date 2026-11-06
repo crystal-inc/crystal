@@ -3,6 +3,7 @@ import type { CanvasReferenceDraftState } from './agentDraft';
 import type {
   AgentArtifact,
   AgentAvailabilityDiagnostic,
+  AgentPhotoAttribution,
   AgentSessionModelOption,
 } from '@repo/api-contracts';
 import type { PickedFile } from '@/platform';
@@ -69,10 +70,7 @@ export type AgentChatItemView =
       lookAssetRefs: readonly string[];
       name: string;
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
-      photoAttributions?: readonly Readonly<{
-        credit: string;
-        pageUrl: string;
-      }>[];
+      photoAttributions?: readonly Readonly<AgentPhotoAttribution>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
     }>
   | Readonly<{
@@ -109,6 +107,7 @@ export interface AgentChatTurnView {
     endedAtMs: number | null;
   }> | null;
   readonly items: readonly AgentChatItemView[];
+  readonly pendingMessages?: readonly AgentChatItemView[];
   readonly activity?: AgentActivityTrace;
   readonly outcome: AiNotice | null;
 }
@@ -377,6 +376,9 @@ export function buildAgentChatView(
           ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
           : null,
       items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
+      ...(turn.pendingMessages?.length
+        ? { pendingMessages: itemViews(turn.pendingMessages, turn.turnId, '', turn.fileDeviceId) }
+        : {}),
       ...(turn.activity ? { activity: turn.activity } : {}),
       outcome: outcome(turn),
     };

@@ -47,7 +47,7 @@ describe('editor sidebar leading alignment', () => {
   // separately proves that the real PrimaryLayout mounts it after chip selection.
   it('mounts the existing Plugins controls and returns to the default File view', async () => {
     await renderSidebar();
-    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: 'Install local plugin' }),
     ).toBeNull();
@@ -60,9 +60,9 @@ describe('editor sidebar leading alignment', () => {
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(
       sidebarTabId('plugins'),
     );
-    expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Select File view' }));
-    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: 'Install local plugin' }),
     ).toBeNull();
@@ -70,7 +70,7 @@ describe('editor sidebar leading alignment', () => {
   it('applies the traffic-light inset to the panel content', async () => {
     await renderSidebar();
 
-    const item = screen.getByRole('button', { name: 'New task' });
+    const item = screen.getByRole('button', { name: 'New chat' });
     const content = item.closest('.m-1') as HTMLElement;
 
     expect(content).toBeTruthy();
@@ -81,7 +81,7 @@ describe('editor sidebar leading alignment', () => {
     await renderSidebar();
 
     const content = screen
-      .getByRole('button', { name: 'New task' })
+      .getByRole('button', { name: 'New chat' })
       .closest('.m-1') as HTMLElement;
 
     expect(content.style.marginLeft).toBe('');
