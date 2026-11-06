@@ -32,7 +32,7 @@ const ACTION_LABELS = {
   stop: 'Stop generation',
   resume: 'Resume generation',
 };
-const PROMPT_GUIDANCE_CLASS = 'leading-6 text-foreground/40';
+const PROMPT_GUIDANCE_CLASS = 'leading-6 text-foreground/64';
 
 /** One empty thumbnail slot on the attachment strip, hinting that it takes files. */
 const ATTACHMENT_SLOT_FILL =
