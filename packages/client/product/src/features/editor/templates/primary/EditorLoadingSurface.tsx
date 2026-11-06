@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import type { WorkspaceRef } from '@repo/workspace';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
@@ -22,7 +21,6 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { SceneMirrorPreview } from './SceneMirrorPreview';
-import { TitlebarSurface } from './TitlebarSurface';
 
 /** The editor's panes inset before it measures them — and so, here, always. */
 const PANE_INSETS = {
@@ -33,7 +31,6 @@ const PANE_INSETS = {
 };
 
 /** The editor's canvas-titlebar row, as `Layout` sets it. */
-const TITLEBAR_STYLE: CSSProperties = { backgroundColor: 'transparent' };
 
 /** Nothing on the loading surface opens a panel; the shell only needs a state. */
 const SHELL_STATE: AppShellContextValue['state'] = {
@@ -103,10 +100,7 @@ export function EditorLoadingSurface({
             canvasColor={PANE_TRAY_FILL}
           >
             <div className='flex min-w-0 flex-1 flex-col'>
-              <AppShell.TopBar
-                style={TITLEBAR_STYLE}
-                backdrop={<TitlebarSurface silhouetteFill={PANE_TRAY_FILL} />}
-              >
+              <AppShell.TopBar>
                 <LoadingTitlebar onBack={onBack} />
               </AppShell.TopBar>
               <div className='flex min-h-0 min-w-0 flex-1'>

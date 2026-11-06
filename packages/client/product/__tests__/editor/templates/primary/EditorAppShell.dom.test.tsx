@@ -261,34 +261,8 @@ describe('primary editor AppShell composition', () => {
     });
 
     expect(pagesTitlebar.style.height).toBe('42px');
-    // The bar no longer paints itself: `TitlebarSurface` does, because it is
-    // the only thing that knows where to stop for the active tab.
-    expect(pagesTitlebar.style.backgroundColor).toBe('transparent');
-    const titlebarSurface = pagesTitlebar.querySelector<HTMLElement>(
-      '[data-editor-titlebar-surface]',
-    );
-    // The bar is the shell's grey; only the active tab is the white card's.
-    expect(titlebarSurface?.style.backgroundImage).toContain(
-      'var(--app-shell-bg)',
-    );
+    expect(pagesTitlebar.classList.contains('bg-app-shell')).toBe(true);
     expect(canvasSurface?.contains(workspaceActions)).toBe(true);
-  });
-
-  it('keeps the decorative titlebar surface out of pointer hit-testing', () => {
-    render(<PrimaryLayout workspaceId='workspace-1' />);
-
-    const titlebar = screen.getByRole('banner', {
-      name: 'Editor titlebar',
-    });
-    const dragRegion = titlebar.querySelector('[data-tauri-drag-region]');
-    const titlebarSurface = titlebar.querySelector<HTMLElement>(
-      '[data-editor-titlebar-surface]',
-    );
-
-    expect(dragRegion).not.toBeNull();
-    expect(titlebarSurface?.classList.contains('pointer-events-none')).toBe(
-      true,
-    );
   });
 
   it('fills the rounded canvas masks with the shell around the white card', () => {

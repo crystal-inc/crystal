@@ -1,4 +1,3 @@
-import { flushSync } from 'react-dom';
 import {
   createContext,
   use,
@@ -18,6 +17,7 @@ import {
   type NativeToolbarGlassConnection,
 } from '../toolbarGlass';
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
+import type { WorkSurfaceTabShape } from '@/shared/app-shell/components/work-surface-frame/contour';
 import {
   measurePageTabWorkSurfaceCutout,
   resolvePageTabWorkSurfaceCutout,
@@ -60,7 +60,6 @@ export function connectPageTabWorkSurfaceGeometry(
   onMeasure: () => void = () => undefined,
   /** The frame's outer corner radius — the corner the tab has to clear. */
   frameCornerRadius: number = WORK_SURFACE_CORNER_RADIUS,
-  onScrollChange: GeometryListener = onChange,
 ): () => void {
   if (typeof ResizeObserver === 'undefined') {
     onChange(null);
@@ -87,7 +86,7 @@ export function connectPageTabWorkSurfaceGeometry(
       ? { left: stripRect.left - frameRect.left, width: stripRect.width }
       : undefined;
   };
-  const publish = (listener: GeometryListener = onChange) => {
+  const publish = () => {
     const geometry = resolvePageTabWorkSurfaceCutout(
       cutout,
       frameRect,
@@ -98,7 +97,7 @@ export function connectPageTabWorkSurfaceGeometry(
     );
     if (!sameGeometry(lastGeometry, geometry)) {
       lastGeometry = geometry;
-      listener(geometry);
+      onChange(geometry);
     }
     onMeasure();
   };
@@ -109,10 +108,10 @@ export function connectPageTabWorkSurfaceGeometry(
     );
   };
   const onScroll = () => {
-    // The frame and viewport stay put. Follow the tab in this scroll event
-    // so its contour is ready for the same paint.
+    // The moving paint belongs to the scroll layer. Track whether the tab
+    // still clears the frame's corners and refresh the native glass marker.
     measureCandidate();
-    publish(onScrollChange);
+    publish();
   };
   const scheduleAnimationFrame = () => {
     if (animationFrame) return;
@@ -269,8 +268,8 @@ interface PageTabWorkSurfaceContextValue {
 
 const PageTabWorkSurfaceContext =
   createContext<PageTabWorkSurfaceContextValue | null>(null);
-const PageTabWorkSurfaceExtensionContext = createContext<
-  WorkSurfaceTopExtension | null | undefined
+const PageTabWorkSurfaceShapeContext = createContext<
+  WorkSurfaceTabShape | null | undefined
 >(undefined);
 
 interface PageTabWorkSurfaceBridgeProps {
@@ -294,15 +293,14 @@ export function PageTabWorkSurfaceBridge({
   const disconnectNativeBlurRef = useRef<NativeToolbarGlassConnection | null>(
     null,
   );
-  const [topExtension, setTopExtension] =
-    useState<WorkSurfaceTopExtension | null>(null);
+  const [shape, setShape] = useState<WorkSurfaceTabShape | null>(null);
 
   const reconnect = useCallback(() => {
     disconnectRef.current?.();
     disconnectRef.current = null;
     disconnectNativeBlurRef.current?.();
     disconnectNativeBlurRef.current = null;
-    setTopExtension(null);
+    setShape(null);
 
     const candidate = candidateElementRef.current;
     const frame = frameElementRef.current;
@@ -316,10 +314,32 @@ export function PageTabWorkSurfaceBridge({
       );
     }
 
+    let previousShape: WorkSurfaceTabShape | null = null;
     disconnectRef.current = connectPageTabWorkSurfaceGeometry(
       candidate,
       frame,
-      setTopExtension,
+      (extension) => {
+        if (!extension) {
+          if (previousShape) {
+            previousShape = null;
+            setShape(null);
+          }
+          return;
+        }
+        const { width, height, shoulderRadius, topRadius } = extension;
+        if (
+          width === previousShape?.width &&
+          height === previousShape.height &&
+          shoulderRadius === previousShape.shoulderRadius &&
+          topRadius === previousShape.topRadius
+        )
+          return;
+
+        // Position is owned by the scroller. React only renders a new shape
+        // when the tab connects, detaches, or changes dimensions.
+        previousShape = { width, height, shoulderRadius, topRadius };
+        setShape(previousShape);
+      },
       () => {
         // The contour is frame-local and can stay cached while a side panel
         // moves the whole surface. AppKit backing views use absolute window
@@ -330,7 +350,6 @@ export function PageTabWorkSurfaceBridge({
       // Measured against the corner the frame actually draws, so the answer
       // needs no second pass when that corner is not the standard one.
       frameCornerRadius,
-      (extension) => flushSync(() => setTopExtension(extension)),
     );
   }, [frameCornerRadius]);
 
@@ -364,9 +383,7 @@ export function PageTabWorkSurfaceBridge({
     disconnectNativeBlurRef.current?.();
   });
 
-  // Only the decorations need the live position. All tabs use the cheaper
-  // connected flag, which only changes when the contour connects or detaches.
-  const connected = topExtension !== null;
+  const connected = shape !== null;
   const contextValue = useMemo(
     () => ({
       canvasColor,
@@ -388,9 +405,9 @@ export function PageTabWorkSurfaceBridge({
 
   return (
     <PageTabWorkSurfaceContext value={contextValue}>
-      <PageTabWorkSurfaceExtensionContext value={topExtension}>
+      <PageTabWorkSurfaceShapeContext value={shape}>
         {children}
-      </PageTabWorkSurfaceExtensionContext>
+      </PageTabWorkSurfaceShapeContext>
     </PageTabWorkSurfaceContext>
   );
 }
@@ -404,7 +421,6 @@ export function PageTabConnectedWorkSurfaceFrame(
   props: PageTabConnectedWorkSurfaceFrameProps,
 ) {
   const context = use(PageTabWorkSurfaceContext);
-  const { topExtension } = usePageTabWorkSurfaceExtension();
   if (!context) {
     throw new Error(
       'PageTabConnectedWorkSurfaceFrame must be used inside PageTabWorkSurfaceBridge',
@@ -417,29 +433,18 @@ export function PageTabConnectedWorkSurfaceFrame(
       cornerRadius={context.frameCornerRadius}
       frameRef={context.setFrameElement}
       shadow='contour'
-      topExtension={topExtension}
     />
   );
 }
 
-/**
- * The connected tab's live geometry, for chrome that has to OPEN UP for it.
- *
- * Separate from `usePageTabWorkSurfaceCandidate` because the question is a
- * different one: a tab asks whether IT is the candidate, while the titlebar
- * asks where the candidate IS so it can stop painting there. Both read the same
- * measurement, so the two answers cannot drift.
- */
-export function usePageTabWorkSurfaceExtension(): {
-  topExtension: WorkSurfaceTopExtension | null;
-} {
-  const topExtension = use(PageTabWorkSurfaceExtensionContext);
-  if (topExtension === undefined) {
+export function usePageTabWorkSurfaceShape(): WorkSurfaceTabShape | null {
+  const shape = use(PageTabWorkSurfaceShapeContext);
+  if (shape === undefined) {
     throw new Error(
-      'usePageTabWorkSurfaceExtension must be used inside PageTabWorkSurfaceBridge',
+      'usePageTabWorkSurfaceShape must be used inside PageTabWorkSurfaceBridge',
     );
   }
-  return { topExtension };
+  return shape;
 }
 
 export function usePageTabWorkSurfaceCandidate(candidate: boolean): {
