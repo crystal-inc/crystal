@@ -7,7 +7,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
-import { usePageActions } from '@/features/editor/core/hooks/usePage';
+import { usePageActions, usePages } from '@/features/editor/core/hooks/usePage';
 import { useEditorTabShortcuts } from '@/features/editor/core/hooks/useEditorTabShortcuts';
 import {
   EDITOR_TAB_SLOT_CLASS_NAME,
@@ -45,6 +45,7 @@ export function TopBarPages() {
   const { tabs, activeTabId } = useEditorTabs();
   const actions = useEditorTabActions();
   const pageActions = usePageActions();
+  const { pages: documentPages } = usePages();
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
@@ -59,7 +60,7 @@ export function TopBarPages() {
   const { pages, spaces, orderedTabs, shortcutNumbers } = projectTabStrip(
     tabs,
     identity.key,
-    doc.getPages().map((page) => page.id),
+    documentPages.map((page) => page.id),
     activeTabId,
   );
   const showShortcuts = useEditorTabShortcuts(

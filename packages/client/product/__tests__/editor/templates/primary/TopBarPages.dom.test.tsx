@@ -1,4 +1,11 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
@@ -51,6 +58,32 @@ describe('persistent view tabs', () => {
       'Page 3',
     ]);
     expect(tabNames()).toEqual(['Page 1', 'Page 2', 'Page 3']);
+  });
+
+  it('shows the new page order after a drop without switching the active page', async () => {
+    const { doc } = await renderTopBar({
+      setup: (doc) => void doc.addPage('Page 2'),
+    });
+    const [first, second] = within(strip()).getAllByRole('tab');
+    for (const [index, tab] of [first!, second!].entries()) {
+      const slot = tab.closest<HTMLElement>('.editor-tab-slot')!;
+      slot.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: index * 120, y: 0, width: 114, height: 42 });
+    }
+
+    fireEvent.pointerDown(first!, { button: 0, clientX: 50, clientY: 20 });
+    fireEvent.pointerMove(window, { clientX: 70, clientY: 20 });
+    fireEvent.pointerMove(window, { clientX: 180, clientY: 20 });
+    fireEvent.pointerUp(window, { clientX: 180, clientY: 20 });
+
+    await waitFor(() =>
+      expect(doc.getPages().map((page) => page.name)).toEqual([
+        'Page 2',
+        'Page 1',
+      ]),
+    );
+    expect(tabNames()).toEqual(['Page 2', 'Page 1']);
+    expect(first!.getAttribute('aria-selected')).toBe('true');
   });
 
   it('connects only the active tab to the work surface', async () => {
