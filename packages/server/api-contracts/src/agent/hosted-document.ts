@@ -1,0 +1,241 @@
+import { oc } from '@orpc/contract';
+import { z } from 'zod';
+import {
+  AGENT_MAX_UNDOABLE_TURNS,
+  AgentTurnIdSchema,
+  AgentUndoTurnResultSchema,
+} from './contract';
+
+export const HOSTED_AGENT_DOCUMENT_MAX_PATCH_BYTES = 2 * 1024 * 1024;
+export const HOSTED_AGENT_DOCUMENT_MAX_PROJECTION_BYTES = 32 * 1024 * 1024;
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BASE64_CHARS = Math.ceil((8 * 1024 * 1024) / 3) * 4;
+export const HOSTED_AGENT_DOCUMENT_MAX_REQUEST_BYTES =
+  MAX_IMAGES * MAX_IMAGE_BASE64_CHARS +
+  HOSTED_AGENT_DOCUMENT_MAX_PATCH_BYTES +
+  64 * 1024;
+
+const safeSequence = z.number().int().nonnegative();
+const stateHash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+const jsonRecord = z.record(z.string(), z.unknown());
+const ids = z.array(z.string());
+const documentId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const commandId = z.string().min(1).max(512);
+const turnIds = z.array(AgentTurnIdSchema).max(AGENT_MAX_UNDOABLE_TURNS);
+
+export const HostedAgentDocumentHeadSchema = z
+  .object({
+    generation: safeSequence,
+    serverSequence: safeSequence,
+    stateHash,
+  })
+  .strict();
+
+export const HostedAgentDocumentProjectionSchema = z
+  .object({
+    version: z.literal(1),
+    baseFontSize: z.number().positive(),
+    tokenSets: z.array(jsonRecord),
+    themeGroups: z.array(jsonRecord),
+    pages: z.array(jsonRecord),
+    nodes: z.array(z.tuple([z.string(), jsonRecord])),
+    childOrder: z.array(z.tuple([z.string(), ids])),
+  })
+  .strict();
+
+const hostedAgentWrite = z
+  .object({
+    documentId,
+    turnId: AgentTurnIdSchema,
+    commandId,
+    expected: HostedAgentDocumentHeadSchema,
+    patch: z.array(jsonRecord).min(1).max(10_000),
+    label: z.string().min(1).max(80),
+    images: z
+      .array(
+        z
+          .object({
+            hash: z.string().regex(/^[a-f0-9]{64}$/),
+            bytesBase64: z.string().base64().min(4).max(MAX_IMAGE_BASE64_CHARS),
+          })
+          .strict(),
+      )
+      .max(MAX_IMAGES)
+      .optional(),
+    scopeRootId: z.string().min(1).max(512).optional(),
+  })
+  .strict();
+
+export const HostedAgentDocumentRequestSchema = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('read'),
+      documentId,
+      known: HostedAgentDocumentHeadSchema.optional(),
+    })
+    .strict(),
+  hostedAgentWrite
+    .omit({ images: true })
+    .extend({ action: z.literal('prepare-write') }),
+  hostedAgentWrite.extend({ action: z.literal('write') }),
+  z
+    .object({
+      action: z.literal('find-write'),
+      documentId,
+      turnId: AgentTurnIdSchema,
+      commandId,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('list-undoable'),
+      documentId,
+      turnIds,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('undo'),
+      documentId,
+      turnId: AgentTurnIdSchema,
+    })
+    .strict(),
+]);
+
+export const HostedAgentDocumentWriteAcceptanceSchema = z
+  .object({
+    applied: z.number().int().positive(),
+    rejected: z.array(
+      z
+        .object({
+          opIndex: safeSequence,
+          id: z.string().optional(),
+          reason: z.enum([
+            'cannot-accept-child',
+            'missing-node',
+            'missing-parent',
+            'missing-page',
+            'invalid-attrs',
+            'id-collision',
+            'engine-error',
+            'not-allowed',
+            'outside-scope',
+          ]),
+          message: z.string(),
+        })
+        .strict(),
+    ),
+    createdRootIds: ids,
+    effects: z
+      .object({
+        pageId: z.string().nullable(),
+        nodeIds: ids,
+        createdIds: ids,
+        removedIds: ids,
+      })
+      .strict(),
+  })
+  .strict();
+
+const writeReceipt = HostedAgentDocumentHeadSchema.pick({
+  serverSequence: true,
+  stateHash: true,
+});
+const replayedWrite = z
+  .object({
+    kind: z.literal('replayed'),
+    receipt: writeReceipt,
+  })
+  .strict();
+
+export const HostedAgentDocumentResultSchema = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('read'),
+      head: HostedAgentDocumentHeadSchema,
+      document: HostedAgentDocumentProjectionSchema.nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('prepare-write'),
+      outcome: z.discriminatedUnion('kind', [
+        HostedAgentDocumentWriteAcceptanceSchema.extend({
+          kind: z.literal('prepared'),
+        }),
+        replayedWrite,
+      ]),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('write'),
+      outcome: z.discriminatedUnion('kind', [
+        HostedAgentDocumentWriteAcceptanceSchema.extend({
+          kind: z.literal('committed'),
+          head: HostedAgentDocumentHeadSchema,
+        }),
+        replayedWrite,
+      ]),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('find-write'),
+      receipt: HostedAgentDocumentHeadSchema.pick({
+        serverSequence: true,
+        stateHash: true,
+      }).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('list-undoable'),
+      turnIds,
+      receipts: z
+        .array(
+          z
+            .object({
+              turnId: AgentTurnIdSchema,
+              documentId,
+              commandId,
+              serverSequence: safeSequence,
+              result: z.enum(['undone', 'partial']),
+              reverted: safeSequence,
+              skipped: safeSequence,
+            })
+            .strict(),
+        )
+        .max(AGENT_MAX_UNDOABLE_TURNS),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('undo'),
+      result: AgentUndoTurnResultSchema,
+    })
+    .strict(),
+]);
+
+export type HostedAgentDocumentHead = z.infer<
+  typeof HostedAgentDocumentHeadSchema
+>;
+export type HostedAgentDocumentProjection = z.infer<
+  typeof HostedAgentDocumentProjectionSchema
+>;
+export type HostedAgentDocumentRequest = z.infer<
+  typeof HostedAgentDocumentRequestSchema
+>;
+export type HostedAgentDocumentResult = z.infer<
+  typeof HostedAgentDocumentResultSchema
+>;
+export type HostedAgentDocumentWriteAcceptance = z.infer<
+  typeof HostedAgentDocumentWriteAcceptanceSchema
+>;
+
+export const hostedAgentDocumentContract = {
+  execute: oc
+    .route({ method: 'POST' })
+    .input(HostedAgentDocumentRequestSchema)
+    .output(HostedAgentDocumentResultSchema),
+};

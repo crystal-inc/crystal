@@ -42,7 +42,7 @@ afterEach(() => {
 describe('editor sidebar', () => {
   it('opens a new server chat draft from the workspace action', async () => {
     const { user } = await renderView();
-    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'New task' });
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'New chat' });
     await waitFor(() => expect(button.disabled).toBe(false));
     await user.click(button);
     expect(screen.getByRole('status', { name: 'Workspace view' }).textContent).toBe('new-chat');
@@ -50,12 +50,12 @@ describe('editor sidebar', () => {
 
   it('disables new chat when no model is available', async () => {
     await renderView({ models: [] });
-    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New task' }).disabled).toBe(true));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New chat' }).disabled).toBe(true));
   });
 
   it('lists document sessions and opens the selected one', async () => {
     const { doc, fake, queryClient, user } = await renderView({ layers: true });
-    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id));
+    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id, undefined));
     fake.setSessions([{
       sessionId: 's1', documentId: doc.id,
       model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },

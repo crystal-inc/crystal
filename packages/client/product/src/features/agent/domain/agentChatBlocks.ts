@@ -2,7 +2,7 @@ import { AGENT_IMAGE_TOOLS } from '@/features/ai-agent/domain/aiNotices';
 import type { AgentChatItemView } from './agentChatView';
 
 type Message = Extract<AgentChatItemView, { kind: 'text' | 'user-message' }>;
-type StandaloneItem = Extract<AgentChatItemView, { kind: 'activity' }>;
+type StandaloneItem = Extract<AgentChatItemView, { kind: 'activity' | 'ui' }>;
 type ActivityItem = Exclude<AgentChatItemView, Message | StandaloneItem>;
 type Tool = Extract<AgentChatItemView, { kind: 'tool' }>;
 
@@ -24,7 +24,7 @@ export type AgentChatBlock =
 
 /** Adding a standalone item kind makes it a chronology boundary everywhere. */
 export const STANDALONE_AGENT_ITEM_KINDS: readonly AgentChatItemView['kind'][] =
-  ['text', 'user-message', 'activity'];
+  ['text', 'user-message', 'activity', 'ui'];
 
 export function isStandaloneAgentChatItem(
   item: AgentChatItemView,

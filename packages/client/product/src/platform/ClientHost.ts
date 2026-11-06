@@ -19,6 +19,7 @@ import type {
 } from '@repo/renderer/render-core/trace';
 import type { RGBA } from '@repo/paint';
 import type {
+  LocalAgentDocumentCommit,
   LocalAgentEditorRequest,
   LocalAgentEditorResult,
 } from '@repo/api-contracts/local-ai/helper';
@@ -44,7 +45,8 @@ export interface LocalAiHost {
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
   localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
     | (import('@repo/api-contracts').AgentLocalFile & {
-        previewUrl: string;
+        /** Directories are path context and have no preview. */
+        previewUrl?: string;
         /** Desktop association lookup; absent on platforms without native file opening. */
         canOpenExternally?: boolean;
         posterUrl?: string;
@@ -127,17 +129,19 @@ export interface FilePickerFilter {
 }
 
 export interface PickFilesRequest {
+  readonly kind?: 'file' | 'directory' | 'file-or-directory';
   readonly selection: 'single' | 'multiple';
   readonly filters?: readonly FilePickerFilter[];
 }
 
 export interface PickedFile {
+  readonly kind?: 'file' | 'directory';
   readonly name: string;
   readonly size?: number;
   readonly mediaType?: string;
   /** Native-only reference for features that hand a local path to another process. */
   readonly localReference?: LocalFileReference;
-  /** Materializes file bytes only when the consumer is ready to process them. */
+  /** Materializes file bytes on demand. Directory context rejects byte access. */
   toFile(): Promise<File>;
 }
 
@@ -512,6 +516,7 @@ export type LocalAgentUpdate =
       documentId: string;
       libraryId?: string;
       update: Uint8Array;
+      commit?: LocalAgentDocumentCommit;
     }
   | { kind: 'resync'; documentId: string; libraryId?: string };
 
@@ -538,6 +543,7 @@ export interface LocalAgentHost {
     documentId: string,
     snapshot: Uint8Array,
     libraryId?: string,
+    options?: { hosted?: true },
   ): Promise<void>;
   /** Any size up to the document bound: the host parts what one frame cannot carry. */
   pushEditorUpdate(

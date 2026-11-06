@@ -194,14 +194,14 @@ export function ContourStroke({
   );
 }
 
-function ContourLayers({ d }: { d: string }) {
+export function ContourLayers({ d }: { d: string }) {
   return STROKE_LAYERS.map(({ width, opacity }) => (
     <path key={width} d={d} strokeWidth={width} strokeOpacity={opacity} />
   ));
 }
 
 /** Everything except the inside of `d`: the shell the shadow may fall on. */
-function OutsideClip({ id, d }: { id: string; d: string }) {
+export function OutsideClip({ id, d }: { id: string; d: string }) {
   return (
     <clipPath id={id}>
       <path

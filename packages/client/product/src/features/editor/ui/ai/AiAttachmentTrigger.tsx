@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { File, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
+import { File, Folder, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
@@ -31,14 +31,35 @@ export function AiAttachmentIcon({
   className?: string;
 }) {
   const props = { 'aria-hidden': true as const, size, className };
+  if (attachment.kind === 'folder') return <Folder {...props} />;
   if (attachment.kind === 'image') return <ImageIcon {...props} />;
   if (/\.(?:mp4|mov|m4v|webm|mkv)$/i.test(attachment.name))
     return <VideoIcon {...props} />;
   return <File {...props} />;
 }
 
+/** Folders are context references, never previewable media. */
+export function AiAttachmentTrigger(props: {
+  attachment: AiAttachmentRef;
+  children: ReactNode;
+  className?: string;
+  resolvePreview?: ResolveAttachmentPreview;
+}) {
+  if (props.attachment.kind === 'folder')
+    return (
+      <span
+        className={props.className}
+        style={{ cursor: 'default' }}
+        title={props.attachment.path}
+      >
+        {props.children}
+      </span>
+    );
+  return <FileAttachmentTrigger {...props} />;
+}
+
 /** The same floating preview serves inline references and the attachment tray. */
-export function AiAttachmentTrigger({
+function FileAttachmentTrigger({
   attachment,
   children,
   className,

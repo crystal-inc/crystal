@@ -1,7 +1,6 @@
-import { componentNodeAddressKey } from '@repo/engine/scene';
 import {
-  publishWorkspaceCanonicalActivity,
-  type WorkspaceCanonicalActivity,
+  observeWorkspaceCanonicalApply,
+  type WorkspaceCanonicalCommit,
 } from './workspaceCanonicalActivity';
 import {
   CollaborationServerFrameSchema,
@@ -826,6 +825,8 @@ export function createWorkspaceRealtimeClient(
   const outgoingReadinessController = new AbortController();
   let readinessPending = false;
   let bootstrapWhileWaiting = false;
+  // Rows up to the welcome head are catch-up, including any fetched over HTTP.
+  let liveAfterSequence: number | null = null;
   let reconcileTarget: ReconcileTarget | null = null;
   let reconciliation: AbortController | null = null;
   let cancelReplayRetry: (() => void) | null = null;
@@ -891,6 +892,7 @@ export function createWorkspaceRealtimeClient(
   // Every path that drops a socket passes here, so no replay outlives it.
   const clearSocketListeners = (): void => {
     handshakeAccepted = false;
+    liveAfterSequence = null;
     cancelCollaborationTick?.();
     cancelCollaborationTick = null;
     latestCollaboration = undefined;
@@ -936,14 +938,13 @@ export function createWorkspaceRealtimeClient(
     cancelSettledDwell = cancel;
   };
 
-  let hasOpened = false;
-  const resolveHandshake = (): void => {
+  const resolveHandshake = (serverSequence: number): void => {
     handshakeAccepted = true;
+    liveAfterSequence = serverSequence;
     if (collaborationProtocol) {
       latestCollaboration = collaboration.getLocalState();
       scheduleCollaboration();
     }
-    hasOpened = true;
     resolveConnection?.();
     resolveConnection = null;
     rejectConnection = null;
@@ -1206,54 +1207,10 @@ export function createWorkspaceRealtimeClient(
     options.document.undo.stopCapturing();
   };
 
-  const observeCanonicalApply = (
-    update: Uint8Array,
-    author: RealtimeAuthor | undefined,
-    receipt: Pick<
-      WorkspaceCanonicalActivity,
-      'generation' | 'serverSequence' | 'stateHash'
-    >,
-  ): {
-    nodeIds: readonly string[];
-    targets: readonly { pageId: string; nodeId: string }[];
-  } => {
-    publishWorkspaceCanonicalActivity(options.document, {
-      ...receipt,
-      author,
-      phase: 'before',
-      nodeIds: [],
-      delivery: hasOpened ? 'live' : 'backfill',
-    });
-    const changed = new Map<string, { pageId: string; nodeId: string }>();
-    const record = (target: { pageId: string; nodeId: string }) => {
-      if (changed.size < 4096)
-        changed.set(componentNodeAddressKey(target), target);
-    };
-    const releases = options.document.getPages().map((page) =>
-      page.sceneGraph.subscribeAll((ids) => {
-        for (const id of ids) record({ pageId: page.id, nodeId: id });
-      }),
-    );
-    releases.push(
-      options.document.componentRegistry.subscribeComponentIndex((change) => {
-        for (const address of options.document.componentRegistry.affectedInstances(
-          change,
-        ))
-          record(address);
-      }),
-    );
-    try {
-      applyCanonicalUpdate(update, author);
-    } finally {
-      for (const release of releases) release();
-    }
-    const targets = [...changed.values()];
-    return { nodeIds: [...new Set(targets.map((t) => t.nodeId))], targets };
-  };
-
   const applyAuthoritativeUpdate = (
     frame: AuthoritativeUpdateFrame,
     author?: RealtimeAuthor,
+    live = false,
   ): 'applied' | 'duplicate' | 'gap' => {
     const head = options.head.store.getSnapshot();
     assertDocumentFence(frame, documentId, head.generation);
@@ -1266,27 +1223,23 @@ export function createWorkspaceRealtimeClient(
     if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    const changed = observeCanonicalApply(update, author, {
-      generation: frame.generation,
-      serverSequence: frame.serverSeq,
-      stateHash: frame.stateHash,
-    });
-    seenUpdates.set(frame.updateId, {
-      serverSequence: frame.serverSeq,
-      updateHash: hashUpdate(update),
-      stateHash: frame.stateHash,
-    });
-    publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
-    publishWorkspaceCanonicalActivity(options.document, {
+    const commit = {
       generation: frame.generation,
       serverSequence: frame.serverSeq,
       stateHash: frame.stateHash,
       author,
-      phase: 'applied',
-      nodeIds: changed.nodeIds,
-      targets: changed.targets,
-      delivery: hasOpened ? 'live' : 'backfill',
-    });
+    };
+    const apply = () => {
+      applyCanonicalUpdate(update, author);
+      seenUpdates.set(frame.updateId, {
+        serverSequence: frame.serverSeq,
+        updateHash: hashUpdate(update),
+        stateHash: frame.stateHash,
+      });
+      publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    };
+    if (live) observeWorkspaceCanonicalApply(options.document, commit, apply);
+    else apply();
     return 'applied';
   };
 
@@ -1366,36 +1319,33 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
-    const changed = observeCanonicalApply(row.update, row.author, {
-      generation: row.generation,
-      serverSequence: row.serverSeq,
-      stateHash: row.stateHash,
-    });
-    if (row.updateId !== null) {
-      seenUpdates.set(row.updateId, {
-        serverSequence: row.serverSeq,
-        updateHash: row.updateHash,
-        stateHash: row.stateHash,
-      });
-      if (local)
-        settleLocalUpdate(row.updateId, {
-          generation: row.generation,
-          updateId: row.updateId,
-          serverSeq: row.serverSeq,
-          stateHash: row.stateHash,
-        });
-    }
-    publishApplied(row.generation, row.serverSeq, row.stateHash);
-    publishWorkspaceCanonicalActivity(options.document, {
+    const commit: WorkspaceCanonicalCommit = {
       generation: row.generation,
       serverSequence: row.serverSeq,
       stateHash: row.stateHash,
       author: row.author,
-      phase: 'applied',
-      nodeIds: changed.nodeIds,
-      targets: changed.targets,
-      delivery: hasOpened ? 'reconcile' : 'backfill',
-    });
+    };
+    const apply = () => {
+      applyCanonicalUpdate(row.update, row.author);
+      if (row.updateId !== null) {
+        seenUpdates.set(row.updateId, {
+          serverSequence: row.serverSeq,
+          updateHash: row.updateHash,
+          stateHash: row.stateHash,
+        });
+        if (local)
+          settleLocalUpdate(row.updateId, {
+            generation: row.generation,
+            updateId: row.updateId,
+            serverSeq: row.serverSeq,
+            stateHash: row.stateHash,
+          });
+      }
+      publishApplied(row.generation, row.serverSeq, row.stateHash);
+    };
+    if (liveAfterSequence !== null && row.serverSeq > liveAfterSequence)
+      observeWorkspaceCanonicalApply(options.document, commit, apply);
+    else apply();
   };
 
   const runReconciliation = async (
@@ -1852,7 +1802,7 @@ export function createWorkspaceRealtimeClient(
         throw new WorkspaceRealtimeProtocolError('RECONNECT_HEAD_MISMATCH');
       }
       if (applied.serverSequence! < frame.currentServerSeq) {
-        resolveHandshake();
+        resolveHandshake(frame.currentServerSeq);
         // Reconcile first, then retry pending local updates on the new head.
         holdOutgoingUntilReconciled = true;
         reconcileToHead(frame.currentServerSeq, frame.stateHash);
@@ -1866,7 +1816,7 @@ export function createWorkspaceRealtimeClient(
       );
     }
     if (access !== null) options.onRoomAccess?.(access);
-    resolveHandshake();
+    resolveHandshake(frame.currentServerSeq);
     markConnectionSettled();
     pump();
   };
@@ -1919,6 +1869,7 @@ export function createWorkspaceRealtimeClient(
           stateHash: frame.stateHash,
         },
         frame.author,
+        liveAfterSequence !== null && frame.serverSeq > liveAfterSequence,
       );
       return;
     }
@@ -2111,7 +2062,7 @@ export function createWorkspaceRealtimeClient(
     queueCachedStateMissingFromServer(stateVector, frame.generation, bytes);
     publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     if (access !== null) options.onRoomAccess?.(access);
-    resolveHandshake();
+    resolveHandshake(frame.currentServerSeq);
     markConnectionSettled();
     pump();
   };

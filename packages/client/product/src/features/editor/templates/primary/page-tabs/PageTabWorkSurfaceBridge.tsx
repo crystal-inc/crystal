@@ -17,17 +17,20 @@ import {
   type NativeToolbarGlassConnection,
 } from '../toolbarGlass';
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
+import type { WorkSurfaceTabShape } from '@/shared/app-shell/components/work-surface-frame/contour';
 import {
   measurePageTabWorkSurfaceCutout,
   resolvePageTabWorkSurfaceCutout,
   type PageTabWorkSurfaceCutout,
+  type RectLike,
 } from './pageTabWorkSurfaceGeometry';
+
+import { tabViewportOverflow } from './tabStripLayout';
 
 type GeometryListener = (geometry: WorkSurfaceTopExtension | null) => void;
 
 const GEOMETRY_SETTLE_FRAMES = 12;
 const FRAME_RESIZE_RECONCILE_MS = 80;
-const TAB_STRIP_EDGE_FADE = 16;
 
 function sameGeometry(
   previous: WorkSurfaceTopExtension | null | undefined,
@@ -71,70 +74,53 @@ export function connectPageTabWorkSurfaceGeometry(
   let scheduledMeasurement: 'frame' | 'full' | null = null;
   let cutout: PageTabWorkSurfaceCutout | null = null;
   let lastGeometry: WorkSurfaceTopExtension | null | undefined;
-  const strip = candidate.closest<HTMLElement>('[role="tablist"]');
-  const resolveProjectedCutout = (frameRect: DOMRect) => {
-    const viewport = strip?.getBoundingClientRect();
-    const overflowWidth = strip
-      ? Math.max(0, strip.scrollWidth - strip.clientWidth)
-      : 0;
-    strip?.toggleAttribute('data-tabs-overflowing', overflowWidth > 0);
-    const fadeLeft =
-      strip && viewport
-        ? Math.min(
-            TAB_STRIP_EDGE_FADE,
-            viewport.width / 2,
-            Math.max(0, strip.scrollLeft),
-          )
-        : 0;
-    const fadeRight =
-      strip && viewport
-        ? Math.min(
-            TAB_STRIP_EDGE_FADE,
-            viewport.width / 2,
-            Math.max(0, overflowWidth - strip.scrollLeft),
-          )
-        : 0;
-    // One measurement owns both the DOM mask and the separately drawn shadow.
-    // Write only changes so the chrome mutation observer settles immediately.
-    for (const [property, value] of [
-      ['--tab-strip-fade-left', fadeLeft + 'px'],
-      ['--tab-strip-fade-right', fadeRight + 'px'],
-    ]) {
-      if (strip && strip.style.getPropertyValue(property) !== value)
-        strip.style.setProperty(property, value);
-    }
-    return resolvePageTabWorkSurfaceCutout(
+  const tabList = candidate.closest<HTMLElement>('[role="tablist"]');
+  const strip =
+    candidate.closest<HTMLElement>('.editor-tab-viewport') ?? tabList;
+  let frameRect: RectLike;
+  let viewport: Pick<RectLike, 'left' | 'width'> | undefined;
+  const measureFrame = () => {
+    frameRect = frame.getBoundingClientRect();
+    const stripRect = strip?.getBoundingClientRect();
+    viewport = stripRect
+      ? { left: stripRect.left - frameRect.left, width: stripRect.width }
+      : undefined;
+  };
+  const publish = () => {
+    const geometry = resolvePageTabWorkSurfaceCutout(
       cutout,
       frameRect,
       frameCornerRadius,
-      viewport
-        ? {
-            left: viewport.left - frameRect.left,
-            width: viewport.width,
-            fadeLeft,
-            fadeRight,
-          }
+      strip && viewport
+        ? { ...viewport, ...tabViewportOverflow(strip, viewport.width) }
         : undefined,
     );
-  };
-  const commit = (geometry: WorkSurfaceTopExtension | null) => {
     if (!sameGeometry(lastGeometry, geometry)) {
       lastGeometry = geometry;
       onChange(geometry);
     }
+    onMeasure();
+  };
+  const measureCandidate = () => {
+    cutout = measurePageTabWorkSurfaceCutout(
+      candidate.getBoundingClientRect(),
+      frameRect,
+    );
+  };
+  const onScroll = () => {
+    // The moving paint belongs to the scroll layer. Track whether the tab
+    // still clears the frame's corners and refresh the native glass marker.
+    measureCandidate();
+    publish();
   };
   const scheduleAnimationFrame = () => {
     if (animationFrame) return;
     animationFrame = window.requestAnimationFrame(publishScheduled);
   };
   const publishFull = () => {
-    const frameRect = frame.getBoundingClientRect();
-    cutout = measurePageTabWorkSurfaceCutout(
-      candidate.getBoundingClientRect(),
-      frameRect,
-    );
-    commit(resolveProjectedCutout(frameRect));
-    onMeasure();
+    measureFrame();
+    measureCandidate();
+    publish();
     if (settleFrames > 0) {
       settleFrames -= 1;
       scheduledMeasurement = 'full';
@@ -150,8 +136,8 @@ export function connectPageTabWorkSurfaceGeometry(
       return;
     }
     if (measurement === 'frame') {
-      commit(resolveProjectedCutout(frame.getBoundingClientRect()));
-      onMeasure();
+      measureFrame();
+      publish();
     }
   };
   const scheduleFull = (settle: boolean) => {
@@ -200,10 +186,24 @@ export function connectPageTabWorkSurfaceGeometry(
   // the row that owns those layout inputs. The decorative titlebar surface is
   // outside this row, keeping geometry publication out of this observation.
   const layoutRoot =
-    candidate.closest<HTMLElement>('[data-editor-canvas-titlebar]') ?? strip;
+    candidate.closest<HTMLElement>('[data-editor-canvas-titlebar]') ?? tabList;
   const mutationObserver =
     layoutRoot && typeof MutationObserver !== 'undefined'
-      ? new MutationObserver(scheduleSettledFull)
+      ? new MutationObserver((records) => {
+          // The scrolling viewports' inline styles only control their fade.
+          // Their geometry changes are already tracked by ResizeObserver.
+          if (
+            records.length > 0 &&
+            records.every(
+              (record) =>
+                record.attributeName === 'style' &&
+                record.target instanceof HTMLElement &&
+                record.target.matches('.editor-tab-viewport'),
+            )
+          )
+            return;
+          scheduleSettledFull();
+        })
       : null;
 
   candidateObserver.observe(candidate);
@@ -226,7 +226,7 @@ export function connectPageTabWorkSurfaceGeometry(
       attributeFilter: ['class', 'style'],
     });
   }
-  strip?.addEventListener('scroll', scheduleSettledFull);
+  strip?.addEventListener('scroll', onScroll, { passive: true });
   // A late web-font swap can move the whole tab strip without changing the
   // candidate's or frame's dimensions. ResizeObserver does not report pure
   // position changes, so the contour would otherwise keep the pre-font x
@@ -245,10 +245,7 @@ export function connectPageTabWorkSurfaceGeometry(
     candidateObserver.disconnect();
     frameObserver.disconnect();
     mutationObserver?.disconnect();
-    strip?.style.removeProperty('--tab-strip-fade-left');
-    strip?.style.removeProperty('--tab-strip-fade-right');
-    strip?.removeAttribute('data-tabs-overflowing');
-    strip?.removeEventListener('scroll', scheduleSettledFull);
+    strip?.removeEventListener('scroll', onScroll);
     document.fonts?.removeEventListener('loadingdone', scheduleSettledFull);
     window.removeEventListener('resize', scheduleSettledFull);
     window.clearTimeout(frameResizeReconcileTimer);
@@ -264,13 +261,16 @@ interface PageTabWorkSurfaceContextValue {
   canvasColor: string;
   frameCornerRadius: number;
   setFrameElement: RefCallback<HTMLDivElement>;
-  topExtension: WorkSurfaceTopExtension | null;
+  connected: boolean;
   registerCandidate(element: HTMLElement): void;
   unregisterCandidate(element: HTMLElement): void;
 }
 
 const PageTabWorkSurfaceContext =
   createContext<PageTabWorkSurfaceContextValue | null>(null);
+const PageTabWorkSurfaceShapeContext = createContext<
+  WorkSurfaceTabShape | null | undefined
+>(undefined);
 
 interface PageTabWorkSurfaceBridgeProps {
   canvasColor: string;
@@ -293,15 +293,14 @@ export function PageTabWorkSurfaceBridge({
   const disconnectNativeBlurRef = useRef<NativeToolbarGlassConnection | null>(
     null,
   );
-  const [topExtension, setTopExtension] =
-    useState<WorkSurfaceTopExtension | null>(null);
+  const [shape, setShape] = useState<WorkSurfaceTabShape | null>(null);
 
   const reconnect = useCallback(() => {
     disconnectRef.current?.();
     disconnectRef.current = null;
     disconnectNativeBlurRef.current?.();
     disconnectNativeBlurRef.current = null;
-    setTopExtension(null);
+    setShape(null);
 
     const candidate = candidateElementRef.current;
     const frame = frameElementRef.current;
@@ -315,10 +314,32 @@ export function PageTabWorkSurfaceBridge({
       );
     }
 
+    let previousShape: WorkSurfaceTabShape | null = null;
     disconnectRef.current = connectPageTabWorkSurfaceGeometry(
       candidate,
       frame,
-      setTopExtension,
+      (extension) => {
+        if (!extension) {
+          if (previousShape) {
+            previousShape = null;
+            setShape(null);
+          }
+          return;
+        }
+        const { width, height, shoulderRadius, topRadius } = extension;
+        if (
+          width === previousShape?.width &&
+          height === previousShape.height &&
+          shoulderRadius === previousShape.shoulderRadius &&
+          topRadius === previousShape.topRadius
+        )
+          return;
+
+        // Position is owned by the scroller. React only renders a new shape
+        // when the tab connects, detaches, or changes dimensions.
+        previousShape = { width, height, shoulderRadius, topRadius };
+        setShape(previousShape);
+      },
       () => {
         // The contour is frame-local and can stay cached while a side panel
         // moves the whole surface. AppKit backing views use absolute window
@@ -362,12 +383,13 @@ export function PageTabWorkSurfaceBridge({
     disconnectNativeBlurRef.current?.();
   });
 
+  const connected = shape !== null;
   const contextValue = useMemo(
     () => ({
       canvasColor,
       frameCornerRadius,
       setFrameElement,
-      topExtension,
+      connected,
       registerCandidate,
       unregisterCandidate,
     }),
@@ -376,21 +398,23 @@ export function PageTabWorkSurfaceBridge({
       frameCornerRadius,
       registerCandidate,
       setFrameElement,
-      topExtension,
+      connected,
       unregisterCandidate,
     ],
   );
 
   return (
     <PageTabWorkSurfaceContext value={contextValue}>
-      {children}
+      <PageTabWorkSurfaceShapeContext value={shape}>
+        {children}
+      </PageTabWorkSurfaceShapeContext>
     </PageTabWorkSurfaceContext>
   );
 }
 
 type PageTabConnectedWorkSurfaceFrameProps = Omit<
   ComponentProps<typeof AppShell.WorkSurfaceFrame>,
-  'cornerRadius' | 'frameRef' | 'topExtension'
+  'cornerRadius' | 'frameRef' | 'shadow' | 'topExtension'
 >;
 
 export function PageTabConnectedWorkSurfaceFrame(
@@ -408,29 +432,19 @@ export function PageTabConnectedWorkSurfaceFrame(
       {...props}
       cornerRadius={context.frameCornerRadius}
       frameRef={context.setFrameElement}
-      topExtension={context.topExtension}
+      shadow='contour'
     />
   );
 }
 
-/**
- * The connected tab's live geometry, for chrome that has to OPEN UP for it.
- *
- * Separate from `usePageTabWorkSurfaceCandidate` because the question is a
- * different one: a tab asks whether IT is the candidate, while the titlebar
- * asks where the candidate IS so it can stop painting there. Both read the same
- * measurement, so the two answers cannot drift.
- */
-export function usePageTabWorkSurfaceExtension(): {
-  topExtension: WorkSurfaceTopExtension | null;
-} {
-  const context = use(PageTabWorkSurfaceContext);
-  if (!context) {
+export function usePageTabWorkSurfaceShape(): WorkSurfaceTabShape | null {
+  const shape = use(PageTabWorkSurfaceShapeContext);
+  if (shape === undefined) {
     throw new Error(
-      'usePageTabWorkSurfaceExtension must be used inside PageTabWorkSurfaceBridge',
+      'usePageTabWorkSurfaceShape must be used inside PageTabWorkSurfaceBridge',
     );
   }
-  return { topExtension: context.topExtension };
+  return shape;
 }
 
 export function usePageTabWorkSurfaceCandidate(candidate: boolean): {
@@ -444,7 +458,7 @@ export function usePageTabWorkSurfaceCandidate(candidate: boolean): {
       'usePageTabWorkSurfaceCandidate must be used inside PageTabWorkSurfaceBridge',
     );
   }
-  const { canvasColor, topExtension, registerCandidate, unregisterCandidate } =
+  const { canvasColor, connected, registerCandidate, unregisterCandidate } =
     context;
   const registeredElementRef = useRef<HTMLElement | null>(null);
   const handleCandidateRef = useCallback(
@@ -461,7 +475,7 @@ export function usePageTabWorkSurfaceCandidate(candidate: boolean): {
 
   return {
     candidateRef: candidate ? handleCandidateRef : undefined,
-    connected: candidate && topExtension !== null,
+    connected: candidate && connected,
     canvasColor,
   };
 }

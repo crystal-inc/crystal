@@ -52,6 +52,7 @@ export function filePreviewKind(
   mediaType = '',
   byteLength?: number,
 ): FilePreviewKind | null {
+  if (mediaType === 'inode/directory') return null;
   const filename = name.split(/[\\/]/).at(-1)?.toLowerCase() ?? '';
   const extension = filename.split('.').at(-1) ?? '';
   // Known extensions win over ambiguous OS MIME types (for example .ts/video/mp2t).

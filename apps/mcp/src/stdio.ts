@@ -1,18 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { dirname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { PingRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
 import { acquireLocalRelay } from './localRelayConnection.js';
-import { readCatalog, writeCatalog } from './localConfiguration.js';
+import {
+  readCatalog,
+  readLocalConfiguration,
+  writeCatalog,
+} from './localConfiguration.js';
 import {
   McpToolError,
   parseHostResult,
 } from '@repo/api-contracts/mcp-host/relay';
-import { createRelayFetch } from './relayAuthentication.js';
+import { authenticateRelay } from './relayAuthentication.js';
+import { readLocalClientCredential } from './clientConfiguration.js';
+import {
+  parseUpstreamSession,
+  STDIO_WORKER_PROTOCOL,
+  type UpstreamSession,
+} from './stdioWorkerProtocol.js';
+import {
+  openUpstreamConnection,
+  snapshotUpstream,
+  upstreamSessionAlive,
+  type UpstreamConnection,
+} from './upstreamMcpConnection.js';
 
 async function openApplication(path: string): Promise<void> {
   if (path.endsWith('.app')) {
@@ -66,86 +82,132 @@ function run(paths) {
   });
 }
 
-export async function startStdio(connectionPath: string): Promise<void> {
+export async function startStdio(
+  connectionPath: string,
+  options?: { worker: true; standby: boolean },
+): Promise<void> {
   const directory = dirname(connectionPath);
   const saveCatalog = (
     catalog: Awaited<ReturnType<DesignMcpRuntime['describe']>>,
   ) => writeCatalog(directory, catalog);
-  let relay = await acquireLocalRelay(connectionPath, saveCatalog);
+  type Relay = Awaited<ReturnType<typeof acquireLocalRelay>>;
+  // A candidate can complete the worker handshake without publishing a relay
+  // or touching the active editor. Its first forwarded request connects it.
+  let relay: Relay | undefined = options?.standby
+    ? undefined
+    : await acquireLocalRelay(connectionPath, saveCatalog);
+  const ownedRelays = new Map<string, Relay>();
+  if (relay?.owned) ownedRelays.set(relay.origin, relay);
   const lifetime = new AbortController();
   // One live connection and one in-flight initialization belong to this stdio
   // session. They are released when stdin closes; no shared client state.
-  let connected:
-    | { client: Client; transport: StreamableHTTPClientTransport }
-    | undefined;
-  let opening: Promise<NonNullable<typeof connected>> | undefined;
+  let connected: UpstreamConnection | undefined;
+  let opening: Promise<UpstreamConnection> | undefined;
   let discovering: Promise<void> | undefined;
   async function discoverRelay() {
-    if (relay.owned) return;
     if (!discovering) {
       discovering = (async () => {
-        // Another helper can move after this stdio process was initialized.
-        // Authenticate current discovery before sending any bearer credential.
-        const next = await acquireLocalRelay(connectionPath, saveCatalog);
-        if (
-          next.origin !== relay.origin ||
-          next.credential !== relay.credential
-        ) {
+        const previous = relay;
+        let next: Relay;
+        if (connected?.preserveBinding) return;
+        if (previous?.owned) {
+          // Keep a working upstream (and its in-flight calls) attached. A
+          // failed call clears it; the next request can rediscover safely.
+          if (connected || opening) return;
+          const configured = await readLocalConfiguration(connectionPath);
+          if (isDeepStrictEqual(configured, previous.config)) return;
+          // Discovery of a replacement is reuse-only. A failed challenge must
+          // never publish a new empty relay over the desktop's discovery.
+          if (
+            !(await authenticateRelay(
+              configured,
+              previous.credential,
+              configured.origin,
+            ))
+          )
+            return;
+          next = {
+            ...previous,
+            origin: configured.origin,
+            config: configured,
+            owned: false,
+            close: async () => {},
+          };
+        } else {
+          next = await acquireLocalRelay(connectionPath, saveCatalog);
+        }
+        const changed =
+          next.origin !== previous?.origin ||
+          next.credential !== previous?.credential;
+        if (changed) {
           const current = connected;
           connected = undefined;
           await current?.client.close();
         }
-        relay = next;
+        // A previously owned listener may be rediscovered after visiting a
+        // native relay. Restore its ownership as well as its close handle.
+        const owner = ownedRelays.get(next.origin);
+        relay =
+          owner?.credential === next.credential
+            ? { ...next, owned: true, close: owner.close }
+            : next;
+        if (relay.owned) ownedRelays.set(relay.origin, relay);
+        // Borrowers may still be using any relay this session started. Keep
+        // those listeners alive until their owning stdio lifetime ends.
       })().finally(() => {
         discovering = undefined;
       });
     }
     return discovering;
   }
-  async function connect(signal: AbortSignal) {
-    if (connected) {
-      const current = connected;
-      try {
-        await current.client.ping({ signal, timeout: 1500 });
-        signal.throwIfAborted();
-        if (connected === current) return current;
-      } catch {
-        signal.throwIfAborted();
-        if (connected === current) connected = undefined;
-        await current.client.close();
-      }
+  async function checkConnected(signal: AbortSignal) {
+    const current = connected;
+    if (!current) return undefined;
+    const alive = current.preserveBinding
+      ? await upstreamSessionAlive(current, signal)
+      : await current.client.ping({ signal, timeout: 1500 }).then(
+          () => true,
+          () => false,
+        );
+    signal.throwIfAborted();
+    if (alive) {
+      if (connected === current) return current;
+    } else {
+      if (connected === current) connected = undefined;
+      await current.client.close();
     }
+    return undefined;
+  }
+  async function connect(signal: AbortSignal, resume?: UpstreamSession) {
+    const existing = await checkConnected(signal);
+    if (existing) return existing;
     if (opening) return opening;
-    opening = (async () => {
-      const client = new Client({
-        name: 'Crystal local bridge',
-        version: '0.1.0',
-      });
-      const transport = new StreamableHTTPClientTransport(
-        new URL(relay.origin + '/mcp'),
-        {
-          fetch: createRelayFetch(relay.config, relay.credential, relay.origin),
-        },
-      );
-      client.onclose = () => {
-        if (connected?.client === client) connected = undefined;
-      };
-      try {
-        await client.connect(transport, { signal, timeout: 60_000 });
-        signal.throwIfAborted();
-        const current = { client, transport };
+    const selected = relay;
+    if (!selected) throw new Error('MCP_RELAY_UNAVAILABLE');
+    opening = openUpstreamConnection(selected, signal, resume).then(
+      (current) => {
+        current.client.onclose = () => {
+          if (connected === current) connected = undefined;
+        };
         connected = current;
         return current;
-      } catch (error) {
-        await client.close();
-        throw error;
-      }
-    })();
+      },
+    );
     try {
       return await opening;
     } finally {
       opening = undefined;
     }
+  }
+  async function closeAfterRequestFailure(
+    current: UpstreamConnection | undefined,
+  ) {
+    // The inherited relay session also holds the account and document binding.
+    // A rejected tool or catalog request is not proof the session ended.
+    // A later ping will reconnect if the relay itself is no longer reachable.
+    if (!current || current.preserveBinding) return;
+    if (connected === current) connected = undefined;
+    await current.client.close();
   }
   async function ready(signal: AbortSignal) {
     try {
@@ -161,10 +223,11 @@ export async function startStdio(connectionPath: string): Promise<void> {
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       if (!launched && Date.now() >= reconnectUntil) {
-        if (!relay.config.applicationPath)
+        const applicationPath = relay?.config.applicationPath;
+        if (!applicationPath)
           throw new Error('Open Crystal and a workspace, then retry.');
         launched = true;
-        await openApplication(relay.config.applicationPath);
+        await openApplication(applicationPath);
       }
       await delay(250, undefined, { signal });
       try {
@@ -198,19 +261,17 @@ export async function startStdio(connectionPath: string): Promise<void> {
       const signal = AbortSignal.any([lifetime.signal, context.signal]);
       try {
         await discoverRelay();
-        const { client } = await connect(signal);
+        const { client, instructions } = await connect(signal);
         const listed = await client.listTools(undefined, { signal });
         const catalog = {
           tools: listed.tools,
-          instructions: client.getInstructions() ?? '',
+          instructions,
         };
         await saveCatalog(catalog);
         return catalog;
       } catch {
         signal.throwIfAborted();
-        const current = connected;
-        connected = undefined;
-        await current?.client.close();
+        await closeAfterRequestFailure(connected);
         // Discovery never opens the application. Every agent session lists
         // tools as it starts, so launching here reopened Crystal once per
         // session, whether or not anyone meant to use it. Only a tool call
@@ -229,23 +290,61 @@ export async function startStdio(connectionPath: string): Promise<void> {
           }),
         );
       } catch (error) {
-        if (connected === current) connected = undefined;
-        await current.client.close();
+        await closeAfterRequestFailure(current);
         throw error;
       }
     },
   };
   const connectionId = randomUUID();
-  const initial = await runtime.describe({
-    connectionId,
-    signal: lifetime.signal,
-  });
+  const initial = options?.standby
+    ? ((await readCatalog(directory)) ?? EDITOR_CLOSED_CATALOG)
+    : await runtime.describe({ connectionId, signal: lifetime.signal });
   const server = await createMcpServer(
     runtime,
     connectionId,
     lifetime.signal,
     initial,
   );
+  if (options?.worker) {
+    server.setRequestHandler(PingRequestSchema, async (request, { signal }) => {
+      const requestSignal = AbortSignal.any([lifetime.signal, signal]);
+      const incoming = request.params?._meta?.crystalResume;
+      if (incoming !== undefined) {
+        if (!options.standby || relay || connected || opening)
+          throw new Error('MCP_WORKER_ALREADY_CONNECTED');
+        const resume = parseUpstreamSession(incoming);
+        const config = await readLocalConfiguration(connectionPath);
+        relay = {
+          origin: resume.origin,
+          config: { ...config, origin: resume.origin },
+          credential: await readLocalClientCredential(directory),
+          owned: false,
+          close: async () => {},
+        };
+        await connect(requestSignal, resume);
+      }
+      await discovering;
+      // An app restart can invalidate the session while the client is idle.
+      // Report definite loss without changing the incumbent before promotion.
+      const current = connected;
+      let ended = false;
+      if (current && request.params?._meta?.crystalInspect === true) {
+        // Even if the update is deferred, a queued call must keep this binding
+        // until the original relay session is definitively gone.
+        current.preserveBinding = true;
+        ended = !(await upstreamSessionAlive(current, requestSignal));
+      }
+      const upstream = ended ? undefined : snapshotUpstream(current);
+      return {
+        _meta: {
+          crystalStdioWorker: STDIO_WORKER_PROTOCOL,
+          ownsRelay: ownedRelays.size > 0,
+          ownsUpstream: Boolean(upstream && !connected?.borrowedSession),
+          ...(upstream && { upstream }),
+        },
+      };
+    });
+  }
   const transport = new StdioServerTransport();
   let closing = false;
   async function close() {
@@ -257,11 +356,14 @@ export async function startStdio(connectionPath: string): Promise<void> {
     const current = connected;
     connected = undefined;
     if (current) {
-      await current.transport.terminateSession().catch(() => undefined);
+      if (!current.borrowedSession)
+        await current.transport.terminateSession().catch(() => undefined);
       await current.client.close();
     }
     await server.close();
-    await relay.close();
+    await Promise.allSettled(
+      [...ownedRelays.values()].map((owned) => owned.close()),
+    );
     // The session is over; nothing else may keep this helper (and any relay
     // it owned) alive behind a client that still holds the pipe open.
     process.exit(0);

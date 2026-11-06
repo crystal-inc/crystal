@@ -48,6 +48,7 @@ export interface AssetPushChannel {
   awaitPending(): Promise<void>;
   /** Host-ordered registration readiness; GPU admission belongs to the render prepass. */
   ensurePushed(src: string): Promise<boolean>;
+  isPushed(src: string): boolean;
   dispose(): void;
   /** Push every currently-registered asset again (a restored context lost them). */
   pushAll(): void;
@@ -243,6 +244,11 @@ export function createAssetPushChannel(
       scope.dispose();
       decodeWaiters.splice(0).forEach((resolve) => resolve(false));
       pushing.clear();
+    },
+    isPushed(src): boolean {
+      syncOwner();
+      const bytes = deps.assets.get(src);
+      return bytes !== undefined && pushed.get(src) === bytes;
     },
     async ensurePushed(src): Promise<boolean> {
       syncOwner();

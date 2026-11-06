@@ -1,6 +1,13 @@
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
-import { createContext, use, useCallback, useMemo, useState } from 'react';
+import {
+  createContext,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   AGENT_SESSION_UNTITLED,
   agentFailureMessage,
@@ -123,6 +130,11 @@ export function useWorkSpaceValue({
   else if (presentation.open !== open || presentation.documentId !== documentId)
     setPresentation({ ...presentation, open, documentId });
   const view = presentation.view;
+  useLayoutEffect(() => {
+    if (!service || view.kind !== 'new-chat' || !view.draft) return;
+    // Only the published recovery can restore a failed canvas prompt.
+    service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
+  }, [documentKey, service, view]);
   const setView = useCallback((view: WorkSpaceView) => {
     setPresentation((current) => ({ ...current, view }));
   }, []);

@@ -468,6 +468,10 @@ export class RenderCoreCanvasEngine {
   }
 
   /** Register encoded bytes in this engine's resource scope. */
+  waitForImageAsset(src: string): Promise<boolean> | null {
+    return this.graphBinding.waitForImageAsset(src);
+  }
+
   registerAsset(src: string, bytes: Uint8Array): void {
     this.graphBinding.registerAsset(src, bytes);
   }

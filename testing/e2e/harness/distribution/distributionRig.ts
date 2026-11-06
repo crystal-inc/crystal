@@ -236,7 +236,7 @@ export function createDistributionRig() {
     async cloudAndAgent() {
       await harness.app.prepareScenario('empty');
       await harness.editor.setPanels('open');
-      await click('New task');
+      await click('New chat');
       const asks = await findAllElements<WebdriverIO.Element>(
         browser,
         'section[aria-label="AI conversation"] textarea[aria-label="Ask AI"]',

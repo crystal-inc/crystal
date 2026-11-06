@@ -108,6 +108,7 @@ export function createFakeAgentSessionService(
     openLocalFile: async () => undefined,
     isStopping: () => false,
     subscribeStatus: () => () => undefined,
+    subscribeProjectChanges: () => () => undefined,
     getConnectionStatus: () => 'idle',
     retryConnection: vi.fn(async (sessionId: string | null) => {
       if (sessionId !== null) timelines.retryConnection(sessionId);

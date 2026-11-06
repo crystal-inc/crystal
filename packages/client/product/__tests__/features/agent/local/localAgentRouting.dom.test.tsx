@@ -128,21 +128,39 @@ it('Free local document shows the agent panel with only device models', async ()
   expect(network).not.toHaveBeenCalled();
 });
 
-it('Pro hosted document keeps the hosted agent api', async () => {
+it('Pro Hosted model picker combines Crystal and the native CLI catalog', async () => {
   const fake = fakeLocalAgentHost('hosted-doc');
   withLocalAgent(fake.host);
   const network = vi
     .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ json: { models: [] } }));
+    .mockResolvedValue(
+      Response.json({
+        json: {
+          models: [
+            {
+              id: 'crystal:vertex:model',
+              displayName: 'Crystal',
+              executionLocation: 'crystal',
+              availability: 'available',
+              vision: false,
+            },
+          ],
+        },
+      }),
+    );
   const services = createProductServices({
     context: pro,
     session: signedInProductAuth().session,
   });
   owned.push(services);
   renderPanel(pro, hostedRef, services);
-  await screen.findByRole('list', { name: 'Models' });
-  await waitFor(() => expect(network).toHaveBeenCalled());
-  expect(fake.host.fetch).not.toHaveBeenCalled();
+  await screen.findByText('Claude Code');
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'Crystal',
+    'Claude Code',
+  ]);
+  expect(network).toHaveBeenCalledTimes(1);
+  expect(fake.order).toContain('rpc:listModels');
 });
 
 it('a local document without the on-device agent offers no AI', async () => {

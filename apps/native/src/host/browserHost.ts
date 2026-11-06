@@ -10,6 +10,7 @@ import {
   type BrowserCaptureResult,
   type BrowserPickerAction,
   type BrowserHost,
+  type ExternalBrowserHost,
   type BrowserPrepareRequest,
   type BrowserState,
   type BrowserViewRect,
@@ -275,6 +276,7 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
 }
 
 export interface NativeBrowserHostOptions {
+  readonly externalBrowsers?: ExternalBrowserHost;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
   readonly normalizeFont?: CaptureHost['normalizeFont'];
 }
@@ -385,6 +387,9 @@ export function createNativeBrowserHost(
     return { ok: true, sessionId, viewport, release: close };
   };
   return {
+    ...(options.externalBrowsers
+      ? { externalBrowsers: options.externalBrowsers }
+      : {}),
     async openExternal(url) {
       await openExternal(normalizeBrowserUrl(url));
     },
