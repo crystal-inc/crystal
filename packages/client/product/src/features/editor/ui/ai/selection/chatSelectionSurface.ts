@@ -18,11 +18,12 @@ interface Painter {
 const painters = new WeakMap<Document, Painter>();
 
 /** Collect selected text and opaque inline widgets; container boxes are not text lines. */
-function selectedRects(content: HTMLElement, selection: Range): Rect[] {
+function selectedRects(content: HTMLElement, selection: Range) {
   const rects: Rect[] = [];
+  let hasText = false;
   const piece = content.ownerDocument.createRange();
-  const add = (rect: DOMRect) => {
-    if (rect.width > 0 && rect.height > 0) rects.push(rect);
+  const add = (rect: Rect) => {
+    if (rect.right > rect.left && rect.bottom > rect.top) rects.push(rect);
   };
   const visit = (node: Node) => {
     if (node instanceof Element && node.closest('[data-chat-selection-layer]'))
@@ -30,7 +31,10 @@ function selectedRects(content: HTMLElement, selection: Range): Rect[] {
     if (!selection.intersectsNode(node)) return;
     if (node instanceof HTMLElement && node.matches('.chat-inline-node')) {
       piece.selectNodeContents(node);
-      add(piece.getBoundingClientRect());
+      const { top, bottom } = piece.getBoundingClientRect();
+      // The layout box includes inline margins and excludes clipped label overflow.
+      const { left, right } = node.getBoundingClientRect();
+      add({ left, right, top, bottom });
       return;
     }
     if (node.nodeType === Node.TEXT_NODE) {
@@ -39,14 +43,16 @@ function selectedRects(content: HTMLElement, selection: Range): Rect[] {
         piece.setStart(selection.startContainer, selection.startOffset);
       if (selection.compareBoundaryPoints(Range.END_TO_END, piece) < 0)
         piece.setEnd(selection.endContainer, selection.endOffset);
-      if (!piece.collapsed)
+      if (!piece.collapsed) {
+        hasText = true;
         for (const rect of piece.getClientRects()) add(rect);
+      }
       return;
     }
     for (const child of node.childNodes) visit(child);
   };
   visit(content);
-  return rects;
+  return { rects, hasText };
 }
 
 /** A single measured band per visual line covers both glyphs and inline widgets. */
@@ -120,15 +126,22 @@ function surface(
     count: 0,
     paint(range) {
       if (!range || !range.intersectsNode(content)) {
+        host.removeAttribute('data-chat-selection-only-inline');
         if (layer.hasChildNodes()) layer.replaceChildren();
         return;
       }
-      const rects = lineBands(selectedRects(content, range));
+      const { rects, hasText } = selectedRects(content, range);
+      // WebKit applies the selection foreground to adjacent editable text
+      // when the native range contains only non-editable inline references.
+      host.toggleAttribute(
+        'data-chat-selection-only-inline',
+        !hasText && rects.length > 0,
+      );
       const bounds = host.getBoundingClientRect();
       const scaleX = bounds.width / host.offsetWidth || 1;
       const scaleY = bounds.height / host.offsetHeight || 1;
       const fragment = document.createDocumentFragment();
-      for (const rect of rects) {
+      for (const rect of lineBands(rects)) {
         const band = document.createElement('span');
         band.style.cssText = `left:${(rect.left - bounds.left) / scaleX + host.scrollLeft - host.clientLeft}px;top:${(rect.top - bounds.top) / scaleY + host.scrollTop - host.clientTop}px;width:${(rect.right - rect.left) / scaleX}px;height:${(rect.bottom - rect.top) / scaleY}px`;
         fragment.append(band);
@@ -140,6 +153,7 @@ function surface(
       mutations.disconnect();
       layer.remove();
       host.removeAttribute('data-chat-selection-surface');
+      host.removeAttribute('data-chat-selection-only-inline');
     },
   };
 }

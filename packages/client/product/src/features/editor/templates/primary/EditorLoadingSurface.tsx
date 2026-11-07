@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import type { WorkspaceRef } from '@repo/workspace';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
@@ -22,7 +21,10 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { SceneMirrorPreview } from './SceneMirrorPreview';
-import { TitlebarSurface } from './TitlebarSurface';
+import {
+  useMountChromeSnapshot,
+  useWorkspaceSwitchChrome,
+} from './shell/WorkspaceSwitchChrome';
 
 /** The editor's panes inset before it measures them — and so, here, always. */
 const PANE_INSETS = {
@@ -33,7 +35,6 @@ const PANE_INSETS = {
 };
 
 /** The editor's canvas-titlebar row, as `Layout` sets it. */
-const TITLEBAR_STYLE: CSSProperties = { backgroundColor: 'transparent' };
 
 /** Nothing on the loading surface opens a panel; the shell only needs a state. */
 const SHELL_STATE: AppShellContextValue['state'] = {
@@ -50,17 +51,16 @@ const SHELL_ACTIONS: AppShellContextValue['actions'] = {
 const SHELL_META = {};
 
 /**
- * The editor while a file opens: the canvas and nothing else.
+ * The editor while a file opens.
  *
  * It is the ONE loading state between the click that opened a file and the
  * editor taking over. The editor route shows it while the document is
  * acquired and while the workspace boots. It draws the shell's frame and, in
  * the canvas pane, the canvas placeholder (`EditorCanvasPlaceholder`): the
- * file's last picture with the opening bar over it. No stand-in chrome — no
- * toolbar, panels or layer rows that cannot be used yet. When the editor
- * mounts, the canvas keeps this same placeholder in the same box until the
- * renderer paints, and the real chrome enters around it
- * (`useEditorChromeEntrance`).
+ * file's last picture with the opening bar over it. Between workspaces the
+ * outgoing titlebar and tools stay visible while the new document opens.
+ * The mounted editor keeps the canvas placeholder in the same box until the
+ * renderer paints.
  *
  * The frame and the canvas pane sit on the editor's own shell metrics, so the
  * canvas does not move when the editor arrives. The dashboard stays one click
@@ -81,6 +81,8 @@ export function EditorLoadingSurface({
     workspaceId === undefined
       ? undefined
       : workspaceViewIdentity(workspaceId, reference).key;
+  const chrome = useWorkspaceSwitchChrome();
+  const mountTools = useMountChromeSnapshot(chrome?.tools?.row);
   return (
     <AppShell.Provider
       state={SHELL_STATE}
@@ -94,6 +96,14 @@ export function EditorLoadingSurface({
         className='bg-app-shell'
       >
         <LoadingCanvas workspaceId={openingKey} />
+        {chrome?.tools ? (
+          <div
+            ref={mountTools}
+            inert
+            className='pointer-events-none absolute z-10 -translate-x-1/2'
+            style={{ left: chrome.tools.center, top: chrome.tools.top }}
+          />
+        ) : null}
         <AppShell.Main
           className='pointer-events-none'
           style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
@@ -103,17 +113,13 @@ export function EditorLoadingSurface({
             canvasColor={PANE_TRAY_FILL}
           >
             <div className='flex min-w-0 flex-1 flex-col'>
-              <AppShell.TopBar
-                style={TITLEBAR_STYLE}
-                backdrop={<TitlebarSurface silhouetteFill={PANE_TRAY_FILL} />}
-              >
+              <AppShell.TopBar>
                 <LoadingTitlebar onBack={onBack} />
               </AppShell.TopBar>
               <div className='flex min-h-0 min-w-0 flex-1'>
                 <PageTabConnectedWorkSurfaceFrame
                   contentInset={PANE_INSETS}
                   leftInset={WORK_SURFACE_GUTTER}
-                  shadow='inset'
                 />
               </div>
             </div>
@@ -163,6 +169,21 @@ function LoadingCanvas({ workspaceId }: { readonly workspaceId?: string }) {
  * exactly where the editor's own back button will.
  */
 function LoadingTitlebar({ onBack }: { readonly onBack: () => void }) {
+  const chrome = useWorkspaceSwitchChrome();
+  const mount = useMountChromeSnapshot(chrome?.header);
+  if (chrome?.back)
+    return (
+      <>
+        <div
+          ref={mount}
+          className='absolute inset-0 pointer-events-none'
+          inert
+        />
+        <div className='absolute pointer-events-auto' style={chrome.back}>
+          <EditorBackButton onClick={onBack} />
+        </div>
+      </>
+    );
   return (
     <div
       className='pointer-events-none flex h-full min-w-0 flex-1 items-center'

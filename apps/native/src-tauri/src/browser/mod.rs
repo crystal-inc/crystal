@@ -1,5 +1,6 @@
 //! Trusted editor control plane. Guests are plain WebKit views with no Tauri runtime.
 mod types;
+pub mod external_apps;
 use tauri::ipc::Channel;
 pub use types::{
     BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect,

@@ -53,12 +53,14 @@ function nextFrame(callback: () => void): () => void {
  * Mount-scoped, so it plays once per opened file. Readers who asked for reduced
  * motion get the chrome in place at once.
  */
-export function useEditorChromeEntrance(): EditorChromeEntrancePhase {
+export function useEditorChromeEntrance(
+  skip = false,
+): EditorChromeEntrancePhase {
   const [phase, setPhase] = useState<EditorChromeEntrancePhase>(() =>
-    prefersReducedMotion() ? 'settled' : 'pending',
+    skip || prefersReducedMotion() ? 'settled' : 'pending',
   );
   useMountEffect(() => {
-    if (prefersReducedMotion()) return;
+    if (skip || prefersReducedMotion()) return;
     let cancelTimer: (() => void) | null = null;
     // Two frames: the first lets the starting pose be committed, the second
     // releases it, so the browser has a "from" to transition out of.
@@ -84,5 +86,7 @@ export function useEditorChromeEntrance(): EditorChromeEntrancePhase {
 export function editorChromeEntranceProps(phase: EditorChromeEntrancePhase): {
   readonly [EDITOR_CHROME_ENTRANCE_ATTRIBUTE]?: EditorChromeEntrancePhase;
 } {
-  return phase === 'settled' ? {} : { [EDITOR_CHROME_ENTRANCE_ATTRIBUTE]: phase };
+  return phase === 'settled'
+    ? {}
+    : { [EDITOR_CHROME_ENTRANCE_ATTRIBUTE]: phase };
 }

@@ -15,6 +15,9 @@ import { AuthBoundary } from '@/features/auth/AuthBoundary';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
+import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { BASE_URL, createFakeAuthServer } from './_fakeAuthServer';
+import { createMemorySessionCarrier } from './_memorySessionCarrier';
 import type {
   BrowserAuthSession,
   BrowserAuthSnapshot,
@@ -86,6 +89,65 @@ afterEach(() => {
 });
 
 describe('AuthBoundary', () => {
+  it('keeps the editor mounted when the native credential store briefly fails during scheduled refresh', async () => {
+    vi.useFakeTimers();
+    const email = 'session-test@crystal.test';
+    const password = 'correct horse battery';
+    const server = createFakeAuthServer({ origin: 'native' });
+    server.addAccount(email, password);
+    const { carrier } = createMemorySessionCarrier();
+    const sessionCarrier = {
+      ...carrier,
+      loadRefreshToken: vi.fn(carrier.loadRefreshToken),
+    };
+    const options = {
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier: () => sessionCarrier,
+    };
+    const session = createBrowserAuthSession(options);
+    try {
+      const result = await createPasswordAuthApi(options).signIn({
+        email,
+        password,
+      });
+      if (!result.ok) throw new Error(result.code);
+      await session.establish(result.issued);
+      const before = session.getSnapshot();
+      if (before.status !== 'authenticated')
+        throw new Error('Expected active session');
+      const credential = session.requireRequestAuthorization().credential;
+      const view = renderBoundary(session);
+      const editor = screen.getByText('authenticated product');
+      sessionCarrier.loadRefreshToken.mockRejectedValueOnce({
+        code: 'credential-store-unavailable',
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(before.refreshAfter - Date.now());
+      });
+      expect(
+        screen.queryByText('Crystal could not restore your session.'),
+      ).toBeNull();
+      expect(screen.getByText('authenticated product')).toBe(editor);
+      await expect(session.getRequestAuthorization()).rejects.toThrow(
+        'AUTH_REFRESH_TEMPORARILY_UNAVAILABLE',
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.getByText('authenticated product')).toBe(editor);
+      expect(session.requireRequestAuthorization().credential).not.toBe(
+        credential,
+      );
+      view.unmount();
+    } finally {
+      session.invalidate();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the same editor mounted across a network refresh failure and an online recovery', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(0);
     const response = (proof: string) =>

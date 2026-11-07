@@ -256,3 +256,17 @@ it('shares the actual browser product origin', () => {
     window.location.origin,
   );
 });
+
+it.each(['directory', 'file-or-directory'] as const)(
+  'declines %s context without opening a browser file input',
+  async (kind) => {
+    const createElement = vi.spyOn(document, 'createElement');
+    expect(
+      await createWebHost().files.pickFiles({
+        kind,
+        selection: 'single',
+      }),
+    ).toEqual({ status: 'failed', code: 'unavailable', retryable: false });
+    expect(createElement).not.toHaveBeenCalledWith('input');
+  },
+);

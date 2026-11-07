@@ -18,6 +18,8 @@ import {
   X,
 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { Popover } from '@repo/ui-kit/containers/Popover';
 import { getClientHost } from '@/platform';
 import type { BrowserSession } from '@/platform/BrowserHost';
 import {
@@ -25,6 +27,7 @@ import {
   type BrowserContentRequest,
 } from '@/features/editor/core/browser/browserContent';
 import { resolveBrowserInput } from '@/features/editor/core/browser/resolveBrowserInput';
+import { isPanelSpacePane } from '@/features/editor/core/editor-space/panelSpacePanes';
 import {
   EditorContentPresentation,
   useEditorSpace,
@@ -45,7 +48,10 @@ import {
   resolveWorkSurfaceColor,
 } from '@/shared/work-surface';
 import { splitPaneTileSlot } from '@/features/editor/core/hooks/useSplitPaneControl';
-import { useBrowserCaptureActions } from '@/features/editor/core/hooks/useBrowserCaptureActions';
+import {
+  BROWSER_INSERT_NO_CANVAS,
+  useBrowserCaptureActions,
+} from '@/features/editor/core/hooks/useBrowserCaptureActions';
 import { useBrowserSurface } from './useBrowserSurface';
 
 /** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
@@ -76,11 +82,28 @@ function LiveBrowserView({
     const unregister = space?.register(request.adapter);
     request.start((url) => {
       if (request.signal.aborted) return;
+      const pane = editor
+        ?.getPanes()
+        .find((pane) =>
+          pane.tabs.some(
+            (tab) =>
+              tab.adapter.descriptor.viewId === request.descriptor.viewId,
+          ),
+        );
+      if (
+        pane &&
+        isPanelSpacePane(pane.id) &&
+        pane.anchor !== editor?.getAnchor()
+      )
+        return;
       const content = createBrowserContent(
         getClientHost().browser,
         (next) => <BrowserView request={next} />,
         url,
-        { workspaceId: request.workspaceId },
+        {
+          workspaceId: request.workspaceId,
+          ...(pane && isPanelSpacePane(pane.id) ? { paneId: pane.id } : {}),
+        },
       );
       if (content) editor?.open(content);
     });
@@ -125,12 +148,24 @@ function BrowserControls({
   const [entry, setEntry] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const address = useRef<HTMLInputElement>(null);
+  const [insertButton, setInsertButton] = useState<HTMLButtonElement | null>(
+    null,
+  );
   const { surface, surfaceRef, subscribeView } = useBrowserSurface(session);
   const host = getClientHost().browser;
-  const { busy, insert, listenToPicker } = useBrowserCaptureActions(
+  const {
+    busy,
+    destinationCount,
+    destinationChoices,
+    chooseDestination,
+    dismissChoice,
+    insert,
+    listenToPicker,
+  } = useBrowserCaptureActions(
     host ?? {},
     session,
     editor,
+    request.descriptor.viewId,
     () => {
       // The native page fills the surface box, so its size is the pane's.
       const pane = surface.current?.getBoundingClientRect();
@@ -144,6 +179,8 @@ function BrowserControls({
   );
   const canPick = !!state.url && !!session.setPicking;
   const canCapture = !!state.url && !!host?.capturePage;
+  const needsCanvas = canCapture && destinationCount === 0;
+  const offersChoice = destinationCount > 1 || destinationChoices !== null;
   const focus = () => editor?.focus(request.descriptor.viewId);
   useMountEffect(() => {
     const releaseAddress = request.subscribeFocusAddress(() => {
@@ -229,7 +266,7 @@ function BrowserControls({
       {/* The header: the toolbar, and beside it — in a split — the tile
           switching or closing this half, ruled off from the page below. */}
       <div
-        className='flex shrink-0 items-start gap-1.5 border-b border-[var(--panel-separator)] bg-[var(--app-surface-bg)]'
+        className='flex shrink-0 items-start gap-1.5 border-b border-[var(--panel-separator)]'
         style={{
           paddingInline: WORK_SURFACE_GUTTER,
           paddingTop: CONTROL_ROW_INSET,
@@ -317,23 +354,34 @@ function BrowserControls({
               className='h-[26px] w-full truncate rounded-[10px] bg-transparent pl-8 pr-3 text-label text-app-label-muted outline-none transition-[background-color,color] placeholder:text-app-label-muted hover:bg-app-control-hover hover:text-foreground focus:bg-app-control-hover focus:text-foreground'
             />
           </div>
-          <button
-            type='button'
-            aria-label='Insert page'
-            title='Insert page'
-            disabled={!canCapture || busy !== null}
-            onClick={() => void insert('page')}
-            className={cn(BROWSER_BUTTON_CLASS_NAME, 'editor-browser-insert')}
+          <span
+            className='editor-browser-insert'
+            title={needsCanvas ? BROWSER_INSERT_NO_CANVAS : undefined}
           >
-            {busy === 'page' ? (
-              <Loader2
-                size={15}
-                className='animate-spin motion-reduce:animate-none'
-              />
-            ) : (
-              <InsertPage size={15} />
-            )}
-          </button>
+            <button
+              ref={setInsertButton}
+              type='button'
+              aria-label='Insert page'
+              aria-description={
+                needsCanvas ? BROWSER_INSERT_NO_CANVAS : undefined
+              }
+              aria-haspopup={offersChoice ? 'dialog' : undefined}
+              aria-expanded={offersChoice ? !!destinationChoices : undefined}
+              title={needsCanvas ? undefined : 'Insert page'}
+              disabled={!canCapture || needsCanvas || busy !== null}
+              onClick={() => insert('page')}
+              className={BROWSER_BUTTON_CLASS_NAME}
+            >
+              {busy === 'page' ? (
+                <Loader2
+                  size={15}
+                  className='animate-spin motion-reduce:animate-none'
+                />
+              ) : (
+                <InsertPage size={15} />
+              )}
+            </button>
+          </span>
           <button
             type='button'
             aria-label='Open in default browser'
@@ -351,6 +399,43 @@ function BrowserControls({
           className='contents'
         />
       </div>
+      {destinationChoices && insertButton ? (
+        <Popover
+          anchor={insertButton}
+          onClose={dismissChoice}
+          placement='bottom-end'
+          gap={6}
+          surface='bare'
+          aria-label='Choose a canvas'
+        >
+          <FloatingContainer tone='inverted' className='w-56 p-1.5'>
+            <p className='px-2.5 py-1.5 text-section-label text-app-inverted-foreground/70'>
+              Insert into
+            </p>
+            {destinationChoices.map((destination) => {
+              const workspaceName =
+                destination.canvas.document.getWorkspaceMeta().workspaceName;
+              const pageName = destination.page.name;
+              return (
+                <button
+                  key={destination.canvas.descriptor.viewId}
+                  type='button'
+                  aria-label={`${pageName}, ${workspaceName}`}
+                  onClick={() => chooseDestination(destination)}
+                  className='flex w-full min-w-0 flex-col rounded-lg px-2.5 py-1.5 text-left text-section-label text-app-inverted-foreground hover:bg-app-inverted-foreground/10 focus-visible:bg-app-inverted-foreground/10'
+                >
+                  <span className='w-full truncate font-medium'>
+                    {pageName}
+                  </span>
+                  <span className='w-full truncate opacity-70'>
+                    {workspaceName}
+                  </span>
+                </button>
+              );
+            })}
+          </FloatingContainer>
+        </Popover>
+      ) : null}
       {actionError ? (
         <BrowserBanner role='alert' tone='error'>
           {actionError}

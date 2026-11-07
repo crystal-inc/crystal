@@ -1,10 +1,18 @@
 import {
   AGENT_MAX_SELECTED_IDS,
+  splitCanvasReferences,
   type AgentEditorContext,
 } from '@repo/api-contracts';
 import { useAgentDocumentKey } from './useAgentDocumentKey';
+import { useAgentEditorContext } from './useAgentEditorContext';
 import { nodeSceneTargets } from '@repo/engine/scene';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useStore } from 'zustand';
 import { agentMessageText, removeDraftAttachment } from '../domain/agentDraft';
 import {
@@ -20,14 +28,14 @@ import {
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import {
-  usePages,
   useSceneGraph,
-  useSelectedIds,
   useSelectionActions,
 } from '@/features/editor/core/hooks';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { getClientHost, type PickedFile } from '@/platform';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { readCanvasReferenceLabel } from '../application/canvasReferenceLabel';
 import {
   captureAgentChatLaunch,
   startAgentChat,
@@ -75,6 +83,7 @@ export interface AgentChatCoreValue {
 /** Session and draft chat behavior shared by any editor-specific Undo strategy. */
 export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const service = useAgentSessionService();
+  const workspace = useOptionalWorkspaceDoc();
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
@@ -85,8 +94,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     service.attachmentsAvailable?.(input.documentId) ?? true;
   const snapshot = useAgentTimeline(input.sessionId, input.documentId);
   const replaying = useAgentTimelineReplaying(input.sessionId);
-  const { activePageId } = usePages();
-  const selectedIds = useSelectedIds();
+  const captureEditorContext = useAgentEditorContext();
   const graph = useSceneGraph();
   const { setSelection } = useSelectionActions();
   const documentKey = useAgentDocumentKey(input.documentId);
@@ -95,6 +103,22 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     input.sessionId,
     input.initialDraft,
   );
+  const pickerScope = useMemo(
+    () => ({ service, documentKey, composer }),
+    [service, documentKey, composer],
+  );
+  const pickerLifetime = useRef<{
+    scope: typeof pickerScope;
+    active: boolean;
+  } | null>(null);
+  // A native picker belongs to the committed draft that opened it, including across account changes.
+  useLayoutEffect(() => {
+    const lifetime = { scope: pickerScope, active: true };
+    pickerLifetime.current = lifetime;
+    return () => {
+      lifetime.active = false;
+    };
+  }, [pickerScope]);
   const { text: draft, attachments } = useStore(composer.store);
   const setDraft = composer.setText;
   const replaceAttachments = composer.setAttachments;
@@ -121,7 +145,12 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     sessionsQuery.data?.find(
       (candidate) => candidate.sessionId === input.sessionId,
     ) ?? null;
-  const selectedModelId =
+  const [modelSelection, setModelSelection] = useState<{
+    scope: typeof pickerScope;
+    from: string;
+    id: string;
+  } | null>(null);
+  const savedModelId =
     session?.model.id ??
     (input.sessionId === null
       ? undefined
@@ -130,10 +159,18 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     available.some((model) => model.id === input.draftModelId)
       ? input.draftModelId
       : (available[0]?.id ?? ''));
+  const selectedModelId =
+    modelSelection?.scope === pickerScope &&
+    modelSelection.from === savedModelId
+      ? modelSelection.id
+      : savedModelId;
+  const executionLocation =
+    session?.model.executionLocation ??
+    models.find((model) => model.id === savedModelId)?.executionLocation;
   const latest = turns.at(-1) ?? null;
-  const activeTurnId =
-    activeAgentTurn(snapshot.timeline)?.turnId ??
-    snapshot.pending.at(-1)?.turnId;
+  const activeTurn = activeAgentTurn(snapshot.timeline);
+  const paused = activeTurn?.phase === 'paused';
+  const activeTurnId = activeTurn?.turnId ?? snapshot.pending.at(-1)?.turnId;
   const stopping = useSyncExternalStore(
     service.subscribeStatus,
     () => activeTurnId !== undefined && service.isStopping(activeTurnId),
@@ -144,7 +181,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const connectionLost =
     snapshot.connection === 'lost' || deviceConnection === 'lost';
   const running =
-    activeAgentTurn(snapshot.timeline) !== null || (latest?.pending ?? false);
+    !paused && (activeTurn !== null || (latest?.pending ?? false));
   const retryableTurnId =
     !running &&
     !sending &&
@@ -154,10 +191,21 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       ? latest.turnId
       : null;
 
-  const editorContext = () => ({
-    pageId: activePageId || null,
-    selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
-  });
+  const editorContext = (text: string): AgentEditorContext => {
+    const current = captureEditorContext();
+    if (current.space) return current;
+    const referencedIds = new Set(
+      splitCanvasReferences(text).flatMap((part) =>
+        typeof part === 'string' ? [] : part.nodeIds,
+      ),
+    );
+    return {
+      ...current,
+      selectedIds: [
+        ...(referencedIds.size ? referencedIds : current.selectedIds),
+      ].slice(0, AGENT_MAX_SELECTED_IDS),
+    };
+  };
   const refreshSessions = () =>
     void queryCache.refreshSessions(input.documentId);
 
@@ -184,10 +232,10 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     existingAttachmentIds: readonly string[] = [],
     existingLocalFiles: readonly import('@repo/api-contracts').AgentLocalFile[] = [],
     fileMentions: readonly import('@repo/api-contracts').AgentFileMention[] = [],
-    context: AgentEditorContext = editorContext(),
+    context: AgentEditorContext = editorContext(text),
   ): Promise<boolean> => {
     const trimmed = text.trim();
-    if (trimmed.length === 0 || sendingRef.current) return false;
+    if (trimmed.length === 0 || sendingRef.current || paused) return false;
     sendingRef.current = true;
     setSending(true);
     setSubmissionError(null);
@@ -217,13 +265,23 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           started.sessionId,
           model.id,
         );
+        const openedDraft = service.drafts.get(documentKey, started.sessionId);
+        openedDraft.canvasReferenceState.submittedIds =
+          composer.canvasReferenceState.submittedIds;
+        composer.canvasReferenceState.submittedIds = null;
         refreshSessions();
         input.onOpenSession(started.sessionId);
       } else {
+        const switching = selectedModelId !== savedModelId && !running;
+        const model = switching
+          ? available.find((option) => option.id === selectedModelId)
+          : undefined;
+        if (switching && !model) throw new Error('AI_EXECUTION_UNAVAILABLE');
         await service.sendMessage({
           documentId: input.documentId,
           sessionId: input.sessionId,
           text: trimmed,
+          ...(model ? { model } : {}),
           ...(fileMentions.length ? { fileMentions } : {}),
           ...(existingLocalFiles.length
             ? { localFiles: existingLocalFiles }
@@ -282,8 +340,16 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       models,
       diagnostics,
       selectedModelId,
-      modelLocked: running || sending,
+      modelLocked: running || paused || sending,
+      ...(input.sessionId !== null && executionLocation
+        ? {
+            allowedModelIds: models
+              .filter((model) => model.executionLocation === executionLocation)
+              .map((model) => model.id),
+          }
+        : {}),
       running,
+      paused,
       connectionLost,
       sending,
       draft,
@@ -298,7 +364,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       async send(text) {
         const sentAttachments = attachments;
         const accepted = await deliver(
-          agentMessageText(text, sentAttachments),
+          agentMessageText(text, sentAttachments, (reference) =>
+            readCanvasReferenceLabel(workspace, reference),
+          ),
           sentAttachments,
         );
         if (accepted) {
@@ -325,11 +393,13 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         references.filter((file) => !byId.has(file.id)).forEach(loadPreview);
       },
       async addAttachments(onAdded) {
+        const lifetime = pickerLifetime.current;
+        if (!lifetime?.active || lifetime.scope !== pickerScope) return;
         try {
           const files = await pickFilesWithFeedback({
             selection: 'multiple',
             ...(getClientHost().files.exposesLocalFileReferences
-              ? {}
+              ? { kind: 'file-or-directory' as const }
               : {
                   filters: [
                     {
@@ -351,7 +421,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
                   ],
                 }),
           });
-          if (files) {
+          if (files && lifetime.active) {
             const added = addPickedFiles(files);
             onAdded?.(added);
           }
@@ -372,12 +442,37 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         setDraft((current) => removeDraftAttachment(current, attachmentId));
       },
       stop() {
-        if (!activeTurnId || stopping) return;
-        service
-          .cancelTurn(activeTurnId)
+        if (!activeTurnId || stopping || paused) return;
+        const canPause =
+          session?.model.canPauseTurn || service.canPauseTurn?.(activeTurnId);
+        const stop =
+          canPause && service.pauseTurn
+            ? service.pauseTurn(activeTurnId)
+            : service.cancelTurn(activeTurnId);
+        void stop.catch((error: unknown) =>
+          setSubmissionError(agentFailureMessage(error)),
+        );
+      },
+      resume() {
+        if (
+          !activeTurnId ||
+          !paused ||
+          !service.resumeTurn ||
+          sendingRef.current
+        )
+          return;
+        sendingRef.current = true;
+        setSending(true);
+        setSubmissionError(null);
+        void service
+          .resumeTurn(activeTurnId)
           .catch((error: unknown) =>
             setSubmissionError(agentFailureMessage(error)),
-          );
+          )
+          .finally(() => {
+            sendingRef.current = false;
+            setSending(false);
+          });
       },
       retryConnection() {
         void service
@@ -406,7 +501,24 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         );
       },
       selectModel(modelId) {
-        if (modelId !== selectedModelId) input.onNewChat(modelId);
+        if (
+          modelId === selectedModelId ||
+          running ||
+          paused ||
+          sendingRef.current
+        )
+          return;
+        if (input.sessionId === null) {
+          input.onNewChat(modelId);
+          return;
+        }
+        const target = available.find((model) => model.id === modelId);
+        if (target && target.executionLocation === executionLocation)
+          setModelSelection({
+            scope: pickerScope,
+            from: savedModelId,
+            id: modelId,
+          });
       },
       selectLayers(ids) {
         const present = ids.filter((id) => graph?.getNode(id) !== undefined);
@@ -419,6 +531,10 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         setSubmissionError(null);
       },
     },
-    meta: { sessionId: input.sessionId, retryableTurnId },
+    meta: {
+      canvasReferenceState: composer.canvasReferenceState,
+      sessionId: input.sessionId,
+      retryableTurnId,
+    },
   };
 }

@@ -4,7 +4,8 @@ import {
   useOptionalWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import { Fragment, useState } from 'react';
-import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { persistWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 import {
   Check,
   ChevronDown,
@@ -131,7 +132,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const docId = doc.id;
   const { name, rename, project, pending } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
-  const openBeside = useOpenWorkspaceBeside();
+  const editor = useEditorSpace();
   const [renaming, setRenaming] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
@@ -212,14 +213,19 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                   currentId={docId}
                   onOpenBeside={(workspaceId, name) => {
                     setOpen(false);
-                    openBeside(
+                    const ref =
                       context && documents
                         ? workspaceReferenceForCatalog(
                             context,
                             workspaceId,
                             documents,
                           )
-                        : workspaceId,
+                        : undefined;
+                    editor?.openCanvasBeside(
+                      {
+                        workspaceId,
+                        reference: ref && persistWorkspaceRef(ref),
+                      },
                       name,
                     );
                   }}

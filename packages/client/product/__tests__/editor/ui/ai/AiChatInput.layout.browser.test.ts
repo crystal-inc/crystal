@@ -15,7 +15,11 @@ import {
   type AiChatInputSurface,
 } from '@/features/editor/ui/ai/AiChatInput';
 
-async function fixture(rich: boolean, surface: AiChatInputSurface) {
+async function fixture(
+  rich: boolean,
+  surface: AiChatInputSurface,
+  focusHint?: string,
+) {
   const sources: Record<string, string> = {
     tailwindcss: tailwindCss,
     './theme.css': themeCss,
@@ -40,13 +44,14 @@ async function fixture(rich: boolean, surface: AiChatInputSurface) {
   const onError = (event: ErrorEvent) => errors.push(event.message);
   window.addEventListener('error', onError);
   function Composer() {
-    const [value, setValue] = useState('Short message');
+    const [value, setValue] = useState(focusHint ? '' : 'Short message');
     useImperativeHandle(draft, () => ({ change: setValue }), []);
     return createElement(AiChatInput, {
       id: 'layout',
       surface,
       value,
       onValueChange: setValue,
+      focusHint,
       ...(rich ? { onAttachFiles: () => [] } : {}),
     });
   }
@@ -141,6 +146,31 @@ it.each([true, false])(
     }
   },
 );
+
+it('centers the smaller focus hint on the placeholder line', async () => {
+  const f = await fixture(true, 'work-surface', '⌘E to focus');
+  try {
+    const hint = page.getByText('⌘E to focus').element();
+    const placeholder = page
+      .getByText('What would you like to create?')
+      .element();
+    const hintStyle = getComputedStyle(hint);
+    const placeholderStyle = getComputedStyle(placeholder);
+
+    expect(parseFloat(hintStyle.fontSize)).toBeLessThan(
+      parseFloat(placeholderStyle.fontSize),
+    );
+    expect(hintStyle.color).toBe(placeholderStyle.color);
+    expect(getComputedStyle(f.input, '::before').content).toBe('none');
+    const hintRect = hint.getBoundingClientRect();
+    const placeholderRect = placeholder.getBoundingClientRect();
+    expect(hintRect.y + hintRect.height / 2).toBeCloseTo(
+      placeholderRect.y + placeholderRect.height / 2,
+    );
+  } finally {
+    f.dispose();
+  }
+});
 
 const surfaces: readonly AiChatInputSurface[] = ['floating', 'work-surface'];
 it.each(

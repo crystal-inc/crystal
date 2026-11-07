@@ -10,24 +10,31 @@ afterEach(cleanup);
 function Shortcuts({
   select,
   closeActive,
+  openSpace,
 }: {
   select: (number: number) => boolean;
   closeActive: () => void;
+  openSpace: () => void;
 }) {
-  useEditorTabShortcuts(select, closeActive);
+  useEditorTabShortcuts(select, closeActive, openSpace);
   return null;
 }
 
 function renderShortcuts() {
   const select = vi.fn(() => true);
   const closeActive = vi.fn();
+  const openSpace = vi.fn();
   render(
     <EditorTabsProvider
       ownerId='tab-shortcuts-test'
       createBrowser={() => null}
       createCanvas={() => null}
     >
-      <Shortcuts select={select} closeActive={closeActive} />
+      <Shortcuts
+        select={select}
+        closeActive={closeActive}
+        openSpace={openSpace}
+      />
     </EditorTabsProvider>,
   );
   return { select, closeActive };

@@ -120,6 +120,7 @@ export function createAgentCanvasActivityRegistry(input: {
               )
                 store.applied(activity);
             },
+            'after-presentation',
           ),
         };
         entries.set(document, created);

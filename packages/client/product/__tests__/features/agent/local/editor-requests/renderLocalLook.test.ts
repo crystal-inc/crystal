@@ -54,6 +54,35 @@ it('scales the picture down to fit maxEdgePx', async () => {
   expect(sent.framing).toEqual({ kind: 'fit-selection', maxEdgePx: 500, maxScale: 2 });
 });
 
+it('renders paths with omitted handles, preserving explicit Bézier geometry and contour closure', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const subPaths = [
+    { vertices: [{ x: 0, y: 0 }, { x: 50, y: 30, handleOut: { x: 20, y: -5 } }] },
+    { closed: true, vertices: [
+      { x: 60, y: 60, handleIn: { x: 0, y: 0 }, vertexType: 'mirrored' },
+      { x: 120, y: 40, handleIn: null, handleOut: null, vertexType: 'straight' },
+      { x: 100, y: 85 },
+    ] },
+  ];
+  const result = await renderLocalLook(
+    request(`<Path id="path" w={120} h={90} fill={[]} stroke="#000000" strokeWidth={2} subPaths={${JSON.stringify(subPaths)}} />`, ['path']),
+    { provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(sent.materialization.snapshot.nodes[0]?.components.path?.subPaths).toEqual([
+    { closed: false, vertices: [
+      { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+      { x: 50, y: 30, handleIn: null, handleOut: { x: 20, y: -5 }, vertexType: 'disconnected' },
+    ] },
+    { closed: true, vertices: [
+      { x: 60, y: 60, handleIn: { x: 0, y: 0 }, handleOut: null, vertexType: 'mirrored' },
+      { x: 120, y: 40, handleIn: null, handleOut: null, vertexType: 'straight' },
+      { x: 100, y: 85, handleIn: null, handleOut: null, vertexType: 'straight' },
+    ] },
+  ]);
+});
+
 it('places each root in pixels relative to the picture', async () => {
   const { rasterizer } = fakeRasterizer();
   const result = await renderLocalLook(

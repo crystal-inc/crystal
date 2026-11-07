@@ -196,3 +196,41 @@ describe('attachment preview ownership', () => {
     drafts.clear();
   });
 });
+
+it('never resolves, opens or materializes a folder preview', async () => {
+  const drafts = createAgentComposerDrafts();
+  const readLocalFile = vi.fn();
+  const registerPickedFile = vi.fn();
+  const readAttachment = vi.fn();
+  const openLocalFile = vi.fn();
+  const toFile = vi.fn();
+  const attachment = {
+    id: 'folder',
+    kind: 'folder' as const,
+    name: 'references.png',
+    path: '/references.png',
+    file: { name: 'references.png', toFile },
+  };
+  const draft = drafts.get('doc', 'session');
+  draft.setAttachments([attachment]);
+  await draft.resolvePreview(attachment);
+  expect(
+    await resolveAgentAttachmentPreview(
+      {
+        drafts,
+        readLocalFile,
+        registerPickedFile,
+        readAttachment,
+        openLocalFile,
+      },
+      { documentId: 'doc', sessionId: 'session' },
+      attachment,
+    ),
+  ).toBeNull();
+  expect(readLocalFile).not.toHaveBeenCalled();
+  expect(registerPickedFile).not.toHaveBeenCalled();
+  expect(readAttachment).not.toHaveBeenCalled();
+  expect(openLocalFile).not.toHaveBeenCalled();
+  expect(toFile).not.toHaveBeenCalled();
+  drafts.clear();
+});

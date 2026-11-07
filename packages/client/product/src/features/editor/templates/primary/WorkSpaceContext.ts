@@ -1,6 +1,13 @@
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
-import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
-import { createContext, use, useCallback, useMemo, useState } from 'react';
+import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
+import {
+  createContext,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   AGENT_SESSION_UNTITLED,
   agentFailureMessage,
@@ -19,7 +26,6 @@ import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSe
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
-import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 
 /**
@@ -49,9 +55,9 @@ export interface WorkSpaceValue {
   /** This document's agent sessions (server state), newest first as the server lists them. */
   readonly sessions: readonly WorkSpaceSessionItem[];
   readonly canCreateChat: boolean;
-  /** Why no chat can be started right now, or `null` while one can. */
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
+  openChat(): void;
   newChat(modelId?: string | null): void;
   selectSession(sessionId: string): void;
   /** Publish a newly created session only while the captured chat view is still open. */
@@ -62,7 +68,7 @@ export interface WorkSpaceValue {
     modelId?: string,
     onSettled?: (sessionId: string | null) => void,
   ): boolean;
-  /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
+  /** Toggle the Tokens panel. */
   showTokens(): void;
   reset(): void;
 }
@@ -72,6 +78,7 @@ interface WorkSpacePanelControls {
   toggle(): void;
   readonly documentId: string;
   readonly initialSessionId?: string;
+  readonly tokensAvailable?: boolean;
 }
 
 interface WorkSpacePresentation {
@@ -90,6 +97,7 @@ export function useWorkSpaceValue({
   toggle,
   documentId,
   initialSessionId,
+  tokensAvailable = true,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const documentKey = useAgentDocumentKey(documentId);
   const service = useOptionalAgentSessionService();
@@ -97,8 +105,7 @@ export function useWorkSpaceValue({
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(documentId);
-  const { activePageId } = usePages();
-  const selectedIds = useSelectedIds();
+  const captureEditorContext = useAgentEditorContext();
   // The view and its panel presentation form one publication generation.
   // Reconcile an external close/reopen during render, before children commit,
   // so pending requests cannot replace the reader's newer presentation.
@@ -123,6 +130,11 @@ export function useWorkSpaceValue({
   else if (presentation.open !== open || presentation.documentId !== documentId)
     setPresentation({ ...presentation, open, documentId });
   const view = presentation.view;
+  useLayoutEffect(() => {
+    if (!service || view.kind !== 'new-chat' || !view.draft) return;
+    // Only the published recovery can restore a failed canvas prompt.
+    service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
+  }, [documentKey, service, view]);
   const setView = useCallback((view: WorkSpaceView) => {
     setPresentation((current) => ({ ...current, view }));
   }, []);
@@ -143,12 +155,12 @@ export function useWorkSpaceValue({
     const ensureOpen = () => {
       if (!open) toggle();
     };
-    const status: AgentModelCatalogStatus = catalog
+    const models = catalog?.models ?? [];
+    const catalogStatus: AgentModelCatalogStatus = catalog
       ? 'ready'
       : catalogFailed
         ? 'error'
         : 'loading';
-    const models = catalog?.models ?? [];
     const available = models.filter(
       (model) => model.availability === 'available',
     );
@@ -160,20 +172,26 @@ export function useWorkSpaceValue({
         ACTIVE_STATUSES.has(session.lastTurn.status),
     }));
     return {
-      open,
+      open: open && (view.kind !== 'tokens' || tokensAvailable),
       view,
       documentId,
       sessions,
       canCreateChat: available.length > 0,
-      modelCatalogNotice: !service
-        ? null
-        : modelCatalogNotice({
-            status,
+      modelCatalogNotice: service
+        ? modelCatalogNotice({
+            status: catalogStatus,
             models,
             diagnostics: catalog?.diagnostics ?? [],
-          }),
-      reloadModels: () => {
+          })
+        : null,
+      reloadModels() {
         if (service) void refetchModels();
+      },
+      openChat() {
+        if (!service) return;
+        if (view.kind === 'tokens')
+          setView({ kind: 'new-chat', modelId: null });
+        ensureOpen();
       },
       newChat(modelId = null) {
         if (!service) return;
@@ -208,6 +226,7 @@ export function useWorkSpaceValue({
         };
         setPresentation(admission);
         ensureOpen();
+        const editorContext = captureEditorContext();
         void (async () => {
           const doc = getCurrentDoc();
           const launch = captureAgentChatLaunch(service, documentId);
@@ -219,10 +238,7 @@ export function useWorkSpaceValue({
               documentId,
               model,
               text,
-              editorContext: {
-                pageId: activePageId ?? null,
-                selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
-              },
+              editorContext,
             },
             launch,
           );
@@ -245,6 +261,7 @@ export function useWorkSpaceValue({
         return true;
       },
       showTokens() {
+        if (!tokensAvailable) return;
         if (open && view.kind === 'tokens') {
           toggle();
           return;
@@ -260,6 +277,7 @@ export function useWorkSpaceValue({
     documentKey,
     open,
     toggle,
+    tokensAvailable,
     view,
     documentId,
     catalog,
@@ -269,8 +287,7 @@ export function useWorkSpaceValue({
     service,
     documentSync,
     queryCache,
-    activePageId,
-    selectedIds,
+    captureEditorContext,
     presentation,
     setView,
     publishView,

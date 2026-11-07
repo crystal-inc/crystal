@@ -6,7 +6,7 @@ import { createPageCanvasSession } from '@/features/editor/core/workspace/create
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import { captureCanvasViewSnapshot } from '@/features/editor/core/workspace/canvasViewSnapshot';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
 import * as componentSelection from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
@@ -2929,6 +2929,51 @@ it('retains the auto-layout field owner through another action awaiting external
     release();
     await pending;
   }
+});
+
+it('removes the inspector resize handle when switching to an unselected Page', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `inspector-page-switch-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const origin = doc.getPages()[0]!;
+  const destination = doc.getPage(doc.addPage('Destination'))!;
+  const originNode = createNode('rect');
+  originNode.name = 'Origin shape';
+  origin.sceneGraph.addNode(originNode);
+  const destinationNode = createNode('rect');
+  destinationNode.name = 'Destination shape';
+  destination.sceneGraph.addNode(destinationNode);
+  const user = userEvent.setup();
+
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc], { primaryLayout: true }));
+  await user.click(
+    within(await screen.findByRole('tree', { name: 'Main layers' })).getByRole(
+      'treeitem',
+      { name: 'Origin shape' },
+    ),
+  );
+  const resizeHandle = () =>
+    screen.queryByRole('separator', { name: 'Resize panel', hidden: true });
+  expect(resizeHandle()).toBeTruthy();
+
+  await user.click(screen.getByRole('tab', { name: 'Destination' }));
+  expect(resizeHandle()).toBeNull();
+  expect(
+    screen.queryByRole('complementary', { name: 'Inspector' }),
+  ).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Show canvas settings' }),
+  ).toBeTruthy();
+
+  await user.click(
+    within(await screen.findByRole('tree', { name: 'Main layers' })).getByRole(
+      'treeitem',
+      { name: 'Destination shape' },
+    ),
+  );
+  expect(resizeHandle()).toBeTruthy();
 });
 
 it.each([false, true])(

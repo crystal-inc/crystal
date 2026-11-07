@@ -1,4 +1,4 @@
-import { ENDPOINT_STYLES, type NodeType } from '../nodes/types';
+import { ENDPOINT_STYLES, type NodeType, type SubPath } from '../nodes/types';
 import { getPropertyDefinition } from '../nodes/propertySchema/accessors';
 import type { PropertyTarget } from '../nodes/propertySchema/types';
 import {
@@ -449,6 +449,80 @@ function validatePoint(value: unknown, label: string): void {
   assertExactKeys(value, new Set(['x', 'y']), label);
   assertNumber(value.x, `${label}.x`);
   assertNumber(value.y, `${label}.y`);
+}
+
+/** Validates canonical path geometry shared by the document format and native snapshots. */
+export function validatePathSubPaths(
+  value: unknown,
+  label: string,
+): asserts value is SubPath[] {
+  assertArray(value, label);
+  let vertexCount = 0;
+  value.forEach((subPath, subPathIndex) => {
+    const subPathLabel = `${label}[${subPathIndex}]`;
+    assertPlainObject(subPath, subPathLabel);
+    assertExactKeys(subPath, new Set(['vertices', 'closed']), subPathLabel);
+    assertBoolean(subPath.closed, `${subPathLabel}.closed`);
+    assertArray(subPath.vertices, `${subPathLabel}.vertices`);
+    vertexCount += subPath.vertices.length;
+    if (vertexCount > NATIVE_SCENE_SNAPSHOT_LIMITS.maxPathVertices)
+      throw new Error(`${label} has too many vertices`);
+    subPath.vertices.forEach((vertex, vertexIndex) => {
+      const vertexLabel = `${subPathLabel}.vertices[${vertexIndex}]`;
+      assertPlainObject(vertex, vertexLabel);
+      assertExactKeys(
+        vertex,
+        new Set(['x', 'y', 'handleIn', 'handleOut', 'vertexType']),
+        vertexLabel,
+      );
+      assertNumber(vertex.x, `${vertexLabel}.x`);
+      assertNumber(vertex.y, `${vertexLabel}.y`);
+      if (vertex.handleIn !== null)
+        validatePoint(vertex.handleIn, `${vertexLabel}.handleIn`);
+      if (vertex.handleOut !== null)
+        validatePoint(vertex.handleOut, `${vertexLabel}.handleOut`);
+      assertEnum(
+        vertex.vertexType,
+        ['straight', 'mirrored', 'asymmetric', 'disconnected'],
+        `${vertexLabel}.vertexType`,
+      );
+    });
+  });
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Complete short vertices from .crystal and older live graphs before validation. */
+export function withPathSubPathDefaults(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((subPath: unknown) => {
+    if (!isRecord(subPath)) return subPath;
+    const { closed = false, vertices } = subPath;
+    if (!Array.isArray(vertices)) return { ...subPath, closed };
+    return {
+      ...subPath,
+      closed,
+      vertices: vertices.map((vertex: unknown) => {
+        if (!isRecord(vertex)) return vertex;
+        const { handleIn = null, handleOut = null, vertexType } = vertex;
+        if (
+          handleIn === vertex.handleIn &&
+          handleOut === vertex.handleOut &&
+          vertexType !== undefined
+        )
+          return vertex;
+        const defaultType =
+          handleIn === null && handleOut === null ? 'straight' : 'disconnected';
+        return {
+          ...vertex,
+          handleIn,
+          handleOut,
+          vertexType: vertexType === undefined ? defaultType : vertexType,
+        };
+      }),
+    };
+  });
 }
 
 function validateNumberTuple(
@@ -1069,42 +1143,10 @@ function validateComponentPayload(
       );
       validateImageRasterOptions(value, label);
       return;
-    case 'path': {
+    case 'path':
       assertEnum(value.fillRule, ['nonzero', 'evenodd'], `${label}.fillRule`);
-      assertArray(value.subPaths, `${label}.subPaths`);
-      let vertexCount = 0;
-      value.subPaths.forEach((subPath, subPathIndex) => {
-        const subPathLabel = `${label}.subPaths[${subPathIndex}]`;
-        assertPlainObject(subPath, subPathLabel);
-        assertExactKeys(subPath, new Set(['vertices', 'closed']), subPathLabel);
-        assertBoolean(subPath.closed, `${subPathLabel}.closed`);
-        assertArray(subPath.vertices, `${subPathLabel}.vertices`);
-        vertexCount += subPath.vertices.length;
-        if (vertexCount > NATIVE_SCENE_SNAPSHOT_LIMITS.maxPathVertices)
-          throw new Error(`${label}.subPaths has too many vertices`);
-        subPath.vertices.forEach((vertex, vertexIndex) => {
-          const vertexLabel = `${subPathLabel}.vertices[${vertexIndex}]`;
-          assertPlainObject(vertex, vertexLabel);
-          assertExactKeys(
-            vertex,
-            new Set(['x', 'y', 'handleIn', 'handleOut', 'vertexType']),
-            vertexLabel,
-          );
-          assertNumber(vertex.x, `${vertexLabel}.x`);
-          assertNumber(vertex.y, `${vertexLabel}.y`);
-          if (vertex.handleIn !== null)
-            validatePoint(vertex.handleIn, `${vertexLabel}.handleIn`);
-          if (vertex.handleOut !== null)
-            validatePoint(vertex.handleOut, `${vertexLabel}.handleOut`);
-          assertEnum(
-            vertex.vertexType,
-            ['straight', 'mirrored', 'asymmetric', 'disconnected'],
-            `${vertexLabel}.vertexType`,
-          );
-        });
-      });
+      validatePathSubPaths(value.subPaths, `${label}.subPaths`);
       return;
-    }
     case 'exportSettings':
       assertArray(value.settings, `${label}.settings`);
       if (

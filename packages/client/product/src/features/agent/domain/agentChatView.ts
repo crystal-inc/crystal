@@ -1,6 +1,9 @@
 import type { AgentArtifactEntry } from './agentArtifacts';
+import type { CanvasReferenceDraftState } from './agentDraft';
 import type {
+  AgentArtifact,
   AgentAvailabilityDiagnostic,
+  AgentPhotoAttribution,
   AgentSessionModelOption,
 } from '@repo/api-contracts';
 import type { PickedFile } from '@/platform';
@@ -67,11 +70,14 @@ export type AgentChatItemView =
       lookAssetRefs: readonly string[];
       name: string;
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
-      photoAttributions?: readonly Readonly<{
-        credit: string;
-        pageUrl: string;
-      }>[];
+      photoAttributions?: readonly Readonly<AgentPhotoAttribution>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
+    }>
+  | Readonly<{
+      kind: 'ui';
+      key: string;
+      seq: number;
+      artifact: Extract<AgentArtifact, { kind: 'ui' }>;
     }>
   | Readonly<{ kind: 'notice'; key: string; notice: AiNotice }>
   | Readonly<{
@@ -101,6 +107,7 @@ export interface AgentChatTurnView {
     endedAtMs: number | null;
   }> | null;
   readonly items: readonly AgentChatItemView[];
+  readonly pendingMessages?: readonly AgentChatItemView[];
   readonly activity?: AgentActivityTrace;
   readonly outcome: AiNotice | null;
 }
@@ -112,7 +119,9 @@ export interface AgentChatState {
   readonly diagnostics: readonly AgentAvailabilityDiagnostic[];
   readonly selectedModelId: string;
   readonly modelLocked: boolean;
+  readonly allowedModelIds?: readonly string[];
   readonly running: boolean;
+  readonly paused?: boolean;
   readonly connectionLost?: boolean;
   readonly sending: boolean;
   readonly draft: string;
@@ -135,6 +144,7 @@ export interface AgentChatActions {
   removeAttachment(attachmentId: string): void;
   send(text: string): Promise<boolean>;
   stop(): void;
+  resume?(): void;
   undoTurn(turnId: string): Promise<void>;
   retryTurn(turnId: string): Promise<boolean>;
   retryConnection(): void;
@@ -145,6 +155,7 @@ export interface AgentChatActions {
   dismissNotice(): void;
 }
 export interface AgentChatMeta {
+  readonly canvasReferenceState?: CanvasReferenceDraftState;
   readonly sessionId: string | null;
   readonly undoableTurnIds: ReadonlySet<string>;
   readonly retryableTurnId: string | null;
@@ -275,6 +286,8 @@ function itemViews(
           },
         ];
       }
+      case 'ui':
+        return [{ ...item, key: `${prefix}${agentTimelineItemKey(item)}` }];
       case 'notice':
         if (item.code === 'lint-unavailable') return [];
         return [
@@ -301,7 +314,7 @@ function itemViews(
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.undone) return agentServerUndoNotice(turn.undone);
   if (turn.phase === 'failed')
-    return agentTurnFailureNotice(turn.failureCode ?? 'internal');
+    return agentTurnFailureNotice(turn.failureCode ?? 'internal', turn.usageLimitResetsAt);
   if (turn.phase === 'cancelled') return AGENT_TURN_CANCELLED_NOTICE;
   return null;
 }
@@ -363,6 +376,9 @@ export function buildAgentChatView(
           ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
           : null,
       items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
+      ...(turn.pendingMessages?.length
+        ? { pendingMessages: itemViews(turn.pendingMessages, turn.turnId, '', turn.fileDeviceId) }
+        : {}),
       ...(turn.activity ? { activity: turn.activity } : {}),
       outcome: outcome(turn),
     };

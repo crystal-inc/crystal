@@ -8,6 +8,10 @@ import {
   WorkspaceDocProvider,
   WorkspaceDocumentBindingProvider,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  RetainWorkspaceDocumentContext,
+  type RetainWorkspaceDocument,
+} from '@/features/editor/core/workspace/workspaceDocumentHandoff';
 import type { OpenedWorkspace, WorkspaceDocumentService } from './types';
 export function LocalWorkspaceRuntime({
   reference,
@@ -15,12 +19,14 @@ export function LocalWorkspaceRuntime({
   children,
   fallback,
   failed,
+  showLocalLibraryRecovery = true,
 }: {
   reference: WorkspaceRef;
   service: WorkspaceDocumentService;
   children: ReactNode;
   fallback?: ReactNode;
   failed?: (error: Error, retry: () => void) => ReactNode;
+  showLocalLibraryRecovery?: boolean;
 }) {
   const [attempt, setAttempt] = useState(0);
   return (
@@ -30,6 +36,7 @@ export function LocalWorkspaceRuntime({
       service={service}
       fallback={fallback}
       failed={failed}
+      showLocalLibraryRecovery={showLocalLibraryRecovery}
       retry={() => setAttempt((value) => value + 1)}
     >
       {children}
@@ -42,6 +49,7 @@ function LocalWorkspaceAcquisition({
   children,
   fallback,
   failed,
+  showLocalLibraryRecovery,
   retry,
 }: {
   reference: WorkspaceRef;
@@ -49,22 +57,45 @@ function LocalWorkspaceAcquisition({
   children: ReactNode;
   fallback?: ReactNode;
   failed?: (error: Error, retry: () => void) => ReactNode;
+  showLocalLibraryRecovery: boolean;
   retry: () => void;
 }) {
-  const [result, setResult] = useState<OpenedWorkspace | Error | null>(null);
+  const [result, setResult] = useState<
+    | {
+        resource: OpenedWorkspace;
+        retain: RetainWorkspaceDocument;
+      }
+    | Error
+    | null
+  >(null);
   useMountEffect(() => {
     const controller = new AbortController();
     let owned: OpenedWorkspace | undefined;
-    const close = (resource: OpenedWorkspace) => {
+    let holds = 0;
+    const closeWhenIdle = () => {
+      if (!owned || !controller.signal.aborted || holds > 0) return;
+      const resource = owned;
+      owned = undefined;
       void resource.close().catch(() => {
         /* The document service retains failed drains for retry. */
       });
     };
+    const retain = () => {
+      if (controller.signal.aborted) return;
+      holds++;
+      let retained = true;
+      return () => {
+        if (!retained) return;
+        retained = false;
+        holds--;
+        closeWhenIdle();
+      };
+    };
     void service.open(reference, controller.signal).then(
       (resource) => {
         owned = resource;
-        if (controller.signal.aborted) close(resource);
-        else setResult(resource);
+        if (controller.signal.aborted) closeWhenIdle();
+        else setResult({ resource, retain });
       },
       (error) => {
         if (!controller.signal.aborted)
@@ -77,11 +108,11 @@ function LocalWorkspaceAcquisition({
     );
     return () => {
       controller.abort();
-      if (owned) close(owned);
+      closeWhenIdle();
     };
   });
   if (result instanceof Error)
-    return reference.origin.kind === 'local' ? (
+    return showLocalLibraryRecovery && reference.origin.kind === 'local' ? (
       <LocalLibraryRecovery origin={reference.origin} retry={retry} />
     ) : failed ? (
       failed(result, retry)
@@ -92,14 +123,19 @@ function LocalWorkspaceAcquisition({
       </main>
     );
   if (!result) return fallback ?? null;
+  const { resource, retain } = result;
   return (
     <WorkspaceDocumentBindingProvider
-      value={{ ref: result.ref, storage: result.storage }}
+      value={{ ref: resource.ref, storage: resource.storage }}
     >
       <LocalWorkspaceTransportScope>
-        <WorkspaceDocProvider value={result.doc}>
-          {children}
-          <LocalLibraryFailure doc={result.doc} reference={result.ref} />
+        <WorkspaceDocProvider value={resource.doc}>
+          <RetainWorkspaceDocumentContext
+            value={{ document: resource.doc, retain }}
+          >
+            {children}
+          </RetainWorkspaceDocumentContext>
+          <LocalLibraryFailure doc={resource.doc} reference={resource.ref} />
         </WorkspaceDocProvider>
       </LocalWorkspaceTransportScope>
     </WorkspaceDocumentBindingProvider>

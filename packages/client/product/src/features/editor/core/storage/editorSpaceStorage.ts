@@ -3,6 +3,7 @@ import { parseStoredWorkspaceRef } from '@/features/workspace-runtime/storedWork
 import { editorStorage, EDITOR_STORAGE_KEYS } from './editorStorage';
 
 const id = z.string().min(1);
+const splitShare = z.number().finite().gt(0).lt(1).optional();
 const descriptor = z.object({
   viewId: id,
   paneId: id,
@@ -46,6 +47,9 @@ const schema = z
     layout: z.object({
       shares: z.record(z.string(), z.number().finite().positive().max(1)),
       maximizedPaneId: id.nullable(),
+      panelSpaceSplits: z
+        .record(id, z.object({ left: splitShare, top: splitShare }))
+        .optional(),
     }),
     mainViews: z.array(z.object({ key: id, viewState: z.unknown() })),
   })

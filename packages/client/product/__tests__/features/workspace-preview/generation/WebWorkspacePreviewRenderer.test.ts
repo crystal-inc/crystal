@@ -78,6 +78,7 @@ function createFixture(
     rasterExport: {
       _export_node: vi.fn(beginExport),
       _export_region: vi.fn(beginExport),
+      _export_region_png: vi.fn(beginExport),
       _export_step: vi.fn(() => {
         completeQueued();
         return 0;
@@ -684,6 +685,36 @@ describe('WebWorkspacePreviewRenderer', () => {
       1,
       cssToRgb24(BACKGROUND),
     );
+  });
+
+  it('opts into a transparent PNG without changing the default JPEG bake', async () => {
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    try {
+      const png = [0x89, 0x50, 0x4e, 0x47];
+      fixture.host.rasterExport.HEAPU8.set(png, 16);
+      expect(
+        await renderer.render({ ...request, format: 'png' }),
+      ).toMatchObject({ mimeType: 'image/png', bytes: Uint8Array.from(png) });
+      expect(fixture.host.rasterExport._export_region_png).toHaveBeenCalledWith(
+        10,
+        20,
+        2,
+        WORKSPACE_PREVIEW_WIDTH,
+        WORKSPACE_PREVIEW_HEIGHT,
+        1,
+      );
+      expect(fixture.host.rasterExport._export_region).not.toHaveBeenCalled();
+
+      fixture.host.rasterExport.HEAPU8.set(JPEG_MAGIC, 16);
+      expect(await renderer.render(request)).toMatchObject({
+        mimeType: 'image/jpeg',
+        bytes: Uint8Array.from(JPEG_MAGIC),
+      });
+      expect(fixture.host.rasterExport._export_region).toHaveBeenCalledOnce();
+    } finally {
+      await renderer.destroy();
+    }
   });
 
   it('serializes concurrent jobs and continues after a failed job', async () => {

@@ -2,7 +2,10 @@ import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useEditorTabsOwner } from './useEditorTabs';
-import { useEditorSpace } from '../workspace/EditorSpaceContext';
+import {
+  useEditorSpace,
+  type EditorPane,
+} from '../workspace/EditorSpaceContext';
 import {
   useWorkspaceDoc,
   useOptionalWorkspaceDocumentBinding,
@@ -13,14 +16,18 @@ import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import {
   editorTabAnchor,
   editorTabWorkspaceKey,
+  isPanelSpace,
   mainViewResource,
   oppositeSide,
   tabsClosedBy,
   type EditorTab,
+  type EditorViewResource,
   type SplitSide,
 } from '../editor-tabs/editorTabs';
 import type { CanvasResourceDescriptor } from '../editor-space/editorSpace';
+import type { RecentEditorView } from '../editor-tabs/recentEditorViews';
 import { getClientHost } from '@/platform';
+import { browserMatchesAddress } from '../browser/browserContent';
 import {
   persistWorkspaceRef,
   type StoredWorkspaceRef,
@@ -34,10 +41,32 @@ import {
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 import { workspaceRoute } from '@/navigation/workspaceRoutes';
 import { notify } from '@repo/ui-kit/feedback/notify';
+import {
+  FIRST_PANEL_SPACE_PANE,
+  SECOND_PANEL_SPACE_PANE,
+  isPanelSpacePane,
+  type PanelSpacePaneId,
+} from '../editor-space/panelSpacePanes';
+import {
+  findSpaceCanvasTab,
+  type SpaceTabDrop,
+} from '../editor-space/panelSpaceDock';
+import {
+  handoffWorkspaceDocument,
+  type RetainWorkspaceDocument,
+} from '../workspace/workspaceDocumentHandoff';
 
 /** Where a new page goes when it is made for Main's half of a split. */
 export interface SplitHalfTarget {
   readonly split: EditorTab;
+}
+interface SpacePaneTarget {
+  readonly paneId: PanelSpacePaneId;
+  readonly anchor: string | null;
+  readonly viewId?: string;
+}
+interface SpaceTabTarget extends SpacePaneTarget {
+  readonly viewId: string;
 }
 /** What one half of a split can be switched to. */
 export type SplitHalfChoice =
@@ -73,6 +102,7 @@ export function useEditorTabActions() {
   /** A split nothing was chosen for: it shows no second view. */
   const isEmptySplit = (tab: EditorTab) =>
     tab.resource.kind === 'split' &&
+    !isPanelSpace(tab.resource) &&
     !editor
       ?.getPaneForAnchor(editorTabAnchor(tab))
       ?.tabs.some(
@@ -127,8 +157,10 @@ export function useEditorTabActions() {
       navigation.navigate(destination);
     if (main.kind === 'canvas') {
       if (editorTabWorkspaceKey(main) === identity.key) {
-        if (doc.getPage(main.pageId))
+        if (!isPanelSpace(tab.resource) && doc.getPage(main.pageId)) {
+          controller.rememberView(identity.key, { ...main, title: tab.title });
           ports.page.getState().setActivePageId(main.pageId);
+        }
       } else if (destination) navigation.navigate(destination);
     }
     editor?.mainFocus();
@@ -146,11 +178,11 @@ export function useEditorTabActions() {
       ? saved.url
       : null;
   };
-  const close = (ids: readonly string[]) => {
+  const close = (ids: readonly string[], preferredTabId?: string) => {
     const snapshot = controller.getSnapshot();
     const activeClosing = ids.includes(snapshot.activeTabId ?? '');
     const leaving = tabsClosedBy(snapshot.tabs, ids);
-    const next = controller.close(ids);
+    const next = controller.close(ids, preferredTabId);
     for (const tab of leaving) editor?.closeOwned(editorTabAnchor(tab));
     if (!next)
       navigation.navigate({
@@ -164,6 +196,24 @@ export function useEditorTabActions() {
       leaving.some((tab) => tab.id === snapshot.activeTabId)
     )
       activate(next);
+  };
+  const closeSpaceTab = (viewId?: string) => {
+    const emptySpaceId = editor?.closeSpacePaneTab(viewId);
+    if (!emptySpaceId) return;
+    const snapshot = controller.getSnapshot();
+    const previousPageId = snapshot.lastPageByWorkspace?.[identity.key];
+    const page =
+      (previousPageId ? doc.getPage(previousPageId) : undefined) ??
+      doc.getPages()[0];
+    const preferred =
+      page &&
+      snapshot.tabs.find(
+        ({ resource }) =>
+          resource.kind === 'canvas' &&
+          editorTabWorkspaceKey(resource) === identity.key &&
+          resource.pageId === page.id,
+      );
+    close([emptySpaceId], preferred?.id);
   };
   /**
    * Puts an open page or browser into the second half of the split on
@@ -248,32 +298,74 @@ export function useEditorTabActions() {
     editor?.open(moved);
     return tab;
   };
-  /** Opens a split of `primary` with nothing chosen yet beside it. */
-  const openSplit = (primary: EditorTab, mainSide: SplitSide) => {
-    const split = controller.openSplit(
-      mainViewResource(primary),
-      mainSide,
-      primary.title,
+  const openSpace = () => editor?.openEmptySpace() ?? false;
+  const focusSpacePage = (
+    pane: EditorPane | undefined,
+    resource: EditorViewResource,
+  ) => {
+    const viewId = findSpaceCanvasTab(pane?.tabs ?? [], resource)?.adapter
+      .descriptor.viewId;
+    if (viewId) editor?.select(viewId);
+    return viewId;
+  };
+  const openSpacePage = (
+    { paneId, anchor, viewId }: SpacePaneTarget,
+    workspaceId: string,
+    pageId: string,
+    title: string,
+    suppliedReference?: StoredWorkspaceRef,
+    retainWorkspace?: RetainWorkspaceDocument,
+    drop?: SpaceTabDrop,
+  ) => {
+    if (!editor || editor.getAnchor() !== anchor) return;
+    const pane = editor
+      .getPanes()
+      .find((pane) => pane.anchor === anchor && pane.id === paneId);
+    if (!pane && drop?.kind !== 'split') return;
+    if (viewId && pane?.activeViewId !== viewId) return;
+    const reference = referenceFor(workspaceId, suppliedReference);
+    const existing = focusSpacePage(pane, {
+      kind: 'canvas',
+      workspaceId,
+      pageId,
+      reference,
+    });
+    if (existing) return existing;
+    const content = owner.createCanvas(
+      workspaceId,
+      pageId,
+      title,
+      reference,
+      paneId,
     );
-    activate(split);
-    return split;
+    if (content) {
+      const release = retainWorkspace?.();
+      try {
+        return editor.open(
+          release ? handoffWorkspaceDocument(content, release) : content,
+          { drop, replace: viewId ? { anchor, viewId } : undefined },
+        );
+      } catch (error) {
+        release?.();
+        throw error;
+      }
+    }
   };
   const createPage = async (
-    target: 'main' | 'side' | SplitHalfTarget = 'main',
+    target: 'main' | 'side' | SplitHalfTarget | SpaceTabTarget = 'main',
     name?: string,
   ) => {
     const stillCurrent = captureNavigation();
-    const activePageId = ports.page.getState().activePageId;
-    const pageId = await runWorkspaceAction(doc, 'Add page', () => {
-      const id = doc.addPage(name ?? nextPageName(doc.getPages()));
-      const active = activePageId ? doc.getPage(activePageId) : undefined;
-      if (active)
-        doc.movePagesToGroup([id], active.groupId, { after: active.id });
-      return id;
-    });
+    const pageId = await runWorkspaceAction(doc, 'Add page', () =>
+      doc.addPage(name ?? nextPageName(doc.getPages())),
+    );
     if (!stillCurrent()) return;
     const page = doc.getPage(pageId);
     if (!page) return;
+    if (typeof target === 'object' && 'paneId' in target) {
+      openSpacePage(target, doc.id, page.id, page.name);
+      return;
+    }
     if (target === 'side') {
       const content = owner.createCanvas(
         doc.id,
@@ -300,47 +392,120 @@ export function useEditorTabActions() {
     }
   };
   const openBrowser = (
-    target: 'main' | 'side' = 'main',
+    target: 'main' | 'side' | PanelSpacePaneId | SpaceTabTarget = 'main',
     url: string | null = null,
+    drop?: SpaceTabDrop,
   ) => {
     if (!getClientHost().browser || !editor) return false;
-    const content = owner.createBrowser(target, url, doc.id);
+    if (
+      target === 'main' &&
+      editor.focusBrowserSpace(
+        (adapter) => browserMatchesAddress(adapter, url),
+        { single: url === null },
+      )
+    )
+      return true;
+    const replace = typeof target === 'object' ? target : undefined;
+    const paneId =
+      typeof target === 'object'
+        ? target.paneId
+        : target === 'main'
+          ? FIRST_PANEL_SPACE_PANE
+          : target;
+    const content = owner.createBrowser(paneId, url, doc.id);
     if (!content) return false;
-    if (target === 'main')
-      controller.open(
-        {
-          kind: 'browser',
-          contentViewId: content.adapter.descriptor.viewId,
-          workspaceId: doc.id,
-          reference: referenceFor(doc.id),
-        },
-        'Browser',
+    if (target === 'main') {
+      if (editor.openBrowserSpace(content)) return true;
+      content.close();
+      return false;
+    }
+    return !!editor.open(content, { drop, replace });
+  };
+  const openCodeProject = (
+    project: { id: string; name: string; workspaceId: string },
+    target?: SpaceTabTarget,
+  ) => {
+    if (!getClientHost().browser || !editor) return false;
+    const existing =
+      !target &&
+      editor.focusBrowserSpace(
+        ({ browser }) =>
+          browser?.workspaceId === project.workspaceId &&
+          browser.codeProject?.id === project.id,
       );
-    editor.open(content);
-    if (target === 'main') editor.mainFocus();
+    if (!existing) {
+      const content = owner.createBrowser(
+        target?.paneId ?? FIRST_PANEL_SPACE_PANE,
+        null,
+        project.workspaceId,
+        project,
+      );
+      if (!content) return false;
+      if (target) {
+        if (!editor.open(content, { replace: target })) return false;
+      } else if (!editor.openBrowserSpace(content)) {
+        content.close();
+        return false;
+      }
+    }
+    owner.previews.entry(project).open();
     return true;
+  };
+  const openRecentView = (target: SpaceTabTarget, view: RecentEditorView) => {
+    if (view.kind === 'canvas')
+      return openSpacePage(
+        target,
+        view.workspaceId,
+        view.pageId,
+        view.title,
+        view.reference,
+      );
+    if (view.kind === 'web') return openBrowser(target, view.url);
+    return openCodeProject(
+      { id: view.projectId, name: view.title, workspaceId: view.workspaceId },
+      target,
+    );
+  };
+  const openSplitFromTab = (dragged: EditorTab, side: SplitSide) => {
+    const resource = dragged.resource;
+    if (resource.kind === 'split' || !editor) return;
+    if (resource.kind === 'canvas') {
+      editor.openCanvasBeside(resource, dragged.title, side);
+      return;
+    }
+    const source = editor
+      .getPanes()
+      .flatMap((pane) => pane.tabs)
+      .find((tab) => tab.adapter.descriptor.viewId === resource.contentViewId)
+      ?.adapter.browser;
+    if (!source || !getClientHost().browser) return;
+    if (
+      editor.openViewBeside({
+        side,
+        create: (paneId) =>
+          owner.createBrowser(
+            paneId,
+            browserUrl(resource.contentViewId),
+            source.workspaceId ?? doc.id,
+            source.codeProject,
+          ),
+      })
+    )
+      close([dragged.id]);
   };
   return {
     activate,
+    openSpace,
+    openSpacePage,
+    openRecentView,
     openPage: (
       workspaceId: string,
       pageId: string,
       title: string,
       workspaceName?: string,
-      target: 'main' | 'side' = 'main',
       suppliedReference?: StoredWorkspaceRef,
     ) => {
       const reference = referenceFor(workspaceId, suppliedReference);
-      if (target === 'side') {
-        const content = owner.createCanvas(
-          workspaceId,
-          pageId,
-          title,
-          reference,
-        );
-        if (content) editor?.open(content);
-        return;
-      }
       activate(
         controller.open(
           { kind: 'canvas', workspaceId, pageId, reference },
@@ -351,71 +516,10 @@ export function useEditorTabActions() {
     },
     createPage,
     openBrowser,
-    openCodeProject: (
-      project: { id: string; name: string; workspaceId: string },
-      target: 'main' | 'side' = 'main',
-    ) => {
-      if (!getClientHost().browser || !editor) return false;
-      const paneId = project.workspaceId === doc.id ? target : 'main';
-      const existing = editor
-        .getPanes()
-        .flatMap((pane) =>
-          pane.id === paneId &&
-          (paneId === 'main' || pane.anchor === editor.getAnchor())
-            ? pane.tabs
-            : [],
-        )
-        .find(
-          (content) =>
-            content.adapter.browser?.workspaceId === project.workspaceId &&
-            content.adapter.browser.codeProject?.id === project.id,
-        );
-      if (existing) {
-        if (paneId === 'main') {
-          const tab = controller
-            .getSnapshot()
-            .tabs.find(
-              (tab) =>
-                tab.resource.kind === 'browser' &&
-                tab.resource.contentViewId ===
-                  existing.adapter.descriptor.viewId,
-            );
-          if (tab) activate(tab);
-        } else {
-          editor.show(paneId);
-          editor.select(existing.adapter.descriptor.viewId);
-        }
-        owner.previews.entry(project).open();
-        return true;
-      }
-      const content = owner.createBrowser(paneId, null, project.workspaceId, {
-        id: project.id,
-        name: project.name,
-      });
-      if (!content) return false;
-      if (paneId === 'main')
-        controller.open(
-          {
-            kind: 'browser',
-            contentViewId: content.adapter.descriptor.viewId,
-            workspaceId: project.workspaceId,
-            reference: referenceFor(project.workspaceId),
-          },
-          project.name,
-        );
-      editor.open(content);
-      if (paneId === 'main') editor.mainFocus();
-      if (project.workspaceId !== doc.id)
-        navigation.navigate({
-          screen: 'editor',
-          workspaceId: project.workspaceId,
-        });
-      owner.previews.entry(project).open();
-      return true;
-    },
+    openCodeProject,
     close,
+    closeSpaceTab,
     placeBeside,
-    openSplit,
     /** Whether this host can open a browser at all. */
     browserAvailable: !!getClientHost().browser,
     /** Whether a split shows anything beside Main yet. */
@@ -495,15 +599,9 @@ export function useEditorTabActions() {
       close([split.id]);
       if (own) activate(own);
     },
-    /**
-     * A tab dropped on one half of the work area. The view on screen becomes
-     * one half of a split and the dropped view the other. Dropping the view
-     * already on screen moves it to that half and leaves the other half
-     * empty, to choose what goes there. Inside a split, dropping on Main's
-     * half replaces Main's view, and on the other half the second view.
-     */
-    dropOnSide: (dragged: EditorTab, side: SplitSide) => {
-      if (dragged.resource.kind === 'split') return;
+    dockTab: (dragged: EditorTab, target: SpaceTabDrop) => {
+      const resource = dragged.resource;
+      if (!editor || resource.kind === 'split') return;
       const snapshot = controller.getSnapshot();
       const active = snapshot.tabs.find(
         (tab) => tab.id === snapshot.activeTabId,
@@ -512,26 +610,74 @@ export function useEditorTabActions() {
         activate(dragged);
         return;
       }
-      if (active.resource.kind === 'split') {
-        if (side === active.resource.mainSide) {
-          const updated = controller.updateSplit(active.id, {
-            primary: dragged.resource,
-            title: dragged.title,
-          });
-          if (updated) activate(updated);
-        } else placeBeside(dragged);
+      if (!isPanelSpace(active.resource)) {
+        if (target.kind !== 'split' || target.placement === 'below') return;
+        const sourceAnchor = editor.getAnchor();
+        openSplitFromTab(dragged, target.placement);
+        const anchor = editor.getAnchor();
+        if (anchor === sourceAnchor) return;
+        const paneId =
+          target.placement === 'left'
+            ? FIRST_PANEL_SPACE_PANE
+            : SECOND_PANEL_SPACE_PANE;
+        return (
+          editor
+            .getPanes()
+            .find((pane) => pane.anchor === anchor && pane.id === paneId)
+            ?.activeViewId ?? undefined
+        );
+      }
+      const anchor = editorTabAnchor(active);
+      const panes = editor
+        .getPanes()
+        .filter((pane) => pane.anchor === anchor && isPanelSpacePane(pane.id));
+      const placement = target.kind === 'split' ? target.placement : undefined;
+      const paneId =
+        target.kind === 'split'
+          ? editor.spaceSplitPane(target.placement)
+          : target.paneId;
+      const destination = panes.find((pane) => pane.id === paneId);
+      if (!paneId || (!placement && !destination)) return;
+      if (resource.kind === 'canvas') {
+        const inDestination = focusSpacePage(destination, resource);
+        if (inDestination) return inDestination;
+        const existing = findSpaceCanvasTab(
+          panes.flatMap((pane) => pane.tabs),
+          resource,
+        );
+        if (existing) {
+          return editor.dockSpaceTab(
+            existing.adapter.descriptor.viewId,
+            target,
+          );
+        }
+        return openSpacePage(
+          { paneId, anchor },
+          resource.workspaceId,
+          resource.pageId,
+          dragged.title,
+          resource.reference,
+          undefined,
+          target,
+        );
+      } else if (
+        !openBrowser(paneId, browserUrl(resource.contentViewId), target)
+      ) {
         return;
       }
-      // A dragged page lands where it is dropped: the page on screen moves to
-      // that half and the other half opens empty, to choose.
-      if (dragged.id === active.id) {
-        openSplit(active, side);
-        return;
-      }
-      openSplit(active, oppositeSide(side));
-      placeBeside(dragged);
+      return (
+        editor
+          .getPanes()
+          .find((pane) => pane.anchor === anchor && pane.id === paneId)
+          ?.activeViewId ?? undefined
+      );
     },
     rename: pages.renamePage,
+    renameSpace: (id: string, title: string) => {
+      const tab = controller.getSnapshot().tabs.find((tab) => tab.id === id);
+      if (isPanelSpace(tab?.resource) && title.trim())
+        controller.updateSplit(id, { title: title.trim() });
+    },
     duplicate: pages.duplicatePage,
   };
 }

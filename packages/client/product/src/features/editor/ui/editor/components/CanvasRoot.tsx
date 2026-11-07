@@ -1,4 +1,3 @@
-import { McpWorkspaceAttachment } from '@/features/mcp-host/ui/McpWorkspaceAttachment';
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { usePageCanvasBackground } from '@/features/editor/core/hooks/usePageCanvasBackground';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -12,7 +11,10 @@ import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { getClientHost } from '@/platform';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
 import { useOverlayDismissCapture } from '@repo/ui-kit/overlays';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
@@ -42,6 +44,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const { background } = usePageCanvasBackground();
   const { theme } = useTheme();
   const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
+  const canvasColor = resolveWorkSurfaceColor(background.color, theme);
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts` — by the time this component mounts the
   // render-core can paint Inter and the PM contenteditable can resolve the
@@ -50,7 +53,16 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   // Engine lifecycle + preview consumer + viewport-size tracking. All
   // container-mount concerns live behind this hook.
   const session = useCanvasSession();
+  const pendingColor = session.main
+    ? resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme)
+    : canvasColor;
   const editorSpace = useEditorSpace();
+  const focus = () =>
+    editorSpace?.focus(
+      session.main
+        ? editorSpace.getMainCanvasViewId()
+        : session.descriptor.viewId,
+    );
   useCanvasEngine(containerRef, session.signal, session);
 
   const value: CanvasContextValue = useMemo(
@@ -64,9 +76,6 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
-      {session.main ? (
-        <McpWorkspaceAttachment document={session.document} />
-      ) : null}
       {E2EBridge && session.main ? (
         <Suspense fallback={null}>
           <E2EBridge />
@@ -82,23 +91,17 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         data-canvas-view={session.descriptor.viewId}
         onPointerDownCapture={(event) => {
           overlayDismiss.onPointerDownCapture(event);
-          if (!event.defaultPrevented)
-            editorSpace?.focus(session.descriptor.viewId);
+          if (!event.defaultPrevented) focus();
         }}
-        onDropCapture={() => editorSpace?.focus(session.descriptor.viewId)}
+        onDropCapture={focus}
         className='absolute inset-0'
         style={{
           // A canvas cannot scroll when PM asks to reveal a caret. Clip its
           // owned DOM overlays at the same surface boundary as native output.
           overflow: 'clip',
-          ...(paintsDomBackground
-            ? {
-                backgroundColor: resolveWorkSurfaceColor(
-                  background.color,
-                  theme,
-                ),
-              }
-            : {}),
+          backgroundColor: paintsDomBackground
+            ? canvasColor
+            : `var(--native-canvas-reveal, ${pendingColor})`,
         }}
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}

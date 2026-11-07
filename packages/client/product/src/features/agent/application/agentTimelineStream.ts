@@ -143,6 +143,7 @@ function activeCanvasTargetsAfterEvent(
     case 'turn.completed':
     case 'turn.failed':
     case 'turn.cancelled':
+    case 'turn.paused':
       return event.sessionPath.length === 0
         ? EMPTY_CANVAS_TARGETS
         : active.filter(
@@ -197,7 +198,7 @@ export function createAgentTimelineStream(input: {
   const track = (event: AgentSessionEvent) => {
     const p = event.payload;
     const owner = `${event.turnId}:`;
-    if (p.kind === 'turn.started' || p.kind === 'turn.queued')
+    if (p.kind === 'turn.started' || p.kind === 'turn.queued' || p.kind === 'turn.resumed')
       current.set(owner + 'run', event);
     if (p.kind === 'agent.spawned')
       current.set(`${p.childTurnId}:spawn`, event);
@@ -223,6 +224,10 @@ export function createAgentTimelineStream(input: {
       p.kind === 'turn.cancelled'
     ) {
       terminals.set(owner, event);
+      for (const key of current.keys())
+        if (key.startsWith(owner)) current.delete(key);
+    }
+    if (p.kind === 'turn.paused') {
       for (const key of current.keys())
         if (key.startsWith(owner)) current.delete(key);
     }
@@ -354,7 +359,16 @@ export function createAgentTimelineStream(input: {
         const code = orpcErrorCode(error);
         if (code !== undefined && FINAL_CODES.has(code)) {
           notify({ kind: 'disconnected' });
-          setConnection('closed');
+          if (code === 'AGENT_NOT_FOUND' || code === 'NOT_FOUND') {
+            current.clear();
+            terminals.clear();
+            latestCommits.clear();
+            publish({
+              ...EMPTY_AGENT_TIMELINE_SNAPSHOT,
+              connection: 'closed',
+              activeCanvasTargets: EMPTY_CANVAS_TARGETS,
+            });
+          } else setConnection('closed');
           return;
         }
       }

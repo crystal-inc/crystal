@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
@@ -6,6 +6,7 @@ import type {
   BrowserHost,
   BrowserPickerAction,
   BrowserSession,
+  BrowserState,
 } from '@/platform/BrowserHost';
 import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBrowser';
 import {
@@ -13,22 +14,27 @@ import {
   type BrowserCaptureSource,
   type BrowserPaneView,
 } from '@/features/editor/core/browser/browserCaptureSource';
-import { browserCaptureTarget } from '@/features/editor/core/browser/browserCaptureTarget';
+import {
+  browserCaptureDestinations,
+  subscribeBrowserCaptureDestinations,
+  type BrowserCaptureDestination,
+} from '@/features/editor/core/browser/browserCaptureTarget';
 import { insertCapturedLayers } from '@/features/editor/core/operations/insertCapturedLayers';
 import { copyCapturedLayers } from '@/features/editor/core/clipboard/importedClipboardSnapshot';
 import type { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 
-export type BrowserCaptureBusy = CaptureTarget | 'copy' | null;
+type BrowserCaptureBusy = CaptureTarget | 'copy' | null;
 
-const NO_CANVAS = 'Open a canvas beside the browser to insert.';
+export const BROWSER_INSERT_NO_CANVAS =
+  'Open an editable canvas beside the browser using Split.';
+const DESTINATION_CHANGED =
+  'The canvas is no longer available. Try inserting again.';
 const FAILED = 'Could not capture from the browser.';
 const STILL_WORKING = 'Still working on the previous capture…';
 
-/** The browser pane's size in CSS px and the display's density, read at capture time. */
-export type BrowserPaneViewport = {
-  width: number;
-  height: number;
-  pixelRatio: number;
+type InsertRequest = {
+  readonly target: CaptureTarget;
+  readonly state: BrowserState;
 };
 
 /**
@@ -52,11 +58,31 @@ export function useBrowserCaptureActions(
   >,
   session: BrowserSession,
   editor: ReturnType<typeof useEditorSpace>,
-  readPane: () => BrowserPaneViewport,
+  browserViewId: string,
+  readPane: () => Omit<BrowserPaneView, 'shown'>,
   /** Hears the pane as the browser surface measures it, from the current view on. */
   subscribeView?: (listener: (view: BrowserPaneView) => void) => () => void,
 ) {
   const [busy, setBusy] = useState<BrowserCaptureBusy>(null);
+  const [choice, setChoice] = useState<
+    | (InsertRequest & { destinations: readonly BrowserCaptureDestination[] })
+    | null
+  >(null);
+  const subscribeDestinations = useCallback(
+    (changed: () => void) =>
+      subscribeBrowserCaptureDestinations(editor, browserViewId, changed),
+    [editor, browserViewId],
+  );
+  const getDestinations = () =>
+    browserCaptureDestinations(editor, browserViewId);
+  const getChoices = () => {
+    const destinations = getDestinations();
+    return editor?.panelSpace ? destinations : destinations.slice(0, 1);
+  };
+  const destinationCount = useSyncExternalStore(
+    subscribeDestinations,
+    () => getChoices().length,
+  );
   // The state value lags a re-render; the ref guards a second click in the same tick.
   const running = useRef(false);
   const source = useRef<BrowserCaptureSource | null>(null);
@@ -77,10 +103,13 @@ export function useBrowserCaptureActions(
     };
   });
 
-  const capture = async (target: CaptureTarget) => {
+  const capture = async (
+    target: CaptureTarget,
+    state = session.getSnapshot(),
+  ) => {
     const out = await captureFromBrowser(
       source.current ?? host,
-      session.getSnapshot(),
+      state,
       target,
       readPane(),
     );
@@ -114,19 +143,54 @@ export function useBrowserCaptureActions(
     }
   };
 
-  const insert = (target: CaptureTarget): Promise<void> => {
-    if (running.current) return Promise.resolve();
-    return run(target, async () => {
-      const canvas = browserCaptureTarget(editor);
-      if (!canvas) {
-        notify(NO_CANVAS, { severity: 'error' });
+  const insertInto = (
+    { target, state }: InsertRequest,
+    destination: BrowserCaptureDestination,
+  ) => {
+    setChoice(null);
+    const stillVisible = () =>
+      getDestinations().some(
+        ({ canvas, page }) =>
+          canvas === destination.canvas && page === destination.page,
+      );
+    if (!stillVisible()) {
+      notify(DESTINATION_CHANGED, { severity: 'error' });
+      return;
+    }
+    const current = session.getSnapshot();
+    if (current.documentId !== state.documentId || current.url !== state.url) {
+      notify('The browser page changed. Try inserting again.', {
+        severity: 'error',
+      });
+      return;
+    }
+    void run(target, async () => {
+      const out = await capture(target, state);
+      if (!out) return;
+      if (!stillVisible()) {
+        notify(DESTINATION_CHANGED, { severity: 'error' });
         return;
       }
-      const out = await capture(target);
-      if (!out) return;
-      await insertCapturedLayers(canvas, out.ir);
+      await insertCapturedLayers(destination.canvas, out.ir);
       notify(`Inserted “${out.name}”`, {});
     });
+  };
+
+  const insert = (target: CaptureTarget) => {
+    if (running.current) return;
+    const destinations = getChoices();
+    const request = { target, state: session.getSnapshot() };
+    if (destinations.length > 1) {
+      setChoice({ ...request, destinations });
+    } else if (destinations[0]) {
+      insertInto(request, destinations[0]);
+    } else {
+      notify(BROWSER_INSERT_NO_CANVAS, { severity: 'error' });
+    }
+  };
+  const chooseDestination = (destination: BrowserCaptureDestination) => {
+    if (!choice || running.current) return;
+    insertInto(choice, destination);
   };
 
   /**
@@ -136,6 +200,7 @@ export function useBrowserCaptureActions(
    */
   const copy = (): Promise<void> => {
     if (running.current) return Promise.resolve();
+    setChoice(null);
     return run('copy', async () => {
       const out = await capture('selection');
       if (!out) return;
@@ -158,5 +223,13 @@ export function useBrowserCaptureActions(
       else void (action === 'insert' ? insert('selection') : copy());
     });
 
-  return { busy, insert, listenToPicker };
+  return {
+    busy,
+    destinationCount,
+    destinationChoices: choice?.destinations ?? null,
+    chooseDestination,
+    dismissChoice: () => setChoice(null),
+    insert,
+    listenToPicker,
+  };
 }

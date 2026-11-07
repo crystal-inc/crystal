@@ -5,8 +5,7 @@ import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 
 /** I/O-only guest fixture; tabs, split ownership and mount lifecycle remain production code. */
-export function installEmbeddedBrowserFixture() {
-  const client = getClientHost();
+export function installEmbeddedBrowserFixture(client = getClientHost()) {
   const previous = client.browser;
   const close = vi.fn(async () => {});
   const create = vi.fn<BrowserHost['create']>((options) => {

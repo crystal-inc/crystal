@@ -116,8 +116,7 @@ export function useImagePlacementWorkflow() {
   }, [prepareFile]);
 
   useMountEffect(() => {
-    if (session?.main === false) return;
-    const unregister = registerImagePickerAction(chooseImage);
+    const unregister = registerImagePickerAction(chooseImage, session);
     return () => {
       preparationGenerationRef.current += 1;
       pickerOpeningGenerationRef.current = null;

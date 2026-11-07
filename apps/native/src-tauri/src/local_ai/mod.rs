@@ -83,9 +83,21 @@ fn is_document_frame(kind: Option<&str>) -> bool {
 /// reply: `ok` (`document-sync-result` for a sync), or `error` with its code (`UNAVAILABLE`
 /// when busy or superseded, `TOO_LARGE`, `NOT_OPEN`).
 #[tauri::command]
-pub async fn local_agent_document(frame: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    if !is_document_frame(frame["kind"].as_str()) {
+pub async fn local_agent_document(
+    mut frame: Value,
+    state: State<'_, LocalAiProcessState>,
+    close_gate: State<'_, crate::local_close::CloseGate>,
+) -> Result<Value, String> {
+    let kind = frame["kind"].as_str();
+    if !is_document_frame(kind) {
         return Err("LOCAL_AGENT_INVALID_REQUEST".into());
+    }
+    if kind == Some("document-close") {
+        let fields = frame.as_object_mut().ok_or("LOCAL_AGENT_INVALID_REQUEST")?;
+        fields.remove("preserveTurns");
+        if close_gate.is_pending() {
+            fields.insert("preserveTurns".into(), Value::Bool(true));
+        }
     }
     state.request_raw(frame).await
 }
@@ -224,7 +236,12 @@ pub async fn local_ai_file(files: State<'_, file_previews::FilePreviewState>, ap
     let file = &result["file"];
     if file.is_null() { return Ok(Value::Null); }
     let validated = file["path"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
-    let token = files.grant(epoch, validated.into(), file["mediaType"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?.into()).ok_or("LOCAL_AI_FILE_SCOPE")?;
+    let media_type = file["mediaType"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
+    if media_type == "inode/directory" {
+        if action == "open" { return Err("LOCAL_AI_DIRECTORY_CONTEXT_ONLY".into()); }
+        return Ok(json!({ "file": file, "canOpenExternally": false }));
+    }
+    let token = files.grant(epoch, validated.into(), media_type.into()).ok_or("LOCAL_AI_FILE_SCOPE")?;
     let can_open_externally = file_opening::can_open(std::path::Path::new(validated));
     if action == "open" {
         if !can_open_externally { return Err("LOCAL_AI_FILE_NO_APPLICATION".into()); }

@@ -10,13 +10,15 @@ import type { ResolveAttachmentPreview } from './AiAttachmentTrigger';
 import { AiPromptTextarea } from './composer/AiPromptTextarea';
 import { bindComposerFocus } from './composer/bindComposerFocus';
 import './AiChatInput.css';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { PickedFile } from '@/platform';
+import type { CanvasReferenceDraftState } from '@/features/agent/domain/agentDraft';
 import {
   AiPromptEditor,
   type AiPromptEditorHandle,
 } from './composer/AiPromptEditor';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { ChevronRight, Plus } from '@repo/ui-kit/icons';
+import { ChevronRight, PlaySolid, Plus } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiAttachmentChip } from './AiAttachmentChip';
 import { AiAttachmentPreview } from './AiAttachmentPreview';
@@ -25,6 +27,12 @@ import { WORK_SURFACE_TRAY_RADIUS } from '@/shared/app-shell/metrics';
 
 const EMPTY_ATTACHMENTS: readonly AiAttachmentRef[] = [];
 const DOUBLE_ESCAPE_WINDOW_MS = 700;
+const ACTION_LABELS = {
+  send: 'Send',
+  stop: 'Stop generation',
+  resume: 'Resume generation',
+};
+const PROMPT_GUIDANCE_CLASS = 'leading-6 text-foreground/64';
 
 /** One empty thumbnail slot on the attachment strip, hinting that it takes files. */
 const ATTACHMENT_SLOT_FILL =
@@ -58,16 +66,19 @@ export interface AiChatInputProps {
   autoFocus?: boolean;
   disabled?: boolean;
   sendDisabled?: boolean;
-  action?: 'send' | 'stop';
+  action?: keyof typeof ACTION_LABELS;
   inputDisabled?: boolean;
   submitDisabled?: boolean;
   descriptionId?: string;
   inputRef?: Ref<HTMLTextAreaElement>;
   resolveAttachmentPreview?: ResolveAttachmentPreview;
   editorRef?: Ref<AiPromptEditorHandle>;
+  canvasReferenceState?: CanvasReferenceDraftState;
+  focusHint?: string;
   onDraftAttachmentsChange?(attachments: readonly AiAttachmentRef[]): void;
   onAttachFiles?(files: readonly PickedFile[]): readonly AiAttachmentRef[];
   onStop?(): void;
+  onResume?(): void;
   actionLeading?: ReactNode;
   attachmentActions?: ReactNode;
   cancelOnDoubleEscape?: boolean;
@@ -95,9 +106,12 @@ export function AiChatInput({
   inputRef,
   resolveAttachmentPreview,
   editorRef,
+  canvasReferenceState,
+  focusHint,
   onAttachFiles,
   onDraftAttachmentsChange,
   onStop,
+  onResume,
   actionLeading,
   attachmentActions,
   cancelOnDoubleEscape = false,
@@ -116,7 +130,11 @@ export function AiChatInput({
   useImperativeHandle(
     editorRef,
     () => ({
-      focus: () => localEditorRef.current?.focus(),
+      focus: (position) => localEditorRef.current?.focus(position),
+      updateCanvasReference: (reference, restoring) =>
+        localEditorRef.current?.updateCanvasReference(reference, restoring),
+      commitCanvasReference: () => localEditorRef.current?.commitCanvasReference(),
+      markSubmitted: () => localEditorRef.current?.markSubmitted(),
       insertAttachments: (files, position) =>
         localEditorRef.current?.insertAttachments(files, position),
       removeAttachment: (id) =>
@@ -127,18 +145,19 @@ export function AiChatInput({
   const lastEscapeAtRef = useRef<number | null>(null);
   const inputPlaceholder = attachments.length ? '' : placeholder;
   const hasContent = Boolean(value.trim()) || attachments.length > 0;
-  const primaryAction = hasContent ? 'send' : action;
-  const actionLabel = primaryAction === 'stop' ? 'Stop generation' : 'Send';
-  const actionDisabled =
-    primaryAction === 'stop'
-      ? onStop === undefined
-      : inputDisabled || submitDisabled || sendDisabled || !hasContent;
-
+  const primaryAction = action === 'resume' || !hasContent ? action : 'send';
+  const actionLabel = ACTION_LABELS[primaryAction];
+  const ActionIcon = primaryAction === 'resume' ? PlaySolid : ChevronRight;
+  const canSend =
+    !inputDisabled && !submitDisabled && !sendDisabled && hasContent;
   const submit = () => {
-    if (inputDisabled || submitDisabled || sendDisabled) return;
-    const content = value.trim();
-    if (content || attachments.length > 0) onSubmit?.(content);
+    if (primaryAction !== 'send' || !canSend) return;
+    localEditorRef.current?.markSubmitted();
+    onSubmit?.(value.trim());
   };
+  const onGenerationAction = primaryAction === 'resume' ? onResume : onStop;
+  const actionDisabled =
+    primaryAction === 'send' ? !canSend : onGenerationAction === undefined;
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -177,6 +196,42 @@ export function AiChatInput({
     submit();
   };
 
+  const promptInput = onAttachFiles || editorRef ? (
+    <AiPromptEditor
+      value={value}
+      attachments={attachments}
+      resolvePreview={resolveAttachmentPreview}
+      onChange={onValueChange}
+      onAttachFiles={onAttachFiles}
+      onDraftAttachmentsChange={onDraftAttachmentsChange}
+      inputRef={localEditorRef}
+      canvasReferenceState={canvasReferenceState}
+      autoFocus={autoFocus}
+      disabled={inputDisabled}
+      placeholder={inputPlaceholder}
+      descriptionId={descriptionId}
+      onKeyDown={onKeyDown}
+      onBlur={() => {
+        lastEscapeAtRef.current = null;
+      }}
+    />
+  ) : (
+    <AiPromptTextarea
+      inputRef={inputRef}
+      autoFocus={autoFocus}
+      disabled={inputDisabled}
+      aria-label='Ask AI'
+      aria-describedby={descriptionId}
+      placeholder={inputPlaceholder}
+      value={value}
+      onChange={(event) => onValueChange(event.currentTarget.value)}
+      onBlur={() => {
+        lastEscapeAtRef.current = null;
+      }}
+      onKeyDown={onKeyDown}
+      className='ai-chat-input-text w-full resize-none bg-transparent text-title leading-6 text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
+    />
+  );
   const field = (
     <div className='flex min-h-0 flex-1 flex-col gap-2'>
       {surface === 'floating' && attachments.length > 0 ? (
@@ -194,40 +249,30 @@ export function AiChatInput({
           ))}
         </div>
       ) : null}
-      {onAttachFiles ? (
-        <AiPromptEditor
-          value={value}
-          attachments={attachments}
-          resolvePreview={resolveAttachmentPreview}
-          onChange={onValueChange}
-          onAttachFiles={onAttachFiles}
-          onDraftAttachmentsChange={onDraftAttachmentsChange}
-          inputRef={localEditorRef}
-          autoFocus={autoFocus}
-          disabled={inputDisabled}
-          placeholder={inputPlaceholder}
-          descriptionId={descriptionId}
-          onKeyDown={onKeyDown}
-          onBlur={() => {
-            lastEscapeAtRef.current = null;
-          }}
-        />
+      {surface === 'work-surface' && focusHint ? (
+        <div className='ai-chat-input-field'>
+          <div className='ai-chat-input-editor'>
+            {promptInput}
+            {!value && inputPlaceholder ? (
+              <span aria-hidden='true' className='ai-chat-input-placeholder'>
+                <OverflowFadeText
+                  className={`text-title ${PROMPT_GUIDANCE_CLASS} [--overflow-fade-width:16px]`}
+                >
+                  {inputPlaceholder}
+                </OverflowFadeText>
+              </span>
+            ) : null}
+          </div>
+          {!value ? (
+            <span
+              className={`ai-chat-focus-hint text-label ${PROMPT_GUIDANCE_CLASS}`}
+            >
+              {focusHint}
+            </span>
+          ) : null}
+        </div>
       ) : (
-        <AiPromptTextarea
-          inputRef={inputRef}
-          autoFocus={autoFocus}
-          disabled={inputDisabled}
-          aria-label='Ask AI'
-          aria-describedby={descriptionId}
-          placeholder={inputPlaceholder}
-          value={value}
-          onChange={(event) => onValueChange(event.currentTarget.value)}
-          onBlur={() => {
-            lastEscapeAtRef.current = null;
-          }}
-          onKeyDown={onKeyDown}
-          className='ai-chat-input-text w-full resize-none bg-transparent text-title leading-6 text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
-        />
+        promptInput
       )}
     </div>
   );
@@ -279,7 +324,7 @@ export function AiChatInput({
         aria-label={actionLabel}
         title={actionLabel}
         disabled={actionDisabled}
-        onClick={primaryAction === 'stop' ? onStop : submit}
+        onClick={primaryAction === 'send' ? submit : onGenerationAction}
         className={`flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed ${
           primaryAction === 'send'
             ? 'disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35 disabled:opacity-100'
@@ -292,7 +337,7 @@ export function AiChatInput({
             className='h-2.5 w-2.5 rounded-[2px] bg-current'
           />
         ) : (
-          <ChevronRight aria-hidden='true' size={16} strokeWidth={1.5} />
+          <ActionIcon aria-hidden='true' size={16} strokeWidth={1.5} />
         )}
       </button>
     </div>
@@ -317,8 +362,11 @@ export function AiChatInput({
             {actionGroup}
           </div>
         </div>
-        <div className='flex h-9 min-w-0 items-center gap-0.5 px-2'>
-          {attachments.length === 0 && onAddAttachments ? (
+        <div className='flex h-9 min-w-0 items-center gap-2 px-2'>
+          <div className='flex shrink-0'>{attachControls}</div>
+          {attachments.length === 0 &&
+          onAddAttachments &&
+          !attachmentActions ? (
             <button
               type='button'
               tabIndex={-1}
@@ -337,7 +385,7 @@ export function AiChatInput({
           {attachments.length > 0 ? (
             <ul
               aria-label='Attached files'
-              className='flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]'
+              className='ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]'
             >
               {attachments.map((attachment) => (
                 <AiAttachmentChip
@@ -359,7 +407,6 @@ export function AiChatInput({
               ))}
             </ul>
           ) : null}
-          <div className='ml-auto flex shrink-0'>{attachControls}</div>
         </div>
       </section>
     );

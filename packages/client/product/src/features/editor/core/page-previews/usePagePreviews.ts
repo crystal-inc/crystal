@@ -32,13 +32,17 @@ const NONE: StoredPagePreviews = new Map();
  * catalog that lists it — the same catalog its dashboard card reads. Empty
  * while no catalog is ready, and for a document another catalog holds.
  */
-export function usePagePreviews(): ReadonlyMap<string, PagePreviewView> {
+export function usePagePreviews(
+  enabled = true,
+): ReadonlyMap<string, PagePreviewView> {
   const doc = useWorkspaceDoc();
   const catalog = useOptionalWorkspaceCatalog();
   const binding = useOptionalWorkspaceDocumentBinding();
   const workspaceId = (binding?.ref.workspaceId ?? doc.id) as WorkspaceId;
   const reader =
-    catalog && (!binding || catalogHoldsDocument(catalog.origin, binding.ref))
+    enabled &&
+    catalog &&
+    (!binding || catalogHoldsDocument(catalog.origin, binding.ref))
       ? catalog.catalog.pagePreviews
       : null;
   const source = useMemo(

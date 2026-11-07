@@ -321,3 +321,26 @@ it('does not reopen a preview on focus after a viewer failure', async () => {
   ).toBeTruthy();
   expect(openExternal).not.toHaveBeenCalled();
 });
+
+it('shows a directory reference without a preview action or file resolution', async () => {
+  const resolvePreview = vi.fn(async () => null);
+  render(
+    <ul>
+      <AiAttachmentChip
+        attachment={{
+          id: 'directory',
+          kind: 'folder',
+          name: 'Source',
+          path: '/projects/source',
+        }}
+        resolvePreview={resolvePreview}
+      />
+    </ul>,
+  );
+  fireEvent.click(screen.getByText('Source'));
+  expect(resolvePreview).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Preview/ })).toBeNull();
+  expect(
+    screen.getByText('Source').closest('[title]')?.getAttribute('title'),
+  ).toBe('/projects/source');
+});

@@ -23,7 +23,8 @@ export function useAgentSessions(documentId: string) {
     queryKey: agentQueryKeys.sessions(documentKey),
     queryFn: async () => {
       if (!service) throw new ProductCapabilityUnavailableError();
-      await documentSync?.waitForReady(documentId);
+      if (!service.listsOnDeviceSessions?.(documentId))
+        await documentSync?.waitForReady(documentId);
       return service.listSessions(documentId, libraryId);
     },
     refetchInterval: (query) =>

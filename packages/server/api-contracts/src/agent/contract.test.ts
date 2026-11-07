@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_SESSION_NOTICE_CODES,
   AGENT_TURN_FAILURE_CODES,
+  AgentEditorContextSchema,
   AgentSendMessageInputSchema,
   AgentSessionEventPayloadSchema,
   AgentSessionEventSchema,
@@ -16,6 +17,50 @@ import {
 } from './contract';
 
 const asset = `sha256:${'a'.repeat(64)}`;
+
+it('accepts the visible views of a Space without requiring a focused pane', () => {
+  const input = {
+    pageId: null,
+    selectedIds: [],
+    space: {
+      id: 'space',
+      panes: [
+        {
+          id: 'first',
+          position: 'left',
+          view: {
+            kind: 'canvas',
+            documentId: 'file',
+            pageId: 'page',
+            title: 'Design',
+            selectedIds: ['hero'],
+            viewport: { x: -20, y: 80, width: 800, height: 400 },
+          },
+        },
+        {
+          id: 'second',
+          position: 'right',
+          view: {
+            kind: 'browser',
+            viewId: 'preview',
+            title: 'Preview',
+            url: null,
+          },
+        },
+      ],
+    },
+  };
+  expect(AgentEditorContextSchema.parse(input)).toEqual(input);
+  expect(
+    AgentEditorContextSchema.safeParse({
+      ...input,
+      space: {
+        ...input.space,
+        panes: [...input.space.panes, input.space.panes[0]],
+      },
+    }).success,
+  ).toBe(false);
+});
 
 describe('agent event vocabulary', () => {
   it.each([
@@ -82,6 +127,18 @@ describe('agent event vocabulary', () => {
       kind: 'artifact.available',
       toolCallId: 'c2',
       artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+    },
+    {
+      kind: 'artifact.available',
+      toolCallId: 'card-1',
+      artifact: {
+        kind: 'ui',
+        component: 'action-card',
+        id: 'ui:card-1',
+        title: 'Connect project',
+        action: { type: 'connect-project', directory: '/tmp/project' },
+        references: [],
+      },
     },
     { kind: 'review.lint', round: 1, errorCount: 2, warningCount: 0 },
 
@@ -408,9 +465,20 @@ describe('agent event vocabulary', () => {
       lint: null,
       photoAttributions: Array.from({ length: 8 }, () => photo),
     };
-    expect(AgentSessionEventPayloadSchema.safeParse(payload).success).toBe(
-      true,
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload);
+    const withThumbnail = (thumbnailUrl: string) => ({
+      ...payload,
+      photoAttributions: [{ ...photo, thumbnailUrl }],
+    });
+    const canonical = withThumbnail(
+      'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?w=280',
     );
+    expect(AgentSessionEventPayloadSchema.parse(canonical)).toEqual(canonical);
+    expect(
+      AgentSessionEventPayloadSchema.safeParse(
+        withThumbnail('https://example.com/thumbnail.jpg'),
+      ).success,
+    ).toBe(false);
     expect(
       AgentSessionEventPayloadSchema.safeParse({
         ...payload,
@@ -501,10 +569,12 @@ describe('agent procedures', () => {
       'listModels',
       'listSessions',
       'listUndoableTurns',
+      'pauseTurn',
       'prepareAttachmentUpload',
       'readAttachment',
       'readLookImage',
       'rebindSession',
+      'resumeTurn',
       'sendMessage',
       'undoTurn',
     ]);

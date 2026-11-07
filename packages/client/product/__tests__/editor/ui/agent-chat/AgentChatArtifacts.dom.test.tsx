@@ -87,3 +87,28 @@ describe('agent result presentation', () => {
     expect(screen.getByText(/Remote/)).toBeTruthy();
   });
 });
+
+it('keeps registered action cards out of prose so the turn renders them once', () => {
+  const card: AgentArtifact = {
+    kind: 'ui',
+    component: 'action-card',
+    id: 'action:connect',
+    title: 'Use this project',
+    description: 'Existing local source',
+    action: { type: 'connect-project', directory: '/projects/studio' },
+    references: [],
+  };
+  render(
+    <AgentChatMessage
+      content='![Connect](artifact:action:connect)'
+      streaming={false}
+      artifactSeq={1}
+      resolveArtifact={createAgentArtifactResolver([
+        { seq: 1, artifact: card },
+      ])}
+      renderImage={() => null}
+    />,
+  );
+  expect(screen.queryByText('Use this project')).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+});

@@ -128,6 +128,8 @@ async function answer(
       resolveFontFamily: deps.resolveFontFamily ?? resolveAvailableFontFamily,
     });
   }
+  if (request.op === 'hosted-snapshot' || request.op === 'hosted-document' || request.op === 'hosted-image' || request.op === 'hosted-access')
+    throw new LocalAgentEditorRequestError('unavailable', 'Hosted document requests require a hosted origin.');
   if (request.op === 'geometry')
     return measureLocalGeometry(request, {
       provider: deps.provider(),

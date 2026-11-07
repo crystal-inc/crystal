@@ -19,6 +19,11 @@ import { useRendererStatusStore } from '@/features/editor/core/stores/rendererSt
 import { APP_SHELL_BAR_HEIGHT, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 import { installSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
+import { useAppThemeStore } from '@/shared/stores/theme';
+import {
+  DARK_WORK_SURFACE_COLOR,
+  DEFAULT_WORK_SURFACE_COLOR,
+} from '@/shared/work-surface';
 
 afterEach(cleanup);
 
@@ -144,6 +149,34 @@ describe('MainCanvasLoadingPlaceholder', () => {
     useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' });
   });
 
+  it('uses the themed canvas background before and after the editor mounts', () => {
+    const { preference, setTheme, setPreference } = useAppThemeStore.getState();
+    const { container } = render(
+      <>
+        <EditorLoadingSurface onBack={() => {}} />
+        <MainCanvasLoadingPlaceholder />
+      </>,
+    );
+    const backgrounds = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(
+          '[aria-label="Loading canvas"]',
+        ),
+        (placeholder) => placeholder.style.backgroundColor,
+      );
+    const expected = document.createElement('div').style;
+    try {
+      act(() => setTheme('light'));
+      expected.backgroundColor = DEFAULT_WORK_SURFACE_COLOR;
+      expect(backgrounds()).toEqual(Array(2).fill(expected.backgroundColor));
+      act(() => setTheme('dark'));
+      expected.backgroundColor = DARK_WORK_SURFACE_COLOR;
+      expect(backgrounds()).toEqual(Array(2).fill(expected.backgroundColor));
+    } finally {
+      act(() => setPreference(preference));
+    }
+  });
+
   it('covers the canvas until the renderer reports the first painted frame', () => {
     render(<MainCanvasLoadingPlaceholder />);
     const placeholder = screen.getByRole('status', { name: 'Loading canvas' });
@@ -183,6 +216,7 @@ describe('MainCanvasLoadingPlaceholder', () => {
 
   it('fills its loading bar as the file opens, fully only once it has painted', () => {
     resetOpeningProgressForTests();
+    beginOpening('w');
     render(<MainCanvasLoadingPlaceholder workspaceId='w' />);
     const placeholder = screen.getByRole('status', { name: 'Loading canvas' });
     const fill = placeholder.querySelector<HTMLElement>('.origin-left');
@@ -192,9 +226,8 @@ describe('MainCanvasLoadingPlaceholder', () => {
     expect(fill).not.toBeNull();
     // Decoration under the placeholder's own announcement.
     expect(fill!.closest('[aria-hidden="true"]')).not.toBeNull();
-    expect(scale()).toBe(0);
+    expect(scale()).toBeLessThan(1);
 
-    act(() => beginOpening('w'));
     for (const milestone of OPENING_MILESTONES.slice(0, -1)) {
       act(() => markOpening('w', milestone));
       expect(scale()).toBeGreaterThan(0);

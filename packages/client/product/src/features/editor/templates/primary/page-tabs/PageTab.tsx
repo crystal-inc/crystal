@@ -1,16 +1,19 @@
 import {
   useCallback,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
 } from 'react';
 import { useDeferredAutoFocus, useDraftEditor } from '@repo/ui-kit/hooks';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
-import { MoreHorizontal, X } from '@repo/ui-kit/icons';
+import { Command, MoreHorizontal, X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
+import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { ConnectedPageTabSurface } from './ConnectedPageTabSurface';
 import { PageTabLabel } from './PageTabLabel';
 import { usePageTabWorkSurfaceCandidate } from './PageTabWorkSurfaceBridge';
@@ -33,13 +36,17 @@ export interface PageTabMenuItem {
 interface PageTabProps {
   id: string;
   name: string;
+  /** Active views in panel order for a Space with an automatic title. */
+  spaceViews?: readonly EditorPaneContent[];
   /** A split's two views, in screen order, drawn as one two-part chip. */
   segments?: readonly [string, string];
   /** Present only while this tab has active agent work. */
   workIndicator?: ReactNode;
   shortcut?: { number: number; showHint: boolean };
   active: boolean;
+  copyDetached: boolean;
   workSurfaceCandidate: boolean;
+  draggable: boolean;
   editing: boolean;
   /**
    * Closes the TAB — the page stays in the document, reachable from the pages
@@ -60,12 +67,15 @@ interface PageTabProps {
 
 export function PageTab({
   id,
-  name,
+  name: fallbackName,
+  spaceViews,
   segments,
   workIndicator,
   shortcut,
   active,
+  copyDetached,
   workSurfaceCandidate,
+  draggable,
   editing,
   onClose,
   menu,
@@ -74,8 +84,27 @@ export function PageTab({
   onRename,
   onEditComplete,
 }: PageTabProps) {
-  const draggable = useDraggable(id);
-  const ref = draggable.ref;
+  const subscribeToTitles = useCallback(
+    (changed: () => void) => {
+      const subscriptions = spaceViews?.map(({ adapter }) =>
+        adapter.subscribeMetadata?.(changed),
+      );
+      return () => subscriptions?.forEach((release) => release?.());
+    },
+    [spaceViews],
+  );
+  const name = useSyncExternalStore(
+    subscribeToTitles,
+    () =>
+      spaceViews
+        ?.map(
+          ({ adapter, title }) =>
+            adapter.getMetadata?.().title || title || 'View',
+        )
+        .join(' · ') || fallbackName,
+  );
+  const drag = useDraggable(id);
+  const ref = draggable ? drag.ref : undefined;
   const tabRef = useCallback(
     (element: HTMLButtonElement | null) => {
       ref?.(element);
@@ -85,9 +114,12 @@ export function PageTab({
     },
     [ref, active],
   );
-  const isDragging = draggable.isDragging;
+  const isDragging = drag.isDragging;
+  const showActive = active && !copyDetached;
   const { candidateRef, connected, canvasColor } =
-    usePageTabWorkSurfaceCandidate(workSurfaceCandidate && !isDragging);
+    usePageTabWorkSurfaceCandidate(
+      workSurfaceCandidate && !isDragging && !copyDetached,
+    );
   const wrapperStyle = connected
     ? ({ '--page-tab-connected-bg': canvasColor } as CSSProperties)
     : undefined;
@@ -114,11 +146,13 @@ export function PageTab({
         className={cn(
           TRAILING_CONTROL_CLASS_NAME,
           // The same gray as the ⋯ and × this badge stands in for.
-          'flex overflow-hidden text-[9px] font-medium leading-none text-[var(--page-tab-resource-icon)]',
+          'flex overflow-hidden text-[10px] font-medium leading-none text-[var(--page-tab-resource-icon)]',
         )}
       >
-        <span className='text-[11px]'>⌘</span>
-        <span>{shortcut.number}</span>
+        <span className='flex items-center gap-px'>
+          <Command size={10} className='shrink-0' />
+          <span>{shortcut.number}</span>
+        </span>
       </span>
     ) : workIndicator && !editing ? (
       <span
@@ -139,7 +173,7 @@ export function PageTab({
       type='button'
       aria-label={`Close ${name}`}
       title={`Close ${name}`}
-      data-active={active}
+      data-active={showActive}
       onClick={(event) => {
         event.stopPropagation();
         onClose?.();
@@ -153,24 +187,11 @@ export function PageTab({
       <X aria-hidden='true' size={10} viewBox='6 6 12 12' strokeWidth={1.5} />
     </button>
   );
-  // Keep the measured activation surface full-width. Its foreground is one
-  // flex row: the label can shrink to zero, and only visible controls consume
-  // space. Their widths never need to be measured or reserved in padding.
   const content = !editing ? (
     <span
       className={cn(
-        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center [--editor-tab-label-fade-width:12px] text-label font-[420] leading-[1.25] transition-[padding] duration-75',
-        // An inactive tab has no surface, so only its title's position shows:
-        // 4px before it, 6px to its trailing control, which ends flush with
-        // the tab (pr-[5px] offsets the control's own 5px overhang).
-        active || connected
-          ? 'gap-0.5 px-3.5'
-          : shortcutHint
-            ? // Holding ⌘ widens the tab so its ⌘N reads as its own, clear
-              // of the next title, rather than hanging between the two.
-              'gap-1.5 pr-[13px] pl-1'
-            : 'gap-1.5 pr-[5px] pl-1',
-        active
+        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center gap-0.5 px-3.5 [--overflow-fade-width:12px] text-label font-[420] leading-[1.25]',
+        showActive
           ? 'text-foreground'
           : 'text-app-label-muted group-hover:text-foreground',
       )}
@@ -201,6 +222,12 @@ export function PageTab({
     'aria-keyshortcuts': shortcut ? 'Meta+' + shortcut.number : undefined,
     'aria-label': name,
     title: name,
+    onPointerDown: draggable
+      ? (event: PointerEvent<HTMLButtonElement>) => {
+          if (event.button === 0)
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+        }
+      : undefined,
     onClick: onActivate,
     onDoubleClick: onStartRename,
   } as const;
@@ -209,7 +236,7 @@ export function PageTab({
     <span
       ref={candidateRef}
       data-working={!!workIndicator}
-      data-idle-menu={hasMenu && active}
+      data-idle-menu={hasMenu && showActive}
       data-has-control={closable}
       data-menu-open={menuOpen}
       className={cn(
@@ -227,7 +254,7 @@ export function PageTab({
             'flex w-full min-w-0 items-center text-left text-label font-[420] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
             connected
               ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
-              : active
+              : showActive
                 ? [
                     'border border-[var(--page-tab-active-edge)]',
                     'h-full',
@@ -241,29 +268,7 @@ export function PageTab({
                   ],
             PAGE_STRIP_FOCUS_RING_CLASS_NAME,
           )}
-        >
-          {/* An inactive tab is as wide as its title: this invisible copy
-              gives the button that width — 4px before the title and, after
-              it, the 6px gap and 20px slot of the close control or ⌘N hint,
-              so neither ever covers the title. With the strip's 6px gap that
-              puts every title 36px after the previous one. The visible label
-              stays the overlay above, fading only past the maximum width. */}
-          {(!active && !connected) || segments ? (
-            <span
-              aria-hidden='true'
-              className={cn(
-                'invisible flex whitespace-nowrap transition-[padding] duration-75',
-                active || connected
-                  ? 'pr-[36px] pl-3.5'
-                  : shortcutHint
-                    ? 'pr-[34px] pl-1'
-                    : 'pr-[26px] pl-1',
-              )}
-            >
-              {segments ? <SplitSegments segments={segments} /> : name}
-            </span>
-          ) : null}
-        </button>
+        />
       )}
       {content}
     </span>
