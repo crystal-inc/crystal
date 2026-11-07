@@ -385,7 +385,7 @@ describe('primary editor AppShell composition', () => {
     expect(pagesViewport?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(false);
     expect(
-      trailing?.contains(screen.getByRole('button', { name: 'Play preview' })),
+      trailing?.contains(screen.getByRole('button', { name: 'Agents' })),
     ).toBe(true);
     expect(trailing?.classList.contains('shrink-0')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);

@@ -5,6 +5,7 @@ import {
 import {
   documentEquals,
   fromWorkspace,
+  restrictToPages,
   type CrystalDocument,
 } from '@repo/crystal-format';
 import { devTrace } from '@repo/shared';
@@ -57,8 +58,15 @@ export async function captureLiveLook(
     canvas.presence
       .getRemoteCollaborators?.(page.id)
       .some((peer) => peer.gesture || peer.scenePreview) === true;
+  // The request carries only the pages it draws; the open document must match on exactly those.
   const matchesSource = () =>
-    documentEquals(source, fromWorkspace(canvas.document));
+    documentEquals(
+      source,
+      restrictToPages(
+        fromWorkspace(canvas.document),
+        source.pages.map((page) => page.id),
+      ),
+    );
   if (!engine || !exportSelection) return miss('renderer-unavailable');
   if (hasPreview()) return miss('active-preview');
   if (!matchesSource()) return miss('different-source');

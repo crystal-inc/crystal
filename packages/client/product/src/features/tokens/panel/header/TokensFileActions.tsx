@@ -11,7 +11,7 @@ export function TokensFileActions() {
   const importFlow = useTokenImportFlow();
 
   return (
-    <div className='flex items-center gap-3'>
+    <div className='flex items-center gap-1'>
       <ToolIconButton
         className='h-[30px] w-[30px] rounded-md'
         showIndicator={false}

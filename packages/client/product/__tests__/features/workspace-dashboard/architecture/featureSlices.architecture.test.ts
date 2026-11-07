@@ -19,18 +19,28 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'CollectionError',
   'CollectionLoading',
   'CollectionPage',
+  'CollectionViewToggle',
+  'DashboardBarActions',
   'DashboardPage',
+  'RecentsPage',
   'ProjectPage',
   'WorkspaceActionsMenu',
   'WorkspaceAppShell',
   'WorkspaceCard',
   'WorkspaceGrid',
   'WorkspaceTopBar',
+  'useCollectionViewMode',
 ] as const;
 const ALLOWED_DEPENDENCIES = {
   // The dashboard is the one screen composing every collection, so it is the
   // only slice allowed to reach across into them.
-  dashboard: ['workspace-collection'],
+  dashboard: [
+    'personal',
+    'projects',
+    'shared',
+    'shell',
+    'workspace-collection',
+  ],
   drafts: ['personal'],
   favorites: ['personal'],
   personal: ['trash', 'workspace-collection'],
@@ -46,7 +56,7 @@ const ALLOWED_DEPENDENCIES = {
   shared: [],
   // The sidebar is the navigation between projects, so it also carries the
   // way to make one — the create-project dialog lives with its feature.
-  shell: ['projects'],
+  shell: ['projects', 'shared'],
   'workspace-actions': ['shared', 'resource-transfer'],
   'workspace-collection': ['shell', 'workspace-actions'],
 } as const;

@@ -8,8 +8,15 @@ import { useOnboardingUsageSurface } from './queries/useOnboardingUsageSurface';
 
 export function AuthenticatedOnboardingBoundary({
   children,
+  cloud,
 }: {
   children: ReactNode;
+  /**
+   * Pro: the product waits for the account's onboarding and reports usage (a cloud service).
+   * Free works offline from its local library, so it never waits: the onboarding appears once
+   * the server confirms one is pending, and no usage is reported.
+   */
+  cloud: boolean;
 }) {
   const session = useSession();
   const auth = useAuthServices();
@@ -21,7 +28,7 @@ export function AuthenticatedOnboardingBoundary({
     () => (userId ? createOnboardingAccountApi(auth.session, userId) : null),
     [auth.session, userId],
   );
-  if (!userId || !api) return null;
+  if (!userId || !api) return cloud ? null : <>{children}</>;
   const isCurrentAccount = () => {
     const current = auth.session.getSnapshot();
     return (
@@ -30,18 +37,21 @@ export function AuthenticatedOnboardingBoundary({
   };
   return (
     <>
-      <AccountUsageReporter
-        key={`usage:${userId}`}
-        getSurface={getSurface}
-        isCurrentAccount={isCurrentAccount}
-        record={api.recordUsage}
-        subscribeSurfaceChanges={subscribeSurfaceChanges}
-      />
+      {cloud ? (
+        <AccountUsageReporter
+          key={`usage:${userId}`}
+          getSurface={getSurface}
+          isCurrentAccount={isCurrentAccount}
+          record={api.recordUsage}
+          subscribeSurfaceChanges={subscribeSurfaceChanges}
+        />
+      ) : null}
       <OnboardingBoundary
         key={`onboarding:${userId}`}
         userId={userId}
         api={api}
         isCurrentAccount={isCurrentAccount}
+        blocking={cloud}
       >
         {children}
       </OnboardingBoundary>

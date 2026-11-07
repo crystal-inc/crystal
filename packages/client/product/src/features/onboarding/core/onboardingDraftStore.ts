@@ -1,5 +1,4 @@
 import {
-  getOnboardingSteps,
   OnboardingStateSchema,
   type OnboardingState,
 } from '@repo/api-contracts';
@@ -23,11 +22,10 @@ const DraftSchema = z
   })
   .strict();
 
+// A draft parked on a step that is no longer asked is still the account's answers;
+// the session resumes it at its first unanswered question.
 function isValidPending(state: OnboardingState): state is PendingOnboarding {
-  return (
-    state.status === 'pending' &&
-    getOnboardingSteps(state.answers).includes(state.currentStep)
-  );
+  return state.status === 'pending';
 }
 
 export function createOnboardingDraftStore(

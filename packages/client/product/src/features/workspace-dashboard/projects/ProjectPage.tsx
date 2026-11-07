@@ -1,13 +1,10 @@
-import { ProjectFileButton } from './CreateFileButton';
-import { ProjectHeader, ProjectEmptyState } from './ProjectHeader';
-import { ProjectWorkspaceActions } from './project-detail/ProjectWorkspaceActions';
+import { ProjectEmptyState } from './ProjectHeader';
 import {
+  CrystalImportOutcome,
   useCrystalDropZone,
-  type CrystalImporter,
 } from '@/features/crystal-file';
 import { useTrashProject } from './mutations/useTrashProject';
 import {
-  type ResourceOrigin,
   useCurrentTeam,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
@@ -79,31 +76,21 @@ function HostedProjectPage({
       {...drop.handlers}
       data-drop-active={drop.active}
     >
-      <ProjectHeader
-        projectName={
-          query.isError ? 'Project' : (query.data?.project.name ?? 'Project')
-        }
-        teamId={
-          !query.isError && query.data
-            ? (query.data.project.teamId as import('@repo/workspace').TeamId)
-            : undefined
-        }
-        actions={
-          query.data ? (
-            <HostedProjectActions
-              key={JSON.stringify([
-                hosted?.scope.key,
-                projectId,
-                linkId ?? null,
-              ])}
-              importer={importer}
-              project={query.data.project}
-              origin={query.data.origin}
-              disabled={query.isFetching || query.isError}
-            />
-          ) : undefined
-        }
-      />
+      {/* The name, New file and Import are in the bar above, as on every other
+          page; only the project's own options stay with it. */}
+      <div className='flex flex-col gap-2 px-6 pt-6 empty:hidden'>
+        <CrystalImportOutcome
+          importer={importer}
+          disabled={query.isFetching || query.isError}
+        />
+      </div>
+      {query.data ? (
+        <HostedProjectActions
+          key={JSON.stringify([hosted?.scope.key, projectId, linkId ?? null])}
+          project={query.data.project}
+          disabled={query.isFetching || query.isError}
+        />
+      ) : null}
 
       <CollectionPage.Content>
         {query.isPending ? (
@@ -172,58 +159,33 @@ function LocalProjectPage({ projectId }: { projectId: ProjectId }) {
   );
 }
 
+/** The project's own options; New file and Import are the bar's. */
 function HostedProjectActions({
   project,
-  origin,
   disabled,
-  importer,
 }: {
   project: ProjectRecord;
-  importer: CrystalImporter;
-  origin: ResourceOrigin;
   disabled: boolean;
 }) {
-  const { navigate } = useCatalogNavigation();
   const [dialog, setDialog] = useState<'settings' | 'move' | null>(null);
-  const location = {
-    kind: 'project' as const,
-    projectId: project.id as ProjectId,
-    teamId: project.teamId as import('@repo/workspace').TeamId,
-  };
-  const [creatingFile, setCreatingFile] = useState(false);
   const { trash, element } = useTrashProject(project);
+  const hasOptions =
+    project.capabilities.canEdit ||
+    project.capabilities.canManageAccess ||
+    project.capabilities.canTransfer ||
+    project.capabilities.canTrash;
+  if (!hasOptions) return null;
   return (
-    <div className='flex flex-wrap items-center gap-2'>
-      <ProjectFileButton
-        projectId={project.id as ProjectId}
-        linkId={origin.linkId}
-        disabled={disabled}
-        onBusyChange={setCreatingFile}
-      />
-      {project.capabilities.canCreateChild ? (
-        <ProjectWorkspaceActions
-          location={location}
-          origin={origin}
-          disabled={disabled}
-          crystalImport={importer}
-          creationAction={null}
-          onImported={(workspaceId) =>
-            navigate({
-              screen: 'editor',
-              workspaceId,
-              ...(origin.linkId ? { linkId: origin.linkId } : {}),
-            })
-          }
-        />
-      ) : null}
-      {project.capabilities.canEdit ||
-      project.capabilities.canManageAccess ||
-      project.capabilities.canTransfer ||
-      project.capabilities.canTrash ? (
+    <div
+      role='toolbar'
+      aria-label='Project actions'
+      className='flex shrink-0 flex-wrap items-center gap-2 px-6 pt-6'
+    >
+      {hasOptions ? (
         <ContextMenu appearance='toolbar'>
           <ContextMenu.ButtonTrigger
             label='Project options'
-            disabled={disabled || trash.isPending || creatingFile}
+            disabled={disabled || trash.isPending}
             className='rounded-lg bg-app-control px-3 py-1.5 text-label hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-accent'
           >
             Project options

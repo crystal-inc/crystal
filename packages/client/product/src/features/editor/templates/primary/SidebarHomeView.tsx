@@ -1,7 +1,6 @@
-import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
-import { useCallback, useState, type ReactNode, type Ref } from 'react';
-import { ChatAdd, ChevronDown, SelectPoint3d } from '@repo/ui-kit/icons';
+import { useCallback, useState, type ReactNode } from 'react';
+import { ChevronDown } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import {
   useCanvasTokensActions,
@@ -19,7 +18,6 @@ import { useSharedLayers } from '../../core/hooks/useSharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
 import { AiNotices } from '@/features/editor/ui/ai';
 import {
-  CONTROL_HEIGHT,
   CONTROL_ROW_INSET,
   CANVAS_SIDEBAR_DEFAULT_WIDTH,
   PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -121,100 +119,19 @@ export const COLUMN_BOTTOM_INSET = 80;
  */
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 
-const ACTION_CONTROL_CLASS =
-  'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2';
-
-/**
- * The row heading the canvas column: start a task, open Tokens.
- *
- * Presentational — the column hands it the work space's state and actions —
- * so the loading surface can draw the same row, inert, before the editor (and
- * the work space it would act on) exists.
- */
-export function WorkspaceActions({
-  tokensPressed,
-  showTokens = true,
-  tokensTrigger,
-  onShowTokens,
-  onNewTask,
-  canCreateTask,
-  tasksAvailable = true,
-}: {
-  readonly tokensPressed: boolean;
-  readonly showTokens?: boolean;
-  readonly tokensTrigger?: Ref<HTMLButtonElement>;
-  readonly onShowTokens?: () => void;
-  readonly onNewTask?: () => void;
-  readonly canCreateTask: boolean;
-  readonly tasksAvailable?: boolean;
-}) {
-  return (
-    <div
-      role='group'
-      aria-label='Workspace actions'
-      className='pointer-events-auto flex shrink-0 items-center gap-1.5'
-    >
-      {tasksAvailable ? (
-        <button
-          type='button'
-          className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
-          style={{ height: CONTROL_HEIGHT }}
-          onClick={onNewTask}
-          disabled={!canCreateTask}
-        >
-          <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
-          <span className='truncate text-foreground-subtle font-medium'>
-            New chat
-          </span>
-        </button>
-      ) : null}
-
-      {showTokens ? (
-        <button
-          ref={tokensTrigger}
-          type='button'
-          aria-label='Tokens'
-          aria-pressed={tokensPressed}
-          className={ACTION_CONTROL_CLASS}
-          style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
-          onClick={onShowTokens}
-        >
-          <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 export function SidebarHomeView({
   mode = 'page',
-  tokensTrigger,
-  tokensAvailable,
 }: {
   mode?: 'page' | 'space';
-  tokensTrigger?: Ref<HTMLButtonElement>;
-  tokensAvailable?: boolean;
 } = {}) {
   return (
     <ReactProfilerBoundary id='sidebar'>
-      <SidebarHomeViewContent
-        onPage={mode === 'page'}
-        tokensTrigger={tokensTrigger}
-        tokensAvailable={tokensAvailable}
-      />
+      <SidebarHomeViewContent onPage={mode === 'page'} />
     </ReactProfilerBoundary>
   );
 }
 
-function SidebarHomeViewContent({
-  onPage,
-  tokensTrigger,
-  tokensAvailable,
-}: {
-  onPage: boolean;
-  tokensTrigger?: Ref<HTMLButtonElement>;
-  tokensAvailable?: boolean;
-}) {
+function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
   const workSpace = useWorkSpace();
   const layersWidth = useAppShellLeftPanelController({
     defaultSize: CANVAS_SIDEBAR_DEFAULT_WIDTH,
@@ -250,9 +167,7 @@ function SidebarHomeViewContent({
   const canvasTokensShown =
     canvasTokensRequested &&
     mainTokens.availableInSpace &&
-    !(workSpace.open && workSpace.view.kind === 'tokens');
-  const aiAvailable = useAgentPanelAvailable();
-  const showTokens = onPage || (tokensAvailable ?? mainTokens.availableInSpace);
+    !workSpace.tokensOpen;
   const [layersOpen, setLayersOpen] = useState(true);
 
   // What the Tokens module has to show, asked here as well as inside the module
@@ -431,17 +346,6 @@ function SidebarHomeViewContent({
           gap: CONTROL_ROW_INSET,
         }}
       >
-        {showTokens || aiAvailable ? (
-          <WorkspaceActions
-            showTokens={showTokens}
-            tokensPressed={workSpace.open && workSpace.view.kind === 'tokens'}
-            tokensTrigger={tokensTrigger}
-            onShowTokens={workSpace.showTokens}
-            onNewTask={() => workSpace.newChat()}
-            canCreateTask={workSpace.canCreateChat}
-            tasksAvailable={aiAvailable}
-          />
-        ) : null}
         {onPage && workSpace.modelCatalogNotice ? (
           <AiNotices
             scope='workspace-actions-notice'
@@ -560,7 +464,7 @@ function SidebarHomeViewContent({
                 maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
                 minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
                 pinned={tokensHeight.height !== null}
-                // The same act as the workspace-actions Tokens button above, and
+                // The same act as the titlebar's Tokens button, and
                 // deliberately the same call: the module standing in for the
                 // panel must not have a second way of opening it.
                 onOpenPanel={workSpace.showTokens}

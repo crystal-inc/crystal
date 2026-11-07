@@ -1,3 +1,4 @@
+import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
@@ -46,10 +47,11 @@ import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
+  RecentsPage,
   DashboardPage,
   ProjectPage,
   WorkspaceAppShell,
-  WorkspaceTopBar,
+  DashboardBarActions,
 } from '@/features/workspace-dashboard';
 
 // Bench/spike screens are code-split out of the main chunk — they're dev
@@ -141,9 +143,11 @@ import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
 import { AuthServicesProvider } from '@/features/auth';
-import { SettingsScreen } from '@/features/settings/SettingsScreen';
+import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
+import { useOnboardingSession } from '@/features/onboarding/core/OnboardingSession';
+import { OnboardingSurface } from '@/features/editor/templates/primary/OnboardingSurface';
 import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
@@ -173,7 +177,12 @@ import {
   type ProductComposition,
   type ProductScreens,
 } from './composition';
-import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
+import {
+  assertNeverRoute,
+  type DashboardRoute,
+  type SettingsReturnRoute,
+  type SettingsSection,
+} from './navigation/routes';
 
 if (import.meta.env.DEV) installEditorDevtools();
 
@@ -210,8 +219,11 @@ function AppRoutes({
   const collaboration = useProductCapability('collaboration');
   const ai = useDeviceAgentAvailable();
   const cloud = useProductCapability('cloud-projects');
+  const onboarding = useOnboardingSession();
   if (identity.kind === 'online' && authenticated.status !== 'authenticated')
     return null;
+  // A pending onboarding comes before any screen: the route is kept and shown once it finishes.
+  if (onboarding) return <OnboardingSurface session={onboarding} />;
   const backToDashboard = () =>
     navigate({
       screen: 'dashboard',
@@ -242,6 +254,7 @@ function AppRoutes({
     case 'team':
     case 'team-settings':
     case 'drafts':
+    case 'recents':
     case 'shared-with-me':
     case 'favorites':
     case 'resource-trash':
@@ -400,11 +413,21 @@ function AppRoutes({
       // auth screens do not exist: the address falls through to the dashboard, drawn in place
       // rather than navigated to, so no history entry is invented on their behalf.
       return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
+    // Settings is a page of the dashboard's window: the same element as the
+    // collections above, so moving between them changes the tray, not the window.
     case 'profile':
-      return <SettingsScreen section='profile' />;
+      return (
+        <WorkspaceDashboard
+          route={{ screen: 'dashboard' }}
+          settings={{ section: 'profile' }}
+        />
+      );
     case 'settings':
       return (
-        <SettingsScreen section={route.section} returnTo={route.returnTo} />
+        <WorkspaceDashboard
+          route={settingsHome(route.returnTo)}
+          settings={{ section: route.section, returnTo: route.returnTo }}
+        />
       );
   }
 
@@ -527,7 +550,21 @@ function ProductEditorLifetime({
   );
 }
 
-function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
+/** The dashboard Settings stands in for: the one of the library it was opened from. */
+function settingsHome(returnTo?: SettingsReturnRoute): DashboardRoute {
+  return returnTo && 'libraryId' in returnTo && returnTo.libraryId
+    ? { screen: 'dashboard', libraryId: returnTo.libraryId }
+    : { screen: 'dashboard' };
+}
+
+function WorkspaceDashboard({
+  route,
+  settings,
+}: {
+  route: DashboardRoute;
+  /** Shows Settings in the window's tray in place of the route's collection. */
+  settings?: { section: SettingsSection; returnTo?: SettingsReturnRoute };
+}) {
   const { navigate } = useNavigation();
   const backToDashboard = () => navigate({ screen: 'dashboard' });
   // Catalog and preview storage are dashboard PRECONDITIONS — every screen
@@ -548,12 +585,13 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
       }
       failed={(error) => (
         <EditorFailureScreen
-          title='Workspace catalog could not load'
+          title='Your files could not load'
           message={
             describeLocalStorageFailure(error) ??
-            'Could not load your workspace catalog. Please try again.'
+            'Nothing was lost. Try again, and if this keeps happening, restart Crystal.'
           }
           onBack={backToDashboard}
+          action={RELOAD_ACTION}
         />
       )}
     >
@@ -566,21 +604,32 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
         }
         failed={(error) => (
           <EditorFailureScreen
-            title='Workspace previews could not load'
+            title='File previews could not load'
             message={
               describeLocalStorageFailure(error) ??
-              'Could not load workspace previews. Please try again.'
+              'Your files are safe. Try again, and if this keeps happening, restart Crystal.'
             }
             onBack={backToDashboard}
+            action={RELOAD_ACTION}
           />
         )}
       >
         <ReactProfilerBoundary id='dashboard'>
           <WorkspaceAppShell
             route={route}
-            titlebar={<WorkspaceTopBar route={route} />}
+            actions={<DashboardBarActions route={route} />}
+            current={!settings}
+            bar={
+              settings ? (
+                <SettingsBar returnTo={settings.returnTo} />
+              ) : undefined
+            }
           >
-            <DashboardRouteContent route={route} />
+            {settings ? (
+              <SettingsPage section={settings.section} />
+            ) : (
+              <DashboardRouteContent route={route} />
+            )}
           </WorkspaceAppShell>
           {E2EWorkspaceLauncher ? (
             <div className='fixed bottom-0 left-0 z-[100]'>
@@ -594,6 +643,12 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
     </RequireWorkspaceCatalog>
   );
 }
+
+/** The dashboard's gates have no retry of their own: opening again is a reload. */
+const RELOAD_ACTION = {
+  label: 'Try again',
+  onClick: () => window.location.reload(),
+};
 
 function DashboardRouteContent({ route }: { route: DashboardRoute }) {
   switch (route.screen) {
@@ -613,6 +668,8 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
       );
     case 'drafts':
       return <DraftsPage />;
+    case 'recents':
+      return <RecentsPage />;
     case 'shared-with-me':
       return <SharedWithMePage />;
     case 'favorites':
@@ -739,7 +796,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
               </button>
             </main>
           ) : (
-            <p role='status'>Opening Crystal…</p>
+            <LoadingScreen label='Opening Crystal…' />
           )}
           {E2EAuthBridge ? (
             <Suspense fallback={null}>
@@ -819,7 +876,7 @@ function ProductServiceAcquisition({
       }}
     >
       <productServices.Require
-        pending={<p role='status'>Opening Crystal…</p>}
+        pending={<LoadingScreen label='Opening Crystal…' />}
         failed={(error) => <p role='alert'>{error.message}</p>}
       >
         <MountedProduct
@@ -889,10 +946,11 @@ function MountedProduct({
       </WorkspaceDocumentsProvider>
     </DocumentSyncProvider>
   );
-  return full ? (
-    <AuthenticatedOnboardingBoundary>{product}</AuthenticatedOnboardingBoundary>
-  ) : (
-    product
+  // Every edition is onboarded; usage reporting is a cloud service, so it stays with Pro.
+  return (
+    <AuthenticatedOnboardingBoundary cloud={full}>
+      {product}
+    </AuthenticatedOnboardingBoundary>
   );
 }
 

@@ -1,30 +1,52 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import type { ApiClient } from '@/shared/api/client';
-import type { ReactNode } from 'react';
-import { OnboardingScreen } from './OnboardingScreen';
+import { getClientHost } from '@/platform/clientHostRegistry';
+import { useState, type ReactNode } from 'react';
+import {
+  EMPTY_ONBOARDING_ANSWERS,
+  type CompleteOnboarding,
+  type OnboardingState,
+} from '@repo/api-contracts';
+import { OnboardingSessionProvider } from './core/OnboardingSession';
+import type { PendingOnboarding } from './core/onboardingDraftStore';
+import {
+  endOnboardingReplay,
+  useOnboardingReplay,
+} from './dev/onboardingReplay';
 import { useAccountOnboarding } from './queries/useAccountOnboarding';
 
+/**
+ * Loads the account's onboarding once, then lets the product open. A pending onboarding is not a
+ * screen in front of the product any more: it is published to the editor, which runs it on the
+ * canvas of the user's first file.
+ */
 export function OnboardingBoundary({
   userId,
   children,
   api,
   isCurrentAccount,
+  blocking = true,
 }: {
   userId: string;
   children: ReactNode;
   api?: Pick<ApiClient, 'onboarding'>;
   isCurrentAccount?: () => boolean;
+  /** False: open the product at once and run the onboarding only once the server says so. */
+  blocking?: boolean;
 }) {
   const onboarding = useAccountOnboarding(userId, api, isCurrentAccount);
-  if (
-    onboarding.fetchStatus !== 'idle' ||
-    onboarding.isError ||
-    !onboarding.data
-  ) {
+  const replay = useOnboardingReplay();
+  // The product opens on a fresh server answer, never on a cached one, and then stays open: a
+  // later read (or a failed one) must never unmount the editor the user is working in.
+  const [opened, setOpened] = useState(false);
+  if (!opened && onboarding.isFetchedAfterMount && onboarding.isSuccess)
+    setOpened(true);
+  if ((!opened || !onboarding.data) && blocking) {
     return (
       <main className='auth-screen flex min-h-dvh items-center justify-center bg-app-shell px-6 text-app-ink'>
-        {onboarding.isError ? (
-          <InlineNotice appearance='surface'
+        {onboarding.isError && onboarding.isFetchedAfterMount ? (
+          <InlineNotice
+            appearance='surface'
             severity='error'
             action={{
               label: 'Try again',
@@ -43,13 +65,42 @@ export function OnboardingBoundary({
       </main>
     );
   }
-  return onboarding.data.status === 'pending' ? (
-    <OnboardingScreen
-      initialState={onboarding.data}
-      onComplete={onboarding.complete}
-      draftStore={onboarding.draftStore}
-    />
-  ) : (
-    children
+  const localAi = getClientHost().localAi;
+  const data = opened ? onboarding.data : undefined;
+  const serverPending: PendingOnboarding | null =
+    data?.status === 'pending' ? data : null;
+  // Development replay: the same flow on a finished account, kept entirely on this device.
+  const replaying = replay.active && !serverPending;
+  return (
+    <OnboardingSessionProvider
+      pending={replaying ? replayState(replay.generation) : serverPending}
+      connectAvailable={Boolean(localAi?.connectProvider && localAi.prepareProvider)}
+      onComplete={replaying ? finishReplay : onboarding.complete}
+      draftStore={replaying ? undefined : onboarding.draftStore}
+    >
+      {children}
+    </OnboardingSessionProvider>
   );
+}
+
+/** A fresh questionnaire for a replay; each replay is its own revision, so it starts over. */
+function replayState(generation: number): PendingOnboarding {
+  return {
+    status: 'pending',
+    version: 1,
+    revision: 1_000_000 + generation,
+    currentStep: 'role',
+    answers: { ...EMPTY_ONBOARDING_ANSWERS },
+  };
+}
+
+async function finishReplay(command: CompleteOnboarding): Promise<OnboardingState> {
+  endOnboardingReplay();
+  return {
+    status: 'completed',
+    version: command.version,
+    revision: 0,
+    answers: command.answers,
+    completedAt: new Date().toISOString(),
+  };
 }

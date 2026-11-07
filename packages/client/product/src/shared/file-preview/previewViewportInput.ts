@@ -7,6 +7,8 @@ export function bindPreviewViewportInput(
     scrollBy?(x: number, y: number): void;
     zoomBy(factor: number, anchor: Point): void;
   },
+  /** Cmd+wheel zooms too, as on the canvas; a preview keeps Cmd for the system. */
+  options: Readonly<{ metaZooms?: boolean }> = {},
 ) {
   let gestureScale: number | null = null;
   const consume = (event: Event) => {
@@ -29,7 +31,9 @@ export function bindPreviewViewportInput(
     };
   };
   const wheel = (event: WheelEvent) => {
-    if (!event.ctrlKey && gestureScale === null && !actions.scrollBy) return;
+    const zooming =
+      event.ctrlKey || (options.metaZooms === true && event.metaKey);
+    if (!zooming && gestureScale === null && !actions.scrollBy) return;
     consume(event);
     if (gestureScale !== null) return;
     const line =
@@ -39,7 +43,7 @@ export function bindPreviewViewportInput(
     const rect = event.deltaMode === 2 ? element.getBoundingClientRect() : null;
     const x = event.deltaX * (rect?.width ?? line);
     const y = event.deltaY * (rect?.height ?? line);
-    if (event.ctrlKey) actions.zoomBy(Math.exp(-y * 0.002), anchor(event));
+    if (zooming) actions.zoomBy(Math.exp(-y * 0.002), anchor(event));
     else if (event.shiftKey && x === 0) actions.scrollBy?.(y, 0);
     else actions.scrollBy?.(x, y);
   };

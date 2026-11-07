@@ -323,12 +323,22 @@ impl RenderState {
         } else {
             (state.viewport.scale - state.last_render_scale).abs() < SCALE_STABLE_EPS
         };
+        let now_ms = clock.now_ms();
         if scale_stable_vs_render {
             state.render_settle_frames = state.render_settle_frames.saturating_add(1);
         } else {
             state.render_settle_frames = 0;
             state.last_render_scale = state.viewport.scale;
+            state.last_scale_change_ms = now_ms;
         }
+        if now_ms < state.last_scale_change_ms {
+            // A clock that went back (a host restarted its clock) restarts the
+            // quiet window rather than leaving it unreachable.
+            state.last_scale_change_ms = now_ms;
+        }
+        state.zoom_settled = state.render_settle_frames >= SETTLE_FRAMES
+            && (state.zoom_settle_quiet_ms <= 0.0
+                || now_ms - state.last_scale_change_ms >= state.zoom_settle_quiet_ms);
 
         // EAGER ZOOM RE-TILING. During a continuous sweep the scale
         // moves every frame so `render_settle_frames` stays 0 → blit-only (~9 ms/
@@ -363,7 +373,7 @@ impl RenderState {
             && (state.viewport.scale / state.bake_scale)
                 .max(state.bake_scale / state.viewport.scale)
                 > MAX_BLIT_STRETCH;
-        if (state.render_settle_frames >= SETTLE_FRAMES || stretch_over)
+        if (state.zoom_settled || stretch_over)
             && retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
             start_settle_retile(state);
@@ -1096,6 +1106,10 @@ impl RenderState {
         // you pan". Converges: once re-tiled, `bake_scale == live scale` →
         // `retile_needed` false → sleep.
         let retile_owed = retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
+        // Stable for SETTLE_FRAMES but still inside the host's quiet time: the
+        // settle (and the snapshot / effect bakes it releases) is owed on a later
+        // frame, so the loop must not sleep before the window elapses.
+        let quiet_settle_owed = !state.zoom_settled && state.render_settle_frames >= SETTLE_FRAMES;
         // The automatic motion detector settles on render ticks. A Full reply
         // lets both hosts sleep, so keep them awake until the falling edge above
         // has scheduled full-fidelity tiles. An explicit override is owned by
@@ -1106,6 +1120,7 @@ impl RenderState {
             || deferred_bakes
             || upgraded_assets
             || retile_owed
+            || quiet_settle_owed
             || fidelity_restore_owed
             || state.resource_needs.uploads_pending
             || state.resource_needs.text.pending()

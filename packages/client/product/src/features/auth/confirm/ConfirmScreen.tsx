@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
 import { MIN_PASSWORD_LENGTH, type AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,
+  AuthAltLink,
+  AuthField,
+  AuthForm,
+  AuthPrimaryButton,
   AuthScreenFrame,
-  AuthTextField,
 } from '../components/AuthScreenFrame';
 
 /**
@@ -29,6 +31,8 @@ export function ConfirmScreen({ token }: { readonly token: string | null }) {
   const [error, setError] = useState<AuthErrorView | null>(null);
   const [mismatch, setMismatch] = useState(false);
 
+  const sendNewLink = () => navigate({ screen: 'check-inbox' });
+
   if (token === null) {
     return (
       <AuthScreenFrame title='Incomplete link'>
@@ -36,13 +40,9 @@ export function ConfirmScreen({ token }: { readonly token: string | null }) {
           This link is incomplete. Open the whole link from the email, or ask
           for a new one.
         </AuthAlert>
-        <Button
-          type='button'
-          variant='primary'
-          onClick={() => navigate({ screen: 'check-inbox' })}
-        >
+        <AuthPrimaryButton type='button' onClick={sendNewLink}>
           Send a new link
-        </Button>
+        </AuthPrimaryButton>
       </AuthScreenFrame>
     );
   }
@@ -64,14 +64,14 @@ export function ConfirmScreen({ token }: { readonly token: string | null }) {
   };
 
   return (
-    <AuthScreenFrame title='Choose your password'>
-      <form
-        onSubmit={handleSubmit}
-        aria-label='Choose your password'
-        className='flex flex-col gap-3'
-      >
-        <AuthTextField
+    <AuthScreenFrame
+      title='Choose your password'
+      description={`Use at least ${MIN_PASSWORD_LENGTH} characters.`}
+    >
+      <AuthForm label='Choose your password' onSubmit={handleSubmit}>
+        <AuthField
           label='Password'
+          placeholder='Password'
           type='password'
           autoComplete='new-password'
           minLength={MIN_PASSWORD_LENGTH}
@@ -79,8 +79,9 @@ export function ConfirmScreen({ token }: { readonly token: string | null }) {
           onChange={setPassword}
           disabled={pending}
         />
-        <AuthTextField
+        <AuthField
           label='Repeat password'
+          placeholder='Repeat password'
           type='password'
           autoComplete='new-password'
           minLength={MIN_PASSWORD_LENGTH}
@@ -90,18 +91,16 @@ export function ConfirmScreen({ token }: { readonly token: string | null }) {
         />
         {mismatch ? <AuthAlert>The two passwords do not match.</AuthAlert> : null}
         {error ? <AuthAlert>{error.message}</AuthAlert> : null}
-        <Button type='submit' variant='primary' disabled={pending}>
+        <AuthPrimaryButton disabled={pending}>
           {pending ? 'Setting password…' : 'Set password'}
-        </Button>
-      </form>
+        </AuthPrimaryButton>
+      </AuthForm>
       {error?.kind === 'link-invalid' ? (
-        <Button
-          type='button'
-          variant='ghost'
-          onClick={() => navigate({ screen: 'check-inbox' })}
-        >
-          Send a new link
-        </Button>
+        <AuthAltLink
+          text='Link expired?'
+          action='Send a new link'
+          onClick={sendNewLink}
+        />
       ) : null}
     </AuthScreenFrame>
   );

@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
-import { SelectPoint3d } from '@repo/ui-kit/icons';
+import { Plus } from '@repo/ui-kit/icons';
+import {
+  WORK_SURFACE_PRIMARY_ACTION_CLASS,
+  WORK_SURFACE_SECONDARY_ACTION_CLASS,
+} from '@/shared/app-shell/workSurfaceCard';
 import { useInsertTokenPreset } from '../../shared/hooks/useInsertTokenPreset';
 import type { StarterKitId } from '../../shared/presets/types';
 import { TokenPresetsView } from '../presets/TokenPresetsView';
 
 /**
  * The Tokens panel with no Tokens yet (spec §4.6): one sentence on what a
- * Token is and two ways to start: author one or insert a preset. File actions
- * live in the header beside the view switch.
+ * Token is and two ways to start, side by side: author one or insert a preset.
+ * The buttons take the AI composer's action treatment. File actions live in
+ * the header beside the view switch.
  */
 export function TokensEmptyState({
   onCreate,
@@ -39,20 +43,23 @@ export function TokensEmptyState({
   }
 
   return (
-    <div className='flex flex-col items-center gap-3 px-6 py-8 text-center'>
-      <SelectPoint3d
-        aria-hidden='true'
-        size={20}
-        strokeWidth={1.5}
-        className='text-app-label-muted'
-      />
-      <p className='text-label text-app-label-muted'>
-        Tokens are named values — colours, spacing, typography — that you reuse
-        across the design and change in one place.
-      </p>
-      <div className='flex w-full max-w-60 flex-col gap-1.5'>
-        <Button
-          variant='primary'
+    <section
+      aria-label='Get started with tokens'
+      className='flex flex-col gap-4 px-[18px] pt-1'
+    >
+      <div className='flex max-w-[340px] flex-col gap-1.5'>
+        <h3 className='text-title font-medium text-foreground'>
+          No tokens yet
+        </h3>
+        <p className='text-label leading-5 text-app-label-muted'>
+          Tokens are named values — colours, spacing, typography — that you
+          reuse across the design and change in one place.
+        </p>
+      </div>
+      <div className='flex flex-wrap items-center gap-2 pt-1'>
+        <button
+          type='button'
+          className={WORK_SURFACE_PRIMARY_ACTION_CLASS}
           onClick={(event) =>
             onCreate(
               event.currentTarget.getBoundingClientRect(),
@@ -60,16 +67,19 @@ export function TokensEmptyState({
             )
           }
         >
+          <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
           Create first token
-        </Button>
-        <Button
+        </button>
+        <button
+          type='button'
           autoFocus={focusPresetButton}
           disabled={inserting}
           onClick={() => setView('presets')}
+          className={WORK_SURFACE_SECONDARY_ACTION_CLASS}
         >
           Add tokens from a preset
-        </Button>
+        </button>
       </div>
-    </div>
+    </section>
   );
 }

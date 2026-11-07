@@ -107,16 +107,18 @@ describe('connectWorkspacePreviewLifecycle', () => {
     expect(f.workspace.captureSnapshot).not.toHaveBeenCalled();
   });
 
-  it('publishes the initial visibility and every later change', () => {
-    const f = fixture('hidden');
+  it('allows a bake only while the editor is hidden, never while it is on screen', () => {
+    // A bake serializes, rebuilds and renders the whole document on the
+    // editor's thread; the card it feeds is only seen outside the editor.
+    const f = fixture('visible');
     f.connect();
 
     expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(1, false);
 
-    f.setVisibility('visible');
+    f.setVisibility('hidden');
     expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(2, true);
 
-    f.setVisibility('hidden');
+    f.setVisibility('visible');
     expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(3, false);
   });
 

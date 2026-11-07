@@ -93,10 +93,10 @@ describe('auth sign-up journey', () => {
     await browser.deleteCookies();
 
     await browser.url('/auth/sign-up');
-    await screen('Create your Crystal account').waitForDisplayed({
+    await screen('Create your account').waitForDisplayed({
       timeout: SCREEN_TIMEOUT_MS,
     });
-    await type('Name', 'Journey Tester');
+    await type('Full name', 'Journey Tester');
     await type('Email', email);
     await button('Create account').click();
     await screen('Check your inbox').waitForDisplayed({
@@ -126,12 +126,12 @@ describe('auth sign-up journey', () => {
     // Registration keeps its real Local default. A browser supplies the native
     // download path; no cloud/profile API is required to enter or leave auth.
     await button('Sign out').click();
-    await screen('Welcome to Crystal').waitForDisplayed({
+    await screen('Log in to Crystal').waitForDisplayed({
       timeout: SCREEN_TIMEOUT_MS,
     });
     await type('Email', email);
     await type('Password', password);
-    await button('Sign in').click();
+    await button('Log in').click();
     await waitForLocalAccount(email);
   });
 });

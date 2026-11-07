@@ -103,6 +103,10 @@ it('keeps catalog navigation and copied links in the acquired library', async ()
   for (const route of [
     { screen: 'dashboard' },
     { screen: 'drafts' },
+    // Missing from the catalog's routes, Recents reopened the catalog on every
+    // visit, so the whole dashboard flashed its loading screen.
+    { screen: 'recents' },
+    { screen: 'shared-with-me' },
     { screen: 'favorites' },
     { screen: 'resource-trash' },
     { screen: 'editor', workspaceId: 'same-id' },
@@ -122,5 +126,21 @@ it('keeps catalog navigation and copied links in the acquired library', async ()
   });
   expect(
     catalogSelectionForRoute({ screen: 'editor', workspaceId: 'same-id' }),
+  ).toBeUndefined();
+});
+
+it('keeps the catalog of the place Settings was opened from', async () => {
+  const { catalogSelectionForRoute } =
+    await import('@/navigation/workspaceRoutes');
+  // Opening Settings from a local library must not switch (and reload) the catalog under it.
+  expect(
+    catalogSelectionForRoute({
+      screen: 'settings',
+      section: 'appearance',
+      returnTo: { screen: 'drafts', libraryId: 'library-a' },
+    }),
+  ).toEqual({ kind: 'local', libraryId: 'library-a' });
+  expect(
+    catalogSelectionForRoute({ screen: 'settings', section: 'profile' }),
   ).toBeUndefined();
 });

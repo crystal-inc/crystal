@@ -265,6 +265,59 @@ describe('the native text measurement core', () => {
     await expect(core.whenReady()).rejects.toThrow(/prepare:wasm/);
   });
 
+  it('does not count time the page spent busy elsewhere against the bound', async () => {
+    // A large document holds the main thread for seconds while the core loads. The bound is
+    // for a load that is stuck, so only time the event loop was free to finish it counts.
+    let clock = 0;
+    vi.useFakeTimers();
+    try {
+      const module = fakeModule();
+      let arrive: (exports: RenderCoreTextMeasurementExports) => void = () => {};
+      const core = createNativeTextMeasurementCore(
+        () => new Promise((resolve) => (arrive = resolve)),
+        1_000,
+        () => clock,
+      );
+      const ready = core.whenReady();
+      let settled: 'resolved' | 'rejected' | null = null;
+      ready.then(
+        () => (settled = 'resolved'),
+        () => (settled = 'rejected'),
+      );
+      // The thread is blocked for 40s: the clock moves on at once, and every timer that came
+      // due in the meantime runs only afterwards, back to back.
+      clock += 40_000;
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(settled).toBeNull();
+      arrive(module.exports);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe('resolved');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still fails a load that is stuck while the page is free', async () => {
+    let clock = 0;
+    vi.useFakeTimers();
+    try {
+      const core = createNativeTextMeasurementCore(
+        () => new Promise<never>(() => {}),
+        1_000,
+        () => clock,
+      );
+      const ready = core.whenReady();
+      const outcome = ready.catch((error: Error) => error.message);
+      for (let tick = 0; tick < 8; tick += 1) {
+        clock += 250;
+        await vi.advanceTimersByTimeAsync(250);
+      }
+      await expect(outcome).resolves.toMatch(/did not load within 1000ms/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not time out a load that arrives inside the bound', async () => {
     const module = fakeModule();
     const core = createNativeTextMeasurementCore(

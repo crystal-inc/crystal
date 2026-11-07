@@ -25,7 +25,7 @@ function manifest(
   return {
     workspaceId,
     preset: 'workspace-card-v1',
-    rendererVersion: '6:dark',
+    rendererVersion: '8:dark',
     width: 960,
     height: 600,
     targetRevision: 'revision-1',
