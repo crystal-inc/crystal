@@ -3,12 +3,10 @@ import { File, Globe, LayoutGrid } from '@repo/ui-kit/icons';
 import { editorTabWorkspaceKey } from '@/features/editor/core/editor-tabs/editorTabs';
 import {
   recentViewKey,
-  recentViewOf,
   type RecentEditorView,
 } from '@/features/editor/core/editor-tabs/recentEditorViews';
 import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
 import { usePages } from '@/features/editor/core/hooks/usePage';
-import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import {
   useOptionalWorkspaceDocumentBinding,
   useWorkspaceDoc,
@@ -23,7 +21,7 @@ import { RecentCanvasPreview } from './RecentCanvasPreview';
 const FOCUS_CLASS =
   'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--selection)]';
 const RECENT_CHIP_CLASS =
-  'flex min-h-[31px] items-center gap-1.5 rounded-[7px] border border-border bg-app-surface px-2 text-label';
+  'flex min-h-[31px] items-center gap-1.5 rounded-[7px] bg-app-surface px-2 text-label [box-shadow:var(--app-surface-shadow)]';
 const CHIP_GAP = 6;
 
 export function PanelSpaceRecent({
@@ -39,14 +37,6 @@ export function PanelSpaceRecent({
   const documents = useOptionalWorkspaceDocumentService();
   const { key } = useWorkspaceViewIdentity();
   const { recentViews } = useEditorTabs();
-  const editor = useEditorSpace();
-  const unavailable = new Set<string>();
-  for (const pane of editor?.panelSpace ?? []) {
-    for (const { adapter } of pane.tabs) {
-      const view = recentViewOf(adapter);
-      if (view) unavailable.add(recentViewKey(view));
-    }
-  }
 
   const views = [...(recentViews?.[key] ?? [])];
   const active = pages.find((page) => page.id === activePageId);
@@ -61,10 +51,11 @@ export function PanelSpaceRecent({
     });
 
   const names = new Map(pages.map((page) => [page.id, page.name]));
+  const seen = new Set<string>();
   const recent = views.flatMap<RecentEditorView>((view) => {
     const viewKey = recentViewKey(view);
-    if (unavailable.has(viewKey)) return [];
-    unavailable.add(viewKey);
+    if (seen.has(viewKey)) return [];
+    seen.add(viewKey);
     if (view.kind !== 'canvas') return browserAvailable ? [view] : [];
     if (editorTabWorkspaceKey(view) !== key) return [view];
     const title = names.get(view.pageId);
@@ -97,7 +88,7 @@ export function PanelSpaceRecent({
           aria-label={featured.title}
           title={featured.title}
           onClick={() => onChoose(featured)}
-          className={`group/recent-preview relative h-[103px] w-full overflow-hidden rounded-[10px] border border-border bg-app-surface hover:border-[var(--selection)] ${FOCUS_CLASS}`}
+          className={`group/recent-preview relative h-[103px] w-full overflow-hidden rounded-[10px] bg-app-surface [box-shadow:var(--app-surface-shadow)] ${FOCUS_CLASS}`}
         >
           {foreign ? (
             (!featured.reference || foreignReference) && (
@@ -161,11 +152,7 @@ function RecentChips({
   }, [views]);
 
   return (
-    <div
-      ref={row}
-      className='flex min-w-0 overflow-hidden'
-      style={{ gap: CHIP_GAP }}
-    >
+    <div ref={row} className='flex min-w-0' style={{ gap: CHIP_GAP }}>
       {views.map((view, index) => {
         const Icon =
           view.kind === 'canvas'

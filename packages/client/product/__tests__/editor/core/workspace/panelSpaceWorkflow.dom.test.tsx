@@ -39,6 +39,7 @@ import {
   DEFAULT_WORK_SURFACE_COLOR,
   DARK_WORK_SURFACE_COLOR,
 } from '@/shared/work-surface';
+import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import {
   documents,
   fixture,
@@ -325,7 +326,7 @@ it('reuses a page in the chosen pane and allows a separate view in another pane'
   expect(left.getAllByRole('tab', { name: 'Sketches' })).toEqual([original]);
 });
 
-it('keeps pages out of Recent until their last Space tab is closed', async () => {
+it('keeps open pages in Recent and deduplicates their multiple Space views', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
   documents.push(doc);
   doc.addPage('Sketches');
@@ -342,11 +343,11 @@ it('keeps pages out of Recent until their last Space tab is closed', async () =>
   const right = within(pane(2));
   const recent = () =>
     within(right.getByRole('group', { name: 'Recent pages' }));
-  expect(recent().queryByRole('button', { name: 'Sketches' })).toBeNull();
+  expect(recent().getAllByRole('button', { name: 'Sketches' })).toHaveLength(1);
   fireEvent.click(
     within(pane(1)).getByRole('button', { name: 'Close Sketches' }),
   );
-  expect(recent().queryByRole('button', { name: 'Sketches' })).toBeNull();
+  expect(recent().getAllByRole('button', { name: 'Sketches' })).toHaveLength(1);
   fireEvent.click(right.getByRole('button', { name: 'Close Sketches' }));
   expect(
     recent()
@@ -400,7 +401,7 @@ it('keeps the newest canvas featured and shows earlier canvas and web visits', a
   expect(
     recent.getByRole('button', { name: doc.getPages()[0]!.name }),
   ).toBeTruthy();
-  expect(recent.queryByRole('button', { name: 'example.com' })).toBeNull();
+  expect(recent.getByRole('button', { name: 'example.com' })).toBeTruthy();
   fireEvent.click(
     within(pane(2)).getByRole('button', { name: 'Close Browser' }),
   );
@@ -685,7 +686,7 @@ it('resizes the columns and the stacked right panels independently', async () =>
   ).toBeNull();
 });
 
-it('uses the default Canvas background for Recent previews, Tools, page lists, and empty browsers', async () => {
+it('themes Recent with the editor wrapper and Tools, page lists, and empty browsers with the Canvas', async () => {
   const doc = await WorkspaceDoc.open({
     workspaceId: `space-surfaces-${crypto.randomUUID()}`,
   });
@@ -707,14 +708,11 @@ it('uses the default Canvas background for Recent previews, Tools, page lists, a
     );
     const left = within(pane(1));
     const right = within(pane(2));
-    for (const [theme, expected] of [
-      ['dark', DARK_WORK_SURFACE_COLOR],
-      ['light', DEFAULT_WORK_SURFACE_COLOR],
-    ] as const) {
+    for (const theme of ['dark', 'light'] as const) {
       act(() => useAppThemeStore.setState({ theme }));
       expect(
         left.getByRole('img', { name: 'Canvas preview' }).style.backgroundColor,
-      ).toBe(color(expected));
+      ).toBe(PANE_TRAY_FILL);
     }
     fireEvent.click(left.getByRole('button', { name: 'Open page' }));
     fireEvent.click(right.getByRole('button', { name: 'New browser' }));
@@ -1077,7 +1075,83 @@ it('opens Properties previews alone and returns to the same preview even after r
   expect(strip().queryByRole('tab', { name: 'Prototype' })).toBeNull();
 });
 
-it('moves a page already in the Space from the top bar into the third panel', async () => {
+it.each([
+  { neighbor: false, finish: 'drop' },
+  { neighbor: true, finish: 'drop' },
+  { neighbor: false, finish: 'cancel' },
+  { neighbor: true, finish: 'miss' },
+])(
+  'preserves the Space after a top-level page drag ($finish, neighbor: $neighbor)',
+  async ({ neighbor, finish }) => {
+    const user = userEvent.setup();
+    const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+    documents.push(doc);
+    const pageName = doc.getPages()[0]!.name;
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const measure = measuredSplitGeometry();
+    const bounds = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    const measureElement = bounds.getMockImplementation()!;
+    bounds.mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('editor-tab-slot')
+        ? new DOMRect(100, 0, 100, 42)
+        : measureElement.call(this);
+    });
+    render(persistedProduct([doc], { primaryLayout: true }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Add new space' }),
+    );
+    measure();
+    const left = within(pane(1));
+    await user.click(left.getByRole('button', { name: 'Open page' }));
+    await user.click(left.getByRole('button', { name: pageName }));
+    if (neighbor) {
+      await user.click(left.getByRole('button', { name: 'Add tab' }));
+      await user.click(left.getByRole('tab', { name: pageName }));
+    }
+    const original = left.getByRole('tab', { name: pageName });
+    const top = within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: pageName });
+    const clientX = finish === 'miss' ? 5 : 685;
+    const clientY = finish === 'miss' ? 65 : 185;
+    fireEvent.pointerDown(top, { button: 0, clientX: 150, clientY: 20 });
+    fireEvent.pointerMove(window, { clientX, clientY });
+    if (finish === 'cancel') fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(window, { clientX, clientY });
+    expect(within(pane(1)).getByRole('tab', { name: pageName })).toBe(original);
+    const right = within(pane(2));
+    const copied = right.queryByRole('tab', { name: pageName, selected: true });
+    if (finish === 'drop') {
+      expect(copied).toBeTruthy();
+      expect(copied?.id).not.toBe(original.id);
+    } else expect(copied).toBeNull();
+    // WebKit can dispatch the captured release click in a later task.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    fireEvent.click(top, { detail: 1 });
+    expect(within(pane(1)).getByRole('tab', { name: pageName })).toBe(original);
+    expect(within(pane(2)).queryByRole('tab', { name: pageName })).toBe(copied);
+    if (finish === 'drop') {
+      // Repeating the same drop reuses the destination view, not a third copy.
+      fireEvent.pointerDown(top, { button: 0, clientX: 150, clientY: 20 });
+      fireEvent.pointerMove(window, { clientX, clientY });
+      fireEvent.pointerUp(window, { clientX, clientY });
+      fireEvent.click(top, { detail: 1 });
+      expect(within(pane(2)).getAllByRole('tab', { name: pageName })).toEqual([
+        copied,
+      ]);
+    }
+    // A genuinely new press still opens the global Page normally.
+    await user.click(top);
+    expect(screen.queryByRole('region', { name: 'Pane 2' })).toBeNull();
+    expect(
+      screen.getByRole('region', { name: 'Main canvas pane' }),
+    ).toBeTruthy();
+  },
+);
+
+it('copies global pages into Space panels and moves or reorders their local tabs', async () => {
   const doc = await WorkspaceDoc.open({
     workspaceId: `dock-${crypto.randomUUID()}`,
   });
@@ -1158,7 +1232,7 @@ it('moves a page already in the Space from the top bar into the third panel', as
   };
   drag(200, 330, 'left', true);
   expect(within(pane(1)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
-  expect(within(pane(2)).getByRole('tab', { name: 'New tab' })).toBeTruthy();
+  expect(within(pane(2)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
   const firstPage = doc.getPages()[0]!.name;
   const left = within(pane(1));
   await user.click(left.getByRole('button', { name: 'Add tab' }));
@@ -1234,7 +1308,7 @@ it('moves a page already in the Space from the top bar into the third panel', as
   expect(within(pane(1)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
   drag(685, 480, 'below', true);
   expect(within(pane(3)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
-  expect(within(pane(1)).getByRole('tab', { name: 'New tab' })).toBeTruthy();
+  expect(within(pane(1)).getByRole('tab', { name: 'Sketches' })).toBe(sketches);
   await waitFor(() =>
     expect(pane(3).hasAttribute('data-space-pane-arriving')).toBe(true),
   );

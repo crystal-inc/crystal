@@ -59,7 +59,6 @@ export function TopBarPages() {
     tabRef,
     onDragStart,
     onDragEnd,
-    consumedByDrag,
   } = useEditorTabDrag();
   useMountEffect(() => {
     if (stripRef.current) return connectEditorTabStrip(stripRef.current);
@@ -237,9 +236,7 @@ export function TopBarPages() {
                 />
               ) : null
             }
-            onActivate={() => {
-              if (!consumedByDrag()) actions.activate(tab);
-            }}
+            onActivate={() => actions.activate(tab)}
             {...(deletePage
               ? {
                   menu: [

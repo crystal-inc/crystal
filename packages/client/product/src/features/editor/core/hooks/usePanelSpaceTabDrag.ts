@@ -46,7 +46,6 @@ interface PanelTabDrag {
 export function usePanelSpaceTabDrag(editor: Editor, area: ClientRect) {
   const drag = useRef<PanelTabDrag | null>(null);
   const flight = useSpaceDockFlight();
-  const suppressClick = useRef(false);
   const [preview, setPreview] = useState<{
     tab: SpaceDockTab | null;
     cards: readonly SpaceDockCard[];
@@ -153,9 +152,7 @@ export function usePanelSpaceTabDrag(editor: Editor, area: ClientRect) {
   return {
     preview,
     tabRef: flight.tabRef,
-    selectTab: (viewId: string) => {
-      if (!suppressClick.current) editor.select(viewId);
-    },
+    selectTab: editor.select,
     onDragStart: ({ sourceId, initialX, initialY }: DragStartEvent) => {
       const source = document
         .getElementById(sourceId)
@@ -184,7 +181,6 @@ export function usePanelSpaceTabDrag(editor: Editor, area: ClientRect) {
         active: !!source.querySelector('[aria-selected="true"]'),
         closable: !!source.querySelector('button:not([role="tab"])'),
       };
-      suppressClick.current = true;
     },
     onDragEnd: ({ sourceId, canceled }: DragEndEvent) => {
       const current = drag.current;
@@ -201,9 +197,6 @@ export function usePanelSpaceTabDrag(editor: Editor, area: ClientRect) {
       current.source.removeAttribute('data-space-tab-aloft');
       current.source.style.translate = '';
       setPreview(null);
-      window.setTimeout(() => {
-        suppressClick.current = false;
-      }, 0);
     },
   };
 }

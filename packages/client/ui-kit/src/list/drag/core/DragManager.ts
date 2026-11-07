@@ -8,7 +8,7 @@ import type {
 export class DragManager {
   private items = new Map<string, HTMLElement>();
   private cleanupListeners: Array<() => void> = [];
-  private canceledClick?: AbortController;
+  private releaseClick?: AbortController;
 
   private activeId: string | null = null;
   private activeGroupIds: Set<string> = new Set();
@@ -38,7 +38,6 @@ export class DragManager {
   }
 
   destroy(): void {
-    this.canceledClick?.abort();
     if (this.activated) {
       this._onPointerUp(null, true);
     } else {
@@ -47,9 +46,18 @@ export class DragManager {
     this.items.clear();
   }
 
+  private _onFreshPress = (e: PointerEvent): void => {
+    if (e.button !== 0) return;
+    // A release outside this window can be lost. A fresh press starts a new
+    // gesture and must retire the previous gesture's callbacks/listeners.
+    if (this.activeId !== null) this._onPointerUp(null, true);
+    this.releaseClick?.abort();
+  };
+
   private _onPointerDown(e: PointerEvent, id: string): void {
     // Only primary button (left click / touch)
     if (e.button !== 0) return;
+    this._onFreshPress(e);
 
     this.activeId = id;
     this.startX = e.clientX;
@@ -62,17 +70,18 @@ export class DragManager {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
-      if (this.activated) this._ignoreCanceledClick();
       this._onPointerUp(null, true);
     };
 
     window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerdown', this._onFreshPress, true);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     window.addEventListener('keydown', onKeyDown, true);
 
     this.cleanupListeners = [
       () => window.removeEventListener('pointermove', onMove),
+      () => window.removeEventListener('pointerdown', this._onFreshPress, true),
       () => window.removeEventListener('pointerup', onUp),
       () => window.removeEventListener('pointercancel', onCancel),
       () => window.removeEventListener('keydown', onKeyDown, true),
@@ -108,20 +117,22 @@ export class DragManager {
 
   private _onPointerUp(_e: PointerEvent | null, canceled: boolean): void {
     this._cleanupWindowListeners();
-
-    try {
-      if (this.activated && this.activeId) {
-        const event: DragEndEvent = {
-          sourceId: this.activeId,
-          groupIds: [...this.activeGroupIds],
-          canceled,
-        };
-        this.options.onDragEnd?.(event);
-      }
-    } finally {
-      this.activeId = null;
-      this.activeGroupIds = new Set();
-      this.activated = false;
+    const event: DragEndEvent | null =
+      this.activated && this.activeId
+        ? {
+            sourceId: this.activeId,
+            groupIds: [...this.activeGroupIds],
+            canceled,
+          }
+        : null;
+    // A drop can synchronously unmount its provider. Finish the gesture before
+    // invoking it so teardown cannot complete the same drag a second time.
+    this.activeId = null;
+    this.activeGroupIds = new Set();
+    this.activated = false;
+    if (event) {
+      this._ignoreReleaseClick();
+      this.options.onDragEnd?.(event);
     }
   }
 
@@ -130,14 +141,14 @@ export class DragManager {
     return new Set([sourceId, ...extra]);
   }
 
-  private _ignoreCanceledClick(): void {
-    this.canceledClick?.abort();
+  private _ignoreReleaseClick(): void {
+    this.releaseClick?.abort();
     const guard = new AbortController();
-    this.canceledClick = guard;
+    this.releaseClick = guard;
     const options = { capture: true, signal: guard.signal };
     const clear = () => guard.abort();
-    // The button can stay down long after Escape. A fresh press starts a new
-    // gesture, but the release click from the canceled gesture must be ignored.
+    // Release clicks may arrive in a later task, even after this owner unmounts.
+    // Keep this one-shot guard until that click or a genuinely new press.
     window.addEventListener('pointerdown', clear, options);
     window.addEventListener('pointercancel', clear, options);
     window.addEventListener(
