@@ -2,6 +2,7 @@ import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { CanvasSessionProvider } from '../../core/workspace/CanvasSessionContext';
 import { WorkspaceDocProvider } from '../../core/workspace/WorkspaceDocContext';
 import { useSharedInspectorSession } from '../../core/hooks/useSharedInspectorSession';
+import { useEditorSpace } from '../../core/workspace/EditorSpaceContext';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 
 /**
@@ -10,6 +11,8 @@ import { PrimaryPropertiesPanel } from './PropertiesPanel';
  */
 export function InspectorContent() {
   const session = useSharedInspectorSession();
+  const editor = useEditorSpace();
+  if (editor?.panelSpace && !session) return null;
   const panel = <PrimaryPropertiesPanel />;
   return (
     <ReactProfilerBoundary id='inspector'>

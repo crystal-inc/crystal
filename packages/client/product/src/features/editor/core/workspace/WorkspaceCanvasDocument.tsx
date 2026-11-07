@@ -9,6 +9,7 @@ import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useMountEffect } from '@repo/shared/react';
 import { EditorContentPresentation } from './EditorSpaceContext';
 import { WorkspaceDocProvider } from './WorkspaceDocContext';
+import { CompleteWorkspaceDocumentHandoff } from './workspaceDocumentHandoff';
 import {
   WorkspaceRealtimeProvider,
   useWorkspaceRealtimeConfiguration,
@@ -18,44 +19,65 @@ import {
 export function WorkspaceCanvasDocument({
   workspaceId,
   reference,
+  loading = <p role='status'>Opening side workspace…</p>,
+  quiet = false,
   children,
 }: {
   workspaceId: string;
   reference?: WorkspaceRef;
+  loading?: ReactNode;
+  quiet?: boolean;
   children: ReactNode;
 }) {
   const realtime = useWorkspaceRealtimeConfiguration();
   const documents = useOptionalWorkspaceDocumentService();
+  const fallback = (
+    <EditorContentPresentation>
+      {quiet ? null : loading}
+    </EditorContentPresentation>
+  );
+  const ready = (
+    <CompleteWorkspaceDocumentHandoff>
+      {children}
+    </CompleteWorkspaceDocumentHandoff>
+  );
   if (reference) {
-    if (!documents)
+    if (!documents) {
+      if (quiet) return null;
       return (
         <EditorContentPresentation>
           <p role='alert'>File services are unavailable.</p>
         </EditorContentPresentation>
       );
+    }
     return (
       <WorkspaceRuntimeProvider
         reference={reference}
         service={documents}
-        fallback={
-          <EditorContentPresentation>
-            <p role='status'>Opening side workspace…</p>
-          </EditorContentPresentation>
+        showLocalLibraryRecovery={false}
+        fallback={fallback}
+        offline={quiet ? () => null : renderOffline}
+        failed={
+          quiet
+            ? () => null
+            : reference.origin.kind === 'local'
+              ? (error, retry) => renderFailure(error, retry, 'Retry file')
+              : renderFailure
         }
-        failed={(error) => (
-          <EditorContentPresentation>
-            <p role='alert'>{error.message}</p>
-          </EditorContentPresentation>
-        )}
       >
-        {children}
+        {ready}
       </WorkspaceRuntimeProvider>
     );
   }
   if (!realtime)
     return (
-      <LocalCanvasDocument key={workspaceId} workspaceId={workspaceId}>
-        {children}
+      <LocalCanvasDocument
+        key={workspaceId}
+        workspaceId={workspaceId}
+        fallback={fallback}
+        quiet={quiet}
+      >
+        {ready}
       </LocalCanvasDocument>
     );
   return (
@@ -63,38 +85,58 @@ export function WorkspaceCanvasDocument({
       {...realtime}
       documentId={workspaceId}
       roomId={undefined}
-      fallback={
-        <EditorContentPresentation>
-          <p role='status'>Opening side workspace…</p>
-        </EditorContentPresentation>
-      }
-      offline={(retry) => (
-        <EditorContentPresentation>
-          <div>
-            <p role='status'>Can&apos;t reach the side workspace.</p>
-            <button onClick={retry}>Retry connection</button>
-          </div>
-        </EditorContentPresentation>
-      )}
-      failed={(error, retry) => (
-        <EditorContentPresentation>
-          <div>
-            <p role='alert'>{error.message}</p>
-            {retry ? <button onClick={retry}>Retry connection</button> : null}
-          </div>
-        </EditorContentPresentation>
-      )}
+      fallback={fallback}
+      offline={quiet ? () => null : renderOffline}
+      failed={quiet ? () => null : renderFailure}
     >
-      {children}
+      {ready}
     </WorkspaceRealtimeProvider>
+  );
+}
+
+function renderOffline(retry: () => void) {
+  return (
+    <EditorContentPresentation>
+      <div>
+        <p role='status'>Can&apos;t reach the side workspace.</p>
+        <button type='button' onClick={retry}>
+          Retry connection
+        </button>
+      </div>
+    </EditorContentPresentation>
+  );
+}
+
+function renderFailure(
+  error: Error,
+  retry: (() => void) | null,
+  retryLabel = 'Retry connection',
+) {
+  return (
+    <CompleteWorkspaceDocumentHandoff>
+      <EditorContentPresentation>
+        <div>
+          <p role='alert'>{error.message}</p>
+          {retry ? (
+            <button type='button' onClick={retry}>
+              {retryLabel}
+            </button>
+          ) : null}
+        </div>
+      </EditorContentPresentation>
+    </CompleteWorkspaceDocumentHandoff>
   );
 }
 
 function LocalCanvasDocument({
   workspaceId,
+  fallback,
+  quiet,
   children,
 }: {
   workspaceId: string;
+  fallback: ReactNode;
+  quiet: boolean;
   children: ReactNode;
 }) {
   const [result, setResult] = useState<WorkspaceDoc | Error | null>(null);
@@ -126,17 +168,14 @@ function LocalCanvasDocument({
       if (document) void release(document);
     };
   });
-  if (result instanceof Error)
+  if (result instanceof Error) {
+    if (quiet) return null;
     return (
       <EditorContentPresentation>
         <p role='alert'>{result.message}</p>
       </EditorContentPresentation>
     );
-  if (!result)
-    return (
-      <EditorContentPresentation>
-        <p role='status'>Opening side workspace…</p>
-      </EditorContentPresentation>
-    );
+  }
+  if (!result) return fallback;
   return <WorkspaceDocProvider value={result}>{children}</WorkspaceDocProvider>;
 }

@@ -56,7 +56,7 @@ use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
 use crate::render::engine::{
-    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest, SelectionExportRequest,
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportFormat, RegionExportRequest, SelectionExportRequest,
 };
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 use crate::trace::FrameCommitReply;
@@ -323,6 +323,7 @@ pub(crate) enum Msg {
     },
     ExportRegion {
         request: RegionExportRequest,
+        format: RegionExportFormat,
         accepted: Reply<ExportRequestId>,
         outcome: Reply<ExportOutcome>,
     },

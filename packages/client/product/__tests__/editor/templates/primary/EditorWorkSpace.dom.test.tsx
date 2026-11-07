@@ -11,11 +11,16 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
+import type { CanvasResourceDescriptor } from '@/features/editor/core/editor-space/editorSpace';
+import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { renderWithProductData } from '../../../_test-utils';
-import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
+import {
+  createFakeAgentSessionService,
+  SCRIPTED_MODEL,
+} from '../../../features/agent/_fakeAgentSessionService';
 
 // Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
@@ -44,23 +49,40 @@ const canvasSpace = vi.hoisted(() => ({
     typeof import('@/features/editor/core/workspace/EditorSpaceContext').useEditorSpace
   >,
 }));
-vi.mock(
-  '@/features/editor/core/workspace/EditorSpaceContext',
-  async (importOriginal) => {
-    const original =
-      await importOriginal<
-        typeof import('@/features/editor/core/workspace/EditorSpaceContext')
-      >();
-    return {
-      ...original,
-      useEditorSpace: () => {
-        const value = original.useEditorSpace();
-        if (value) canvasSpace.current = value;
-        return value;
-      },
-    };
-  },
-);
+const spaceView = vi.hoisted(() => ({
+  current: null as { anchor: string; panes: readonly EditorPane[] } | null,
+}));
+
+vi.mock('@/features/editor/core/workspace/EditorSpaceContext', async (load) => {
+  const actual =
+    await load<
+      typeof import('@/features/editor/core/workspace/EditorSpaceContext')
+    >();
+  const { createEditorSpace } =
+    await import('@/features/editor/core/editor-space/editorSpace');
+  const space = createEditorSpace();
+  return {
+    ...actual,
+    useEditorSpace: () => {
+      const editor = actual.useEditorSpace();
+      if (editor) canvasSpace.current = editor;
+      const stage = spaceView.current;
+      if (!stage) return editor;
+      return {
+        ...editor,
+        anchor: stage.anchor,
+        panelSpace: stage.panes,
+        layout: { maximizedPaneId: null, shares: {} },
+        workArea: { width: 900, height: 620, x: 0, y: 42 },
+        getWorkspaceKey: () => 'workspace-1',
+        space,
+      };
+    },
+  };
+});
+vi.mock('@/features/editor/ui/editor/components/PanelSpaceSurface', () => ({
+  PanelSpaceSurface: () => <section aria-label='Space views' />,
+}));
 
 const navigation = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -190,17 +212,23 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
 }));
 
-function renderEditor(fake = createFakeAgentSessionService()) {
-  return renderWithProductData(
+function TestEditor() {
+  return (
     <EditorTabsProvider
       ownerId='test'
       createBrowser={() => null}
       createCanvas={() => null}
     >
       <PrimaryLayout workspaceId='workspace-1' />
-    </EditorTabsProvider>,
-    { agentService: fake.service, workspaceId: 'workspace-1' },
-  ).then((result) => ({ ...result, fake }));
+    </EditorTabsProvider>
+  );
+}
+
+function renderEditor(fake = createFakeAgentSessionService()) {
+  return renderWithProductData(<TestEditor />, {
+    agentService: fake.service,
+    workspaceId: 'workspace-1',
+  }).then((result) => ({ ...result, fake }));
 }
 
 afterEach(() => {
@@ -212,13 +240,14 @@ afterEach(() => {
   sceneRootIds.current = [];
   mainCanvasViewState.selection.getState().clearSelection();
   canvasSpace.current = null;
+  spaceView.current = null;
 });
 
 describe('editor work space', () => {
   it('remembers separate Design and Code chat widths and collapsed states across switches and remounts', async () => {
     const mounted = await renderEditor();
     const { user } = mounted;
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
     const width = () =>
       within(screen.getByRole('region', { name: 'AI chat' }))
         .getByRole('separator')
@@ -253,7 +282,7 @@ describe('editor work space', () => {
     expect(width()).toBe('576');
     await next.user.click(screen.getByRole('button', { name: 'Design' }));
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
-    await next.user.click(screen.getByRole('button', { name: 'New task' }));
+    await next.user.click(screen.getByRole('button', { name: 'New chat' }));
     expect(width()).toBe('428');
   });
 
@@ -388,6 +417,218 @@ describe('editor work space', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it('keeps history in the chat header on Page and in Space', async () => {
+    const fake = createFakeAgentSessionService();
+    fake.setSessions([
+      {
+        sessionId: 's1',
+        documentId: 'workspace-1',
+        model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
+        title: 'Review checkout',
+        lastTurn: null,
+        createdAt: new Date(0).toISOString(),
+      },
+    ]);
+    const { user, rerender } = await renderEditor(fake);
+    expect(screen.queryByRole('button', { name: 'Open AI chat' })).toBeNull();
+    expect(screen.queryByText('Review checkout')).toBeNull();
+    const newTask = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New chat',
+    });
+    await waitFor(() => expect(newTask.disabled).toBe(false));
+    await user.click(newTask);
+    await user.click(screen.getByRole('button', { name: 'Task history' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Review checkout' }),
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Review checkout' }),
+    ).toBeTruthy();
+
+    spaceView.current = { anchor: 'space-1', panes: [] };
+    rerender(<TestEditor />);
+    expect(
+      screen.queryByRole('button', { name: 'Review checkout' }),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
+    const history = screen.getByRole('button', { name: 'Task history' });
+    expect(history.getAttribute('aria-expanded')).toBe('false');
+    await user.click(history);
+    const row = await screen.findByRole('button', { name: 'Review checkout' });
+    await user.click(row);
+    expect(screen.queryByRole('dialog', { name: 'Task history' })).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: 'Review checkout' }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
+    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
+    expect(
+      screen.getByRole('heading', { name: 'Review checkout' }),
+    ).toBeTruthy();
+    const spaceNewTask = within(
+      screen.getByRole('banner', { name: 'Editor titlebar' }),
+    ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
+    await waitFor(() => expect(spaceNewTask.disabled).toBe(false));
+    await user.click(spaceNewTask);
+    expect(
+      screen.queryByRole('heading', { name: 'Review checkout' }),
+    ).toBeNull();
+  });
+
+  it('closes chat on entering another Space and reopens the same task', async () => {
+    const fake = createFakeAgentSessionService();
+    fake.setSessions([
+      {
+        sessionId: 'space-task',
+        documentId: 'workspace-1',
+        model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
+        title: 'Compare the browser views',
+        lastTurn: null,
+        createdAt: new Date(0).toISOString(),
+      },
+    ]);
+    const { user, rerender } = await renderEditor(fake);
+    const newTask = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New chat',
+    });
+    await waitFor(() => expect(newTask.disabled).toBe(false));
+    await user.click(newTask);
+    await user.click(screen.getByRole('button', { name: 'Task history' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Compare the browser views' }),
+    );
+
+    const animate = vi.fn(() => ({
+      cancel: vi.fn(),
+      finished: Promise.resolve(),
+    }));
+    const animationProperty = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'animate',
+    );
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      value: animate,
+    });
+    const getRect = HTMLElement.prototype.getBoundingClientRect;
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.dataset.workspacePanel === 'chat')
+          return new DOMRect(0, 42, 420, 600);
+        if (this.getAttribute('aria-label') === 'Open AI chat')
+          return new DOMRect(180, 6, 30, 30);
+        return getRect.call(this);
+      });
+    spaceView.current = { anchor: 'space-1', panes: [] };
+    try {
+      rerender(<TestEditor />);
+      expect(animate).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            transform:
+              'translate(180px, -36px) scale(0.07142857142857142, 0.05)',
+          }),
+        ]),
+        expect.objectContaining({ duration: 700 }),
+      );
+    } finally {
+      bounds.mockRestore();
+      if (animationProperty)
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'animate',
+          animationProperty,
+        );
+      else Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+    }
+    expect(screen.getByRole('region', { name: 'Space views' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
+    expect(
+      screen.getByRole('heading', { name: 'Compare the browser views' }),
+    ).toBeTruthy();
+    const chat = screen.getByRole('region', { name: 'AI chat' });
+    spaceView.current = { anchor: 'space-1', panes: [] };
+    rerender(<TestEditor />);
+    expect(screen.getByRole('region', { name: 'AI chat' })).toBe(chat);
+
+    spaceView.current = { anchor: 'space-2', panes: [] };
+    rerender(<TestEditor />);
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+  });
+
+  it('closes Tokens on entering a Space and offers them only for a visible canvas from this file', async () => {
+    const { user, rerender } = await renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+    const canvasPane = (workspaceId: string): EditorPane => {
+      const resource: CanvasResourceDescriptor = {
+        kind: 'canvas',
+        key: workspaceId,
+        workspaceId,
+      };
+      return {
+        id: 'space-1',
+        anchor: 'space-1',
+        hidden: false,
+        activeViewId: 'canvas',
+        tabs: [
+          {
+            adapter: {
+              descriptor: { viewId: 'canvas', paneId: 'space-1', resource },
+              commands: {},
+              signal: new AbortController().signal,
+              release() {},
+            },
+            close() {},
+            render: null,
+          },
+        ],
+      };
+    };
+    spaceView.current = {
+      anchor: 'space-1',
+      panes: [canvasPane('workspace-1')],
+    };
+    rerender(<TestEditor />);
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    const tokens = screen.getByRole('button', { name: 'Tokens' });
+    expect(
+      within(
+        screen.getByRole('banner', { name: 'Editor titlebar' }),
+      ).queryByRole('button', { name: 'Tokens' }),
+    ).toBeNull();
+    await user.click(tokens);
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+
+    spaceView.current = {
+      anchor: 'space-1',
+      panes: [canvasPane('another-file')],
+    };
+    rerender(<TestEditor />);
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tokens' })).toBeNull();
+
+    spaceView.current = {
+      anchor: 'space-1',
+      panes: [canvasPane('workspace-1')],
+    };
+    rerender(<TestEditor />);
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+
+    const canvasActions = within(
+      screen.getByRole('group', { name: 'Workspace actions' }),
+    );
+    const newTask = canvasActions.getByRole<HTMLButtonElement>('button', {
+      name: 'New chat',
+    });
+    await waitFor(() => expect(newTask.disabled).toBe(false));
+    await user.click(newTask);
+    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+  });
+
   it('sends the canvas prompt into a new server session', async () => {
     const fake = createFakeAgentSessionService();
     const { user } = await renderEditor(fake);
@@ -407,26 +648,36 @@ describe('editor work space', () => {
   it.each([
     ['', 'Build a pricing page'],
     ['Keep my unsent text', 'Build a pricing page\nKeep my unsent text'],
-  ])('recovers a refused canvas prompt with existing draft %j', async (initial, expected) => {
-    const fake = createFakeAgentSessionService();
-    fake.service.createSession = vi.fn(async () => {
-      throw new TypeError('Failed to fetch');
-    });
-    if (initial) fake.service.drafts.get('workspace-1', null).setText(initial);
-    const { user } = await renderEditor(fake);
-    await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
-    await user.click(
-      screen.getByRole('button', { name: 'Send canvas prompt' }),
-    );
-    await waitFor(() => expect(fake.service.createSession).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(
-        [...screen.getByRole('textbox', { name: 'Ask AI' }).querySelectorAll('p')]
-          .map((paragraph) => paragraph.textContent)
-          .join('\n'),
-      ).toBe(expected),
-    );
-  });
+  ])(
+    'recovers a refused canvas prompt with existing draft %j',
+    async (initial, expected) => {
+      const fake = createFakeAgentSessionService();
+      fake.service.createSession = vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+      if (initial)
+        fake.service.drafts.get('workspace-1', null).setText(initial);
+      const { user } = await renderEditor(fake);
+      await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      await waitFor(() =>
+        expect(fake.service.createSession).toHaveBeenCalled(),
+      );
+      await waitFor(() =>
+        expect(
+          [
+            ...screen
+              .getByRole('textbox', { name: 'Ask AI' })
+              .querySelectorAll('p'),
+          ]
+            .map((paragraph) => paragraph.textContent)
+            .join('\n'),
+        ).toBe(expected),
+      );
+    },
+  );
 
   it('resets an open AI panel through the editor lifetime port', async () => {
     const { user } = await renderEditor();

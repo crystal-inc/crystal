@@ -3,6 +3,10 @@
   container-name: editor-browser;
 }
 
+[data-app-pip] .editor-browser-chrome {
+  display: none;
+}
+
 .editor-browser-toolbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;

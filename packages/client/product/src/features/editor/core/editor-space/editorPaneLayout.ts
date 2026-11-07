@@ -1,7 +1,12 @@
+import type { PanelSpaceSplit, PanelSpaceSplitSide } from './panelSpacePanes';
+
 /** Generic pane geometry, independent of resource, document, and runtime ownership. */
 export interface EditorPaneLayout {
   readonly shares: Readonly<Record<string, number>>;
   readonly maximizedPaneId: string | null;
+  readonly panelSpaceSplits?: Readonly<
+    Partial<Record<string, PanelSpaceSplit>>
+  >;
 }
 export function createEditorPaneLayout(initial?: EditorPaneLayout) {
   let snapshot: EditorPaneLayout = initial ?? {
@@ -36,6 +41,28 @@ export function createEditorPaneLayout(initial?: EditorPaneLayout) {
           [trailing]: share,
         },
       });
+    },
+    resizePanelSpace(anchor: string, side: PanelSpaceSplitSide, share: number) {
+      if (!Number.isFinite(share) || share <= 0 || share >= 1) return;
+      const split = snapshot.panelSpaceSplits?.[anchor];
+      if ((split?.[side] ?? 0.5) === share) return;
+      publish({
+        ...snapshot,
+        panelSpaceSplits: {
+          ...snapshot.panelSpaceSplits,
+          [anchor]: { ...split, [side]: share },
+        },
+      });
+    },
+    prunePanelSpaces(exists: (anchor: string) => boolean) {
+      if (!snapshot.panelSpaceSplits) return;
+      const entries = Object.entries(snapshot.panelSpaceSplits);
+      const remaining = entries.filter(([anchor]) => exists(anchor));
+      if (remaining.length !== entries.length)
+        publish({
+          ...snapshot,
+          panelSpaceSplits: Object.fromEntries(remaining),
+        });
     },
     maximize(paneId: string) {
       if (snapshot.maximizedPaneId === paneId) return;

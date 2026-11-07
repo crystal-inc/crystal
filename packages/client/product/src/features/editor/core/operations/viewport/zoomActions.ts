@@ -7,9 +7,9 @@ import {
   type CanvasStateBinding,
 } from '../../engine/canvasStateBinding';
 import { mainCanvasSession } from '../../workspace/currentMainCanvasSession';
+import type { CanvasSession } from '../../workspace/canvasSession';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { getCanvasViewPresentation } from '../../engine/canvasViewPresentation';
-import type { CanvasSession } from '../../workspace/canvasSession';
 
 function zoomTo(targetScale: number, binding?: CanvasStateBinding): void {
   if (binding && !binding.isCurrent()) return;

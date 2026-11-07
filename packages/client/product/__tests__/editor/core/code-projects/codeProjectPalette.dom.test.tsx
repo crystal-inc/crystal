@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { useTabPalette } from '@/features/editor/core/hooks/useTabPalette';
 import type { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
-import type { TabPaletteTarget } from '@/features/editor/core/editor-tabs/tabPalette';
 
 const data = vi.hoisted(() => {
   const projects: { id: string; name: string; workspaceId?: string }[] = [];
@@ -77,27 +76,30 @@ const openCodeProject = vi.fn<TabActions['openCodeProject']>(() => true);
 const onClose = vi.fn();
 const actions: TabActions = {
   activate: vi.fn(),
+  openSpace: vi.fn(),
+  openSpacePage: vi.fn(),
+  openRecentView: vi.fn(),
   openPage: vi.fn(),
   createPage: vi.fn(async () => {}),
   openBrowser: vi.fn(() => true),
   openCodeProject,
   close: vi.fn(),
+  closeSpaceTab: vi.fn(),
   placeBeside: vi.fn(),
-  openSplit: vi.fn(),
   splitHasSecondView: vi.fn(() => true),
   replaceSplitView: vi.fn(),
   closeSplitView: vi.fn(),
   showInSplitHalf: vi.fn(),
   browserAvailable: true,
-  dropOnSide: vi.fn(),
+  dockTab: vi.fn(),
   rename: vi.fn(),
+  renameSpace: vi.fn(),
   duplicate: vi.fn(async () => 'copy'),
 };
 
 /** Exercise the real palette model through ordinary text entry and selection. */
-function ProjectPalette({ target = 'main' }: { target?: TabPaletteTarget }) {
+function ProjectPalette() {
   const palette = useTabPalette({
-    target,
     mode: { kind: 'start' },
     onMode() {},
     onClose,
@@ -157,7 +159,9 @@ describe('local projects in the tab palette', () => {
     data.projects = [];
     await renderWithDoc(<ProjectPalette />, { workspaceId: 'current' });
     expect(
-      within(screen.getByRole('list', { name: 'Local code projects' })).queryAllByRole('button'),
+      within(
+        screen.getByRole('list', { name: 'Local code projects' }),
+      ).queryAllByRole('button'),
     ).toEqual([]);
     expect(openCodeProject).not.toHaveBeenCalled();
   });
@@ -179,20 +183,18 @@ describe('local projects in the tab palette', () => {
     expect(screen.queryByRole('button', { name: 'Beta app' })).toBeNull();
   });
 
-  it.each(['main', 'side'] as const)(
-    'opens a project with its original canvas reference and %s target',
-    async (target) => {
-      const { user } = await renderWithDoc(<ProjectPalette target={target} />, {
-        workspaceId: 'current',
-      });
-      await user.click(screen.getByRole('button', { name: 'Alpha app' }));
-      expect(openCodeProject).toHaveBeenCalledExactlyOnceWith(
-        { id: 'remote-alpha', name: 'Alpha app', workspaceId: 'remote' },
-        target,
-      );
-      expect(onClose).toHaveBeenCalledOnce();
-    },
-  );
+  it('opens a project with its original workspace reference', async () => {
+    const { user } = await renderWithDoc(<ProjectPalette />, {
+      workspaceId: 'current',
+    });
+    await user.click(screen.getByRole('button', { name: 'Alpha app' }));
+    expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
+      id: 'remote-alpha',
+      name: 'Alpha app',
+      workspaceId: 'remote',
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
 
   it('keeps the palette open when the project could not be opened', async () => {
     openCodeProject.mockReturnValue(false);
@@ -200,10 +202,11 @@ describe('local projects in the tab palette', () => {
       workspaceId: 'current',
     });
     await user.click(screen.getByRole('button', { name: 'Beta app' }));
-    expect(openCodeProject).toHaveBeenCalledExactlyOnceWith(
-      { id: 'current-beta', name: 'Beta app', workspaceId: 'current' },
-      'main',
-    );
+    expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
+      id: 'current-beta',
+      name: 'Beta app',
+      workspaceId: 'current',
+    });
     expect(onClose).not.toHaveBeenCalled();
   });
 
