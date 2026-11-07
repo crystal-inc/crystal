@@ -1,27 +1,19 @@
-import type { WorkspacePreviewAsset } from '@repo/workspace';
 import { debugWorkspacePreview } from '../debug';
-import type { WorkspacePreviewRenderInput } from './types';
+import type { PreviewRenderInput } from './types';
 
-export interface PreviewJobQueue<
-  Result extends WorkspacePreviewAsset = WorkspacePreviewAsset,
-> {
-  enqueue(input: WorkspacePreviewRenderInput): Promise<Result>;
+export interface PreviewJobQueue<Result> {
+  enqueue(input: PreviewRenderInput): Promise<Result>;
   destroy(reason: Error): Promise<void>;
 }
 
 interface QueuedJob<Result> {
-  input: WorkspacePreviewRenderInput;
+  input: PreviewRenderInput;
   resolve(asset: Result): void;
   reject(error: unknown): void;
 }
 
-export function createPreviewJobQueue<
-  Result extends WorkspacePreviewAsset = WorkspacePreviewAsset,
->(
-  run: (
-    input: WorkspacePreviewRenderInput,
-    signal: AbortSignal,
-  ) => Promise<Result>,
+export function createPreviewJobQueue<Result>(
+  run: (input: PreviewRenderInput, signal: AbortSignal) => Promise<Result>,
 ): PreviewJobQueue<Result> {
   const controller = new AbortController();
   const queued: QueuedJob<Result>[] = [];

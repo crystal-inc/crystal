@@ -227,6 +227,7 @@ export class NativeExportTransport implements ExportTransport {
               height: request.height,
               dpr: request.dpr,
               backgroundRgb: request.background,
+              ...(request.format === 'png' && { transparent: true }),
             });
       if (!Number.isSafeInteger(remote) || (remote as number) < 0) {
         return {

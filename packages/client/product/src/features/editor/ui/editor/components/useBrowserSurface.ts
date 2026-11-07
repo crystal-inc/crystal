@@ -37,7 +37,11 @@ export function useBrowserSurface(session: BrowserSession) {
         frame = null;
         if (closed) return;
         const rect = element.getBoundingClientRect();
+        let movingOverlay = false;
         const occlusions = browserOverlayRegions(rect, (overlay) => {
+          movingOverlay ||= overlay.hasAttribute(
+            'data-browser-animated-overlay',
+          );
           if (!overlays.has(overlay)) {
             overlays.add(overlay);
             resize.observe(overlay);
@@ -85,6 +89,8 @@ export function useBrowserSurface(session: BrowserSession) {
             shown,
           });
         }
+        // A transform changes the guest's cutout without resizing the overlay.
+        if (movingOverlay && !document.hidden) schedule();
       };
       const schedule = () => {
         if (closed) return;

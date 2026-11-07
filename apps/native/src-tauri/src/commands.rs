@@ -44,7 +44,8 @@ use std::sync::{Arc, Mutex};
 use render_core::export::pdf::PdfTerminalStatus;
 use render_core::native_api::{ExportTicket, HostDead, PdfExportOutcome, RenderHost};
 use render_core::render::engine::{
-    ExportOutcome, NodeExportRequest, RasterExportStatus, RegionExportRequest, SelectionExportRequest,
+    ExportOutcome, NodeExportRequest, RasterExportStatus, RegionExportFormat, RegionExportRequest,
+    SelectionExportRequest,
 };
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
@@ -886,19 +887,28 @@ pub async fn begin_export_region(
     height: f32,
     dpr: f32,
     background_rgb: u32,
+    transparent: Option<bool>,
 ) -> Result<u32, String> {
     log_first_command("begin_export_region");
     let host = clone_output_host(state.inner(), &request)?;
     let ticket = tauri::async_runtime::spawn_blocking(move || {
-        host.begin_region_export(RegionExportRequest {
-            viewport_x,
-            viewport_y,
-            scale,
-            width,
-            height,
-            dpr,
-            background_rgb,
-        })
+        let format = if transparent.unwrap_or(false) {
+            RegionExportFormat::TransparentPng
+        } else {
+            RegionExportFormat::Jpeg
+        };
+        host.begin_region_export_with_format(
+            RegionExportRequest {
+                viewport_x,
+                viewport_y,
+                scale,
+                width,
+                height,
+                dpr,
+                background_rgb,
+            },
+            format,
+        )
         .map_err(|_| "host dead".to_string())
     })
     .await

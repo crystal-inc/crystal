@@ -3,9 +3,11 @@ import type { CanvasViewSnapshot } from '@/features/editor/core/workspace/canvas
 import type { RefObject } from 'react';
 import { useWorkspaceCanvasResource } from '@/features/editor/core/hooks/useWorkspaceCanvasResource';
 import { EditorContentPresentation } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { type WorkspaceCanvasRequest } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { type WorkspaceCanvasRequest } from '@/features/editor/core/workspace/workspaceCanvasContent';
 import { WorkspaceCanvasDocument } from '@/features/editor/core/workspace/WorkspaceCanvasDocument';
 import { useWorkspaceCanvasSession } from '@/features/editor/core/hooks/useWorkspaceCanvasSession';
+import { EditorCanvasPlaceholder } from '@/features/editor/ui/status/EditorCanvasPlaceholder';
+import { isPanelSpacePane } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { PageCanvas } from './PageCanvas';
 
 export function WorkspaceCanvas({
@@ -17,6 +19,11 @@ export function WorkspaceCanvas({
     <WorkspaceCanvasDocument
       workspaceId={request.workspaceId}
       reference={request.reference}
+      loading={
+        isPanelSpacePane(request.descriptor.paneId) ? (
+          <EditorCanvasPlaceholder />
+        ) : undefined
+      }
     >
       <ReadyWorkspaceCanvas request={request} />
     </WorkspaceCanvasDocument>

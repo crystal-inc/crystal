@@ -1,4 +1,4 @@
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
 import { createLocalWorkspaceCatalog } from '@repo/workspace';
 import { materializeWorkspace } from '@/features/workspace-catalog/application/materializeWorkspace';
 import { afterEach, expect, it, vi } from 'vitest';

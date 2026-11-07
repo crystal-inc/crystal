@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
-import type { WorkspaceCanvasRequest } from './useOpenWorkspaceCanvasBeside';
+import type { WorkspaceCanvasRequest } from '../workspace/workspaceCanvasContent';
 
 /** Stable view state survives missing/replaced canonical Page instances. */
 export function useWorkspaceCanvasResource(request: WorkspaceCanvasRequest) {

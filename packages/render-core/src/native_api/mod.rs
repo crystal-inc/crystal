@@ -1103,6 +1103,7 @@ mod metal_tests {
         let (outcome_tx, outcome_rx) = mpsc::sync_channel(1);
         tx.send(Msg::ExportRegion {
             request: EXPORT_REQUEST,
+            format: crate::render::engine::RegionExportFormat::Jpeg,
             accepted: accepted_tx,
             outcome: outcome_tx,
         })

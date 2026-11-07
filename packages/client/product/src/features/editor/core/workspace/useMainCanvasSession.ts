@@ -30,7 +30,7 @@ export function useMainCanvasSession() {
     createMainCanvasSession(
       doc,
       surface.signal,
-      () => space.getFocusedViewId() === 'main-canvas',
+      () => space.getFocusedCanvasSession()?.main === true,
       key,
     ),
   );

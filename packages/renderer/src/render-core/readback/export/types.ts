@@ -67,6 +67,8 @@ export interface ExportRegionOptions {
   height: number;
   dpr: number;
   background: number;
+  /** JPEG uses the supplied RGB background. PNG captures the scene with alpha. */
+  format?: RasterExportFormat;
   limits?: ExportResourceLimits;
   signal?: AbortSignal;
 }

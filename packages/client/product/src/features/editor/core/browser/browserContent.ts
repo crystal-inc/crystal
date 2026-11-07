@@ -1,8 +1,8 @@
 import { createCacheScope } from '@repo/shared';
-import { requestTabPalette } from '../editor-tabs/tabPalette';
 import {
   requestTabShortcut,
   requestCloseTab,
+  requestOpenSpace,
   reportCommandModifier,
 } from '../editor-tabs/tabShortcuts';
 import { z } from 'zod';
@@ -46,6 +46,28 @@ const savedStateSchema = z.object({
     .object({ id: z.string().min(1), name: z.string().min(1) })
     .optional(),
 });
+
+/** Preview documents and project guests have identities separate from ordinary addresses. */
+export function browserMatchesAddress(
+  adapter: EditorContentAdapter,
+  url: string | null,
+): boolean {
+  const state = savedStateSchema.safeParse(adapter.captureViewState?.());
+  if (!state.success || state.data.codeProject) return false;
+  const address = url === null ? null : browserUrl.safeParse(url).data;
+  return (state.data.url ?? state.data.requestedUrl ?? null) === address;
+}
+
+export function isSavedBrowserPreview(tab: SavedEditorTab): boolean {
+  const state = tab.viewState;
+  return (
+    tab.descriptor.resource.kind === 'browser' &&
+    typeof state === 'object' &&
+    state !== null &&
+    'preview' in state &&
+    state.preview === true
+  );
+}
 
 /** Observable session ownership; React must subscribe to this value instead of reading a mutable getter during render. */
 export interface BrowserRuntimeSnapshot {
@@ -100,7 +122,7 @@ function ownBrowserContent(
 ): EditorPaneContent {
   const controller = new AbortController();
   const descriptor = saved.descriptor;
-  const initial: BrowserState = {
+  let initial: BrowserState = {
     url: state.url,
     title: saved.title ?? 'Browser',
     ...(initialHtml ? { previewTitle: initialHtml.title } : {}),
@@ -158,7 +180,7 @@ function ownBrowserContent(
       onOpenUrl: (value) => {
         if (!controller.signal.aborted) popup?.(value);
       },
-      onNewTab: () => requestTabPalette(),
+      onNewTab: requestOpenSpace,
       onSelectTab: requestTabShortcut,
       onCloseTab: requestCloseTab,
       onCommandModifier: reportCommandModifier,
@@ -185,6 +207,30 @@ function ownBrowserContent(
       codeProject: state.codeProject,
       getSnapshot,
       getSession: () => runtime.session,
+      ...(initialHtml
+        ? {
+            refreshPreview: (document: BrowserHtmlDocument) => {
+              if (
+                controller.signal.aborted ||
+                !initialHtml ||
+                (initialHtml.html === document.html &&
+                  initialHtml.title === document.title)
+              )
+                return;
+              initialHtml = document;
+              initial = {
+                ...initial,
+                title: document.title,
+                previewTitle: document.title,
+              };
+              if (runtime.session) {
+                unsubscribe?.();
+                void runtime.session.close();
+                createSession(null);
+              } else notify();
+            },
+          }
+        : {}),
       subscribe,
     },
     release() {},
@@ -302,7 +348,7 @@ export function createBrowserPreviewContent(
   host: BrowserHost | undefined,
   render: (request: BrowserContentRequest) => ReactNode,
   document: BrowserHtmlDocument,
-  workspaceId?: string,
+  options: { workspaceId?: string; paneId?: string; key?: string } = {},
 ): EditorPaneContent | null {
   if (!host) return null;
   const viewId = crypto.randomUUID();
@@ -310,15 +356,15 @@ export function createBrowserPreviewContent(
     {
       descriptor: {
         viewId,
-        paneId: 'side',
-        resource: { kind: 'browser', key: viewId },
+        paneId: options.paneId ?? 'side',
+        resource: { kind: 'browser', key: options.key ?? viewId },
       },
       title: document.title,
       viewState: { url: null },
     },
     host,
     render,
-    { url: null, workspaceId },
+    { url: null, workspaceId: options.workspaceId },
     document,
   );
 }

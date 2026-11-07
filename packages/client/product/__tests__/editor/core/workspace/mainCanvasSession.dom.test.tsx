@@ -6,7 +6,7 @@ import { createPageCanvasSession } from '@/features/editor/core/workspace/create
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import { captureCanvasViewSnapshot } from '@/features/editor/core/workspace/canvasViewSnapshot';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values/setValueSource';
 import * as componentSelection from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';

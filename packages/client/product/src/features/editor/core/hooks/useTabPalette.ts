@@ -13,7 +13,6 @@ import {
   getWorkspaceEditAuthority,
 } from '../workspace/workspaceEditAuthority';
 import type { useEditorTabActions } from './useEditorTabActions';
-import type { TabPaletteTarget } from '../editor-tabs/tabPalette';
 
 export type TabPaletteMode =
   | { kind: 'start' }
@@ -24,6 +23,7 @@ export interface TabPaletteItem {
   kind:
     | 'code-project'
     | 'more-code-projects'
+    | 'new-space'
     | 'new-page'
     | 'more-pages'
     | 'new-browser'
@@ -43,14 +43,12 @@ export interface TabPaletteItem {
 }
 const noSubscribe = () => () => {};
 export function useTabPalette({
-  target,
   mode,
   onMode,
   onClose,
   actions,
   currentWorkspaceId,
 }: {
-  target: TabPaletteTarget;
   mode: TabPaletteMode;
   onMode(mode: TabPaletteMode): void;
   onClose(): void;
@@ -135,27 +133,35 @@ export function useTabPalette({
       detail: browserUrl,
       url: browserUrl,
       section: 'Browser',
-      disabled: !getClientHost().browser,
+      disabled: !actions.browserAvailable,
+    });
+  if (mode.kind === 'start' && !needle)
+    items.push({
+      id: 'new-page',
+      kind: 'new-page',
+      title: 'New page',
+      detail: `In ${currentName}`,
+      section: 'Open or create',
+      disabled: !editable,
+    });
+  if (mode.kind === 'start' && 'new space'.includes(needle))
+    items.push({
+      id: 'new-space',
+      kind: 'new-space',
+      title: 'New Space',
+      detail: 'Start with two empty panels',
+      section: 'Open or create',
+    });
+  if (mode.kind === 'start' && 'new browser'.includes(needle))
+    items.push({
+      id: 'new-browser',
+      kind: 'new-browser',
+      title: 'New browser',
+      detail: actions.browserAvailable ? 'Open in a new Space' : 'Desktop only',
+      section: 'Open or create',
+      disabled: !actions.browserAvailable,
     });
   if (mode.kind === 'start' && !needle) {
-    items.push(
-      {
-        id: 'new-page',
-        kind: 'new-page',
-        title: 'New page',
-        detail: `In ${currentName}`,
-        section: 'Open or create',
-        disabled: !editable,
-      },
-      {
-        id: 'new-browser',
-        kind: 'new-browser',
-        title: 'New browser',
-        detail: getClientHost().browser ? 'Open a browser tab' : 'Desktop only',
-        section: 'Open or create',
-        disabled: !getClientHost().browser,
-      },
-    );
     const pagePreview = palettePreview(pages, expanded.pages);
     for (const page of pagePreview.items)
       items.push({
@@ -299,14 +305,11 @@ export function useTabPalette({
     setError(null);
     if (item.kind === 'code-project' && item.projectId && item.workspaceId) {
       if (
-        actions.openCodeProject(
-          {
-            id: item.projectId,
-            name: item.title,
-            workspaceId: item.workspaceId,
-          },
-          target,
-        )
+        actions.openCodeProject({
+          id: item.projectId,
+          name: item.title,
+          workspaceId: item.workspaceId,
+        })
       )
         onClose();
       return;
@@ -333,13 +336,16 @@ export function useTabPalette({
         item.pageId,
         item.title,
         item.workspaceName,
-        target,
       );
       onClose();
       return;
     }
     if (item.kind === 'new-browser') {
-      if (actions.openBrowser(target, item.url ?? null)) onClose();
+      if (actions.openBrowser('main', item.url ?? null)) onClose();
+      return;
+    }
+    if (item.kind === 'new-space') {
+      if (actions.openSpace()) onClose();
       return;
     }
     if (item.kind === 'new-page') {
@@ -347,7 +353,7 @@ export function useTabPalette({
       // create a page; this existing document action owns any admitted mutation.
       onClose();
       void actions
-        .createPage(target, query.trim() || undefined)
+        .createPage('main', query.trim() || undefined)
         .catch((cause) => {
           // The action layer reports failures; do not reopen an obsolete palette.
           console.error('Create page failed:', cause);
