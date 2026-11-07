@@ -90,6 +90,7 @@ export function PictureInPictureFrame({
       <Rnd
         {...attributes}
         {...previewDrag}
+        data-picture-in-picture-floating={floating || undefined}
         position={{ x: rect.x - application.x, y: rect.y - application.y }}
         size={{ width: rect.width, height: rect.height }}
         bounds='parent'

@@ -136,6 +136,10 @@ export function useBrowserSurface(session: BrowserSession) {
         attributes: true,
         attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'],
       });
+      mutation.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['style', 'class'],
+      });
       const overlayAnimationChanged = (event: AnimationEvent) => {
         // An overlay can become visible through CSS without a DOM mutation.
         if (event.target instanceof Element && overlays.has(event.target))

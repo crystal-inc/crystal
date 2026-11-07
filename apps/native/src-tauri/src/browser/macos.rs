@@ -744,6 +744,12 @@ pub fn update_view_with_occlusions(
                 || clip.width < 0.
                 || clip.height < 0.
                 || clip.radius < 0.
+                || clip.border.as_ref().is_some_and(|border| {
+                    !border.width.is_finite()
+                        || border.width < 0.
+                        || border.width > 32.
+                        || border.color.iter().any(|n| !n.is_finite() || *n < 0. || *n > 1.)
+                })
                 || clip.shadows.len() > 4
                 || clip.shadows.iter().any(|shadow| {
                     !shadow.blur.is_finite() || shadow.blur < 0. || shadow.blur > 128.
@@ -901,6 +907,39 @@ fn cut_out_overlays(
                 shade.setZPosition(1_000_000.);
                 layer.addSublayer(&shade);
                 backdrops.push(shade);
+            }
+            if let Some(border) = clip
+                .border
+                .as_ref()
+                .filter(|border| border.width > 0. && border.color[3] > 0.)
+            {
+                let width = border.width.min(clip.width).min(clip.height);
+                let inset = width / 2.;
+                let edge = CGRect::new(
+                    CGPoint::new(hole.origin.x + inset, hole.origin.y + inset),
+                    CGSize::new(hole.size.width - width, hole.size.height - width),
+                );
+                let path = CGMutablePath::new();
+                unsafe {
+                    CGMutablePath::add_rounded_rect(
+                        Some(&path),
+                        std::ptr::null(),
+                        edge,
+                        (radius - inset).max(0.),
+                        (radius - inset).max(0.),
+                    );
+                }
+                let stroke = CAShapeLayer::layer();
+                stroke.setFrame(bounds);
+                stroke.setPath(Some(&path));
+                stroke.setFillColor(None);
+                let [r, g, b, a] = border.color;
+                let color = CGColor::new_srgb(r, g, b, a);
+                stroke.setStrokeColor(Some(&color));
+                stroke.setLineWidth(width);
+                stroke.setZPosition(1_000_000.);
+                layer.addSublayer(&stroke);
+                backdrops.push(stroke);
             }
             continue;
         }
