@@ -128,13 +128,10 @@ it('adds agent Browser tabs to the chosen pane in the active Space', async () =>
   const upper = browserTab(2);
   expect(blank.isConnected).toBe(true);
   expect(spaces()).toHaveLength(2);
-  await open('top', 'right-top', 'right-top');
-  expect(browserTab(2)).not.toBe(upper);
-  expect(upper.isConnected).toBe(true);
-  const bottomBlank = within(pane(3)).getByRole('tab', { name: 'New tab' });
+  expect(screen.queryByRole('region', { name: 'Pane 3' })).toBeNull();
   await open('bottom', 'right-bottom', 'right-bottom');
   const bottom = browserTab(3);
-  expect(bottomBlank.isConnected).toBe(true);
+  expect(browserTab(2)).toBe(upper);
   await open('left', 'left', 'left');
   expect(browserTab(1)).toBeTruthy();
   await open('default-in-split', 'right-top');

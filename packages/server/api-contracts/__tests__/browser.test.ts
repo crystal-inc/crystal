@@ -32,20 +32,14 @@ it('keeps open viewId optional and list independent of a view', () => {
 
 it('accepts placement only when opening a browser', () => {
   const open = { action: 'open', url: 'http://localhost:5173/' };
-  for (const placement of [
-    'new-space',
-    'left',
-    'right',
-    'right-top',
-    'right-bottom',
-  ]) {
+  for (const placement of ['new-space', 'left', 'right', 'right-bottom']) {
     expect(BrowserInputSchema.parse({ ...open, placement })).toEqual({
       ...open,
       placement,
     });
   }
   expect(
-    BrowserInputSchema.safeParse({ ...open, placement: 'left-bottom' }).success,
+    BrowserInputSchema.safeParse({ ...open, placement: 'right-top' }).success,
   ).toBe(false);
   expect(
     BrowserInputSchema.safeParse({
