@@ -39,6 +39,10 @@ import { handleSelectionShortcut } from '../hooks/useSelectionShortcuts';
 import { handleZoomShortcut } from '../hooks/useZoomKeyboard';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { withCanvasHistoryOwner } from './useUndo';
+import {
+  createFocusModeStore,
+  useFocusModeStore,
+} from '@/features/focus-mode/core/stores/focusMode';
 import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
 
 export interface CanvasSessionOptions {
@@ -65,6 +69,9 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     (!options.main ||
       (isCurrentDocScope(options.signal) &&
         (!registeredMain || mainCanvasSession.read()?.session === session)));
+  const focusMode = options.main
+    ? useFocusModeStore
+    : createFocusModeStore(() => options.document);
   const state = options.main
     ? ownCanvasViewState(options.state, isCurrent)
     : options.state;
@@ -136,7 +143,11 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       redo: () => runHistory(() => options.document.undo.redoAsync()),
     },
     release: () => disposeMountedRenderer?.(),
-    deactivate: () => state.editing.getState().exitEditing(),
+    deactivate() {
+      state.editing.getState().exitEditing();
+      const focus = focusMode.getState();
+      if (focus.frameId !== null) focus.exit();
+    },
     handleKeydown: (event) => {
       if (isInputOwnedEvent(event) || !isCurrent()) return;
       handleSelectionShortcut(event, binding);
@@ -151,10 +162,12 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     document: options.document,
     signal: options.signal,
     binding,
+    focusMode,
     main: options.main ?? false,
     content,
     state: createStateProvider(binding, {
       acceptsCommands: options.acceptsCommands,
+      focusMode,
     }),
     presence: options.presence,
     createRenderCoreEngine: (host: RenderCoreHost, canvas: HTMLCanvasElement) =>
@@ -237,6 +250,7 @@ export interface CanvasSession {
   readonly document: WorkspaceDoc;
   readonly signal: AbortSignal;
   readonly binding: CanvasStateBinding;
+  readonly focusMode: ReturnType<typeof createFocusModeStore>;
   readonly main: boolean;
   readonly content: EditorContentAdapter;
   readonly state: ReturnType<typeof createStateProvider>;

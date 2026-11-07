@@ -16,6 +16,7 @@ import type { CanvasSession } from '../../workspace/canvasSession';
  * (empty, two roots, a slice) changes nothing.
  */
 export function openSelectionInFocus(canvas?: CanvasSession): boolean {
+  if (canvas && !canvas.binding.isCurrent()) return false;
   const ports = canvas?.binding.state ?? mainCanvasViewState;
   const graph = ports.scene.getState().graph;
   if (!graph) return false;
@@ -24,7 +25,7 @@ export function openSelectionInFocus(canvas?: CanvasSession): boolean {
     graph,
   );
   if (frameId === null) return false;
-  useFocusModeStore.getState().enter(frameId);
+  (canvas?.focusMode ?? useFocusModeStore).getState().enter(frameId);
   ports.selection.getState().setSelection([nodeSceneTarget(frameId)]);
   return true;
 }

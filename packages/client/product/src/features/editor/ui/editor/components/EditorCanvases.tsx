@@ -1,4 +1,9 @@
-import { useCallback, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import {
   workSurfacePanes,
   type PaneRect,
@@ -13,11 +18,18 @@ import {
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { SpacePicker } from './SpacePicker';
-import { SplitDropPlaceholder } from './SplitDropPlaceholder';
 import { editorWorkSurfacePanes } from '@/features/editor/core/workspace/useWorkSurfacePanes';
 import { SplitPaneTile } from './SplitPaneTile';
+import { PanelSpaceSurface } from './PanelSpaceSurface';
+import { CanvasOutlet } from './CanvasOutlet';
 import { createPortal } from 'react-dom';
 import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import { getClientHost } from '@/platform';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
 
 /**
  * The window-pinned surface behind the Main opening, offset back by the
@@ -52,6 +64,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
   const tileSlots = useSplitPaneTileSlots();
   const visible = useCanvasSplitGeometry();
+  const { theme } = useTheme();
   const side = editor?.side;
   const mainContent = editor?.mainContent;
   const publishOutlet = editor?.publishOutlet;
@@ -63,6 +76,8 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
     (element: HTMLDivElement | null) => publishOutlet?.('main', element),
     [publishOutlet],
   );
+  const [mainCanvasOutlet, setMainCanvasOutlet] =
+    useState<HTMLDivElement | null>(null);
   const rect =
     visible.width > 0
       ? visible
@@ -85,6 +100,15 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         ),
       };
   const resize = useCanvasSplitResize(panes.contentWidth);
+  const panelSpace = editor?.panelSpace;
+  const borrowedPane = editor?.borrowedMainId
+    ? panelSpace?.find(
+        (pane) =>
+          pane.activeViewId === editor.borrowedMainId &&
+          (editor.layout.maximizedPaneId === null ||
+            editor.layout.maximizedPaneId === pane.id),
+      )
+    : undefined;
   const hidden = !panes.mainVisible;
   const mainLeft = rect.x + panes.main.left;
   const mainTop = rect.y + panes.main.top;
@@ -99,6 +123,8 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
   const pickerShown =
     !side || side.adapter.descriptor.resource.kind === 'tools';
   const mainIsCanvas = panes.mainVisible && !mainContent;
+  const nativeMainCanvas =
+    !mainContent && getClientHost().renderer.kind === 'native';
   const sideIsCanvas = !!side?.adapter.canvasSession;
   const leftCanvas =
     presentation === 'split' && mainIsCanvas && sideIsCanvas && panes.side
@@ -111,7 +137,41 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
     ...(panes.side && !pickerShown ? [panes.side] : []),
   ];
 
-  return (
+  const mainPresentation =
+    !panelSpace || borrowedPane ? (
+      <CanvasOutlet
+        outlet={
+          borrowedPane
+            ? (editor?.outlets.get(borrowedPane.id) ?? null)
+            : mainCanvasOutlet
+        }
+      >
+        <div
+          data-canvas-surface={borrowedPane ? undefined : 'window'}
+          data-native-canvas-cover={nativeMainCanvas || undefined}
+          className={
+            borrowedPane
+              ? 'absolute inset-0'
+              : 'absolute left-0 top-0 h-screen w-screen'
+          }
+          inert={!!mainContent}
+          aria-hidden={!!mainContent || undefined}
+          style={{
+            ...(borrowedPane
+              ? undefined
+              : canvasSurfaceStyle(mainLeft, mainTop, panes.main)),
+            backgroundColor: nativeMainCanvas
+              ? `var(--native-canvas-reveal, ${resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme)})`
+              : undefined,
+            visibility: mainContent ? 'hidden' : undefined,
+          }}
+        >
+          {main}
+        </div>
+      </CanvasOutlet>
+    ) : null;
+
+  const standardPanes = (
     <>
       <div
         role='region'
@@ -126,21 +186,10 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         }}
       >
         {/* The pane is only an opening over the same full-window surface used
-            beneath Tokens. Resizing it never allocates a new Main drawable:
-            the surface is offset back by the opening's own origin, so it stays
-            pinned to the window wherever the opening moves. */}
-        <div
-          data-canvas-surface='window'
-          className='absolute left-0 top-0 h-screen w-screen'
-          inert={!!mainContent}
-          aria-hidden={!!mainContent || undefined}
-          style={{
-            ...canvasSurfaceStyle(mainLeft, mainTop, panes.main),
-            visibility: mainContent ? 'hidden' : undefined,
-          }}
-        >
-          {main}
-        </div>
+        beneath Tokens. Resizing it never allocates a new Main drawable:
+        the surface is offset back by the opening's own origin, so it stays
+        pinned to the window wherever the opening moves. */}
+        <div ref={setMainCanvasOutlet} className='absolute inset-0' />
         <div
           ref={mainOutlet}
           className='absolute inset-0 overflow-hidden'
@@ -167,18 +216,14 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
             }
             ref={outlet}
           >
-            {editor.splitDropPreview ? (
-              <SplitDropPlaceholder side={editor.splitDropPreview} />
-            ) : pickerShown ? (
-              <SpacePicker />
-            ) : null}
+            {pickerShown ? <SpacePicker /> : null}
           </div>
         </div>
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases
-          everywhere but the panes. The frame above rounds its outer corners;
-          this rounds the panes'. Pointer-transparent — the margins are
-          nobody's canvas. */}
+      everywhere but the panes. The frame above rounds its outer corners;
+      this rounds the panes'. Pointer-transparent — the margins are
+      nobody's canvas. */}
       <div
         aria-hidden='true'
         data-pane-tray=''
@@ -197,9 +242,9 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         }}
       />
       {/* Each pane's shadow, cast onto the tray around it. A box shadow is
-          never painted inside its own box, so these transparent boxes over the
-          panes shade only the tray and leave the canvases — and a browser's
-          native page — untouched. */}
+      never painted inside its own box, so these transparent boxes over the
+      panes shade only the tray and leave the canvases — and a browser's
+      native page — untouched. */}
       {holes.map((pane, index) => (
         <div
           key={index}
@@ -250,6 +295,16 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
           </Panel.Provider>
         </div>
       ) : null}
+    </>
+  );
+  return (
+    <>
+      {mainPresentation}
+      {panelSpace ? (
+        <PanelSpaceSurface key={editor.anchor} editor={editor} area={rect} />
+      ) : (
+        standardPanes
+      )}
     </>
   );
 }

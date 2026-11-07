@@ -1,17 +1,18 @@
 import { createPortal } from 'react-dom';
 import { useEditorContentMount } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useMountedPageCanvas } from '@/features/editor/core/hooks/useMountedPageCanvas';
-import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
+import {
+  CanvasSessionProvider,
+  useCanvasSession,
+} from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
-import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
-import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
-import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
-import { EditorCanvasRoot } from './CanvasRoot';
+import { EditorCanvas } from './Canvas';
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useCanvasSessionStatus } from '@/features/editor/core/workspace/useCanvasSessionStatus';
 import { useEmptyCanvasIntroPending } from '@/features/editor/core/hooks/useEmptyCanvasIntroPending';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
+import { CanvasOutlet } from './CanvasOutlet';
 
 export function PageCanvas({
   owned,
@@ -19,6 +20,12 @@ export function PageCanvas({
   owned: ReturnType<typeof createPageCanvasSession>;
 }) {
   const mount = useEditorContentMount();
+  if (mount?.movable)
+    return mount.active ? (
+      <CanvasOutlet outlet={mount.outlet} cover>
+        <MountedPageCanvas owned={owned} />
+      </CanvasOutlet>
+    ) : null;
   return mount ? (
     mount.active && mount.outlet ? (
       createPortal(<MountedPageCanvas owned={owned} />, mount.outlet)
@@ -42,7 +49,6 @@ function AttachedPageCanvas({
 }: {
   owned: ReturnType<typeof createPageCanvasSession>;
 }) {
-  const status = useCanvasSessionStatus(owned.session);
   useUndoSelectionSidecar(
     owned.session.document,
     owned.session.binding,
@@ -51,26 +57,26 @@ function AttachedPageCanvas({
   return (
     <WorkspaceDocProvider value={owned.session.document}>
       <CanvasSessionProvider value={owned.session}>
-        <EditorCanvasRoot>
-          <PageEmptyCanvasIntro />
-          <EditorDropOverlay />
-          <EditorImagePlacer />
-          <TextEditorOverlay />
-          {status.kind === 'fatal' ? (
-            <div
-              role='alert'
-              className='absolute inset-0 z-30 flex items-center justify-center bg-background p-6 text-label'
-            >
-              Canvas unavailable: {status.reason}
-            </div>
-          ) : null}
-        </EditorCanvasRoot>
+        <EditorCanvas>
+          <CanvasPaneDecorations />
+        </EditorCanvas>
       </CanvasSessionProvider>
     </WorkspaceDocProvider>
   );
 }
 
-/** This canvas's own empty-page mark, for its own page. */
-function PageEmptyCanvasIntro() {
-  return useEmptyCanvasIntroPending() ? <EmptyCanvasIntro /> : null;
+/** Empty and unavailable states are scoped to the canvas's current pane. */
+export function CanvasPaneDecorations() {
+  const status = useCanvasSessionStatus(useCanvasSession());
+  const empty = useEmptyCanvasIntroPending();
+  if (status.kind === 'fatal')
+    return (
+      <div
+        role='alert'
+        className='absolute inset-0 z-30 flex items-center justify-center bg-background p-6 text-label'
+      >
+        Canvas unavailable: {status.reason}
+      </div>
+    );
+  return empty ? <EmptyCanvasIntro /> : null;
 }

@@ -111,9 +111,7 @@ export async function openNodesInBrowser(
       maxBytes: input.maxBytes,
     });
     if (!input.openPreview({ html: preview, title: name }))
-      throw new Error(
-        'Could not open the built-in browser beside this canvas.',
-      );
+      throw new Error('Could not open the built-in browser.');
     if (result.warnings.length) {
       const first = result.warnings[0]!;
       notify(

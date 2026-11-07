@@ -146,7 +146,7 @@ import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
 import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import {
@@ -163,6 +163,8 @@ import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureSc
 import { EditorErrorBoundary } from '@/features/editor/ui/status/EditorErrorBoundary';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
+import { WorkspaceSwitchChromeProvider } from '@/features/editor/templates/primary/shell/WorkspaceSwitchChrome';
+import { workspaceRefKey } from '@repo/workspace';
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
 import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
 
@@ -283,7 +285,7 @@ function AppRoutes({
       // mount-effect for the new id without per-effect dependency
       // choreography. The editor opens over the realtime document the server
       // owns, on the session the boundary above has already established.
-      return (
+      const editor = (
         <EditorErrorBoundary
           key={`${route.workspaceId}:${route.conversationId ?? ''}:${route.linkId ?? ''}`}
           onBack={backToDashboard}
@@ -349,6 +351,13 @@ function AppRoutes({
             />
           </WorkspaceRuntimeProvider>
         </EditorErrorBoundary>
+      );
+      return (
+        <WorkspaceSwitchChromeProvider
+          workspaceKey={workspaceRefKey(reference)}
+        >
+          {editor}
+        </WorkspaceSwitchChromeProvider>
       );
     }
     case 'bench':
@@ -433,12 +442,12 @@ function ProductEditorLifetime({
     <EditorTabsProvider
       key={ownerId}
       ownerId={ownerId}
-      createCanvas={(workspaceId, pageId, title, reference) =>
+      createCanvas={(workspaceId, pageId, title, reference, paneId = 'side') =>
         restoreWorkspaceCanvasContent(
           {
             descriptor: {
               viewId: crypto.randomUUID(),
-              paneId: 'side',
+              paneId,
               resource: {
                 kind: 'canvas',
                 key: workspaceId + ':' + pageId,

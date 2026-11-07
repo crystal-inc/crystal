@@ -33,47 +33,82 @@ async function dragTab(
   ]);
 }
 const spaces = () => screen.queryByRole('group', { name: 'Spaces' });
-const activeTab = (tabs: ReturnType<Awaited<ReturnType<typeof renderTwoPages>>['tabs']>) => {
+const dockCard = (side: 'left' | 'right') =>
+  document.querySelector(`[data-space-dock-target="${side}"]`);
+const activeTab = (
+  tabs: ReturnType<Awaited<ReturnType<typeof renderTwoPages>>['tabs']>,
+) => {
   const snapshot = tabs.getSnapshot();
   return snapshot.tabs.find((tab) => tab.id === snapshot.activeTabId);
 };
 
 describe('dragging a tab onto one half of the canvas', () => {
+  it('uses the release position when a single pointer move starts the drag', async () => {
+    const { user, space, tabs, doc } = await renderTwoPages();
+    act(() =>
+      space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
+    );
+    const target = within(strip()).getByRole('tab', { name: 'Page 2' });
+    const release = { clientX: 750, clientY: 400 };
+    await user.pointer([
+      { keys: '[MouseLeft>]', target, coords: { clientX: 40, clientY: 20 } },
+      { coords: release },
+      { keys: '[/MouseLeft]', coords: release },
+    ]);
+    expect(activeTab(tabs())?.resource).toMatchObject({
+      kind: 'split',
+      primary: { kind: 'canvas', pageId: doc.getPages()[0]!.id },
+    });
+  });
+
   it('splits the view on screen with an inactive page dropped on the right', async () => {
     const { user, space, tabs, doc, createCanvas } = await renderTwoPages();
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
-    await dragTab(user, 'Page 2', { clientX: 900, clientY: 400 });
-    // The page on screen moves aside to show the split the drop opens; no
-    // overlay is drawn over it.
-    await waitFor(() => expect(space().splitDropPreview).toBe('right'));
-    expect(document.querySelector('[data-split-drop-preview]')).toBeNull();
+    await dragTab(user, 'Page 2', { clientX: 750, clientY: 400 });
+    await waitFor(() =>
+      expect(dockCard('right')?.hasAttribute('data-space-dock-hit')).toBe(true),
+    );
+    expect(dockCard('left')?.classList.contains('bg-white')).toBe(true);
+    expect(dockCard('right')?.classList.contains('bg-white')).toBe(true);
+    expect(space().panelSpace).toBeNull();
     await user.pointer({ keys: '[/MouseLeft]' });
-    expect(space().splitDropPreview).toBeNull();
+    expect(dockCard('right')).toBeNull();
 
     const [page1, page2] = doc.getPages();
-    expect(createCanvas).toHaveBeenCalledExactlyOnceWith(
+    expect(createCanvas).toHaveBeenNthCalledWith(
+      1,
+      doc.id,
+      page1!.id,
+      'Page 1',
+      undefined,
+      'space-1',
+    );
+    expect(createCanvas).toHaveBeenNthCalledWith(
+      2,
       doc.id,
       page2!.id,
       'Page 2',
       undefined,
+      'space-2',
     );
     expect(activeTab(tabs())?.resource).toMatchObject({
       kind: 'split',
       primary: { kind: 'canvas', pageId: page1!.id },
       mainSide: 'left',
+      panelSpace: true,
     });
     expect(useActivePageStore.getState().activePageId).toBe(page1!.id);
-    expect(space().sidePane?.tabs[0]?.adapter.descriptor.resource.kind).toBe(
-      'canvas',
-    );
+    expect(space().panelSpace?.map((pane) => pane.tabs[0]?.title)).toEqual([
+      'Page 1',
+      'Page 2',
+    ]);
     // The split is a space on the right; both pages keep their own tabs.
     expect(
       within(spaces()!).getByRole('tab', { name: 'Page 1 · Page 2' }),
     ).toBeTruthy();
     expect(within(strip()).getAllByRole('tab')).toHaveLength(3);
-    expect(document.querySelector('[data-split-drop-preview]')).toBeNull();
   });
 
   it('puts Main on the right when a page is dropped on the left half', async () => {
@@ -81,13 +116,16 @@ describe('dragging a tab onto one half of the canvas', () => {
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
-    await dragTab(user, 'Page 2', { clientX: 200, clientY: 400 });
+    await dragTab(user, 'Page 2', { clientX: 250, clientY: 400 });
     await user.pointer({ keys: '[/MouseLeft]' });
     expect(activeTab(tabs())?.resource).toMatchObject({
       kind: 'split',
-      mainSide: 'right',
+      panelSpace: true,
     });
-    expect(space().mainSide).toBe('right');
+    expect(space().panelSpace?.map((pane) => pane.tabs[0]?.title)).toEqual([
+      'Page 2',
+      'Page 1',
+    ]);
     expect(
       within(spaces()!).getByRole('tab', { name: 'Page 2 · Page 1' }),
     ).toBeTruthy();
@@ -98,36 +136,112 @@ describe('dragging a tab onto one half of the canvas', () => {
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
-    await dragTab(user, 'Page 1', { clientX: 100, clientY: 400 });
-    // The page moves to the left; the empty half opens on the right.
-    await waitFor(() => expect(space().splitDropPreview).toBe('right'));
+    await dragTab(user, 'Page 1', { clientX: 250, clientY: 400 });
+    await waitFor(() =>
+      expect(dockCard('left')?.hasAttribute('data-space-dock-hit')).toBe(true),
+    );
+    const source = within(strip()).getByRole('tab', {
+      name: 'Page 1',
+      selected: true,
+    });
+    expect(source.classList.contains('text-app-label-muted')).toBe(true);
+    expect(
+      source
+        .closest('[data-strip-detached]')
+        ?.getAttribute('data-strip-detached'),
+    ).toBe('copy');
     await user.pointer({ keys: '[/MouseLeft]' });
+    expect(
+      within(strip()).getByRole('tab', { name: 'Page 1', selected: false }),
+    ).toBe(source);
     expect(activeTab(tabs())?.resource).toMatchObject({
       kind: 'split',
       mainSide: 'left',
     });
-    expect(createCanvas).not.toHaveBeenCalled();
-    // Nothing chosen yet, but the empty half is on screen.
-    expect(space().sidePane).toBeUndefined();
-    expect(space().sidePaneShown).toBe(true);
+    expect(createCanvas).toHaveBeenCalledOnce();
+    expect(
+      space().panelSpace?.map(
+        (pane) => pane.tabs[0]?.adapter.descriptor.resource.kind,
+      ),
+    ).toEqual(['canvas', 'tools']);
   });
 
   it('abandons a pending split drop on Escape', async () => {
-    const { user, space, createCanvas } = await renderTwoPages();
+    const { user, space, tabs, createCanvas } = await renderTwoPages();
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
-    await dragTab(user, 'Page 2', { clientX: 900, clientY: 400 });
-    await waitFor(() => expect(space().splitDropPreview).toBe('right'));
+    await dragTab(user, 'Page 2', { clientX: 750, clientY: 400 });
+    await waitFor(() =>
+      expect(dockCard('right')?.hasAttribute('data-space-dock-hit')).toBe(true),
+    );
     await user.keyboard('{Escape}');
-    await user.pointer({ keys: '[/MouseLeft]' });
+    const dragged = within(strip()).getByRole('tab', { name: 'Page 2' });
+    await user.pointer({ keys: '[/MouseLeft]', target: dragged });
     expect(createCanvas).not.toHaveBeenCalled();
     expect(spaces()).toBeNull();
-    expect(space().splitDropPreview).toBeNull();
+    expect(dockCard('right')).toBeNull();
+    expect(activeTab(tabs())?.title).toBe('Page 1');
+    await user.click(dragged);
+    expect(activeTab(tabs())?.title).toBe('Page 2');
+  });
+
+  it('keeps the ordinary page when the tab is released between the dock cards', async () => {
+    const { user, space, tabs, createCanvas } = await renderTwoPages();
+    act(() =>
+      space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
+    );
+    await dragTab(user, 'Page 2', { clientX: 500, clientY: 400 });
+    expect(dockCard('left')).not.toBeNull();
+    expect(dockCard('right')?.hasAttribute('data-space-dock-hit')).toBe(false);
+    await user.pointer({ keys: '[/MouseLeft]' });
+    expect(createCanvas).not.toHaveBeenCalled();
+    expect(activeTab(tabs())?.resource.kind).toBe('canvas');
+    expect(spaces()).toBeNull();
   });
 });
 
 describe('a split is a place of its own', () => {
+  it('does not lift a whole Space when its titlebar tab is dragged', async () => {
+    const { user, space, tabs } = await renderTwoPages();
+    act(() => {
+      space().openEmptySpace();
+      space().openEmptySpace();
+    });
+    const spaceTabs = within(spaces()!).getAllByRole('tab');
+    expect(spaceTabs).toHaveLength(2);
+    const before = tabs().getSnapshot().tabs;
+    await user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: spaceTabs[0]!,
+        coords: { clientX: 40, clientY: 20 },
+      },
+      { coords: { clientX: 60, clientY: 40 } },
+      { coords: { clientX: 750, clientY: 400 } },
+    ]);
+    expect(document.querySelector('[data-space-tab-lifted]')).toBeNull();
+    await user.pointer({
+      keys: '[/MouseLeft]',
+      coords: { clientX: 750, clientY: 400 },
+    });
+    expect(tabs().getSnapshot().tabs).toEqual(before);
+  });
+
+  it('opens a page beside the current page in a managed Space from the page menu', async () => {
+    const { user, space } = await renderTwoPages();
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(strip()).getByRole('tab', { name: 'Page 2' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    expect(space().panelSpace?.map((pane) => pane.tabs[0]?.title)).toEqual([
+      'Page 1',
+      'Page 2',
+    ]);
+  });
   it('shows a page alone from its tab and both views from the split tab', async () => {
     const { user, space } = await renderTwoPages();
     act(() => space().open(sideView('docs', 'Agentic docs')));

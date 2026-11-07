@@ -19,8 +19,9 @@ use super::request::{
 use super::{
     compute_node_export_geometry, export_encoded_format, parent_world_matrix,
     region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
-    ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
-    PREVIEW_JPEG_QUALITY, SelectionExportRequest, selection_export_bounds, outward_device_geometry,
+    ExportRequestId, ExportStatus, NodeExportRequest, RegionExportFormat, RegionExportRequest,
+    EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG, PREVIEW_JPEG_QUALITY, SelectionExportRequest,
+    selection_export_bounds, outward_device_geometry,
 };
 use crate::export::framing::ExportFraming;
 use crate::render::engine::frame::remaining_budget_ms;
@@ -223,15 +224,17 @@ impl RenderState {
     /// editor viewport or modifiers. Like node export it produces no bytes and
     /// waits its turn — drive the job with [`RenderState::export_step`].
     ///
-    /// Encodes JPEG at [`PREVIEW_JPEG_QUALITY`]. This is the PREVIEW bake:
-    /// `background_rgb` makes it opaque BY CONTRACT (there is no alpha to keep) and
-    /// it is displayed at dashboard-card size, so a lossless encoder would buy
-    /// nothing and cost 15–19 ms of deflate — in the one phase of an export that
-    /// cannot be divided across frames. The format is fixed HERE rather than taken
-    /// from the caller so no preview decision can reach `export_node`, where the
-    /// format and quality are the user's.
+    /// Default opaque JPEG bake for dashboard previews.
     pub fn begin_region_export(&mut self, request: RegionExportRequest) -> ExportRequestId {
-        self.accept_export(ExportRequest::Region(request), Modifiers::new())
+        self.begin_region_export_with_format(request, RegionExportFormat::Jpeg)
+    }
+
+    pub fn begin_region_export_with_format(
+        &mut self,
+        request: RegionExportRequest,
+        format: RegionExportFormat,
+    ) -> ExportRequestId {
+        self.accept_export(ExportRequest::Region(request, format), Modifiers::new())
     }
 
     /// Put `request` at the back of the export queue — and, when nothing is ahead
@@ -272,7 +275,9 @@ impl RenderState {
                     ExportRequest::Node(request) => {
                         self.node_export_start(&shapes, &accepted.modifiers, *request)
                     }
-                    ExportRequest::Region(request) => self.region_export_start(*request),
+                    ExportRequest::Region(request, format) => {
+                        self.region_export_start(*request, *format)
+                    }
                     ExportRequest::Selection(request) => self.selection_export_start(&shapes, &accepted.modifiers, request),
                 }
             };
@@ -428,7 +433,11 @@ impl RenderState {
     }
 
     /// The region twin of [`RenderState::node_export_start`].
-    fn region_export_start(&self, request: RegionExportRequest) -> Option<ExportStart> {
+    fn region_export_start(
+        &self,
+        request: RegionExportRequest,
+        format: RegionExportFormat,
+    ) -> Option<ExportStart> {
         let background_rgb = request.background_rgb;
         let geometry = region_export_geometry(request)?;
         if background_rgb > 0x00ff_ffff {
@@ -436,11 +445,17 @@ impl RenderState {
         }
         let base = Matrix::translate((geometry.offset_x, geometry.offset_y))
             * Matrix::scale((geometry.factor, geometry.factor));
-        let clear = Color::from_rgb(
-            ((background_rgb >> 16) & 0xff) as u8,
-            ((background_rgb >> 8) & 0xff) as u8,
-            (background_rgb & 0xff) as u8,
-        );
+        let (clear, format) = match format {
+            RegionExportFormat::Jpeg => (
+                Color::from_rgb(
+                    ((background_rgb >> 16) & 0xff) as u8,
+                    ((background_rgb >> 8) & 0xff) as u8,
+                    (background_rgb & 0xff) as u8,
+                ),
+                EXPORT_FORMAT_JPEG,
+            ),
+            RegionExportFormat::TransparentPng => (Color::TRANSPARENT, EXPORT_FORMAT_PNG),
+        };
         Some(ExportStart {
             roots: ExportRootSelection::Document,
             // The preview bake never observes live gesture overlays.
@@ -453,7 +468,7 @@ impl RenderState {
             },
             paint_scale: geometry.factor,
             clear,
-            format: EXPORT_FORMAT_JPEG,
+            format,
             quality: PREVIEW_JPEG_QUALITY,
         })
     }
@@ -1348,7 +1363,7 @@ impl RenderState {
     }
 
     /// ENCODE — atomic. A codec cannot be divided, which is exactly why the
-    /// preview bake encodes JPEG (2–4 ms) rather than PNG (15–19 ms).
+    /// default preview bake encodes JPEG (2–4 ms, versus 15–19 ms for PNG).
     ///
     /// The surface is TAKEN, so it is released here rather than at
     /// terminalization: it is budgeted GPU memory the tile pool is charged for

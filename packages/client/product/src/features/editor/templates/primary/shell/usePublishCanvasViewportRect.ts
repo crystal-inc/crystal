@@ -14,6 +14,7 @@ export function usePublishCanvasViewportRect(
   const editor = useEditorSpace();
   const session = useOptionalCanvasSession();
   const split = editor?.sidePaneShown ?? false;
+  const paneOwnsMain = editor?.borrowedMainId != null;
   const mainSide = editor?.mainSide ?? 'left';
   const publishWorkArea = editor?.publishWorkArea;
   const layoutOwner = editor?.layoutOwner;
@@ -30,6 +31,7 @@ export function usePublishCanvasViewportRect(
         if (session && !session.binding.isCurrent()) return;
         const { x, y, width, height } = surface.getBoundingClientRect();
         publishWorkArea?.({ x, y, width, height });
+        if (paneOwnsMain) return;
         const layout = layoutOwner?.getSnapshot();
         const maximized = split && layout?.maximizedPaneId === 'side';
         // Main is always a pane NESTED in the work area, inset on every side;
@@ -69,6 +71,14 @@ export function usePublishCanvasViewportRect(
         window.removeEventListener('resize', publish);
       };
     },
-    [dockedLeadingInset, split, mainSide, publishWorkArea, session, layoutOwner],
+    [
+      dockedLeadingInset,
+      split,
+      paneOwnsMain,
+      mainSide,
+      publishWorkArea,
+      session,
+      layoutOwner,
+    ],
   );
 }
