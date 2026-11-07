@@ -1,0 +1,31 @@
+import type { WorkspaceSummary } from '@repo/workspace';
+import { useAppThemeStore } from '@/shared/stores/theme';
+import { workspacePreviewBackgroundColor } from '@/features/workspace-preview/workspacePreviewBackground';
+import { workspaceDateLabel, workspaceLocationLabel } from './labels';
+import { WorkspacePreviewImage } from './WorkspacePreviewImage';
+
+/** A file as one row of a list: a small preview, its name, where and when. */
+export function WorkspaceListRowContent({
+  workspace,
+}: {
+  workspace: WorkspaceSummary;
+}) {
+  const theme = useAppThemeStore((state) => state.theme);
+  return (
+    <>
+      <WorkspacePreviewImage
+        key={theme}
+        workspaceId={workspace.id}
+        className='relative h-8 w-12 shrink-0 overflow-hidden rounded-md shadow-[var(--app-contour-shadow)]'
+        style={{ backgroundColor: workspacePreviewBackgroundColor(theme) }}
+        imageClassName='absolute inset-0 size-full object-contain'
+      />
+      <span className='min-w-0 flex-1 truncate text-section-label font-medium text-foreground'>
+        {workspace.name}
+      </span>
+      <span className='shrink-0 truncate text-label text-foreground-subtle'>
+        {workspaceLocationLabel(workspace)} · {workspaceDateLabel(workspace)}
+      </span>
+    </>
+  );
+}

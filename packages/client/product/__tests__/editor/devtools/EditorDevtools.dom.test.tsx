@@ -242,6 +242,7 @@ describe('EditorDevtools', () => {
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
     const autocompleteTab = screen.getByRole('tab', { name: 'Autocomplete' });
     const animationsTab = screen.getByRole('tab', { name: 'Animations' });
+    const onboardingTab = screen.getByRole('tab', { name: 'Onboarding' });
     performanceTab.focus();
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowRight' });
@@ -257,20 +258,24 @@ describe('EditorDevtools', () => {
     expect(document.activeElement).toBe(animationsTab);
 
     fireEvent.keyDown(animationsTab, { key: 'ArrowRight' });
+    expect(onboardingTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(onboardingTab);
+
+    fireEvent.keyDown(onboardingTab, { key: 'ArrowRight' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowLeft' });
-    expect(animationsTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(animationsTab);
+    expect(onboardingTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(onboardingTab);
 
-    fireEvent.keyDown(animationsTab, { key: 'Home' });
+    fireEvent.keyDown(onboardingTab, { key: 'Home' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'End' });
-    expect(animationsTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(animationsTab);
+    expect(onboardingTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(onboardingTab);
   });
 
   it('turns the autocomplete propagation measurement flag on and off from its tab', async () => {

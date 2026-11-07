@@ -6,7 +6,5 @@ import type { ReactNode } from 'react';
  * second heading directly under the section's own.
  */
 export function SectionEmpty({ children }: { children: ReactNode }) {
-  return (
-    <p className='text-section-label text-foreground-muted'>{children}</p>
-  );
+  return <p className='text-section-label text-foreground-muted'>{children}</p>;
 }

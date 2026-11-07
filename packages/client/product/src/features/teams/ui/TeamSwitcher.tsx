@@ -41,38 +41,15 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
   const blocked =
     selection.isPending || selection.isError || selection.isSelecting;
   return (
-    <div className='px-1 pb-3 pt-2'>
+    <div className='min-w-0'>
       <ContextMenu appearance='toolbar'>
         <ContextMenu.ButtonTrigger
           label={`Switch team: ${selection.isPending ? 'Loading teams…' : name}`}
           disabled={selection.isSelecting}
-          className='flex min-h-14 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+          className='flex h-9 min-w-0 max-w-full items-center gap-1 rounded-lg px-2 text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
         >
-          <span
-            aria-hidden='true'
-            className='flex size-8 shrink-0 items-center justify-center rounded-lg bg-app-control text-label font-semibold text-foreground'
-          >
-            {selected ? (
-              selected.name.slice(0, 1).toUpperCase()
-            ) : (
-              <Folder size={16} />
-            )}
-          </span>
-          <span className='min-w-0 flex-1'>
-            <span className='block truncate text-label font-semibold text-foreground'>
-              {selection.isPending ? 'Loading teams…' : name}
-            </span>
-            <span className='mt-0.5 block text-caption text-foreground-muted'>
-              {selected
-                ? shared
-                  ? 'Team'
-                  : hosted
-                    ? 'Connected projects'
-                    : 'Local projects'
-                : selectedTeamId
-                  ? 'Team projects'
-                  : 'Your personal files'}
-            </span>
+          <span className='min-w-0 truncate text-title font-semibold text-foreground'>
+            {selection.isPending ? 'Loading teams…' : name}
           </span>
           <ChevronDown
             size={14}
@@ -94,11 +71,7 @@ function WorkspaceSwitcher({ teamId }: { teamId?: TeamId | null }) {
           </ContextMenu.Item>
           <ContextMenu.Separator />
           <p className='px-3 py-2 text-caption font-medium text-foreground-muted'>
-            {shared
-              ? 'Your teams'
-              : hosted
-                ? 'Connected projects'
-                : 'On this device'}
+            {shared ? 'Your teams' : hosted ? 'Connected projects' : 'Teams'}
           </p>
           {selection.teams.map((team) => (
             <ContextMenu.Item

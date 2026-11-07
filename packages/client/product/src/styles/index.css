@@ -586,6 +586,12 @@
   /* The container a split work surface's panes sit in — and the tab merged
      into it. A breath off the white bar, so the container still reads. */
   --app-split-tray-bg: #ffffff;
+  /* color.bg.subtle — a raised card inside a tray (a pane's active tab). */
+  --app-subtle-bg: #fafafa;
+  /* shadow.raised — a surface lifted off a white one (the chat's prompt). */
+  --app-raised-shadow:
+    0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
+    0 6px 16px -2px rgb(0 0 0 / 0.06);
   /* The tray an AI prompt card rests on, showing beneath it. */
   --app-prompt-tray-bg: #fafafa;
   /* Tight on purpose: the tray margin it falls on is only a few px wide. */
@@ -724,15 +730,15 @@
 .dark {
   color-scheme: dark;
   /* Background */
-  --bg: #101010;
-  --bg-secondary: #151515;
-  --bg-tertiary: #222222;
+  --bg: #111111;
+  --bg-secondary: #1a1a1a;
+  --bg-tertiary: #242424;
 
   /* Surface (panels, cards) */
   --surface: rgba(255, 255, 255, 0.06);
   --surface-hover: rgba(255, 255, 255, 0.1);
   --surface-active: rgba(255, 255, 255, 0.14);
-  --surface-elevated: #222222;
+  --surface-elevated: #242424;
 
   /* Primary */
   --primary: #6b8aff;
@@ -750,9 +756,9 @@
 
   /* Foreground (text) */
   --foreground: #e8e8e8;
-  --foreground-secondary: #d1d1d1;
-  --foreground-muted: #b8b8b8;
-  --foreground-subtle: #a8a8a8;
+  --foreground-secondary: #bdbdbd;
+  --foreground-muted: #9a9a9a;
+  --foreground-subtle: #9a9a9a;
 
   /* Borders */
   --border: rgba(255, 255, 255, 0.1);
@@ -787,7 +793,7 @@
     0 0 0 1px var(--app-work-surface-contour),
     0 0 0 2px color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
     0 0 0 3.5px color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
-  --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
+  --app-toolbar-active-bg: #303030;
   --page-group-bg: var(--panel-input-bg);
   --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: color-mix(
@@ -808,43 +814,54 @@
   --page-group-orange: #f08a5c;
   --page-group-purple: #9b7fff;
 
-  /* App chrome (dark) — same roles, inverted ramp. */
-  --app-shell-bg: #101010;
-  --app-surface-bg: #151515;
-  --app-control-bg: #2b2b2d;
-  --app-split-tray-bg: #202022;
-  --app-prompt-tray-bg: #1a1a1c;
+  /* App chrome (dark) — the Crystal UI Dark tokens, the same scale as the
+     dashboard: the shell and the panels are gray.900 (`color.bg.app`,
+     `color.bg.surface`), the canvas stays `color.bg.canvas` (gray.850, see
+     DARK_WORK_SURFACE_COLOR), the tray holding it is a step lighter
+     (gray.825), a recessed well is gray.950 and anything floating is
+     `color.bg.raised`. */
+  --app-shell-bg: #1a1a1a;
+  --app-surface-bg: #1a1a1a;
+  --app-control-bg: #303030;
+  /* A step lighter than the canvas (gray.850), as white sits over #fafafa in
+     light: the pane tray and the page tab merged into it. */
+  --app-split-tray-bg: #2a2a2a;
+  --app-subtle-bg: #242424;
+  --app-raised-shadow:
+    0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
+    0 6px 16px -2px rgb(0 0 0 / 0.4);
+  --app-prompt-tray-bg: #111111;
   --app-split-pane-shadow:
     0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
-  --app-control-hover-bg: #343436;
-  --app-tile-bg: var(--app-control-bg);
-  --app-menu-fg: #dedede;
-  --app-menu-selected-bg: #2b2b2d;
+  --app-control-hover-bg: #3d3d3d;
+  --app-tile-bg: #242424;
+  --app-menu-fg: #bdbdbd;
+  --app-menu-selected-bg: #303030;
   --app-row-hover-bg: #242424;
-  --app-inverted-bg: #2b2b2d;
+  --app-inverted-bg: #303030;
   --app-inverted-foreground: #ffffff;
   --app-ink: #e8e8e8;
-  --app-label-muted: #a8a8a8;
+  --app-label-muted: #9a9a9a;
   --app-label-faint: #6b6b6b;
 
   /* Glass */
-  --glass-bg: rgba(21, 21, 21, 0.93);
-  /* See light-theme block for what this drives. */
-  --glass-surface-rgb: 21 21 21;
-  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-bg: rgba(36, 36, 36, 0.94);
+  /* See light-theme block for what this drives: floating glass is `color.bg.raised`. */
+  --glass-surface-rgb: 36 36 36;
+  --glass-border: rgba(255, 255, 255, 0.1);
   --glass-shadow:
     0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.12),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --glass-blur: 20px;
 
   /* Panel (floating, opaque over the native canvas) */
-  --panel-bg: #151515;
-  --panel-border: rgba(255, 255, 255, 0.14);
+  --panel-bg: #1a1a1a;
+  --panel-border: rgba(255, 255, 255, 0.1);
   --panel-shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.1),
     0 8px 20px rgba(0, 0, 0, 0.15), 0 24px 48px rgba(0, 0, 0, 0.2);
-  --panel-separator: rgba(255, 255, 255, 0.1);
-  --panel-input-bg: #2b2b2d;
+  --panel-separator: rgba(255, 255, 255, 0.06);
+  --panel-input-bg: #242424;
 
   /* See light block. Inverted to a light cool tone so inactive pins stay
      visible on the dark panel; the same arm/cap/dot color-mix ratios apply. */
@@ -866,9 +883,24 @@
     0 2px 8px rgba(107, 138, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
 
-/* Auth keeps the shell's neutral styling with pure white highlights and quieter
-   fields. Scope the palette so editor controls keep their own surface colors. */
+/* Auth screens follow the design's Crystal UI Light / Dark tokens (the "Welcome"
+   screens in the auth design): bg.subtle page, raised white surfaces with a soft
+   two-step shadow, inverse primary action. `--auth-*` are those token values;
+   the `--color-*` overrides keep shared notices and dialogs in the same palette.
+   Scoped so editor controls keep their own surface colors. */
 .auth-screen {
+  --auth-bg: #fafafa; /* color.bg.subtle */
+  --auth-surface: #ffffff; /* color.bg.surface */
+  --auth-control: #f2f2f2; /* ThemeSwitch track */
+  --auth-text: #111111; /* color.text.primary */
+  --auth-text-tertiary: #5e5e5e; /* color.text.tertiary */
+  --auth-placeholder: rgb(0 0 0 / 0.6); /* color.text.placeholder */
+  --auth-inverse: #111111; /* color.bg.inverse */
+  --auth-on-inverse: #ffffff; /* color.text.on-inverse */
+  --auth-shadow: 0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
+  --auth-shadow-raised:
+    0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
+    0 6px 16px -2px rgb(0 0 0 / 0.06);
   --color-app-shell: #ffffff;
   --color-app-control: #ffffff;
   --color-app-ink: #111318;
@@ -884,6 +916,18 @@
 }
 
 .dark .auth-screen {
+  --auth-bg: #111111;
+  --auth-surface: #1a1a1a;
+  --auth-control: #303030;
+  --auth-text: #e8e8e8;
+  --auth-text-tertiary: #9a9a9a;
+  --auth-placeholder: rgb(255 255 255 / 0.5);
+  --auth-inverse: #e8e8e8;
+  --auth-on-inverse: #111111;
+  --auth-shadow: 0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
+  --auth-shadow-raised:
+    0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
+    0 6px 16px -2px rgb(0 0 0 / 0.4);
   --color-app-shell: #101010;
   --color-app-control: #1a1a1a;
   --color-app-ink: #ffffff;
@@ -894,4 +938,100 @@
   --color-border: #333333;
   --color-primary-foreground: #101010;
   --color-surface-hover: #232323;
+}
+
+/* In-editor onboarding, drawn over the canvas. Values are the Crystal UI design tokens the
+   onboarding is designed with (Light / Dark), named after their token. */
+.onboarding-surface {
+  --onboarding-surface: #ffffff; /* color.bg.surface */
+  --onboarding-chip: #f4f4f4; /* color.bg.app */
+  --onboarding-hover: rgb(0 0 0 / 0.04); /* color.bg.hover */
+  --onboarding-text: #111111; /* color.text.primary */
+  --onboarding-text-secondary: #3d3d3d; /* color.text.secondary */
+  --onboarding-text-tertiary: #5e5e5e; /* color.text.tertiary */
+  --onboarding-border-subtle: rgb(0 0 0 / 0.06); /* color.border.subtle */
+  --onboarding-inverse: #111111; /* color.bg.inverse */
+  --onboarding-on-inverse: #ffffff; /* color.text.on-inverse */
+  --onboarding-focus: #3550e0; /* color.border.focus, color.primary.solid */
+  --onboarding-on-focus: #ffffff; /* color.primary.on */
+  --onboarding-shadow: 0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
+}
+
+.dark .onboarding-surface {
+  --onboarding-surface: #1a1a1a;
+  --onboarding-chip: #111111;
+  --onboarding-hover: rgb(255 255 255 / 0.06);
+  --onboarding-text: #e8e8e8;
+  --onboarding-text-secondary: #bdbdbd;
+  --onboarding-text-tertiary: #9a9a9a;
+  --onboarding-border-subtle: rgb(255 255 255 / 0.06);
+  --onboarding-inverse: #e8e8e8;
+  --onboarding-on-inverse: #111111;
+  --onboarding-focus: #6b8aff;
+  --onboarding-on-focus: #111111;
+  --onboarding-shadow: 0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+/* The workspace dashboard, built to its design: the Crystal UI tokens it is drawn with (Light /
+   Dark), named after their token. The prompt's tray and the shared contour shadow are mapped onto
+   the same values so the composer reads as part of this surface. */
+.dashboard-surface {
+  --dashboard-bg-app: #f4f4f4; /* color.bg.app */
+  --dashboard-bg-subtle: #fafafa; /* color.bg.subtle */
+  --dashboard-surface: #ffffff; /* color.bg.surface */
+  --dashboard-control: #e8e8e8; /* color.bg.control */
+  --dashboard-well: #f4f4f4; /* color.bg.well */
+  --dashboard-raised: #ffffff; /* color.bg.raised */
+  --dashboard-mark: #f2f3f5;
+  --dashboard-raised-hover: #f4f4f4;
+  --dashboard-field: #f4f4f4; /* a text field on a card */
+  --dashboard-border-subtle: rgb(0 0 0 / 0.06); /* color.border.subtle */
+  --dashboard-danger: #b91c1c; /* color.danger.text */
+  --dashboard-success-bg: #f0fdf4; /* color.success.bg */
+  --dashboard-success: #15803d; /* color.success.text */
+  --dashboard-warning-bg: #fffbeb; /* color.warning.bg */
+  --dashboard-warning: #b45309; /* color.warning.text */
+  --dashboard-shadow-raised:
+    0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
+    0 6px 16px -2px rgb(0 0 0 / 0.06);
+  --dashboard-hover: rgb(0 0 0 / 0.04); /* color.bg.hover */
+  --dashboard-inverse: #111111; /* color.bg.inverse */
+  --dashboard-on-inverse: #ffffff; /* color.text.on-inverse */
+  --dashboard-text: #111111; /* color.text.primary */
+  --dashboard-text-secondary: #3d3d3d; /* color.text.secondary */
+  --dashboard-text-tertiary: #5e5e5e; /* color.text.tertiary */
+  --dashboard-shadow:
+    0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06); /* shadow.ring + shadow.drop */
+  --app-prompt-tray-bg: var(--dashboard-well);
+  --app-surface-bg: var(--dashboard-raised);
+  --app-contour-shadow: var(--dashboard-shadow);
+}
+
+.dark .dashboard-surface {
+  --dashboard-bg-app: #1a1a1a; /* the shell, as the editor's: the tray sits a step lighter */
+  --dashboard-bg-subtle: #242424; /* the tray, as the editor's work surface */
+  --dashboard-surface: #2a2a2a; /* cards on the tray */
+  --dashboard-control: #303030;
+  --dashboard-well: #1f1f1f; /* insets on the tray */
+  --dashboard-raised: #303030;
+  --dashboard-mark: #2b2b2b;
+  --dashboard-raised-hover: #383838;
+  --dashboard-field: #1f1f1f;
+  --dashboard-border-subtle: rgb(255 255 255 / 0.06);
+  --dashboard-danger: #f87171;
+  --dashboard-success-bg: #052e16;
+  --dashboard-success: #4ade80;
+  --dashboard-warning-bg: #451a03;
+  --dashboard-warning: #fbbf24;
+  --dashboard-shadow-raised:
+    0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
+    0 6px 16px -2px rgb(0 0 0 / 0.4);
+  --dashboard-hover: rgb(255 255 255 / 0.06);
+  --dashboard-inverse: #e8e8e8;
+  --dashboard-on-inverse: #111111;
+  --dashboard-text: #e8e8e8;
+  --dashboard-text-secondary: #bdbdbd;
+  --dashboard-text-tertiary: #9a9a9a;
+  --dashboard-shadow:
+    0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }

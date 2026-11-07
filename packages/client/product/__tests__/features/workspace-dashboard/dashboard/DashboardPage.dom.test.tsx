@@ -130,9 +130,16 @@ describe('Dashboard page', () => {
       name: 'Account menu',
     });
     expect(within(account).getByText('test@crystal.local')).toBeTruthy();
-    // No route title in the bar: the page's first section IS its title.
+    // No route title in the bar: the prompt's question titles the page, and
+    // Recents is a section under it.
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Recents' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: /^hi\b.*what are we designing today\?/i,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Recents' }),
     ).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).toBeNull();
   });
@@ -186,11 +193,80 @@ describe('Dashboard page', () => {
       name: 'Dashboard navigation',
     });
 
+    const home = within(sidebar).getByRole('button', { name: 'Home' });
+    expect(home.getAttribute('aria-current')).toBe('page');
     const recents = within(sidebar).getByRole('button', { name: 'Recents' });
-    expect(recents.getAttribute('aria-current')).toBe('page');
+    expect(recents.getAttribute('aria-current')).toBeNull();
+    expect(
+      within(sidebar).queryByRole('button', { name: 'Favorites' }),
+    ).toBeNull();
     const launch = await within(sidebar).findByRole('button', {
       name: 'Launch',
     });
     expect(launch.getAttribute('aria-current')).toBeNull();
+  });
+
+  it('pages Recents with arrows that are live only when there is more', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listWorkspaces = vi.fn(async (query) =>
+      query.kind === 'recent'
+        ? ['A', 'B', 'C', 'D', 'E', 'F'].map((name) =>
+            workspace(name.toLowerCase(), `File ${name}`),
+          )
+        : [],
+    );
+    const user = userEvent.setup();
+
+    renderDashboard(fake.catalog);
+    const recents = await screen.findByRole('region', { name: 'Recents' });
+    await within(recents).findByText('File A');
+    const back = within(recents).getByRole('button', {
+      name: 'Previous recent files',
+    }) as HTMLButtonElement;
+    const forward = within(recents).getByRole('button', {
+      name: 'Next recent files',
+    }) as HTMLButtonElement;
+    expect(back.disabled).toBe(true);
+    expect(forward.disabled).toBe(false);
+    expect(within(recents).queryByText('File E')).toBeNull();
+
+    await user.click(forward);
+    expect(within(recents).getByText('File E')).toBeTruthy();
+    expect(within(recents).queryByText('File A')).toBeNull();
+    expect(forward.disabled).toBe(true);
+    expect(back.disabled).toBe(false);
+  });
+
+  it('keeps both arrows inert when every recent file fits', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listWorkspaces = vi.fn(async (query) =>
+      query.kind === 'recent' ? [workspace('atlas', 'Atlas')] : [],
+    );
+
+    renderDashboard(fake.catalog);
+    const recents = await screen.findByRole('region', { name: 'Recents' });
+    await within(recents).findByText('Atlas');
+    for (const name of ['Previous recent files', 'Next recent files'])
+      expect(
+        (within(recents).getByRole('button', { name }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+  });
+
+  it('offers quick actions under Recents on the home screen', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listWorkspaces = vi.fn(async () => []);
+
+    renderDashboard(fake.catalog);
+    const actions = await screen.findByRole('list', { name: 'Quick actions' });
+    expect(
+      within(actions).getByRole('button', { name: /New file/ }),
+    ).toBeTruthy();
+    expect(
+      await within(actions).findByRole('button', { name: /New project/ }),
+    ).toBeTruthy();
+    expect(
+      within(actions).getByRole('button', { name: /Import a file/ }),
+    ).toBeTruthy();
   });
 });

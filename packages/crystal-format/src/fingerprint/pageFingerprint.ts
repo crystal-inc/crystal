@@ -1,11 +1,10 @@
-import { fontTupleKey, hasComponent, scanTextNodeFonts } from '@repo/engine/nodes';
+import { fontTupleKey, hasComponent, scanTextNodeFonts, type BaseNode } from '@repo/engine/nodes';
 import { serializeTokenStore } from '@repo/engine/tokens';
 import { canonicalJsonStringify, sha256 } from '@repo/shared';
 import { PAGE_PREVIEW_PRESET, pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
 import { canonicalString } from '../model/canonical';
-import { emptyDocument, parentKey } from '../model/document';
-import type { CrystalAttrValue, CrystalDocument, CrystalNode } from '../model/types';
-import { fromSceneGraph } from '../scene/fromWorkspace';
+import type { CrystalAttrValue, CrystalNode } from '../model/types';
+import { crystalNodeFromBaseNode } from '../scene/nodeConversion';
 
 /**
  * The version of what a page preview is a picture OF. Folded into every
@@ -17,22 +16,64 @@ export const PAGE_PREVIEW_VERSION = 1;
 /** The workspace surface a fingerprint reads — nothing that a view or a peer owns. */
 export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts'>;
 
+/** What one node contributes to a fingerprint. */
+interface NodeReading {
+  /** Digest of the node's printed form (`{ id, type, parentId, attrs, text }`). */
+  readonly digest: string;
+  readonly candidates: readonly string[];
+  readonly usesTokens: boolean;
+  readonly fontKeys: readonly string[];
+}
+
+type FingerprintGraph = NonNullable<ReturnType<PageFingerprintWorkspace['getPage']>>['sceneGraph'];
+
 /**
- * A digest of each node's printed form, memoised per immutable node value. A
- * `CrystalNode` is never mutated, so a digest stays valid for the value's life;
- * the weak key releases it with the node (cache-lifecycle: owner-keyed weak cache).
+ * Each node's reading, memoised per immutable scene-graph node value.
+ *
+ * Owner and validity: the graph hands out a new `BaseNode` whenever any of the
+ * node's components change and the same object while it does not, so the
+ * printed form is a function of that object — except a text node's body, which
+ * is edited in place and therefore keyed by its body revision as well. The weak
+ * key releases a reading with its node (cache-lifecycle: owner-keyed weak cache).
+ * It used to be keyed by the projected `CrystalNode`, which every call built
+ * afresh, so nothing was ever reused and each call re-printed every node.
  */
-const nodeDigests = new WeakMap<CrystalNode, string>();
+const nodeReadings = new WeakMap<BaseNode, { readonly textRevision: unknown; readonly reading: NodeReading }>();
+
+function readNode(graph: FingerprintGraph, base: BaseNode): NodeReading {
+  const textRevision = base.type === 'text' ? graph.getTextBodyRevision(base.id) : null;
+  const cached = nodeReadings.get(base);
+  if (cached && cached.textRevision === textRevision) return cached.reading;
+  const node = crystalNodeFromBaseNode(base, '');
+  const { attrs } = node;
+  const candidates: string[] = [];
+  if (attrs.ofSet !== undefined || attrs.of !== undefined) {
+    collectStrings(attrs.ofSet, candidates);
+    collectStrings(attrs.of, candidates);
+    collectStrings(attrs.overrides, candidates);
+    collectStrings(attrs.props, candidates);
+  }
+  const reading: NodeReading = {
+    digest: nodeDigest(node),
+    candidates,
+    usesTokens:
+      attrs.bind !== undefined ||
+      attrs.themes !== undefined ||
+      overridesBindToken(attrs.overrides) ||
+      textBindsToken(node.text),
+    fontKeys:
+      node.text === null
+        ? []
+        : scanTextNodeFonts(base).map((font) => fontTupleKey(font.family, font.weight, font.italic)),
+  };
+  nodeReadings.set(base, { textRevision, reading });
+  return reading;
+}
 
 function nodeDigest(node: CrystalNode): string {
-  let digest = nodeDigests.get(node);
-  if (digest === undefined) {
-    digest = sha256(
-      canonicalString({ id: node.id, type: node.type, parentId: node.parentId, attrs: node.attrs, text: node.text }),
-    );
-    nodeDigests.set(node, digest);
-  }
-  return digest;
+  return sha256(
+    canonicalString({ id: node.id, type: node.type, parentId: node.parentId, attrs: node.attrs, text: node.text }),
+  );
 }
 
 /** What a subtree contributes to a fingerprint, beyond its own node digests. */
@@ -93,11 +134,10 @@ function textBindsToken(value: unknown): boolean {
 
 /**
  * One fingerprinting pass. Everything that is the same for every page of the
- * call — page projections, referenced-set readings, the token digest and the
+ * call — referenced-set readings, the token digest and the
  * registered fonts — is read once and shared; nothing outlives the call.
  */
 class FingerprintRun {
-  private readonly projections = new Map<string, CrystalDocument>();
   private readonly setReadings = new Map<string, SubtreeReading | null>();
   private tokenDigest: string | undefined;
   private fonts: readonly { readonly key: string; readonly digest: string }[] | undefined;
@@ -145,58 +185,32 @@ class FingerprintRun {
     return `pf1:${sha256(canonicalJsonStringify(payload))}`;
   }
 
-  private projection(pageId: string): CrystalDocument | null {
-    let doc = this.projections.get(pageId);
-    if (doc === undefined) {
-      const page = this.workspace.getPage(pageId);
-      if (!page) return null;
-      doc = fromSceneGraph(page.sceneGraph, pageId, emptyDocument());
-      this.projections.set(pageId, doc);
-    }
-    return doc;
-  }
-
   /** The page's roots (`rootId === null`) or one subtree, in pre-order. */
   private readSubtree(pageId: string, rootId: string | null): SubtreeReading | null {
-    const doc = this.projection(pageId);
     const graph = this.workspace.getPage(pageId)?.sceneGraph;
-    if (!doc || !graph) return null;
+    if (!graph) return null;
     const digests: string[] = [];
     const candidates: string[] = [];
     const fontKeys = new Set<string>();
     let usesTokens = false;
-    const visit = (node: CrystalNode): void => {
-      digests.push(nodeDigest(node));
-      const { attrs } = node;
-      if (
-        attrs.bind !== undefined ||
-        attrs.themes !== undefined ||
-        overridesBindToken(attrs.overrides) ||
-        textBindsToken(node.text)
-      )
-        usesTokens = true;
-      if (attrs.ofSet !== undefined || attrs.of !== undefined) {
-        collectStrings(attrs.ofSet, candidates);
-        collectStrings(attrs.of, candidates);
-        collectStrings(attrs.overrides, candidates);
-        collectStrings(attrs.props, candidates);
-      }
-      if (node.text !== null) {
-        const base = graph.getNode(node.id);
-        if (base) for (const font of scanTextNodeFonts(base)) fontKeys.add(fontTupleKey(font.family, font.weight, font.italic));
-      }
-      for (const childId of doc.childOrder.get(parentKey(pageId, node.id)) ?? []) {
-        const child = doc.nodes.get(childId);
+    const visit = (node: BaseNode): void => {
+      const reading = readNode(graph, node);
+      digests.push(reading.digest);
+      usesTokens ||= reading.usesTokens;
+      for (const candidate of reading.candidates) candidates.push(candidate);
+      for (const fontKey of reading.fontKeys) fontKeys.add(fontKey);
+      for (const childId of graph.getChildIds(node.id)) {
+        const child = graph.getNode(childId);
         if (child) visit(child);
       }
     };
     if (rootId === null) {
-      for (const id of doc.childOrder.get(parentKey(pageId, null)) ?? []) {
-        const node = doc.nodes.get(id);
+      for (const id of graph.getChildIds(null)) {
+        const node = graph.getNode(id);
         if (node) visit(node);
       }
     } else {
-      const root = doc.nodes.get(rootId);
+      const root = graph.getNode(rootId);
       if (!root) return null;
       visit(root);
     }

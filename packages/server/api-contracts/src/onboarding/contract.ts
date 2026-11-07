@@ -27,6 +27,8 @@ export const OnboardingDiscoverySourceSchema = z.enum([
   'friends_colleagues',
   'youtube',
   'product_hunt',
+  'newsletter',
+  'search',
   'other',
 ]);
 export const OnboardingWorkContextSchema = z.enum([

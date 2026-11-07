@@ -17,6 +17,8 @@ export interface PrintOptions {
   readonly collapse?: (node: CrystalNode) => boolean;
   /** Restrict to these pages, printed in the given order (default: all, in document order). */
   readonly pageIds?: readonly string[];
+  /** Leave out the `<Tokens>` and `<Themes>` sections (a reader that already holds them). */
+  readonly omitTokens?: boolean;
 }
 
 const ATTR_ORDER: ReadonlyMap<string, number> = new Map(ATTR_SPECS.map((spec, index) => [spec.attr, index]));
@@ -101,8 +103,10 @@ export function print(doc: CrystalDocument, options: PrintOptions = {}): string 
 
 function printWithReferences(doc: CrystalDocument, options: PrintOptions): string {
   let out = `<Crystal version="1" baseFontSize=${printAttrValue(doc.baseFontSize)}>\n`;
-  out += printTokenSets(doc.tokenSets, '  ');
-  out += printThemes(doc.themeGroups, '  ');
+  if (!options.omitTokens) {
+    out += printTokenSets(doc.tokenSets, '  ');
+    out += printThemes(doc.themeGroups, '  ');
+  }
   const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;
   for (const page of pages) {
     const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;

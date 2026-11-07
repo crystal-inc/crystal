@@ -12,7 +12,10 @@ import type {
   TokenSetStatus,
 } from '@repo/engine/tokens';
 
-export type InactiveReason = 'set-disabled' | 'set-reference-only' | 'path-not-enabled';
+export type InactiveReason =
+  | 'set-disabled'
+  | 'set-reference-only'
+  | 'path-not-enabled';
 
 export interface EffectiveTokenEntry {
   readonly token: MaterializedToken;
@@ -48,7 +51,9 @@ export function deriveEffectiveTokens(
   const narrowed =
     input.filterSetId === null
       ? undefined
-      : input.orderedSets.find((candidate) => candidate.id === input.filterSetId);
+      : input.orderedSets.find(
+          (candidate) => candidate.id === input.filterSetId,
+        );
 
   if (narrowed === undefined) {
     const entries: EffectiveTokenEntry[] = [];
@@ -85,7 +90,8 @@ export function deriveEffectiveTokens(
       setName: narrowed.name,
       applicable: inactiveReason === null,
       inactiveReason,
-      shadowedBy: winner !== undefined && winner.id !== narrowed.id ? winner.name : null,
+      shadowedBy:
+        winner !== undefined && winner.id !== narrowed.id ? winner.name : null,
     };
   });
 }

@@ -70,7 +70,7 @@ function fontsourceId(family: string): string {
 }
 
 function toManifestEntry(font: FontEntry): FontManifestEntry {
-  const id = fontsourceId(font.family);
+  const id = font.id ?? fontsourceId(font.family);
   return {
     family: font.family,
     weights: font.weights,

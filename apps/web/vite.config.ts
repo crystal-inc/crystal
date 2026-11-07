@@ -48,7 +48,8 @@ export default defineConfig({
     port: currentDevStack().webPort,
     strictPort: true,
     // Match native development: macOS FSEvents can miss workspace edits.
-    watch: { useFsEvents: false },
+    // Polling refused explicitly: chokidar turns `useFsEvents: false` into stat polling on macOS.
+    watch: { useFsEvents: false, usePolling: false },
   },
   resolve: {
     dedupe: ['react', 'react-dom'],

@@ -1085,6 +1085,8 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
     const { pickFiles } = await import('../../_setup/clientHost');
     const { ProjectPage } =
       await import('@/features/workspace-dashboard/projects/ProjectPage');
+    const { DashboardBarActions } =
+      await import('@/features/workspace-dashboard');
     let release!: (value: Awaited<ReturnType<typeof pickFiles>>) => void;
     pickFiles.mockImplementationOnce(
       () =>
@@ -1100,6 +1102,14 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
           <button onClick={() => setLink('another-parent-link')}>
             Change acquired link
           </button>
+          {/* The project's importers are in the dashboard bar's Import menu. */}
+          <DashboardBarActions
+            route={{
+              screen: 'project',
+              projectId: 'project' as import('@repo/workspace').ProjectId,
+              linkId: link,
+            }}
+          />
           <ProjectPage
             projectId={'project' as import('@repo/workspace').ProjectId}
             linkId={link}
@@ -1107,6 +1117,10 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
         </>
       );
     }
+    const openImports = async () =>
+      f.user.click(
+        await screen.findByRole('button', { name: /^Import into / }),
+      );
     const f = fixture(
       <RouterProvider>
         <Parent />
@@ -1133,6 +1147,7 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
     };
     f.handlers.set('catalog/workspaces/create', () => metadata);
     f.handlers.set('catalog/workspaces/get', () => metadata);
+    await openImports();
     await f.user.click(
       await screen.findByRole('button', { name: 'Import .crystal' }),
     );
@@ -1163,6 +1178,8 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
       }),
     );
     if (ending === 'link retirement') {
+      // A new link starts the menu's importers afresh, closed.
+      await openImports();
       await screen.findByRole('button', { name: 'Import .crystal' });
       expect(
         f.calls.some((call) => call.path === 'catalog/workspaces/create'),
@@ -2449,16 +2466,20 @@ function ProjectCreationControl({
   );
 }
 
-it('Drafts imports a file as a personal draft and other personal collections offer no import', async () => {
+it('Drafts imports a file as a personal draft and other personal collections keep the same Import into Drafts', async () => {
   vi.stubGlobal('File', NodeFile);
   const { pickFiles } = await import('../../_setup/clientHost');
   const { PersonalCollectionPage } =
     await import('@/features/workspace-dashboard/personal/PersonalCollectionPage');
+  const { DashboardBarActions } =
+    await import('@/features/workspace-dashboard/dashboard/components/BarActions');
+  // A collection's importers live in the action bar's Import menu, not in the page.
   function Collections() {
     const [kind, setKind] = useState<'drafts' | 'shared-with-me'>('drafts');
     return (
       <>
         <button onClick={() => setKind('shared-with-me')}>Show shared</button>
+        <DashboardBarActions route={{ screen: kind }} />
         <PersonalCollectionPage kind={kind} />
       </>
     );
@@ -2485,16 +2506,16 @@ it('Drafts imports a file as a personal draft and other personal collections off
   };
   f.handlers.set('catalog/workspaces/create', () => metadata);
   f.handlers.set('catalog/workspaces/get', () => metadata);
-  const collection = await screen.findByRole('region', {
-    name: 'Drafts file collection',
-  });
+  await screen.findByRole('region', { name: 'Drafts file collection' });
+  await f.user.click(screen.getByRole('button', { name: 'Import' }));
+  const menu = await screen.findByRole('dialog', { name: 'Import a file' });
   for (const name of [
     'Import .fig',
     'Import .penpot',
     'Import .crystal',
     'Import from web',
   ])
-    expect(within(collection).getByRole('button', { name })).toBeTruthy();
+    expect(within(menu).getByRole('button', { name })).toBeTruthy();
   const file = new NodeFile(
     [new Uint8Array(await seededBundleBytes())],
     'Imported.crystal',
@@ -2519,5 +2540,12 @@ it('Drafts imports a file as a personal draft and other personal collections off
   f.handlers.set('catalog/projects/list', () => ({ items: [], next: null }));
   await f.user.click(screen.getByRole('button', { name: 'Show shared' }));
   await screen.findByRole('region', { name: 'Shared with me file collection' });
-  expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
+  // The bar keeps its Import on every page, still into Drafts: Shared with me
+  // is no place a new file could go.
+  await f.user.click(screen.getByRole('button', { name: 'Import' }));
+  expect(
+    within(
+      await screen.findByRole('dialog', { name: 'Import a file' }),
+    ).getByText('Into Drafts'),
+  ).toBeTruthy();
 });

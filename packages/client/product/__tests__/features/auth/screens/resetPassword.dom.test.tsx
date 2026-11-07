@@ -30,6 +30,7 @@ describe('ResetPasswordScreen', () => {
     );
 
     await user.type(screen.getByLabelText('New password'), NEW_PASSWORD);
+    await user.type(screen.getByLabelText('Repeat new password'), NEW_PASSWORD);
     await user.click(screen.getByRole('button', { name: 'Reset password' }));
 
     await waitFor(() =>
@@ -54,6 +55,10 @@ describe('ResetPasswordScreen', () => {
 
     await user.type(
       screen.getByLabelText('New password'),
+      'yet another passphrase',
+    );
+    await user.type(
+      screen.getByLabelText('Repeat new password'),
       'yet another passphrase',
     );
     await user.click(screen.getByRole('button', { name: 'Reset password' }));

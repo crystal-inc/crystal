@@ -63,6 +63,12 @@ export interface GeometryDependencyIndex {
   readonly outgoing: ReadonlyMap<string, readonly GeometryDependencyEdge[]>;
   readonly depthByNodeId: ReadonlyMap<string, number>;
   readonly documentOrderByNodeId: ReadonlyMap<string, number>;
+  /**
+   * Each indexed node's {@link geometryEdgeSignature} when the index was
+   * built: what its own edges were derived from. Absent on an index that
+   * predates it, which then fails closed on every non-neutral edit.
+   */
+  readonly edgeSignatureByNodeId?: ReadonlyMap<string, string>;
 }
 
 export interface GeometryDependencyGraph extends GeometryDependencyIndex {
@@ -208,6 +214,37 @@ const EDGE_NEUTRAL_COMPONENTS: ReadonlySet<keyof NodeComponents> = new Set<
 ]);
 
 /**
+ * Components whose edit can change edges only through what
+ * {@link geometryEdgeSignature} reads. A `gap`, a padding, an alignment, a
+ * min/max bound or a text run leaves the node's signature — and so every edge
+ * it takes part in — exactly as it was.
+ */
+const SIGNATURE_GOVERNED_COMPONENTS: ReadonlySet<keyof NodeComponents> =
+  new Set<keyof NodeComponents>(['children', 'layoutChild', 'text']);
+
+/**
+ * Everything about ONE node that {@link collectGeometryDependencies} derives
+ * that node's edges from, given unchanged topology: whether it holds children,
+ * whether it reads them (Flex or auto-fit), its Flex direction and sizing, its
+ * participation in its parent's flow and whether it carries text. Two nodes
+ * with the same signature under the same parent and children get the same
+ * edges.
+ */
+export function geometryEdgeSignature(node: BaseNode): string {
+  const children = node.components.children;
+  const flex = children?.flexLayout;
+  return [
+    children ? 'c' : '-',
+    containerReadsChildren(node) ? 'r' : '-',
+    flex
+      ? `${flex.direction}:${flex.sizing.horizontal}:${flex.sizing.vertical}`
+      : '-',
+    node.components.layoutChild?.participation === 'absolute' ? 'a' : '-',
+    hasComponent(node, 'text') ? 't' : '-',
+  ].join('|');
+}
+
+/**
  * Whether `touched` components of `node` leave every edge of `index` exact,
  * given unchanged topology. A text edit keeps its node's edges while the node
  * still has text exactly when the index gave it text edges.
@@ -218,6 +255,16 @@ export function touchesPreserveGeometryDependencies(
   touched: ReadonlySet<keyof NodeComponents> | undefined,
 ): boolean {
   if (!node || !touched || touched.size === 0) return false;
+  const signature = index.edgeSignatureByNodeId?.get(node.id);
+  if (
+    signature !== undefined &&
+    [...touched].every(
+      (key) =>
+        EDGE_NEUTRAL_COMPONENTS.has(key) ||
+        SIGNATURE_GOVERNED_COMPONENTS.has(key),
+    )
+  )
+    return geometryEdgeSignature(node) === signature;
   for (const key of touched) {
     if (EDGE_NEUTRAL_COMPONENTS.has(key)) continue;
     if (key !== 'text') return false;
@@ -247,6 +294,7 @@ function collectGeometryDependencies(
     rootIds,
   );
   const edges: GeometryDependencyEdge[] = [];
+  const signatures = new Map<string, string>();
   // Each node is visited once and each child has one parent, so every edge is
   // added exactly once; the arguments are fresh literals owned by the edge.
   const addEdge = (
@@ -260,6 +308,7 @@ function collectGeometryDependencies(
 
   for (const parentId of nodeIds) {
     const parent = read.getNode(parentId);
+    if (parent) signatures.set(parentId, geometryEdgeSignature(parent));
     if (!parent?.components.children) continue;
     for (const axis of ['inline', 'block'] as const) {
       addEdge(
@@ -369,7 +418,7 @@ function collectGeometryDependencies(
     }
   }
 
-  return { nodeIds, depthByNodeId, documentOrderByNodeId, edges };
+  return { nodeIds, depthByNodeId, documentOrderByNodeId, edges, signatures };
 }
 
 function outgoingEdges(
@@ -396,9 +445,14 @@ export function buildGeometryDependencyIndex(
   read: GeometryReadView,
   rootIds: readonly string[] = read.getRootIds(),
 ): GeometryDependencyIndex {
-  const { depthByNodeId, documentOrderByNodeId, edges } =
+  const { depthByNodeId, documentOrderByNodeId, edges, signatures } =
     collectGeometryDependencies(read, rootIds);
-  return { outgoing: outgoingEdges(edges), depthByNodeId, documentOrderByNodeId };
+  return {
+    outgoing: outgoingEdges(edges),
+    depthByNodeId,
+    documentOrderByNodeId,
+    edgeSignatureByNodeId: signatures,
+  };
 }
 
 /** Document order is a page root's ordinal times this, plus the node's place in it. */
@@ -421,6 +475,7 @@ export class GeometryDependencyForest {
   private readonly depthByNodeId = new Map<string, number>();
   private readonly documentOrderByNodeId = new Map<string, number>();
   private readonly rootByNodeId = new Map<string, string>();
+  private readonly edgeSignatureByNodeId = new Map<string, string>();
   private readonly membersByRoot = new Map<string, readonly string[]>();
   private readonly ordinalByRoot = new Map<string, number>();
   private nextOrdinal = 0;
@@ -428,6 +483,7 @@ export class GeometryDependencyForest {
     outgoing: this.outgoing,
     depthByNodeId: this.depthByNodeId,
     documentOrderByNodeId: this.documentOrderByNodeId,
+    edgeSignatureByNodeId: this.edgeSignatureByNodeId,
   };
 
   static build(read: GeometryReadView): GeometryDependencyForest {
@@ -457,6 +513,7 @@ export class GeometryDependencyForest {
         this.depthByNodeId.delete(nodeId);
         this.documentOrderByNodeId.delete(nodeId);
         this.rootByNodeId.delete(nodeId);
+        this.edgeSignatureByNodeId.delete(nodeId);
       }
       this.membersByRoot.delete(rootId);
     }
@@ -470,8 +527,10 @@ export class GeometryDependencyForest {
         ordinal = this.nextOrdinal++;
         this.ordinalByRoot.set(rootId, ordinal);
       }
-      const { nodeIds, depthByNodeId, documentOrderByNodeId, edges } =
+      const { nodeIds, depthByNodeId, documentOrderByNodeId, edges, signatures } =
         collectGeometryDependencies(read, [rootId]);
+      for (const [nodeId, signature] of signatures)
+        this.edgeSignatureByNodeId.set(nodeId, signature);
       for (const nodeId of nodeIds) {
         this.depthByNodeId.set(nodeId, depthByNodeId.get(nodeId)!);
         this.documentOrderByNodeId.set(
@@ -572,7 +631,7 @@ export function buildGeometryDependencyGraph(
   compareCodeUnits: (left: string, right: string) => number,
   rootIds: readonly string[] = read.getRootIds(),
 ): GeometryDependencyGraph {
-  const { nodeIds, depthByNodeId, documentOrderByNodeId, edges } =
+  const { nodeIds, depthByNodeId, documentOrderByNodeId, edges, signatures } =
     collectGeometryDependencies(read, rootIds);
   const { tasks, bottomUpRank, topDownRank } = orderedTasks(
     nodeIds,
@@ -610,6 +669,7 @@ export function buildGeometryDependencyGraph(
     outgoing: outgoingEdges(sortedEdges),
     depthByNodeId,
     documentOrderByNodeId,
+    edgeSignatureByNodeId: signatures,
   };
 }
 
@@ -641,6 +701,13 @@ export function planGeometryWorklist(
   graph: GeometryDependencyIndex,
   invalidations: readonly GeometryInvalidationFact[],
   compareCodeUnits: (left: string, right: string) => number,
+  /**
+   * Whether the closure follows this edge. Omitted, every edge is followed —
+   * the complete static closure. The projection passes a gate that defers a
+   * container's descent into its children until the container is known to
+   * change their inputs (see {@link SceneGeometryProjection}).
+   */
+  follows?: (edge: GeometryDependencyEdge) => boolean,
 ): readonly GeometryQuantityRef[] {
   if (invalidations.length === 0) return [];
   const queued = new Map<string, GeometryQuantityRef>();
@@ -662,6 +729,7 @@ export function planGeometryWorklist(
     for (const edge of graph.outgoing.get(taskKey(current)) ?? []) {
       const key = taskKey(edge.to);
       if (queued.has(key)) continue;
+      if (follows !== undefined && !follows(edge)) continue;
       queued.set(key, edge.to);
       pending.push(edge.to);
     }

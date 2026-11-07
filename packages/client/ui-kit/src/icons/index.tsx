@@ -73,6 +73,7 @@ import {
   NumberedListLeft as IconoirNumberedListLeft,
   OpenNewWindow as IconoirOpenNewWindow,
   Page as IconoirPage,
+  EmptyPage as IconoirEmptyPage,
   Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
   Pin as IconoirPin,
@@ -102,6 +103,7 @@ import {
   SidebarExpand as IconoirSidebarExpand,
   Square as IconoirSquare,
   SquareDashed as IconoirSquareDashed,
+  Sparks as IconoirSparks,
   Star as IconoirStar,
   Strikethrough as IconoirStrikethrough,
   SubmitDocument as IconoirSubmitDocument,
@@ -119,6 +121,12 @@ import {
   WarningTriangle as IconoirWarningTriangle,
   WrapText as IconoirWrapText,
   Xmark as IconoirXmark,
+  X as IconoirXLogo,
+  Rocket as IconoirRocket,
+  Youtube as IconoirYoutube,
+  Mail as IconoirMail,
+  AppWindow as IconoirAppWindow,
+  SkipNext as IconoirSkipNext,
 } from 'iconoir-react';
 import { Play as IconoirPlaySolid } from 'iconoir-react/solid';
 
@@ -282,6 +290,7 @@ export const Download = createIcon(IconoirDownload, 'Download');
 export const Eye = createIcon(IconoirEye, 'Eye');
 export const EyeOff = createIcon(IconoirEyeClosed, 'EyeOff');
 export const File = createIcon(IconoirPage, 'File');
+export const FileBlank = createIcon(IconoirEmptyPage, 'FileBlank');
 export const FileUp = createIcon(IconoirSubmitDocument, 'FileUp');
 export const Folder = createIcon(IconoirFolder, 'Folder');
 export const FlipHorizontal2 = createIcon(IconoirFlip, 'FlipHorizontal2');
@@ -402,6 +411,7 @@ export const SquareDashedBottom = createIcon(
   IconoirSquareDashed,
   'SquareDashedBottom',
 );
+export const Sparks = createIcon(IconoirSparks, 'Sparks');
 export const Star = createIcon(IconoirStar, 'Star');
 export const Store = createIcon(IconoirShop, 'Store');
 export const Strikethrough = createIcon(IconoirStrikethrough, 'Strikethrough');
@@ -415,8 +425,50 @@ export const User = createIcon(IconoirUser, 'User');
 export const ViewColumns2 = createIcon(IconoirViewColumns2, 'ViewColumns2');
 export const WrapText = createIcon(IconoirWrapText, 'WrapText');
 export const X = createIcon(IconoirXmark, 'X');
+/** The X (formerly Twitter) brand mark — not a close icon; that is `X`. */
+export const XLogo = createIcon(IconoirXLogo, 'XLogo');
+export const Rocket = createIcon(IconoirRocket, 'Rocket');
+export const Youtube = createIcon(IconoirYoutube, 'Youtube');
+export const Mail = createIcon(IconoirMail, 'Mail');
+export const AppWindow = createIcon(IconoirAppWindow, 'AppWindow');
+export const SkipNext = createIcon(IconoirSkipNext, 'SkipNext');
 
 // --- Corner Radius Icons ---
+
+/**
+ * Compose: a sheet open at one corner with a pen writing into it — "start
+ * something new to write", the new-chat glyph. Iconoir has no such mark, so it
+ * is drawn here on the same 24 grid, round caps and joins.
+ */
+export function Compose({
+  size = 16,
+  strokeWidth = 1.5,
+  className,
+  ...rest
+}: {
+  size?: number;
+  strokeWidth?: number;
+  className?: string;
+  'aria-hidden'?: boolean | 'true' | 'false';
+}): JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={strokeWidth}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      className={className}
+      {...rest}
+    >
+      <path d='M11 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4' />
+      <path d='M17.6 4.4a1.9 1.9 0 0 1 2.7 2.7L12.5 15l-3.5 1 1-3.5z' />
+    </svg>
+  );
+}
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 

@@ -1,23 +1,20 @@
-import {
-  CrystalMark,
-  embossedMarkStyle,
-} from '@/shared/components/CrystalMark';
-import { useAppThemeStore } from '@/shared/stores/theme';
+import { useCallback } from 'react';
+import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { mountEmptyCanvasMark } from '@/features/editor/core/empty-canvas/mountEmptyCanvasMark';
 
-/** Decorative first-use mark layered over a newly-created empty page. */
+/**
+ * The first-use mark of a newly-created empty page. It is drawn BY THE RENDERER, into this
+ * canvas's own scene, rather than laid over the canvas in the DOM: on the native host the renderer
+ * paints under the webview, so a DOM mark would sit above every selection, marquee and creation
+ * preview. This element only holds the mark's lifetime: mounted, the mark is on the canvas;
+ * unmounted, it is gone.
+ */
 export function EmptyCanvasIntro() {
-  const theme = useAppThemeStore((state) => state.theme);
-  return (
-    <div
-      aria-hidden='true'
-      data-empty-canvas-intro=''
-      className='pointer-events-none absolute inset-0 z-10 flex items-center justify-center'
-    >
-      <CrystalMark
-        solid
-        className='h-auto w-[clamp(160px,31vw,250px)]'
-        style={embossedMarkStyle(theme)}
-      />
-    </div>
+  const session = useCanvasSession();
+  const attach = useCallback(
+    (element: HTMLSpanElement | null) =>
+      element ? mountEmptyCanvasMark(session) : undefined,
+    [session],
   );
+  return <span ref={attach} hidden data-empty-canvas-intro='' />;
 }

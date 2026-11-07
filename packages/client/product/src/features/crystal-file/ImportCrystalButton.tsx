@@ -14,7 +14,6 @@ export function ImportCrystalButton({
   importer,
   disabled = false,
 }: ImportCrystalButtonProps) {
-  const { pending } = importer;
   return (
     <>
       <Button
@@ -29,6 +28,22 @@ export function ImportCrystalButton({
           Cancel import
         </Button>
       ) : null}
+      <CrystalImportOutcome importer={importer} disabled={disabled} />
+    </>
+  );
+}
+
+/**
+ * What an import came to — a created file to recover, or warnings to accept before opening it —
+ * for a flow that has no button of its own on the page (a drop).
+ */
+export function CrystalImportOutcome({
+  importer,
+  disabled = false,
+}: ImportCrystalButtonProps) {
+  const { pending } = importer;
+  return (
+    <>
       {importer.incomplete ? (
         <CommittedWorkspaceRecovery
           error={importer.incomplete}
@@ -37,7 +52,8 @@ export function ImportCrystalButton({
         />
       ) : null}
       {pending ? (
-        <div className='flex flex-col gap-2'>
+        // An import's outcome: keeps a closed import menu showing it.
+        <div data-import-outcome className='flex flex-col gap-2'>
           <ImportWarningsSummary
             warnings={pending.warnings.map((entry) => entry.reason)}
           />

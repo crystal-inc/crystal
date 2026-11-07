@@ -17,7 +17,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
-import { SettingsScreen } from '@/features/settings/SettingsScreen';
+import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
+import { TrayWindow } from '@/shared/app-shell/layouts/TrayWindow';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
 import { useAppThemeStore } from '@/shared/stores/theme';
@@ -60,7 +61,11 @@ afterEach(() => {
 function RouteSurface() {
   const { route } = useNavigation();
   return route.screen === 'settings' ? (
-    <SettingsScreen section={route.section} returnTo={route.returnTo} />
+    // The app draws Settings in the dashboard's window; its account row is what Settings needs.
+    <TrayWindow label='Settings' sidebar={<AccountMenu appearance='sidebar' />}>
+      <SettingsBar returnTo={route.returnTo} />
+      <SettingsPage section={route.section} />
+    </TrayWindow>
   ) : (
     <>
       <h1>{route.screen}</h1>
@@ -90,26 +95,23 @@ function renderSettings(
   return userEvent.setup();
 }
 describe('Settings navigation and account menu', () => {
-  it('opens through the compact account menu and returns to the editor after changing sections', async () => {
+  it('opens through the compact account menu as one page and returns to the editor', async () => {
     const user = renderSettings('/editor/workspace-1');
     await user.click(screen.getByRole('button', { name: 'Account menu' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Settings' }));
     expect(
-      await screen.findByRole('heading', { name: 'Profile' }),
+      await screen.findByRole('heading', { level: 1, name: 'Settings' }),
     ).toBeTruthy();
-    await user.click(
-      within(
-        screen.getByRole('navigation', { name: 'Settings navigation' }),
-      ).getByRole('button', { name: 'Appearance' }),
-    );
-    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
-    expect(window.location.pathname).toBe('/settings/appearance');
-    await user.click(
-      within(
-        screen.getByRole('navigation', { name: 'Settings navigation' }),
-      ).getByRole('button', { name: 'Agents' }),
-    );
-    expect(window.location.pathname).toBe('/settings/agents');
+    // One page: every section stands under the others, with no navigation of its own.
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Profile' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Appearance' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('navigation', { name: 'Settings navigation' }),
+    ).toBeNull();
     const agents = screen.getByRole('region', { name: 'Agents' });
     expect(
       within(agents).getByRole('heading', {
@@ -117,30 +119,18 @@ describe('Settings navigation and account menu', () => {
       }),
     ).toBeTruthy();
     expect(within(agents).queryByRole('button')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
     expect(window.location.pathname).toBe('/editor/workspace-1');
     expect(screen.getByRole('heading', { name: 'editor' })).toBeTruthy();
   });
-  it('changes appearance immediately and keeps the choice while navigating', async () => {
+  it('changes appearance immediately with the appearance switch', async () => {
     const user = renderSettings('/settings/appearance');
-    await user.click(screen.getByRole('button', { name: 'Light' }));
+    const light = screen.getByRole('radio', { name: 'Light appearance' });
+    await user.click(light);
     expect(document.documentElement.classList.contains('dark')).toBe(false);
-    expect(
-      screen
-        .getByRole('button', { name: 'Light' })
-        .getAttribute('aria-pressed'),
-    ).toBe('true');
-    const nav = screen.getByRole('navigation', { name: 'Settings navigation' });
-    await user.click(within(nav).getByRole('button', { name: 'Profile' }));
-    await user.click(within(nav).getByRole('button', { name: 'Appearance' }));
-    expect(
-      screen
-        .getByRole('button', { name: 'Light' })
-        .getAttribute('aria-pressed'),
-    ).toBe('true');
-    expect(useAppThemeStore.getState().preference).toBe('light');
-    const saved = JSON.parse(localStorage.getItem('app-theme')!);
-    expect(saved.state.preference).toBe('light');
+    expect(light.getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('radio', { name: 'Dark appearance' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
   it('updates the account identity after saving the name', async () => {
     const user = renderSettings();
@@ -323,7 +313,7 @@ describe('Settings navigation and account menu', () => {
         .hasAttribute('disabled'),
     ).toBe(true);
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('heading', { name: 'Profile' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
   });
   it('refreshes the confirmed email on window focus while Crystal remains visible and the cache is fresh', async () => {
     window.history.replaceState(null, '', '/settings/profile');
@@ -350,7 +340,7 @@ describe('Settings navigation and account menu', () => {
   });
   it('returns to the dashboard from a cold settings URL', async () => {
     const user = renderSettings();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
     expect(window.location.pathname).toBe('/');
   });
 });

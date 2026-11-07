@@ -7,7 +7,8 @@ interface CollectionErrorProps {
 
 export function CollectionError({ title, onRetry }: CollectionErrorProps) {
   return (
-    <InlineNotice appearance='surface'
+    <InlineNotice
+      appearance='surface'
       severity='error'
       action={{ label: 'Try again', onClick: onRetry }}
     >
