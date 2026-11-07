@@ -19,7 +19,10 @@ import {
   WORK_SURFACE_PANE_INSET,
   WORK_SURFACE_CORNER_RADIUS,
 } from '@/shared/app-shell/metrics';
-import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
+import {
+  PANE_TRAY_FILL,
+  paneTraySurfaceLayers,
+} from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { SpacePicker } from './SpacePicker';
 import { editorWorkSurfacePanes } from '@/features/editor/core/workspace/useWorkSurfacePanes';
 import { SplitPaneTile } from './SplitPaneTile';
@@ -235,6 +238,50 @@ export function EditorCanvases({
     </CanvasOutlet>
   );
 
+  const paneTray = (
+    <>
+      {/* The tray: the page's own container, painted opaque over the canvases
+      everywhere but the panes. The frame above rounds its outer corners;
+      this rounds the panes'. Pointer-transparent — the margins are
+      nobody's canvas. */}
+      <div
+        ref={trayCutout}
+        aria-hidden='true'
+        data-pane-tray=''
+        className='pointer-events-none absolute z-0'
+        style={{
+          left: rect.x,
+          top: rect.y,
+          width: rect.width,
+          height: rect.height,
+          ...paneTraySurfaceLayers({
+            width: rect.width,
+            height: rect.height,
+            holes,
+            radius: WORK_SURFACE_CORNER_RADIUS,
+          }),
+        }}
+      />
+      {/* Each pane's shadow, cast onto the tray around it. A box shadow is
+      never painted inside its own box, so these transparent boxes over the
+      panes shade only the tray and leave the canvases — and a browser's
+      native page — untouched. */}
+      {holes.map((pane, index) => (
+        <div
+          key={index}
+          aria-hidden='true'
+          data-pane-shadow=''
+          className='pointer-events-none absolute z-0'
+          style={{
+            ...place(pane),
+            borderRadius: WORK_SURFACE_CORNER_RADIUS,
+            boxShadow: 'var(--app-split-pane-shadow)',
+          }}
+        />
+      ))}
+    </>
+  );
+
   const standardPanes = (
     <>
       <CodeModeOpening
@@ -279,45 +326,7 @@ export function EditorCanvases({
           </div>
         </div>
       ) : null}
-      {/* The tray: the page's own container, painted opaque over the canvases
-      everywhere but the panes. The frame above rounds its outer corners;
-      this rounds the panes'. Pointer-transparent — the margins are
-      nobody's canvas. */}
-      <div
-        ref={trayCutout}
-        aria-hidden='true'
-        data-pane-tray=''
-        className='pointer-events-none absolute z-0'
-        style={{
-          left: rect.x,
-          top: rect.y,
-          width: rect.width,
-          height: rect.height,
-          ...paneTraySurfaceLayers({
-            width: rect.width,
-            height: rect.height,
-            holes,
-            radius: WORK_SURFACE_CORNER_RADIUS,
-          }),
-        }}
-      />
-      {/* Each pane's shadow, cast onto the tray around it. A box shadow is
-      never painted inside its own box, so these transparent boxes over the
-      panes shade only the tray and leave the canvases — and a browser's
-      native page — untouched. */}
-      {holes.map((pane, index) => (
-        <div
-          key={index}
-          aria-hidden='true'
-          data-pane-shadow=''
-          className='pointer-events-none absolute z-0'
-          style={{
-            ...place(pane),
-            borderRadius: WORK_SURFACE_CORNER_RADIUS,
-            boxShadow: 'var(--app-split-pane-shadow)',
-          }}
-        />
-      ))}
+      {paneTray}
       {[...tileSlots].map(([paneId, slot]) =>
         createPortal(<SplitPaneTile paneId={paneId} />, slot, paneId),
       )}
@@ -400,15 +409,17 @@ export function EditorCanvases({
       ) : (
         standardPanes
       )}
+      {code && panelSpace ? paneTray : null}
       {code ? (
         <CodeModeOpening content='app' hidden={false} designRect={mainRect}>
           {(floating, opening) => (
             <div
               ref={browserCutout}
               inert={floating}
-              className='absolute inset-0 flex flex-col overflow-hidden bg-app-surface'
+              className='absolute inset-0 flex flex-col overflow-hidden'
               style={
                 {
+                  backgroundColor: PANE_TRAY_FILL,
                   '--code-preview-background': resolveWorkSurfaceColor(
                     DEFAULT_WORK_SURFACE_COLOR,
                     theme,
@@ -437,6 +448,7 @@ export function EditorCanvases({
                 style={{
                   borderRadius: WORK_SURFACE_CORNER_RADIUS,
                   backgroundColor: 'var(--code-preview-background)',
+                  boxShadow: 'var(--app-split-pane-shadow)',
                 }}
               >
                 {!appContent ? (
