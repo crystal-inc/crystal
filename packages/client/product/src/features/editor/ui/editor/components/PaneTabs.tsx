@@ -142,7 +142,7 @@ export function PaneTab({
         }
         title={title}
         onClick={onSelect}
-        className={`${paneTabLabelClassName} ${dragRef ? 'cursor-grab touch-none select-none' : ''}`}
+        className={`${paneTabLabelClassName} ${dragRef ? 'cursor-default touch-none select-none' : ''}`}
       >
         <PaneTabLabel
           browser={tab?.adapter.descriptor.resource.kind === 'browser'}
