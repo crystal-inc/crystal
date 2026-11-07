@@ -1,0 +1,23 @@
+[data-editor-canvas-titlebar] {
+  container: editor-titlebar / inline-size;
+}
+
+.editor-mode-switch-back {
+  display: none;
+}
+
+@container editor-titlebar (width < 900px) {
+  .editor-mode-switch[data-mode='design'],
+  .editor-mode-switch[data-mode='code'] button[aria-pressed='true'] {
+    display: none;
+  }
+
+  .editor-mode-switch[data-mode='code'] {
+    padding: 0;
+    background: transparent;
+  }
+
+  .editor-mode-switch-back {
+    display: inline;
+  }
+}

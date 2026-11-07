@@ -354,8 +354,8 @@ function PrimaryEditorBody({
     chatTrigger,
     tokensTrigger,
   } = useWorkSpaceExitOnSpaceEntry(
-    !isCodeMode && editorSpace?.panelSpace ? editorSpace.anchor : null,
-    !workSpacePanel.state.collapsed,
+    editorSpace?.panelSpace ? editorSpace.anchor : null,
+    !isCodeMode && !workSpacePanel.state.collapsed,
     workSpacePanel.actions.toggle,
     mainTokens.availableInSpace,
   );
@@ -379,6 +379,8 @@ function PrimaryEditorBody({
     workSpacePanel.actions.toggle,
   );
   const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
+  const titlebarChatVisible =
+    showChatInTitlebar && aiAvailable && !(workSpace.open && chatView);
   const chatTitle =
     chatView?.kind === 'chat'
       ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)
@@ -516,7 +518,9 @@ function PrimaryEditorBody({
                                   size={16}
                                 />
                               ) : null}
-                              <TaskHistory />
+                              {inSpace || canvasChromeHidden ? (
+                                <TaskHistory />
+                              ) : null}
                             </>
                           ) : (
                             /* The work-space titlebar names whichever surface
@@ -557,9 +561,11 @@ function PrimaryEditorBody({
                     >
                       <div className='flex h-full min-w-0 flex-1 items-center'>
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        {showChatInTitlebar &&
-                        aiAvailable &&
-                        !(workSpace.open && chatView) ? (
+                        <div
+                          aria-hidden={!titlebarChatVisible || undefined}
+                          inert={!titlebarChatVisible}
+                          className={`pointer-events-none flex h-full shrink-0 items-center overflow-hidden transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none ${titlebarChatVisible ? 'w-[34px] opacity-100' : 'w-0 opacity-0'}`}
+                        >
                           <button
                             ref={chatTrigger}
                             type='button'
@@ -570,7 +576,7 @@ function PrimaryEditorBody({
                           >
                             <Comment aria-hidden='true' size={16} />
                           </button>
-                        ) : null}
+                        </div>
                         <div
                           role='separator'
                           aria-orientation='vertical'
@@ -678,6 +684,8 @@ function PrimaryEditorBody({
                                 : {})}
                               onOpenSession={workSpace.openSession}
                               onNewChat={workSpace.newChat}
+                              onOpenCodeMode={() => changeMode('code')}
+                              onOpenDesignMode={() => changeMode('design')}
                             />
                           ) : (
                             <WorkSpaceTokens

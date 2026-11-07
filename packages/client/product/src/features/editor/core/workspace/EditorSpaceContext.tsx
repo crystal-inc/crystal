@@ -1,5 +1,6 @@
 import { isSavedBrowserPreview } from '../browser/browserContent';
 import type { BrowserOpenPlacement } from '@repo/api-contracts';
+import type { CodeProjectReference } from '../code-projects/codeProjectPreviews';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import {
   editorTabAnchor,
@@ -62,6 +63,12 @@ export interface EditorPaneContent {
   readonly bindCanvasSession?: (session: CanvasSession) => () => void;
   close(): void;
 }
+interface CodeBrowserTabs {
+  readonly workspaceKey: string | undefined;
+  readonly tabs: readonly EditorPaneContent[];
+  readonly activeViewId: string | null;
+}
+
 export interface EditorPane {
   readonly id: string;
   readonly tabs: readonly EditorPaneContent[];
@@ -331,13 +338,31 @@ function useOwnedEditorSpace(
     | {
         readonly content: EditorPaneContent | null;
         readonly workspaceKey: string | undefined;
+        readonly isVisible: (() => boolean) | undefined;
+        readonly isSpaceVisible: (() => boolean) | undefined;
       }
     | undefined;
   const [presentation, setPresentation] = useState<Presentation>();
   const presentationRef = useRef<Presentation>(undefined);
+  const projectPreviewOpener = useRef<{
+    workspaceKey: string | undefined;
+    open(project: CodeProjectReference): Promise<void>;
+  } | null>(null);
+  const [codeBrowsers, setCodeBrowsers] = useState<CodeBrowserTabs | null>(
+    null,
+  );
+  const codeBrowsersRef = useRef<CodeBrowserTabs | null>(null);
+  const publishCodeBrowsers = (next: CodeBrowserTabs | null) => {
+    codeBrowsersRef.current = next;
+    setCodeBrowsers(next);
+  };
   const tabController = tabsOwner?.controller;
   const present = useCallback(
-    (content: EditorPaneContent | null | undefined) => {
+    (
+      content: EditorPaneContent | null | undefined,
+      isVisible?: () => boolean,
+      isSpaceVisible?: () => boolean,
+    ) => {
       const previous = presentationRef.current;
       const snapshot = tabController?.getSnapshot();
       const tab = snapshot?.tabs.find(
@@ -351,9 +376,11 @@ function useOwnedEditorSpace(
         content === undefined
           ? undefined
           : previous?.content === content &&
-              previous.workspaceKey === workspaceKey
+              previous.workspaceKey === workspaceKey &&
+              previous.isVisible === isVisible &&
+              previous.isSpaceVisible === isSpaceVisible
             ? previous
-            : { content, workspaceKey };
+            : { content, workspaceKey, isVisible, isSpaceVisible };
       presentationRef.current = next;
       setPresentation(next);
     },
@@ -382,6 +409,67 @@ function useOwnedEditorSpace(
   const currentWorkspaceKey = () => {
     const tab = currentTab();
     return getWorkspaceKey() ?? (tab ? contentWorkspaceKey(tab) : undefined);
+  };
+  const currentPresentation = () => {
+    const shown = presentationRef.current;
+    return shown?.workspaceKey === currentWorkspaceKey() ? shown : undefined;
+  };
+  const activeCodeBrowser = (browsers: CodeBrowserTabs | null) =>
+    browsers?.tabs.find(
+      (item) => item.adapter.descriptor.viewId === browsers.activeViewId,
+    );
+  const currentCodeBrowsers = () => {
+    const browsers = codeBrowsersRef.current;
+    return browsers?.workspaceKey === currentWorkspaceKey() ? browsers : null;
+  };
+  const openCodeBrowser = (content: EditorPaneContent) => {
+    const shown = currentPresentation();
+    if (!shown || !content.adapter.browser) return false;
+    const previous = currentCodeBrowsers();
+    const viewId = content.adapter.descriptor.viewId;
+    publishCodeBrowsers({
+      workspaceKey: shown.workspaceKey,
+      tabs: [...(previous?.tabs ?? []), content],
+      activeViewId: viewId,
+    });
+    return true;
+  };
+  const selectCodeBrowser = (viewId: string | null) => {
+    const shown = currentPresentation();
+    if (!shown) return false;
+    const selected =
+      shown.content?.adapter.descriptor.viewId === viewId ? null : viewId;
+    const browsers = currentCodeBrowsers();
+    if (
+      selected !== null &&
+      !browsers?.tabs.some(
+        (item) => item.adapter.descriptor.viewId === selected,
+      )
+    )
+      return false;
+    if (browsers && selected !== browsers.activeViewId)
+      publishCodeBrowsers({ ...browsers, activeViewId: selected });
+    return true;
+  };
+  const closeCodeBrowser = (viewId: string) => {
+    const browsers = currentCodeBrowsers();
+    if (!browsers) return;
+    const index = browsers.tabs.findIndex(
+      (item) => item.adapter.descriptor.viewId === viewId,
+    );
+    const closed = browsers.tabs[index];
+    if (!closed) return;
+    const tabs = browsers.tabs.filter((item) => item !== closed);
+    const neighbor = tabs[Math.min(index, tabs.length - 1)];
+    publishCodeBrowsers({
+      ...browsers,
+      tabs,
+      activeViewId:
+        browsers.activeViewId === viewId
+          ? (neighbor?.adapter.descriptor.viewId ?? null)
+          : browsers.activeViewId,
+    });
+    closed.close();
   };
   const currentAnchor = () => {
     const tab = currentTab();
@@ -540,12 +628,20 @@ function useOwnedEditorSpace(
       snapshot?.contextWorkspaceKey ?? snapshot?.contextWorkspaceId ?? undefined
     );
   };
-  const getPaneWorkspaceKey = (pane: EditorPane) => {
+  const getPaneWorkspaceKey = (
+    pane: EditorPane,
+    tabs = tabsOwner?.controller.getSnapshot().tabs,
+  ) => {
     if (pane.anchor === null) return undefined;
-    const tab = tabsOwner?.controller
-      .getSnapshot()
-      .tabs.find((tab) => editorTabAnchor(tab) === pane.anchor);
-    return tab ? tabOwnerWorkspaceKey(tab) : undefined;
+    const tab = tabs?.find(
+      (tab) =>
+        pane.anchor === editorTabAnchor(tab) ||
+        pane.anchor === mainViewAnchor(tab),
+    );
+    if (!tab) return undefined;
+    return isPanelSpace(tab.resource)
+      ? tabOwnerWorkspaceKey(tab)
+      : contentWorkspaceKey(tab);
   };
   const revealSpaceView = (viewId: string) => {
     if (!tabsOwner) return false;
@@ -1162,10 +1258,17 @@ function useOwnedEditorSpace(
         space.focus(maximized.activeViewId, { awaitRegistration: true });
     }
     const releaseLayout = layoutOwner.subscribe(checkpoint);
+    const releaseBrowserWorkspace = tabController?.subscribe(() => {
+      const browsers = codeBrowsersRef.current;
+      if (!browsers || browsers.workspaceKey === currentWorkspaceKey()) return;
+      publishCodeBrowsers(null);
+      for (const browser of browsers.tabs) browser.close();
+    });
     window.addEventListener('pagehide', owner.flush);
     return () => {
       owner.flush();
       releaseLayout();
+      releaseBrowserWorkspace?.();
       window.removeEventListener('pagehide', owner.flush);
       for (const release of subscriptions.current.values()) release();
       subscriptions.current.clear();
@@ -1176,6 +1279,9 @@ function useOwnedEditorSpace(
         owner.dispose();
         for (const content of owners.current.values()) content.close();
         owners.current.clear();
+        for (const browser of codeBrowsersRef.current?.tabs ?? [])
+          browser.close();
+        codeBrowsersRef.current = null;
       });
     };
   });
@@ -1226,31 +1332,70 @@ function useOwnedEditorSpace(
         : [],
     );
   };
+  // Render from the subscribed snapshot. The imperative reader above is for
+  // callbacks that need a value newer than the current React render.
+  const renderWorkspaceKey =
+    tabSnapshot?.contextWorkspaceKey ??
+    tabSnapshot?.contextWorkspaceId ??
+    (activeTab ? contentWorkspaceKey(activeTab) : undefined);
+  const activePresentation =
+    presentation?.workspaceKey === renderWorkspaceKey
+      ? presentation
+      : undefined;
+  const selectedCodeBrowser =
+    activePresentation &&
+    codeBrowsers?.workspaceKey === activePresentation.workspaceKey
+      ? activeCodeBrowser(codeBrowsers)
+      : undefined;
   return {
     mainContent,
-    presentation,
+    presentation: activePresentation,
+    codeBrowserTabs: codeBrowsers?.tabs ?? [],
+    selectedCodeBrowser,
+    isCodePresentationActive: () => !!currentPresentation(),
+    bindCodeProjectPreview(
+      open: (project: CodeProjectReference) => Promise<void>,
+    ) {
+      const binding = { workspaceKey: currentWorkspaceKey(), open };
+      projectPreviewOpener.current = binding;
+      return () => {
+        if (projectPreviewOpener.current === binding)
+          projectPreviewOpener.current = null;
+      };
+    },
+    openCodeProjectPreview(project: CodeProjectReference) {
+      const binding = projectPreviewOpener.current;
+      if (
+        !binding ||
+        !currentPresentation() ||
+        binding.workspaceKey !== currentWorkspaceKey()
+      )
+        return false;
+      selectCodeBrowser(null);
+      void binding.open(project);
+      return true;
+    },
+    openCodeBrowser,
+    selectCodeBrowser,
+    closeCodeBrowser,
     present,
     /** Acquired content in one logical document, including its transient presentation. */
     getContents: (workspaceKey = currentWorkspaceKey()) => {
-      const snapshot = tabsOwner?.controller.getSnapshot();
+      const tabs = tabsOwner?.controller.getSnapshot().tabs;
       const content = panesRef.current.flatMap((pane) => {
         const belongs =
           !workspaceKey ||
           pane.anchor?.startsWith(`page:${workspaceKey}:`) ||
-          snapshot?.tabs.some(
-            (tab) =>
-              contentWorkspaceKey(tab) === workspaceKey &&
-              (pane.anchor === editorTabAnchor(tab) ||
-                pane.anchor === mainViewAnchor(tab)),
-          );
+          getPaneWorkspaceKey(pane, tabs) === workspaceKey;
         return belongs ? pane.tabs : [];
       });
       const shown = presentationRef.current;
-      if (
-        shown?.content &&
-        (!workspaceKey || shown.workspaceKey === workspaceKey)
-      )
-        content.push(shown.content);
+      if (shown && (!workspaceKey || shown.workspaceKey === workspaceKey)) {
+        if (shown.content) content.push(shown.content);
+        const browsers = codeBrowsersRef.current;
+        if (browsers && browsers.workspaceKey === shown.workspaceKey)
+          content.push(...browsers.tabs);
+      }
       return [
         ...new Map(
           content.map((item) => [item.adapter.descriptor.viewId, item]),
@@ -1259,20 +1404,26 @@ function useOwnedEditorSpace(
     },
     // Code borrows the underlying Design pane without writing its saved navigation.
     getVisiblePaneContents,
+    getPresentedContent: () => {
+      const shown = currentPresentation();
+      return shown
+        ? (activeCodeBrowser(currentCodeBrowsers()) ?? shown.content)
+        : null;
+    },
     getVisibleContents: () => {
       const shown = presentationRef.current;
-      return shown
-        ? shown.workspaceKey !== currentWorkspaceKey()
-          ? []
-          : [
-              ...(shown.content ? [shown.content] : []),
-              ...(isPanelSpace(currentTab()?.resource)
-                ? getVisiblePaneContents().filter(
-                    (item) => item !== shown.content,
-                  )
-                : []),
-            ]
-        : getVisiblePaneContents();
+      if (!shown) return getVisiblePaneContents();
+      if (shown.workspaceKey !== currentWorkspaceKey()) return [];
+      const active = activeCodeBrowser(currentCodeBrowsers()) ?? shown.content;
+      const visible = active && (shown.isVisible?.() ?? true) ? [active] : [];
+      if (
+        isPanelSpace(currentTab()?.resource) &&
+        (shown.isSpaceVisible?.() ?? true)
+      )
+        visible.push(
+          ...getVisiblePaneContents().filter((item) => item !== shown.content),
+        );
+      return visible;
     },
     getMainCanvasViewId,
     borrowedMainId,
@@ -1388,6 +1539,8 @@ export function EditorSpaceProvider({
   const [owned] = useState(createEditorSpace);
   const value = useOwnedEditorSpace(supplied ?? owned, persistence);
   const presented = value.presentation?.content;
+  const projectActive = !!presented && !value.selectedCodeBrowser;
+  const codeOutlet = value.outlets.get('presentation') ?? null;
   return (
     <Context value={value}>
       {children}
@@ -1397,7 +1550,7 @@ export function EditorSpaceProvider({
             key={tab.adapter.descriptor.viewId}
             defer={isPanelSpacePane(pane.id)}
             active={
-              value.presentation?.content === tab ||
+              (projectActive && presented === tab) ||
               ((!value.presentation || value.panelSpace !== null) &&
                 !pane.hidden &&
                 isAnchoredAt(
@@ -1425,13 +1578,24 @@ export function EditorSpaceProvider({
         <ContentContext
           key={presented.adapter.descriptor.viewId}
           value={{
-            active: true,
-            outlet: value.outlets.get('presentation') ?? null,
+            active: projectActive,
+            outlet: codeOutlet,
+            movable: true,
           }}
         >
           {presented.render}
         </ContentContext>
       ) : null}
+      {value.codeBrowserTabs.map((tab) => (
+        <PanePresentation
+          key={tab.adapter.descriptor.viewId}
+          active={value.selectedCodeBrowser === tab}
+          outlet={codeOutlet}
+          defer={false}
+        >
+          {tab.render}
+        </PanePresentation>
+      ))}
     </Context>
   );
 }

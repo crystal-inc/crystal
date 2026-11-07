@@ -25,7 +25,8 @@ export function connectPipCutout(
   const publish = () => {
     if (
       owner.getMode() !== 'code' ||
-      (owner.getMainScreen() === 'canvas' && !owner.isSwitching())
+      (owner.getMainScreen() === 'canvas' && !owner.isSwitching()) ||
+      owner.isCanvasTucked()
     ) {
       element.style.clipPath = '';
       return;

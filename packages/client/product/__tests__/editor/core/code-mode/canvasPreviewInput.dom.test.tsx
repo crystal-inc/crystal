@@ -72,6 +72,20 @@ it('routes native canvas hover and selection without an overlay or agent context
         resolveTarget,
         resolveClickTarget: (point, primary) => resolveTarget(point, primary),
         cancelClickSequence() {},
+        hover(point, primary) {
+          view.session.state.setHovered(
+            point ? resolveTarget(point, primary) : null,
+          );
+        },
+        select(point, additive, primary) {
+          const target = resolveTarget(point, primary);
+          if (additive) view.session.state.toggleSelect(target);
+          else view.session.state.select([target]);
+        },
+        clear() {
+          view.session.state.clearSelection();
+          view.session.state.setHovered(null);
+        },
       },
       beginReset: async () => {},
       endReset() {},

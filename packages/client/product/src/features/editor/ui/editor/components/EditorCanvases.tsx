@@ -1,7 +1,7 @@
 import {
   useCallback,
+  useId,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from 'react';
@@ -9,6 +9,8 @@ import {
   workSurfacePanes,
   type PaneRect,
 } from '@/features/editor/core/editor-space/workSurfacePanes';
+import type { PipRect } from '@/shared/picture-in-picture/pipGeometry';
+import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSplitGeometry } from '@/features/editor/core/workspace/useCanvasSplitGeometry';
 import { Panel } from '@/shared/panel';
@@ -27,18 +29,36 @@ import { createPortal } from 'react-dom';
 import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
 import {
   useEditorMode,
-  useCodeModeMainScreen,
-  useCodeModeOwner,
+  useCodeModeCanvasTransform,
 } from '@/features/editor/core/code-mode/CodeModeContext';
 import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
 import { CodeModeOpening } from './CodeModeOpening';
 import { CodeModeStartingProject } from './CodeModeStartingProject';
+import { CodePreviewTabs } from './CodePreviewTabs';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import { getClientHost } from '@/platform';
 import {
   DEFAULT_WORK_SURFACE_COLOR,
   resolveWorkSurfaceColor,
 } from '@/shared/work-surface';
+
+function spacePreviewStyle(area: PipRect, opening: PipRect): CSSProperties {
+  // Fit the entire Space, preserving its panel geometry through the swap.
+  const scale = Math.min(
+    opening.width / Math.max(1, area.width),
+    opening.height / Math.max(1, area.height),
+  );
+  return {
+    width: area.width,
+    height: area.height,
+    left: (opening.width - area.width * scale) / 2,
+    top: (opening.height - area.height * scale) / 2,
+    transform: scale === 1 ? undefined : `scale(${scale})`,
+    transformOrigin: 'top left',
+    // Fill only the margins. The native canvases need transparent pane holes.
+    boxShadow: scale === 1 ? undefined : '0 0 0 100vmax var(--app-surface-bg)',
+  };
+}
 
 /**
  * The window-pinned surface behind the Main opening, offset back by the
@@ -47,9 +67,6 @@ import {
  * PANE rather than the window — the loading bar, centred in the canvas — can
  * place itself without measuring anything.
  */
-const noSubscribe = () => () => {};
-const noRect = () => null;
-
 function canvasSurfaceStyle(
   left: number,
   top: number,
@@ -81,8 +98,8 @@ export function EditorCanvases({
 }) {
   const editor = useEditorSpace();
   const code = useEditorMode() === 'code';
-  const codeMode = useCodeModeOwner();
-  const mainScreen = useCodeModeMainScreen();
+  const canvasTransform = useCodeModeCanvasTransform();
+  const appPanelId = useId();
   const browserCutout = usePipCutoutRef();
   const trayCutout = usePipCutoutRef();
   const tileSlots = useSplitPaneTileSlots();
@@ -90,7 +107,10 @@ export function EditorCanvases({
   const { theme } = useTheme();
   const side = editor?.side;
   const mainContent = editor?.mainContent;
-  const appContent = editor?.presentation?.content;
+  const projectContent = editor?.presentation?.content;
+  const activeBrowser = editor?.selectedCodeBrowser;
+  const appContent = activeBrowser ?? projectContent;
+  const projectTabId = `${appPanelId}-project`;
   const publishOutlet = editor?.publishOutlet;
   const outlet = useCallback(
     (element: HTMLDivElement | null) => publishOutlet?.('side', element),
@@ -101,15 +121,9 @@ export function EditorCanvases({
     [publishOutlet],
   );
   const appOutlet = useCallback(
-    (element: HTMLDivElement | null) => {
-      const releaseCutout = browserCutout(element);
-      publishOutlet?.('presentation', element);
-      return () => {
-        releaseCutout?.();
-        publishOutlet?.('presentation', null);
-      };
-    },
-    [publishOutlet, browserCutout],
+    (element: HTMLDivElement | null) =>
+      publishOutlet?.('presentation', element),
+    [publishOutlet],
   );
   const [mainCanvasOutlet, setMainCanvasOutlet] =
     useState<HTMLDivElement | null>(null);
@@ -155,10 +169,6 @@ export function EditorCanvases({
     height: panes.main.height,
   };
 
-  const canvasOpening = useSyncExternalStore(
-    codeMode?.subscribe ?? noSubscribe,
-    codeMode?.getCanvasRect ?? noRect,
-  );
   const mainObscured = !!mainContent && !code && !borrowedPane;
   const place = (pane: PaneRect) => ({
     left: rect.x + pane.left,
@@ -187,9 +197,7 @@ export function EditorCanvases({
 
   const renderMainCanvas = (
     outlet: HTMLElement | null,
-    transform = code && canvasOpening
-      ? codeMode?.getCanvasTransform()
-      : undefined,
+    transform = code && !panelSpace ? canvasTransform : undefined,
   ) => (
     <CanvasOutlet outlet={outlet}>
       <div
@@ -349,6 +357,16 @@ export function EditorCanvases({
       ) : null}
     </>
   );
+  const spaceArea = code ? mainRect : rect;
+  const spaceSurface = panelSpace ? (
+    <PanelSpaceSurface
+      key={editor.anchor}
+      editor={editor}
+      area={spaceArea}
+      embedded
+    />
+  ) : null;
+
   return (
     <>
       {!panelSpace || borrowedPane
@@ -359,32 +377,87 @@ export function EditorCanvases({
           )
         : null}
       {panelSpace ? (
-        <PanelSpaceSurface key={editor.anchor} editor={editor} area={rect} />
+        <CodeModeOpening
+          space
+          controls={canvasControls}
+          hidden={false}
+          designRect={rect}
+        >
+          {(floating, opening, concealed) => (
+            <div className='absolute inset-0' inert={floating}>
+              <div
+                className='absolute'
+                data-code-canvas-group={
+                  code ? (concealed ? 'tucked' : 'code') : 'design'
+                }
+                style={spacePreviewStyle(spaceArea, opening)}
+              >
+                {spaceSurface}
+              </div>
+            </div>
+          )}
+        </CodeModeOpening>
       ) : (
         standardPanes
       )}
       {code ? (
         <CodeModeOpening content='app' hidden={false} designRect={mainRect}>
-          {(_floating, opening) => (
+          {(floating, opening) => (
             <div
-              ref={appOutlet}
-              inert={mainScreen === 'canvas'}
-              className='absolute inset-0 overflow-hidden'
+              ref={browserCutout}
+              inert={floating}
+              className='absolute inset-0 flex flex-col overflow-hidden bg-app-surface'
+              style={
+                {
+                  '--code-preview-background': resolveWorkSurfaceColor(
+                    DEFAULT_WORK_SURFACE_COLOR,
+                    theme,
+                  ),
+                } as CSSProperties
+              }
             >
-              {!appContent ? (
-                <div
-                  data-code-mode-project-viewport
-                  className='absolute left-0 top-0'
-                  style={{
-                    width: panes.main.width,
-                    height: panes.main.height,
-                    transformOrigin: 'top left',
-                    transform: `scale(${opening.width / Math.max(1, panes.main.width)})`,
-                  }}
-                >
-                  <CodeModeStartingProject />
-                </div>
+              {!floating && editor?.presentation ? (
+                <CodePreviewTabs
+                  projectTabId={projectTabId}
+                  panelId={appPanelId}
+                />
               ) : null}
+              <div
+                ref={appOutlet}
+                id={appPanelId}
+                role={
+                  !floating && editor?.presentation ? 'tabpanel' : undefined
+                }
+                aria-labelledby={
+                  floating || !editor?.presentation
+                    ? undefined
+                    : (activeBrowser?.adapter.descriptor.viewId ?? projectTabId)
+                }
+                className='relative min-h-0 flex-1 overflow-hidden'
+                style={{
+                  borderRadius: WORK_SURFACE_CORNER_RADIUS,
+                  backgroundColor: 'var(--code-preview-background)',
+                }}
+              >
+                {!appContent ? (
+                  <div
+                    data-code-mode-project-viewport
+                    className='absolute left-0 top-0'
+                    style={{
+                      width: panes.main.width,
+                      height: Math.max(
+                        0,
+                        panes.main.height -
+                          (editor?.presentation ? PANEL_SPACE_TAB_HEIGHT : 0),
+                      ),
+                      transformOrigin: 'top left',
+                      transform: `scale(${opening.width / Math.max(1, panes.main.width)})`,
+                    }}
+                  >
+                    <CodeModeStartingProject />
+                  </div>
+                ) : null}
+              </div>
             </div>
           )}
         </CodeModeOpening>

@@ -63,7 +63,7 @@ const MODULE_MIN_HEIGHT = 68;
 function SidebarHarness() {
   return (
     <WorkSpaceHarness>
-      <SidebarHomeView mode='space' />
+      <SidebarHomeView mode='page' />
     </WorkSpaceHarness>
   );
 }

@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useId,
-  useRef,
-  useSyncExternalStore,
-  type CSSProperties,
-} from 'react';
+import { useCallback, useId, useRef, type CSSProperties } from 'react';
 import { getClientHost } from '@/platform';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import {
@@ -12,12 +6,11 @@ import {
   resolveWorkSurfaceColor,
 } from '@/shared/work-surface';
 import { useMountEffect } from '@repo/shared/react';
-import { Plus, X } from '@repo/ui-kit/icons';
+import { Plus } from '@repo/ui-kit/icons';
 import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag';
 import {
   isPanelSpacePane,
   nextPanelSpacePane,
-  PANEL_SPACE_TAB_HEIGHT,
   panelSpaceContentRect,
   panelSpaceRects,
   panelSpaceResizeRange,
@@ -36,52 +29,24 @@ import {
   WORK_SURFACE_PANE_INSET,
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
-import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { clampPanelSize, Panel } from '@/shared/panel';
 import { PanelSpaceTools } from './PanelSpaceTools';
 import { usePanelSpaceTabDrag } from '@/features/editor/core/hooks/usePanelSpaceTabDrag';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
-import {
-  SpaceDockPreview,
-  SpaceTabLabel,
-  spaceTabCloseClassName,
-  spaceTabLabelClassName,
-  spaceTabShellClassName,
-} from './SpaceDockPreview';
+import { SpaceDockPreview } from './SpaceDockPreview';
+import { PaneTab, PaneTabs, paneTabActionClassName } from './PaneTabs';
 
 type Editor = NonNullable<ReturnType<typeof useEditorSpace>>;
 const inset = WORK_SURFACE_PANE_INSET;
-const noMetadata = () => () => {};
-const buttonClass =
-  'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-1.5 text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
-const TAB_STRIP_FADE_RIGHT = '--tab-strip-fade-right';
-const TAB_STRIP_MASK = edgeFadeMask(
-  'to right',
-  '0px',
-  `var(${TAB_STRIP_FADE_RIGHT}, 0px)`,
-);
-
-function updateTabStripFade(strip: HTMLDivElement) {
-  const clipped = strip.scrollWidth - strip.clientWidth - strip.scrollLeft;
-  const fade = Math.min(16, strip.clientWidth / 2, Math.max(0, clipped));
-  strip.style.setProperty(TAB_STRIP_FADE_RIGHT, `${fade}px`);
-}
-
-function observeTabStrip(strip: HTMLDivElement | null) {
-  const row = strip?.firstElementChild;
-  if (!strip || !row) return;
-  const observer = new ResizeObserver(() => updateTabStripFade(strip));
-  observer.observe(strip);
-  observer.observe(row);
-  return () => observer.disconnect();
-}
 
 export function PanelSpaceSurface({
   editor,
   area,
+  embedded = false,
 }: {
   editor: Editor;
   area: WorkArea;
+  embedded?: boolean;
 }) {
   useMountEffect(editor.initializeSpace);
   const { closeSpaceTab } = useEditorTabActions();
@@ -118,8 +83,8 @@ export function PanelSpaceSurface({
       <div
         className='pointer-events-none absolute z-0'
         style={{
-          left: area.x,
-          top: area.y,
+          left: embedded ? 0 : area.x,
+          top: embedded ? 0 : area.y,
           width: area.width,
           height: area.height,
         }}
@@ -284,74 +249,68 @@ function SpacePane({
         height: rect.height,
       }}
     >
-      <div
-        data-panel-space-tab-strip
-        className='flex shrink-0 items-center gap-1 px-0.5'
-        style={{ height: PANEL_SPACE_TAB_HEIGHT }}
-      >
-        <div
-          ref={observeTabStrip}
-          role='tablist'
-          aria-label={`Pane ${index + 1} tabs`}
-          className='min-w-0 overflow-x-auto [scrollbar-width:none]'
-          style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
-          onScroll={(event) => updateTabStripFade(event.currentTarget)}
-        >
-          <div className='flex w-max items-center gap-0.5'>
-            {pane.tabs.map((tab) => {
-              const id = tab.adapter.descriptor.viewId;
-              return (
-                <SpaceTab
-                  key={id}
-                  tab={tab}
-                  panelId={panelId}
-                  active={id === pane.activeViewId}
-                  onSelect={() => select(id)}
-                  onClose={() => close(id)}
-                />
-              );
-            })}
-            <span
-              data-panel-space-tab-slot
-              aria-hidden='true'
-              hidden
-              className='invisible h-7 max-w-48 shrink-0 truncate px-[30px] text-label font-medium'
-            />
-          </div>
-        </div>
-        <button
-          type='button'
-          aria-label='Add tab'
-          title='Add tab'
-          className={buttonClass}
-          onClick={() => editor.addSpaceTab(paneId)}
-        >
-          <Plus size={15} aria-hidden='true' />
-        </button>
-        {canSplit ? (
-          <button
-            type='button'
-            aria-label='Split'
-            title={single ? 'Add panel on the right' : 'Add panel below right'}
-            className={`ml-auto ${buttonClass} pr-2 text-label`}
-            onClick={editor.addSpacePane}
-          >
-            <span
-              aria-hidden='true'
-              className='grid h-3 w-4 grid-cols-2 grid-rows-2 gap-0.5'
+      <PaneTabs
+        space
+        label={`Pane ${index + 1} tabs`}
+        actions={
+          <>
+            <button
+              type='button'
+              aria-label='Add tab'
+              title='Add tab'
+              className={paneTabActionClassName}
+              onClick={() => editor.addSpaceTab(paneId)}
             >
-              <span className='row-span-2 rounded-[2px] border border-current' />
-              <span
-                className={`rounded-[2px] border border-current ${single ? 'row-span-2' : ''}`}
-              />
-              {single ? null : (
-                <span className='rounded-[2px] border border-current' />
-              )}
-            </span>
-            Split
-          </button>
-        ) : null}
-      </div>
+              <Plus size={15} aria-hidden='true' />
+            </button>
+            {canSplit ? (
+              <button
+                type='button'
+                aria-label='Split'
+                title={
+                  single ? 'Add panel on the right' : 'Add panel below right'
+                }
+                className={`ml-auto ${paneTabActionClassName} pr-2 text-label`}
+                onClick={editor.addSpacePane}
+              >
+                <span
+                  aria-hidden='true'
+                  className='grid h-3 w-4 grid-cols-2 grid-rows-2 gap-0.5'
+                >
+                  <span className='row-span-2 rounded-[2px] border border-current' />
+                  <span
+                    className={`rounded-[2px] border border-current ${single ? 'row-span-2' : ''}`}
+                  />
+                  {single ? null : (
+                    <span className='rounded-[2px] border border-current' />
+                  )}
+                </span>
+                Split
+              </button>
+            ) : null}
+          </>
+        }
+      >
+        {pane.tabs.map((tab) => {
+          const id = tab.adapter.descriptor.viewId;
+          return (
+            <SpaceTab
+              key={id}
+              tab={tab}
+              panelId={panelId}
+              active={id === pane.activeViewId}
+              onSelect={() => select(id)}
+              onClose={() => close(id)}
+            />
+          );
+        })}
+        <span
+          data-panel-space-tab-slot
+          aria-hidden='true'
+          hidden
+          className='invisible h-7 max-w-48 shrink-0 truncate px-[30px] text-label font-medium'
+        />
+      </PaneTabs>
       <div
         id={panelId}
         role='tabpanel'
@@ -409,44 +368,17 @@ function SpaceTab({
   onSelect(): void;
   onClose(): void;
 }) {
-  const { viewId, resource } = tab.adapter.descriptor;
+  const { viewId } = tab.adapter.descriptor;
   const { ref } = useDraggable(viewId);
-  const title = useSyncExternalStore(
-    tab.adapter.subscribeMetadata ?? noMetadata,
-    () => tab.adapter.getMetadata?.().title || tab.title || 'View',
-  );
   return (
-    <div
-      data-panel-space-tab={viewId}
-      className={`${spaceTabShellClassName(active)}
-      data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`}
-    >
-      <button
-        id={viewId}
-        type='button'
-        role='tab'
-        aria-controls={panelId}
-        aria-selected={active}
-        ref={ref}
-        onPointerDown={(event) => {
-          if (event.button === 0)
-            event.currentTarget.setPointerCapture?.(event.pointerId);
-        }}
-        title={title}
-        onClick={onSelect}
-        className={`${spaceTabLabelClassName} cursor-grab touch-none select-none`}
-      >
-        <SpaceTabLabel browser={resource.kind === 'browser'} title={title} />
-      </button>
-      <button
-        type='button'
-        aria-label={`Close ${title}`}
-        title={`Close ${title}`}
-        className={`${spaceTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`}
-        onClick={onClose}
-      >
-        <X size={13} aria-hidden='true' />
-      </button>
-    </div>
+    <PaneTab
+      id={viewId}
+      tab={tab}
+      panelId={panelId}
+      active={active}
+      dragRef={ref}
+      onSelect={onSelect}
+      onClose={onClose}
+    />
   );
 }

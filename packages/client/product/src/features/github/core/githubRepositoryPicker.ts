@@ -57,6 +57,19 @@ interface PickerPorts {
   openProject(project: CodeProject): Promise<void>;
 }
 
+export function githubRepositorySource(
+  accountId: number,
+  repository: LocalGithubRepository,
+): Extract<RepositorySource, { kind: 'github' }> {
+  return {
+    kind: 'github',
+    accountId,
+    repositoryId: repository.id,
+    owner: repository.owner,
+    name: repository.name,
+  };
+}
+
 /** One device/document lifetime; missing and expired sign-in share the same Connect state. */
 export function createGithubRepositoryPicker(ports: PickerPorts) {
   let snapshot: GithubPickerSnapshot = {
@@ -319,13 +332,7 @@ export function createGithubRepositoryPicker(ports: PickerPorts) {
       } else {
         if (!repository || !snapshot.account || snapshot.phase !== 'ready')
           return;
-        source = {
-          kind: 'github',
-          accountId: snapshot.account.id,
-          repositoryId: repository.id,
-          owner: repository.owner,
-          name: repository.name,
-        };
+        source = githubRepositorySource(snapshot.account.id, repository);
       }
       const attempt = begin();
       publish({

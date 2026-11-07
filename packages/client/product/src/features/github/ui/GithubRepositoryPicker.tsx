@@ -1,22 +1,39 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
+import type { RepositorySource } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { RotateCw } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { FormDialogHeader } from '@/features/workspace-dashboard/shared/form-dialog/components/Header';
 import { FormDialogBody } from '@/features/workspace-dashboard/shared/form-dialog/components/Body';
 import { FormDialogFooter } from '@/features/workspace-dashboard/shared/form-dialog/components/Footer';
-import type { GithubRepositoryPicker as Picker } from '../core/githubRepositoryPicker';
+import {
+  githubRepositorySource,
+  type GithubRepositoryPicker as Picker,
+} from '../core/githubRepositoryPicker';
 import { useGithubPickerSnapshot } from '../core/useGithubPickerSnapshot';
 import './githubRepositoryPicker.css';
 
 export function GithubRepositoryPicker({
   picker,
   onClose,
+  placement = 'pane',
+  batch,
 }: {
   picker: Picker;
   onClose(): void;
+  placement?: 'pane' | 'dialog';
+  batch?: {
+    isAdded(source: RepositorySource): boolean;
+    onAdd(sources: readonly RepositorySource[]): void;
+  };
 }) {
   const state = useGithubPickerSnapshot(picker);
   const group = useId();
+  const [checked, setChecked] = useState<{
+    accountId: number;
+    ids: readonly number[];
+  } | null>(null);
   const repositories = picker.visibleRepositories();
   const owners = [
     ...new Set(state.repositories.map((repository) => repository.owner)),
@@ -24,14 +41,35 @@ export function GithubRepositoryPicker({
   const selected = state.repositories.find(
     (repository) => repository.id === state.selectedId,
   );
+  const accountId = state.account?.id;
+  const checkedIds =
+    checked?.accountId === accountId ? (checked?.ids ?? []) : [];
+  const chosen =
+    batch && accountId !== undefined
+      ? state.repositories
+          .filter(({ id }) => checkedIds.includes(id))
+          .map((repository) => githubRepositorySource(accountId, repository))
+          .filter((source) => !batch.isAdded(source))
+      : [];
+  const url = state.url.trim();
+  const urlSource = { kind: 'url', url } as const;
+  const urlAdded = batch && url.length > 0 && batch.isAdded(urlSource);
+  const stagedSources = state.tab === 'url' ? [urlSource] : chosen;
   const busy = ['loading', 'preparing', 'authorizing', 'opening'].includes(
     state.phase,
   );
   const canOpen =
     !busy &&
     (state.tab === 'url'
-      ? state.url.trim().length > 0
-      : !!selected && state.phase === 'ready');
+      ? url.length > 0 && !urlAdded
+      : (batch ? chosen.length > 0 : !!selected) && state.phase === 'ready');
+  const actionLabel = !batch
+    ? 'Connect'
+    : state.tab === 'url' || chosen.length === 1
+      ? 'Add repository'
+      : chosen.length > 1
+        ? `Add ${chosen.length} repositories`
+        : 'Add repositories';
   function close() {
     picker.dispose();
     onClose();
@@ -45,34 +83,45 @@ export function GithubRepositoryPicker({
   const progress =
     state.progress?.phase === 'downloading' ? state.progress : null;
   return (
-    <div className='github-project-source pointer-events-auto absolute inset-0 flex overflow-auto rounded-xl bg-app-surface p-6 pb-56'>
+    <div
+      className={
+        placement === 'dialog'
+          ? 'github-project-source'
+          : 'github-project-source github-project-source--pane pointer-events-auto absolute inset-0 flex items-start overflow-auto rounded-xl px-6 pt-12 pb-56'
+      }
+    >
       <section
         className='github-project-source__picker'
         aria-label='Connect a repository'
       >
         <FormDialogHeader
           title={
-            state.account && state.tab === 'github' && state.phase === 'ready'
-              ? 'Choose a repository'
-              : 'Connect a repository'
+            batch
+              ? 'Add repositories'
+              : state.account &&
+                  state.tab === 'github' &&
+                  state.phase === 'ready'
+                ? 'Choose a repository'
+                : 'Connect a repository'
           }
           closeDisabled={false}
-          onClose={close}
+          onClose={placement === 'pane' ? close : undefined}
         />
         <FormDialogBody className='github-project-source__body'>
           <div
             className='github-project-source__tabs'
+            role='group'
             aria-label='Repository source'
           >
             <Button
-              variant={state.tab === 'github' ? 'default' : 'ghost'}
+              variant={state.tab === 'github' ? 'primary' : 'ghost'}
               aria-pressed={state.tab === 'github'}
               onClick={() => picker.setTab('github')}
             >
               GitHub
             </Button>
             <Button
-              variant={state.tab === 'url' ? 'default' : 'ghost'}
+              variant={state.tab === 'url' ? 'primary' : 'default'}
               aria-pressed={state.tab === 'url'}
               onClick={() => picker.setTab('url')}
             >
@@ -171,13 +220,16 @@ export function GithubRepositoryPicker({
                 className='github-project-source__url'
                 id={`${group}-url`}
                 value={state.url}
+                maxLength={4096}
                 onChange={(event) => picker.setUrl(event.target.value)}
                 placeholder='https://github.com/owner/repository.git'
                 spellCheck={false}
               />
-              <p className='text-caption text-app-label-muted'>
-                Private repositories use this computer’s Git access.
-              </p>
+              {placement === 'pane' && (
+                <p className='text-caption text-app-label-muted'>
+                  Private repositories use this computer’s Git access.
+                </p>
+              )}
             </div>
           ) : state.phase === 'loading' ? (
             <p role='status' className='text-label text-app-label-muted'>
@@ -204,14 +256,21 @@ export function GithubRepositoryPicker({
             <>
               <div className='github-project-source__connection text-label'>
                 <span>GitHub · @{state.account.login}</span>
-                <Button variant='ghost' onClick={() => void picker.connect()}>
+                <Button
+                  variant='ghost'
+                  onClick={() => {
+                    setChecked(null);
+                    void picker.connect();
+                  }}
+                >
                   Change account
                 </Button>
               </div>
-              <p className='text-label text-app-label-muted'>
-                Choose a repository to open on this computer.
-              </p>
-              <div className='github-project-source__filters'>
+              <div
+                className='github-project-source__filters'
+                role='group'
+                aria-label='Repository filters'
+              >
                 <input
                   aria-label='Search repositories'
                   type='search'
@@ -222,7 +281,7 @@ export function GithubRepositoryPicker({
                 {owners.length > 1 && (
                   <Select
                     aria-label='Repository owner'
-                    appearance='plain'
+                    className='github-project-source__owner h-[30px]'
                     selectionLabel='option'
                     menuSurface='floating'
                     menuMinWidth={280}
@@ -234,33 +293,75 @@ export function GithubRepositoryPicker({
                     ]}
                   />
                 )}
+                <IconButton
+                  icon={RotateCw}
+                  size={15}
+                  className='size-[30px]'
+                  title='Refresh repositories'
+                  ariaLabel='Refresh repositories'
+                  onClick={() => void picker.refresh()}
+                />
               </div>
               <fieldset className='github-project-source__repositories'>
-                <legend className='sr-only'>Repository</legend>
-                {repositories.map((repository) => (
-                  <label
-                    className='github-project-source__repository cursor-interaction'
-                    key={repository.id}
-                  >
-                    <input
-                      type='radio'
-                      name={group}
-                      checked={state.selectedId === repository.id}
-                      onChange={() => picker.select(repository.id)}
-                    />
-                    <span>
-                      <strong className='text-label font-medium'>
-                        {repository.name}
-                      </strong>
+                <legend className='sr-only'>Repositories</legend>
+                {repositories.map((repository) => {
+                  const source =
+                    accountId === undefined
+                      ? null
+                      : githubRepositorySource(accountId, repository);
+                  const added = !!(source && batch?.isAdded(source));
+                  return (
+                    <label
+                      className='github-project-source__repository cursor-interaction'
+                      key={repository.id}
+                    >
+                      <input
+                        type={batch ? 'checkbox' : 'radio'}
+                        name={batch ? undefined : group}
+                        disabled={added}
+                        checked={
+                          batch
+                            ? checkedIds.includes(repository.id) && !added
+                            : state.selectedId === repository.id
+                        }
+                        onChange={(event) => {
+                          if (!batch) {
+                            picker.select(repository.id);
+                          } else if (accountId !== undefined) {
+                            const selected = event.target.checked;
+                            setChecked((previous) => {
+                              const ids =
+                                previous?.accountId === accountId
+                                  ? previous.ids
+                                  : [];
+                              return {
+                                accountId,
+                                ids: selected
+                                  ? [...ids, repository.id]
+                                  : ids.filter((id) => id !== repository.id),
+                              };
+                            });
+                          }
+                        }}
+                      />
+                      <span>
+                        <strong className='text-label font-medium'>
+                          {repository.name}
+                        </strong>
+                        <small className='text-caption text-app-label-muted'>
+                          {repository.owner}
+                        </small>
+                      </span>
                       <small className='text-caption text-app-label-muted'>
-                        {repository.owner}
+                        {added
+                          ? 'Added'
+                          : repository.private
+                            ? 'Private'
+                            : 'Public'}
                       </small>
-                    </span>
-                    <small className='text-caption text-app-label-muted'>
-                      {repository.private ? 'Private' : 'Public'}
-                    </small>
-                  </label>
-                ))}
+                    </label>
+                  );
+                })}
                 {!repositories.length && (
                   <div className='github-project-source__empty'>
                     <p className='text-label'>No matching repositories</p>
@@ -279,12 +380,6 @@ export function GithubRepositoryPicker({
                   </div>
                 )}
               </fieldset>
-              <div className='github-project-source__access text-caption text-app-label-muted'>
-                <span>Missing a repository?</span>
-                <Button variant='ghost' onClick={() => void picker.refresh()}>
-                  Refresh repositories
-                </Button>
-              </div>
             </>
           )}
           {state.error && (
@@ -295,20 +390,29 @@ export function GithubRepositoryPicker({
         </FormDialogBody>
         <FormDialogFooter className='github-project-source__footer'>
           <span className='github-project-source__selection text-caption text-app-label-muted'>
-            {state.tab === 'github' && state.phase === 'ready'
-              ? selected?.fullName
-              : null}
+            {urlAdded
+              ? 'Already added'
+              : state.tab === 'github' && state.phase === 'ready'
+                ? batch
+                  ? `${chosen.length} selected`
+                  : selected?.fullName
+                : null}
           </span>
-          <Button variant='ghost' onClick={close}>
-            {state.phase === 'opened' ? 'Close' : 'Cancel'}
-          </Button>
+          {!batch && (
+            <Button variant='ghost' onClick={close}>
+              {state.phase === 'opened' ? 'Close' : 'Cancel'}
+            </Button>
+          )}
           {showFooter && (
             <Button
               variant='primary'
               disabled={!canOpen}
-              onClick={() => void picker.openSelected()}
+              onClick={() => {
+                if (batch) batch.onAdd(stagedSources);
+                else void picker.openSelected();
+              }}
             >
-              Open repository
+              {actionLabel}
             </Button>
           )}
         </FormDialogFooter>

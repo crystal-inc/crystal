@@ -386,6 +386,9 @@ describe('native canvas pointing port', () => {
     expect(engine.pointing.resolveTarget(point)).toBeNull();
     expect(engine.pointing.resolveClickTarget(point)).toBeNull();
     engine.pointing.cancelClickSequence();
+    engine.pointing.hover(point);
+    engine.pointing.select(point, false);
+    engine.pointing.clear();
     engine.systems.register(new SpatialIndexSystem());
     engine.interactions.register(new SelectionHandler());
     engine.init(document.createElement('div'), sp.provider, makePresence());
@@ -396,10 +399,27 @@ describe('native canvas pointing port', () => {
     });
     expect(sp.provider.getSelection().targets.size).toBe(0);
     expect(sp.provider.getSelection().hoveredTarget).toBeNull();
+    engine.pointing.hover(point);
+    expect(sp.provider.setHovered).toHaveBeenCalledWith({
+      kind: 'node',
+      nodeId: rect.id,
+    });
+    engine.pointing.select(point, false);
+    expect(sp.provider.select).toHaveBeenCalledWith([
+      { kind: 'node', nodeId: rect.id },
+    ]);
+    engine.pointing.clear();
+    expect(sp.provider.clearSelection).toHaveBeenCalledOnce();
     engine.destroy();
     expect(engine.pointing.resolveTarget(point)).toBeNull();
     expect(engine.pointing.resolveClickTarget(point)).toBeNull();
     engine.pointing.cancelClickSequence();
+    engine.pointing.hover(point);
+    engine.pointing.select(point, false);
+    engine.pointing.clear();
+    expect(sp.provider.select).toHaveBeenCalledOnce();
+    expect(sp.provider.setHovered).toHaveBeenCalledOnce();
+    expect(sp.provider.clearSelection).toHaveBeenCalledOnce();
     graph.destroy();
   });
 });

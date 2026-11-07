@@ -1,6 +1,5 @@
 import type { WorkspacePage } from '@repo/workspace';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import { isPanelSpacePane } from '@/features/editor/core/editor-space/panelSpacePanes';
 import {
   isAnchoredAt,
   type useEditorSpace,
@@ -23,6 +22,16 @@ function visibleCanvases(
   browserViewId: string,
 ): CanvasSession[] {
   if (!editor || editor.getAnchor() !== editor.anchor) return [];
+  const getCanvas = (viewId: string | null | undefined) =>
+    viewId ? editor.space.getView(viewId)?.canvasSession?.() : undefined;
+  if (editor.panelSpace) {
+    const visible = editor
+      .getVisibleContents()
+      .map(({ adapter }) => adapter.descriptor.viewId);
+    if (!visible.includes(browserViewId)) return [];
+    return visible.flatMap((viewId) => getCanvas(viewId) ?? []);
+  }
+
   const maximized = editor.layoutOwner.getSnapshot().maximizedPaneId;
   const visible = editor
     .getPanes()
@@ -35,14 +44,6 @@ function visibleCanvases(
           pane.id === 'main' ? editor.mainAnchor : editor.anchor,
         ),
     );
-  const getCanvas = (viewId: string | null | undefined) =>
-    viewId ? editor.space.getView(viewId)?.canvasSession?.() : undefined;
-  if (editor.panelSpace) {
-    const panes = visible.filter((pane) => isPanelSpacePane(pane.id));
-    if (!panes.some((pane) => pane.activeViewId === browserViewId)) return [];
-    return panes.flatMap((pane) => getCanvas(pane.activeViewId) ?? []);
-  }
-
   // In the original split, prefer its side canvas when both are mounted.
   const side = getCanvas(
     visible.find((pane) => pane.id === 'side')?.activeViewId,

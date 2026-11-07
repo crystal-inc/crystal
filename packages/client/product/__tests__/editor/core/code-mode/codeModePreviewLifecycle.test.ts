@@ -196,3 +196,18 @@ it('closes a guest attached before preview opening throws', async () => {
     'release',
   ]);
 });
+
+it('closes the Code-owned browser when a legacy project is disconnected', async () => {
+  const { owner, execute, nativeClose, start, getPresentation } = setup(true);
+  await owner.openExisting(project);
+  start();
+
+  await owner.discardProject(project);
+
+  expect(nativeClose).toHaveBeenCalledOnce();
+  expect(getPresentation()).toBeNull();
+  expect(owner.getSnapshot().phase).toBe('idle');
+  await owner.resumeExisting();
+  expect(getPresentation()).toBeNull();
+  expect(execute).not.toHaveBeenCalled();
+});

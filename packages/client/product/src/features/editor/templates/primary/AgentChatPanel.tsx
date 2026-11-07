@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 import type { AgentFileMention } from '@repo/api-contracts';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
 import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
 import type { ResolveAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentTrigger';
@@ -16,6 +17,9 @@ import { useAgentSessionService } from '@/features/agent/context/AgentSessionCon
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { AgentChatProjectEvents } from '@/features/editor/core/code-projects/AgentChatProjectEvents';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { ConnectProjectDialog } from '@/features/editor/ui/agent-chat/ConnectProjectDialog';
 import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/cards/AgentChatWorkspaceComponent';
 import { AgentChatFile } from '@/features/editor/ui/agent-chat/AgentChatFile';
 import {
@@ -97,12 +101,29 @@ function LocalFile({
 /** The editor panel owns the presentation; the session hook owns its server state. */
 export function AgentChatPanel({
   editorRef,
+  onOpenCodeMode,
+  onOpenDesignMode,
   ...input
 }: UseAgentChatInput & {
   editorRef?: RefObject<AiPromptEditorHandle | null>;
+  onOpenCodeMode?: () => void;
+  onOpenDesignMode?: () => void;
 }) {
   const chat = useAgentChat(input);
   const projects = useWorkspaceProjects(input.documentId);
+  const document = useOptionalWorkspaceDoc();
+  const [projectSource, setProjectSource] = useState<{
+    document: WorkspaceDoc;
+    ownerId: string | null;
+    add?: true;
+  } | null>(null);
+  const openProjectDialog =
+    projects.available && document?.id === input.documentId
+      ? (add?: true) => {
+          if (getCurrentDoc() === document)
+            setProjectSource({ document, ownerId: projects.ownerId, add });
+        }
+      : undefined;
   const service = useAgentSessionService();
   const localComposerRef = useRef<AiPromptEditorHandle>(null);
   const composerRef = editorRef ?? localComposerRef;
@@ -177,6 +198,28 @@ export function AgentChatPanel({
         documentId={input.documentId}
         refresh={projects.refresh}
       />
+      {projectSource &&
+      projectSource.document === document &&
+      projectSource.ownerId === projects.ownerId ? (
+        <ConnectProjectDialog
+          document={projectSource.document}
+          batch={
+            projectSource.add
+              ? {
+                  projects: projects.projects,
+                  importing: projects.importing,
+                  enqueue: projects.enqueueImports,
+                }
+              : undefined
+          }
+          onClose={() => setProjectSource(null)}
+          onChooseLocal={() => {
+            setProjectSource(null);
+            if (getCurrentDoc() !== document) return;
+            void projects.pickProject().catch(() => undefined);
+          }}
+        />
+      ) : null}
       <AgentChat.Provider
         composerRef={composerRef}
         value={{
@@ -184,12 +227,27 @@ export function AgentChatPanel({
           meta: {
             ...chat.meta,
             projects,
+            onConnectProject: openProjectDialog
+              ? () => openProjectDialog(true)
+              : undefined,
             resolveAttachmentPreview,
             renderComponent: (artifact) => (
               <AgentChatWorkspaceComponent
                 key={artifact.id}
                 artifact={artifact}
                 documentId={input.documentId}
+                onOpenCodeMode={onOpenCodeMode}
+                onOpenDesignMode={onOpenDesignMode}
+                onConnectProject={
+                  projects.available ? projects.connectFolder : undefined
+                }
+                onConnectRepository={projects.connectRepository}
+                onChooseProject={
+                  openProjectDialog ? () => openProjectDialog() : undefined
+                }
+                connectedProject={projects.projects.find(
+                  (project) => project.connected,
+                )}
               />
             ),
             renderImageInspection: (sources, render) => (

@@ -572,6 +572,21 @@ it('allows the current owned main browser while denying foreign, closed and revo
   expect(
     await f.execute({ action: 'screenshot', viewId: 'own' }, 'capture'),
   ).toMatchObject({ result: { viewId: 'own', visible: true }, image });
+  expect(
+    await f.execute(
+      { action: 'open', viewId: 'own', url: 'http://localhost:5173/settings' },
+      'navigate-project',
+    ),
+  ).toMatchObject({
+    result: {
+      viewId: 'own',
+      url: 'http://localhost:5173/settings',
+      codeProject,
+    },
+    image,
+  });
+  expect(f.panes).toHaveLength(1);
+  expect(f.guests).toHaveLength(1);
   f.open(f.create('http://localhost:7000/', 'foreign', 'other-workspace')!);
   f.setAnchor('browser:foreign');
   await expect(f.execute({ action: 'list' }, 'foreign')).rejects.toThrow(

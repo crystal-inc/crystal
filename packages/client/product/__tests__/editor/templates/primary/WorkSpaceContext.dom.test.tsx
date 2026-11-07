@@ -87,9 +87,62 @@ async function render(
 }
 
 describe('work space value', () => {
+  it('starts a new workspace in empty chat and restores each workspace own panel', async () => {
+    const fake = createFakeAgentSessionService();
+    const firstId = crypto.randomUUID();
+    const secondId = crypto.randomUUID();
+    const open = (workspaceId: string) => renderWithProductData(
+      <WorkSpaceHarness><WorkSpaceProbe /></WorkSpaceHarness>,
+      { workspaceId, agentService: fake.service },
+    );
+    const first = await open(firstId);
+    expect(view()).toBe('new-chat');
+    await first.user.click(screen.getByRole('button', { name: 'Probe tokens' }));
+    first.unmount();
+
+    const second = await open(secondId);
+    expect(view()).toBe('new-chat');
+    await second.user.click(screen.getByRole('button', { name: 'Probe new chat' }));
+    second.unmount();
+
+    const restoredFirst = await open(firstId);
+    expect(view()).toBe('tokens');
+    restoredFirst.unmount();
+    const restoredSecond = await open(secondId);
+    expect(view()).toBe('new-chat');
+    restoredSecond.unmount();
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Probe new chat', 'new-chat'],
+    ['Probe tokens', 'tokens'],
+    ['Probe start chat', 'chat:s1'],
+  ])('restores the chosen panel after remount: %s', async (action, expected) => {
+    function Fixture() {
+      const [generation, setGeneration] = useState(0);
+      return <>
+        <button onClick={() => setGeneration(value => value + 1)}>Remount panel</button>
+        <WorkSpaceHarness key={generation}><WorkSpaceProbe /></WorkSpaceHarness>
+      </>;
+    }
+    const fake = createFakeAgentSessionService();
+    const { user } = await renderWithProductData(<Fixture />, { agentService: fake.service });
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Can create chat' }).textContent).toBe('true'));
+    await user.click(screen.getByRole('button', { name: action }));
+    await waitFor(() => expect(view()).toBe(expected));
+    await user.click(screen.getByRole('button', { name: 'Remount panel' }));
+    expect(view()).toBe(expected);
+    if (expected === 'new-chat') {
+      expect(fake.service.createSession).not.toHaveBeenCalled();
+      expect(fake.service.sendMessage).not.toHaveBeenCalled();
+    }
+  });
+
   it('opens a draft, Tokens and back in the same slot', async () => {
     const { user } = await render();
-    expect(view()).toBe('tokens');
+    expect(view()).toBe('new-chat');
     await user.click(screen.getByRole('button', { name: 'Probe new chat' }));
     expect(view()).toBe('new-chat');
     expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
@@ -145,35 +198,14 @@ describe('work space value', () => {
     );
   });
 
-  it('does not list chats before a persisted local document is available on the server', async () => {
-    let release!: () => void;
-    let ready = false;
-    const waitForReady = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          release = () => {
-            ready = true;
-            resolve();
-          };
-        }),
-    );
+  it('uses the service session query without adding a second document sync gate in the panel', async () => {
+    const waitForReady = vi.fn(async () => {});
     documentSync.current = { waitForReady };
     const fake = createFakeAgentSessionService();
-    fake.service.listSessions = vi.fn(async () => {
-      if (!ready)
-        throw Object.assign(new Error('AGENT_NOT_FOUND'), {
-          code: 'AGENT_NOT_FOUND',
-        });
-      return [];
-    });
-
     const { doc } = await render(fake);
-    expect(waitForReady).toHaveBeenCalledWith(doc.id);
-    expect(fake.service.listSessions).not.toHaveBeenCalled();
-    await act(async () => release());
-    await waitFor(() =>
-      expect(fake.service.listSessions).toHaveBeenCalledOnce(),
-    );
+    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledOnce());
+    expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id, undefined);
+    expect(waitForReady).not.toHaveBeenCalled();
   });
 
   it('restores the prompt in its draft when the server refuses it', async () => {
@@ -552,5 +584,5 @@ it('resets the selected chat when a restored library retains the physical docume
   const { user } = await renderWithProductData(<ScopedPanel />, { agentService: fake.service });
   expect(view()).toBe('chat:original-session');
   await user.click(screen.getByRole('button', { name: 'Restore library' }));
-  expect(view()).toBe('tokens');
+  expect(view()).toBe('new-chat');
 });

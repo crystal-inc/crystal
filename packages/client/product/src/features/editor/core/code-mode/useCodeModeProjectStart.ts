@@ -37,7 +37,7 @@ export function useCodeModeProjectStart() {
         const selected = await host.files.pickDirectory();
         if (!current()) return;
         if (selected.status === 'selected')
-          await project.attach(selected.directory);
+          await project.connectFolder(selected.directory);
         else if (selected.status === 'failed')
           setError('Folder couldn’t be opened. Try again.');
       } catch {

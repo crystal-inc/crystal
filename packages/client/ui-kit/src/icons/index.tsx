@@ -49,6 +49,7 @@ import {
   EyeClosed as IconoirEyeClosed,
   Flip as IconoirFlip,
   Folder as IconoirFolder,
+  Github as IconoirGithub,
   FrameAltEmpty as IconoirFrameAltEmpty,
   Group as IconoirGroup,
   HalfMoon as IconoirHalfMoon,
@@ -284,6 +285,7 @@ export const EyeOff = createIcon(IconoirEyeClosed, 'EyeOff');
 export const File = createIcon(IconoirPage, 'File');
 export const FileUp = createIcon(IconoirSubmitDocument, 'FileUp');
 export const Folder = createIcon(IconoirFolder, 'Folder');
+export const Github = createIcon(IconoirGithub, 'Github');
 export const FlipHorizontal2 = createIcon(IconoirFlip, 'FlipHorizontal2');
 export const FlipVertical2 = createIcon(IconoirFlip, 'FlipVertical2', {
   transform: 'rotate(90deg)',

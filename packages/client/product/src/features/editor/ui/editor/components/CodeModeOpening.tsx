@@ -2,21 +2,21 @@ import {
   useCallback,
   useRef,
   useSyncExternalStore,
-  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Rnd } from 'react-rnd';
+import { PictureInPictureFrame } from '@/shared/picture-in-picture/PictureInPictureFrame';
+import type { PipRect } from '@/shared/picture-in-picture/pipGeometry';
 import {
   useCodeModeOwner,
   useCodeModeMainScreen,
+  useCodeModeBounds,
   useEditorMode,
 } from '@/features/editor/core/code-mode/CodeModeContext';
 import { connectPipNavigation } from '@/features/editor/core/code-mode/pipNavigation';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { canvasPreviewInput } from '@/features/editor/core/code-mode/canvasPreviewInput';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
-import type { PipRect } from '@/features/editor/core/code-mode/codeModeGeometry';
 import type {
   CodeModePresentation,
   CodeModeScreen,
@@ -24,6 +24,7 @@ import type {
 
 const noSubscribe = () => () => {};
 const noRect = () => null;
+const noTransition = () => false;
 
 /** Stable openings exchange placement, retaining their canvas and browser owners. */
 export function CodeModeOpening({
@@ -31,13 +32,15 @@ export function CodeModeOpening({
   designRect,
   hidden,
   controls,
+  space = false,
   children,
 }: {
   content?: CodeModeScreen;
   designRect: PipRect;
   hidden: boolean;
   controls?: ReactNode;
-  children(floating: boolean, rect: PipRect): ReactNode;
+  space?: boolean;
+  children(floating: boolean, rect: PipRect, concealed: boolean): ReactNode;
 }) {
   const owner = useCodeModeOwner();
   const mode = useEditorMode();
@@ -50,85 +53,89 @@ export function CodeModeOpening({
     owner?.subscribe ?? noSubscribe,
     getOpening,
   );
+  const tucked = useSyncExternalStore(
+    owner?.subscribe ?? noSubscribe,
+    owner?.getTucked ?? noRect,
+  );
+  const bounds = useCodeModeBounds();
+  const isSwitching = useSyncExternalStore(
+    owner?.subscribe ?? noSubscribe,
+    owner?.isSwitching ?? noTransition,
+  );
+  const isSliding = useSyncExternalStore(
+    owner?.subscribe ?? noSubscribe,
+    owner?.isPipSliding ?? noTransition,
+  );
   const session = useOptionalCanvasSession();
   const code = mode === 'code' && owner !== null;
   const floating = code && mainScreen !== content;
   const rect = code && opening ? opening : designRect;
-  const switching = code && owner.isSwitching();
-  const previewLabel = content === 'canvas' ? 'Canvas preview' : 'App preview';
-  const mainLabel = content === 'canvas' ? 'Main canvas pane' : 'App pane';
-  const bounds = owner?.getBounds().application;
-  const origin = { x: bounds?.x ?? 0, y: bounds?.y ?? 0 };
+  const switching = code && isSwitching;
+  const sliding = floating && isSliding;
+  const previewLabel =
+    content === 'canvas'
+      ? space
+        ? 'Space preview'
+        : 'Canvas preview'
+      : 'App preview';
+  const mainLabel =
+    content === 'canvas'
+      ? space
+        ? 'Main Space'
+        : 'Main canvas pane'
+      : 'App pane';
   const navigationRef = useRef<ReturnType<typeof connectPipNavigation> | null>(
     null,
   );
-  const style: CSSProperties = {
-    visibility: hidden && !code ? 'hidden' : undefined,
-    pointerEvents: 'auto',
-    cursor: code ? 'default' : undefined,
-    overflow: 'clip',
-    zIndex: floating ? 60 : 0,
-    borderRadius: floating ? 12 : undefined,
-    boxShadow: floating ? 'var(--app-surface-shadow)' : undefined,
-  };
   return (
-    <Rnd
+    <PictureInPictureFrame
       role='region'
       aria-label={floating ? previewLabel : mainLabel}
-      aria-hidden={(hidden && !code) || undefined}
-      inert={hidden && !code}
       data-canvas-opening={content === 'canvas' ? '' : undefined}
       data-canvas-pip={floating && content === 'canvas' ? '' : undefined}
       data-app-pip={floating && content === 'app' ? '' : undefined}
-      position={{ x: rect.x - origin.x, y: rect.y - origin.y }}
-      size={{ width: rect.width, height: rect.height }}
-      bounds='parent'
-      disableDragging={!floating || switching}
-      enableResizing={floating && !switching ? { bottomRight: true } : false}
-      lockAspectRatio={floating ? 1.5 : false}
-      minWidth={
-        floating ? Math.min(180, Math.max(0, (bounds?.width ?? 204) - 24)) : 0
-      }
-      minHeight={0}
-      style={style}
+      application={bounds?.application}
+      rect={rect}
+      floating={floating}
+      locked={switching}
+      hidden={hidden && !code}
+      tucked={floating ? tucked : null}
+      sliding={sliding}
+      style={{ cursor: code ? 'default' : undefined }}
       onDragStart={(event) => {
         if (navigationRef.current?.canMoveWindow(event) === false) return false;
-        // Rnd offsets onDrag coordinates, but passes raw coordinates onDragStart.
-        navigationRef.current?.startWindowDrag({
-          x: rect.x - origin.x,
-          y: rect.y - origin.y,
-        });
+        navigationRef.current?.startWindowDrag(rect);
       }}
-      onDrag={(_event, position) => {
+      onMove={(position) => {
         navigationRef.current?.moveWindowDrag(position);
-        owner?.move({ x: position.x + origin.x, y: position.y + origin.y });
+        owner?.move(position);
       }}
-      onDragStop={() => owner?.park()}
-      onResize={(_event, _direction, element, _delta, position) =>
-        owner?.resize(
-          { width: element.offsetWidth, height: element.offsetHeight },
-          { x: position.x + origin.x, y: position.y + origin.y },
-        )
-      }
-      onResizeStop={() => owner?.park()}
+      onResize={(size, position) => owner?.resize(size, position)}
+      onPark={() => owner?.park()}
+      onMoveHandle={(centerY, pull) => owner?.movePipHandle(centerY, pull)}
+      onDropHandle={() => owner?.dropPipHandle()}
+      onReveal={() => owner?.revealPip()}
     >
-      {children(floating, rect)}
-      {code && session && (floating || content === 'canvas') ? (
+      {children(floating, rect, floating && !!tucked && !sliding)}
+      {code && session && (floating || (content === 'canvas' && !space)) ? (
         <OpeningInput
           session={session}
           owner={owner}
           content={content}
           floating={floating}
+          space={space}
           switching={switching}
           navigationRef={navigationRef}
         />
       ) : null}
-      {code && content === 'canvas' && !floating && !switching ? (
-        <div className='pointer-events-auto absolute right-3 top-3 z-10'>
+      {code && content === 'canvas' && controls && !floating && !switching ? (
+        <div
+          className={`pointer-events-auto absolute right-3 z-10 ${space ? 'top-12' : 'top-3'}`}
+        >
           {controls}
         </div>
       ) : null}
-    </Rnd>
+    </PictureInPictureFrame>
   );
 }
 
@@ -137,6 +144,7 @@ function OpeningInput({
   owner,
   content,
   floating,
+  space,
   switching,
   navigationRef,
 }: {
@@ -144,6 +152,7 @@ function OpeningInput({
   owner: CodeModePresentation;
   content: CodeModeScreen;
   floating: boolean;
+  space: boolean;
   switching: boolean;
   navigationRef: RefObject<ReturnType<typeof connectPipNavigation> | null>;
 }) {
@@ -157,9 +166,11 @@ function OpeningInput({
         session.binding.state.viewport,
         selection,
         {
-          pan: content === 'canvas' && !switching,
+          pan: content === 'canvas' && !space && !switching,
           transform:
-            content === 'canvas' ? owner.getCanvasTransform : undefined,
+            content === 'canvas' && !space
+              ? owner.getCanvasTransform
+              : undefined,
         },
       );
       navigationRef.current = connection;
@@ -168,7 +179,7 @@ function OpeningInput({
         connection.dispose();
       };
     },
-    [session, owner, content, floating, switching, navigationRef],
+    [session, owner, content, floating, space, switching, navigationRef],
   );
   return (
     <button
@@ -177,7 +188,9 @@ function OpeningInput({
       aria-label={
         floating
           ? content === 'canvas'
-            ? 'Show canvas'
+            ? space
+              ? 'Show Space'
+              : 'Show canvas'
             : 'Show app'
           : 'Canvas: click to select, Space-drag to pan'
       }

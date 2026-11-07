@@ -6,7 +6,6 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type { CodePreviewSnapshot } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import { startProjectPreviewRecovery } from '@/features/editor/core/code-projects/startProjectPreviewRecovery';
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
-import type { WorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
 
 const local: AgentSessionModelOption = {
   id: 'device:codex',
@@ -42,7 +41,6 @@ const snapshot: CodePreviewSnapshot = {
     logFile: null,
   },
   recovery: 'pending',
-  recoverySessionId: null,
 };
 const docs: Awaited<ReturnType<typeof WorkspaceTesting.open>>[] = [];
 afterEach(async () => {
@@ -86,16 +84,17 @@ async function fixture() {
     getVisibleContents: () =>
       !hidden && anchor === 'page:workspace:main' ? [tab] : [],
   };
-  const startChat = vi.fn<WorkSpaceValue['startChat']>(
-    (_content, _model, settle) => {
-      settle?.('recovery-chat');
-      return true;
-    },
-  );
+  const runTask = vi.fn<
+    (
+      content: string,
+      model: AgentSessionModelOption,
+      signal: AbortSignal,
+    ) => Promise<void>
+  >(async () => {});
   return {
     doc,
     editor,
-    startChat,
+    runTask,
     models: [hosted, local],
     presentCodePreview: () => {
       presented = true;
@@ -116,13 +115,14 @@ it('submits the approved project-specific message to an available device model',
     snapshot,
     new AbortController().signal,
   );
-  expect(result).toBe('recovery-chat');
-  expect(deps.startChat).toHaveBeenCalledOnce();
-  const [content, modelId] = deps.startChat.mock.calls[0]!;
-  expect(modelId).toBe(local.id);
+  expect(result).toBe(true);
+  expect(deps.runTask).toHaveBeenCalledOnce();
+  const [content, model] = deps.runTask.mock.calls[0]!;
+  expect(model).toBe(local);
   const [message, data] = content.split('\n\n');
-  expect(message).toBe(
-    'Start the preview for code project "Studio website" (project). Diagnose the startup failure below, fix the cause, and update the saved preview configuration if needed.',
+  expect(message).toContain('Work only in its directory.');
+  expect(message).toContain(
+    'code_project set_preview_command, then use code_project open_preview',
   );
   expect(JSON.parse(data!)).toEqual({
     projectId: 'project',
@@ -141,8 +141,8 @@ it('does not fall back to hosted execution when no local model is available', as
     snapshot,
     new AbortController().signal,
   );
-  expect(result).toBeNull();
-  expect(deps.startChat).not.toHaveBeenCalled();
+  expect(result).toBe(false);
+  expect(deps.runTask).not.toHaveBeenCalled();
 });
 it.each(['navigation', 'account abort', 'hidden tab'] as const)(
   'does not send after %s while document readiness is pending',
@@ -167,17 +167,14 @@ it.each(['navigation', 'account abort', 'hidden tab'] as const)(
     if (change === 'hidden tab') deps.hide();
     if (change === 'account abort') controller.abort();
     release();
-    expect(await pending).toBeNull();
-    expect(deps.startChat).not.toHaveBeenCalled();
+    expect(await pending).toBe(false);
+    expect(deps.runTask).not.toHaveBeenCalled();
   },
 );
 
-it('distinguishes a failed chat submission from temporarily unavailable admission', async () => {
+it('distinguishes a failed background task from temporarily unavailable admission', async () => {
   const deps = await fixture();
-  deps.startChat.mockImplementation((_content, _model, settle) => {
-    settle?.(null);
-    return true;
-  });
+  deps.runTask.mockRejectedValue(new Error('Could not start preview task.'));
   await expect(
     startProjectPreviewRecovery(
       deps,
@@ -185,8 +182,8 @@ it('distinguishes a failed chat submission from temporarily unavailable admissio
       snapshot,
       new AbortController().signal,
     ),
-  ).rejects.toThrow('Preview recovery could not start.');
-  expect(deps.startChat).toHaveBeenCalledOnce();
+  ).rejects.toThrow('Could not start preview task.');
+  expect(deps.runTask).toHaveBeenCalledOnce();
 });
 
 it('recovers the visible Code preview even when it is outside the saved Design panes', async () => {
@@ -200,6 +197,6 @@ it('recovers the visible Code preview even when it is outside the saved Design p
       snapshot,
       new AbortController().signal,
     ),
-  ).toBe('recovery-chat');
-  expect(deps.startChat).toHaveBeenCalledOnce();
+  ).toBe(true);
+  expect(deps.runTask).toHaveBeenCalledOnce();
 });

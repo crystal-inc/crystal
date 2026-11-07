@@ -150,11 +150,15 @@ export function codeModeCanvasVisibility(
     subscribe(listener: () => void): () => void;
   },
   paneId: string,
-  presentation: Pick<CodeModePresentation, 'getMode' | 'subscribe'> | null,
+  presentation: Pick<
+    CodeModePresentation,
+    'getMode' | 'isCanvasTucked' | 'subscribe'
+  > | null,
 ) {
   return {
     isVisible: () => {
-      if (paneId === 'main' && presentation?.getMode() === 'code') return true;
+      if (paneId === 'main' && presentation?.getMode() === 'code')
+        return !presentation.isCanvasTucked();
       const maximized = layout.getSnapshot().maximizedPaneId;
       return maximized === null || maximized === paneId;
     },

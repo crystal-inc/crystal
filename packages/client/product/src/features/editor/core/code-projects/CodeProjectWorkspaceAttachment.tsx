@@ -12,7 +12,7 @@ import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 
-/** The current workspace owns preview openings for both native agent and MCP calls. */
+/** The current workspace owns preview openings for in-app agents. */
 export function CodeProjectWorkspaceAttachment({
   document,
 }: {

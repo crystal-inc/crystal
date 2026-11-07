@@ -61,6 +61,24 @@ it('reverses a rapid second click from the current position, ignoring retired an
   expect(owner.getMainScreen()).toBe('app');
 });
 
+it('restores from the current PiP position if the handle is clicked mid-slide', () => {
+  const { owner, advance, animate, cancel } = setup();
+  const pip = owner.getRect();
+  owner.park('right');
+  advance(0.4);
+  const halfway = owner.getCanvasRect();
+  expect(halfway.x).toBeGreaterThan(pip.x);
+  expect(halfway.x).toBeLessThan(bounds.application.width);
+  const retired = animate.mock.calls[0]![0];
+  owner.revealPip();
+  expect(cancel).toHaveBeenCalledOnce();
+  retired(1);
+  expect(owner.getCanvasRect()).toBe(halfway);
+  advance(1);
+  expect(owner.getCanvasRect()).toMatchObject({ x: 888, y: pip.y });
+  expect(owner.getMainScreen()).toBe('app');
+});
+
 it.each(['resize', 'design', 'unmount'] as const)(
   'settles a swap on %s with no late geometry updates',
   (action) => {

@@ -40,12 +40,12 @@ it('slides the siblings aside while the dragged slot rides the pointer', () => {
   expect(shown(c!)).toBe('translateX(0px)');
 });
 
-it('keeps the dragged slot within the strip', () => {
+it('clamps the source slot at the strip ends while handing off its detached preview', () => {
   const { items } = strip();
   const session = new StripReorderSession({ items, sourceId: 'a', startX: 50, startY: 15 });
-  session.move(-500, 15);
+  expect(session.move(-500, 15).detached).toBe(true);
   expect(shown(items[0]!.element)).toBe('translateX(0px)');
-  session.move(5000, 15);
+  expect(session.move(5000, 15).detached).toBe(true);
   expect(shown(items[0]!.element)).toBe('translateX(220px)');
 });
 
@@ -164,4 +164,61 @@ it('moves the siblings without sliding when reduced motion is asked for', () => 
   session.move(170, 15);
   expect(items[0]!.element.style.transform).toBe('translateX(120px)');
   matchMedia.mockRestore();
+});
+
+
+it.each([
+  { sourceId: 'a', startX: 50, edge: 0, direction: -1 },
+  { sourceId: 'c', startX: 270, edge: 320, direction: 1 },
+])('hands off beyond the $sourceId end with the same pull threshold as below', ({ sourceId, startX, edge, direction }) => {
+  const { row, items } = strip();
+  // The titlebar continues after the tabs; blank strip space is not a slot.
+  row.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 30);
+  const session = new StripReorderSession({ items, sourceId, startX, startY: 15 });
+  expect(session.move(edge, 15)).toMatchObject({ pulling: false, detached: false });
+  expect(session.move(edge + direction * 27, 15)).toMatchObject({
+    pulling: true,
+    detached: false,
+    pullProgress: 27 / 28,
+  });
+  expect(session.move(edge + direction * 28, 15)).toMatchObject({
+    pulling: true,
+    detached: true,
+    pullProgress: 1,
+  });
+  expect(items.find(({ id }) => id === sourceId)!.element.hasAttribute('data-strip-detached')).toBe(true);
+  expect(session.move(startX, 15)).toMatchObject({ pulling: false, detached: false });
+});
+
+it('keeps horizontal reordering active across every tab and the gaps between them', () => {
+  const { items } = strip();
+  const session = new StripReorderSession({ items, sourceId: 'a', startX: 50, startY: 15 });
+  for (const x of [0, 100, 105, 110, 170, 210, 215, 220, 320]) {
+    expect(session.move(x, 15)).toMatchObject({ pulling: false, detached: false });
+  }
+  expect(session.move(320, 15).order).toEqual(['b', 'c', 'a']);
+});
+
+it('keeps a projected drop slot attached outside both horizontal ends', () => {
+  const { items } = strip();
+  const session = new StripReorderSession({
+    items, sourceId: 'a', startX: 50, startY: 15, snapToSlot: true,
+  });
+  expect(session.move(-100, 15)).toMatchObject({ detached: false, pulling: false, order: ['a', 'b', 'c'] });
+  expect(session.move(1000, 15)).toMatchObject({ detached: false, pulling: false, order: ['b', 'c', 'a'] });
+});
+
+
+it('restores the original slots when a reordered copy leaves horizontally', () => {
+  const { items } = strip();
+  const session = new StripReorderSession({
+    items, sourceId: 'a', startX: 50, startY: 15, keepSourceOnDetach: true,
+  });
+  expect(session.move(300, 15).order).toEqual(['b', 'c', 'a']);
+  expect(session.move(348, 15)).toMatchObject({ detached: true, order: ['a', 'b', 'c'] });
+  expect(items.map(({ element }) => shown(element))).toEqual([
+    'translateX(0px)', 'translateX(0px)', 'translateX(0px)',
+  ]);
+  expect(items[0]!.element.getAttribute('data-strip-detached')).toBe('copy');
+  expect(session.move(300, 15)).toMatchObject({ detached: false, order: ['b', 'c', 'a'] });
 });

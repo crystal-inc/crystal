@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runProjectPreviewTask } from '@/features/editor/core/code-projects/startProjectPreviewRecovery';
 import type {
   AgentSessionModelOption,
   AgentSessionSummary,
@@ -141,6 +142,43 @@ function setup(file?: import('@repo/api-contracts').AgentLocalFile, mixed = fals
       }),
   };
 }
+
+it('runs a preview task through the local agent and waits for its terminal event', async () => {
+  const h = setup();
+  const doc = await WorkspaceTesting.open({ workspaceId: 'local-doc' });
+  setCurrentDoc(doc);
+  const canvasPending = vi.spyOn(h.service.canvas, 'notePending');
+  h.local.events.mockImplementation(async function openPreviewTaskEvents() {
+    return (async function* (): AsyncIterable<AgentSessionStreamItem> {
+      const event = {
+        turnId: 'turn-1',
+        sessionPath: [],
+        createdAt: '2026-10-30T10:00:00.000Z',
+      };
+      yield { ...event, seq: 1, payload: { kind: 'turn.started', ordinal: 1 } };
+      yield { ...event, seq: 2, payload: { kind: 'turn.completed' } };
+    })();
+  });
+  try {
+    await runProjectPreviewTask(
+      h.service,
+      doc.id,
+      deviceModel,
+      'Start the preview',
+      new AbortController().signal,
+    );
+    expect(h.local.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ documentId: doc.id, purpose: 'project-preview' }),
+    );
+    expect(h.local.sendMessage).toHaveBeenCalledOnce();
+    expect(canvasPending).not.toHaveBeenCalled();
+    expect(h.hosted.createSession).not.toHaveBeenCalled();
+  } finally {
+    h.service.dispose();
+    setCurrentDoc(null);
+    await doc.destroy();
+  }
+});
 
 it('lists the device agent models of a local document without a device connection', async () => {
   const h = setup();

@@ -1,6 +1,14 @@
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import * as platform from '@/platform';
+import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 import {
   act,
   cleanup,
@@ -10,6 +18,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import type { CanvasResourceDescriptor } from '@/features/editor/core/editor-space/editorSpace';
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -43,6 +52,7 @@ const workspace = vi.hoisted(() => ({
   id: 'workspace-1',
   getPages: () => pageView.current.pages,
   subscribePages: () => () => undefined,
+  document: null as WorkspaceDoc | null,
 }));
 const canvasSpace = vi.hoisted(() => ({
   current: null as ReturnType<
@@ -69,6 +79,10 @@ vi.mock('@/features/editor/core/workspace/EditorSpaceContext', async (load) => {
       const stage = spaceView.current;
       if (!stage) return editor;
       return {
+        present() {},
+        getVisiblePaneContents: () => [],
+        getMainAnchor: () => 'page:workspace-1:page-1',
+        bindCodeProjectPreview: () => () => undefined,
         ...editor,
         anchor: stage.anchor,
         panelSpace: stage.panes,
@@ -99,10 +113,10 @@ vi.mock(
     ...(await importOriginal<
       typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
     >()),
-    useOptionalWorkspaceDoc: () => null,
+    useOptionalWorkspaceDoc: () => workspace.document,
     WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
       children,
-    useWorkspaceDoc: () => workspace,
+    useWorkspaceDoc: () => workspace.document ?? workspace,
   }),
 );
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
@@ -224,10 +238,14 @@ function TestEditor() {
   );
 }
 
-function renderEditor(fake = createFakeAgentSessionService()) {
+function renderEditor(
+  fake = createFakeAgentSessionService(),
+  setup?: (doc: WorkspaceDoc) => void,
+) {
   return renderWithProductData(<TestEditor />, {
     agentService: fake.service,
     workspaceId: 'workspace-1',
+    setup,
   }).then((result) => ({ ...result, fake }));
 }
 
@@ -238,6 +256,7 @@ afterEach(() => {
   useViewportStore.getState().resetViewport();
   pageView.current.pages[0]!.emptyCanvasIntroPending = false;
   sceneRootIds.current = [];
+  workspace.document = null;
   mainCanvasViewState.selection.getState().clearSelection();
   canvasSpace.current = null;
   spaceView.current = null;
@@ -354,6 +373,568 @@ describe('editor work space', () => {
     expect(fake.service.createSession).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { from: 'Design', to: 'Code', action: 'open-code-mode' as const },
+    { from: 'Code', to: 'Design', action: 'open-design-mode' as const },
+  ])(
+    'enters $to from a chat action only when clicked and keeps the same conversation',
+    async ({ from, to, action }) => {
+      const { user, fake } = await renderEditor(undefined, (doc) => {
+        workspace.document = doc;
+      });
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      const send = vi.mocked(fake.service.sendMessage);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const [{ sessionId, text }] = send.mock.lastCall!;
+      const { turnId } = await send.mock.results[0]!.value;
+      if (from === 'Code')
+        await user.click(screen.getByRole('button', { name: 'Code' }));
+      act(() =>
+        fake.emit(
+          sessionId,
+          turnId,
+          { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'show-code-mode',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:code-mode',
+              title: `Open ${to} mode`,
+              action: { type: action },
+              references: [],
+            },
+          },
+          { kind: 'turn.completed' },
+        ),
+      );
+      const mode = screen.getByRole('button', { name: to });
+      const open = await screen.findByRole('button', { name: 'Open' });
+      expect(mode.getAttribute('aria-pressed')).toBe('false');
+
+      await user.click(open);
+
+      expect(mode.getAttribute('aria-pressed')).toBe('true');
+      expect(
+        within(screen.getByRole('region', { name: 'AI chat' })).getByText(
+          `Open ${to} mode`,
+        ),
+      ).toBeTruthy();
+      expect(fake.service.createSession).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('opens the project dialog manually and connects exact chat card targets in one click', async () => {
+    const project = {
+      id: 'site',
+      name: 'Site',
+      directory: '/projects/site',
+      workspaceId: 'workspace-1',
+      status: 'ready' as const,
+      connected: true as const,
+    };
+    const folderFromCard = {
+      ...project,
+      id: 'agent-folder',
+      name: 'Agent folder',
+      directory: '/projects/canonical',
+    };
+    const repositoryProject = {
+      ...project,
+      id: 'website',
+      name: 'Website',
+      directory: '/projects/website',
+      repositoryUrl: 'https://github.com/acme/website',
+    };
+    const secondaryProject = {
+      id: 'sandbox',
+      name: 'Sandbox',
+      directory: '/projects/sandbox',
+      workspaceId: 'workspace-1',
+      status: 'ready' as const,
+    };
+    let catalogue: import('@repo/api-contracts').CodeProject[] = [];
+    const account = { id: 1, login: 'alex' };
+    const repository = {
+      id: 7,
+      name: 'website',
+      owner: 'acme',
+      fullName: 'acme/website',
+      private: true,
+      defaultBranch: 'main',
+      htmlUrl: 'https://github.com/acme/website',
+    };
+    const componentsRepository = {
+      ...repository,
+      id: 8,
+      name: 'components',
+      fullName: 'acme/components',
+      htmlUrl: 'https://github.com/acme/components',
+    };
+    const docsRepository = {
+      ...repository,
+      id: 9,
+      name: 'docs',
+      fullName: 'acme/docs',
+      htmlUrl: 'https://github.com/acme/docs',
+    };
+    const pickFiles = vi.fn<platform.FileHost['pickFiles']>(async () => ({
+      status: 'selected',
+      files: [
+        {
+          kind: 'directory',
+          name: 'Site',
+          localReference: { name: 'Site', path: project.directory },
+          toFile: async () => {
+            throw new Error('Unexpected file read');
+          },
+        },
+        {
+          kind: 'directory',
+          name: 'Unused folder',
+          localReference: { name: 'Unused folder', path: '/projects/unused' },
+          toFile: async () => {
+            throw new Error('Unexpected file read');
+          },
+        },
+      ],
+    }));
+    const codeProject = vi.fn<NonNullable<platform.LocalAiHost['codeProject']>>(
+      async (_workspaceId, input) => {
+        if (input.action === 'connect_folder') {
+          const selected =
+            input.directory === project.directory ? project : folderFromCard;
+          catalogue = [selected];
+          return { project: selected };
+        }
+        if (input.action === 'set_main') {
+          catalogue = catalogue.map(({ connected: _connected, ...entry }) =>
+            entry.id === input.projectId
+              ? { ...entry, connected: true }
+              : entry,
+          );
+        }
+        if (input.action === 'get' || input.action === 'set_main') {
+          const selected = catalogue.find(({ id }) => id === input.projectId);
+          if (!selected) throw new Error('Unknown project');
+          return { project: selected };
+        }
+        if (input.action === 'detach')
+          catalogue = catalogue.filter(({ id }) => id !== input.projectId);
+        return {
+          projects: catalogue.map(({ status, ...entry }) =>
+            status === 'preparing' ? { ...entry, status } : entry,
+          ),
+        };
+      },
+    );
+    let finishRepositoryRead!: () => void;
+    const pendingRepositories = new Promise<void>((resolve) => {
+      finishRepositoryRead = resolve;
+    });
+    const readRepositories = vi.fn<platform.RepositoryHost['repositories']>(
+      async () => {
+        await pendingRepositories;
+        return {
+          account,
+          repositories: [repository, componentsRepository, docsRepository],
+        };
+      },
+    );
+    let failDocs = true;
+    let finishClone!: () => void;
+    const pendingClone = new Promise<void>((resolve) => {
+      finishClone = resolve;
+    });
+    const clone = vi.fn<platform.RepositoryHost['clone']>(
+      async (_workspaceId, source, _progress, _signal, add) => {
+        if (add && source.kind === 'github') {
+          if (source.name === 'components') await pendingClone;
+          if (source.name === 'docs' && failDocs) {
+            failDocs = false;
+            throw new Error('REPOSITORY_CLONE_FAILED');
+          }
+          const added = {
+            ...secondaryProject,
+            id: source.name,
+            name: source.name,
+            directory: `/projects/${source.name}`,
+            repositoryUrl: `https://github.com/${source.owner}/${source.name}.git`,
+          };
+          catalogue = [...catalogue, added];
+          return added;
+        }
+        catalogue = [repositoryProject, secondaryProject];
+        return repositoryProject;
+      },
+    );
+    const host = platform.getClientHost();
+    const getHost = vi.spyOn(platform, 'getClientHost').mockReturnValue({
+      ...host,
+      files: { ...host.files, pickFiles },
+      localAi: {
+        bindPrincipal: async () => {},
+        deviceId: async () => 'device',
+        publicKey: async () => 'key',
+        signDeviceChallenge: async () => 'signature',
+        discover: async () => ({ models: [], diagnostics: [] }),
+        async *execute() {},
+        acknowledge: async () => {},
+        status: async () => null,
+        dispose: async () => {},
+        codeProject,
+        repositories: {
+          status: async () => ({
+            tools: {
+              git: { available: true, source: 'system' },
+              github: { available: true, source: 'system' },
+            },
+            account,
+          }),
+          connect: async () => account,
+          repositories: readRepositories,
+          clone,
+        },
+      },
+    });
+    const previewHost: platform.BrowserHost = {
+      create() {
+        throw new Error('The test renders only the project presentation.');
+      },
+      openExternal: async () => {},
+    };
+    const fake = createFakeAgentSessionService();
+    try {
+      const { user } = await renderWithProductData(
+        <AuthServicesProvider {...signedInProductAuth()}>
+          <EditorTabsProvider
+            ownerId='test'
+            createBrowser={(paneId, url, workspaceId, codeProject) =>
+              createBrowserContent(
+                previewHost,
+                (request) => <div>Preview for {request.codeProject?.name}</div>,
+                url,
+                { paneId, workspaceId, codeProject },
+              )
+            }
+            createCanvas={() => null}
+          >
+            <EditorSpaceProvider>
+              <PrimaryLayout workspaceId='workspace-1' />
+            </EditorSpaceProvider>
+          </EditorTabsProvider>
+        </AuthServicesProvider>,
+        {
+          agentService: fake.service,
+          workspaceId: 'workspace-1',
+          setup: (doc) => {
+            workspace.document = doc;
+          },
+        },
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      const send = vi.mocked(fake.service.sendMessage);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const [{ sessionId, text }] = send.mock.lastCall!;
+      const { turnId } = await send.mock.results[0]!.value;
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Connect project' }),
+      );
+      const sources = screen.getByRole('dialog', { name: 'Connect project' });
+      expect(
+        within(sources).getByRole('button', { name: 'Close' }),
+      ).toBeTruthy();
+      expect(
+        within(sources).queryByRole('button', { name: 'Cancel' }),
+      ).toBeNull();
+      expect(pickFiles).not.toHaveBeenCalled();
+      await waitFor(() => expect(readRepositories).toHaveBeenCalledOnce());
+      await user.click(
+        within(sources).getByRole('button', { name: 'Add repository' }),
+      );
+      await act(async () => finishRepositoryRead());
+      await screen.findByRole('checkbox', { name: /website/ });
+      expect(readRepositories).toHaveBeenCalledOnce();
+      expect(clone).not.toHaveBeenCalled();
+      const repositoryDialog = screen.getByRole('dialog', {
+        name: 'Add repositories',
+      });
+      const closeRepositoryDialog = within(repositoryDialog).getByRole(
+        'button',
+        { name: 'Close' },
+      );
+      const back = within(repositoryDialog).getByRole('button', {
+        name: 'Back',
+      });
+      expect(closeRepositoryDialog.parentElement).toBe(back.parentElement);
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      await user.click(
+        within(sources).getByRole('button', { name: 'Add folder' }),
+      );
+      await user.click(
+        await within(sources).findByRole('button', {
+          name: 'Remove Unused folder',
+        }),
+      );
+      expect(pickFiles).toHaveBeenCalledWith({
+        kind: 'directory',
+        selection: 'multiple',
+      });
+      expect(
+        codeProject.mock.calls.some(
+          ([, input]) => input.action === 'connect_folder',
+        ),
+      ).toBe(false);
+      await user.click(
+        within(sources).getByRole('button', { name: 'Connect project' }),
+      );
+      await waitFor(() =>
+        expect(codeProject).toHaveBeenCalledWith(
+          'workspace-1',
+          { action: 'connect_folder', directory: project.directory, add: true },
+          expect.any(String),
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(screen.queryByText('Preview for Site')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Code' }));
+      await screen.findByText('Preview for Site');
+
+      act(() =>
+        fake.emit(
+          sessionId,
+          turnId,
+          { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'connect-project',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:connect-project',
+              title: 'Connect this folder',
+              action: {
+                type: 'connect-project',
+                directory: '/projects/from-agent',
+              },
+              references: [],
+            },
+          },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'connect-repository',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:connect-repository',
+              title: 'Connect this repository',
+              action: {
+                type: 'connect-project',
+                repositoryUrl: 'https://github.com/Acme/website.git',
+              },
+              references: [],
+            },
+          },
+          { kind: 'turn.completed' },
+        ),
+      );
+      await waitFor(() =>
+        expect(screen.getAllByRole('button', { name: 'Connect' })).toHaveLength(
+          2,
+        ),
+      );
+      const [connectFolder, connectRepository] = screen.getAllByRole('button', {
+        name: 'Connect',
+      });
+      expect(clone).not.toHaveBeenCalled();
+      await user.click(connectFolder!);
+      await waitFor(() =>
+        expect(codeProject).toHaveBeenCalledWith(
+          'workspace-1',
+          { action: 'connect_folder', directory: '/projects/from-agent' },
+          expect.any(String),
+        ),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(pickFiles).toHaveBeenCalledOnce();
+      await screen.findByRole('button', { name: 'Connected' });
+      await screen.findByText('Preview for Agent folder');
+      expect(screen.queryByText('Preview for Site')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Main project: Agent folder' })
+          .textContent,
+      ).toBe('Agent folder');
+
+      await user.click(connectRepository!);
+      await waitFor(() => expect(clone).toHaveBeenCalledOnce());
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(clone).toHaveBeenCalledWith(
+        'workspace-1',
+        {
+          kind: 'github',
+          accountId: 1,
+          repositoryId: 7,
+          owner: 'acme',
+          name: 'website',
+        },
+        expect.any(Function),
+        expect.any(AbortSignal),
+      );
+      expect(
+        codeProject.mock.calls.filter(
+          ([, input]) => input.action === 'connect_folder',
+        ),
+      ).toHaveLength(2);
+      const selector = await screen.findByRole('button', {
+        name: 'Main project: Website',
+      });
+      expect(selector.textContent).toBe('Website, Sandbox');
+      expect(screen.getAllByRole('button', { name: 'Connected' })).toHaveLength(
+        1,
+      );
+      await screen.findByText('Preview for Website');
+      expect(screen.queryByText('Preview for Agent folder')).toBeNull();
+      await user.click(selector);
+      const sandbox = screen.getByRole('menuitem', { name: 'Sandbox' });
+      expect(
+        screen.getByRole('menuitem', { name: 'Website' }).textContent,
+      ).toBe('WebsiteMain');
+      await user.click(sandbox);
+      await screen.findByText('Preview for Sandbox');
+      expect(screen.queryByText('Preview for Website')).toBeNull();
+      expect(codeProject).toHaveBeenCalledWith(
+        'workspace-1',
+        { action: 'set_main', projectId: secondaryProject.id },
+        expect.any(String),
+      );
+      const switched = screen.getByRole('button', {
+        name: 'Main project: Sandbox',
+      });
+      expect(switched.textContent).toBe('Sandbox, Website');
+      await user.click(switched);
+      await user.click(screen.getByRole('menuitem', { name: 'Website' }));
+      await screen.findByText('Preview for Website');
+
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      expect(
+        screen.getByRole('menuitem', { name: 'Connect project' }),
+      ).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: 'Add files' })).toBeTruthy();
+      expect(
+        screen.queryByRole('menuitem', { name: /Remove project/ }),
+      ).toBeNull();
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Connect project' }),
+      );
+      const connected = within(
+        screen.getByRole('list', { name: 'Connected projects' }),
+      );
+      expect(connected.getByText('Website')).toBeTruthy();
+      expect(connected.getByText('Main')).toBeTruthy();
+      expect(connected.getByText('Sandbox')).toBeTruthy();
+      expect(
+        connected.queryByRole('button', { name: 'Remove Website' }),
+      ).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Add repository' }));
+      expect(
+        (await screen.findByRole('checkbox', { name: /website/ })).hasAttribute(
+          'disabled',
+        ),
+      ).toBe(true);
+      await user.click(screen.getByRole('checkbox', { name: /components/ }));
+      await user.type(
+        screen.getByRole('searchbox', { name: 'Search repositories' }),
+        'docs',
+      );
+      await user.click(screen.getByRole('checkbox', { name: /docs/ }));
+      await user.click(
+        screen.getByRole('button', { name: 'Add 2 repositories' }),
+      );
+      expect(clone).toHaveBeenCalledOnce();
+      await user.click(
+        screen.getByRole('button', { name: 'Connect 2 projects' }),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const importing = screen.getByRole('button', {
+        name: 'Main project: Website',
+      });
+      await waitFor(() =>
+        expect(importing.textContent).toBe(
+          'Website, Sandbox, components, docs',
+        ),
+      );
+      expect(clone).toHaveBeenCalledTimes(2);
+      await user.click(importing);
+      expect(
+        screen
+          .getByRole('menuitem', { name: 'components' })
+          .hasAttribute('disabled'),
+      ).toBe(true);
+      await user.keyboard('{Escape}');
+      await act(async () => finishClone());
+      const toast = await waitFor(() => {
+        const failure = getToastsSnapshot().find(
+          ({ message }) => message === 'Couldn’t connect docs.',
+        );
+        expect(failure?.button?.text).toBe('Retry');
+        return failure;
+      });
+      await waitFor(() =>
+        expect(importing.textContent).toBe('Website, Sandbox, components'),
+      );
+      act(() => {
+        toast?.button?.action();
+      });
+      await waitFor(() => expect(clone).toHaveBeenCalledTimes(4));
+      expect(clone.mock.lastCall?.[4]).toBe(true);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await user.click(
+        screen.getByRole('button', { name: 'Main project: Website' }),
+      );
+      expect(
+        screen.getByRole('menuitem', { name: 'Remove project (Sandbox)' }),
+      ).toBeTruthy();
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Remove project (Website)' }),
+      );
+      const remaining = await screen.findByRole('button', {
+        name: 'Choose project',
+      });
+      expect(remaining.textContent).toBe('Sandbox, components, docs');
+      await user.click(remaining);
+      expect(screen.getByRole('menuitem', { name: 'Sandbox' })).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await screen.findByRole('heading', { name: 'Start a project' });
+      expect(screen.queryByText('Preview for Website')).toBeNull();
+      const [reconnectFolder] = screen.getAllByRole('button', {
+        name: 'Connect',
+      });
+      await user.click(reconnectFolder!);
+      await screen.findByRole('button', { name: 'Connected' });
+      expect(
+        screen.getByRole('button', { name: 'Main project: Agent folder' })
+          .textContent,
+      ).toBe('Agent folder');
+      expect(
+        screen
+          .getByRole('button', { name: 'Code' })
+          .getAttribute('aria-pressed'),
+      ).toBe('true');
+    } finally {
+      finishClone();
+      clearAllToasts();
+      cleanup();
+      getHost.mockRestore();
+    }
+  });
+
   it('opens Tokens in the work row under its titlebar and closes it', async () => {
     const { user } = await renderEditor();
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
@@ -417,7 +998,7 @@ describe('editor work space', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('keeps history in the chat header on Page and in Space', async () => {
+  it('shows history above layers on Page and in the chat header in Space', async () => {
     const fake = createFakeAgentSessionService();
     fake.setSessions([
       {
@@ -431,13 +1012,13 @@ describe('editor work space', () => {
     ]);
     const { user, rerender } = await renderEditor(fake);
     expect(screen.queryByRole('button', { name: 'Open AI chat' })).toBeNull();
-    expect(screen.queryByText('Review checkout')).toBeNull();
+    await screen.findByRole('button', { name: 'Review checkout' });
     const newTask = screen.getByRole<HTMLButtonElement>('button', {
       name: 'New chat',
     });
     await waitFor(() => expect(newTask.disabled).toBe(false));
     await user.click(newTask);
-    await user.click(screen.getByRole('button', { name: 'Task history' }));
+    expect(screen.queryByRole('button', { name: 'Task history' })).toBeNull();
     await user.click(
       await screen.findByRole('button', { name: 'Review checkout' }),
     );
@@ -462,6 +1043,11 @@ describe('editor work space', () => {
     ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
     await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
+    expect(
+      screen.getByRole('heading', { name: 'Review checkout' }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Code' }));
+    await user.click(screen.getByRole('button', { name: 'Design' }));
     expect(
       screen.getByRole('heading', { name: 'Review checkout' }),
     ).toBeTruthy();
@@ -493,7 +1079,6 @@ describe('editor work space', () => {
     });
     await waitFor(() => expect(newTask.disabled).toBe(false));
     await user.click(newTask);
-    await user.click(screen.getByRole('button', { name: 'Task history' }));
     await user.click(
       await screen.findByRole('button', { name: 'Compare the browser views' }),
     );

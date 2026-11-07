@@ -1,18 +1,13 @@
-import {
-  clampPipRect,
-  nearestPipAnchor,
-  resolvePipRect,
-  type PipAnchor,
-  type PipBounds,
-  type PipRect,
-} from './codeModeGeometry';
+import type {
+  PipBounds,
+  PipRect,
+} from '@/shared/picture-in-picture/pipGeometry';
+import { createPipPlacement } from '@/shared/picture-in-picture/pipPlacement';
+import { codeModeCanvasTransform, PIP_ANCHORS } from './codeModeGeometry';
 import type { CodeModeSwapAnimation } from './animateCodeModeSwap';
 
 export type EditorMode = 'design' | 'code';
 export type CodeModeScreen = 'canvas' | 'app';
-const EMPTY_RECT: PipRect = { x: 0, y: 0, width: 0, height: 0 };
-const sameRect = (a: PipRect, b: PipRect) =>
-  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** Presentation-local ownership: pointer movement never updates the editor shell or document. */
 export function createCodeModePresentation(
@@ -20,28 +15,27 @@ export function createCodeModePresentation(
 ) {
   let mode: EditorMode = 'design';
   let mainScreen: CodeModeScreen = 'app';
-  let rect: PipRect = EMPTY_RECT;
-  let bounds: PipBounds = { application: EMPTY_RECT, preview: EMPTY_RECT };
-  let size = { width: 300, height: 200 };
-  let anchor: PipAnchor | null = 'preview:bottom-right';
   let transition: { canvas: PipRect; app: PipRect } | null = null;
   let stopAnimation: (() => void) | undefined;
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) listener();
   };
+  const pip = createPipPlacement({
+    anchors: PIP_ANCHORS,
+    initialAnchor: 'preview:bottom-right',
+    animate: animateSwap,
+    notify,
+  });
   const openingRect = (screen: CodeModeScreen) =>
-    transition?.[screen] ?? (mainScreen === screen ? bounds.preview : rect);
+    transition?.[screen] ??
+    (mainScreen === screen ? pip.getBounds().preview : pip.getOpeningRect());
+  const isTucked = (screen: CodeModeScreen) =>
+    mainScreen !== screen && !!pip.getTucked() && !pip.isSliding();
   const settle = () => {
     transition = null;
     stopAnimation?.();
     stopAnimation = undefined;
-  };
-  const place = (next: PipRect) => {
-    if (!sameRect(rect, next)) {
-      rect = next;
-      notify();
-    }
   };
   return {
     subscribe(listener: () => void) {
@@ -54,33 +48,29 @@ export function createCodeModePresentation(
     getMainScreen: () => mainScreen,
     getCanvasRect: () => openingRect('canvas'),
     // Rendering stays at the full pane size; the opening only presents its pixels.
-    getCanvasViewportRect: () => bounds.preview,
+    getCanvasViewportRect: () => pip.getBounds().preview,
     getCanvasTransform() {
-      const opening = openingRect('canvas');
-      // Cover the opening at any aspect ratio, keeping the rendered centre fixed.
-      const scale = Math.max(
-        opening.width / Math.max(1, bounds.preview.width),
-        opening.height / Math.max(1, bounds.preview.height),
+      return codeModeCanvasTransform(
+        openingRect('canvas'),
+        pip.getBounds().preview,
       );
-      return {
-        scale,
-        offsetX: (opening.width - bounds.preview.width * scale) / 2,
-        offsetY: (opening.height - bounds.preview.height * scale) / 2,
-      };
     },
     getOpeningRect: openingRect,
     isSwitching: () => transition !== null,
     finishTransition() {
-      if (!transition) return;
+      if (!transition && !pip.isSliding()) return;
       settle();
+      pip.settle();
       notify();
     },
     swapScreens() {
       if (mode !== 'code') return;
+      pip.settle();
       const from = { canvas: openingRect('canvas'), app: openingRect('app') };
       settle();
       mainScreen = mainScreen === 'app' ? 'canvas' : 'app';
-      if (animateSwap) {
+      // An explicit main-pane action can still switch screens while the PiP is tucked.
+      if (animateSwap && !pip.getTucked()) {
         const to = { canvas: openingRect('canvas'), app: openingRect('app') };
         // Identity also retires callbacks from an interrupted or reversed swap.
         let current = from;
@@ -100,46 +90,39 @@ export function createCodeModePresentation(
       }
       notify();
     },
-    getRect: () => rect,
-    getBounds: () => bounds,
+    getRect: pip.getRect,
+    getBounds: pip.getBounds,
+    getTucked: pip.getTucked,
+    getTuckedEdge: () => pip.getTucked()?.edge ?? null,
+    movePipHandle: pip.moveHandle,
+    dropPipHandle: pip.dropHandle,
+    isPipSliding: pip.isSliding,
+    isCanvasTucked: () => isTucked('canvas'),
+    isAppVisible: () => !isTucked('app'),
+    revealPip: pip.reveal,
     setBounds(next: PipBounds) {
-      if (
-        sameRect(bounds.application, next.application) &&
-        sameRect(bounds.preview, next.preview)
-      )
-        return;
-      settle();
-      bounds = next;
-      rect = anchor
-        ? resolvePipRect(anchor, bounds, size)
-        : clampPipRect({ ...rect, ...size }, bounds.application);
-      notify();
+      pip.setBounds(next, settle);
     },
     setMode(next: EditorMode) {
       if (mode !== next) {
         settle();
+        pip.settle();
         mode = next;
         notify();
       }
     },
     move(position: Pick<PipRect, 'x' | 'y'>) {
       settle();
-      anchor = null;
-      place(clampPipRect({ ...rect, ...position }, bounds.application));
+      pip.move(position);
     },
     resize(
       next: Pick<PipRect, 'width' | 'height'>,
       position: Pick<PipRect, 'x' | 'y'>,
     ) {
       settle();
-      size = next;
-      anchor = null;
-      place(clampPipRect({ ...next, ...position }, bounds.application));
+      pip.resize(next, position);
     },
-    park() {
-      anchor = nearestPipAnchor(rect, bounds);
-      if (anchor) place(resolvePipRect(anchor, bounds, size));
-    },
+    park: pip.park,
   };
 }
 export type CodeModePresentation = ReturnType<

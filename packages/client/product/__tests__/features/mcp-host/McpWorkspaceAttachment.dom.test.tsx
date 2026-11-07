@@ -3,7 +3,10 @@ import * as Y from 'yjs';
 import { transferableAbortController } from 'node:util';
 import { beforeEach } from 'vitest';
 import type { WorkspaceRef } from '@repo/workspace';
-import { WorkspaceDocumentBindingProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  WorkspaceDocProvider,
+  WorkspaceDocumentBindingProvider,
+} from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   ProductAccessProvider,
   type ProductRuntimeContext,
@@ -134,6 +137,7 @@ async function attach(
     helper?: boolean;
     authorizer?: boolean;
     authenticated?: boolean;
+    codeProject?: platform.LocalAiHost['codeProject'];
   } = {},
 ) {
   const host = platform.getClientHost();
@@ -141,6 +145,22 @@ async function attach(
   const authorize = vi.fn();
   vi.spyOn(platform, 'getClientHost').mockReturnValue({
     ...host,
+    ...(options.codeProject
+      ? {
+          localAi: {
+            bindPrincipal: async () => {},
+            deviceId: async () => 'device',
+            publicKey: async () => 'key',
+            signDeviceChallenge: async () => 'signature',
+            discover: async () => ({ models: [], diagnostics: [] }),
+            async *execute() {},
+            acknowledge: async () => {},
+            status: async () => null,
+            dispose: async () => {},
+            codeProject: options.codeProject,
+          },
+        }
+      : {}),
     localAgent: options.helper ? fake.host : undefined,
     mcp: {
       relayOrigin: 'http://relay.test',
@@ -190,15 +210,17 @@ async function attach(
   ) => (
     <AuthServicesProvider session={session}>
       <ProductAccessProvider value={context}>
-        {options.origin === null ? (
-          <McpWorkspaceAttachment document={document} />
-        ) : (
-          <WorkspaceDocumentBindingProvider
-            value={{ ref: { workspaceId: document.id, origin } }}
-          >
+        <WorkspaceDocProvider value={document}>
+          {options.origin === null ? (
             <McpWorkspaceAttachment document={document} />
-          </WorkspaceDocumentBindingProvider>
-        )}
+          ) : (
+            <WorkspaceDocumentBindingProvider
+              value={{ ref: { workspaceId: document.id, origin } }}
+            >
+              <McpWorkspaceAttachment document={document} />
+            </WorkspaceDocumentBindingProvider>
+          )}
+        </WorkspaceDocProvider>
       </ProductAccessProvider>
     </AuthServicesProvider>
   );
@@ -222,6 +244,46 @@ async function attach(
     mount,
   };
 }
+
+it('exposes canvas tools through standalone MCP even when native project tools are installed', async () => {
+  const codeProject = vi.fn(async () => ({ projects: [] }));
+  const { execution } = await attach({ codeProject });
+  const read = {
+    name: 'read',
+    description: 'Read the canvas',
+    inputJsonSchema: {},
+    readOnly: true,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (typeof init?.body !== 'string')
+        throw new Error('Expected an RPC JSON body');
+      if (JSON.parse(init.body).action === 'describe')
+        return Response.json({
+          content: [],
+          structuredContent: { tools: [read] },
+        });
+      return Response.json({
+        isError: true,
+        content: [{ type: 'text', text: 'unknown-tool: no tool code_project' }],
+      });
+    }),
+  );
+  const context = {
+    connectionId: 'connection',
+    signal: new Request('http://api.test').signal,
+  };
+  const discovery = await execution!.execute('__describe', {}, context);
+  expect(discovery.structuredContent?.tools).toEqual([read]);
+  const staleCall = await execution!.execute(
+    'code_project',
+    { action: 'list' },
+    context,
+  );
+  expect(staleCall.isError).toBe(true);
+  expect(codeProject).not.toHaveBeenCalled();
+});
 
 it('sends the current canvas context after document readiness without a React rerender', async () => {
   const { execution, requests } = await attach();
@@ -567,7 +629,11 @@ it('an editor without authenticated MCP admission mounts without requiring auth 
     clientId: 1,
   });
   releases.push(() => doc.destroy());
-  render(<McpWorkspaceAttachment document={doc} />);
+  render(
+    <WorkspaceDocProvider value={doc}>
+      <McpWorkspaceAttachment document={doc} />
+    </WorkspaceDocProvider>,
+  );
   expect(mocks.connect).not.toHaveBeenCalled();
   expect(mocks.acquire).not.toHaveBeenCalled();
 });

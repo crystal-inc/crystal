@@ -1,0 +1,30 @@
+/* Keep the drag target mounted so an inward pull retains pointer capture. */
+.picture-in-picture-handle[data-sliding='true'] {
+  animation: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .picture-in-picture-handle {
+    --pip-handle-nudge: 2px;
+    animation: pip-handle-appear 115ms ease-out 115ms both;
+  }
+
+  .picture-in-picture-handle[data-edge='left'] {
+    --pip-handle-nudge: -2px;
+  }
+}
+
+@keyframes pip-handle-appear {
+  from {
+    opacity: 0;
+    transform: translateX(var(--pip-handle-nudge));
+    visibility: hidden;
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+    visibility: visible;
+  }
+}

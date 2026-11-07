@@ -28,6 +28,10 @@ export function codeProjectOptions(
       signal.throwIfAborted();
       return 'projects' in result ? result.projects : [];
     },
+    refetchInterval: ({ state }) =>
+      state.data?.some((project) => project.status === 'preparing')
+        ? 1000
+        : false,
     staleTime: 30_000,
     gcTime: 5 * 60_000,
   });

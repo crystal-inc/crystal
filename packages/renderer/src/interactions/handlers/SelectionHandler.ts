@@ -1369,6 +1369,30 @@ export class SelectionHandler extends BaseInputHandler {
     this.lastPointerDownTime = 0;
   }
 
+  /** Read-only presentations publish through the same native hover owner. */
+  hover(point: Point | null, primary = false): void {
+    if (this.disposed || !this.context) return;
+    this.setHoverTarget(point ? this.resolveTarget(point, primary) : null);
+  }
+
+  /** A completed click may select/enter a child, but cannot start an edit. */
+  select(point: Point, additive: boolean, primary = false): void {
+    if (this.disposed || !this.context) return;
+    const target = this.resolveClickTarget(point, primary, additive);
+    const state = this.context.state;
+    if (target) {
+      if (additive) state.toggleSelect(target);
+      else state.select([target]);
+    } else if (!additive) state.clearSelection();
+  }
+
+  clear(): void {
+    this.cancelClickSequence();
+    if (this.disposed || !this.context) return;
+    this.context.state.clearSelection();
+    this.setHoverTarget(null);
+  }
+
   private recordClick(target: SceneTarget | null): void {
     const key = target ? sceneTargetKey(target) : null;
     const now = Date.now();

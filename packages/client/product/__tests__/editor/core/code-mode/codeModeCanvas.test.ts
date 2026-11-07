@@ -152,6 +152,36 @@ it('keeps the main renderer visible in Code while preserving a side-maximized De
   expect(notify).toHaveBeenCalledTimes(2);
 });
 
+it('suspends the canvas output only when its miniature is fully tucked', () => {
+  let advance = (_progress: number) => {};
+  const owner = createCodeModePresentation((update) => {
+    advance = update;
+    return () => {};
+  });
+  const layout = {
+    getSnapshot: () => ({ maximizedPaneId: null }),
+    subscribe: () => () => {},
+  };
+  const visibility = codeModeCanvasVisibility(layout, 'main', owner);
+  owner.setBounds({
+    application: { x: 0, y: 0, width: 1200, height: 800 },
+    preview: { x: 400, y: 60, width: 780, height: 720 },
+  });
+  owner.setMode('code');
+  owner.park('left');
+  expect(visibility.isVisible()).toBe(true);
+  advance(1);
+  expect(visibility.isVisible()).toBe(false);
+  owner.revealPip();
+  expect(visibility.isVisible()).toBe(true);
+  advance(1);
+  owner.swapScreens();
+  advance(1);
+  owner.park('right');
+  advance(1);
+  expect(visibility.isVisible()).toBe(true);
+});
+
 it('owns native preview selection through scene removal, page replacement and Design return', async () => {
   const { createStandaloneSceneGraph, createTestNode } =
     await import('@repo/engine/testing');

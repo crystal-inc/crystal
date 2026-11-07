@@ -5,7 +5,13 @@ import type {
 } from '@repo/api-contracts';
 
 type ProjectSnapshot = {
-  readonly phase: 'idle' | 'starting' | 'opened' | 'failed' | 'unavailable';
+  readonly phase:
+    | 'idle'
+    | 'choosing-source'
+    | 'starting'
+    | 'opened'
+    | 'failed'
+    | 'unavailable';
   readonly error: string | null;
 };
 type OpenPreview = (
@@ -35,6 +41,7 @@ type Entry = {
   opened: boolean;
   previewAttempted: boolean;
   cancelled: boolean;
+  discardPreview?: boolean;
   wake?: () => void;
   close?: ClosePreview;
   pending?: Promise<void>;
@@ -50,6 +57,7 @@ export function createCodeModeProject(ports: ProjectPorts) {
   let preview = { open: ports.openPreview, close: ports.closePreview };
   let entry: Entry | null = null;
   let connected: CodeProjectReference | null = null;
+  let catalogueProject: CodeProjectReference | null = null;
   let disposed = false;
   // Serialize bookkeeping even when a view retires while a native request is in flight.
   let queue = Promise.resolve();
@@ -83,16 +91,20 @@ export function createCodeModeProject(ports: ProjectPorts) {
   const request = (input: CodeProjectLocalInput) =>
     ports.execute!(ports.workspaceId, input, crypto.randomUUID());
   const retire = async (current: Entry) => {
-    if (!current.ephemeral) {
-      retiring.delete(current);
-      return;
-    }
-    if (current.previewAttempted && current.selected) {
+    if (
+      (current.ephemeral || current.discardPreview) &&
+      current.previewAttempted &&
+      current.selected
+    ) {
       if (!current.close)
         throw new Error('Project preview could not be closed.');
       await current.close(current.selected);
       current.previewAttempted = false;
       current.opened = false;
+    }
+    if (!current.ephemeral) {
+      retiring.delete(current);
+      return;
     }
     const result = await request({
       action: 'release',
@@ -101,7 +113,7 @@ export function createCodeModeProject(ports: ProjectPorts) {
     });
     if (!('released' in result))
       throw new Error('Project reservation could not be released.');
-    if (result.retained && current.selected && !entry)
+    if (result.retained && current.selected && !entry && !catalogueProject)
       connected = current.selected;
     retiring.delete(current);
   };
@@ -129,12 +141,12 @@ export function createCodeModeProject(ports: ProjectPorts) {
           ports.assertCanEdit();
           const result = await request(
             current.directory
-              ? { action: 'attach', directory: current.directory }
+              ? { action: 'connect_folder', directory: current.directory }
               : { action: 'reserve', leaseId: current.leaseId },
           );
           if (current.directory) {
-            if (!('project' in result))
-              throw new Error('Project could not be attached.');
+            if (!('project' in result) || result.project.status !== 'ready')
+              throw new Error('Project folder could not be connected.');
             current.selected = {
               id: result.project.id,
               name: result.project.name,
@@ -162,6 +174,11 @@ export function createCodeModeProject(ports: ProjectPorts) {
       }
       if (!active(current) || !current.selected) return;
       ports.assertCanEdit();
+      if (catalogueProject?.id === current.selected.id) {
+        await request({ action: 'get', projectId: current.selected.id });
+        if (!active(current)) return;
+        ports.assertCanEdit();
+      }
       if (!current.ephemeral) connected = current.selected;
       current.close = preview.close;
       current.previewAttempted = true;
@@ -173,11 +190,16 @@ export function createCodeModeProject(ports: ProjectPorts) {
       if (active(current)) fail(error);
     }
   };
-  const leave = () => {
+  const leave = (discardPreview = false) => {
     const current = entry;
     entry = null;
-    if (!current) return Promise.resolve();
+    if (!current) {
+      if (snapshot.phase === 'choosing-source')
+        publish({ phase: 'idle', error: null });
+      return Promise.resolve();
+    }
     current.cancelled = true;
+    current.discardPreview = discardPreview;
     current.wake?.();
     publish({ phase: ports.execute ? 'idle' : 'unavailable', error: null });
     if (!ports.execute) return Promise.resolve();
@@ -202,6 +224,8 @@ export function createCodeModeProject(ports: ProjectPorts) {
   });
   const ensure = () => {
     if (!canStart()) return Promise.resolve();
+    if (snapshot.phase === 'failed' && entry?.ephemeral && !entry.selected)
+      void leave();
     entry ??= createEntry(null);
     const current = entry;
     if (current.opened) return Promise.resolve();
@@ -209,6 +233,36 @@ export function createCodeModeProject(ports: ProjectPorts) {
       current.pending = undefined;
     });
     return current.pending;
+  };
+  const openExisting = (project: CodeProjectReference) => {
+    if (project.workspaceId !== ports.workspaceId || !canStart())
+      return Promise.resolve();
+    if (entry && entry.selected?.id !== project.id) void leave(true);
+    entry ??= createEntry(project);
+    return ensure();
+  };
+  const discardProject = (project: CodeProjectReference) => {
+    if (connected?.id === project.id) connected = null;
+    if (entry?.selected?.id === project.id) return leave(true);
+    // Code mode may still own the hidden browser from a previous visit.
+    return enqueue(async () => preview.close?.(project)).catch((error) => {
+      if (canStart() && !entry) fail(error);
+    });
+  };
+  const syncConnected = (project: CodeProjectReference | null) => {
+    if (
+      disposed ||
+      !ports.isCurrent() ||
+      (project && project.workspaceId !== ports.workspaceId) ||
+      catalogueProject?.id === project?.id
+    )
+      return Promise.resolve();
+    const previous = catalogueProject;
+    catalogueProject = project;
+    const retirement = previous ? discardProject(previous) : undefined;
+    if (!project) return retirement ?? Promise.resolve();
+    connected = project;
+    return openExisting(project);
   };
   return {
     bindPreview(open: OpenPreview, close?: ClosePreview) {
@@ -230,21 +284,25 @@ export function createCodeModeProject(ports: ProjectPorts) {
     async resumeExisting() {
       // A retained pool project is known only after the previous lease returns.
       await queue;
-      if (!entry && connected && canStart()) {
+      if (!entry && connected && snapshot.phase === 'idle' && canStart()) {
         entry = createEntry(connected);
         return ensure();
       }
     },
-    attach(directory: string) {
+    connectFolder(directory: string) {
       if (!entry && canStart()) entry = createEntry(null, directory);
       return ensure();
     },
-    openExisting(project: CodeProjectReference) {
-      if (project.workspaceId !== ports.workspaceId) return Promise.resolve();
-      if (!entry && canStart()) entry = createEntry(project);
-      return ensure();
+    chooseSource() {
+      if (!canStart()) return Promise.resolve();
+      const retirement = leave(true);
+      publish({ phase: 'choosing-source', error: null });
+      return retirement;
     },
-    leave,
+    openExisting,
+    syncConnected,
+    discardProject,
+    leave: () => leave(),
     dispose() {
       disposed = true;
       listeners.clear();

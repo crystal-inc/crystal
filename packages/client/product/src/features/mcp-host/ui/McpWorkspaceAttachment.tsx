@@ -23,7 +23,6 @@ import { useMcpEditorContext } from '@/features/editor/core/hooks/useMcpEditorCo
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { startHostSession } from '../application/startHostSession';
 import { getClientHost } from '@/platform';
-import { withProjectMcpExecution } from '../application/projectMcpExecution';
 import { withBrowserMcpExecution } from '../application/browserMcpExecution';
 import { CodeProjectWorkspaceAttachment } from '@/features/editor/core/code-projects/CodeProjectWorkspaceAttachment';
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
@@ -251,44 +250,40 @@ function ConnectedWorkspace({
       onStatus: (phase, detail) =>
         devTrace('design-agent.mcp-host', () => ({ phase, detail })),
       execution: withBrowserMcpExecution(
-        withProjectMcpExecution(
-          {
-            async execute(name, args, context) {
-              try {
-                return await request(
-                  {
-                    action: name === '__describe' ? 'describe' : 'call',
-                    connectionId: context.connectionId,
-                    documentId: document.id,
-                    ...(name === '__describe'
-                      ? {}
-                      : { name, args, callId: crypto.randomUUID() }),
-                  },
-                  context.signal,
-                );
-              } catch (error) {
-                return toolError(
-                  error instanceof McpToolError
-                    ? error.message
-                    : 'The tool could not complete. Inspect the document before repeating a write.',
-                );
-              }
-            },
-            async releaseConnection(connectionId) {
-              try {
-                await request({
-                  action: 'release',
-                  connectionId,
+        {
+          async execute(name, args, context) {
+            try {
+              return await request(
+                {
+                  action: name === '__describe' ? 'describe' : 'call',
+                  connectionId: context.connectionId,
                   documentId: document.id,
-                });
-              } finally {
-                activity.disconnect(connectionId);
-              }
-            },
+                  ...(name === '__describe'
+                    ? {}
+                    : { name, args, callId: crypto.randomUUID() }),
+                },
+                context.signal,
+              );
+            } catch (error) {
+              return toolError(
+                error instanceof McpToolError
+                  ? error.message
+                  : 'The tool could not complete. Inspect the document before repeating a write.',
+              );
+            }
           },
-          document.id,
-          getClientHost().localAi,
-        ),
+          async releaseConnection(connectionId) {
+            try {
+              await request({
+                action: 'release',
+                connectionId,
+                documentId: document.id,
+              });
+            } finally {
+              activity.disconnect(connectionId);
+            }
+          },
+        },
         browser,
       ),
     });

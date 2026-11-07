@@ -57,9 +57,6 @@ export function ProjectBrowserPreview({
         recovery={state.recovery}
         onCancel={() => void preview.cancel()}
         onRetry={() => void preview.retry()}
-        {...(state.recoverySessionId
-          ? { onOpenAgent: preview.openRecovery }
-          : {})}
       />
     ),
   );

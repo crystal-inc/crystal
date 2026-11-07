@@ -55,7 +55,14 @@ pub fn validate_frame(value: &Value) -> Result<(), String> {
         Some("repository-connection-result") => fields(payload, &["kind", "result"], &[]) && repository_result(&payload["result"]),
         Some("repository-connection-error") => fields(payload, &["kind", "code"], &[]) && payload["code"].as_str().is_some_and(super::repository_error),
         Some("code-project") if payload["input"]["action"] == "clone_source" => {
-            fields(payload, &["kind", "workspaceId", "input", "operationId", "runtime"], &[]) && text(&payload["workspaceId"], 512, false) && text(&payload["operationId"], 512, false) && fields(&payload["input"], &["action", "source"], &[]) && repository_source(&payload["input"]["source"]) && repository_runtime(&payload["runtime"])
+            let input = &payload["input"];
+            fields(payload, &["kind", "workspaceId", "input", "operationId", "runtime"], &[])
+                && text(&payload["workspaceId"], 512, false)
+                && text(&payload["operationId"], 512, false)
+                && fields(input, &["action", "source"], &["add"])
+                && input.get("add").is_none_or(|value| value.as_bool() == Some(true))
+                && repository_source(&input["source"])
+                && repository_runtime(&payload["runtime"])
         },
         _ => true,
     };
@@ -137,6 +144,36 @@ mod tests {
             json!({"kind":"repository-connection-result","result":{"status":"pending","authorization":{"id":"id","userCode":"ABCD-1234","verificationUri":"https://evil.example/device"}}}),
             json!({"kind":"repository-connection-error","code":"stderr with credentials"}),
         ] { assert!(validate_frame(&frame(payload)).is_err()); }
+    }
+
+    #[test]
+    fn clone_source_accepts_additive_requests_and_keeps_strict_fields() {
+        use serde_json::json;
+        let mut frame = json!({
+            "version": 1, "requestId": "repo", "sequence": 0,
+            "payload": {
+                "kind": "code-project", "workspaceId": "workspace", "operationId": "op",
+                "input": {
+                    "action": "clone_source",
+                    "source": {
+                        "kind": "github", "accountId": 1, "repositoryId": 2,
+                        "owner": "example", "name": "website"
+                    }
+                },
+                "runtime": { "git": "/private/git", "github": "/private/gh" }
+            }
+        });
+        assert_eq!(validate_frame(&frame), Ok(()));
+        frame["payload"]["input"]["add"] = json!(true);
+        assert_eq!(validate_frame(&frame), Ok(()));
+
+        for invalid in [json!(false), json!(null), json!("true")] {
+            frame["payload"]["input"]["add"] = invalid;
+            assert_eq!(validate_frame(&frame), Err("LOCAL_AI_INVALID_FRAME".into()));
+        }
+        frame["payload"]["input"]["add"] = json!(true);
+        frame["payload"]["input"]["token"] = json!("unexpected");
+        assert_eq!(validate_frame(&frame), Err("LOCAL_AI_INVALID_FRAME".into()));
     }
 
     #[test]

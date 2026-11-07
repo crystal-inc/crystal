@@ -60,7 +60,10 @@ import {
 } from './AgentChatToolRow';
 import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { AgentChatWork } from './AgentChatWork';
-import { AgentModelSwitchDialog, modelSwitchNeedsConfirmation } from './AgentModelSwitchDialog';
+import {
+  AgentModelSwitchDialog,
+  modelSwitchNeedsConfirmation,
+} from './AgentModelSwitchDialog';
 import { AgentChatActivity } from './AgentChatActivity';
 import { AgentChatToolGroup, ImageSearchLabel } from './AgentChatToolGroup';
 import {
@@ -90,6 +93,7 @@ export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
     renderLookImage(assetRef: string, alt?: string): ReactNode;
     renderComponent?(artifact: ChatComponentArtifact): ReactNode;
     projects?: ReturnType<typeof useWorkspaceProjects>;
+    onConnectProject?(): void;
     renderImageInspection?(
       sources: readonly AgentInspectionImage[],
       render: (preview: ReactNode, loading?: boolean) => ReactNode,
@@ -462,7 +466,8 @@ function WorkBlock({
   const grouped = groupConsecutiveAgentTools(block.items);
   const onlyItem = grouped.length === 1 ? grouped[0] : undefined;
   if (onlyItem?.kind === 'tool') {
-    const isCurrent = current?.key === onlyItem.key && current.label === onlyItem.label;
+    const isCurrent =
+      current?.key === onlyItem.key && current.label === onlyItem.label;
     return (
       <>
         <ToolCard
@@ -493,9 +498,7 @@ function WorkBlock({
     );
   const last = block.items.at(-1)!;
   const label =
-    last.kind === 'notice'
-      ? last.notice.message
-      : activityLabel(last);
+    last.kind === 'notice' ? last.notice.message : activityLabel(last);
   const liveLabel =
     current && findAgentChatItem(block.items, current.key)
       ? current.label
@@ -552,7 +555,11 @@ function UserMessage({
 }
 
 function activityLabel(
-  { label, status, statusLabel }: Pick<
+  {
+    label,
+    status,
+    statusLabel,
+  }: Pick<
     Extract<AgentChatItemView, { kind: 'tool' | 'child' }>,
     'label' | 'status' | 'statusLabel'
   >,
@@ -683,7 +690,9 @@ function ChildCard({
         />
       </summary>
       <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
-        {!timeline && item.status === 'failed' ? <p>{item.statusLabel}</p> : null}
+        {!timeline && item.status === 'failed' ? (
+          <p>{item.statusLabel}</p>
+        ) : null}
         {item.brief ? (
           <p className='text-label text-foreground-secondary'>{item.brief}</p>
         ) : null}
@@ -783,10 +792,7 @@ function ToolCard({
           {preview || photoCredits(item).length > 0 || detail ? (
             <>
               {preview}
-              <PhotoCredits
-                item={item}
-                showThumbnails={!preview && !loading}
-              />
+              <PhotoCredits item={item} showThumbnails={!preview && !loading} />
               {detail}
             </>
           ) : null}
@@ -1013,7 +1019,8 @@ function Composer() {
     from: string;
     to: string;
   } | null>(null);
-  const modelChange = !state.modelLocked &&
+  const modelChange =
+    !state.modelLocked &&
     pendingModel?.sessionId === meta.sessionId &&
     pendingModel.from === state.selectedModelId
       ? pendingModel
@@ -1050,13 +1057,14 @@ function Composer() {
       />
       <AgentChatProjects
         projects={projects?.projects ?? []}
+        importing={projects?.importing ?? []}
         pending={projects?.pending ?? false}
         error={projects?.error ?? null}
-        onDetach={(id) => {
-          void projects?.detach(id).catch(() => undefined);
+        onSelect={(id) => {
+          void projects?.selectMain(id).catch(() => undefined);
         }}
-        onConnect={() => {
-          void projects?.pickProject().catch(() => undefined);
+        onRemove={(id) => {
+          void projects?.detach(id).catch(() => undefined);
         }}
       />
       <AiChatInput
@@ -1090,13 +1098,7 @@ function Composer() {
         attachmentActions={
           <AgentChatAttachmentMenu
             onFiles={attachable ? () => addFiles() : undefined}
-            onProject={
-              projects?.available
-                ? () => {
-                    void projects?.pickProject().catch(() => undefined);
-                  }
-                : undefined
-            }
+            onProject={meta.onConnectProject}
           />
         }
         onRemoveAttachment={actions.removeAttachment}

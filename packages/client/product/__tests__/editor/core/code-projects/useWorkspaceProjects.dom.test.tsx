@@ -102,10 +102,20 @@ it('preserves projects on picker cancellation and never materializes folder byte
       },
     ],
   });
+  mock.call.mockResolvedValueOnce({
+    project: {
+      id: 'app',
+      name: 'app',
+      directory: '/source/app',
+      workspaceId: 'canvas',
+      status: 'ready',
+      connected: true,
+    },
+  });
   await act(() => f.result.current.pickProject());
   expect(mock.call).toHaveBeenCalledWith(
     'canvas',
-    { action: 'attach', directory: '/source/app' },
+    { action: 'connect_folder', directory: '/source/app' },
     expect.any(String),
   );
   expect(toFile).not.toHaveBeenCalled();

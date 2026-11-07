@@ -1,5 +1,5 @@
 import type { ExternalBrowserHost } from '@/platform';
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
 import { AgentChatActionCard } from './cards/AgentChatActionCard';
 
@@ -17,10 +17,16 @@ type ComponentProps<
   artifact: ComponentArtifacts[Component];
   externalBrowsers?: ExternalBrowserHost;
   onAction?: (action: AgentChatAction) => Promise<void>;
+  connected?: boolean;
+  errorAction?: Readonly<{ label: string; onClick: () => void }>;
+}>;
+type ComponentExecution = Readonly<{
+  pending: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
 }>;
 type ComponentRenderers = {
   [Component in ChatComponentArtifact['component']]: (
-    props: ComponentProps<Component>,
+    props: ComponentProps<Component> & ComponentExecution,
   ) => ReactNode;
 };
 
@@ -30,25 +36,72 @@ const COMPONENT_RENDERERS: ComponentRenderers = {
 
 function renderComponent<Component extends ChatComponentArtifact['component']>(
   component: Component,
-  props: ComponentProps<Component>,
+  props: ComponentProps<Component> & ComponentExecution,
 ) {
   return COMPONENT_RENDERERS[component](props);
 }
 
 /** Application-owned views render data; actions run only from user interaction. */
-export function AgentChatComponent({
-  artifact,
-  onAction,
-  externalBrowsers,
-}: ComponentProps) {
+export function AgentChatComponent(props: ComponentProps) {
+  const { artifact } = props;
   if (!Object.hasOwn(COMPONENT_RENDERERS, artifact.component)) {
     return (
       <div className='text-app-label-muted'>This component is unavailable.</div>
     );
   }
-  return renderComponent(artifact.component, {
-    artifact,
-    onAction,
-    externalBrowsers,
-  });
+  return <AgentChatComponentFrame key={artifact.id} {...props} />;
+}
+
+function AgentChatComponentFrame({ errorAction, ...props }: ComponentProps) {
+  const [state, setState] = useState<'idle' | 'pending' | { error: string }>(
+    'idle',
+  );
+  const inFlight = useRef(false);
+  const run = async (action: () => Promise<void>) => {
+    if (inFlight.current || !props.onAction || props.connected) return;
+    inFlight.current = true;
+    setState('pending');
+    try {
+      await action();
+      setState('idle');
+    } catch (error) {
+      setState({
+        error:
+          error instanceof Error && error.message
+            ? error.message
+            : 'This action is unavailable.',
+      });
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  const pending = state === 'pending';
+  return (
+    <div
+      className='ai-chat-component flex w-full flex-col gap-2 rounded-[10px] border border-border bg-app-surface p-3.5 text-label leading-5'
+      aria-busy={pending}
+    >
+      {renderComponent(props.artifact.component, { ...props, pending, run })}
+      {typeof state === 'object' && !props.connected ? (
+        <div className='flex flex-wrap items-baseline gap-x-2 text-app-label-muted'>
+          <p role='alert'>{state.error}</p>
+          {errorAction ? (
+            <button
+              type='button'
+              className='underline'
+              onClick={errorAction.onClick}
+            >
+              {errorAction.label}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {!props.onAction ? (
+        <div className='text-app-label-muted'>
+          Open this conversation in its document to use this action.
+        </div>
+      ) : null}
+    </div>
+  );
 }

@@ -1,8 +1,9 @@
-//! One live document, temporarily resized behind a native input/image shield.
+//! One live document, temporarily resized behind a native shield or offscreen.
 //! Revisit during Chromium migration.
+use super::super::capture_session::{offscreen_window, present_offscreen};
 use super::super::types::{BrowserScreenshotOptions, ScreenshotTarget, ScreenshotViewport};
 use super::*;
-use objc2_app_kit::{NSImage, NSImageScaling, NSImageView, NSResponder};
+use objc2_app_kit::{NSImage, NSImageScaling, NSImageView, NSResponder, NSWindow};
 use objc2_quartz_core::CATransaction;
 use std::{
     rc::{Rc, Weak},
@@ -62,9 +63,9 @@ pub(super) struct Capture {
     delegate: objc2::rc::Weak<BrowserDelegate>,
     document: u64,
     viewport: CGSize,
+    pub(super) display_zoom: Cell<f64>,
     options: BrowserScreenshotOptions,
-    shield: Retained<Shield>,
-    responder: Option<Retained<NSResponder>>,
+    surface: CaptureSurface,
     scroll: Cell<Option<(f64, f64)>>,
     resized: Cell<bool>,
     layout: Cell<Option<LayoutState>>,
@@ -72,6 +73,14 @@ pub(super) struct Capture {
     epoch: Cell<u64>,
     result: RefCell<Option<Result<String, String>>>,
     done: RefCell<Option<Completion>>,
+}
+
+enum CaptureSurface {
+    Shield {
+        view: Retained<Shield>,
+        responder: Option<Retained<NSResponder>>,
+    },
+    Offscreen(Retained<NSWindow>),
 }
 
 pub(super) fn start(
@@ -86,11 +95,12 @@ pub(super) fn start(
     if guest.delegate.ivars().capture.borrow().is_some() {
         return Err("screenshot-busy: this tab is already being captured".into());
     }
-    if guest.container.isHidden() {
-        return Err("screenshot-unavailable: browser viewport is hidden".into());
-    }
+    let display_zoom = unsafe { guest.view.pageZoom() };
     let viewport = match &options.viewport {
-        Some(ScreenshotViewport::Named(_)) => guest.container.bounds().size,
+        Some(ScreenshotViewport::Named(_)) => {
+            let size = guest.container.bounds().size;
+            CGSize::new(size.width / display_zoom, size.height / display_zoom)
+        }
         Some(ScreenshotViewport::Size { width, height }) => {
             CGSize::new(*width as f64, *height as f64)
         }
@@ -116,23 +126,32 @@ pub(super) fn start(
     {
         return Err("screenshot-unavailable: WebKit presentation support is unavailable".into());
     }
-    let shield: Retained<Shield> =
-        unsafe { msg_send![mtm.alloc::<Shield>(), initWithFrame: guest.container.bounds()] };
-    shield.setImageScaling(NSImageScaling::ScaleAxesIndependently);
-    let responder = guest
-        .view
-        .window()
-        .and_then(|window| window.firstResponder());
-    guest.container.addSubview(&shield);
-    if is_focused(&guest.view) {
-        if let Some(window) = guest.view.window() {
-            window.makeFirstResponder(Some(&shield));
+    let surface = if guest.container.isHidden() {
+        // Give the live guest a paintable surface while keeping the pane
+        // hidden and leaving the editor's focus alone.
+        let window = offscreen_window(mtm, guest.container.bounds().size);
+        guest.view.removeFromSuperview();
+        window.setContentView(Some(&guest.view));
+        present_offscreen(&window);
+        CaptureSurface::Offscreen(window)
+    } else {
+        let view: Retained<Shield> =
+            unsafe { msg_send![mtm.alloc::<Shield>(), initWithFrame: guest.container.bounds()] };
+        view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+        let window = guest.view.window();
+        let responder = window.as_ref().and_then(|window| window.firstResponder());
+        guest.container.addSubview(&view);
+        if is_focused(&guest.view) {
+            if let Some(window) = window {
+                window.makeFirstResponder(Some(&view));
+            }
         }
-    }
-    // Fresh paint must remain available when the app window is occluded.
-    unsafe {
-        let _: () = msg_send![&*guest.view, _setWindowOcclusionDetectionEnabled: false];
-    }
+        // Fresh paint must remain available when the app window is occluded.
+        unsafe {
+            let _: () = msg_send![&*guest.view, _setWindowOcclusionDetectionEnabled: false];
+        }
+        CaptureSurface::Shield { view, responder }
+    };
     let capture = Rc::new(Capture {
         id,
         view: guest.view.clone(),
@@ -140,9 +159,9 @@ pub(super) fn start(
         delegate: objc2::rc::Weak::from_retained(&guest.delegate),
         document: guest.delegate.ivars().document_id.get(),
         viewport,
+        display_zoom: Cell::new(display_zoom),
         options,
-        shield,
-        responder,
+        surface,
         scroll: Cell::new(None),
         resized: Cell::new(false),
         layout: Cell::new(None),
@@ -171,16 +190,18 @@ pub(super) fn start(
                 return;
             };
             this.scroll.set(Some((x, y)));
-            this.snapshot(None, |this, image| {
-                this.shield.setImage(Some(&image));
-                this.container.displayIfNeeded();
-                CATransaction::flush();
-                this.presentation(|this| {
-                    this.resized.set(true);
-                    this.view.setFrameSize(this.viewport);
-                    this.presentation(|this| this.measure());
-                });
-            });
+            match &this.surface {
+                CaptureSurface::Shield { view, .. } => {
+                    let view = view.clone();
+                    this.snapshot(None, move |this, image| {
+                        view.setImage(Some(&image));
+                        this.container.displayIfNeeded();
+                        CATransaction::flush();
+                        this.presentation(Capture::resize);
+                    });
+                }
+                CaptureSurface::Offscreen(_) => this.presentation(Capture::resize),
+            }
         },
     );
     Ok(())
@@ -188,12 +209,22 @@ pub(super) fn start(
 
 impl Capture {
     pub(super) fn update_shield(&self) {
-        self.shield.setFrame(self.container.bounds());
+        if let CaptureSurface::Shield { view, .. } = &self.surface {
+            view.setFrame(self.container.bounds());
+        }
     }
     pub(super) fn focus(&self) {
-        if let Some(window) = self.view.window() {
-            window.makeFirstResponder(Some(&self.shield));
+        if let CaptureSurface::Shield { view, .. } = &self.surface {
+            if let Some(window) = self.view.window() {
+                window.makeFirstResponder(Some(view));
+            }
         }
+    }
+    fn resize(self: &Rc<Self>) {
+        self.resized.set(true);
+        unsafe { self.view.setPageZoom(1.) };
+        self.view.setFrameSize(self.viewport);
+        self.presentation(|this| this.measure());
     }
     fn live(&self, epoch: u64) -> bool {
         self.done.borrow().is_some() && self.epoch.get() == epoch
@@ -386,6 +417,7 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
             return;
         }
         self.restore_layout();
+        unsafe { self.view.setPageZoom(self.display_zoom.get()) };
         self.view.setFrame(self.container.bounds());
         self.after(Duration::from_secs(2), |this| {
             *this.result.borrow_mut() = Some(Err(
@@ -414,19 +446,27 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
         };
         self.epoch.set(self.epoch.get() + 1);
         self.restore_layout();
+        if let CaptureSurface::Offscreen(window) = &self.surface {
+            window.setContentView(None);
+            self.container.addSubview(&self.view);
+            window.close();
+        }
         self.view.setFrame(self.container.bounds());
         unsafe {
+            self.view.setPageZoom(self.display_zoom.get());
             let _: () = msg_send![&*self.view, _setWindowOcclusionDetectionEnabled: true];
         }
-        if let Some(window) = self.view.window() {
-            let focused = window
-                .firstResponder()
-                .is_some_and(|value| std::ptr::eq(&*value, &*self.shield as &NSResponder));
-            if focused && !self.container.isHidden() {
-                window.makeFirstResponder(self.responder.as_deref());
+        if let CaptureSurface::Shield { view, responder } = &self.surface {
+            if let Some(window) = self.view.window() {
+                let focused = window
+                    .firstResponder()
+                    .is_some_and(|value| std::ptr::eq(&*value, &**view as &NSResponder));
+                if focused && !self.container.isHidden() {
+                    window.makeFirstResponder(responder.as_deref());
+                }
             }
+            view.removeFromSuperview();
         }
-        self.shield.removeFromSuperview();
         if let Some(delegate) = self.delegate.load() {
             delegate.ivars().capture.borrow_mut().take();
         }

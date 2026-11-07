@@ -724,14 +724,18 @@ pub(super) fn create_on_view(
     Ok(())
 }
 pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), String> {
-    update_view_with_occlusions(id, rect, visible, &[])
+    update_view_with_occlusions(id, rect, visible, &[], 1.)
 }
 pub fn update_view_with_occlusions(
     id: &str,
     rect: BrowserRect,
     visible: bool,
     occlusions: &[BrowserOcclusion],
+    page_zoom: f64,
 ) -> Result<(), String> {
+    if !page_zoom.is_finite() || page_zoom <= 0. || page_zoom > 1. {
+        return Err("Invalid browser page zoom".into());
+    }
     if occlusions.len() > 32
         || occlusions.iter().any(|clip| {
             [clip.x, clip.y, clip.width, clip.height, clip.radius]
@@ -784,16 +788,25 @@ pub fn update_view_with_occlusions(
         );
         let parent = unsafe { main.superview() }.ok_or("Main webview has no parent")?;
         let frame = main.convertRect_toView(local, Some(&parent));
-        let changed = guest.container.frame() != frame || guest.container.isHidden() == visible;
-        guest.container.setFrame(frame);
-        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() { capture.update_shield(); }
-        round_bottom_corners(&guest.container, rect.bottom_corner_radius);
         let capture = guest.delegate.ivars().capture.borrow().clone();
-        if capture.is_none() { view.setFrame(guest.container.bounds()); }
-        if changed {
-            if let Some(capture) = capture {
+        let previous_zoom = capture
+            .as_ref()
+            .map(|capture| capture.display_zoom.replace(page_zoom))
+            .unwrap_or_else(|| unsafe { view.pageZoom() });
+        let changed = guest.container.frame() != frame
+            || guest.container.isHidden() == visible
+            || previous_zoom != page_zoom;
+        guest.container.setFrame(frame);
+        round_bottom_corners(&guest.container, rect.bottom_corner_radius);
+        if let Some(capture) = capture {
+            capture.update_shield();
+            if changed {
                 capture.cancel("screenshot-cancelled: browser pane changed", false);
-                view.setFrame(guest.container.bounds());
+            }
+        } else {
+            view.setFrame(guest.container.bounds());
+            if previous_zoom != page_zoom {
+                unsafe { view.setPageZoom(page_zoom) };
             }
         }
         for backdrop in guest.delegate.ivars().backdrops.borrow_mut().drain(..) {

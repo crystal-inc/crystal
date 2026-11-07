@@ -226,6 +226,20 @@ export class RenderCoreCanvasEngine {
         ?.getPlugin<CanvasPointing>('selection')
         ?.cancelClickSequence();
     },
+    hover: (point, primary) => {
+      if (this.destroyed || this.presentationResetting) return;
+      this.context?.getPlugin<CanvasPointing>('selection')?.hover(point, primary);
+    },
+    select: (point, additive, primary) => {
+      if (this.destroyed || this.presentationResetting) return;
+      this.context
+        ?.getPlugin<CanvasPointing>('selection')
+        ?.select(point, additive, primary);
+    },
+    clear: () => {
+      if (this.destroyed || this.presentationResetting) return;
+      this.context?.getPlugin<CanvasPointing>('selection')?.clear();
+    },
   };
 
   get canvasAnimations() {

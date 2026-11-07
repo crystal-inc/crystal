@@ -7,6 +7,7 @@ import {
   createBrowserContent,
   type BrowserContentRequest,
 } from '@/features/editor/core/browser/browserContent';
+import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
 import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -148,6 +149,112 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     const afterPan = view.session.binding.state.viewport.getState();
     expect((afterPan.x - beforePan.x) * presentationScale).toBeCloseTo(20);
     expect((afterPan.y - beforePan.y) * presentationScale).toBeCloseTo(30);
+    await user.pointer([
+      {
+        target: navigation,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 130, clientY: 100 },
+      },
+      { coords: { clientX: -20, clientY: 100 } },
+    ]);
+    expect(pip.style.transform).toBe('translate(-120px,35px)');
+    await user.pointer({ keys: '[/MouseLeft]' });
+    act(() => captured.presentation?.finishTransition());
+    expect(pip.style.transform).toBe('translate(12px,12px)');
+    expect(
+      screen.queryByRole('button', { name: 'Restore picture-in-picture' }),
+    ).toBeNull();
+
+    await user.pointer([
+      {
+        target: navigation,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 100, clientY: 100 },
+      },
+      { coords: { clientX: -75, clientY: 100 } },
+      { keys: '[/MouseLeft]' },
+    ]);
+    act(() => captured.presentation?.finishTransition());
+    const restore = screen.getByRole('button', {
+      name: 'Restore picture-in-picture',
+    });
+    expect(screen.queryByRole('region', { name: 'Canvas preview' })).toBeNull();
+    expect(screen.getByTestId('live-canvas')).toBe(canvas);
+    const beforeDrag = Number.parseFloat(restore.style.top);
+    await user.pointer([
+      {
+        target: restore,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 10, clientY: 135 },
+      },
+      { coords: { clientX: 34, clientY: 220 } },
+      { keys: '[/MouseLeft]' },
+    ]);
+    expect(Number.parseFloat(restore.style.top)).toBe(beforeDrag + 85);
+    expect(screen.queryByRole('region', { name: 'Canvas preview' })).toBeNull();
+    await user.click(restore);
+    act(() => captured.presentation?.finishTransition());
+    expect(captured.presentation?.getMainScreen()).toBe('app');
+    expect(screen.getByRole('region', { name: 'Canvas preview' })).toBe(pip);
+    expect(pip.style.transform).toBe('translate(12px,97px)');
+    act(() => {
+      captured.presentation?.park('left');
+      captured.presentation?.finishTransition();
+    });
+    const leftHandle = screen.getByRole('button', {
+      name: 'Restore picture-in-picture',
+    });
+    await user.pointer([
+      {
+        target: leftHandle,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 10, clientY: 220 },
+      },
+      { coords: { clientX: 100, clientY: 220 } },
+    ]);
+    expect(pip.style.transform).toBe('translate(-210px,97px)');
+    expect(screen.getByRole('region', { name: 'Canvas preview' })).toBe(pip);
+    expect(getComputedStyle(pip).visibility).toBe('visible');
+    expect(leftHandle.getAttribute('aria-hidden')).toBe('true');
+    await user.pointer({ keys: '[/MouseLeft]' });
+    act(() => captured.presentation?.finishTransition());
+    expect(captured.presentation?.getMainScreen()).toBe('app');
+    expect(screen.getByRole('region', { name: 'Canvas preview' })).toBe(pip);
+    expect(pip.style.transform).toBe('translate(12px,97px)');
+    await user.click(screen.getByRole('button', { name: 'Show canvas' }));
+    expect(captured.presentation?.getMainScreen()).toBe('canvas');
+    act(() => captured.presentation?.finishTransition());
+    await user.click(screen.getByRole('button', { name: 'Show app' }));
+    act(() => {
+      captured.presentation?.finishTransition();
+      captured.presentation?.park('right');
+      captured.presentation?.finishTransition();
+    });
+    await user.click(screen.getByRole('button', { name: 'Open canvas' }));
+    expect(captured.presentation?.getMainScreen()).toBe('canvas');
+    expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
+    const rightHandle = screen.getByRole('button', {
+      name: 'Restore picture-in-picture',
+    });
+    expect(rightHandle.style.right).toBe('0px');
+    await user.pointer([
+      {
+        target: rightHandle,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 1190, clientY: 220 },
+      },
+      { coords: { clientX: 800, clientY: 220 } },
+    ]);
+    const appPip = screen.getByRole('region', { name: 'App preview' });
+    expect(getComputedStyle(appPip).visibility).toBe('visible');
+    expect(appPip.style.transform).toBe('translate(810px,97px)');
+    expect(rightHandle.getAttribute('aria-hidden')).toBe('true');
+    await user.pointer({ keys: '[/MouseLeft]' });
+    act(() => captured.presentation?.finishTransition());
+    expect(captured.presentation?.getMainScreen()).toBe('canvas');
+    expect(
+      screen.getByRole('region', { name: 'App preview' }).style.transform,
+    ).toBe('translate(810px,97px)');
     await user.click(screen.getByRole('button', { name: 'Design' }));
     expect(
       screen.queryByText('Project previews are available in the desktop app.'),
@@ -199,6 +306,7 @@ it.each([
       selection: null,
     };
     const closed = vi.fn(async () => {});
+    const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
     const host: BrowserHost = {
       openExternal: async () => {},
       create: vi.fn(() => ({
@@ -212,6 +320,7 @@ it.each([
         stop: async () => {},
         focus: async () => {},
         updateView: async () => {},
+        screenshot: async () => image,
         close: closed,
       })),
     };
@@ -252,6 +361,7 @@ it.each([
     const ownerId = crypto.randomUUID();
     let tabs!: ReturnType<typeof useEditorTabsOwner>;
     let paneOwner!: NonNullable<ReturnType<typeof useEditorSpace>>;
+    let presentation!: CodeModePresentation;
     function Browser({ request }: { request: BrowserContentRequest }) {
       const editor = useEditorSpace();
       useMountEffect(() => {
@@ -290,9 +400,11 @@ it.each([
     function Fixture() {
       const fixtureTabs = useEditorTabsOwner();
       const fixtureEditor = useEditorSpace()!;
+      const owner = useCodeModeOwner()!;
       useMountEffect(() => {
         tabs = fixtureTabs;
         paneOwner = fixtureEditor;
+        presentation = owner;
         tabs.controller.open(
           {
             kind: 'canvas',
@@ -306,7 +418,6 @@ it.each([
           'Page 2',
         );
       });
-      const owner = useCodeModeOwner();
       const mode = useEditorMode();
       const editor = useEditorSpace();
       return (
@@ -408,6 +519,78 @@ it.each([
       expect(host.create).toHaveBeenCalledTimes(overMain ? 2 : 1);
       expect(tabs.controller.getSnapshot()).toBe(beforeTabs);
       expect(paneOwner.getPanes()).toBe(beforePanes);
+      const show = vi.spyOn(paneOwner, 'show');
+      const select = vi.spyOn(paneOwner, 'select');
+      const execute = createBrowserToolExecution({
+        workspaceId: doc.id,
+        editor: {
+          ...paneOwner,
+          getFocusedViewId: paneOwner.space.getFocusedViewId,
+        },
+        create: () => null,
+        assertAccess() {},
+      });
+      const viewId = browser.adapter.descriptor.viewId;
+      const list = () => execute({ action: 'list' }, 'list');
+      expect(await list()).toMatchObject({
+        result: {
+          views: expect.arrayContaining([
+            expect.objectContaining({ viewId, visible: true }),
+          ]),
+        },
+      });
+      act(() => {
+        presentation.finishTransition();
+        presentation.move({ x: -200, y: 120 });
+        presentation.park();
+        presentation.finishTransition();
+      });
+      expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
+      expect(await list()).toMatchObject({
+        result: {
+          views: expect.arrayContaining([
+            expect.objectContaining({
+              viewId,
+              selected: true,
+              visible: false,
+              focused: false,
+            }),
+          ]),
+        },
+      });
+      expect(
+        await execute({ action: 'screenshot', viewId }, 'capture'),
+      ).toMatchObject({
+        result: { viewId, selected: true, visible: false, focused: false },
+        image,
+      });
+      if (overMain) {
+        const regularId = regular.adapter.descriptor.viewId;
+        expect(
+          await execute(
+            { action: 'screenshot', viewId: regularId },
+            'capture-behind-code',
+          ),
+        ).toMatchObject({
+          result: { viewId: regularId, visible: false },
+          image,
+        });
+      }
+      expect(show).not.toHaveBeenCalled();
+      expect(select).not.toHaveBeenCalled();
+      expect(presentation.getMainScreen()).toBe('canvas');
+      expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
+      await user.click(
+        screen.getByRole('button', { name: 'Restore picture-in-picture' }),
+      );
+      act(() => presentation.finishTransition());
+      expect(await list()).toMatchObject({
+        result: {
+          views: expect.arrayContaining([
+            expect.objectContaining({ viewId, visible: true }),
+          ]),
+        },
+      });
       screen
         .getByRole<HTMLButtonElement>('button', { name: 'Show app' })
         .focus();

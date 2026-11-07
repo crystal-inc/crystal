@@ -51,9 +51,12 @@ export function createCodeModePreviewLifecycle(ports: PreviewPorts) {
     async close(project: CodeProjectReference) {
       const key = keyOf(project);
       const entry = owned.get(key);
-      if (shown && matches(shown, project)) hide();
+      if (shown && matches(shown, project)) {
+        shown = null;
+        ports.present(null);
+      }
       // Borrowed Design content remains owned by its original pane.
-      if (!entry || !entry.ephemeral) return;
+      if (!entry) return;
       entry.content.close();
       await entry.content.adapter.browser?.getSession()?.close();
       owned.delete(key);

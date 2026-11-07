@@ -58,3 +58,23 @@ it.each(['canvasPip', 'appPip'])(
     ]);
   },
 );
+
+it('gives the restore handle priority over a native browser', () => {
+  const surface = document.createElement('div');
+  const handle = document.createElement('button');
+  handle.dataset.pipRestoreHandle = '';
+  handle.getBoundingClientRect = () => new DOMRect(776, 300, 24, 44);
+  document.body.append(surface, handle);
+  expect(
+    browserOverlayRegions(surface, new DOMRect(400, 60, 400, 720), () => {}),
+  ).toMatchObject([
+    {
+      kind: 'cutout',
+      interactive: true,
+      x: 776,
+      y: 300,
+      width: 24,
+      height: 44,
+    },
+  ]);
+});
