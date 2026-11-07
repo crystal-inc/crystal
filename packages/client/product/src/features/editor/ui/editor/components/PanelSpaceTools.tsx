@@ -198,7 +198,7 @@ function Tool({
       onClick={onClick}
       disabled={disabled}
     >
-      <span className='grid size-11 place-items-center rounded-[13px] border border-border bg-app-surface'>
+      <span className='grid size-11 place-items-center rounded-[13px] bg-app-surface [box-shadow:var(--app-surface-shadow)]'>
         <Icon size={19} aria-hidden='true' />
       </span>
       <span className='max-w-full truncate whitespace-nowrap'>{label}</span>
