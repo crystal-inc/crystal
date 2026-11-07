@@ -262,6 +262,20 @@ pub struct RenderState {
     /// settled and `render` does the deferred re-tile AND resumes the snapshot/effect
     /// bake pre-passes (both gated `render_settle_frames < SETTLE_FRAMES` mid-sweep).
     render_settle_frames: u32,
+    /// The host's minimum quiet time (ms, on the injected clock) between the last
+    /// scale change and a settle. `0.0` — the default — keeps the settle purely
+    /// frame-counted, which is right for a host that renders once per display
+    /// frame in step with its input (the browser's rAF loop). A host whose render
+    /// loop runs on its own thread renders autonomously between input commits, so
+    /// two stable RENDER frames there say nothing about whether the user paused;
+    /// it sets this (`set_zoom_settle_quiet_ms`) so a pause is measured in time.
+    zoom_settle_quiet_ms: f64,
+    /// Injected-clock time of the last frame whose live scale moved.
+    last_scale_change_ms: f64,
+    /// Whether the zoom counts as SETTLED this frame — computed ONCE at the top of
+    /// `render` from the frame count and the quiet time, and read by everything
+    /// that gates on it (the settle re-tile, the snapshot / effect pre-passes).
+    zoom_settled: bool,
     /// The zoom-ladder step the grid is CURRENTLY indexed + baked at. On a settled
     /// zoom where `zoom_step != baked_step`, `render` advances this to the live
     /// `zoom_step` — the settle re-tile bumps `bake_scale`, it does NOT rebuild the
@@ -615,6 +629,9 @@ impl RenderState {
             zoom_step: zoom_step(viewport.scale),
             last_render_scale: viewport.scale,
             render_settle_frames: 0,
+            zoom_settle_quiet_ms: 0.0,
+            last_scale_change_ms: 0.0,
+            zoom_settled: false,
             baked_step: zoom_step(viewport.scale),
             // The grid is indexed at the initial viewport scale on the first
             // `apply_deltas` (BULK), so seed the bake anchor to match. It only

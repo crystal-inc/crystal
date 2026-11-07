@@ -9,11 +9,8 @@ export function WorkspaceActionItems({
   canExport = true,
   canShare = false,
   canDuplicate = false,
-  canFavorite = false,
-  favorite = false,
   onShare,
   onDuplicate,
-  onFavorite,
   trashPending,
   onRename,
   onMove,
@@ -35,11 +32,6 @@ export function WorkspaceActionItems({
       {canDuplicate && onDuplicate ? (
         <ContextMenu.Item onSelect={onDuplicate}>
           Duplicate to Drafts
-        </ContextMenu.Item>
-      ) : null}
-      {canFavorite && onFavorite ? (
-        <ContextMenu.Item onSelect={onFavorite}>
-          {favorite ? 'Remove from favorites' : 'Add to favorites'}
         </ContextMenu.Item>
       ) : null}
       {canShowProject ? (

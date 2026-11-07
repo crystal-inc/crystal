@@ -120,7 +120,18 @@ fi
 
 OUT="$cargo_output_root/$TARGET/release"
 mkdir -p dist
-cp "$OUT"/render_core.js "$OUT"/render_core.wasm dist/
+# Publish each artifact atomically: copy beside it, then rename over it. A copy
+# interrupted half-way (Ctrl+C, a stopped dev stack) used to leave a truncated
+# render_core.wasm in dist/ that the fingerprint below then declared current.
+publish_artifact() {
+  local name=$1 tmp="dist/.$1.tmp.$$"
+  cp "$OUT/$name" "$tmp"
+  mv "$tmp" "dist/$name"
+}
+trap 'rm -f dist/.render_core.js.tmp.$$ dist/.render_core.wasm.tmp.$$' EXIT
+publish_artifact render_core.wasm
+publish_artifact render_core.js
+trap - EXIT
 stamp=dist/.wasm-build-fingerprint
 stamp_tmp="${stamp}.tmp.$$"
 trap 'rm -f "$stamp_tmp"' EXIT

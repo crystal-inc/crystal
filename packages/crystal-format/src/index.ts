@@ -8,6 +8,8 @@ export {
   withoutNode,
   documentFingerprint,
   documentEquals,
+  pagesRendering,
+  restrictToPages,
 } from './model/document';
 export { canonicalNumber, canonicalizeValue } from './model/numbers';
 export {
@@ -30,6 +32,7 @@ export {
 export { NODE_TAGS, tagForNode, nodeTypeForTag } from './model/tags';
 export { parse, type ParseOptions, type ParseResult, type ParseDiagnostic } from './text/parse';
 export { print, printSubtree, printOpenTag, type PrintOptions } from './text/print';
+export { bindKeyAttribute } from './text/inlineReferences';
 export { printRichText, parseRichText, canonicalizeTextDoc, emptyTextDoc } from './text/richText';
 export { type CrystalPatch, type CrystalPatchOp, opNodeId } from './diff/patch';
 export { isWithinScope, writeScopeAllows, type ParentLookup } from './diff/writeScope';

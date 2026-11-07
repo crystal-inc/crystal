@@ -11,7 +11,8 @@ produces it.
 editor open
   └─ subscribeRevision ──► scheduler          cheap: one revision string per Yjs transaction
                              │                no I/O, no serialization
-                    20s idle │
+   editor hidden + 20s idle, │
+       or the editor is left │
                              ▼
                         captureCheckpoint()   full Yjs update bytes + revision + first page id
                              │
@@ -27,6 +28,15 @@ editor open
                              ▼
                     card: manifest → bytes → object URL → <img>
 ```
+
+**A bake never runs while the editor is on screen.** It serializes, rebuilds
+and renders the whole document on the editor's own thread — measured on a
+12.5k-node file at 0.6–12.7 s per bake, repeated every 20–60 s of editing — and
+the card it feeds is only seen outside the editor. `connectWorkspacePreviewLifecycle`
+therefore allows a scheduled capture only while the document is `hidden`; leaving
+the editor (`pagehide`, unmount) still flushes the final state. A session that
+ends without either (a crash, a killed process) leaves the card at the last
+state captured, until the file is next left or hidden.
 
 **Observation is deliberately cheap.** The document moves on every keystroke and
 every auto-layout frame, so the scheduler receives `doc.getRevision()` — a hash

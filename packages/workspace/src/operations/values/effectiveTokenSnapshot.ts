@@ -86,10 +86,29 @@ export function collectSceneTargetTokenThemeOverrides(
   return merged;
 }
 
+/**
+ * The Property-source view of one resolution snapshot, derived once per snapshot.
+ *
+ * Owner: the snapshot object itself (weak key, released with it). Validity:
+ * `TokenResolutionSnapshot` is frozen and `ResolutionCache` hands every caller
+ * with the same store version and modes the SAME object, so a derived view can
+ * never go stale. Capacity: bounded by the live snapshots.
+ *
+ * Deriving per call copied the whole Token context once per consumer: an undo's
+ * diagnostics reconcile and every propagation walk were O(consumers × Tokens),
+ * ~4 s per Cmd+Z on a 12.5k-node file with a few hundred bound properties.
+ */
+const propertySourceSnapshots = new WeakMap<
+  TokenResolutionSnapshot,
+  PropertySourceTokenSnapshot
+>();
+
 export function toPropertySourceTokenSnapshot(
   snapshot: TokenResolutionSnapshot,
 ): PropertySourceTokenSnapshot {
-  return {
+  const cached = propertySourceSnapshots.get(snapshot);
+  if (cached) return cached;
+  const derived: PropertySourceTokenSnapshot = {
     values: new Map(
       [...snapshot.flatContext].map(([path, token]) => [
         path,
@@ -98,6 +117,8 @@ export function toPropertySourceTokenSnapshot(
     ),
     enabledPaths: snapshot.enabledPaths,
   };
+  propertySourceSnapshots.set(snapshot, derived);
+  return derived;
 }
 
 /** Nearest node wins independently for every Token Theme Group. */

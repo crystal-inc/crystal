@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   invitationTarget,
+  nativeLinkTarget,
   receiveNativeInvitations,
 } from '../../src/host/invitationDeepLink';
 
@@ -196,4 +197,44 @@ it('cold lookup failure keeps warm delivery available without exposing the plugi
     warn.mockRestore();
   }
   expect(stop).toHaveBeenCalledOnce();
+});
+
+describe('mailed account links handed to the app', () => {
+  it('opens the confirm and reset screens with their token', () => {
+    expect(nativeLinkTarget('crystal-auth://confirm#token=abc', 'crystal-auth')).toBe(
+      '/auth/confirm?token=abc',
+    );
+    expect(nativeLinkTarget('crystal-auth-dev-s1://reset#token=a%20b', 'crystal-auth-dev-s1')).toBe(
+      '/auth/reset?token=a+b',
+    );
+    expect(nativeLinkTarget('crystal-auth://invitations#token=x', 'crystal-auth')).toBe(
+      '/invitations#token=x',
+    );
+  });
+
+  it.each([
+    'crystal-auth://confirm?token=x',
+    'crystal-auth://confirm/#token=x',
+    'crystal-auth://confirm#token=x&next=evil',
+    'crystal-auth://confirm#token=',
+    'crystal-auth://callback#token=x',
+    'other://confirm#token=x',
+    `crystal-auth://reset#token=${'x'.repeat(257)}`,
+  ])('refuses %s', (link) => {
+    expect(nativeLinkTarget(link, 'crystal-auth')).toBeNull();
+  });
+
+  it('delivers a confirm link through the same receiver as invitations', async () => {
+    const deliver = vi.fn();
+    const receiver = receiveNativeInvitations({
+      scheme: 'crystal-auth',
+      target: nativeLinkTarget,
+      getCurrent: async () => ['crystal-auth://confirm#token=cold'],
+      onOpenUrl: async () => () => undefined,
+      deliver,
+    });
+    await receiver.ready;
+    expect(deliver).toHaveBeenCalledWith('/auth/confirm?token=cold');
+    receiver.dispose();
+  });
 });

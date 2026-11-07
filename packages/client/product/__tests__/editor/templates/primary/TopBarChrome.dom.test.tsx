@@ -10,7 +10,6 @@ import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 import { save } from '../../../_setup/clientHost';
-import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { renderTopBar } from './_topBarPagesHarness';
@@ -108,20 +107,6 @@ afterEach(() => {
 });
 
 describe('primary editor top-bar chrome', () => {
-  it('uses the compact titlebar action metric for preview', () => {
-    render(<TopBarPlay />);
-
-    const play = screen.getByRole('button', { name: 'Play preview' });
-    const icon = play.querySelector('svg');
-
-    expect(play.classList.contains('size-[30px]')).toBe(true);
-    expect(play.classList.contains('rounded-[9px]')).toBe(true);
-    expect(icon?.getAttribute('width')).toBe('16');
-    expect(icon?.getAttribute('height')).toBe('16');
-    expect(icon?.getAttribute('fill')).toBe('none');
-    expect(icon?.getAttribute('stroke-width')).toBe('1.75');
-  });
-
   it('renders active and editing pages as the same quiet layered segment', async () => {
     const { user } = await renderTopBar();
 

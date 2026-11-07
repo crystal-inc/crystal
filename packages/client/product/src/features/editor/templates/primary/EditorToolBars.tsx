@@ -1,9 +1,8 @@
 import { useActiveTool } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { Toolbar } from '@/features/editor/ui/toolbar';
+import { MoveToolMenu } from './MoveToolMenu';
 import {
-  MoveTool,
-  HandTool,
   FrameTool,
   SliceTool,
   SectionTool,
@@ -22,7 +21,6 @@ import {
   AiTool,
 } from '@/features/editor/ui/toolbar/tools';
 import {
-  MoveMenuTrigger,
   FrameMenuTrigger,
   ShapeMenuTrigger,
   PenMenuTrigger,
@@ -57,19 +55,7 @@ export function EditorToolBars({
     >
       <ReactProfilerBoundary id='toolbar-tools'>
         <Toolbar.Bar className='gap-1'>
-          <Toolbar.Menu
-            active={activeTool === 'move'}
-            label='Move'
-            onPrimaryClick={() => setTool('move')}
-          >
-            <Toolbar.Menu.Trigger>
-              <MoveMenuTrigger />
-            </Toolbar.Menu.Trigger>
-            <Toolbar.Menu.Items>
-              <MoveTool />
-              <HandTool />
-            </Toolbar.Menu.Items>
-          </Toolbar.Menu>
+          <MoveToolMenu />
           <Toolbar.Separator />
           <Toolbar.Menu
             active={activeTool === 'frame'}

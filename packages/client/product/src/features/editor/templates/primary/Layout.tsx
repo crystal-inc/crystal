@@ -5,11 +5,11 @@ import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceCont
 import { useReducer, type CSSProperties } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
-import { Panel } from '@/shared/panel';
+import { Panel, usePanelController } from '@/shared/panel';
 import {
   AppShell,
   CONTROL_HEIGHT,
-  RIGHT_PANEL_TOP,
+  RIGHT_CONTROLS_TOP,
   WORK_SURFACE_GUTTER,
   TRAFFIC_LIGHT_RESERVE,
   useAppShellRightOverlayPanelController,
@@ -22,6 +22,7 @@ import {
   CanvasInspectorTrigger,
   CANVAS_INSPECTOR_ID,
   EditorZoomControl,
+  ZOOM_CAPSULE_BOTTOM,
   useCanvasInspectorDisclosure,
 } from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
@@ -58,20 +59,26 @@ import {
 import { LocalPagePreviewBaking } from '@/features/editor/core/page-previews/LocalPagePreviewBaking';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
+import { PendingPromptBridge } from './PendingPromptBridge';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
-import { AgentChatPanel } from './AgentChatPanel';
 import { useChatComposerShortcut } from './useChatComposerShortcut';
-import { TaskHistory } from './TaskHistory';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { ChatAdd, Comment } from '@repo/ui-kit/icons';
+import {
+  AGENTS_CHAT_DEFAULT_WIDTH,
+  AGENTS_CHAT_MAX_WIDTH,
+  AGENTS_CHAT_MIN_WIDTH,
+  AGENTS_LIST_WIDTH,
+  AgentsChatColumn,
+  AgentsList,
+} from './AgentsSidePanel';
+import { Comment, SelectPoint3d } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
-import { TopBarPlay } from './TopBarPlay';
 import { TopBarShare } from './TopBarShare';
 import {
-  TOP_BAR_ICON_BUTTON_CLASS_NAME,
+  TOP_BAR_TEXT_BUTTON_CLASS_NAME,
   TOP_BAR_SEPARATOR_CLASS_NAME,
 } from './topBarStyles';
 
@@ -112,10 +119,7 @@ import { SplitPaneTile } from '@/features/editor/ui/editor/components/SplitPaneT
 import { useSplitPaneHalf } from '@/features/editor/core/hooks/useSplitPaneControl';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
-import {
-  AGENT_SESSION_UNTITLED,
-  type AgentModelCatalogStatus,
-} from '@/features/ai-agent/domain/aiNotices';
+import { type AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 
 interface PrimaryLayoutProps {
@@ -139,7 +143,7 @@ const UNMEASURED_PANE_INSETS = {
 };
 const EMPTY_AGENT_DIAGNOSTICS = [] as const;
 
-const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
+const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_CONTROLS_TOP + CONTROL_HEIGHT + 8;
 
 export function PrimaryLayout({
   workspaceId,
@@ -285,7 +289,6 @@ function PrimaryEditorBody({
   const sideCanvasShown = !!editorSpace?.side?.adapter.canvasSession;
   const canvasChromeHidden =
     !mainCanvasShown && !sideCanvasShown && !surfaceLayout?.panelCanvas;
-  const showChatInTitlebar = inSpace || canvasChromeHidden;
   // The canvas controls sit over the right-hand canvas, so in a split the
   // tile switching or closing a half belongs to that canvas's half.
   const controlsPaneId =
@@ -293,7 +296,7 @@ function PrimaryEditorBody({
       ? 'side'
       : 'main';
   const splitTileShown = !!useSplitPaneHalf(controlsPaneId);
-  // Below the tile when there is one, so it never covers the zoom row.
+  // Below the tile when there is one, so it never covers the inspector.
   const controlsShift = splitTileShown ? CONTROL_HEIGHT + 6 : 0;
   const nonCanvasPaneShown =
     !!editorSpace?.panelSpace ||
@@ -306,26 +309,26 @@ function PrimaryEditorBody({
     visibility: canvasChromeHidden ? 'hidden' : undefined,
   };
 
-  // The empty-page mark is Main's CANVAS, not shared chrome: it centres in
-  // Main's own pane even where the chrome spans both canvases.
-  const mainPane = surfaceLayout?.main ?? UNMEASURED_PANE_INSETS;
-  const mainCanvasBox: CSSProperties = {
-    top: mainPane.top - canvasChrome.top,
-    left: mainPane.left - canvasChrome.left,
-    right: mainPane.right - canvasChrome.right,
-    bottom: mainPane.bottom - canvasChrome.bottom,
-  };
   const inspectorContent = useInspectorContent();
   const inspectorDisclosure = useCanvasInspectorDisclosure({
     content: inspectorContent,
-    panelCollapsed: inspectorPanel.state.collapsed,
-    togglePanel: inspectorPanel.actions.toggle,
   });
   const workSpacePanel = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
     }),
-    openInitially: initialSessionId !== undefined,
+  });
+  // The Agents panel's chat card, docked right of the canvas: its width is
+  // the reader's, the list beside it keeps the sidebar's. Which of the two is
+  // open is the work space's.
+  const agentsChatPanel = usePanelController({
+    side: 'right',
+    defaultSize: AGENTS_CHAT_DEFAULT_WIDTH,
+    minSize: AGENTS_CHAT_MIN_WIDTH,
+    maxSize: AGENTS_CHAT_MAX_WIDTH,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.agentsPanelWidth,
+    }),
   });
   const mainTokens = useMainTokensEligibility();
   const {
@@ -348,30 +351,27 @@ function PrimaryEditorBody({
     ...(initialSessionId ? { initialSessionId } : {}),
   });
   const aiAvailable = useAgentPanelAvailable();
+  // The chat is a column inside the canvas frame, the list sits beside it:
+  // both take their width out of the canvases' work area.
+  const agentsChatWidth = workSpace.chatOpen ? agentsChatPanel.state.size : 0;
+  const agentsListWidth = workSpace.listOpen ? AGENTS_LIST_WIDTH : 0;
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
   // the canvas. Handing its share over is what lets the frame publish both
   // answers — see `usePublishCanvasViewportRect`.
   const canvasViewportRef = usePublishCanvasViewportRect(
-    workSpace.open ? workSpacePanel.state.size : 0,
+    workSpace.tokensOpen ? workSpacePanel.state.size : 0,
   );
-  const chatComposer = useChatComposerShortcut(
-    workSpace,
-    workSpacePanel.actions.toggle,
-  );
-  const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
-  const chatTitle =
-    chatView?.kind === 'chat'
-      ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)
-          ?.title ?? AGENT_SESSION_UNTITLED)
-      : AGENT_SESSION_UNTITLED;
+  const chatComposer = useChatComposerShortcut(workSpace);
   const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
     0,
   );
   usePublishEditorTransientStateResetPort({
     resetWorkspace: workSpace.reset,
-    resetPanel: workSpacePanel.actions.reset,
+    resetPanel: () => {
+      workSpacePanel.actions.reset();
+    },
     resetToolbarTransientState,
   });
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
@@ -383,12 +383,11 @@ function PrimaryEditorBody({
     activePage?.emptyCanvasIntroPending === true &&
     rootIds.length === 0;
   const navigateLink = useEditorLinkNavigation();
-  const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
 
   return (
     <AppShell.Provider
       state={{
-        leftCollapsed: !workSpace.open,
+        leftCollapsed: !workSpace.tokensOpen,
         rightCollapsed: inspectorDisclosure.collapsed,
       }}
       actions={{
@@ -401,6 +400,7 @@ function PrimaryEditorBody({
     >
       <WorkSpaceContext value={workSpace}>
         <ProjectPreviewRecoveryBridge key={doc.id} />
+        <PendingPromptBridge />
         <DocumentPagesDialog />
         <AppShell.Frame
           aria-label='Editor shell'
@@ -447,68 +447,39 @@ function PrimaryEditorBody({
                     contentRef={titlebarRef}
                     aria-label='Editor titlebar'
                   >
-                    {workSpace.open ? (
+                    {workSpace.tokensOpen ? (
                       <div
                         className='pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
                         data-editor-work-space-titlebar
                         style={{ width: workSpacePanel.state.size }}
                       >
                         <div
-                          className={`flex h-full min-w-0 items-center gap-1.5 ${
-                            chatView
-                              ? 'app-shell-panel-content-reveal'
-                              : 'app-shell-panel-content-enter'
-                          }`}
+                          className='app-shell-panel-content-enter flex h-full min-w-0 items-center gap-1.5'
                           style={{
                             width: workSpacePanel.state.size,
                             paddingLeft: TRAFFIC_LIGHT_RESERVE,
                             paddingRight: WORK_SURFACE_GUTTER,
                           }}
                         >
-                          {chatView ? (
-                            <>
-                              <h2 className='translate-y-px min-w-0 flex-1 truncate text-title font-normal text-foreground'>
-                                {chatTitle}
-                              </h2>
-                              {showChatInTitlebar ? (
-                                <IconButton
-                                  icon={ChatAdd}
-                                  title='New chat'
-                                  disabled={!workSpace.canCreateChat}
-                                  onClick={() => workSpace.newChat()}
-                                  size={16}
-                                />
-                              ) : null}
-                              <TaskHistory />
-                            </>
-                          ) : (
-                            /* The work-space titlebar names whichever surface
-                               the space holds. Tokens has no task to rename, so
-                               it is the name alone — same element, same
-                               typography and same slot as the chat's title, so
-                               the two surfaces read as siblings. */
-                            <>
-                              <h2 className='truncate text-title font-medium text-foreground'>
-                                Tokens
-                              </h2>
-                              <div className='flex-1' />
-                              {/* Pinning the Tokens to the canvas closes this
-                               *  panel and records the ask — the only thing
-                               *  that puts the module on the canvas. */}
-                              {mainTokens.eligible ? (
-                                <TokensTitlebarActions
-                                  onPinToCanvas={() => {
-                                    revealCanvasTokens();
-                                    workSpacePanel.actions.toggle();
-                                  }}
-                                />
-                              ) : null}
-                            </>
-                          )}
+                          <h2 className='truncate text-title font-medium text-foreground'>
+                            Tokens
+                          </h2>
+                          <div className='flex-1' />
+                          {/* Pinning the Tokens to the canvas closes this
+                           *  panel and records the ask — the only thing
+                           *  that puts the module on the canvas. */}
+                          {mainTokens.eligible ? (
+                            <TokensTitlebarActions
+                              onPinToCanvas={() => {
+                                revealCanvasTokens();
+                                workSpacePanel.actions.toggle();
+                              }}
+                            />
+                          ) : null}
                           <AppShell.PanelToggle
                             side='left'
                             surface='raised'
-                            expandedLabel={closeWorkSpaceLabel}
+                            expandedLabel='Close Tokens'
                           />
                         </div>
                       </div>
@@ -519,19 +490,31 @@ function PrimaryEditorBody({
                       style={{ paddingLeft: WORK_SURFACE_GUTTER }}
                     >
                       <div className='flex h-full min-w-0 flex-1 items-center'>
-                        <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        {showChatInTitlebar &&
-                        aiAvailable &&
-                        !(workSpace.open && chatView) ? (
+                        <TopBarWorkspace
+                          panelCloseVisible={workSpace.tokensOpen}
+                        />
+                        {!inSpace || tokensAvailable ? (
                           <button
-                            ref={chatTrigger}
+                            ref={tokensTrigger}
                             type='button'
-                            aria-label='Open AI chat'
-                            title='Open AI chat'
-                            className={`pointer-events-auto ml-1 ${TOP_BAR_ICON_BUTTON_CLASS_NAME}`}
-                            onClick={workSpace.openChat}
+                            aria-pressed={workSpace.tokensOpen}
+                            data-editor-chrome-enter='top'
+                            // The Agents button's twin, on the pages' side:
+                            // quiet like an inactive page tab, full ink on
+                            // hover or while the panel is open.
+                            className={cn(
+                              TOP_BAR_TEXT_BUTTON_CLASS_NAME,
+                              'group/tokens pointer-events-auto ml-1.5 shrink-0 gap-1.5 pl-1.5 font-[420] text-app-label-muted aria-pressed:bg-app-control aria-pressed:text-foreground',
+                            )}
+                            onClick={workSpace.showTokens}
                           >
-                            <Comment aria-hidden='true' size={16} />
+                            <SelectPoint3d
+                              aria-hidden='true'
+                              size={14}
+                              strokeWidth={1.5}
+                              className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/tokens:text-foreground group-aria-pressed/tokens:text-foreground'
+                            />
+                            Tokens
                           </button>
                         ) : null}
                         <div
@@ -567,7 +550,29 @@ function PrimaryEditorBody({
                               className={`editor-tab-overflow-separator mr-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
                             />
                             <TopBarShare />
-                            <TopBarPlay />
+                            {aiAvailable ? (
+                              <button
+                                ref={chatTrigger}
+                                type='button'
+                                aria-pressed={workSpace.agentsOpen}
+                                // Quiet like an inactive page tab: the
+                                // muted label and the tabs' icon ink, full
+                                // ink only on hover or while open.
+                                className={cn(
+                                  TOP_BAR_TEXT_BUTTON_CLASS_NAME,
+                                  'group/agents ml-1.5 gap-1.5 pl-1.5 font-[420] text-app-label-muted aria-pressed:bg-app-control aria-pressed:text-foreground',
+                                )}
+                                onClick={workSpace.toggleAgents}
+                              >
+                                <Comment
+                                  aria-hidden='true'
+                                  size={14}
+                                  strokeWidth={1.5}
+                                  className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/agents:text-foreground group-aria-pressed/agents:text-foreground'
+                                />
+                                Agents
+                              </button>
+                            ) : null}
                           </div>
                           <AccountMenu compact />
                         </div>
@@ -582,58 +587,18 @@ function PrimaryEditorBody({
                       {...workSpacePanel}
                       state={{
                         ...workSpacePanel.state,
-                        collapsed: !workSpace.open,
+                        collapsed: !workSpace.tokensOpen,
                       }}
                     >
-                      <AppShell.WorkSpace
-                        aria-label={chatView ? 'AI chat' : 'Tokens'}
-                        variant='flush'
-                        revealFromLeft={chatView !== null}
-                      >
-                        {/* Switching between the chat and the Tokens fades the
-                            new view in; changing session within the chat does
-                            not, so this is keyed by the view, not the session. */}
+                      <AppShell.WorkSpace aria-label='Tokens' variant='flush'>
                         <div
-                          key={chatView ? 'chat' : 'tokens'}
                           ref={workSpacePanelRef}
-                          data-workspace-panel={chatView ? 'chat' : 'tokens'}
+                          data-workspace-panel='tokens'
                           className='flex min-h-0 min-w-0 flex-1 flex-col transition-opacity duration-[120ms] ease-[var(--motion-ease-out)] starting:opacity-0'
                         >
-                          {chatView ? (
-                            <AgentChatPanel
-                              key={
-                                chatView.kind === 'chat'
-                                  ? chatView.sessionId
-                                  : `new-chat:${chatView.error ?? ''}`
-                              }
-                              editorRef={chatComposer}
-                              documentId={workSpace.documentId}
-                              sessionId={
-                                chatView.kind === 'chat'
-                                  ? chatView.sessionId
-                                  : null
-                              }
-                              draftModelId={
-                                chatView.kind === 'new-chat'
-                                  ? chatView.modelId
-                                  : null
-                              }
-                              {...(chatView.kind === 'new-chat' &&
-                              chatView.draft !== undefined
-                                ? { initialDraft: chatView.draft }
-                                : {})}
-                              {...(chatView.kind === 'new-chat' &&
-                              chatView.error !== undefined
-                                ? { initialError: chatView.error }
-                                : {})}
-                              onOpenSession={workSpace.openSession}
-                              onNewChat={workSpace.newChat}
-                            />
-                          ) : (
-                            <WorkSpaceTokens
-                              keepContentForExit={workSpaceEntering}
-                            />
-                          )}
+                          <WorkSpaceTokens
+                            keepContentForExit={workSpaceEntering}
+                          />
                         </div>
                       </AppShell.WorkSpace>
                     </Panel.Provider>
@@ -641,6 +606,13 @@ function PrimaryEditorBody({
                       contentInset={canvasChrome}
                       leftInset={WORK_SURFACE_GUTTER}
                       surfaceRef={canvasViewportRef}
+                      trailing={
+                        <AgentsChatColumn
+                          chatPanel={agentsChatPanel}
+                          editorRef={chatComposer}
+                        />
+                      }
+                      trailingWidth={agentsChatWidth}
                     >
                       <div
                         className='pointer-events-none absolute inset-0'
@@ -648,14 +620,8 @@ function PrimaryEditorBody({
                         aria-hidden={canvasChromeHidden || undefined}
                         inert={canvasChromeHidden}
                       >
-                        {showEmptyCanvasIntro ? (
-                          <div
-                            className='pointer-events-none absolute'
-                            style={mainCanvasBox}
-                          >
-                            <EmptyCanvasIntro />
-                          </div>
-                        ) : null}
+                        {/* Holds the empty page's mark, which the renderer draws. */}
+                        {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
                         {/* The column belongs to whichever canvas is on
                             screen: Main's, or the side canvas beside a browser
                             in Main, whose pane the chrome box then holds. */}
@@ -663,8 +629,6 @@ function PrimaryEditorBody({
                           <div className='pointer-events-none absolute inset-0'>
                             <SidebarHomeView
                               mode={inSpace ? 'space' : 'page'}
-                              tokensTrigger={tokensTrigger}
-                              tokensAvailable={tokensAvailable}
                             />
                           </div>
                         ) : null}
@@ -728,8 +692,22 @@ function PrimaryEditorBody({
                             />
                           </div>
                         </div>
+                        {/* Zoom keeps the canvas's bottom-right corner, out
+                            of the inspector's way: the inspector reserves a
+                            toolbar-height footer for exactly this row. */}
+                        <div
+                          className='pointer-events-auto absolute'
+                          data-editor-chrome-enter='bottom'
+                          style={{
+                            right: WORK_SURFACE_GUTTER,
+                            bottom: `calc(${ZOOM_CAPSULE_BOTTOM}px + var(--safe-bottom))`,
+                          }}
+                        >
+                          <EditorZoomControl />
+                        </div>
                       </div>
                     </PageTabConnectedWorkSurfaceFrame>
+                    <AgentsList />
                   </div>
                 </div>
               </PageTabWorkSurfaceBridge>
@@ -743,7 +721,8 @@ function PrimaryEditorBody({
             data-editor-chrome-enter='right'
             style={{
               ...canvasChromeBoundaryStyle,
-              right: canvasChromeRightInset,
+              // The work area ends where the Agents chat and list begin.
+              right: canvasChromeRightInset + agentsChatWidth + agentsListWidth,
               // Split, the column also starts and ends with the panes, so the
               // inspector and its controls keep their margins from them.
               top: canvasChrome.top,
@@ -757,7 +736,7 @@ function PrimaryEditorBody({
                 topOffset:
                   (inspectorDisclosure.showCanvasTrigger
                     ? CANVAS_INSPECTOR_PANEL_TOP
-                    : inspectorPanel.state.topOffset) + controlsShift,
+                    : RIGHT_CONTROLS_TOP) + controlsShift,
               }}
             >
               <AppShell.RightPanel.Overlay
@@ -774,15 +753,6 @@ function PrimaryEditorBody({
 
             <AppShell.RightPanel.Controls className='flex-col items-stretch gap-y-1.5'>
               <SplitPaneTile paneId={controlsPaneId} className='w-full' />
-              <div className='flex items-center gap-1.5'>
-                <EditorZoomControl />
-                <AppShell.PanelToggle
-                  side='right'
-                  surface='raised'
-                  collapsedLabel='Show inspector'
-                  expandedLabel='Hide inspector'
-                />
-              </div>
               {inspectorDisclosure.showCanvasTrigger ? (
                 <CanvasInspectorTrigger
                   expanded={!inspectorDisclosure.collapsed}

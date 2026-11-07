@@ -163,23 +163,6 @@ describe('EditorZoomControl', () => {
       screen.getByRole('complementary', { name: 'Inspector' }),
     ).not.toBeNull();
   });
-
-  it('composes zoom and the panel toggle in one controls group', () => {
-    renderControls();
-
-    const controls = screen.getByTestId('inspector-controls');
-    const zoom = screen.getByRole('button', {
-      name: 'Open view options, 125%',
-    });
-    const toggle = screen.getByRole('button', { name: 'Hide inspector' });
-
-    expect(controls.contains(zoom)).toBe(true);
-    expect(controls.contains(toggle)).toBe(true);
-    expect(zoom.classList.contains('rounded-[12px]')).toBe(true);
-    expect(toggle.classList.contains('rounded-[12px]')).toBe(true);
-    expect(zoom.classList.contains('rounded-[10px]')).toBe(false);
-    expect(toggle.classList.contains('rounded-[10px]')).toBe(false);
-  });
 });
 
 describe('Canvas inspector control', () => {
@@ -207,65 +190,35 @@ describe('Canvas inspector control', () => {
   });
 
   it('keeps the default inspector hidden until the Canvas pill requests it', () => {
-    const togglePanel = vi.fn();
     const { result } = renderHook(() =>
-      useCanvasInspectorDisclosure({
-        content: 'default',
-        panelCollapsed: false,
-        togglePanel,
-      }),
+      useCanvasInspectorDisclosure({ content: 'default' }),
     );
 
     expect(result.current.collapsed).toBe(true);
     expect(result.current.showCanvasTrigger).toBe(true);
 
     act(() => result.current.toggleCanvas());
-
     expect(result.current.collapsed).toBe(false);
-    expect(togglePanel).not.toHaveBeenCalled();
 
-    act(() => result.current.toggleCanvas());
-
+    act(() => result.current.toggleInspector());
     expect(result.current.collapsed).toBe(true);
-    expect(togglePanel).not.toHaveBeenCalled();
   });
 
-  it('uses the regular persisted panel state for inspectable content', () => {
-    const togglePanel = vi.fn();
-    const { result, rerender } = renderHook(
-      ({ content, panelCollapsed }) =>
-        useCanvasInspectorDisclosure({
-          content,
-          panelCollapsed,
-          togglePanel,
-        }),
-      {
-        initialProps: {
-          content: 'selection' as const,
-          panelCollapsed: false,
-        },
-      },
+  it('always shows the inspector for inspectable content', () => {
+    const { result } = renderHook(() =>
+      useCanvasInspectorDisclosure({ content: 'selection' }),
     );
 
     expect(result.current.collapsed).toBe(false);
     expect(result.current.showCanvasTrigger).toBe(false);
 
     act(() => result.current.toggleInspector());
-    expect(togglePanel).toHaveBeenCalledOnce();
-
-    rerender({ content: 'selection', panelCollapsed: true });
-    expect(result.current.collapsed).toBe(true);
+    expect(result.current.collapsed).toBe(false);
   });
 
   it('resets the Canvas disclosure after inspectable content takes over', () => {
-    const togglePanel = vi.fn();
     const { result, rerender } = renderHook(
-      ({ content }) =>
-        useCanvasInspectorDisclosure({
-          content,
-          panelCollapsed: false,
-          togglePanel,
-        }),
+      ({ content }) => useCanvasInspectorDisclosure({ content }),
       {
         initialProps: {
           content: 'default' as 'default' | 'selection',
@@ -281,26 +234,5 @@ describe('Canvas inspector control', () => {
 
     rerender({ content: 'default' });
     expect(result.current.collapsed).toBe(true);
-  });
-
-  it('opens Canvas locally without changing a persisted collapsed inspector', () => {
-    const togglePanel = vi.fn();
-    const { result } = renderHook(() =>
-      useCanvasInspectorDisclosure({
-        content: 'default',
-        panelCollapsed: true,
-        togglePanel,
-      }),
-    );
-
-    act(() => result.current.toggleCanvas());
-
-    expect(result.current.collapsed).toBe(false);
-    expect(togglePanel).not.toHaveBeenCalled();
-
-    act(() => result.current.toggleInspector());
-
-    expect(result.current.collapsed).toBe(true);
-    expect(togglePanel).not.toHaveBeenCalled();
   });
 });

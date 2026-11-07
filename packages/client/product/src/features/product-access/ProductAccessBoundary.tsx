@@ -1,3 +1,4 @@
+import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { mayRecoverProductAccess } from './productAccessFailure';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -132,12 +133,7 @@ export function ProductAccessBoundary({
     );
     return unavailable ? unavailable(state.error, fallback) : fallback;
   }
-  if (!state.access)
-    return (
-      <main>
-        <p role='status'>Opening Crystal…</p>
-      </main>
-    );
+  if (!state.access) return <LoadingScreen label='Opening Crystal…' />;
   const context: ProductRuntimeContext = {
     kind: 'online',
     access: state.access,

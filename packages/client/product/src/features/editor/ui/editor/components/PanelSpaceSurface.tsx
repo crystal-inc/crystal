@@ -41,19 +41,19 @@ import { clampPanelSize, Panel } from '@/shared/panel';
 import { PanelSpaceTools } from './PanelSpaceTools';
 import { usePanelSpaceTabDrag } from '@/features/editor/core/hooks/usePanelSpaceTabDrag';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
+import { SpaceDockPreview } from './SpaceDockPreview';
 import {
-  SpaceDockPreview,
   SpaceTabLabel,
   spaceTabCloseClassName,
   spaceTabLabelClassName,
   spaceTabShellClassName,
-} from './SpaceDockPreview';
+} from './spaceTabStyles';
 
 type Editor = NonNullable<ReturnType<typeof useEditorSpace>>;
 const inset = WORK_SURFACE_PANE_INSET;
 const noMetadata = () => () => {};
 const buttonClass =
-  'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-1.5 text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
+  'flex h-[22px] shrink-0 items-center justify-center gap-1.5 rounded-[7px] px-1.5 text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
 const TAB_STRIP_FADE_RIGHT = '--tab-strip-fade-right';
 const TAB_STRIP_MASK = edgeFadeMask(
   'to right',
@@ -286,14 +286,14 @@ function SpacePane({
     >
       <div
         data-panel-space-tab-strip
-        className='flex shrink-0 items-center gap-1 px-0.5'
+        className='flex shrink-0 items-start gap-1 px-0.5'
         style={{ height: PANEL_SPACE_TAB_HEIGHT }}
       >
         <div
           ref={observeTabStrip}
           role='tablist'
           aria-label={`Pane ${index + 1} tabs`}
-          className='min-w-0 overflow-x-auto [scrollbar-width:none]'
+          className='-mx-1 -my-1 min-w-0 overflow-x-auto px-1 py-1 [scrollbar-width:none]'
           style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
           onScroll={(event) => updateTabStripFade(event.currentTarget)}
         >
@@ -315,7 +315,7 @@ function SpacePane({
               data-panel-space-tab-slot
               aria-hidden='true'
               hidden
-              className='invisible h-7 max-w-48 shrink-0 truncate px-[30px] text-label font-medium'
+              className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
             />
           </div>
         </div>
@@ -326,14 +326,14 @@ function SpacePane({
           className={buttonClass}
           onClick={() => editor.addSpaceTab(paneId)}
         >
-          <Plus size={15} aria-hidden='true' />
+          <Plus size={13} aria-hidden='true' />
         </button>
         {canSplit ? (
           <button
             type='button'
             aria-label='Split'
             title={single ? 'Add panel on the right' : 'Add panel below right'}
-            className={`ml-auto ${buttonClass} pr-2 text-label`}
+            className={`ml-auto ${buttonClass} pr-2 text-label font-[420]`}
             onClick={editor.addSpacePane}
           >
             <span
@@ -445,7 +445,7 @@ function SpaceTab({
         className={`${spaceTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`}
         onClick={onClose}
       >
-        <X size={13} aria-hidden='true' />
+        <X aria-hidden='true' size={8} viewBox='6 6 12 12' strokeWidth={1.5} />
       </button>
     </div>
   );

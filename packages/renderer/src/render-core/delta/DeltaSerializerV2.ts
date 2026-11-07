@@ -31,6 +31,7 @@ import {
   arraysEqual,
   preserveReceiverRootOrder,
 } from './deltaWireRegistry';
+import type { WireFontIds } from './wireFontIds';
 import { isSerializable } from './nodeWireIdentity';
 import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import {
@@ -274,6 +275,7 @@ export class DeltaSerializerV2 {
     assets?: AssetRegistry,
     getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
     maxInstanceTextMeasurementBytes?: number,
+    fonts?: WireFontIds,
   ) {
     this.graph = graph;
     this.localScene = localScene;
@@ -285,7 +287,7 @@ export class DeltaSerializerV2 {
       // each one through the graph dirty pull. Their next interned wire ids
       // start at layout revision 1, so their serializer identities must too.
       this.textLayoutIdentity.delete(nodeId);
-    }, assets);
+    }, assets, fonts);
     this.cacheScope.own(() => {
       this.registry.dispose();
       this.overlayPrev.clear();

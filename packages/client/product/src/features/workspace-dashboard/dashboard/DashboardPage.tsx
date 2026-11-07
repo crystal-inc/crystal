@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
 import { useCurrentTeam } from '@/features/workspace-catalog';
-import { teamDisplayName } from '@/features/teams/ui/teamLabels';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { CollectionError } from '../workspace-collection/CollectionError';
+import { DashboardPrompt } from '../shared/prompt/DashboardPrompt';
+import { QuickActions } from './components/QuickActions';
 import { RecentSection } from './components/RecentSection';
 
 /**
- * The dashboard's home view: what the person was just working on, as a grid
- * of workspace cards. It used to also carry a band of project tiles — that
- * job moved to the sidebar, which is on EVERY dashboard screen, so a project
- * is one click away from anywhere instead of only from here.
+ * The dashboard's home view, one centred column: a prompt that starts a new file with the agent,
+ * then one row of what the person was just working on (paged by its arrows) and the ways to start
+ * something new. Every band
+ * shares the column's edges, so the page reads on one axis. Projects live in the sidebar, which
+ * is on every dashboard screen.
  */
 export function DashboardPage() {
   const current = useCurrentTeam();
@@ -30,13 +32,9 @@ export function DashboardPage() {
     );
   return (
     <DashboardFrame>
-      <p
-        aria-label='Recent files location'
-        className='text-caption text-foreground-muted'
-      >
-        {current.data ? teamDisplayName(current.data) : 'Personal Drafts'}
-      </p>
+      <DashboardPrompt />
       <RecentSection teamId={current.data?.id ?? null} />
+      <QuickActions />
     </DashboardFrame>
   );
 }
@@ -44,7 +42,9 @@ export function DashboardPage() {
 function DashboardFrame({ children }: { children: ReactNode }) {
   return (
     <div className='min-h-0 flex-1 overflow-y-auto'>
-      <div className='flex min-w-0 flex-col gap-10 px-6 py-6'>{children}</div>
+      <div className='mx-auto flex w-full min-w-0 max-w-[1120px] flex-col gap-12 px-10 pb-10 pt-12'>
+        {children}
+      </div>
     </div>
   );
 }

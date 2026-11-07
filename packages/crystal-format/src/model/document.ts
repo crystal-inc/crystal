@@ -84,3 +84,62 @@ export function documentFingerprint(doc: CrystalDocument): string {
 export function documentEquals(a: CrystalDocument, b: CrystalDocument): boolean {
   return documentFingerprint(a) === documentFingerprint(b);
 }
+
+function collectStrings(value: unknown, into: Set<string>): void {
+  if (typeof value === 'string') into.add(value);
+  else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
+  else if (value !== null && typeof value === 'object')
+    for (const [key, item] of Object.entries(value)) {
+      into.add(key);
+      collectStrings(item, into);
+    }
+}
+
+/**
+ * `pageIds` plus every page holding a component set or variant their instances render, through
+ * `ofSet` / `of` and the ids in `overrides` / `props`, transitively — what drawing those pages
+ * needs. In document page order.
+ */
+export function pagesRendering(doc: CrystalDocument, pageIds: readonly string[]): string[] {
+  const included = new Set(pageIds);
+  const queue = [...pageIds];
+  const byPage = new Map<string, CrystalNode[]>();
+  for (const node of doc.nodes.values()) {
+    const list = byPage.get(node.pageId);
+    if (list) list.push(node);
+    else byPage.set(node.pageId, [node]);
+  }
+  while (queue.length) {
+    const pageId = queue.pop()!;
+    const referenced = new Set<string>();
+    for (const node of byPage.get(pageId) ?? []) {
+      const { attrs } = node;
+      if (attrs.ofSet === undefined && attrs.of === undefined) continue;
+      collectStrings(attrs.ofSet, referenced);
+      collectStrings(attrs.of, referenced);
+      collectStrings(attrs.overrides, referenced);
+      collectStrings(attrs.props, referenced);
+    }
+    for (const id of referenced) {
+      const target = doc.nodes.get(id)?.pageId;
+      if (target !== undefined && !included.has(target)) {
+        included.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return doc.pages.map((page) => page.id).filter((id) => included.has(id));
+}
+
+/** `doc` with only the pages in `pageIds` (in document order) and their nodes; tokens unchanged. */
+export function restrictToPages(doc: CrystalDocument, pageIds: Iterable<string>): CrystalDocument {
+  const keep = new Set(pageIds);
+  const nodes = new Map<string, CrystalNode>();
+  for (const [id, node] of doc.nodes) if (keep.has(node.pageId)) nodes.set(id, node);
+  const childOrder = new Map<ParentKey, readonly string[]>();
+  for (const [key, ids] of doc.childOrder) {
+    const page = key.startsWith('page:') ? key.slice('page:'.length) : nodes.get(key.slice('node:'.length))?.pageId;
+    if (page !== undefined && keep.has(page)) childOrder.set(key, ids);
+  }
+  return { ...doc, pages: doc.pages.filter((page) => keep.has(page.id)), nodes, childOrder };
+}

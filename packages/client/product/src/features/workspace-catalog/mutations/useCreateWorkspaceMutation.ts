@@ -5,16 +5,22 @@ import type { WorkspaceLocation } from '@repo/workspace';
 import { createWorkspace } from '../application/createWorkspace';
 import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
 
+/** What a caller may say about the file it asks for; everything else is the location's. */
+export interface CreateWorkspaceVariables {
+  readonly name?: string;
+}
+
 export function useCreateWorkspaceMutation(
   location: WorkspaceLocation,
   origin?: ResourceOrigin,
 ) {
   const { catalog, hosted, mutationOptions } = useWorkspaceCatalog();
   return useMutation({
-    mutationFn: () =>
+    mutationFn: (variables: CreateWorkspaceVariables | void) =>
       createWorkspace({
         catalog,
         location,
+        ...(variables && variables.name ? { name: variables.name } : {}),
         ...(hosted?.version === 2
           ? {
               hosted: {

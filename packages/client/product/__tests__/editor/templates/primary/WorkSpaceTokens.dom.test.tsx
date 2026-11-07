@@ -33,7 +33,6 @@ describe('the Tokens work space', () => {
       screen.queryByRole('button', { name: 'Open in manager' }),
     ).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Tokens manager' })).toBeNull();
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
   });
 
   /**
@@ -44,6 +43,6 @@ describe('the Tokens work space', () => {
     await renderWithProductData(<Harness />);
 
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-    expect(screen.getByLabelText('Panel open').textContent).toBe('false');
+    expect(screen.getByLabelText('Tokens open').textContent).toBe('false');
   });
 });

@@ -239,6 +239,11 @@ export function serverEnv(
     // Every stack shares one database and so one agent turn queue: a stack's
     // worker runs only the turns its own API created, and no other stack's.
     AGENT_WORKER_SCOPE: `dev-${stack.apiPort}`,
+    // A provider returns to the stack that started its sign-in. These publish nothing on their
+    // own: the server shows Google or GitHub only when `.env.local` also holds its client id. Apple
+    // accepts no localhost callback, so a stack never sets one for it.
+    AUTH_GOOGLE_REDIRECT_URI: `http://localhost:${stack.apiPort}/auth/oidc/google/callback`,
+    AUTH_GITHUB_REDIRECT_URI: `http://localhost:${stack.apiPort}/auth/oidc/github/callback`,
   };
   if (mode === 'native') {
     values.AUTH_NATIVE_ORIGINS = 'tauri://localhost';

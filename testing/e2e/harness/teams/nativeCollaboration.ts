@@ -241,7 +241,7 @@ export async function withNativeCollaboration(
     await finishNativeTeamsOnboarding();
     await nativeTeamsClick('Account menu');
     await nativeTeamsClick('Sign out');
-    await browser.waitUntil(() => nativeTeamsVisible('Welcome to Crystal'), {
+    await browser.waitUntil(() => nativeTeamsVisible('Log in to Crystal'), {
       timeout: TEAMS_TIMEOUT,
     });
     await signInNativeTeams(readE2EAccount());

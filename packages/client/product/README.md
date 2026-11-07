@@ -472,6 +472,30 @@ and pixel serialization already reads the effective scene. Missing canvases or
 mismatched Doc/page bindings fall back to canonical. `.crystal`, save and internal
 clipboard transport remain canonical.
 
+## Onboarding is a step, not a file
+
+Every account, Free or Pro, is onboarded, between signing up and using the product. For Pro,
+`OnboardingBoundary` waits for one fresh server answer before opening the product; Free works
+offline from its local library, so it opens at once and the onboarding starts once the server
+confirms one is pending (the server lets any signed-in account call `onboarding.get` /
+`onboarding.complete`; usage reporting stays a Pro service). The boundary publishes the onboarding
+through `OnboardingSessionProvider` (`useOnboardingSession()`; `null` once there is nothing to do).
+
+While it is pending, `AppRoutes` shows `OnboardingSurface` in place of any route, and the route is
+kept: finishing lands wherever the reader was going (the dashboard for a new account, an
+invitation they opened). The surface wears the editor's clothes — its frame, a titlebar whose tabs
+are the steps, the Tasks card where the left column sits, a canvas, and a tools row cut down to
+Move and **Skip questions** — with no document behind any of it. The canvas pans and zooms like a
+canvas (scroll, pinch, drag the background) within bounds (`shared/pan-zoom`), so the questions can
+never be lost. Number keys pick an answer and Enter continues.
+
+The questions are the shared contract's steps (`getOnboardingSteps`: role, then where the user
+found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device
+agents, a **Connect AI** step follows, built on the same preparation and connection hooks as
+Settings → Agents. Answers stay in the local draft until one completion write at the end (or **Skip
+questions** / **Set up later**). The devtools Onboarding tab replays it on an account that already
+finished it.
+
 ## The Performance project (local development)
 
 Every account on a local dev stack finds the bench stress scenes as ordinary
