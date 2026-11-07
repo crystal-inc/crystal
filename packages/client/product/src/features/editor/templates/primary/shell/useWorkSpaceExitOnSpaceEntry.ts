@@ -70,7 +70,7 @@ function playExit(
         borderRadius: '18px',
       },
     ],
-    { duration: 300, easing: 'cubic-bezier(0.42, 0, 0.3, 1)' },
+    { duration: 400, easing: 'cubic-bezier(0.42, 0, 0.3, 1)' },
   );
   const remove = () => preview.remove();
   void animation.finished.then(remove, remove);
