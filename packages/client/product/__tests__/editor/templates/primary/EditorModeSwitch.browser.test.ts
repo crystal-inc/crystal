@@ -3,13 +3,34 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { page } from '@vitest/browser/context';
+import { compile } from 'tailwindcss';
+import appCss from '@/styles/index.css?raw';
+import tailwindCss from 'tailwindcss/index.css?raw';
+import themeCss from 'tailwindcss/theme.css?raw';
+import preflightCss from 'tailwindcss/preflight.css?raw';
+import utilitiesCss from 'tailwindcss/utilities.css?raw';
 import { EditorModeSwitch } from '@/features/editor/templates/primary/EditorModeSwitch';
 
-it('uses the canvas header width and keeps a way back to Design on narrow headers', async () => {
+it('uses compact named icons and preserves the narrow-header mode selector', async () => {
   await page.viewport(1400, 800);
+  const sources: Record<string, string> = {
+    tailwindcss: tailwindCss,
+    './theme.css': themeCss,
+    './preflight.css': preflightCss,
+    './utilities.css': utilitiesCss,
+  };
+  const compiler = await compile(appCss, {
+    loadStylesheet: async (id) => ({
+      path: id,
+      base: '',
+      content: sources[id],
+    }),
+  });
   const header = document.createElement('div');
   header.setAttribute('data-editor-canvas-titlebar', '');
-  header.style.width = '1000px';
+  header.style.cssText = 'display:flex;width:1000px';
+  const styles = document.createElement('style');
+  document.head.append(styles);
   document.body.append(header);
   const root = createRoot(header);
   const onChange = vi.fn();
@@ -17,30 +38,51 @@ it('uses the canvas header width and keeps a way back to Design on narrow header
     flushSync(() =>
       root.render(createElement(EditorModeSwitch, { mode, onChange })),
     );
+    styles.textContent = compiler.build(
+      Array.from(header.querySelectorAll('[class]')).flatMap((element) => [
+        ...element.classList,
+      ]),
+    );
   };
-  const visible = (element: Element) => element.getBoundingClientRect().width > 0;
+  const visible = (element: Element) =>
+    element.getBoundingClientRect().width > 0;
   try {
     render('design');
     const group = header.querySelector('[role=group]')!;
-    const design = header.querySelector<HTMLButtonElement>('button')!;
-    const code = header.querySelector<HTMLButtonElement>('button:last-child')!;
+    const design = group.querySelector<HTMLButtonElement>(
+      '[aria-label=Design]',
+    )!;
+    const code = group.querySelector<HTMLButtonElement>('[aria-label=Code]')!;
+    const selector = header.querySelector('.editor-mode-select')!;
     expect(visible(group)).toBe(true);
-    expect(visible(design)).toBe(true);
-    expect(visible(code)).toBe(true);
-
-    header.style.width = '899px';
-    await expect.poll(() => visible(group)).toBe(false);
+    expect(group.getBoundingClientRect().width).toBe(70);
+    expect(group.getBoundingClientRect().height).toBe(32);
+    for (const button of [design, code]) {
+      expect(button.textContent).toBe('');
+      expect(button.querySelector('svg')).not.toBeNull();
+      expect(button.title).toBe(button.getAttribute('aria-label'));
+    }
+    expect(design.getAttribute('aria-pressed')).toBe('true');
+    code.click();
+    expect(onChange).toHaveBeenLastCalledWith('code');
     render('code');
-    await expect.poll(() => visible(group)).toBe(true);
-    expect(visible(design)).toBe(true);
-    expect(visible(code)).toBe(false);
+    expect(code.getAttribute('aria-pressed')).toBe('true');
     design.click();
-    expect(onChange).toHaveBeenCalledExactlyOnceWith('design');
+    expect(onChange).toHaveBeenLastCalledWith('design');
 
-    header.style.width = '900px';
-    await expect.poll(() => visible(code)).toBe(true);
+    header.style.width = '759px';
+    await expect.poll(() => visible(group)).toBe(false);
+    expect(visible(selector)).toBe(true);
+    await page.getByRole('combobox', { name: 'Editor mode' }).click();
+    await page.getByRole('option', { name: 'Design', exact: true }).click();
+    expect(onChange).toHaveBeenLastCalledWith('design');
+
+    header.style.width = '760px';
+    await expect.poll(() => visible(group)).toBe(true);
+    expect(visible(selector)).toBe(false);
   } finally {
     flushSync(() => root.unmount());
     header.remove();
+    styles.remove();
   }
 });

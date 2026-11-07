@@ -286,11 +286,12 @@ describe('editor work space', () => {
     expect(width()).toBe('576');
     await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open chat' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Design' }));
     expect(width()).toBe('428');
     await user.click(screen.getByRole('button', { name: 'Code' }));
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Open chat' }));
+    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
     expect(width()).toBe('576');
     await user.click(screen.getByRole('button', { name: 'Design' }));
     await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
@@ -925,8 +926,12 @@ describe('editor work space', () => {
       expect(
         screen.queryByRole('menuitem', { name: /Remove project/ }),
       ).toBeNull();
+      await user.keyboard('{Escape}');
       await user.click(
-        screen.getByRole('menuitem', { name: 'Connect project' }),
+        screen.getByRole('button', { name: 'Main project: Website' }),
+      );
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Add another project' }),
       );
       const connected = within(
         screen.getByRole('list', { name: 'Connected projects' }),

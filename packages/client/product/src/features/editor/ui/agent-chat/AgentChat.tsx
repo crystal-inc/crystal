@@ -1060,6 +1060,7 @@ function Composer() {
         importing={projects?.importing ?? []}
         pending={projects?.pending ?? false}
         error={projects?.error ?? null}
+        onConnect={meta.onConnectProject}
         onSelect={(id) => {
           void projects?.selectMain(id).catch(() => undefined);
         }}
