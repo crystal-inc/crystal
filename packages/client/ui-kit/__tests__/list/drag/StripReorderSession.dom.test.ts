@@ -59,6 +59,53 @@ it('tears the slot off below the strip and closes its gap', () => {
   expect(shown(c!)).toBe('translateX(-110px)');
 });
 
+it('keeps every slot in its original place when detaching a copy', () => {
+  const { items } = strip();
+  const session = new StripReorderSession({
+    items,
+    sourceId: 'a',
+    startX: 50,
+    startY: 15,
+    keepSourceOnDetach: true,
+  });
+  session.move(170, 15);
+  expect(session.move(180, 200)).toMatchObject({
+    detached: true,
+    order: ['a', 'b', 'c'],
+  });
+  expect(items.map(({ element }) => shown(element))).toEqual([
+    'translateX(0px)',
+    'translateX(0px)',
+    'translateX(0px)',
+  ]);
+  expect(session.move(170, 15).order).toEqual(['b', 'a', 'c']);
+});
+
+it('keeps the titlebar tab in its strip with resistance until the tear threshold', () => {
+  const { items } = strip();
+  const [source, neighbor] = items.map(({ element }) => element);
+  const session = new StripReorderSession({
+    items,
+    sourceId: 'a',
+    startX: 50,
+    startY: 15,
+  });
+
+  expect(session.move(50, 57)).toMatchObject({
+    pulling: true,
+    detached: false,
+  });
+  expect(shown(source!)).toBe('translateX(0px) translateY(7px)');
+  expect(shown(neighbor!)).toBe('translateX(0px)');
+  expect(session.move(50, 58).detached).toBe(true);
+  expect(source!.hasAttribute('data-strip-detached')).toBe(true);
+  expect(session.move(50, 15)).toMatchObject({
+    pulling: false,
+    detached: false,
+  });
+  expect(shown(source!)).toBe('translateX(0px)');
+});
+
 it('waits for the committed order to reach the DOM before letting go', () => {
   const { row, items } = strip();
   const [a, b] = items.map((item) => item.element);

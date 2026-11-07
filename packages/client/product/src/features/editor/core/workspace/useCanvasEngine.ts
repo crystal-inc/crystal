@@ -136,16 +136,46 @@ export function useCanvasEngine(
     // An opening clips input/overlays independently of the renderer's surface.
     // Main stays full-window beneath Tokens and the resource-independent split.
     const opening = container.closest<HTMLElement>('[data-canvas-opening]');
+    const panel = () =>
+      opening?.closest<HTMLElement>('[data-panel-space-pane]') ?? null;
+    const codeGroup = () =>
+      opening?.closest<HTMLElement>('[data-code-canvas-group]')?.dataset
+        .codeCanvasGroup;
+    const canvasCover = (
+      container.closest<HTMLElement>('[data-native-canvas-cover]') ?? container
+    ).style;
     const renderer = getClientHost().renderer;
     const resourceBudgets =
       editorSpace?.resourceBudgets ?? createSharedResourceBudget();
-    const budgetVisibility = layoutOwner
+    const standardVisibility = layoutOwner
       ? codeModeCanvasVisibility(
           layoutOwner,
           session?.descriptor.paneId ?? 'main',
           codeMode,
         )
       : undefined;
+    const budgetVisibility =
+      layoutOwner && standardVisibility
+        ? {
+            isVisible: () => {
+              if (codeGroup() === 'tucked') return false;
+              const paneId = panel()?.dataset.panelSpacePane;
+              if (!paneId) return standardVisibility.isVisible();
+              const maximized = layoutOwner.getSnapshot().maximizedPaneId;
+              return maximized === null || maximized === paneId;
+            },
+            subscribe: (publish: () => void) => {
+              const stopVisibility = standardVisibility.subscribe(publish);
+              const stopPlacement = opening
+                ? observeOpeningPlacement(opening, publish)
+                : undefined;
+              return () => {
+                stopVisibility();
+                stopPlacement?.();
+              };
+            },
+          }
+        : undefined;
     let releaseResourceBudget: (() => void) | null = null;
     const attachResourceBudget = (
       host: LoadedRenderCore | NativeRenderCoreHost,
@@ -207,26 +237,57 @@ export function useCanvasEngine(
     let detachAccessibility = (): void => {};
 
     const publishGeometry = createCanvasGeometryPublisher(state, !main);
+    let previousPanel = panel();
+    let previousCodePresentation = false;
+    let previousCenter: { x: number; y: number } | undefined;
     const publishOrigin = (): void => {
-      // CSS presentation transforms must not feed back into renderer geometry.
+      if (!container.isConnected || codeGroup() === 'tucked') return;
+      const nextPanel = panel();
+      const grouped = codeGroup() === 'code';
       const presentation =
-        main && codeMode?.getMode() === 'code'
+        main && !nextPanel && codeMode?.getMode() === 'code'
           ? codeMode.getCanvasViewportRect()
           : null;
-      const rect = presentation
+      const codePresentation = grouped || presentation !== null;
+      const box = presentation ?? container.getBoundingClientRect();
+      // Compositing may scale the native output or DOM canvas, while the
+      // renderer continues to use its untransformed local coordinate system.
+      const rect = codePresentation
         ? {
-            x: presentation.x,
-            y: presentation.y,
+            x: box.x,
+            y: box.y,
             width: container.clientWidth,
             height: container.clientHeight,
           }
-        : container.getBoundingClientRect();
-      publishGeometry({
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-      });
+        : box;
+      if (main && !codePresentation) {
+        const visible = (opening ?? container).getBoundingClientRect();
+        const center = {
+          x: visible.x - rect.x + visible.width / 2,
+          y: visible.y - rect.y + visible.height / 2,
+        };
+        if (previousCenter && previousPanel !== nextPanel)
+          state.viewport
+            .getState()
+            .rebaseOrigin(
+              center.x - previousCenter.x,
+              center.y - previousCenter.y,
+            );
+        previousCenter = center;
+      }
+      if (main && nextPanel) {
+        const bounds = { x: 0, y: 0, width: rect.width, height: rect.height };
+        state.viewportSize.getState().setVisible(bounds, bounds);
+      }
+      publishGeometry(
+        rect,
+        !main &&
+          previousPanel === nextPanel &&
+          !codePresentation &&
+          !previousCodePresentation,
+      );
+      previousPanel = nextPanel;
+      previousCodePresentation = codePresentation;
     };
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
@@ -369,6 +430,7 @@ export function useCanvasEngine(
     }
 
     function teardownCurrentEngine(): void {
+      canvasCover.removeProperty('--native-canvas-reveal');
       // The profiler backend is canvas activity, not a sticky capability flag.
       // Reset it for both normal route teardown and fatal backend teardown so a
       // global profiler opened on the dashboard cannot present the last editor
@@ -413,21 +475,56 @@ export function useCanvasEngine(
     }
 
     /**
-     * Record the renderer's first painted frame of this mount. Subscribed
-     * before the first frame can run (frames are scheduled on animation
-     * frames, `init` paints nothing), so the signal cannot be missed. On the
-     * native host the engine reports its frame boundary rather than a drained
-     * tile schedule, so there the canvas counts as painted once that first
-     * frame is shipped AND `onReady` reports Rust applied the first scene.
+     * Reveal the native drawable only once its new scene has presented. The
+     * main output survives Page changes, so cover it before each rebind.
      */
-    function watchFirstFrame(live: LiveEngine): () => void {
-      const release = live.subscribeFirstFrame(() => {
-        release();
+    function watchFirstFrame(
+      live: RenderCoreCanvasEngine,
+      host?: NativeRenderCoreHost,
+    ): () => void {
+      const watchPages = host !== undefined && main;
+      let pending: AbortController | null = null;
+      const reveal = () => {
         if (!canPublish()) return;
+        if (host)
+          canvasCover.setProperty('--native-canvas-reveal', 'transparent');
         state.rendererStatus.getState().markFirstFramePainted();
         markMainOpening('painted');
+      };
+      const unsubscribePage = watchPages
+        ? state.page.subscribe((next, previous) => {
+            if (next.activePageId === previous.activePageId) return;
+            pending?.abort();
+            pending = null;
+            canvasCover.removeProperty('--native-canvas-reveal');
+            live.requestFirstFrame();
+          })
+        : undefined;
+      const release = live.subscribeFirstFrame(() => {
+        if (!watchPages) release();
+        if (!canPublish()) return;
+        const page = state.page.getState().activePageId;
+        if (!host?.awaitPresentedScene) {
+          reveal();
+          return;
+        }
+        pending?.abort();
+        const frame = new AbortController();
+        pending = frame;
+        const publish = () => {
+          if (frame.signal.aborted) return;
+          pending = null;
+          if (state.page.getState().activePageId === page) reveal();
+        };
+        // The reader is bounded. If native presentation feedback is unavailable,
+        // let the renderer surface its output or fatal state normally.
+        void host.awaitPresentedScene(frame.signal).then(publish, publish);
       });
-      return release;
+      return () => {
+        pending?.abort();
+        unsubscribePage?.();
+        release();
+      };
     }
 
     /** Mark render-core ready (clears the pending status). */
@@ -675,7 +772,7 @@ export function useCanvasEngine(
         engine = renderEngine;
         // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
-        const releaseFirstFrame = watchFirstFrame(renderEngine);
+        const releaseFirstFrame = watchFirstFrame(renderEngine, host);
         renderEngine.init(container!, provider, presence);
         markMainOpening('engine-ready');
         const releaseAncillary = wireAncillary(renderEngine);
@@ -689,6 +786,7 @@ export function useCanvasEngine(
         // Geometry and visibility use the same owned host queue as frames.
         // The density watcher also republishes rects on DPR-only changes.
         const publishRect = () => {
+          if (!canvas.isConnected) return;
           publishOrigin();
           const rect = canvas.getBoundingClientRect();
           const openingRect = opening?.getBoundingClientRect();
@@ -728,7 +826,9 @@ export function useCanvasEngine(
             viewportWidth: window.innerWidth,
             contentAnchor: main ? 'left' : 'right',
             contentSizing:
-              main && codeMode?.getMode() === 'code' ? 'scale' : undefined,
+              codeGroup() === 'code' || (main && codeMode?.getMode() === 'code')
+                ? 'scale'
+                : undefined,
             clip:
               clipped && openingRect
                 ? {

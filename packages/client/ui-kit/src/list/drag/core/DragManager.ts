@@ -8,6 +8,7 @@ import type {
 export class DragManager {
   private items = new Map<string, HTMLElement>();
   private cleanupListeners: Array<() => void> = [];
+  private canceledClick?: AbortController;
 
   private activeId: string | null = null;
   private activeGroupIds: Set<string> = new Set();
@@ -37,6 +38,7 @@ export class DragManager {
   }
 
   destroy(): void {
+    this.canceledClick?.abort();
     if (this.activated) {
       this._onPointerUp(null, true);
     } else {
@@ -60,6 +62,7 @@ export class DragManager {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
+      if (this.activated) this._ignoreCanceledClick();
       this._onPointerUp(null, true);
     };
 
@@ -125,6 +128,28 @@ export class DragManager {
   private _resolveGroup(sourceId: string): Set<string> {
     const extra = this.options.getDragGroup?.(sourceId) ?? [];
     return new Set([sourceId, ...extra]);
+  }
+
+  private _ignoreCanceledClick(): void {
+    this.canceledClick?.abort();
+    const guard = new AbortController();
+    this.canceledClick = guard;
+    const options = { capture: true, signal: guard.signal };
+    const clear = () => guard.abort();
+    // The button can stay down long after Escape. A fresh press starts a new
+    // gesture, but the release click from the canceled gesture must be ignored.
+    window.addEventListener('pointerdown', clear, options);
+    window.addEventListener('pointercancel', clear, options);
+    window.addEventListener(
+      'click',
+      (event) => {
+        if (event.detail === 0) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        clear();
+      },
+      options,
+    );
   }
 
   private _cleanupWindowListeners(): void {

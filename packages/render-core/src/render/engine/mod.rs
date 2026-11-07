@@ -132,7 +132,7 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 pub use export::{
     ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportArtifact, RasterExportStatus,
-    RegionExportRequest, SelectionExportRequest, MAX_SELECTION_EXPORT_ROOTS,
+    RegionExportFormat, RegionExportRequest, SelectionExportRequest, MAX_SELECTION_EXPORT_ROOTS,
 };
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;

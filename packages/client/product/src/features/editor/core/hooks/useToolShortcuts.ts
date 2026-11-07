@@ -1,6 +1,8 @@
 import { isInputOwnedEvent } from '@repo/shared';
 import { isSceneSelectionEditable } from '../selection/selectionEditDecision';
-import { useSelectionStore } from '../stores/selection';
+import { readCanvasSelectionOperation } from '../operations/interactive/canvasSelectionOperation';
+import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
+import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useCallback, useRef } from 'react';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { SHORTCUTS } from '@/features/editor/core/constants';
@@ -12,15 +14,24 @@ import { useSampledTokenEditor } from './useSampledTokenEditor';
 
 /** Registers global keyboard shortcuts for tool switching. */
 export function useToolShortcuts() {
+  const space = useEditorSpace()?.space;
+  const localCanvas = useOptionalCanvasSession();
+  const getCanvas = useCallback(
+    () =>
+      space ? space.getFocusedCanvasSession() : (localCanvas ?? undefined),
+    [space, localCanvas],
+  );
   const { setTool, setSubTool } = useActiveTool();
   const { editor, createFromSample } = useSampledTokenEditor();
   const cancelRef = useRef<(() => void) | null>(null);
   useMountEffect(() => () => cancelRef.current?.());
   const sample = useCallback(() => {
+    const canvas = getCanvas();
+    if (canvas === null || canvas?.main === false) return false;
     cancelRef.current?.();
     cancelRef.current = startSelectedFillSampling(createFromSample);
     return cancelRef.current !== null;
-  }, [createFromSample]);
+  }, [createFromSample, getCanvas]);
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
@@ -64,23 +75,27 @@ export function useToolShortcuts() {
           return;
         }
 
+        const canvas = getCanvas();
+        if (canvas === null) return;
         const match = SHORTCUTS.find((s) => matchesShortcut(e, s));
         if (match) {
           e.preventDefault();
-          if (
-            match.action &&
-            match.scope !== 'document' &&
-            !isSceneSelectionEditable(useSelectionStore.getState().selection)
-          )
-            return;
-          match.onSelect?.();
+          if (match.action && match.scope !== 'document') {
+            const source = readCanvasSelectionOperation(canvas);
+            if (
+              !source ||
+              !isSceneSelectionEditable(source.selection, source.context)
+            )
+              return;
+          }
+          match.onSelect?.(canvas);
           if (!match.action) {
             if (match.subTool) setSubTool(match.tool, match.subTool);
             else setTool(match.tool);
           }
         }
       },
-      [setTool, setSubTool, sample],
+      [setTool, setSubTool, sample, getCanvas],
     ),
   );
   return editor;

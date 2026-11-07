@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useActiveEditorPane } from '../workspace/useActiveEditorPane';
+import { panelCanvasChromeSession } from '../workspace/useWorkSurfacePanes';
 const noop = () => () => {};
 /**
  * Which canvas the one layers panel lists: the FOCUSED one. Clicking into the
@@ -16,6 +17,7 @@ export function useSharedLayers() {
   const side = useSyncExternalStore(
     editor?.space.subscribe ?? noop,
     useCallback(() => {
+      if (editor?.panelSpace) return panelCanvasChromeSession(editor);
       const session = sideId
         ? editor?.space.getView(sideId)?.canvasSession?.()
         : undefined;
@@ -46,10 +48,17 @@ export function useSharedLayers() {
     maximized,
     /** Whether two canvases are on screen at once, Main beside the side one. */
     split:
-      side !== null && mainIsCanvas && editor?.layout.maximizedPaneId === null,
+      side !== null &&
+      !editor?.panelSpace &&
+      mainIsCanvas &&
+      editor?.layout.maximizedPaneId === null,
     /** Whether the panel lists the side canvas rather than Main. */
     showsSide:
-      side !== null && (maximized || !mainIsCanvas || activePane === 'side'),
+      side !== null &&
+      (!!editor?.panelSpace ||
+        maximized ||
+        !mainIsCanvas ||
+        activePane === 'side'),
     /** Whether the side canvas has any layers to list. */
     sideHasLayers: sideLayerCount > 0,
     focus: (viewId: string) => editor?.focus(viewId),

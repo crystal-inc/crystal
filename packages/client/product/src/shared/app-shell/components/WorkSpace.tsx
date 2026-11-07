@@ -11,6 +11,7 @@ interface AppShellWorkSpaceProps {
   children: ReactNode;
   'aria-label': string;
   variant?: 'framed' | 'flush';
+  revealFromLeft?: boolean;
 }
 
 const WORK_SPACE_SURFACE_BOUNDS = {
@@ -50,6 +51,7 @@ export function AppShellWorkSpace({
   children,
   'aria-label': ariaLabel,
   variant = 'framed',
+  revealFromLeft = false,
 }: AppShellWorkSpaceProps) {
   const {
     state: { collapsed, size: width },
@@ -82,7 +84,11 @@ export function AppShellWorkSpace({
        * eases it in once the slot already has its width. */}
       <div
         data-app-shell-work-space-clip=''
-        className='app-shell-panel-content-enter absolute inset-0 overflow-hidden'
+        className={`absolute inset-0 overflow-hidden ${
+          revealFromLeft
+            ? 'app-shell-panel-content-reveal'
+            : 'app-shell-panel-content-enter'
+        }`}
       >
         <div
           className={`absolute flex min-h-0 min-w-0 flex-col overflow-hidden ${

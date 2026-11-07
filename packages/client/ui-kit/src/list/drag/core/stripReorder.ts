@@ -74,21 +74,56 @@ export interface StripReorderSessionOptions {
   startY: number;
   /** The pointer this far below the strip's slots tears the slot off. */
   detachDistance?: number;
+  /** A detached copy leaves its source slot in the strip. */
+  keepSourceOnDetach?: boolean;
   /** Sibling slide and settle duration in ms. */
   durationMs?: number;
+  /** Align the source to its insertion slot. The caller owns the drop area. */
+  snapToSlot?: boolean;
 }
 
 export interface StripReorderState {
   /** Where the slot would land among the others, in their order. */
   index: number;
-  /** The slot is torn off the strip: its siblings close the gap. */
+  /** The drag has torn off the strip. */
   detached: boolean;
+  /** The pointer has pulled past the edge of the strip. */
+  pulling: boolean;
+  /** How close the pull is to tearing the tab off, from 0 to 1. */
+  pullProgress: number;
   /** The order the strip would have if the slot landed now. */
   order: readonly string[];
 }
 
 /** A strong ease-out: slots respond to the pointer at once and settle softly. */
 const EASING = 'cubic-bezier(0.23, 1, 0.32, 1)';
+export const STRIP_DETACH_DISTANCE = 28;
+
+/** Shared resistance for a tab that has started moving but is still in its strip. */
+export function resolveStripPull({
+  distance,
+  dx = 0,
+  dy,
+  threshold = STRIP_DETACH_DISTANCE,
+  reducedMotion = false,
+}: {
+  distance: number;
+  dx?: number;
+  dy: number;
+  threshold?: number;
+  reducedMotion?: boolean;
+}) {
+  const detached = distance >= threshold;
+  const limit = reducedMotion || detached ? 0 : threshold / 4;
+  const resist = (delta: number) =>
+    Math.max(-limit, Math.min(limit, delta * 0.24));
+  return {
+    detached,
+    progress: detached ? 1 : distance / threshold,
+    x: resist(dx),
+    y: resist(dy),
+  };
+}
 
 /** Asked for less motion, slots still go where they belong — only instantly. */
 function prefersReducedMotion(): boolean {
@@ -122,7 +157,7 @@ export class StripReorderSession {
   constructor(options: StripReorderSessionOptions) {
     this.options = options;
     this.duration = prefersReducedMotion() ? 0 : (options.durationMs ?? 160);
-    this.detachDistance = options.detachDistance ?? 28;
+    this.detachDistance = options.detachDistance ?? STRIP_DETACH_DISTANCE;
     this.elements = new Map(
       options.items.map((item) => [item.id, item.element]),
     );
@@ -158,6 +193,8 @@ export class StripReorderSession {
     this.state = {
       index: this.original.indexOf(options.sourceId),
       detached: false,
+      pulling: false,
+      pullProgress: 0,
       order: this.original,
     };
     for (const [id, element] of this.elements) {
@@ -183,11 +220,21 @@ export class StripReorderSession {
 
   /** Follow the pointer; returns where the slot would land now. */
   move(clientX: number, clientY: number): StripReorderState {
-    const { sourceId, startX } = this.options;
+    const { sourceId, startX, startY, snapToSlot, keepSourceOnDetach } =
+      this.options;
     const source = this.slot(sourceId);
     const sourceElement = this.elements.get(sourceId);
     if (!source || !sourceElement) return this.state;
-    const detached = clientY > this.bottom + this.detachDistance;
+    const distance = Math.max(0, clientY - this.bottom);
+    const pull = snapToSlot
+      ? null
+      : resolveStripPull({
+          distance,
+          dy: Math.max(0, clientY - startY),
+          threshold: this.detachDistance,
+          reducedMotion: this.duration === 0,
+        });
+    const detached = pull?.detached ?? false;
     // The slot is drawn no further than the strip's ends, but where it lands
     // follows the pointer: past the last slot is after it, whatever the widths.
     const pointerDx = clientX - startX;
@@ -199,15 +246,29 @@ export class StripReorderSession {
     const offsets = stripOffsets(
       this.slots,
       this.gap,
-      detached ? order.filter((id) => id !== sourceId) : order,
+      detached && !keepSourceOnDetach
+        ? order.filter((id) => id !== sourceId)
+        : order,
     );
     for (const [id, element] of this.elements) {
       if (id === sourceId) continue;
       element.style.transform = `translateX(${offsets.get(id) ?? 0}px)`;
     }
-    sourceElement.style.transform = `translateX(${dx}px)`;
-    sourceElement.toggleAttribute('data-strip-detached', detached);
-    this.state = { index, detached, order };
+    const sourceOffset =
+      (detached && keepSourceOnDetach) || snapToSlot
+        ? (offsets.get(sourceId) ?? 0)
+        : dx;
+    sourceElement.style.transform = `translateX(${sourceOffset}px)${pull?.y ? ` translateY(${pull.y}px)` : ''}`;
+    if (detached)
+      sourceElement.setAttribute('data-strip-detached', keepSourceOnDetach ? 'copy' : '');
+    else sourceElement.removeAttribute('data-strip-detached');
+    this.state = {
+      index,
+      detached,
+      pulling: !snapToSlot && distance > 0,
+      pullProgress: pull?.progress ?? 0,
+      order,
+    };
     return this.state;
   }
 
@@ -225,7 +286,7 @@ export class StripReorderSession {
       this.animateHome();
       return;
     }
-    const visualLeft = sourceElement?.getBoundingClientRect().left ?? 0;
+    const visual = sourceElement?.getBoundingClientRect();
     let frames = 0;
     const wait = () => {
       if (!this.domFollows(committedOrder) && frames++ < 30) {
@@ -236,12 +297,13 @@ export class StripReorderSession {
         element.style.transition = 'none';
         element.style.transform = '';
       }
-      if (sourceElement) {
-        const from = visualLeft - sourceElement.getBoundingClientRect().left;
-        sourceElement.animate?.(
-          [{ transform: `translateX(${from}px)` }, { transform: 'none' }],
-          { duration: this.duration, easing: EASING },
-        );
+      if (sourceElement && visual) {
+        const settled = sourceElement.getBoundingClientRect();
+        const from = `translate(${visual.left - settled.left}px, ${visual.top - settled.top}px)`;
+        sourceElement.animate?.([{ transform: from }, { transform: 'none' }], {
+          duration: this.duration,
+          easing: EASING,
+        });
       }
       this.release();
     };
@@ -254,6 +316,15 @@ export class StripReorderSession {
       .get(this.options.sourceId)
       ?.removeAttribute('data-strip-detached');
     this.animateHome();
+  }
+
+  /** Release a projected strip before switching targets or committing its DOM order. */
+  reset(): void {
+    for (const element of this.elements.values()) element.style.transform = '';
+    this.elements
+      .get(this.options.sourceId)
+      ?.removeAttribute('data-strip-detached');
+    this.release();
   }
 
   private animateHome(): void {

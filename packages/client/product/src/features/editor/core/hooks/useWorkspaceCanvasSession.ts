@@ -5,7 +5,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { createPageCanvasSession } from '../workspace/createPageCanvasSession';
-import type { WorkspaceCanvasRequest } from './useOpenWorkspaceCanvasBeside';
+import type { WorkspaceCanvasRequest } from '../workspace/workspaceCanvasContent';
 
 /** The resource request owns Page selection, its local session and terminal abort. */
 export function useWorkspaceCanvasSession(

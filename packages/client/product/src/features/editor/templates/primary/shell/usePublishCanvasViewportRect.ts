@@ -16,6 +16,7 @@ export function usePublishCanvasViewportRect(
   const codeMode = useCodeModeOwner();
   const session = useOptionalCanvasSession();
   const split = editor?.sidePaneShown ?? false;
+  const paneOwnsMain = editor?.borrowedMainId != null;
   const mainSide = editor?.mainSide ?? 'left';
   const publishWorkArea = editor?.publishWorkArea;
   const layoutOwner = editor?.layoutOwner;
@@ -42,6 +43,7 @@ export function usePublishCanvasViewportRect(
             height: Math.max(0, height - WORK_SURFACE_PANE_INSET * 2),
           },
         });
+        if (paneOwnsMain) return;
         if (code && codeMode) {
           const rect = codeMode.getCanvasViewportRect();
           const visible = {
@@ -97,6 +99,7 @@ export function usePublishCanvasViewportRect(
     [
       dockedLeadingInset,
       split,
+      paneOwnsMain,
       mainSide,
       publishWorkArea,
       session,

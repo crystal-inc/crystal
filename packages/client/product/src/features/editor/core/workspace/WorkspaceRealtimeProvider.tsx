@@ -45,6 +45,7 @@ import {
   type WorkspaceAccess,
 } from './workspaceEditAuthority';
 import { WorkspacePermissionStatus } from './WorkspacePermissionStatus';
+import { RetainWorkspaceDocumentContext } from './workspaceDocumentHandoff';
 import { WorkspaceAccessDeniedError } from './hydrateFromAuthority';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 import { workspaceOpenErrorMessage } from './workspaceOpenErrorMessage';
@@ -242,6 +243,7 @@ export interface DocumentLifecycle {
     factory: (signal: AbortSignal) => Promise<OpenResource>,
   ): Promise<OpenResource>;
   drain(id: string, opening: Promise<OpenResource>): Promise<void>;
+  retain(id: string, opening: Promise<OpenResource>): (() => void) | undefined;
 }
 // Retirement belongs to the exact account/session/link cache, even after a route unmount.
 const retiringDocuments = new Map<string, Promise<void>>();
@@ -281,6 +283,12 @@ export function createDocumentLifecycle(): DocumentLifecycle {
         retiringDocuments.delete(id);
     });
     return retirement;
+  };
+  const drain = (id: string, opening: Promise<OpenResource>) => {
+    const owner = owners.get(id);
+    if (!owner || owner.opening !== opening) return Promise.resolve();
+    if (--owner.borrowers > 0) return Promise.resolve();
+    return retireOwner(id, opening);
   };
   return {
     open(id, factory) {
@@ -323,11 +331,17 @@ export function createDocumentLifecycle(): DocumentLifecycle {
       });
       return opening;
     },
-    drain(id, opening) {
+    drain,
+    retain(id, opening) {
       const owner = owners.get(id);
-      if (!owner || owner.opening !== opening) return Promise.resolve();
-      if (--owner.borrowers > 0) return Promise.resolve();
-      return retireOwner(id, opening);
+      if (!owner || owner.opening !== opening) return;
+      owner.borrowers++;
+      let retained = true;
+      return () => {
+        if (!retained) return;
+        retained = false;
+        void drain(id, opening);
+      };
     },
   };
 }
@@ -934,9 +948,11 @@ function ResourceView({
   offline,
   children,
   retryOpening,
+  retain,
 }: WorkspaceRealtimeProviderProps & {
   resource: OpenResource;
   retryOpening(): void;
+  retain(): (() => void) | undefined;
 }) {
   const snapshot = useSyncExternalStore(
     resource.subscribe,
@@ -1006,7 +1022,11 @@ function ResourceView({
             }}
           >
             {status}
-            {children}
+            <RetainWorkspaceDocumentContext
+              value={{ document: resource.document, retain }}
+            >
+              {children}
+            </RetainWorkspaceDocumentContext>
           </ResourceTransportContext>
         </WorkspaceConnectionProvider>
       </WorkspaceHeadProvider>
@@ -1023,7 +1043,10 @@ function WorkspaceRealtimeDocumentProvider({
   retryOpening(): void;
 }) {
   const sync = useDocumentSync();
-  const [resource, setResource] = useState<OpenResource | null>(null);
+  const [resource, setResource] = useState<{
+    opened: OpenResource;
+    retain(): (() => void) | undefined;
+  } | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   useMountEffect(() => {
     let cancelled = false;
@@ -1089,7 +1112,12 @@ function WorkspaceRealtimeDocumentProvider({
         }
         if (cancelled) drain();
         else {
-          setResource(opened);
+          const ownedOpening = opening;
+          const ownedKey = key;
+          setResource({
+            opened,
+            retain: () => lifecycle.retain(ownedKey, ownedOpening),
+          });
           // Reopened in the other format, or from a newer compact snapshot:
           // the lifecycle retired this resource; remount onto its successor.
           const remountOnReopen = () => {
@@ -1139,7 +1167,12 @@ function WorkspaceRealtimeDocumentProvider({
     );
   }
   return resource ? (
-    <ResourceView resource={resource} {...props} retryOpening={retryOpening} />
+    <ResourceView
+      {...props}
+      resource={resource.opened}
+      retain={resource.retain}
+      retryOpening={retryOpening}
+    />
   ) : (
     (props.fallback ?? null)
   );

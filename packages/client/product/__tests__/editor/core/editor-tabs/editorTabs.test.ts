@@ -30,6 +30,22 @@ function setup() {
 }
 
 describe('splits as tabs', () => {
+  it('keeps a new Space independent of the page from which it was opened', () => {
+    const { controller } = setup();
+    const space = controller.openSpace(page('p1'));
+
+    expect(controller.getSnapshot().activeTabId).toBe(space.id);
+    expect(space.title).toBe('New Space');
+    expect(mainViewAnchor(space)).toBe(editorTabAnchor(space));
+
+    controller.updateWorkspace('w', [{ id: 'p2', name: 'Page 2' }]);
+    const saved = controller
+      .getSnapshot()
+      .tabs.find((tab) => tab.id === space.id);
+    expect(saved?.title).toBe('New Space');
+    expect(saved && mainViewResource(saved)).toEqual(page('p2'));
+  });
+
   it('opens a split of a view as a tab of its own and activates it', () => {
     const { controller, one } = setup();
     const split = controller.openSplit(

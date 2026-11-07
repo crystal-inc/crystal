@@ -4,10 +4,12 @@ import {
   subscribeCanvasViewPresentation,
 } from '../engine/canvasViewPresentation';
 import { useCanvasPorts } from './useCanvasState';
+import type { CanvasSession } from '../workspace/canvasSession';
 
 /** View controls follow the rendered selection, including read-only presentations. */
-export function useCanvasViewSelection() {
-  const { selection } = useCanvasPorts();
+export function useCanvasViewSelection(session?: CanvasSession) {
+  const local = useCanvasPorts();
+  const selection = session?.binding.state.selection ?? local.selection;
   const subscribe = useCallback(
     (notify: () => void) => {
       const stopSelection = selection.subscribe(notify);

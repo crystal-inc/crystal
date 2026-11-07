@@ -1,4 +1,10 @@
-import { useCallback, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import {
   workSurfacePanes,
   type PaneRect,
@@ -13,9 +19,10 @@ import {
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { SpacePicker } from './SpacePicker';
-import { SplitDropPlaceholder } from './SplitDropPlaceholder';
 import { editorWorkSurfacePanes } from '@/features/editor/core/workspace/useWorkSurfacePanes';
 import { SplitPaneTile } from './SplitPaneTile';
+import { PanelSpaceSurface } from './PanelSpaceSurface';
+import { CanvasOutlet } from './CanvasOutlet';
 import { createPortal } from 'react-dom';
 import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
 import {
@@ -26,6 +33,12 @@ import {
 import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
 import { CodeModeOpening } from './CodeModeOpening';
 import { CodeModeStartingProject } from './CodeModeStartingProject';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import { getClientHost } from '@/platform';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
 
 /**
  * The window-pinned surface behind the Main opening, offset back by the
@@ -34,6 +47,9 @@ import { CodeModeStartingProject } from './CodeModeStartingProject';
  * PANE rather than the window — the loading bar, centred in the canvas — can
  * place itself without measuring anything.
  */
+const noSubscribe = () => () => {};
+const noRect = () => null;
+
 function canvasSurfaceStyle(
   left: number,
   top: number,
@@ -71,27 +87,32 @@ export function EditorCanvases({
   const trayCutout = usePipCutoutRef();
   const tileSlots = useSplitPaneTileSlots();
   const visible = useCanvasSplitGeometry();
+  const { theme } = useTheme();
   const side = editor?.side;
-  const mainContent = code
-    ? editor?.presentation?.content
-    : editor?.mainContent;
+  const mainContent = editor?.mainContent;
+  const appContent = editor?.presentation?.content;
   const publishOutlet = editor?.publishOutlet;
   const outlet = useCallback(
     (element: HTMLDivElement | null) => publishOutlet?.('side', element),
     [publishOutlet],
   );
   const mainOutlet = useCallback(
+    (element: HTMLDivElement | null) => publishOutlet?.('main', element),
+    [publishOutlet],
+  );
+  const appOutlet = useCallback(
     (element: HTMLDivElement | null) => {
       const releaseCutout = browserCutout(element);
-      const target = code ? 'presentation' : 'main';
-      publishOutlet?.(target, element);
+      publishOutlet?.('presentation', element);
       return () => {
         releaseCutout?.();
-        publishOutlet?.(target, null);
+        publishOutlet?.('presentation', null);
       };
     },
-    [publishOutlet, browserCutout, code],
+    [publishOutlet, browserCutout],
   );
+  const [mainCanvasOutlet, setMainCanvasOutlet] =
+    useState<HTMLDivElement | null>(null);
   const rect =
     visible.width > 0
       ? visible
@@ -115,9 +136,30 @@ export function EditorCanvases({
           ),
         };
   const resize = useCanvasSplitResize(panes.contentWidth);
+  const panelSpace = editor?.panelSpace;
+  const borrowedPane = editor?.borrowedMainId
+    ? panelSpace?.find(
+        (pane) =>
+          pane.activeViewId === editor.borrowedMainId &&
+          (editor.layout.maximizedPaneId === null ||
+            editor.layout.maximizedPaneId === pane.id),
+      )
+    : undefined;
   const hidden = !panes.mainVisible;
   const mainLeft = rect.x + panes.main.left;
   const mainTop = rect.y + panes.main.top;
+  const mainRect = {
+    x: mainLeft,
+    y: mainTop,
+    width: panes.main.width,
+    height: panes.main.height,
+  };
+
+  const canvasOpening = useSyncExternalStore(
+    codeMode?.subscribe ?? noSubscribe,
+    codeMode?.getCanvasRect ?? noRect,
+  );
+  const mainObscured = !!mainContent && !code && !borrowedPane;
   const place = (pane: PaneRect) => ({
     left: rect.x + pane.left,
     top: rect.y + pane.top,
@@ -128,7 +170,9 @@ export function EditorCanvases({
   // pane out of it and casts no pane shadow.
   const pickerShown =
     !side || side.adapter.descriptor.resource.kind === 'tools';
-  const mainIsCanvas = !code && panes.mainVisible && !mainContent;
+  const mainIsCanvas = panes.mainVisible && !mainContent;
+  const nativeMainCanvas =
+    !mainObscured && getClientHost().renderer.kind === 'native';
   const sideIsCanvas = !!side?.adapter.canvasSession;
   const leftCanvas =
     presentation === 'split' && mainIsCanvas && sideIsCanvas && panes.side
@@ -141,79 +185,66 @@ export function EditorCanvases({
     ...(panes.side && !pickerShown ? [panes.side] : []),
   ];
 
-  return (
+  const renderMainCanvas = (
+    outlet: HTMLElement | null,
+    transform = code && canvasOpening
+      ? codeMode?.getCanvasTransform()
+      : undefined,
+  ) => (
+    <CanvasOutlet outlet={outlet}>
+      <div
+        data-canvas-surface={borrowedPane ? undefined : 'window'}
+        data-canvas-presentation={code && !borrowedPane ? '' : undefined}
+        data-native-canvas-cover={nativeMainCanvas || undefined}
+        className={
+          borrowedPane
+            ? 'absolute inset-0'
+            : 'absolute left-0 top-0 h-screen w-screen'
+        }
+        inert={mainObscured || (code && !borrowedPane)}
+        aria-hidden={mainObscured || (code && !borrowedPane) || undefined}
+        style={{
+          ...(borrowedPane
+            ? undefined
+            : canvasSurfaceStyle(
+                code ? 0 : mainLeft,
+                code ? 0 : mainTop,
+                panes.main,
+              )),
+          backgroundColor: nativeMainCanvas
+            ? `var(--native-canvas-reveal, ${resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme)})`
+            : undefined,
+          visibility: mainObscured ? 'hidden' : undefined,
+          transformOrigin: 'top left',
+          transform:
+            transform && !borrowedPane
+              ? `translate(${transform.offsetX}px, ${transform.offsetY}px) scale(${transform.scale})`
+              : undefined,
+        }}
+      >
+        {main}
+      </div>
+    </CanvasOutlet>
+  );
+
+  const standardPanes = (
     <>
       <CodeModeOpening
         controls={canvasControls}
-        hidden={hidden || !!mainContent}
-        designRect={{
-          x: mainLeft,
-          y: mainTop,
-          width: panes.main.width,
-          height: panes.main.height,
-        }}
+        hidden={hidden}
+        designRect={mainRect}
       >
-        {(_floating, opening) => {
-          const canvasTransform =
-            code && codeMode ? codeMode.getCanvasTransform() : null;
-          return (
-            <div
-              data-canvas-surface='window'
-              data-canvas-presentation={code ? '' : undefined}
-              className='absolute left-0 top-0 h-screen w-screen'
-              inert={!!mainContent || code}
-              aria-hidden={!!mainContent || code || undefined}
-              style={{
-                ...canvasSurfaceStyle(code ? 0 : mainLeft, code ? 0 : mainTop, {
-                  left: 0,
-                  top: 0,
-                  width: code ? panes.main.width : opening.width,
-                  height: code ? panes.main.height : opening.height,
-                }),
-                visibility: mainContent && !code ? 'hidden' : undefined,
-                transformOrigin: 'top left',
-                transform: canvasTransform
-                  ? `translate(${canvasTransform.offsetX}px, ${canvasTransform.offsetY}px) scale(${canvasTransform.scale})`
-                  : undefined,
-              }}
-            >
-              {main}
-            </div>
-          );
-        }}
-      </CodeModeOpening>
-      <CodeModeOpening
-        content='app'
-        hidden={hidden || !mainContent}
-        designRect={{
-          x: mainLeft,
-          y: mainTop,
-          width: panes.main.width,
-          height: panes.main.height,
-        }}
-      >
-        {(_floating, opening) => (
-          <div
-            ref={mainOutlet}
-            inert={code && mainScreen === 'canvas'}
-            className='absolute inset-0 overflow-hidden'
-            style={{ pointerEvents: mainContent || code ? 'auto' : 'none' }}
-          >
-            {code && !mainContent ? (
+        {() => (
+          <>
+            <div ref={setMainCanvasOutlet} className='absolute inset-0' />
+            {!code ? (
               <div
-                data-code-mode-project-viewport
-                className='absolute left-0 top-0'
-                style={{
-                  width: panes.main.width,
-                  height: panes.main.height,
-                  transformOrigin: 'top left',
-                  transform: `scale(${opening.width / Math.max(1, panes.main.width)})`,
-                }}
-              >
-                <CodeModeStartingProject />
-              </div>
+                ref={mainOutlet}
+                className='absolute inset-0 overflow-hidden'
+                style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
+              />
             ) : null}
-          </div>
+          </>
         )}
       </CodeModeOpening>
       {panes.side && editor ? (
@@ -236,18 +267,14 @@ export function EditorCanvases({
             }
             ref={outlet}
           >
-            {editor.splitDropPreview ? (
-              <SplitDropPlaceholder side={editor.splitDropPreview} />
-            ) : pickerShown ? (
-              <SpacePicker />
-            ) : null}
+            {pickerShown ? <SpacePicker /> : null}
           </div>
         </div>
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases
-          everywhere but the panes. The frame above rounds its outer corners;
-          this rounds the panes'. Pointer-transparent — the margins are
-          nobody's canvas. */}
+      everywhere but the panes. The frame above rounds its outer corners;
+      this rounds the panes'. Pointer-transparent — the margins are
+      nobody's canvas. */}
       <div
         ref={trayCutout}
         aria-hidden='true'
@@ -267,9 +294,9 @@ export function EditorCanvases({
         }}
       />
       {/* Each pane's shadow, cast onto the tray around it. A box shadow is
-          never painted inside its own box, so these transparent boxes over the
-          panes shade only the tray and leave the canvases — and a browser's
-          native page — untouched. */}
+      never painted inside its own box, so these transparent boxes over the
+      panes shade only the tray and leave the canvases — and a browser's
+      native page — untouched. */}
       {holes.map((pane, index) => (
         <div
           key={index}
@@ -319,6 +346,48 @@ export function EditorCanvases({
             />
           </Panel.Provider>
         </div>
+      ) : null}
+    </>
+  );
+  return (
+    <>
+      {!panelSpace || borrowedPane
+        ? renderMainCanvas(
+            borrowedPane
+              ? (editor?.outlets.get(borrowedPane.id) ?? null)
+              : mainCanvasOutlet,
+          )
+        : null}
+      {panelSpace ? (
+        <PanelSpaceSurface key={editor.anchor} editor={editor} area={rect} />
+      ) : (
+        standardPanes
+      )}
+      {code ? (
+        <CodeModeOpening content='app' hidden={false} designRect={mainRect}>
+          {(_floating, opening) => (
+            <div
+              ref={appOutlet}
+              inert={mainScreen === 'canvas'}
+              className='absolute inset-0 overflow-hidden'
+            >
+              {!appContent ? (
+                <div
+                  data-code-mode-project-viewport
+                  className='absolute left-0 top-0'
+                  style={{
+                    width: panes.main.width,
+                    height: panes.main.height,
+                    transformOrigin: 'top left',
+                    transform: `scale(${opening.width / Math.max(1, panes.main.width)})`,
+                  }}
+                >
+                  <CodeModeStartingProject />
+                </div>
+              ) : null}
+            </div>
+          )}
+        </CodeModeOpening>
       ) : null}
     </>
   );

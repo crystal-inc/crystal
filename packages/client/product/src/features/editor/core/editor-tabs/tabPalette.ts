@@ -1,20 +1,10 @@
-export type TabPaletteTarget = 'main' | 'side';
 const PALETTE_EVENT = 'crystal:tab-palette';
-export function requestTabPalette(target: TabPaletteTarget = 'main') {
-  window.dispatchEvent(new CustomEvent(PALETTE_EVENT, { detail: target }));
+export function requestTabPalette() {
+  window.dispatchEvent(new Event(PALETTE_EVENT));
 }
-export function subscribeTabPalette(
-  listener: (target: TabPaletteTarget) => void,
-) {
-  const receive = (event: Event) => {
-    if (
-      event instanceof CustomEvent &&
-      (event.detail === 'main' || event.detail === 'side')
-    )
-      listener(event.detail);
-  };
-  window.addEventListener(PALETTE_EVENT, receive);
-  return () => window.removeEventListener(PALETTE_EVENT, receive);
+export function subscribeTabPalette(listener: () => void) {
+  window.addEventListener(PALETTE_EVENT, listener);
+  return () => window.removeEventListener(PALETTE_EVENT, listener);
 }
 
 export function requestDocumentPages() {

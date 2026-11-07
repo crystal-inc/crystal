@@ -31,6 +31,29 @@ const references: StoredWorkspaceRef[] = [
   }),
 ];
 afterEach(() => localStorage.clear());
+
+it('restores mixed recent views in visit order for the same file', () => {
+  const storage = createEditorTabsStorage('reader');
+  const tabs = createEditorTabs(storage.read(), storage.write);
+  const reference = references[0]!;
+  const key = storedWorkspaceRefKey(reference);
+  const page = {
+    kind: 'canvas',
+    workspaceId: reference.workspaceId,
+    pageId: 'page',
+    reference,
+    title: 'Canvas',
+  } as const;
+  const web = {
+    kind: 'web',
+    url: 'https://example.test/',
+    title: 'Website',
+  } as const;
+  tabs.rememberView(key, page);
+  tabs.rememberView(key, web);
+  tabs.rememberView(key, page);
+  expect(storage.read()).toMatchObject({ recentViews: { [key]: [page, web] } });
+});
 it('keeps a browser tab attached to its exact workspace origin across activation and reopen', () => {
   const storage = createEditorTabsStorage('reader');
   const tabs = createEditorTabs(storage.read(), storage.write);

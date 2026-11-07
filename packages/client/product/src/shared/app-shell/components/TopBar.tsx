@@ -1,8 +1,9 @@
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { APP_SHELL_BAR_HEIGHT } from '../metrics';
 
 interface AppShellTopBarProps extends ComponentPropsWithoutRef<'header'> {
+  contentRef?: Ref<HTMLDivElement>;
   /**
    * The bar's own surface, painted between the drag region and its content.
    *
@@ -20,6 +21,7 @@ interface AppShellTopBarProps extends ComponentPropsWithoutRef<'header'> {
 
 export function AppShellTopBar({
   backdrop,
+  contentRef,
   children,
   className,
   style,
@@ -47,7 +49,10 @@ export function AppShellTopBar({
         data-tauri-drag-region
       />
       {backdrop}
-      <div className='window-drag-region-content relative flex h-full w-full items-center pointer-events-none'>
+      <div
+        ref={contentRef}
+        className='window-drag-region-content relative flex h-full w-full items-center pointer-events-none'
+      >
         {children}
       </div>
     </header>

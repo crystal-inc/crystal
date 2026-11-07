@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import {
   StripReorderSession,
+  STRIP_DETACH_DISTANCE,
   type DragStartEvent,
   type DragEndEvent,
   type StripReorderState,
@@ -9,30 +10,24 @@ import {
 import { useEditorTabsOwner } from './useEditorTabs';
 import { useEditorTabActions } from './useEditorTabActions';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
-import {
-  resolveSplitDropZone,
-  type SplitDropZone,
-} from '../editor-space/splitDropZone';
 import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
+import {
+  findSpaceCanvasTab,
+  spaceDockCards,
+  spaceDockCardScale,
+  SpaceTabStripDrag,
+  type SpaceDockTab,
+} from '../editor-space/panelSpaceDock';
 import { sameStripList } from '../editor-tabs/tabStripProjection';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
-import {
-  editorTabWorkspaceKey,
-  oppositeSide,
-  type SplitSide,
-} from '../editor-tabs/editorTabs';
+import { editorTabWorkspaceKey } from '../editor-tabs/editorTabs';
 import { usePageActions } from './usePage';
+import { useSpaceDockFlight } from './useSpaceDockFlight';
 
 /** The element a tab occupies in the strip; the strip slides these. */
 export const EDITOR_TAB_SLOT_CLASS_NAME = 'editor-tab-slot';
-
-/** A tab pulled off the strip, drawn under the pointer. */
-export interface DetachedTab {
-  title: string;
-  x: number;
-  y: number;
-}
+const NO_DOCK_CARDS: ReturnType<typeof spaceDockCards> = [];
 
 export function useEditorTabDrag() {
   const { controller } = useEditorTabsOwner();
@@ -42,29 +37,64 @@ export function useEditorTabDrag() {
   const identity = useWorkspaceViewIdentity();
   const pageActions = usePageActions();
   const stripRef = useRef<HTMLDivElement>(null);
+  const flight = useSpaceDockFlight();
   const drag = useRef<{
     id: string;
-    session: StripReorderSession | null;
+    session: StripReorderSession;
+    source: HTMLElement;
+    origin: DOMRect;
+    startX: number;
+    startY: number;
+    strip: SpaceTabStripDrag;
     state: StripReorderState | null;
     x: number;
     y: number;
   } | null>(null);
   const consumed = useRef(false);
-  const [zone, setZone] = useState<SplitDropZone | null>(null);
-  const [detached, setDetached] = useState<DetachedTab | null>(null);
+  const [dockCards, setDockCards] =
+    useState<ReturnType<typeof spaceDockCards>>(NO_DOCK_CARDS);
+  const [detached, setDetached] = useState<
+    (SpaceDockTab & { sourceId: string }) | null
+  >(null);
+  const [cardScale, setCardScale] = useState(1);
 
   const tabOf = (id: string) =>
     controller.getSnapshot().tabs.find((tab) => tab.id === id);
-  const splitZoneAt = (x: number, y: number) =>
+  const dockCardsAt = (x: number, y: number, armed = true) =>
     editor
-      ? resolveSplitDropZone(
-          { x, y },
+      ? spaceDockCards(
           editor.workArea,
-          editor.layout,
+          editor.panelSpace,
+          editor.panelSpaceSplit,
           WORK_SURFACE_PANE_INSET,
-          editor.mainSide,
+          x,
+          y,
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+          armed,
         )
-      : null;
+      : NO_DOCK_CARDS;
+  const targetStripAt = (
+    strip: SpaceTabStripDrag,
+    tab: NonNullable<ReturnType<typeof tabOf>>,
+    x: number,
+    y: number,
+  ) => {
+    const resource = tab.resource;
+    const panes = editor?.panelSpace;
+    if (!panes || resource.kind === 'split') {
+      strip.clear();
+      return null;
+    }
+    return strip.move(x, y, {
+      id: tab.id,
+      title: tab.title,
+      existingIn: (id) =>
+        findSpaceCanvasTab(
+          panes.find((pane) => pane.id === id)?.tabs ?? [],
+          resource,
+        )?.adapter.descriptor.viewId,
+    });
+  };
 
   /** The slots of the list the dragged tab belongs to, in strip order. */
   const slotsFor = (id: string) => {
@@ -84,39 +114,69 @@ export function useEditorTabDrag() {
     });
   };
 
-  /**
-   * The half of the split a drop on `side` leaves empty. Every dragged page
-   * lands where it is dropped; dragging the page on screen moves it there, so
-   * the empty half is the other one.
-   */
-  const emptyHalf = (id: string, side: SplitSide): SplitSide =>
-    id === controller.getSnapshot().activeTabId ? oppositeSide(side) : side;
-
   useWindowEvent('pointermove', (event: PointerEvent) => {
     const current = drag.current;
     if (!current) return;
+    const reducedMotion = window.matchMedia?.(
+      '(prefers-reduced-motion: reduce)',
+    ).matches;
     current.x = event.clientX;
     current.y = event.clientY;
-    current.state = current.session?.move(event.clientX, event.clientY) ?? null;
+    const liftOrigin =
+      !current.state?.detached &&
+      current.y >= current.origin.bottom + STRIP_DETACH_DISTANCE &&
+      !reducedMotion
+        ? current.source.getBoundingClientRect()
+        : undefined;
+    current.state = current.session.move(current.x, current.y);
     const tab = tabOf(current.id);
     const torn = current.state?.detached ?? false;
+    const strip =
+      torn && tab
+        ? targetStripAt(current.strip, tab, current.x, current.y)
+        : null;
+    if (!torn) current.strip.clear();
     setDetached(
       torn && tab
-        ? { title: tab.title, x: event.clientX, y: event.clientY }
+        ? {
+            sourceId: tab.id,
+            title: tab.title,
+            slot: strip?.rect,
+            browser: tab.resource.kind === 'browser',
+            rect: {
+              x: current.origin.x + current.x - current.startX,
+              y: current.origin.y + current.y - current.startY,
+              width: current.origin.width,
+              height: current.origin.height,
+            },
+            from: !strip ? liftOrigin : undefined,
+          }
         : null,
     );
-    const drop =
-      torn && tab && tab.resource.kind !== 'split'
-        ? splitZoneAt(event.clientX, event.clientY)
-        : null;
-    // Over an unsplit work area the page itself moves aside to show the split
-    // a drop opens; over a split, the half a drop replaces is marked instead.
-    const unsplit = !editor?.sidePaneShown;
-    setZone(drop && !unsplit ? drop : null);
-    editor?.previewSplitDrop(
-      drop && unsplit && tab ? emptyHalf(tab.id, drop.side) : null,
+    setDockCards(
+      tab && tab.resource.kind !== 'split' && (torn || current.state?.pulling)
+        ? dockCardsAt(current.x, current.y, torn)
+        : NO_DOCK_CARDS,
+    );
+    setCardScale(
+      spaceDockCardScale(reducedMotion ? 0 : current.state.pullProgress, torn),
     );
   });
+
+  // DragManager can activate after our pointermove listener has already run.
+  // Capture the release position before its pointerup handler commits the drop.
+  useWindowEvent(
+    'pointerup',
+    ({ clientX, clientY }) => {
+      const current = drag.current;
+      if (!current || (current.x === clientX && current.y === clientY)) return;
+      current.x = clientX;
+      current.y = clientY;
+      current.state = current.session.move(clientX, clientY);
+    },
+    true,
+    true,
+  );
 
   /** Commit `order` for the dragged tab's list. */
   const commitOrder = (id: string, order: readonly string[]) => {
@@ -148,8 +208,10 @@ export function useEditorTabDrag() {
 
   return {
     stripRef,
-    zone,
+    dockCards,
     detached,
+    cardScale,
+    tabRef: flight.tabRef,
     consumedByDrag: () => {
       if (!consumed.current) return false;
       consumed.current = false;
@@ -158,16 +220,23 @@ export function useEditorTabDrag() {
     onDragStart: (event: DragStartEvent) => {
       consumed.current = true;
       const items = slotsFor(event.sourceId);
+      const source = items.find(({ id }) => id === event.sourceId)?.element;
+      if (!source) return;
+      flight.cancel();
       drag.current = {
         id: event.sourceId,
-        session: items.some((item) => item.id === event.sourceId)
-          ? new StripReorderSession({
-              items,
-              sourceId: event.sourceId,
-              startX: event.initialX,
-              startY: event.initialY,
-            })
-          : null,
+        strip: new SpaceTabStripDrag(),
+        session: new StripReorderSession({
+          items,
+          sourceId: event.sourceId,
+          startX: event.initialX,
+          startY: event.initialY,
+          keepSourceOnDetach: tabOf(event.sourceId)?.resource.kind === 'canvas',
+        }),
+        source,
+        origin: source.getBoundingClientRect(),
+        startX: event.initialX,
+        startY: event.initialY,
         state: null,
         x: event.initialX,
         y: event.initialY,
@@ -176,9 +245,8 @@ export function useEditorTabDrag() {
     onDragEnd: (event: DragEndEvent) => {
       const current = drag.current;
       drag.current = null;
-      setZone(null);
+      setDockCards(NO_DOCK_CARDS);
       setDetached(null);
-      editor?.previewSplitDrop(null);
       // The browser dispatches a click immediately after pointerup. Only consume
       // that click; a cancelled drag must not swallow a later selection.
       window.setTimeout(() => {
@@ -187,25 +255,43 @@ export function useEditorTabDrag() {
       if (!current) return;
       const { session, state } = current;
       const tab = tabOf(current.id);
+      const release = () => {
+        if (state?.detached && tab?.resource.kind === 'canvas') session.reset();
+        else session.cancel();
+      };
       if (event.canceled || !tab) {
-        session?.cancel();
+        current.strip.clear();
+        release();
+        flight.land({ source: current.source });
         return;
       }
       if (state?.detached) {
-        const drop = splitZoneAt(current.x, current.y);
-        session?.cancel();
-        if (drop && tab.resource.kind !== 'split')
-          actions.dropOnSide(tab, drop.side);
+        release();
+        const strip = targetStripAt(current.strip, tab, current.x, current.y);
+        current.strip.clear();
+        const target =
+          tab.resource.kind === 'split'
+            ? undefined
+            : (strip?.target ??
+              dockCardsAt(current.x, current.y).find((card) => card.hit)
+                ?.target);
+        const destinationId = target ? actions.dockTab(tab, target) : undefined;
+        flight.land({
+          source: current.source,
+          destinationId,
+          newPane: !!destinationId && target?.kind === 'split',
+        });
         return;
       }
+      current.strip.clear();
       const original = slotsFor(current.id).map((item) => item.id);
       const order = state?.order ?? original;
       if (order.join() === original.join()) {
-        session?.cancel();
+        session.cancel();
         return;
       }
       commitOrder(current.id, order);
-      session?.settle(order);
+      session.settle(order);
     },
   };
 }

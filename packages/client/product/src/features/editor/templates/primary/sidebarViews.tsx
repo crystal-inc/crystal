@@ -3,7 +3,7 @@ import { File, Puzzle } from '@repo/ui-kit/icons';
 import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
 import { SidebarHomeView } from './SidebarHomeView';
 
-/** File view — chats and layers share the persistent workspace sidebar. */
+/** File view — canvas actions and layers. */
 function FileView() {
   return <SidebarHomeView />;
 }

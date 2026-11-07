@@ -5,12 +5,17 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import {
   getOpeningProgress,
   openingBarPosition,
   subscribeOpeningProgress,
   type OpeningProgress,
 } from '@/features/editor/core/opening/openingProgress';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
 import { LOADING_PULSE_CLASS_NAME, useLoadingPulsePhase } from './LoadingBar';
 
 /**
@@ -57,6 +62,7 @@ export function EditorCanvasPlaceholder({
 }) {
   const [gone, setGone] = useState(false);
   const phase = useLoadingPulsePhase();
+  const { theme } = useTheme();
   if (gone) return null;
   return (
     <div
@@ -65,11 +71,18 @@ export function EditorCanvasPlaceholder({
       aria-busy={lifted ? undefined : true}
       aria-hidden={lifted || undefined}
       className={cn(
-        'pointer-events-none absolute inset-0 overflow-hidden bg-bg transition-opacity duration-150 ease-out motion-reduce:transition-none',
+        'pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150 ease-out motion-reduce:transition-none',
         lifted && 'opacity-0',
         className,
       )}
-      style={{ ...phase, ...style }}
+      style={{
+        ...phase,
+        backgroundColor: resolveWorkSurfaceColor(
+          DEFAULT_WORK_SURFACE_COLOR,
+          theme,
+        ),
+        ...style,
+      }}
       onTransitionEnd={(event) => {
         if (lifted && event.target === event.currentTarget) setGone(true);
       }}
