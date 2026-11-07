@@ -1541,6 +1541,8 @@ it.each([1, 2, 3])(
     const shellTray = document.querySelector('[data-pane-tray]');
     expect(shellTray).not.toBeNull();
     expect(preview.contains(shellTray)).toBe(false);
+    // The tab strip sits directly on the tray; only its content panel casts a shadow.
+    expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(0);
     const app = within(screen.getByRole('region', { name: 'App pane' }));
     const appPanel = app.getByRole('tabpanel');
     expect(appPanel.style.borderRadius).toBe(designPanelStyle.borderRadius);

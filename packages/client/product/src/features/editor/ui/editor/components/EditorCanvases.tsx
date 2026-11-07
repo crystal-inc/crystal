@@ -266,19 +266,21 @@ export function EditorCanvases({
       never painted inside its own box, so these transparent boxes over the
       panes shade only the tray and leave the canvases — and a browser's
       native page — untouched. */}
-      {holes.map((pane, index) => (
-        <div
-          key={index}
-          aria-hidden='true'
-          data-pane-shadow=''
-          className='pointer-events-none absolute z-0'
-          style={{
-            ...place(pane),
-            borderRadius: WORK_SURFACE_CORNER_RADIUS,
-            boxShadow: 'var(--app-split-pane-shadow)',
-          }}
-        />
-      ))}
+      {/* In Code mode the panel below the tabs owns its shadow. */}
+      {!code &&
+        holes.map((pane, index) => (
+          <div
+            key={index}
+            aria-hidden='true'
+            data-pane-shadow=''
+            className='pointer-events-none absolute z-0'
+            style={{
+              ...place(pane),
+              borderRadius: WORK_SURFACE_CORNER_RADIUS,
+              boxShadow: 'var(--app-split-pane-shadow)',
+            }}
+          />
+        ))}
     </>
   );
 

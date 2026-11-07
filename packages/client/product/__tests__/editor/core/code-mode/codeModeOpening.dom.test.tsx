@@ -111,7 +111,9 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     expect(
       screen.queryByText('Project previews are available in the desktop app.'),
     ).toBeNull();
+    expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(0);
     expect(
       screen.getByRole('button', { name: 'Code' }).getAttribute('aria-pressed'),
     ).toBe('true');
