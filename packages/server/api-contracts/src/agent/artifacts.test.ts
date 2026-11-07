@@ -5,8 +5,14 @@ import { AgentChatComponentSchema } from './chat-components';
 describe('chat component artifacts', () => {
   it.each([
     { type: 'connect-project', directory: '/Users/me/project' },
+    {
+      type: 'connect-project',
+      repositoryUrl: 'https://github.com/acme/website',
+    },
     { type: 'open-focus', pageId: 'page-1', nodeId: 'frame-1' },
     { type: 'open-browser', url: 'http://localhost:5173/preview' },
+    { type: 'open-code-mode' },
+    { type: 'open-design-mode' },
   ])('accepts the typed $type card', (action) => {
     const artifact = {
       kind: 'ui',
@@ -37,6 +43,20 @@ describe('chat component artifacts', () => {
     { type: 'open-browser', url: 'data:text/html,hello' },
     { type: 'open-browser', url: 'file:///tmp/index.html' },
     { type: 'open-focus', pageId: '', nodeId: 'frame-1' },
+    { type: 'connect-project' },
+    { type: 'connect-repository', owner: 'acme', name: 'website' },
+    { type: 'connect-project', repositoryUrl: 'https://github.com/acme/..' },
+    {
+      type: 'connect-project',
+      repositoryUrl: 'https://github.com.example.com/acme/website',
+    },
+    {
+      type: 'connect-project',
+      directory: '/tmp/project',
+      repositoryUrl: 'https://github.com/acme/website',
+    },
+    { type: 'open-code-mode', directory: '/tmp/project' },
+    { type: 'open-design-mode', directory: '/tmp/project' },
     {
       type: 'connect-project',
       directory: '/tmp/project',
@@ -91,6 +111,35 @@ describe('chat component artifacts', () => {
     ]) {
       expect(AgentArtifactSchema.safeParse(invalid).success).toBe(false);
     }
+  });
+
+  it('replays an older project card without admitting new cards without a target', () => {
+    const component = {
+      component: 'action-card',
+      title: 'Connect project',
+      action: { type: 'connect-project' },
+    };
+    const artifact = { ...component, kind: 'ui', id: 'ui:old', references: [] };
+    expect(AgentArtifactSchema.parse(artifact)).toEqual(artifact);
+    expect(AgentChatComponentSchema.safeParse(component).success).toBe(false);
+  });
+
+  it('replays a repository card from the previous wire format', () => {
+    const artifact = {
+      kind: 'ui',
+      id: 'ui:old-repository',
+      references: [],
+      component: 'action-card',
+      title: 'Connect repository',
+      action: { type: 'connect-repository', owner: 'acme', name: 'website' },
+    };
+    expect(AgentArtifactSchema.parse(artifact)).toEqual({
+      ...artifact,
+      action: {
+        type: 'connect-project',
+        repositoryUrl: 'https://github.com/acme/website',
+      },
+    });
   });
 
   it('rejects executable markup and bounds display fields', () => {

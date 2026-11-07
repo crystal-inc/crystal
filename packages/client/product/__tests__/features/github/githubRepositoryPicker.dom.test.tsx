@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createGithubRepositoryQueries } from '@/features/github/queries/githubRepositoryQueries';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GithubRepositoryPicker } from '@/features/github/ui/GithubRepositoryPicker';
@@ -13,15 +13,18 @@ afterEach(() => {
   for (const client of queryClients.splice(0)) client.clear();
 });
 const account = { id: 1, login: 'alex' };
-const repositories = ['website', 'portal'].map((name, i) => ({
-  id: i + 1,
-  owner: 'acme',
-  name,
-  fullName: `acme/${name}`,
-  private: true,
-  defaultBranch: 'main',
-  htmlUrl: `https://github.com/acme/${name}`,
-}));
+const repositories = ['website', 'portal'].map((name, i) => {
+  const owner = i === 0 ? 'acme' : 'studio';
+  return {
+    id: i + 1,
+    owner,
+    name,
+    fullName: `${owner}/${name}`,
+    private: true,
+    defaultBranch: 'main',
+    htmlUrl: `https://github.com/${owner}/${name}`,
+  };
+});
 const tools = {
   git: { available: true, source: 'system' as const },
   github: { available: true, source: 'system' as const },
@@ -72,10 +75,29 @@ it('requires an explicit choice, filters accessible rows and only opens on confi
   render(<GithubRepositoryPicker picker={picker} onClose={vi.fn()} />);
   const user = userEvent.setup();
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Open repository' })
-      .disabled,
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Connect' }).disabled,
   ).toBe(true);
   expect(host.clone).not.toHaveBeenCalled();
+  expect(screen.queryByText('Missing a repository?')).toBeNull();
+  expect(
+    screen.queryByText('Choose a repository to open on this computer.'),
+  ).toBeNull();
+  const filters = within(
+    screen.getByRole('group', { name: 'Repository filters' }),
+  );
+  expect(
+    filters.getByRole('combobox', { name: 'Repository owner' }),
+  ).toBeTruthy();
+  await user.click(
+    filters.getByRole('button', { name: 'Refresh repositories' }),
+  );
+  await screen.findByRole('radio', { name: /website/ });
+  expect(host.repositories).toHaveBeenCalledTimes(2);
+  await user.click(screen.getByRole('button', { name: 'Repository URL' }));
+  expect(
+    screen.queryByRole('button', { name: 'Refresh repositories' }),
+  ).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'GitHub' }));
   await user.type(
     screen.getByRole('searchbox', { name: 'Search repositories' }),
     'website',
@@ -83,7 +105,7 @@ it('requires an explicit choice, filters accessible rows and only opens on confi
   expect(screen.queryByRole('radio', { name: /portal/ })).toBeNull();
   await user.click(screen.getByRole('radio', { name: /website/ }));
   expect(host.clone).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Open repository' }));
+  await user.click(screen.getByRole('button', { name: 'Connect' }));
   await vi.waitFor(() => expect(openProject).toHaveBeenCalledWith(project));
   picker.dispose();
 });
@@ -102,7 +124,7 @@ it('offers a common Connect action and allows URL import without signing in', as
     screen.getByRole('textbox', { name: 'Repository URL' }),
     'git@gitlab.com:acme/site.git',
   );
-  await user.click(screen.getByRole('button', { name: 'Open repository' }));
+  await user.click(screen.getByRole('button', { name: 'Connect' }));
   expect(host.connect).not.toHaveBeenCalled();
   expect(host.clone).toHaveBeenCalledWith(
     'doc',
@@ -110,6 +132,17 @@ it('offers a common Connect action and allows URL import without signing in', as
     expect.any(Function),
     expect.any(AbortSignal),
   );
+  picker.dispose();
+});
+
+it('leaves dismissal to the host dialog and omits the Git access caption there', async () => {
+  const { picker } = setup();
+  await picker.load();
+  render(<GithubRepositoryPicker picker={picker} placement='dialog' onClose={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Repository URL' }));
+  expect(screen.queryByText('Private repositories use this computer’s Git access.')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   picker.dispose();
 });
 

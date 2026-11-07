@@ -15,12 +15,20 @@ function ProjectStartup({
   project: NonNullable<ReturnType<typeof useCodeModeProject>>;
 }) {
   const state = useSyncExternalStore(project.subscribe, project.getSnapshot);
-  if (state.phase === 'idle' || state.phase === 'unavailable')
+  if (
+    state.phase === 'idle' ||
+    state.phase === 'choosing-source' ||
+    state.phase === 'unavailable'
+  )
     return <CodeModeProjectStart />;
   if (state.phase === 'opened') return null;
   return (
     <div
-      className='absolute inset-0 grid place-items-center rounded-xl bg-app-surface pointer-events-auto'
+      className='absolute inset-0 grid place-items-center rounded-xl pointer-events-auto'
+      style={{
+        backgroundColor:
+          'var(--code-preview-background, var(--app-surface-bg))',
+      }}
       role='status'
       aria-live='polite'
     >
@@ -33,7 +41,12 @@ function ProjectStartup({
         {state.phase === 'failed' ? (
           <>
             <p className='text-label text-app-label-muted'>{state.error}</p>
-            <Button onClick={() => void project.ensure()}>Try again</Button>
+            <div className='flex gap-2'>
+              <Button onClick={() => void project.chooseSource()}>
+                Choose another source
+              </Button>
+              <Button onClick={() => void project.ensure()}>Try again</Button>
+            </div>
           </>
         ) : null}
       </div>

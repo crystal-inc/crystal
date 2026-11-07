@@ -24,6 +24,8 @@ const setup = (permanent = false) => {
         };
       if (input.action === 'release')
         return { released: true, retained: false };
+      if (input.action === 'get')
+        return { project: { ...project, id: input.projectId } };
       throw new Error('Unexpected action');
     },
   );
@@ -159,6 +161,22 @@ it('releases a late reservation without opening it and serializes immediate reen
   expect(execute.mock.calls[0]![1]).not.toEqual(execute.mock.calls[2]![1]);
   expect(openPreview).toHaveBeenCalledOnce();
 });
+it('releases a failed preparation before retrying with a fresh lease', async () => {
+  const { owner, execute, openPreview } = setup();
+  execute.mockRejectedValueOnce(new Error('preparation-failed'));
+  await owner.ensure();
+  expect(owner.getSnapshot().phase).toBe('failed');
+
+  await owner.ensure();
+
+  const [first, release, next] = execute.mock.calls.map((call) => call[1]);
+  expect(first?.action).toBe('reserve');
+  expect(release).toEqual({ ...first, action: 'release' });
+  expect(next?.action).toBe('reserve');
+  expect(next).not.toEqual(first);
+  expect(owner.getSnapshot().phase).toBe('opened');
+  expect(openPreview).toHaveBeenCalledOnce();
+});
 it('retries preview failure with the same reservation', async () => {
   const { owner, execute, openPreview } = setup();
   openPreview.mockImplementationOnce(() => {
@@ -213,16 +231,16 @@ it('presents a connected project without reserving or returning it to the pool',
   expect(closePreview).not.toHaveBeenCalled();
 });
 
-it('attaches a chosen directory through code_project and retries the same operation', async () => {
+it('connects a chosen directory through code_project and retries the same operation', async () => {
   const { owner, execute, openPreview, current } = setup();
   execute.mockRejectedValueOnce(new Error('Directory unavailable'));
-  await owner.attach('/projects/my app');
+  await owner.connectFolder('/projects/my app');
   expect(owner.getSnapshot().phase).toBe('failed');
   execute.mockResolvedValueOnce({ project });
   await owner.ensure();
   expect(execute.mock.calls.map((call) => call[1])).toEqual([
-    { action: 'attach', directory: '/projects/my app' },
-    { action: 'attach', directory: '/projects/my app' },
+    { action: 'connect_folder', directory: '/projects/my app' },
+    { action: 'connect_folder', directory: '/projects/my app' },
   ]);
   expect(owner.getSnapshot().phase).toBe('opened');
   expect(openPreview).toHaveBeenCalledWith(
@@ -237,7 +255,7 @@ it('attaches a chosen directory through code_project and retries the same operat
   expect(execute).toHaveBeenCalledTimes(2);
 });
 
-it('does not open an attached directory after leaving Code', async () => {
+it('does not open a connected directory after leaving Code', async () => {
   const { owner, execute, current, openPreview } = setup();
   let resolve!: (value: CodeProjectLocalResult) => void;
   execute.mockImplementationOnce(
@@ -246,7 +264,7 @@ it('does not open an attached directory after leaving Code', async () => {
         resolve = done;
       }),
   );
-  const pending = owner.attach('/projects/existing');
+  const pending = owner.connectFolder('/projects/existing');
   await vi.waitFor(() => expect(resolve).toBeDefined());
   current.visible = false;
   const left = owner.leave();
@@ -312,4 +330,62 @@ it('waits for a retained lease before resuming it without a new allocation', asy
     { id: project.id, name: project.name, workspaceId: 'workspace-1' },
     false,
   );
+});
+
+it('swaps a visible preview when the catalogue connection changes and resets it on detach', async () => {
+  const { owner, execute, closePreview, openPreview } = setup();
+  const replacement = { ...project, id: 'new', name: 'New project' };
+
+  await owner.syncConnected(project);
+  await owner.syncConnected(replacement);
+  expect(closePreview).toHaveBeenCalledWith(project);
+  expect(openPreview).toHaveBeenLastCalledWith(replacement, false);
+
+  await owner.syncConnected(null);
+  expect(closePreview).toHaveBeenLastCalledWith(replacement);
+  expect(owner.getSnapshot().phase).toBe('idle');
+  await owner.resumeExisting();
+  expect(openPreview).toHaveBeenCalledTimes(2);
+  expect(execute.mock.calls.map((call) => call[1])).toEqual([
+    { action: 'get', projectId: project.id },
+    { action: 'get', projectId: replacement.id },
+  ]);
+});
+
+it('lets a missing connected folder return to source selection without reserving a replacement', async () => {
+  const { owner, execute, openPreview } = setup();
+  execute.mockRejectedValueOnce(
+    new Error('directory-unavailable: folder moved'),
+  );
+  await owner.syncConnected(project);
+  expect(owner.getSnapshot()).toMatchObject({
+    phase: 'failed',
+    error: expect.stringContaining('folder moved'),
+  });
+  expect(openPreview).not.toHaveBeenCalled();
+
+  await owner.chooseSource();
+  await owner.resumeExisting();
+  expect(owner.getSnapshot().phase).toBe('choosing-source');
+  expect(execute.mock.calls.map((call) => call[1])).toEqual([
+    { action: 'get', projectId: project.id },
+  ]);
+
+  await owner.leave();
+  execute.mockResolvedValueOnce({ project });
+  await owner.resumeExisting();
+  expect(openPreview).toHaveBeenCalledExactlyOnceWith(project, false);
+});
+it('remembers a connection made in Design and opens it on Code reentry', async () => {
+  const { owner, current, openPreview, execute } = setup();
+  current.visible = false;
+  await owner.syncConnected(project);
+  expect(openPreview).not.toHaveBeenCalled();
+
+  current.visible = true;
+  await owner.resumeExisting();
+  expect(openPreview).toHaveBeenCalledExactlyOnceWith(project, false);
+  expect(execute.mock.calls.map((call) => call[1])).toEqual([
+    { action: 'get', projectId: project.id },
+  ]);
 });

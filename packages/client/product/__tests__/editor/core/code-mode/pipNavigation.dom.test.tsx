@@ -180,6 +180,20 @@ it('uses native hover while idle and clears it while moving the window, panning 
   expect(selection.hover).toHaveBeenLastCalledWith(null);
 });
 
+it('keeps the native hover target throughout repeated clicks on the same element', async () => {
+  const selection = { select: vi.fn(), clear: vi.fn(), hover: vi.fn() };
+  const { element, user } = setup(selection);
+  await user.pointer({ target: element, coords: { clientX: 25, clientY: 35 } });
+  await user.click(element);
+  selection.hover.mockClear();
+
+  await user.pointer({ target: element, keys: '[MouseLeft>]' });
+  expect(selection.hover).not.toHaveBeenCalledWith(null);
+  await user.pointer({ keys: '[/MouseLeft]' });
+  expect(selection.select).toHaveBeenCalledTimes(2);
+  expect(selection.hover).not.toHaveBeenCalledWith(null);
+});
+
 it.each([
   { key: 'Meta', modifier: { metaKey: true } },
   { key: 'Control', modifier: { ctrlKey: true } },
@@ -264,7 +278,7 @@ it.each(['input-owned', 'composing', 'prevented'])(
   },
 );
 
-it.each(['click', 'window drag', 'Space pan', 'middle pan'])(
+it.each(['window drag', 'Space pan', 'middle pan'])(
   'keeps native hover suppressed on modifier transitions during a %s',
   async (gesture) => {
     const selection = { select: vi.fn(), clear: vi.fn(), hover: vi.fn() };

@@ -2,7 +2,7 @@ import { createCacheScope } from '@repo/shared';
 import type { BrowserViewOcclusion } from '@/platform/BrowserHost';
 
 const OVERLAYS =
-  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal], [data-browser-overlay], [data-browser-animated-overlay], [data-canvas-pip], [data-app-pip]';
+  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal], [data-browser-overlay], [data-browser-animated-overlay], [data-canvas-pip], [data-app-pip], [data-pip-restore-handle]';
 const PIP = '[data-canvas-pip], [data-app-pip]';
 // Module-owned: computed CSS color strings are immutable parse results.
 // At most 32 entries survive; CSS/theme changes use their new computed string.

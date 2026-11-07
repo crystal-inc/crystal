@@ -155,7 +155,7 @@ it('cancels tool download on identity retirement and fences late success', async
   expect(fixture.openAuthUrl).not.toHaveBeenCalled();
 });
 
-it('generic URL clone prepares Git and uses the existing project registration result', async () => {
+it.each([undefined, true] as const)('generic URL clone prepares Git and forwards add mode %s', async (add) => {
   const fixture = harness();
   const source = { kind: 'url', url: 'git@gitlab.com:team/app.git' } as const;
   expect(
@@ -164,6 +164,7 @@ it('generic URL clone prepares Git and uses the existing project registration re
       source,
       vi.fn(),
       new AbortController().signal,
+      add,
     ),
   ).toEqual(project);
   expect(fixture.invoke).toHaveBeenCalledWith(
@@ -172,7 +173,7 @@ it('generic URL clone prepares Git and uses the existing project registration re
   );
   expect(fixture.codeProject).toHaveBeenCalledWith(
     'workspace',
-    { action: 'clone_source', source },
+    { action: 'clone_source', source, ...(add && { add }) },
     expect.any(String),
     expect.any(AbortSignal),
   );

@@ -39,3 +39,24 @@ it('keeps native canvas visible above chrome while expanding from an application
     box.mockRestore();
   }
 });
+
+it('closes the native canvas cutout while the PiP is tucked', () => {
+  const owner = createCodeModePresentation();
+  owner.setBounds({
+    application: { x: 0, y: 0, width: 1200, height: 800 },
+    preview: { x: 400, y: 60, width: 780, height: 720 },
+  });
+  owner.setMode('code');
+  const chrome = document.createElement('div');
+  chrome.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 800);
+  const disconnect = connectPipCutout(chrome, owner);
+  try {
+    expect(chrome.style.clipPath).not.toBe('');
+    owner.park('left');
+    expect(chrome.style.clipPath).toBe('');
+    owner.revealPip();
+    expect(chrome.style.clipPath).not.toBe('');
+  } finally {
+    disconnect();
+  }
+});

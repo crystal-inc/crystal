@@ -196,7 +196,7 @@ export function createNativeRepositoryHost(
         if (active.aborted) cancel();
       }
     },
-    async clone(workspaceId, input, onProgress, signal) {
+    async clone(workspaceId, input, onProgress, signal, add) {
       const active = scope(signal);
       const source = RepositorySourceSchema.parse(input);
       await prepare('git', onProgress, active);
@@ -204,7 +204,7 @@ export function createNativeRepositoryHost(
         await dependencies
           .codeProject(
             workspaceId,
-            { action: 'clone_source', source },
+            { action: 'clone_source', source, ...(add && { add }) },
             crypto.randomUUID(),
             active,
           )

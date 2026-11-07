@@ -15,19 +15,29 @@ const noControlOrWhitespace = (value: string) =>
     const code = character.charCodeAt(0);
     return code > 32 && code !== 127;
   });
-export const CodeProjectInputSchema = z.discriminatedUnion('action', [
+const attachProject = z.strictObject({
+  action: z.literal('attach'),
+  directory: directory.describe(
+    'Absolute path to a project folder already on this computer.',
+  ),
+  name: name.optional(),
+});
+const openPreview = z.strictObject({
+  action: z.literal('open_preview'),
+  projectId: z.string().min(1).max(200),
+});
+const projectActions = [
   z.strictObject({
     action: z.literal('create'),
     name,
     directory: directory.optional().describe('Absolute destination path.'),
     template: z.enum(['react-ts', 'empty']).optional(),
-  }),
-  z.strictObject({
-    action: z.literal('attach'),
-    directory: directory.describe(
-      'Absolute path to the existing project directory.',
-    ),
-    name: name.optional(),
+    secondary: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Use only when the user explicitly asks to create an additional project. It stays in the catalogue without changing the main project.',
+      ),
   }),
   z.strictObject({ action: z.literal('list') }),
   z.strictObject({
@@ -35,7 +45,7 @@ export const CodeProjectInputSchema = z.discriminatedUnion('action', [
     projectId: z.string().min(1).max(200),
   }),
   z.strictObject({
-    action: z.literal('open_preview'),
+    action: z.literal('refresh_repository'),
     projectId: z.string().min(1).max(200),
   }),
   z.strictObject({
@@ -49,6 +59,15 @@ export const CodeProjectInputSchema = z.discriminatedUnion('action', [
     projectId: z.string().min(1).max(200),
     preview: CodeProjectPreviewConfigSchema,
   }),
+] as const;
+export const CodeProjectInputSchema = z.discriminatedUnion('action', [
+  attachProject,
+  openPreview.extend({ show: z.literal(false).optional() }),
+  ...projectActions,
+]);
+export const AgentCodeProjectInputSchema = z.discriminatedUnion('action', [
+  openPreview,
+  ...projectActions,
 ]);
 export type CodeProjectInput = z.infer<typeof CodeProjectInputSchema>;
 /** Native app/helper controls; these are not exposed as agent tools. */
@@ -57,8 +76,14 @@ export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({
     action: z.literal('clone_source'),
     source: RepositorySourceSchema,
+    add: z.literal(true).optional(),
   }),
   CodeProjectInputSchema,
+  z.strictObject({
+    action: z.literal('connect_folder'),
+    directory,
+    add: z.literal(true).optional(),
+  }),
   z.strictObject({
     action: z.literal('clone_repository'),
     repository: z.strictObject({
@@ -89,6 +114,10 @@ export const CodeProjectLocalInputSchema = z.union([
     projectId: z.string().min(1).max(200).optional(),
   }),
   z.strictObject({
+    action: z.literal('set_main'),
+    projectId: z.string().min(1).max(200),
+  }),
+  z.strictObject({
     action: z.literal('detach'),
     projectId: z.string().min(1).max(200),
   }),
@@ -111,6 +140,13 @@ export const CodeProjectSchema = z.strictObject({
   id: z.string().min(1).max(200),
   name,
   directory,
+  repositoryUrl: z
+    .string()
+    .min(1)
+    .max(4096)
+    .refine(noControlOrWhitespace)
+    .optional(),
+  connected: z.literal(true).optional(),
   status: z.enum(['preparing', 'ready', 'failed']),
   error: z.string().optional(),
   workspaceId: z.string().min(1).optional(),
@@ -126,9 +162,12 @@ export const CodeProjectResultSchema = z.union([
         id: true,
         name: true,
         directory: true,
+        repositoryUrl: true,
+        connected: true,
         workspaceId: true,
-      }),
+      }).extend({ status: z.literal('preparing').optional() }),
     ),
+    importingProjects: z.array(name).min(1).optional(),
   }),
 ]);
 export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
@@ -147,15 +186,19 @@ export const CodeProjectLocalResultSchema = z.union([
 export type CodeProjectLocalResult = z.infer<
   typeof CodeProjectLocalResultSchema
 >;
-export const CODE_PROJECT_DESCRIPTION =
-  'Create, attach, list or inspect local projects. Create defaults to React + TypeScript + Vite with npm; template="empty" creates an empty directory. Attach preserves existing files. Work in the returned absolute directory. set_preview_command saves the startup command; open_preview starts the preview when needed and returns its process and URL. After restarting it yourself, register the new process and URL with register_preview_process.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
-  CodeProjectInputSchema,
+  AgentCodeProjectInputSchema,
   { target: 'draft-7' },
 );
-export const CODE_PROJECT_TOOL = {
+export const AGENT_CODE_PROJECT_TOOL = {
   name: 'code_project',
-  description: CODE_PROJECT_DESCRIPTION,
+  description: [
+    'List projects for this workspace. The row marked connected: true is its explicit connection. Use get to check a project’s status and work in its returned absolute directory.',
+    'Create a project when the workspace has none. It becomes the connected main project when ready. Use get to check preparation. If the user explicitly asks for an additional project, use secondary=true to keep the current main project.',
+    'The default template is React + TypeScript + Vite with npm. Use template="empty" for an empty directory.',
+    'Use refresh_repository when the Git origin changes in the existing folder. It updates the recorded repository URL. If the folder moved or is inaccessible, use a connect-project card via show_in_chat for a known replacement or ask the user for the location.',
+    'set_preview_command saves the startup command. open_preview starts the preview when needed and returns its process and URL. In Code mode, MUST use code_project open_preview to display the project. MUST NOT open the project preview in a separate browser tab unless the user explicitly asks for one. Use browser list and the preview’s viewId for screenshots or reloads. After restarting it yourself, register the new process and URL with register_preview_process.',
+  ].join(' '),
   inputJsonSchema: inputJsonSchema as Readonly<
     Record<string, CanonicalJsonValue>
   >,

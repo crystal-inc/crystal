@@ -275,6 +275,12 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
   return rect;
 }
 
+function browserPageZoom(value: number): number {
+  if (!Number.isFinite(value) || value <= 0 || value > 1)
+    throw new Error('Invalid browser page zoom.');
+  return value;
+}
+
 export interface NativeBrowserHostOptions {
   readonly externalBrowsers?: ExternalBrowserHost;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
@@ -810,9 +816,12 @@ export function createNativeBrowserHost(
         stop: () => command('browser_stop'),
         focus: () => command('browser_focus'),
         updateView: (rect, visible, occlusions = []) => {
-          const bounds = { ...rect };
+          const { contentScale: pageZoom, ...bounds } = rect;
           return command('browser_update_view', () => ({
             rect: browserBounds(bounds),
+            ...(pageZoom === undefined
+              ? {}
+              : { pageZoom: browserPageZoom(pageZoom) }),
             visible,
             occlusions: occlusions.map((clip) => {
               browserBounds(clip);

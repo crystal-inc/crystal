@@ -4,6 +4,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CodeProject } from '@repo/api-contracts';
 import { CodeProjectWorkspaceAttachment } from '@/features/editor/core/code-projects/CodeProjectWorkspaceAttachment';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 const mock = vi.hoisted(() => ({
   doc: null as WorkspaceDoc | null,
@@ -12,11 +13,11 @@ const mock = vi.hoisted(() => ({
   unregister: vi.fn(),
   opened: vi.fn(),
   register: vi.fn(),
-  panes: [] as unknown[],
 }));
 vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
   useOptionalEditorTabsOwner: () => ({}),
   useEditorTabsOwner: () => ({
+    controller: { getSnapshot: () => ({ contextWorkspaceId: 'canvas' }) },
     previews: { entry: () => ({ opened: mock.opened }) },
   }),
 }));
@@ -24,7 +25,7 @@ vi.mock('@/features/editor/core/hooks/useEditorTabActions', () => ({
   useEditorTabActions: () => ({ openCodeProject: mock.open }),
 }));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
-  useEditorSpace: () => ({ getPanes: () => mock.panes }),
+  useEditorSpace: () => ({}),
 }));
 vi.mock('@/features/editor/core/engine/currentDoc', () => ({
   getCurrentDoc: () => mock.doc,
@@ -52,7 +53,6 @@ afterEach(async () => {
   await mock.doc?.destroy();
   vi.clearAllMocks();
   mock.principal = 'alice';
-  mock.panes = [];
   mock.doc = null;
 });
 async function attach() {
@@ -63,7 +63,11 @@ async function attach() {
     return mock.unregister;
   });
   const doc = mock.doc;
-  const result = render(<CodeProjectWorkspaceAttachment document={doc} />);
+  const result = render(
+    <WorkspaceDocProvider value={doc}>
+      <CodeProjectWorkspaceAttachment document={doc} />
+    </WorkspaceDocProvider>,
+  );
   return { ...result, open };
 }
 const project: CodeProject = {
@@ -73,33 +77,32 @@ const project: CodeProject = {
   directory: '/local/project',
   status: 'ready',
 };
-it('opens a new preview beside the design and reuses an existing main project tab', async () => {
+it('delegates preview openings to the canonical tab action and unregisters on unmount', async () => {
   const f = await attach();
+  expect(mock.register).toHaveBeenCalledOnce();
   expect(mock.register).toHaveBeenCalledWith(
     'canvas',
     'alice',
     expect.any(Function),
   );
   f.open(project, new AbortController().signal);
+  expect(mock.opened).toHaveBeenCalledOnce();
   expect(mock.opened).toHaveBeenLastCalledWith(project);
-  expect(mock.open).toHaveBeenLastCalledWith(
-    { id: 'project', name: 'Storefront', workspaceId: 'canvas' },
-    'side',
-  );
-  mock.panes = [
-    {
-      id: 'main',
-      tabs: [
-        {
-          adapter: {
-            browser: { workspaceId: 'canvas', codeProject: { id: 'project' } },
-          },
-        },
-      ],
-    },
-  ];
+  expect(mock.open).toHaveBeenCalledOnce();
+  expect(mock.open).toHaveBeenLastCalledWith({
+    id: 'project',
+    name: 'Storefront',
+    workspaceId: 'canvas',
+  });
   f.open(project, new AbortController().signal);
-  expect(mock.open).toHaveBeenLastCalledWith(expect.any(Object), 'main');
+  expect(mock.opened).toHaveBeenCalledTimes(2);
+  expect(mock.opened).toHaveBeenLastCalledWith(project);
+  expect(mock.open).toHaveBeenCalledTimes(2);
+  expect(mock.open).toHaveBeenLastCalledWith({
+    id: 'project',
+    name: 'Storefront',
+    workspaceId: 'canvas',
+  });
   f.unmount();
   expect(mock.unregister).toHaveBeenCalledOnce();
 });

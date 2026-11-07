@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Check,
   Globe,
-  MessageCircle,
   RotateCw,
   Square,
 } from '@repo/ui-kit/icons';
@@ -19,7 +18,6 @@ export interface ProjectPreviewStatusProps {
   readonly recovery?: 'pending' | 'running' | 'unavailable' | 'failed';
   readonly onCancel?: () => void;
   readonly onRetry: () => void;
-  readonly onOpenAgent?: () => void;
 }
 
 const PHASE_TITLES = {
@@ -39,11 +37,9 @@ const PHASE_DESCRIPTIONS = {
 } satisfies Record<ProjectPreviewStatusProps['phase'], string>;
 
 const RECOVERY_DESCRIPTIONS = {
-  pending: 'Waiting for the agent to check what went wrong.',
-  running: 'The agent is checking what went wrong.',
   unavailable: 'Try again, or ask the agent for help.',
   failed: 'The agent couldn’t resolve the startup problem. You can try again.',
-} satisfies Record<NonNullable<ProjectPreviewStatusProps['recovery']>, string>;
+};
 
 const STAGES = ['Start project', 'Open preview'] as const;
 
@@ -56,14 +52,19 @@ export function ProjectPreviewStatus({
   recovery,
   onCancel,
   onRetry,
-  onOpenAgent,
 }: ProjectPreviewStatusProps) {
-  const isTerminal = phase === 'failed' || phase === 'stopped';
+  const agentWorking =
+    phase === 'failed' && (recovery === 'pending' || recovery === 'running');
+  const isTerminal =
+    !agentWorking && (phase === 'failed' || phase === 'stopped');
   const activeStage = phase === 'waiting' ? 1 : 0;
   const StateIcon = phase === 'failed' ? AlertCircle : Square;
 
   return (
-    <div className='project-preview-status' data-phase={phase}>
+    <div
+      className='project-preview-status'
+      data-phase={agentWorking ? 'starting' : phase}
+    >
       <div className='project-preview-status__content'>
         <div className='project-preview-status__window' aria-hidden='true'>
           <div className='project-preview-status__window-bar'>
@@ -99,17 +100,21 @@ export function ProjectPreviewStatus({
           </p>
           <div role='status' aria-live='polite' aria-atomic='true'>
             <h2 className='project-preview-status__title'>
-              {PHASE_TITLES[phase]}
+              {agentWorking
+                ? 'Getting your preview ready'
+                : PHASE_TITLES[phase]}
             </h2>
             <p className='project-preview-status__description'>
-              {(!isTerminal && step) || PHASE_DESCRIPTIONS[phase]}
+              {agentWorking
+                ? 'The agent is setting up your preview in the background.'
+                : (!isTerminal && step) || PHASE_DESCRIPTIONS[phase]}
             </p>
-            {phase === 'failed' && recovery && (
-              <p className='project-preview-status__recovery'>
-                <MessageCircle size={14} aria-hidden='true' />
-                <span>{RECOVERY_DESCRIPTIONS[recovery]}</span>
-              </p>
-            )}
+            {phase === 'failed' &&
+              (recovery === 'failed' || recovery === 'unavailable') && (
+                <p className='project-preview-status__recovery'>
+                  {RECOVERY_DESCRIPTIONS[recovery]}
+                </p>
+              )}
           </div>
         </div>
 
@@ -156,11 +161,6 @@ export function ProjectPreviewStatus({
               >
                 Try again
               </Button>
-              {phase === 'failed' && onOpenAgent && (
-                <Button variant='ghost' onClick={onOpenAgent}>
-                  Open agent
-                </Button>
-              )}
             </>
           ) : (
             <>
@@ -176,7 +176,7 @@ export function ProjectPreviewStatus({
           )}
         </div>
 
-        {phase === 'failed' && error && (
+        {phase === 'failed' && !agentWorking && error && (
           <details className='project-preview-status__details'>
             <summary>Error details</summary>
             <pre>{error}</pre>

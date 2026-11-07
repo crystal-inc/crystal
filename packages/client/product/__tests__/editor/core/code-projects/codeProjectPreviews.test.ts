@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createCodeProjectPreviews } from '@/features/editor/core/code-projects/codeProjectPreviews';
+import {
+  createCodeProjectPreviews,
+  type PreviewRecoveryStart,
+} from '@/features/editor/core/code-projects/codeProjectPreviews';
 import type {
   CodeProject,
   CodeProjectLocalInput,
@@ -89,8 +92,8 @@ it('starts once for two tabs, discovers the live address and never restarts a pr
 it('keeps a slow start pending and cancellation does not request agent recovery', async () => {
   vi.useFakeTimers();
   const f = fixture();
-  const recover = vi.fn(async () => 'session');
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open() {} });
+  const recover = vi.fn(async () => true);
+  f.client.bindRecovery(ref.workspaceId, { start: recover });
   const release = f.entry.acquire();
   await vi.advanceTimersByTimeAsync(90_000);
   expect(f.entry.getSnapshot().runtime.phase).toBe('starting');
@@ -117,11 +120,10 @@ it.each(['cancel', 'retry', 'replacement'] as const)(
       async start(_ref, snapshot, signal) {
         signals.push(signal);
         await readiness;
-        if (signal.aborted) return null;
+        if (signal.aborted) return false;
         submitted.push(snapshot.runtime.attemptId!);
-        return 'obsolete-session';
+        return true;
       },
-      open() {},
     });
     const release = f.entry.acquire();
     try {
@@ -146,7 +148,6 @@ it.each(['cancel', 'retry', 'replacement'] as const)(
       expect(signals[0]!.aborted).toBe(true);
       expect(f.entry.getSnapshot()).toMatchObject({
         recovery: undefined,
-        recoverySessionId: null,
       });
     } finally {
       release();
@@ -163,15 +164,14 @@ it.each(['resolve', 'reject'] as const)(
     f.setConfigured(false);
     const pending: {
       signal: AbortSignal;
-      resolve(sessionId: string | null): void;
+      resolve(ran: boolean): void;
       reject(error: Error): void;
     }[] = [];
     f.client.bindRecovery(ref.workspaceId, {
       start: (_ref, _snapshot, signal) =>
-        new Promise<string | null>((resolve, reject) => {
+        new Promise<boolean>((resolve, reject) => {
           pending.push({ signal, resolve, reject });
         }),
-      open() {},
     });
     const release = f.entry.acquire();
     try {
@@ -182,18 +182,16 @@ it.each(['resolve', 'reject'] as const)(
       expect(pending).toHaveLength(2);
       expect(pending[0]!.signal.aborted).toBe(true);
       expect(pending[1]!.signal.aborted).toBe(false);
-      if (settlement === 'resolve') pending[0]!.resolve('obsolete-session');
+      if (settlement === 'resolve') pending[0]!.resolve(true);
       else pending[0]!.reject(new Error('Obsolete failure'));
       await vi.advanceTimersByTimeAsync(0);
       expect(f.entry.getSnapshot()).toMatchObject({
         recovery: 'pending',
-        recoverySessionId: null,
       });
-      pending[1]!.resolve('current-session');
+      pending[1]!.resolve(true);
       await vi.advanceTimersByTimeAsync(2100);
       expect(f.entry.getSnapshot()).toMatchObject({
-        recovery: 'running',
-        recoverySessionId: 'current-session',
+        recovery: 'failed',
       });
       expect(pending).toHaveLength(2);
     } finally {
@@ -203,21 +201,27 @@ it.each(['resolve', 'reject'] as const)(
   },
 );
 
-it('hands an initial failure to one chat and follows the replacement runtime reported by the agent', async () => {
+it('runs one background task and follows the replacement runtime reported by the agent', async () => {
   vi.useFakeTimers();
   const f = fixture();
   f.setConfigured(false);
-  const recover = vi.fn(async () => 'session');
-  const open = vi.fn();
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open });
+  let finish!: (ran: boolean) => void;
+  const recover = vi.fn<PreviewRecoveryStart>(
+    (_ref, _snapshot, _signal, onStarted) => {
+      onStarted();
+      return new Promise<boolean>((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
+  f.client.bindRecovery(ref.workspaceId, { start: recover });
   const release = f.entry.acquire();
   await vi.advanceTimersByTimeAsync(0);
   expect(f.entry.getSnapshot().runtime.phase).toBe('failed');
   await vi.advanceTimersByTimeAsync(3500);
   expect(f.entry.getSnapshot().runtime.phase).toBe('failed');
   expect(recover).toHaveBeenCalledTimes(1);
-  f.entry.openRecovery();
-  expect(open).toHaveBeenCalledWith('session');
+  expect(f.entry.getSnapshot().recovery).toBe('running');
   f.setRuntime({
     ...idle(),
     phase: 'ready',
@@ -229,6 +233,8 @@ it('hands an initial failure to one chat and follows the replacement runtime rep
   });
   await vi.advanceTimersByTimeAsync(700);
   expect(f.entry.getSnapshot().runtime.url).toBe('http://localhost:54444');
+  finish(true);
+  await vi.advanceTimersByTimeAsync(0);
   expect(f.commands.filter((x) => x.action === 'start_preview')).toHaveLength(
     0,
   );
@@ -265,17 +271,25 @@ it('fences pending work when the account owner is disposed', async () => {
   expect(entry.getSnapshot().runtime.phase).toBe('idle');
 });
 
-it('defers recovery until the preview is eligible without consuming its one chat or flickering pending', async () => {
+it('defers recovery until the preview is eligible without consuming its one background task or flickering pending', async () => {
   vi.useFakeTimers();
   const f = fixture();
   f.setConfigured(false);
   let eligible = false;
-  const recover = vi.fn(async () => (eligible ? 'admitted-session' : null));
+  const recover = vi.fn<PreviewRecoveryStart>(
+    async (_ref, _snapshot, signal, onStarted) => {
+      if (!eligible) return false;
+      onStarted();
+      return new Promise<boolean>((resolve) => {
+        signal.addEventListener('abort', () => resolve(false), { once: true });
+      });
+    },
+  );
   const recoveryStates: (string | undefined)[] = [];
   const unsubscribe = f.entry.subscribe(() =>
     recoveryStates.push(f.entry.getSnapshot().recovery),
   );
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open() {} });
+  f.client.bindRecovery(ref.workspaceId, { start: recover });
   const release = f.entry.acquire();
   await vi.advanceTimersByTimeAsync(2100);
   expect(f.entry.getSnapshot().recovery).toBe('unavailable');
@@ -285,7 +299,6 @@ it('defers recovery until the preview is eligible without consuming its one chat
   await vi.advanceTimersByTimeAsync(700);
   expect(f.entry.getSnapshot()).toMatchObject({
     recovery: 'running',
-    recoverySessionId: 'admitted-session',
   });
   const admittedCalls = recover.mock.calls.length;
   await vi.advanceTimersByTimeAsync(2100);
@@ -410,8 +423,8 @@ it('adopts the attempt opened by the public tool without retrying a fast failure
     error: 'Command not found',
   };
   f.setRuntime(failed);
-  const recover = vi.fn(async () => 'session');
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open() {} });
+  const recover = vi.fn(async () => true);
+  f.client.bindRecovery(ref.workspaceId, { start: recover });
   f.entry.opened({
     ...ref,
     directory: '/local/project',

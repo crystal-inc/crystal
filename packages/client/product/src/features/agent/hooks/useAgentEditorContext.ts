@@ -80,10 +80,12 @@ export function useAgentEditorContext(): () => AgentEditorContext {
   const { activePageId } = usePages();
   const selectedIds = useSelectedIds();
   return useCallback(() => {
+    const mode = editor?.isCodePresentationActive() ? 'code' : 'design';
     if (!editor?.panelSpace || editor.anchor === null)
       return {
         pageId: activePageId ?? null,
         selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
+        mode,
       };
 
     const panes = editor.panelSpace;
@@ -92,6 +94,7 @@ export function useAgentEditorContext(): () => AgentEditorContext {
     return {
       pageId: null,
       selectedIds: [],
+      mode,
       space: {
         id: editor.anchor,
         panes: panes.flatMap((pane, index) =>

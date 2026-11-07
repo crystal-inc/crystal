@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
 import {
+  AgentCodeProjectInputSchema,
+  CodeProjectInputSchema,
+  CodeProjectResultSchema,
+} from './code-project';
+import {
   LOCAL_AI_LIMITS,
   LocalAiDeviceFrameSchema,
   LocalAiEnvelopeSchema,
@@ -112,6 +117,57 @@ it.each([
     expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
   },
 );
+
+it('accepts explicit folder connections only on the local helper', () => {
+  const input = { action: 'connect_folder', directory: '/projects/site' };
+  const workspaceId = 'document';
+  const operationId = 'connect';
+  expect(
+    LocalAiHelperEnvelopeSchema.safeParse({
+      version: 1,
+      requestId: operationId,
+      sequence: 0,
+      payload: { kind: 'code-project', workspaceId, operationId, input },
+    }).success,
+  ).toBe(true);
+  expect(CodeProjectInputSchema.safeParse(input).success).toBe(false);
+  const legacy = { ...input, action: 'attach' };
+  expect(CodeProjectInputSchema.safeParse(legacy).success).toBe(true);
+  expect(AgentCodeProjectInputSchema.safeParse(legacy).success).toBe(false);
+  expect(
+    CodeProjectInputSchema.safeParse({
+      action: 'refresh_repository',
+      projectId: 'project',
+    }).success,
+  ).toBe(true);
+  expect(
+    CodeProjectResultSchema.safeParse({
+      projects: [
+        {
+          id: 'project',
+          name: 'Site',
+          directory: '/projects/site',
+          repositoryUrl: 'https://github.com/example/site',
+        },
+      ],
+    }).success,
+  ).toBe(true);
+});
+
+it('accepts project import names only when the optional list is nonempty', () => {
+  const projects = { projects: [] };
+  expect(CodeProjectResultSchema.parse(projects)).toEqual(projects);
+  expect(
+    CodeProjectResultSchema.parse({
+      ...projects,
+      importingProjects: ['crystal-landing'],
+    }),
+  ).toEqual({ ...projects, importingProjects: ['crystal-landing'] });
+  expect(
+    CodeProjectResultSchema.safeParse({ ...projects, importingProjects: [] })
+      .success,
+  ).toBe(false);
+});
 
 it.each([
   {

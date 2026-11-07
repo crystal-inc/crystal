@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import {
   AGENT_SESSION_UNTITLED,
@@ -27,20 +28,13 @@ import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache'
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
-
-/**
- * What the work space shows: the Tokens panel, one agent session, or a draft — a chat that has no
- * session yet because a session pins its model at creation (spec §3).
- */
-export type WorkSpaceView =
-  | { readonly kind: 'tokens' }
-  | { readonly kind: 'chat'; readonly sessionId: string }
-  | {
-      readonly kind: 'new-chat';
-      readonly modelId: string | null;
-      readonly draft?: string;
-      readonly error?: string;
-    };
+import {
+  createWorkSpacePresentation,
+  restoreWorkSpaceView,
+  type WorkSpacePresentation,
+  type WorkSpaceView,
+} from '@/features/editor/core/workspace/workSpacePresentation';
+export type { WorkSpaceView } from '@/features/editor/core/workspace/workSpacePresentation';
 
 export interface WorkSpaceSessionItem {
   readonly id: string;
@@ -82,13 +76,6 @@ interface WorkSpacePanelControls {
   readonly tokensAvailable?: boolean;
 }
 
-interface WorkSpacePresentation {
-  readonly documentKey: string;
-  readonly open: boolean;
-  readonly documentId: string;
-  readonly view: WorkSpaceView;
-}
-
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
@@ -108,44 +95,58 @@ export function useWorkSpaceValue({
   const sessionsQuery = useAgentSessions(documentId);
   const captureEditorContext = useAgentEditorContext();
   // The view and its panel presentation form one publication generation.
-  // Reconcile an external close/reopen during render, before children commit,
+  // Derive external close/reopen changes now and publish them before paint,
   // so pending requests cannot replace the reader's newer presentation.
-  const [presentation, setPresentation] = useState<WorkSpacePresentation>(
-    () => ({
+  const [presentationOwner] = useState(() =>
+    createWorkSpacePresentation({
       open,
       documentId,
       documentKey,
       view:
         service && initialSessionId
           ? { kind: 'chat', sessionId: initialSessionId }
-          : { kind: 'tokens' },
+          : restoreWorkSpaceView(documentKey, service !== null),
     }),
   );
-  if (presentation.documentKey !== documentKey)
-    setPresentation({
-      open,
-      documentId,
-      documentKey,
-      view: { kind: 'tokens' },
-    });
-  else if (presentation.open !== open || presentation.documentId !== documentId)
-    setPresentation({ ...presentation, open, documentId });
+  const snapshot = useSyncExternalStore(
+    presentationOwner.subscribe,
+    presentationOwner.getSnapshot,
+  );
+  const setPresentation = presentationOwner.set;
+  const presentation = useMemo<WorkSpacePresentation>(() => {
+    if (snapshot.documentKey !== documentKey)
+      return {
+        open,
+        documentId,
+        documentKey,
+        view: restoreWorkSpaceView(documentKey, service !== null),
+      };
+    return snapshot.open !== open || snapshot.documentId !== documentId
+      ? { ...snapshot, open, documentId }
+      : snapshot;
+  }, [snapshot, documentKey, documentId, open, service]);
+  useLayoutEffect(() => {
+    setPresentation(presentation);
+  }, [presentation, setPresentation]);
   const view = presentation.view;
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
     // Only the published recovery can restore a failed canvas prompt.
     service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
   }, [documentKey, service, view]);
-  const setView = useCallback((view: WorkSpaceView) => {
-    setPresentation((current) => ({ ...current, view }));
-  }, []);
+  const setView = useCallback(
+    (view: WorkSpaceView) => {
+      setPresentation((current) => ({ ...current, view }));
+    },
+    [setPresentation],
+  );
   const publishView = useCallback(
     (admission: WorkSpacePresentation, view: WorkSpaceView) => {
       setPresentation((current) =>
         current === admission && current.open ? { ...current, view } : current,
       );
     },
-    [],
+    [setPresentation],
   );
   const catalog = service ? modelsQuery.data : undefined;
   const catalogFailed = modelsQuery.isError;
@@ -292,6 +293,7 @@ export function useWorkSpaceValue({
     presentation,
     setView,
     publishView,
+    setPresentation,
   ]);
 }
 

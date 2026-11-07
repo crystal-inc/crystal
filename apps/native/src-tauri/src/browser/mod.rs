@@ -81,23 +81,31 @@ pub async fn browser_update_view(
     id: String,
     rect: BrowserRect,
     visible: bool,
+    page_zoom: Option<f64>,
     occlusions: Option<Vec<BrowserOcclusion>>,
 ) -> Result<(), String> {
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        return on_main(webview.app_handle(), move || match occlusions {
-            Some(overlays) if !overlays.is_empty() => {
-                macos::update_view_with_occlusions(&id, rect, visible, &overlays)
+        return on_main(webview.app_handle(), move || {
+            let overlays = occlusions.as_deref().unwrap_or_default();
+            match (page_zoom, overlays) {
+                (None, []) => macos::update_view(&id, rect, visible),
+                _ => macos::update_view_with_occlusions(
+                    &id,
+                    rect,
+                    visible,
+                    overlays,
+                    page_zoom.unwrap_or(1.),
+                ),
             }
-            _ => macos::update_view(&id, rect, visible),
         })
         .await;
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (id, rect, visible, occlusions);
+        let _ = (id, rect, visible, occlusions, page_zoom);
         Err("Embedded browsing is available on macOS".into())
     }
 }

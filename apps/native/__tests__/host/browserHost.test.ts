@@ -129,6 +129,20 @@ describe('native browser session', () => {
       visible: true,
     });
   });
+  it('passes the Space preview scale to the native browser', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'space' });
+    await session.readiness;
+    const rect = { x: 0, y: 50, width: 200, height: 150 };
+    await session.updateView({ ...rect, contentScale: 0.25 }, true);
+    expect(native.invoke).toHaveBeenCalledWith('browser_update_view', {
+      id: 'space',
+      occlusions: [],
+      rect,
+      visible: true,
+      pageZoom: 0.25,
+    });
+  });
   it('hands valid popup addresses and the address shortcut to its owner while rejecting invalid native events', async () => {
     const native = transport();
     const opened = vi.fn();

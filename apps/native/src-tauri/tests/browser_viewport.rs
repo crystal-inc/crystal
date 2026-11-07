@@ -234,6 +234,24 @@ fn main() {
         let value = result.lock().unwrap().take().unwrap();
         value
     };
+    let miniature = BrowserRect {
+        x: 10.,
+        y: 10.,
+        width: 200.,
+        height: 150.,
+        bottom_corner_radius: 0.,
+    };
+    native::update_view_with_occlusions("live", miniature, true, &[], 0.25).unwrap();
+    assert_eq!(
+        evaluate("return [innerWidth,innerHeight,matchMedia('(min-width: 700px)').matches]"),
+        serde_json::json!([800, 600, true]),
+        "a scaled Space browser keeps its full-size viewport and media queries"
+    );
+    native::update_view(
+        "live",
+        BrowserRect { width: 800., height: 600., ..miniature },
+        true,
+    ).unwrap();
     evaluate(
         r#"document.body.innerHTML='<div id=unique></div><i class=match></i><i class=match></i>';document.head.insertAdjacentHTML('beforeend','<style>html,body{margin:0;height:2400px;background:blue}#unique{position:absolute;top:1000px;left:0;width:100%;height:600px;background:lime}</style>');window.captureState=89;scrollTo({top:860,behavior:"instant"});return true;"#,
     );
@@ -281,6 +299,52 @@ fn main() {
     let user = decode(capture_raw(options(serde_json::json!({"viewport":"user"}))).unwrap());
     assert_eq!(user.size(), CGSize::new(800., 600.));
     assert_restored();
+    let container = unsafe { guest.superview() }.unwrap();
+    let pane = BrowserRect {
+        x: 0.,
+        y: 0.,
+        width: 800.,
+        height: 600.,
+        bottom_corner_radius: 0.,
+    };
+    window.makeKeyAndOrderFront(None);
+    window.makeFirstResponder(Some(&main));
+    let responder = window.firstResponder().unwrap();
+    let was_key = window.isKeyWindow();
+    native::update_view("live", pane, false).unwrap();
+    evaluate("document.getElementById('unique').style.background='red';return true;");
+    for (options, size) in [
+        (BrowserScreenshotOptions::default(), CGSize::new(1440., 900.)),
+        (
+            options(serde_json::json!({"viewport":"user"})),
+            CGSize::new(800., 600.),
+        ),
+    ] {
+        let tucked = decode(capture_raw(options).unwrap());
+        assert_eq!(tucked.size(), size);
+        let color = tucked
+            .colorAtX_y(tucked.pixelsWide() / 2, tucked.pixelsHigh() / 2)
+            .unwrap();
+        assert_eq!(
+            [color.redComponent(), color.greenComponent(), color.blueComponent()],
+            [1., 0., 0.],
+            "a hidden pane captures fresh pixels from its scrolled live document"
+        );
+    }
+    assert!(container.isHidden());
+    assert!(std::ptr::eq(
+        &*unsafe { guest.superview() }.unwrap(),
+        &*container
+    ));
+    assert!(std::ptr::eq(
+        &*window.firstResponder().unwrap(),
+        &*responder
+    ));
+    assert_eq!(window.isKeyWindow(), was_key);
+    assert_restored();
+    evaluate("document.getElementById('unique').style.background='';return true;");
+    native::update_view("live", pane, true).unwrap();
+    window.orderOut(None);
     for (selector, error) in [
         (".match", "found 2"),
         (".missing", "found 0"),

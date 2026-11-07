@@ -7,12 +7,15 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import type {
   BrowserExecute,
   BrowserOpenPlacement,
   BrowserPage,
+  CodeProject,
 } from '@repo/api-contracts';
+import type { LocalAiHost } from '@/platform/ClientHost';
 import { afterEach, expect, it, vi } from 'vitest';
 import { __resetForMeasurement } from '@/testing';
 import { getClientHost } from '@/platform';
@@ -27,6 +30,7 @@ import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabAc
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
+import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import type { WorkspaceRealtimeOpenDocument } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -76,7 +80,13 @@ it('adds agent Browser tabs to the chosen pane in the active Space', async () =>
   });
   let execute: BrowserExecute | undefined;
   function BrowserTool() {
-    execute = useBrowserTool(useWorkspaceDoc());
+    const browser = useBrowserTool(useWorkspaceDoc());
+    useMountEffect(() => {
+      execute = browser;
+      return () => {
+        execute = undefined;
+      };
+    });
     return null;
   }
   const open = async (
@@ -169,6 +179,7 @@ it('captures each visible Space panel for the agent without using focus as its t
   expect(captured).toHaveBeenLastCalledWith({
     pageId: null,
     selectedIds: [],
+    mode: 'design',
     space: {
       id: expect.any(String),
       panes: [
@@ -1209,7 +1220,7 @@ it('moves a page already in the Space from the top bar into the third panel', as
   } finally {
     ownStrip.mockRestore();
   }
-  drag(460, 570, 'below', false);
+  drag(390, 570, 'below', false);
   expect(screen.queryByRole('region', { name: 'Pane 3' })).toBeNull();
   expect(within(pane(1)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
   drag(685, 480, 'below', true);
@@ -1414,3 +1425,383 @@ it('fills and moves independent tabs, restores the Space and adds splits one at 
     await within(pane(1)).findByRole('tab', { name: 'Page 3' }),
   ).toBeTruthy();
 });
+
+it.each([1, 2, 3])(
+  'keeps all %i Space panes mounted when swapping the app and the PiP',
+  async (count) => {
+    const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+    documents.push(doc);
+    doc.addPage('Sketches');
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    measuredSplitGeometry();
+    render(persistedProduct([doc], { primaryLayout: true }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Add new space' }),
+    );
+    if (count === 1)
+      fireEvent.click(
+        within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+      );
+    if (count === 3)
+      fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
+    fireEvent.click(within(pane(1)).getByRole('button', { name: 'Sketches' }));
+    const panes = Array.from({ length: count }, (_, index) => pane(index + 1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Code' }));
+    const preview = screen.getByRole('region', { name: 'Space preview' });
+    const getPanes = () => [
+      ...preview.querySelectorAll('[data-panel-space-pane]'),
+    ];
+    const group = preview.querySelector<HTMLElement>(
+      '[data-code-canvas-group]',
+    )!;
+    const previewScale = group.style.transform;
+    expect(getPanes()).toHaveLength(count);
+    panes.forEach((panel, index) => expect(getPanes()[index]).toBe(panel));
+    expect(previewScale).toMatch(/^scale\(0\./);
+
+    fireEvent.click(
+      within(preview).getByRole('button', { name: 'Show Space' }),
+    );
+    expect(screen.getByRole('region', { name: 'Main Space' })).toBe(preview);
+    await waitFor(() => expect(group.style.transform).toBe(''));
+    panes.forEach((panel, index) => expect(getPanes()[index]).toBe(panel));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show app' }));
+    expect(screen.getByRole('region', { name: 'Space preview' })).toBe(preview);
+    await waitFor(() => expect(group.style.transform).toBe(previewScale));
+    panes.forEach((panel, index) => expect(getPanes()[index]).toBe(panel));
+  },
+);
+
+it.each([true, false])(
+  'changes the Design surface while keeping the app side (connected=%s)',
+  async (connected) => {
+    const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+    documents.push(doc);
+    doc.addPage('Sketches');
+    const [first, sketches] = doc.getPages();
+    const canvas = {
+      kind: 'canvas' as const,
+      workspaceId: doc.id,
+      pageId: first!.id,
+    };
+    createEditorTabsStorage('test-user').write({
+      tabs: [
+        { id: 'first', title: first!.name, resource: canvas },
+        {
+          id: 'sketches',
+          title: 'Sketches',
+          resource: { ...canvas, pageId: sketches!.id },
+        },
+        ...['Review', 'Reference'].map((name) => ({
+          id: name,
+          title: name,
+          resource: {
+            kind: 'split' as const,
+            splitId: name,
+            primary: canvas,
+            mainSide: 'left' as const,
+            panelSpace: true as const,
+          },
+        })),
+      ],
+      activeTabId: 'first',
+    });
+    const project: CodeProject = {
+      id: 'app',
+      name: 'App',
+      workspaceId: doc.id,
+      ...(connected ? { connected: true } : {}),
+      status: 'ready',
+      directory: '/projects/app',
+      runtime: {
+        phase: 'ready',
+        attemptId: 'app-preview',
+        url: 'http://localhost:4173',
+        step: null,
+        error: null,
+        logs: '',
+        pid: null,
+        processGroupId: null,
+        logFile: null,
+      },
+    };
+    const codeProject = vi.fn<NonNullable<LocalAiHost['codeProject']>>(
+      async (_workspace, input) => {
+        if (input.action === 'list') {
+          const { id, name, directory, connected, workspaceId } = project;
+          return {
+            projects: [{ id, name, directory, connected, workspaceId }],
+          };
+        }
+        if (input.action === 'get' && input.projectId === project.id)
+          return { project };
+        throw new Error(`Unexpected project action: ${input.action}`);
+      },
+    );
+    if (!connected)
+      createEditorSpaceStorage('test-user').write({
+        version: 1,
+        panes: [
+          {
+            id: 'space-1',
+            anchor: 'split:Review',
+            hidden: false,
+            activeViewId: 'design-project',
+            tabs: [
+              {
+                descriptor: {
+                  viewId: 'design-project',
+                  paneId: 'space-1',
+                  resource: { kind: 'browser', key: 'design-project' },
+                },
+                title: 'App',
+                viewState: {
+                  url: null,
+                  workspaceId: doc.id,
+                  codeProject: { id: project.id, name: project.name },
+                },
+              },
+            ],
+          },
+        ],
+        layout: { shares: { main: 1 }, maximizedPaneId: null },
+        mainViews: [],
+      });
+    let browserTool: BrowserExecute | undefined;
+    let showProject:
+      | ((project: CodeProject, signal: AbortSignal) => void)
+      | undefined;
+    const host = getClientHost();
+    const localAi: LocalAiHost = {
+      bindPrincipal: async () => {},
+      deviceId: async () => 'device',
+      publicKey: async () => 'key',
+      signDeviceChallenge: async () => 'signature',
+      discover: async () => ({ models: [], diagnostics: [] }),
+      async *execute() {},
+      acknowledge: async () => {},
+      status: async () => null,
+      dispose: async () => {},
+      codeProject,
+      registerCodeProjectWorkspace(_workspace, _principal, open) {
+        showProject = open;
+        return () => {
+          showProject = undefined;
+        };
+      },
+      registerBrowserWorkspace(_workspace, _principal, execute) {
+        browserTool = execute;
+        return () => {
+          browserTool = undefined;
+        };
+      },
+    };
+    vi.mocked(getClientHost).mockReturnValue({ ...host, localAi });
+    const { create, close, restore } =
+      installEmbeddedBrowserFixture(getClientHost());
+    restoreBrowser = restore;
+    const createGuest = create.getMockImplementation()!;
+    create.mockImplementation((options) => {
+      const guest = createGuest(options);
+      const snapshot = {
+        ...guest.getSnapshot(),
+        documentId: 1,
+        title: options.initialUrl
+          ? new URL(options.initialUrl).hostname
+          : guest.getSnapshot().title,
+      };
+      return {
+        ...guest,
+        getSnapshot: () => snapshot,
+        screenshot: async () => ({
+          mediaType: 'image/png',
+          base64: 'iVBORw0KGgo=',
+        }),
+      };
+    });
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    measuredSplitGeometry();
+    render(persistedProduct([doc], { primaryLayout: true }));
+
+    const code = await screen.findByRole('button', { name: 'Code' });
+    fireEvent.click(code);
+    const app = screen.getByRole('region', { name: 'App pane' });
+    const appContent = (surface: HTMLElement) =>
+      connected
+        ? within(surface).findByLabelText('Browser')
+        : within(surface).findByText('Start a project');
+    const projectView = await appContent(app);
+    const bounds = app.style.cssText;
+    const select = (name: string) => {
+      const tab = screen.getByRole('tab', { name });
+      fireEvent.click(tab);
+      expect(tab.getAttribute('aria-selected')).toBe('true');
+      expect(code.getAttribute('aria-pressed')).toBe('true');
+    };
+
+    select('Sketches');
+    expect(screen.getByRole('region', { name: 'Canvas preview' })).toBeTruthy();
+    select('Review');
+    const spacePreview = screen.getByRole('region', { name: 'Space preview' });
+    expect(spacePreview.contains(pane(1))).toBe(true);
+    if (!connected) await within(spacePreview).findByLabelText('Browser');
+    expect(await appContent(app)).toBe(projectView);
+    expect(app.style.cssText).toBe(bounds);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Space' }));
+    const pip = screen.getByRole('region', { name: 'App preview' });
+    expect(pip).toBe(app);
+    await waitFor(() => expect(pip.style.cssText).not.toBe(bounds));
+    select('Reference');
+    expect(
+      screen.getByRole('region', { name: 'Main Space' }).contains(pane(1)),
+    ).toBe(true);
+    select('Sketches');
+    expect(
+      screen.getByRole('region', { name: 'Main canvas pane' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'App preview' })).toBe(app);
+    expect(await appContent(app)).toBe(projectView);
+    expect(create).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    if (!connected) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show app' }));
+      select('Review');
+      const designPreview = screen.getByRole('region', {
+        name: 'Space preview',
+      });
+      const spaceBrowser = within(designPreview).getByLabelText('Browser');
+      act(() => create.mock.calls[0]![0].onOpenUrl?.('https://popup.example/'));
+      const strip = within(app).getByRole('tablist', {
+        name: 'Code preview tabs',
+      });
+      await waitFor(() =>
+        expect(
+          within(strip)
+            .getByRole('tab', { name: 'popup.example' })
+            .getAttribute('aria-selected'),
+        ).toBe('true'),
+      );
+      expect(designPreview.contains(spaceBrowser)).toBe(true);
+      expect(within(strip).getAllByRole('tab')).toHaveLength(2);
+      return;
+    }
+
+    expect(browserTool).toBeDefined();
+    expect(showProject).toBeDefined();
+    act(() => showProject!(project, new AbortController().signal));
+    expect(
+      screen
+        .getByRole('tab', { name: 'Sketches' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(await appContent(app)).toBe(projectView);
+    expect(create).toHaveBeenCalledOnce();
+    let pending!: ReturnType<BrowserExecute>[];
+    act(() => {
+      pending = [
+        browserTool!({ action: 'open', url: 'https://one.example/' }, 'one'),
+        browserTool!({ action: 'open', url: 'https://two.example/' }, 'two'),
+      ];
+    });
+    await Promise.all(pending);
+    expect(screen.getByRole('region', { name: 'App preview' })).toBe(app);
+    expect(within(app).queryByRole('tablist')).toBeNull();
+    expect(
+      screen
+        .getByRole('tab', { name: 'Sketches' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    const listed = await browserTool!({ action: 'list' }, 'list');
+    expect(listed.result).toMatchObject({
+      views: expect.arrayContaining([
+        expect.objectContaining({ viewId: 'browser:one', selected: false }),
+        expect.objectContaining({ viewId: 'browser:two', selected: true }),
+      ]),
+    });
+
+    act(() => showProject!(project, new AbortController().signal));
+    fireEvent.click(screen.getByRole('button', { name: 'Show app' }));
+    const strip = within(app).getByRole('tablist', {
+      name: 'Code preview tabs',
+    });
+    expect(
+      within(strip)
+        .getByRole('tab', { name: 'App' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(create).toHaveBeenCalledTimes(3);
+    fireEvent.click(within(strip).getByRole('tab', { name: 'one.example' }));
+    select('Review');
+    expect(
+      within(strip)
+        .getByRole('tab', { name: 'one.example' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(close).not.toHaveBeenCalled();
+    const captured = await browserTool!(
+      { action: 'screenshot', viewId: 'browser:two' },
+      'capture',
+    );
+    expect(captured.result).toMatchObject({
+      viewId: 'browser:two',
+      visible: false,
+    });
+
+    fireEvent.click(
+      within(strip).getByRole('button', { name: 'Close one.example' }),
+    );
+    expect(
+      within(strip)
+        .getByRole('tab', { name: 'two.example' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    const projectTab = within(strip).getByRole('tab', { name: 'App' });
+    fireEvent.click(projectTab);
+    expect(projectTab.getAttribute('aria-selected')).toBe('true');
+    expect(close).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledTimes(3);
+
+    let placed!: ReturnType<BrowserExecute>;
+    act(() => {
+      placed = browserTool!(
+        {
+          action: 'open',
+          url: 'https://three.example/',
+          placement: 'right',
+        },
+        'explicit-space-browser',
+      );
+    });
+    await expect(placed).resolves.toMatchObject({
+      result: {
+        viewId: 'browser:explicit-space-browser',
+        visible: true,
+      },
+      image: { mediaType: 'image/png', base64: 'iVBORw0KGgo=' },
+    });
+    const designPreview = screen.getByRole('region', {
+      name: 'Space preview',
+    });
+    expect(within(designPreview).queryByLabelText('Browser')).toBeNull();
+    expect(within(strip).getAllByRole('tab')).toHaveLength(3);
+    expect(
+      within(strip)
+        .getByRole('tab', { name: 'three.example' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(
+      within(strip)
+        .getByRole('tab', { name: 'two.example' })
+        .getAttribute('aria-selected'),
+    ).toBe('false');
+    expect(projectTab.getAttribute('aria-selected')).toBe('false');
+    expect(create).toHaveBeenCalledTimes(4);
+    expect(close).toHaveBeenCalledOnce();
+  },
+);

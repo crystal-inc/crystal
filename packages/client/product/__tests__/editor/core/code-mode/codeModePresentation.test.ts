@@ -3,12 +3,14 @@ import { it as property } from '@fast-check/vitest';
 import fc from 'fast-check';
 import { createCodeModePresentation } from '@/features/editor/core/code-mode/codeModePresentation';
 import {
-  clampPipRect,
   fitPipViewport,
   PIP_ANCHORS,
+} from '@/features/editor/core/code-mode/codeModeGeometry';
+import {
+  clampPipRect,
   nearestPipAnchor,
   resolvePipRect,
-} from '@/features/editor/core/code-mode/codeModeGeometry';
+} from '@/shared/picture-in-picture/pipGeometry';
 
 const bounds = {
   application: { x: 0, y: 0, width: 1200, height: 800 },
@@ -40,7 +42,11 @@ describe('code mode presentation', () => {
       expect(PIP_ANCHORS).toContain(anchor);
       expect(resolvePipRect(anchor, bounds, expected)).toEqual(expected);
       expect(
-        nearestPipAnchor({ ...expected, x: x + 4, y: y - 6 }, bounds),
+        nearestPipAnchor(
+          { ...expected, x: x + 4, y: y - 6 },
+          bounds,
+          PIP_ANCHORS,
+        ),
       ).toBe(anchor);
       const owner = createCodeModePresentation();
       owner.setBounds(bounds);
@@ -102,9 +108,11 @@ describe('code mode presentation', () => {
 
   it.each([
     { offset: 16, expectedX: 412 },
-    { offset: 17, expectedX: 429 },
+    { offset: 17, expectedX: 412 },
+    { offset: 32, expectedX: 412 },
+    { offset: 33, expectedX: 445 },
   ])(
-    'only snaps within 16px of a parking point (%j)',
+    'only snaps within 32px of a parking point (%j)',
     ({ offset, expectedX }) => {
       const owner = createCodeModePresentation();
       owner.setBounds(bounds);
@@ -191,4 +199,51 @@ it('swaps the Code screens without changing mode or the parked PiP rect', () => 
   owner.swapScreens();
   expect(owner.getMainScreen()).toBe('app');
   expect(owner.getCanvasRect()).toBe(pip);
+});
+
+it.each(['left', 'right'] as const)(
+  'tucks the PiP completely past the %s edge and restores it after a resize',
+  (edge) => {
+    const owner = createCodeModePresentation();
+    owner.setBounds(bounds);
+    owner.setMode('code');
+    owner.move({ x: edge === 'left' ? 12 : 888, y: 170 });
+    owner.park(edge);
+    expect(owner.getTuckedEdge()).toBe(edge);
+    expect(owner.getCanvasRect()).toMatchObject({
+      x: edge === 'left' ? -300 : 1200,
+      y: 170,
+    });
+    expect(owner.getMainScreen()).toBe('app');
+    owner.setBounds({
+      ...bounds,
+      application: { x: 20, y: 30, width: 700, height: 500 },
+    });
+    expect(owner.getCanvasRect().x).toBe(edge === 'left' ? -280 : 720);
+    owner.revealPip();
+    expect(owner.getTuckedEdge()).toBeNull();
+    expect(owner.getMainScreen()).toBe('app');
+    expect(owner.getCanvasRect()).toMatchObject({
+      x: edge === 'left' ? 32 : 408,
+      y: 170,
+    });
+  },
+);
+
+it('tucks on release only after more than half the PiP has crossed the right edge', () => {
+  const owner = createCodeModePresentation();
+  owner.setBounds(bounds);
+  owner.setMode('code');
+  owner.move({ x: 1050, y: 150 });
+  expect(owner.getCanvasRect().x).toBe(1050);
+  owner.park();
+  expect(owner.getTuckedEdge()).toBeNull();
+  expect(owner.getCanvasRect().x).toBe(888);
+
+  owner.move({ x: 1051, y: 150 });
+  expect(owner.getCanvasRect().x).toBe(1051);
+  expect(owner.getTuckedEdge()).toBeNull();
+  owner.park();
+  expect(owner.getTuckedEdge()).toBe('right');
+  expect(owner.getCanvasRect().x).toBe(1200);
 });

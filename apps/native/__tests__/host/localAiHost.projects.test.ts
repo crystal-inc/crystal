@@ -597,6 +597,7 @@ it('publishes account catalogue changes for project mutations, excluding reads a
             },
           ],
         };
+      if (input.action === 'detach') return { projects: [] };
       if (input.action === 'release')
         return { released: true, retained: false };
       if (input.action === 'reserve')
@@ -620,6 +621,10 @@ it('publishes account catalogue changes for project mutations, excluding reads a
   for (const input of [
     { action: 'create', name: 'Created' },
     { action: 'attach', directory: project.directory },
+    { action: 'connect_folder', directory: project.directory },
+    { action: 'set_main', projectId: project.id },
+    { action: 'refresh_repository', projectId: project.id },
+    { action: 'detach', projectId: project.id },
     {
       action: 'clone_source',
       source: { kind: 'url', url: 'https://github.com/crystal-inc/app.git' },
@@ -629,7 +634,7 @@ it('publishes account catalogue changes for project mutations, excluding reads a
   ] satisfies CodeProjectLocalInput[])
     await host.codeProject!('workspace', input, crypto.randomUUID());
   expect(listener.mock.calls).toEqual(
-    Array.from({ length: 5 }, () => ['user-1']),
+    Array.from({ length: 9 }, () => ['user-1']),
   );
   stop();
   await host.codeProject!(
@@ -637,7 +642,7 @@ it('publishes account catalogue changes for project mutations, excluding reads a
     { action: 'attach', directory: project.directory },
     'after-unsubscribe',
   );
-  expect(listener).toHaveBeenCalledTimes(5);
+  expect(listener).toHaveBeenCalledTimes(9);
   host.onCodeProjectsChanged!(listener);
   await host.dispose();
   expect(() => host.onCodeProjectsChanged!(listener)).toThrow('DISPOSED');
@@ -656,7 +661,7 @@ it('invalidates metadata after an agent project mutation receipt, but not agent 
   host.onCodeProjectsChanged!(changed);
   for (const input of [
     { action: 'get', projectId: project.id },
-    { action: 'attach', directory: project.directory },
+    { action: 'refresh_repository', projectId: project.id },
   ] satisfies CodeProjectInput[]) {
     await drain(host, {
       ...assignment,

@@ -13,7 +13,6 @@ export interface CodeProjectReference {
 export interface CodePreviewSnapshot {
   readonly project: CodeProject | null;
   readonly runtime: CodeProjectPreviewState;
-  readonly recoverySessionId: string | null;
   readonly recovery:
     | 'pending'
     | 'running'
@@ -25,10 +24,10 @@ export type PreviewRecoveryStart = (
   project: CodeProjectReference,
   snapshot: CodePreviewSnapshot,
   signal: AbortSignal,
-) => Promise<string | null>;
+  onStarted: () => void,
+) => Promise<boolean>;
 export interface PreviewRecovery {
   start: PreviewRecoveryStart;
-  open(sessionId: string): void;
 }
 const idle = (): CodeProjectPreviewState => ({
   phase: 'idle',
@@ -42,7 +41,7 @@ const idle = (): CodeProjectPreviewState => ({
   logFile: null,
 });
 
-/** Account-owned live preview observations. Only leased tabs retain entries; processes live in the helper. */
+/** Account-owned live preview observations. Leased tabs and active setup tasks retain entries; processes live in the helper. */
 export function createCodeProjectPreviews(
   execute?: (
     workspaceId: string,
@@ -62,7 +61,6 @@ export function createCodeProjectPreviews(
       project: null,
       runtime: idle(),
       recovery: undefined,
-      recoverySessionId: null,
     };
     let leases = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -93,23 +91,31 @@ export function createCodeProjectPreviews(
       work = undefined;
     };
     let recovery: AbortController | undefined;
+    let recoveryStarted = false;
     const cancelRecovery = () => {
       const pending = recovery;
       recovery = undefined;
+      recoveryStarted = false;
       pending?.abort();
     };
     let recoveryClaimed = false;
     let initialStart = true;
     let cancelled = false;
+    const releaseIfUnused = () => {
+      if (signal.aborted || leases > 0 || recoveryStarted) return;
+      cancelRecovery();
+      fenceWork();
+      controller.abort();
+      listeners.clear();
+      entries.delete(JSON.stringify([ref.workspaceId, ref.id]));
+    };
     const publish = (next: CodePreviewSnapshot) => {
       if (signal.aborted) return;
-      if (
-        next.runtime.phase !== 'failed' ||
-        next.runtime.attemptId !== state.runtime.attemptId
-      ) {
-        cancelRecovery();
-        if (!recoveryClaimed)
-          next = { ...next, recovery: undefined, recoverySessionId: null };
+      if (next.runtime.phase !== 'failed') {
+        if (!recoveryStarted) cancelRecovery();
+        next = { ...next, recovery: undefined };
+      } else if (recoveryStarted && next.recovery === undefined) {
+        next = { ...next, recovery: 'running' };
       }
       state = next;
       for (const listener of listeners) listener();
@@ -145,37 +151,54 @@ export function createCodeProjectPreviews(
         return;
       const current = new AbortController();
       const active = AbortSignal.any([signal, current.signal]);
-      const attemptId = state.runtime.attemptId;
       recovery = current;
-      const isCurrentRecovery = () =>
-        recovery === current &&
-        !active.aborted &&
-        state.runtime.attemptId === attemptId &&
-        state.runtime.phase === 'failed';
+      const isCurrentRecovery = () => recovery === current && !active.aborted;
       if (state.recovery === undefined)
         publish({ ...state, recovery: 'pending' });
       try {
         active.throwIfAborted();
-        const sessionId = await handler.start(ref, state, active);
+        const ran = await handler.start(ref, state, active, () => {
+          if (!isCurrentRecovery()) return;
+          recoveryStarted = true;
+          if (state.runtime.phase === 'failed')
+            publish({ ...state, recovery: 'running' });
+        });
         if (!isCurrentRecovery()) return;
-        if (sessionId) recoveryClaimed = true;
-        if (sessionId || state.recovery !== 'unavailable')
-          publish({
-            ...state,
-            recovery: sessionId ? 'running' : 'unavailable',
-            recoverySessionId: sessionId,
-          });
+        if (ran) {
+          recoveryClaimed = true;
+          // The turn can finish between polls. Read its preview result before reporting a failure.
+          const project = await request(
+            { action: 'get', projectId: ref.id },
+            active,
+          );
+          if (!isCurrentRecovery()) return;
+          if (
+            project.runtime &&
+            ['starting', 'waiting', 'ready'].includes(project.runtime.phase)
+          ) {
+            publish({ ...state, project, runtime: project.runtime });
+            return;
+          }
+        }
+        if (state.runtime.phase === 'failed')
+          publish({ ...state, recovery: ran ? 'failed' : 'unavailable' });
       } catch {
         if (!isCurrentRecovery()) return;
         recoveryClaimed = true;
-        publish({ ...state, recovery: 'failed' });
+        if (state.runtime.phase === 'failed')
+          publish({ ...state, recovery: 'failed' });
       } finally {
-        if (recovery === current) recovery = undefined;
+        if (recovery === current) {
+          recovery = undefined;
+          recoveryStarted = false;
+          releaseIfUnused();
+        }
       }
     };
     const refresh = async (active: AbortSignal) => {
+      let project: CodeProject | null = null;
       try {
-        let project = await request(
+        project = await request(
           { action: 'get', projectId: ref.id },
           active,
         );
@@ -220,6 +243,7 @@ export function createCodeProjectPreviews(
         if (!active.aborted && !cancelled)
           publish({
             ...state,
+            project,
             runtime: {
               ...state.runtime,
               phase: 'failed',
@@ -257,8 +281,7 @@ export function createCodeProjectPreviews(
       },
       /** Explicit opening may start a stopped project; background observations never do. */
       open() {
-        if (signal.aborted) return;
-        cancelRecovery();
+        if (signal.aborted || recovery) return;
         fenceWork();
         initialStart = true;
         cancelled = false;
@@ -285,26 +308,17 @@ export function createCodeProjectPreviews(
           leases--;
           if (leases === 0) {
             clearTimeout(timer);
-            queueMicrotask(() => {
-              if (leases > 0) return;
-              controller.abort();
-              listeners.clear();
-              entries.delete(JSON.stringify([ref.workspaceId, ref.id]));
-            });
+            queueMicrotask(releaseIfUnused);
           }
         };
       },
       recover,
-      openRecovery() {
-        const handler = recoveries.get(ref.workspaceId);
-        if (handler && state.recoverySessionId)
-          handler.open(state.recoverySessionId);
-      },
       async retry() {
         if (signal.aborted) return;
         cancelled = false;
         initialStart = true;
-        // One recovery chat per opened project. Agent-controlled retries stay in that chat.
+        cancelRecovery();
+        recoveryClaimed = false;
         fenceWork();
         publish({ ...state, runtime: { ...idle(), phase: 'starting' } });
         poll();
@@ -313,6 +327,8 @@ export function createCodeProjectPreviews(
         if (signal.aborted) return;
         cancelled = true;
         initialStart = false;
+        cancelRecovery();
+        recoveryClaimed = false;
         fenceWork();
         const current = beginWork();
         publish({

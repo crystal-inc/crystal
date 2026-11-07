@@ -142,6 +142,8 @@ export interface BrowserViewRect {
    * native guest draws above the DOM, so nothing in the page can clip it.
    */
   readonly bottomCornerRadius?: number;
+  /** Keeps the guest's CSS viewport at its logical size in a scaled pane. */
+  readonly contentScale?: number;
 }
 
 /** What the picker's in-page action pill asks the editor to do with the selection. */

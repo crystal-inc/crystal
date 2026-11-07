@@ -25,11 +25,12 @@ interface BrowserEditor {
   getPanes(): readonly EditorPane[];
   getContents(workspaceKey?: string): readonly EditorPaneContent[];
   getVisibleContents(): readonly EditorPaneContent[];
+  getPresentedContent?(): EditorPaneContent | null;
   getAnchor(): string | null;
   getMainAnchor(): string | null;
   getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
-  getBrowserOpenTarget(placement: BrowserOpenPlacement): {
+  getBrowserOpenTarget(placement?: BrowserOpenPlacement): {
     paneId: string;
     open(content: EditorPaneContent): boolean;
   };
@@ -82,7 +83,10 @@ export function createBrowserToolExecution(deps: {
       };
     }
     const visible = editor.getVisibleContents().includes(tab);
-    const selected = visible || pane?.activeViewId === viewId;
+    const selected =
+      visible ||
+      editor.getPresentedContent?.() === tab ||
+      pane?.activeViewId === viewId;
     return {
       viewId: tab.adapter.descriptor.viewId,
       url: state.url,
@@ -134,7 +138,7 @@ export function createBrowserToolExecution(deps: {
     let created = false;
     if (input.action === 'open' && !input.viewId && !tab) {
       const target = editor.tabsOwned
-        ? editor.getBrowserOpenTarget(input.placement ?? 'right')
+        ? editor.getBrowserOpenTarget(input.placement)
         : undefined;
       tab = deps.create(url!, id, target?.paneId ?? 'side') ?? undefined;
       if (!tab)
@@ -203,9 +207,13 @@ export function createBrowserToolExecution(deps: {
           }, maxWaitMs);
         done();
       });
+    const canCaptureInPlace =
+      input.action === 'screenshot' && browser.getSession() !== null;
     const reveal =
       (created && editor.tabsOwned) ||
-      !editor.getVisibleContents().includes(owned);
+      (!canCaptureInPlace &&
+        editor.getPresentedContent?.() !== owned &&
+        !editor.getVisibleContents().includes(owned));
     if (reveal && !editor.revealSpaceView(id)) {
       const pane = paneFor(owned);
       if (!pane || !isCurrentPane(pane))

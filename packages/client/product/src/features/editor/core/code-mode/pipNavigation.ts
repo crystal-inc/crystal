@@ -92,7 +92,7 @@ export function connectPipNavigation(
     activationBlocked = false;
     click = null;
     moving = false;
-    clearHover();
+    // Like the native canvas, a plain press keeps hover until a drag or pan begins.
     if (!(event.button === 1 || (event.button === 0 && space))) {
       if (event.button === 0) {
         const box = element.getBoundingClientRect();
@@ -110,6 +110,7 @@ export function connectPipNavigation(
       }
       return;
     }
+    clearHover();
     activationBlocked = true;
     selection?.cancelClick?.();
     if (!canPan) {
@@ -188,6 +189,10 @@ export function connectPipNavigation(
     pointer = null;
     clearHover();
     release(true);
+  };
+  const lostCapture = () => {
+    // Pointerup releases capture before click; only an unfinished gesture cancels.
+    if (click || pan || moving) cancel();
   };
   const reset = () => {
     setSpace(false);
@@ -282,7 +287,7 @@ export function connectPipNavigation(
   element.addEventListener('wheel', wheel, { passive: false });
   element.addEventListener('focusout', focusout);
   element.addEventListener('pointerleave', leave);
-  element.addEventListener('lostpointercapture', cancel);
+  element.addEventListener('lostpointercapture', lostCapture);
   window.addEventListener('pointermove', move, true);
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', cancel);
@@ -322,7 +327,7 @@ export function connectPipNavigation(
       element.removeEventListener('wheel', wheel);
       element.removeEventListener('focusout', focusout);
       element.removeEventListener('pointerleave', leave);
-      element.removeEventListener('lostpointercapture', cancel);
+      element.removeEventListener('lostpointercapture', lostCapture);
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', cancel);

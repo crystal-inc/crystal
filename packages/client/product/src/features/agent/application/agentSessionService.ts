@@ -79,7 +79,11 @@ export interface AgentSessionService {
   /** Whether a message for this document may carry attachments (the on-device agent takes none). */
   attachmentsAvailable?(documentId: string): boolean;
   createSession(
-    input: Readonly<{ documentId: string; model: AgentSessionModelOption }>,
+    input: Readonly<{
+      documentId: string;
+      model: AgentSessionModelOption;
+      purpose?: import('@repo/api-contracts').AgentSessionPurpose;
+    }>,
   ): Promise<AgentSessionSummary>;
   sendMessage(
     input: Readonly<{
@@ -213,6 +217,7 @@ export function createAgentSessionService(
     mutationGuards.get(request)?.();
   };
   const sessionRequests = new Map<string, AgentRequestCapture>();
+  const backgroundSessions = new Set<string>();
   const pendingSends = new Map<string, Set<Promise<boolean>>>();
   const unresolvedSessions = new Set<string>();
   const turnRecoveries = new Map<
@@ -308,6 +313,7 @@ export function createAgentSessionService(
   let activeSignal: AbortSignal | undefined;
   const clearCaptured = () => {
     sessionRequests.clear();
+    backgroundSessions.clear();
     readerRequests.clear();
     pendingSends.clear();
     unresolvedSessions.clear();
@@ -797,7 +803,7 @@ export function createAgentSessionService(
     return connectedModelChoice(model, request);
   };
   const createSession = async (
-    { documentId, model }: Parameters<AgentSessionService['createSession']>[0],
+    { documentId, model, purpose }: Parameters<AgentSessionService['createSession']>[0],
     request: AgentRequestCapture,
   ): Promise<AgentSessionSummary> => {
     assertMutation(request);
@@ -805,11 +811,13 @@ export function createAgentSessionService(
     const created = await request.api.agent.createSession({
       documentId,
       model: choice instanceof Promise ? await choice : choice,
+      ...(purpose ? { purpose } : {}),
     });
     assertMutation(request);
     sessionRequests.set(created.sessionId, request);
     sessionLocations.set(created.sessionId, created.model.executionLocation);
-    void queries.invalidateSessions(documentId, requestLibraries.get(request));
+    if (purpose) backgroundSessions.add(created.sessionId);
+    else void queries.invalidateSessions(documentId, requestLibraries.get(request));
     return created;
   };
 
@@ -1006,18 +1014,20 @@ export function createAgentSessionService(
           ...(localFiles.length ? { localFiles } : {}),
           ...(attachmentIds.length ? { attachmentIds } : {}),
         });
-        canvas.notePending(
-          documentId,
-          sessionId,
-          turnId,
-          editorContext.selectedIds,
-          editorContext.pageId,
-        );
+        if (!backgroundSessions.has(sessionId))
+          canvas.notePending(
+            documentId,
+            sessionId,
+            turnId,
+            editorContext.selectedIds,
+            editorContext.pageId,
+          );
       }
-      void queries.invalidateSessions(
-        documentId,
-        requestLibraries.get(request),
-      );
+      if (!backgroundSessions.has(sessionId))
+        void queries.invalidateSessions(
+          documentId,
+          requestLibraries.get(request),
+        );
       return { turnId };
     } finally {
       if (!successful && !request.signal?.aborted)

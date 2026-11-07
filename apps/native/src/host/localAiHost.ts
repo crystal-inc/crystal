@@ -52,7 +52,11 @@ function nativeError(code: string): Error {
 function sameBrowserInput(left: BrowserInput, right: BrowserInput): boolean {
   if (left.action !== right.action) return false;
   if (left.action === 'open' && right.action === 'open')
-    return left.url === right.url && left.viewId === right.viewId;
+    return (
+      left.url === right.url &&
+      left.viewId === right.viewId &&
+      left.placement === right.placement
+    );
   if (left.action === 'list') return true;
   if (left.action === 'screenshot' && right.action === 'screenshot') {
     const sameViewport =
@@ -439,9 +443,13 @@ export function createNativeLocalAiHost(
       if (
         ((request.action === 'create' ||
           request.action === 'attach' ||
+          request.action === 'connect_folder' ||
+          request.action === 'set_main' ||
+          request.action === 'refresh_repository' ||
           request.action === 'clone_repository' ||
           request.action === 'clone_source') &&
           'project' in result) ||
+        (request.action === 'detach' && 'projects' in result) ||
         (request.action === 'reserve' &&
           'reservation' in result &&
           result.reservation.project !== null) ||
@@ -451,7 +459,7 @@ export function createNativeLocalAiHost(
       )
         projectChanged(ownerId);
       signal?.throwIfAborted();
-      if (request.action === 'open_preview')
+      if (request.action === 'open_preview' && request.show !== false)
         await openProjectPreview(
           workspaceId,
           request.projectId,
@@ -671,6 +679,7 @@ export function createNativeLocalAiHost(
             if (
               assignment.command.kind === 'project.execute' &&
               assignment.command.input.action === 'open_preview' &&
+              assignment.command.input.show !== false &&
               publication.event.kind === 'project-result'
             )
               await openProjectPreview(
@@ -690,7 +699,8 @@ export function createNativeLocalAiHost(
               !identitySignal.aborted &&
               assignment.command.kind === 'project.execute' &&
               (assignment.command.input.action === 'create' ||
-                assignment.command.input.action === 'attach') &&
+                assignment.command.input.action === 'attach' ||
+                assignment.command.input.action === 'refresh_repository') &&
               publication.event.kind === 'project-result' &&
               'project' in publication.event.result
             )

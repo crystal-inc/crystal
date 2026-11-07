@@ -43,24 +43,39 @@ describe('ProjectPreviewStatus', () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it('keeps error details closed and offers the active recovery conversation', async () => {
+  it('shows background setup in the preview and offers retry if the task fails', async () => {
     const user = userEvent.setup();
-    const onOpenAgent = vi.fn();
-    render(
+    const onCancel = vi.fn();
+    const onRetry = vi.fn();
+    const { rerender } = render(
       <ProjectPreviewStatus
         name='Studio website'
         phase='failed'
         error='Website service exited before it was ready.'
         recovery='running'
-        onRetry={vi.fn()}
-        onOpenAgent={onOpenAgent}
+        onRetry={onRetry}
+        onCancel={onCancel}
       />,
     );
 
     expect(screen.getByRole('status').textContent).toContain(
-      'The agent is checking what went wrong.',
+      'The agent is setting up your preview in the background.',
     );
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(screen.queryByText('Error details')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open agent' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledOnce();
+
+    rerender(
+      <ProjectPreviewStatus
+        name='Studio website'
+        phase='failed'
+        error='Website service exited before it was ready.'
+        recovery='failed'
+        onRetry={onRetry}
+        onCancel={onCancel}
+      />,
+    );
     const details = screen.getByText('Error details').closest('details');
     expect(details?.open).toBe(false);
     await user.click(screen.getByText('Error details'));
@@ -68,7 +83,7 @@ describe('ProjectPreviewStatus', () => {
     expect(details?.textContent).toContain(
       'Website service exited before it was ready.',
     );
-    await user.click(screen.getByRole('button', { name: 'Open agent' }));
-    expect(onOpenAgent).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });

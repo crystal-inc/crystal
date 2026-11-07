@@ -1,33 +1,17 @@
 import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
-import { File, Globe, PanelLeft, PanelRight, X } from '@repo/ui-kit/icons';
+import { PanelLeft, PanelRight, X } from '@repo/ui-kit/icons';
 import type {
   SpaceDockCard,
   SpaceDockTab,
 } from '@/features/editor/core/editor-space/panelSpaceDock';
 
-export const spaceTabLabelClassName =
-  'flex h-full min-w-0 items-center gap-1.5 rounded-[7px] px-2 text-label font-medium';
-export const spaceTabCloseClassName =
-  'mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-[4px] text-app-label-muted';
-export const spaceTabShellClassName = (active: boolean) =>
-  `flex h-7 max-w-48 shrink-0 items-center rounded-[7px] pr-0.5 ${active ? 'bg-app-surface text-foreground shadow-xs' : 'text-app-label-muted hover:bg-app-control-hover'}`;
-
-export function SpaceTabLabel({
-  browser,
-  title,
-}: {
-  browser?: boolean;
-  title: string;
-}) {
-  const Icon = browser ? Globe : File;
-  return (
-    <>
-      <Icon size={14} className='shrink-0' aria-hidden='true' />
-      <span className='truncate'>{title}</span>
-    </>
-  );
-}
+import {
+  PaneTabLabel,
+  paneTabCloseClassName,
+  paneTabLabelClassName,
+  paneTabShellClassName,
+} from './PaneTabs';
 
 export function SpaceDockPreview({
   cards,
@@ -106,7 +90,7 @@ export function SpaceDockPreview({
           data-browser-overlay=''
           data-space-tab-snap={tab.slot ? '' : undefined}
           data-space-tab-lifted=''
-          className={`absolute ${spaceTab ? `${spaceTabShellClassName(spaceTab.active)} ${spaceTab.active ? '' : 'bg-app-control-hover'}` : `flex items-center gap-1.5 overflow-hidden bg-app-surface text-label text-foreground ${tab.slot ? 'rounded-[7px] px-2 font-medium shadow-xs' : 'rounded-[9px] border border-border px-3 shadow-lg'}`}`}
+          className={`absolute ${spaceTab ? `${paneTabShellClassName(spaceTab.active)} ${spaceTab.active ? '' : 'bg-app-control-hover'}` : `flex items-center gap-1.5 overflow-hidden bg-app-surface text-label text-foreground ${tab.slot ? 'rounded-[7px] px-2 font-medium shadow-xs' : 'rounded-[9px] border border-border px-3 shadow-lg'}`}`}
           style={{
             left: box.x,
             top: box.y,
@@ -116,17 +100,17 @@ export function SpaceDockPreview({
         >
           {spaceTab ? (
             <>
-              <span className={spaceTabLabelClassName}>
-                <SpaceTabLabel browser={tab.browser} title={tab.title} />
+              <span className={paneTabLabelClassName}>
+                <PaneTabLabel browser={tab.browser} title={tab.title} />
               </span>
               {spaceTab.closable ? (
-                <span className={spaceTabCloseClassName}>
+                <span className={paneTabCloseClassName}>
                   <X size={13} aria-hidden='true' />
                 </span>
               ) : null}
             </>
           ) : (
-            <SpaceTabLabel browser={tab.browser} title={tab.title} />
+            <PaneTabLabel browser={tab.browser} title={tab.title} />
           )}
         </div>
       ) : null}

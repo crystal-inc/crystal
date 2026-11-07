@@ -1,8 +1,10 @@
 import { type FocusEvent, useId, useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { Folder, Frame, Github } from '@repo/ui-kit/icons';
 import { useCodeModeProjectStart } from '@/features/editor/core/code-mode/useCodeModeProjectStart';
 import { useCodeModeSourcePreview } from '@/features/editor/core/code-mode/useCodeModeSourcePreview';
 import { useCodeModeGithubPicker } from '@/features/editor/core/code-mode/useCodeModeGithubPicker';
+import { useGithubRepositoryPrefetch } from '@/features/github/queries/useGithubRepositoryPrefetch';
 import { GithubRepositoryPicker } from '@/features/github/ui/GithubRepositoryPicker';
 import { CodeModeSourceStack } from './CodeModeSourceStack';
 import './codeModeProjectStart.css';
@@ -16,6 +18,7 @@ type Source = keyof typeof SOURCE_HINTS;
 
 /** The source chooser fills the app opening until the user actually starts a project. */
 export function CodeModeProjectStart() {
+  useGithubRepositoryPrefetch();
   const start = useCodeModeProjectStart();
   const canvas = useCodeModeSourcePreview();
   const hintId = useId();
@@ -38,7 +41,7 @@ export function CodeModeProjectStart() {
   if (githubOpen)
     return <CodeModeGithubSource onClose={() => setGithubOpen(false)} />;
   return (
-    <div className='code-mode-project-start pointer-events-auto absolute inset-0 flex flex-col overflow-auto rounded-xl bg-app-surface p-6 pb-56'>
+    <div className='code-mode-project-start pointer-events-auto absolute inset-0 flex flex-col overflow-auto rounded-xl p-6 pb-56'>
       <div className='code-mode-project-start__content'>
         <CodeModeSourceStack canvasName={canvas.name} canvasUrl={canvas.url} />
         <div>
@@ -53,6 +56,7 @@ export function CodeModeProjectStart() {
           <span className='inline-flex' {...hintEvents('repository')}>
             <Button
               data-source='repository'
+              icon={<Github size={14} aria-hidden='true' />}
               aria-describedby={
                 activeSource === 'repository' ? hintId : undefined
               }
@@ -66,6 +70,7 @@ export function CodeModeProjectStart() {
             <Button
               variant='primary'
               data-source='canvas'
+              icon={<Frame size={14} aria-hidden='true' />}
               aria-describedby={activeSource === 'canvas' ? hintId : undefined}
               onClick={start.openCanvas}
             >
@@ -75,6 +80,7 @@ export function CodeModeProjectStart() {
           <span className='inline-flex' {...hintEvents('local')}>
             <Button
               data-source='local'
+              icon={<Folder size={14} aria-hidden='true' />}
               aria-describedby={activeSource === 'local' ? hintId : undefined}
               disabled={!start.canPickDirectory || start.picking}
               onClick={() => void start.chooseFolder()}

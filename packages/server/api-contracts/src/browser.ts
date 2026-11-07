@@ -43,7 +43,7 @@ export const BrowserInputSchema = z.discriminatedUnion('action', [
     placement: browserOpenPlacement
       .optional()
       .describe(
-        'Placement for a new tab only. Defaults to the right pane of the active Space, or a new Space when no Space is active. Use "new-space" to always open a new Space. In a split right column, "right" uses the upper pane. Use "right-bottom" to open the lower pane and split the right column if needed.',
+        'Placement for a new tab in Design mode only. Defaults to the right pane of the active Space, or a new Space when no Space is active. Use "new-space" to always open a new Space. In a split right column, "right" uses the upper pane. Use "right-bottom" to open the lower pane and split the right column if needed. In Code mode, new tabs always open in the Code preview.',
       ),
   }),
   z.strictObject({ action: z.literal('list') }),
@@ -101,7 +101,7 @@ export type BrowserExecute = (
   signal?: AbortSignal,
 ) => Promise<BrowserExecution>;
 export const BROWSER_DESCRIPTION =
-  'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. New tabs open in the right pane of the active Space by default, or in a new Space if none is active. Use placement to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
+  'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. A tab with visible=false is hidden from the user, including when the app preview is tucked away. You can still take a screenshot of a live hidden tab. Omit viewId only when opening a new tab. In Code mode, new tabs always open in the Code preview. MUST use code_project open_preview to display the project in Code mode. MUST NOT open the project preview in a separate browser tab unless the user explicitly asks for one. Use list and the preview’s viewId for screenshots or reloads. In Design mode, new tabs open in the right pane of the active Space, or in a new Space if none is active. Use placement in Design mode to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
   BrowserInputSchema,
   { target: 'draft-7' },

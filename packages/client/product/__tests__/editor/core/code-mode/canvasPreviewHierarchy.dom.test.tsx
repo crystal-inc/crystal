@@ -171,6 +171,20 @@ it('enters nested children with completed double-clicks through the native read-
     );
     await user.click(input);
     expect(targets()).toEqual([nodeSceneTarget('sibling')]);
+    // Repeating a click on an already selected leaf must not briefly remove
+    // its native contour between pointerdown and pointerup.
+    const hoverChanges: Array<unknown> = [];
+    const stopHover = view.session.state.subscribe(() => {
+      hoverChanges.push(view.session.state.getSelection().hoveredTarget);
+    });
+    await user.pointer({ target: input, keys: '[MouseLeft>]' });
+    expect(view.session.state.getSelection().hoveredTarget).toEqual(
+      nodeSceneTarget('sibling'),
+    );
+    await user.pointer({ keys: '[/MouseLeft]' });
+    stopHover();
+    expect(hoverChanges).not.toContain(null);
+    expect(targets()).toEqual([nodeSceneTarget('sibling')]);
     expect(view.session.state.isEditable()).toBe(false);
     expect(view.session.binding.state.selection.getState().selection).toBe(
       designSelection,

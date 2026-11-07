@@ -92,18 +92,20 @@ export function spaceDockCards(
   return targets.flatMap((target, index) => {
     const pane = panelSpaceContentRect(layout[index]!, inset);
     if (pane.width <= 0 || pane.height <= 0) return [];
-    const width = Math.min(208, pane.width * 0.75);
-    const height = Math.min(136, pane.height * 0.68);
+    const width = Math.min(280, pane.width * 0.75);
+    const height = Math.min(208, pane.height * 0.68);
     const cx = area.x + pane.left + pane.width / 2;
     const cy = area.y + pane.top + pane.height / 2;
     const dx = x - cx;
     const dy = y - cy;
     const attraction =
-      reducedMotion || !armed ? 0 : Math.max(0, 1 - Math.hypot(dx, dy) / 220);
-    const pull = (offset: number) =>
-      Math.max(-16, Math.min(16, offset * 0.42 * attraction));
-    const left = cx - width / 2 + pull(dx);
-    const top = cy - height / 2 + pull(dy);
+      reducedMotion || !armed ? 0 : Math.max(0, 1 - Math.hypot(dx, dy) / 300);
+    const pull = (offset: number, available: number) => {
+      const limit = Math.min(24, available / 2);
+      return Math.max(-limit, Math.min(limit, offset * 0.6 * attraction));
+    };
+    const left = cx - width / 2 + pull(dx, pane.width - width);
+    const top = cy - height / 2 + pull(dy, pane.height - height);
     return [
       {
         target,

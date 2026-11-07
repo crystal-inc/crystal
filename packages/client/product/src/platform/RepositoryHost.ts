@@ -34,5 +34,6 @@ export interface RepositoryHost {
     source: RepositorySource,
     onProgress: (progress: RepositoryToolProgress) => void,
     signal: AbortSignal,
+    add?: true,
   ): Promise<CodeProject>;
 }

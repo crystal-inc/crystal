@@ -6,6 +6,9 @@ import {
   screen,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -67,7 +70,10 @@ const project = {
   directory: '/projects/chosen',
   status: 'ready' as const,
 };
-async function setup(hasDesign = false) {
+async function setup(
+  hasDesign = false,
+  repositories?: platform.RepositoryHost,
+) {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   const page = doc.getPages()[0]!;
   if (hasDesign)
@@ -93,7 +99,7 @@ async function setup(hasDesign = false) {
     ): Promise<CodeProjectLocalResult> => {
       if (input.action === 'reserve')
         return { reservation: { project, leaseId: input.leaseId } };
-      if (input.action === 'attach') return { project };
+      if (input.action === 'connect_folder') return { project };
       if (input.action === 'release')
         return { released: true, retained: false };
       throw Error('Unexpected project action');
@@ -121,6 +127,7 @@ async function setup(hasDesign = false) {
       status: async () => null,
       dispose: async () => {},
       codeProject: execute,
+      ...(repositories ? { repositories } : {}),
     },
   });
   const captured: { project?: ReturnType<typeof createCodeModeProject> } = {};
@@ -148,7 +155,7 @@ async function setup(hasDesign = false) {
       </div>
     );
   }
-  render(
+  const editor = (
     <WorkspaceDocProvider value={doc}>
       <CanvasSessionProvider value={view.session}>
         <EditorSpaceProvider>
@@ -157,8 +164,19 @@ async function setup(hasDesign = false) {
           </CodeModeProvider>
         </EditorSpaceProvider>
       </CanvasSessionProvider>
-    </WorkspaceDocProvider>,
+    </WorkspaceDocProvider>
   );
+  if (repositories) {
+    const client = new QueryClient();
+    dispose.push(async () => client.clear());
+    render(
+      <QueryClientProvider client={client}>
+        <AuthServicesProvider {...signedInProductAuth()}>
+          {editor}
+        </AuthServicesProvider>
+      </QueryClientProvider>,
+    );
+  } else render(editor);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Code' }));
   return { user, execute, pickDirectory, captured, view, doc };
@@ -201,6 +219,54 @@ it('enters and reenters Code idle, allocating only after explicit start and show
   await act(async () => opening);
   expect(captured.project!.getSnapshot().phase).toBe('opened');
 });
+it('offers the source chooser when the connected folder can no longer be opened', async () => {
+  const { user, execute, captured, doc } = await setup();
+  execute.mockRejectedValueOnce(
+    new Error('directory-unavailable: folder moved'),
+  );
+  await act(async () => {
+    await captured.project!.syncConnected({
+      id: project.id,
+      name: project.name,
+      workspaceId: doc.id,
+    });
+  });
+  expect(screen.getByRole('status').textContent).toContain('folder moved');
+  await user.click(
+    screen.getByRole('button', { name: 'Choose another source' }),
+  );
+  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Choose folder' })).toBeTruthy();
+  expect(execute.mock.calls.map((call) => call[1].action)).toEqual(['get']);
+});
+it('loads the GitHub catalogue on entering Code before opening the picker', async () => {
+  const account = { id: 1, login: 'alex' };
+  const host = {
+    status: vi.fn<platform.RepositoryHost['status']>(async () => ({
+      account,
+      tools: {
+        git: { available: true, source: 'system' },
+        github: { available: true, source: 'system' },
+      },
+    })),
+    repositories: vi.fn<platform.RepositoryHost['repositories']>(async () => ({
+      account,
+      repositories: [],
+    })),
+    connect: vi.fn<platform.RepositoryHost['connect']>(),
+    clone: vi.fn<platform.RepositoryHost['clone']>(),
+  } satisfies platform.RepositoryHost;
+  const { user } = await setup(false, host);
+
+  await vi.waitFor(() => expect(host.repositories).toHaveBeenCalledOnce());
+  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Connect repository' }));
+  await screen.findByText('No matching repositories');
+  expect(host.status).toHaveBeenCalledOnce();
+  expect(host.repositories).toHaveBeenCalledOnce();
+  expect(host.connect).not.toHaveBeenCalled();
+  expect(host.clone).not.toHaveBeenCalled();
+});
 it('uses the existing canvas instead of a scratch tile and switches without starting a project', async () => {
   const { user, execute } = await setup(true);
   expect(screen.getByRole('button', { name: 'Open canvas' })).toBeTruthy();
@@ -223,7 +289,7 @@ it('uses the existing canvas instead of a scratch tile and switches without star
   expect(screen.getByRole('button', { name: 'Show app' })).toBeTruthy();
   expect(execute).not.toHaveBeenCalled();
 });
-it('does not start on folder cancellation, then attaches the directory the user chooses', async () => {
+it('does not start on folder cancellation, then connects the directory the user chooses', async () => {
   const { user, execute, pickDirectory, captured } = await setup();
   await user.click(screen.getByRole('button', { name: 'Choose folder' }));
   expect(execute).not.toHaveBeenCalled();
@@ -237,7 +303,7 @@ it('does not start on folder cancellation, then attaches the directory the user 
     expect(captured.project!.getSnapshot().phase).toBe('opened'),
   );
   expect(execute.mock.calls.map((call) => call[1])).toEqual([
-    { action: 'attach', directory: '/projects/my app' },
+    { action: 'connect_folder', directory: '/projects/my app' },
   ]);
 });
 it('ignores folder selection completed after leaving Code', async () => {
@@ -273,9 +339,9 @@ it('keeps window drags separate from button activation and allows the next ordin
     {
       target: pip,
       keys: '[MouseLeft>]',
-      coords: { clientX: 700, clientY: 600 },
+      coords: { clientX: 960, clientY: 600 },
     },
-    { coords: { clientX: 740, clientY: 640 } },
+    { coords: { clientX: 920, clientY: 560 } },
     { keys: '[/MouseLeft]' },
   ]);
   expect(screen.getByRole('button', { name: 'Show canvas' })).toBeTruthy();
@@ -331,7 +397,7 @@ it('retains one workspace project when moving from an empty page to another page
   ).toEqual([
     {
       workspace: doc.id,
-      input: { action: 'attach', directory: '/projects/shared' },
+      input: { action: 'connect_folder', directory: '/projects/shared' },
     },
   ]);
 });

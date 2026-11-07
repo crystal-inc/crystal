@@ -703,6 +703,7 @@ interface ItemProps {
   onSelect: () => void;
   destructive?: boolean;
   disabled?: boolean;
+  className?: string;
   /**
    * A keyboard-shortcut hint painted at the trailing edge of the row. Purely
    * decorative: it is hidden from the accessibility tree so the row keeps being
@@ -719,6 +720,7 @@ function Item({
   onSelect,
   destructive,
   disabled,
+  className,
   shortcut,
   icon,
 }: ItemProps): JSX.Element {
@@ -734,7 +736,10 @@ function Item({
       ref={ref}
       role="menuitem"
       {...disabledRowProps(disabled)}
-      className={menuRowClass({ disabled, destructive, highlighted: isActive, appearance })}
+      className={cn(
+        menuRowClass({ disabled, destructive, highlighted: isActive, appearance }),
+        className,
+      )}
       tabIndex={isActive ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {

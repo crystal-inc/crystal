@@ -67,7 +67,12 @@ it('refreshes inactive metadata on the next open after a host mutation and unsub
   codeProject.mockResolvedValue({
     projects: [
       ...projects,
-      { id: 'new', name: 'Imported', directory: '/tmp/new', workspaceId: 'two' },
+      {
+        id: 'new',
+        name: 'Imported',
+        directory: '/tmp/new',
+        workspaceId: 'two',
+      },
     ],
   });
   for (const listener of listeners) listener('owner');
@@ -144,4 +149,26 @@ it('expires freshness and collects inactive account catalogues', async () => {
   expect(codeProject).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(5 * 60_000);
   expect(client.getQueryData(options.queryKey)).toBeUndefined();
+});
+
+it('refreshes a preparing catalogue until the new main project becomes ready', async () => {
+  const client = fixture();
+  const codeProject = vi.fn<NonNullable<LocalAiHost['codeProject']>>(
+    async () => ({
+      projects: [{ ...projects[0]!, status: 'preparing' }],
+    }),
+  );
+  const options = codeProjectOptions('owner', 'one', { codeProject });
+  await client.fetchQuery(options);
+  const query = new QueryObserver(client, options).getCurrentQuery();
+  const refreshInterval = options.refetchInterval;
+  expect(typeof refreshInterval).toBe('function');
+  if (typeof refreshInterval !== 'function') return;
+  expect(refreshInterval(query)).toBeGreaterThan(0);
+
+  codeProject.mockResolvedValue({
+    projects: [{ ...projects[0]!, connected: true }],
+  });
+  await client.fetchQuery({ ...options, staleTime: 0 });
+  expect(refreshInterval(query)).toBe(false);
 });

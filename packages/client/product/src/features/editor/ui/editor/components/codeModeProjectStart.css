@@ -1,5 +1,6 @@
 .code-mode-project-start {
   container: code-mode-project-start / inline-size;
+  background: var(--code-preview-background, var(--app-surface-bg));
 }
 
 .code-mode-project-start__content {

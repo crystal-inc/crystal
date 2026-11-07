@@ -33,6 +33,7 @@ export const EDITOR_STORAGE_KEYS = {
   /** Design keeps the original width key so existing preferences are retained. */
   workSpaceWidth: 'panel:workSpace:width',
   workSpaceCollapsed: 'panel:workSpace:collapsed',
+  workSpaceView: 'panel:workSpace:view',
   codeWorkSpaceWidth: 'panel:workSpace:code:width',
   codeWorkSpaceCollapsed: 'panel:workSpace:code:collapsed',
   /** Whether the reader dismissed the canvas-side Tokens module. */

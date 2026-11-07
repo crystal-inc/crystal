@@ -195,6 +195,8 @@ export function createStateProvider(
           })()
         : undefined;
   const state = binding?.state ?? mainCanvasViewState;
+  const viewSelection = () =>
+    getCanvasViewPresentation(state.selection)?.selection ?? state.selection;
   const focusMode = options.focusMode ?? useFocusModeStore;
   const getDocument = () =>
     binding?.document ??
@@ -308,10 +310,7 @@ export function createStateProvider(
 
     // Selection reads
     getSelection: () => {
-      const source =
-        getCanvasViewPresentation(state.selection)?.selection ??
-        state.selection;
-      const s = source.getState();
+      const s = viewSelection().getState();
       return {
         targets: s.selection.targets,
         hoveredTarget: s.hoveredTarget,
@@ -513,7 +512,7 @@ export function createStateProvider(
     beginSelectionInteraction: () => {
       if (!ownsView())
         return Object.assign(() => {}, { isCurrent: () => false });
-      const finish = state.selection.getState().beginSelectionInteraction();
+      const finish = viewSelection().getState().beginSelectionInteraction();
       return Object.assign(
         (committed: boolean) => finish(committed && ownsView()),
         {
@@ -523,20 +522,20 @@ export function createStateProvider(
     },
     select: (targets, presentation) =>
       updateView(() =>
-        state.selection.getState().setSelection(targets, presentation),
+        viewSelection().getState().setSelection(targets, presentation),
       ),
     deselect: (target, presentation) =>
       updateView(() =>
-        state.selection.getState().deselect(target, presentation),
+        viewSelection().getState().deselect(target, presentation),
       ),
     toggleSelect: (target, presentation) =>
       updateView(() =>
-        state.selection.getState().toggleSelect(target, presentation),
+        viewSelection().getState().toggleSelect(target, presentation),
       ),
     clearSelection: (presentation) =>
-      updateView(() => state.selection.getState().clearSelection(presentation)),
+      updateView(() => viewSelection().getState().clearSelection(presentation)),
     setHovered: (target) =>
-      updateView(() => state.selection.getState().setHovered(target)),
+      updateView(() => viewSelection().getState().setHovered(target)),
 
     setDropTargetFrame: (id) =>
       updateView(() => state.selection.getState().setDropTargetFrame(id)),

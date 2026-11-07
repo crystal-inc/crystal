@@ -617,7 +617,11 @@ it('forwards verified tool readiness and cleans up a subscription that resolves 
 
 it.each([
   { action: 'list' as const },
-  { url: 'http://localhost:5173/', action: 'open' as const },
+  {
+    url: 'http://localhost:5173/',
+    placement: 'right-bottom' as const,
+    action: 'open' as const,
+  },
   { viewId: 'v1', action: 'reload' as const },
   { viewId: 'v1', action: 'screenshot' as const },
   {
@@ -923,6 +927,11 @@ it.each([
     action: 'open' as const,
     url: 'http://localhost:5173/',
     viewId: 'another-tab',
+  },
+  {
+    action: 'open' as const,
+    url: 'http://localhost:5173/',
+    placement: 'right-bottom' as const,
   },
   { action: 'list' as const },
 ])(

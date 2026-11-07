@@ -1,15 +1,16 @@
 import { useMountEffect } from '@repo/shared/react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { AgentSessionModelOption } from '@repo/api-contracts';
+import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
-import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
-import { useWorkSpace } from '../../templates/primary/WorkSpaceContext';
-import { getCurrentDoc } from '../engine/currentDoc';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useDocumentSync } from '../workspace/documentSync/DocumentSyncProvider';
-import { startProjectPreviewRecovery } from './startProjectPreviewRecovery';
+import {
+  runProjectPreviewTask,
+  startProjectPreviewRecovery,
+} from './startProjectPreviewRecovery';
 
 /** Wait for the initial catalog so a cold model query is not mistaken for unavailable device execution. */
 export function ProjectPreviewRecoveryBridge() {
@@ -28,27 +29,23 @@ function BoundProjectPreviewRecoveryBridge({
 }) {
   const owner = useOptionalEditorTabsOwner();
   const doc = useWorkspaceDoc();
-  const workSpace = useWorkSpace();
+  const service = useOptionalAgentSessionService();
   const editor = useEditorSpace();
   const documentSync = useDocumentSync();
-  const sessionsQuery = useAgentSessions(doc.id);
-  const [requestedSession, setRequestedSession] = useState<string | null>(null);
   const latest = useRef({
     doc,
-    workSpace,
+    service,
     editor,
     documentSync,
     models,
-    sessionsQuery,
   });
   useLayoutEffect(() => {
     latest.current = {
       doc,
-      workSpace,
+      service,
       editor,
       documentSync,
       models,
-      sessionsQuery,
     };
   });
 
@@ -60,8 +57,11 @@ function BoundProjectPreviewRecoveryBridge({
     queueMicrotask(() => {
       if (lifetime.signal.aborted) return;
       unbind = owner.previews.bindRecovery(doc.id, {
-        start(ref, snapshot, signal) {
+        start(ref, snapshot, signal, onStarted) {
           const current = latest.current;
+          if (lifetime.signal.aborted || !current.service)
+            return Promise.resolve(false);
+          const service = current.service;
           return startProjectPreviewRecovery(
             {
               doc: current.doc,
@@ -71,7 +71,14 @@ function BoundProjectPreviewRecoveryBridge({
                     getVisibleContents: current.editor.getVisibleContents,
                   }
                 : null,
-              startChat: current.workSpace.startChat,
+              runTask: (content, model, active) =>
+                runProjectPreviewTask(
+                  service,
+                  current.doc.id,
+                  model,
+                  content,
+                  active,
+                ),
               ...(current.documentSync
                 ? {
                     waitForReady: (documentId: string) =>
@@ -81,23 +88,9 @@ function BoundProjectPreviewRecoveryBridge({
             },
             ref,
             snapshot,
-            AbortSignal.any([signal, lifetime.signal]),
+            signal,
+            onStarted,
           );
-        },
-        open(sessionId) {
-          if (lifetime.signal.aborted || getCurrentDoc() !== doc) return;
-          setRequestedSession(sessionId);
-          if (
-            !latest.current.workSpace.sessions.some(
-              (session) => session.id === sessionId,
-            )
-          )
-            void latest.current.sessionsQuery.refetch().catch(() => {
-              if (!lifetime.signal.aborted)
-                setRequestedSession((current) =>
-                  current === sessionId ? null : current,
-                );
-            });
         },
       });
     });
@@ -107,20 +100,5 @@ function BoundProjectPreviewRecoveryBridge({
     };
   });
 
-  // Mount only when the existing session is listed; selection never creates a replacement chat.
-  return requestedSession &&
-    workSpace.sessions.some((session) => session.id === requestedSession) ? (
-    <OpenRecoverySession
-      key={requestedSession}
-      open={() => {
-        if (getCurrentDoc() === doc) workSpace.selectSession(requestedSession);
-        setRequestedSession(null);
-      }}
-    />
-  ) : null;
-}
-
-function OpenRecoverySession({ open }: { open(): void }) {
-  useMountEffect(open);
   return null;
 }

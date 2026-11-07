@@ -271,6 +271,7 @@ export const AgentEditorContextSchema = z
   .object({
     pageId: NodeIdSchema.nullable(),
     selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS),
+    mode: z.enum(['design', 'code']).optional(),
     space: AgentSpaceContextSchema.optional(),
   })
   .strict();
@@ -669,6 +670,8 @@ export const AgentLookImageSchema = z
   .strict();
 export type AgentLookImage = z.infer<typeof AgentLookImageSchema>;
 
+export type AgentSessionPurpose = 'project-preview';
+
 export const agentContract = {
   ...agentAttachmentProcedures,
   createSession: oc
@@ -677,6 +680,7 @@ export const agentContract = {
         .object({
           documentId: DocumentIdSchema,
           model: AgentSessionModelChoiceSchema.optional(),
+          purpose: z.literal('project-preview').optional(),
         })
         .strict(),
     )

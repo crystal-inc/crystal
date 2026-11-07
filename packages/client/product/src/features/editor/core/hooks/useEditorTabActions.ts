@@ -426,6 +426,8 @@ export function useEditorTabActions() {
     target?: SpaceTabTarget,
   ) => {
     if (!getClientHost().browser || !editor) return false;
+    if (!target && editor.isCodePresentationActive())
+      return editor.openCodeProjectPreview(project);
     const existing =
       !target &&
       editor.focusBrowserSpace(

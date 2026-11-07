@@ -82,6 +82,11 @@ function LiveBrowserView({
     const unregister = space?.register(request.adapter);
     request.start((url) => {
       if (request.signal.aborted) return;
+      const isCodeBrowser =
+        request.descriptor.paneId === 'presentation' ||
+        editor?.getPresentedContent()?.adapter.descriptor.viewId ===
+          request.descriptor.viewId;
+      if (isCodeBrowser && !editor?.isCodePresentationActive()) return;
       const pane = editor
         ?.getPanes()
         .find((pane) =>
@@ -96,16 +101,24 @@ function LiveBrowserView({
         pane.anchor !== editor?.getAnchor()
       )
         return;
+      const openInCode = editor?.isCodePresentationActive() === true;
       const content = createBrowserContent(
         getClientHost().browser,
         (next) => <BrowserView request={next} />,
         url,
         {
           workspaceId: request.workspaceId,
-          ...(pane && isPanelSpacePane(pane.id) ? { paneId: pane.id } : {}),
+          paneId: openInCode
+            ? 'presentation'
+            : pane && isPanelSpacePane(pane.id)
+              ? pane.id
+              : undefined,
         },
       );
-      if (content) editor?.open(content);
+      if (!content) return;
+      if (openInCode) {
+        if (!editor?.openCodeBrowser(content)) content.close();
+      } else editor?.open(content);
     });
     let focused = false;
     const nativeFocus = () => {
