@@ -6,25 +6,30 @@ import {
 } from '../storage/editorStorage';
 import type { EditorMode } from '../code-mode/codeModePresentation';
 
-/** Fixed owners keep deferred resize writes attached to the mode that produced them. */
+/** Mount per document; visibility is document-owned, while mode widths are shared. */
 export function useEditorWorkSpacePanels(
   mode: EditorMode,
   {
+    documentKey,
     openInitially = false,
     codeInitiallyOpen = true,
-  }: { openInitially?: boolean; codeInitiallyOpen?: boolean } = {},
+  }: {
+    documentKey: string;
+    openInitially?: boolean;
+    codeInitiallyOpen?: boolean;
+  },
 ) {
   const design = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
-      collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
+      collapsedKey: `${EDITOR_STORAGE_KEYS.workSpaceCollapsed}:${documentKey}`,
     }),
     openInitially,
   });
   const code = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.codeWorkSpaceWidth,
-      collapsedKey: EDITOR_STORAGE_KEYS.codeWorkSpaceCollapsed,
+      collapsedKey: `${EDITOR_STORAGE_KEYS.codeWorkSpaceCollapsed}:${documentKey}`,
     }),
     defaultSize: 560,
     defaultCollapsed: !codeInitiallyOpen,

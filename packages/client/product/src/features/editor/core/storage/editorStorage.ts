@@ -32,9 +32,11 @@ export const EDITOR_STORAGE_KEYS = {
   inspectorCollapsed: 'panel:inspector:collapsed',
   /** Design keeps the original width key so existing preferences are retained. */
   workSpaceWidth: 'panel:workSpace:width',
+  /** Visibility prefix; the owner appends the document identity. */
   workSpaceCollapsed: 'panel:workSpace:collapsed',
   workSpaceView: 'panel:workSpace:view',
   codeWorkSpaceWidth: 'panel:workSpace:code:width',
+  /** Visibility prefix; the owner appends the document identity. */
   codeWorkSpaceCollapsed: 'panel:workSpace:code:collapsed',
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
