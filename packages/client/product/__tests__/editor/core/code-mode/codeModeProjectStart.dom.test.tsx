@@ -32,6 +32,7 @@ import { createPageCanvasSession } from '@/features/editor/core/workspace/create
 import { EditorModeSwitch } from '@/features/editor/templates/primary/EditorModeSwitch';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import type { createCodeModeProject } from '@/features/editor/core/code-mode/codeModeProject';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(
     function (this: HTMLElement) {
@@ -89,6 +90,7 @@ async function setup(
     () => true,
   );
   dispose.push(async () => {
+    if (repositories) setCurrentDoc(null);
     view.close();
     await doc.destroy();
   });
@@ -100,6 +102,7 @@ async function setup(
       if (input.action === 'reserve')
         return { reservation: { project, leaseId: input.leaseId } };
       if (input.action === 'connect_folder') return { project };
+      if (input.action === 'list') return { projects: [] };
       if (input.action === 'release')
         return { released: true, retained: false };
       throw Error('Unexpected project action');
@@ -167,8 +170,11 @@ async function setup(
     </WorkspaceDocProvider>
   );
   if (repositories) {
+    setCurrentDoc(doc);
     const client = new QueryClient();
-    dispose.push(async () => client.clear());
+    dispose.push(async () => {
+      client.clear();
+    });
     render(
       <QueryClientProvider client={client}>
         <AuthServicesProvider {...signedInProductAuth()}>
@@ -267,6 +273,92 @@ it('loads the GitHub catalogue on entering Code before opening the picker', asyn
   expect(host.connect).not.toHaveBeenCalled();
   expect(host.clone).not.toHaveBeenCalled();
 });
+
+it('uses the shared multi-project connection flow inline and imports after the chooser closes', async () => {
+  const account = { id: 1, login: 'alex' };
+  const host = {
+    status: vi.fn<platform.RepositoryHost['status']>(async () => ({
+      account,
+      tools: {
+        git: { available: true, source: 'system' },
+        github: { available: true, source: 'system' },
+      },
+    })),
+    repositories: vi.fn<platform.RepositoryHost['repositories']>(async () => ({
+      account,
+      repositories: ['website', 'components'].map((name, index) => ({
+        id: index + 1,
+        owner: 'acme',
+        name,
+        fullName: `acme/${name}`,
+        private: true,
+        defaultBranch: 'main',
+        htmlUrl: `https://github.com/acme/${name}`,
+      })),
+    })),
+    connect: vi.fn<platform.RepositoryHost['connect']>(),
+    clone: vi.fn<platform.RepositoryHost['clone']>(),
+  } satisfies platform.RepositoryHost;
+  const { user, doc } = await setup(false, host);
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  host.clone.mockImplementation(async (workspaceId, source) => {
+    await pending;
+    return {
+      ...project,
+      workspaceId,
+      name: source.kind === 'github' ? source.name : 'url',
+    };
+  });
+  try {
+    await user.click(
+      screen.getByRole('button', { name: 'Connect repository' }),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(await screen.findByRole('checkbox', { name: /website/ }));
+    await user.click(screen.getByRole('checkbox', { name: /components/ }));
+    await user.click(
+      screen.getByRole('button', { name: 'Add 2 repositories' }),
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Connect project' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove website' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Remove components' }),
+    ).toBeTruthy();
+    expect(host.clone).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole('button', { name: 'Connect 2 projects' }),
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Start a project' }),
+    ).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(host.clone).toHaveBeenCalledWith(
+        doc.id,
+        {
+          kind: 'github',
+          accountId: 1,
+          repositoryId: 1,
+          owner: 'acme',
+          name: 'website',
+        },
+        expect.any(Function),
+        expect.any(AbortSignal),
+        true,
+      ),
+    );
+  } finally {
+    await act(async () => {
+      finish();
+      await pending;
+    });
+  }
+  await vi.waitFor(() => expect(host.clone).toHaveBeenCalledTimes(2));
+});
 it('uses the existing canvas instead of a scratch tile and switches without starting a project', async () => {
   const { user, execute } = await setup(true);
   expect(screen.getByRole('button', { name: 'Open canvas' })).toBeTruthy();
@@ -288,6 +380,43 @@ it('uses the existing canvas instead of a scratch tile and switches without star
   await user.click(screen.getByRole('button', { name: 'Open canvas' }));
   expect(screen.getByRole('button', { name: 'Show app' })).toBeTruthy();
   expect(execute).not.toHaveBeenCalled();
+});
+
+it('cancels GitHub authorization through the shared Close action in Code', async () => {
+  const tools = {
+    git: { available: true, source: 'system' as const },
+    github: { available: true, source: 'system' as const },
+  };
+  let authorizationSignal: AbortSignal | undefined;
+  const host = {
+    status: vi.fn<platform.RepositoryHost['status']>(async () => ({
+      account: null,
+      tools,
+    })),
+    repositories: vi.fn<platform.RepositoryHost['repositories']>(),
+    connect: vi.fn<platform.RepositoryHost['connect']>(
+      async ({ onAuthorization }, signal) => {
+        authorizationSignal = signal;
+        onAuthorization({
+          id: 'login',
+          userCode: 'ABCD-EFGH',
+          verificationUri: 'https://github.com/login/device',
+        });
+        return new Promise(() => {});
+      },
+    ),
+    clone: vi.fn<platform.RepositoryHost['clone']>(),
+  } satisfies platform.RepositoryHost;
+  const { user } = await setup(false, host);
+  await user.click(screen.getByRole('button', { name: 'Connect repository' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Continue with GitHub' }),
+  );
+  expect(screen.getByText('ABCD-EFGH')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
+  expect(authorizationSignal?.aborted).toBe(true);
 });
 it('does not start on folder cancellation, then connects the directory the user chooses', async () => {
   const { user, execute, pickDirectory, captured } = await setup();

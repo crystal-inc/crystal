@@ -19,7 +19,7 @@ import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWo
 import { AgentChatProjectEvents } from '@/features/editor/core/code-projects/AgentChatProjectEvents';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { ConnectProjectDialog } from '@/features/editor/ui/agent-chat/ConnectProjectDialog';
+import { ProjectConnection } from '@/features/editor/ui/code-projects/ProjectConnection';
 import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/cards/AgentChatWorkspaceComponent';
 import { AgentChatFile } from '@/features/editor/ui/agent-chat/AgentChatFile';
 import {
@@ -201,7 +201,8 @@ export function AgentChatPanel({
       {projectSource &&
       projectSource.document === document &&
       projectSource.ownerId === projects.ownerId ? (
-        <ConnectProjectDialog
+        <ProjectConnection
+          placement='dialog'
           document={projectSource.document}
           batch={
             projectSource.add

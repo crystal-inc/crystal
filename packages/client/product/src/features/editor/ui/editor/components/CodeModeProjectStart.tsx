@@ -3,9 +3,10 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Folder, Frame, Github } from '@repo/ui-kit/icons';
 import { useCodeModeProjectStart } from '@/features/editor/core/code-mode/useCodeModeProjectStart';
 import { useCodeModeSourcePreview } from '@/features/editor/core/code-mode/useCodeModeSourcePreview';
-import { useCodeModeGithubPicker } from '@/features/editor/core/code-mode/useCodeModeGithubPicker';
+import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { useGithubRepositoryPrefetch } from '@/features/github/queries/useGithubRepositoryPrefetch';
-import { GithubRepositoryPicker } from '@/features/github/ui/GithubRepositoryPicker';
+import { ProjectConnection } from '@/features/editor/ui/code-projects/ProjectConnection';
 import { CodeModeSourceStack } from './CodeModeSourceStack';
 import './codeModeProjectStart.css';
 
@@ -112,6 +113,20 @@ export function CodeModeProjectStart() {
 }
 
 function CodeModeGithubSource({ onClose }: { onClose(): void }) {
-  const picker = useCodeModeGithubPicker();
-  return <GithubRepositoryPicker picker={picker} onClose={onClose} />;
+  const { document } = useCanvasSession();
+  const projects = useWorkspaceProjects(document.id);
+  return (
+    <ProjectConnection
+      document={document}
+      placement='pane'
+      initialSource='repository'
+      batch={{
+        projects: projects.projects,
+        importing: projects.importing,
+        enqueue: projects.enqueueImports,
+      }}
+      onChooseLocal={() => void projects.pickProject()}
+      onClose={onClose}
+    />
+  );
 }

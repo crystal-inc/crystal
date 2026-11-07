@@ -73,13 +73,18 @@ function ProjectConnectionRow({
   );
 }
 
-export function ConnectProjectDialog({
+/** The same connection flow is embedded in Code and hosted in a dialog from chat. */
+export function ProjectConnection({
   document,
   batch,
   onChooseLocal,
   onClose,
+  placement,
+  initialSource = 'project',
 }: {
   document: WorkspaceDoc;
+  placement: 'pane' | 'dialog';
+  initialSource?: 'project' | 'repository';
   batch?: {
     projects: readonly WorkspaceProject[];
     importing: readonly WorkspaceProjectSource[];
@@ -89,7 +94,7 @@ export function ConnectProjectDialog({
   onClose(): void;
 }) {
   useGithubRepositoryPrefetch();
-  const [github, setGithub] = useState(false);
+  const [github, setGithub] = useState(initialSource === 'repository');
   const [draft, setDraft] = useState<readonly WorkspaceProjectSource[]>([]);
   const [picking, setPicking] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
@@ -172,27 +177,8 @@ export function ConnectProjectDialog({
     />
   );
 
-  return (
-    <Dialog
-      open
-      onClose={close}
-      ariaLabel={
-        github
-          ? batch
-            ? 'Add repositories'
-            : 'Connect a repository'
-          : 'Connect project'
-      }
-      initialFocus={closeButton}
-      closeOnOutsideClick
-      className={
-        github
-          ? 'max-h-[calc(100dvh-32px)] w-[min(452px,calc(100vw-32px))] overflow-auto p-4'
-          : batch
-            ? 'max-h-[calc(100dvh-32px)] w-[min(424px,calc(100vw-32px))] overflow-auto p-4'
-            : 'w-[min(386px,calc(100vw-32px))] p-4'
-      }
-    >
+  const content = (
+    <>
       {github ? (
         <>
           <div className='mb-2 flex items-center justify-between'>
@@ -363,7 +349,44 @@ export function ConnectProjectDialog({
           )}
         </>
       )}
+    </>
+  );
+  const label = github
+    ? batch
+      ? 'Add repositories'
+      : 'Connect a repository'
+    : 'Connect project';
+  return placement === 'dialog' ? (
+    <Dialog
+      open
+      onClose={close}
+      ariaLabel={label}
+      initialFocus={closeButton}
+      closeOnOutsideClick
+      className={
+        github
+          ? 'max-h-[calc(100dvh-32px)] w-[min(452px,calc(100vw-32px))] overflow-auto p-4'
+          : batch
+            ? 'max-h-[calc(100dvh-32px)] w-[min(424px,calc(100vw-32px))] overflow-auto p-4'
+            : 'w-[min(386px,calc(100vw-32px))] p-4'
+      }
+    >
+      {content}
     </Dialog>
+  ) : (
+    <div
+      className='pointer-events-auto absolute inset-0 overflow-auto rounded-xl px-6 pt-12 pb-56'
+      style={{
+        background: 'var(--code-preview-background, var(--app-surface-bg))',
+      }}
+    >
+      <section
+        aria-label={label}
+        className='relative mx-auto w-full max-w-[420px]'
+      >
+        {content}
+      </section>
+    </div>
   );
 }
 
@@ -382,12 +405,5 @@ function GithubProjectSource({
     subscribeActivity: subscribeCurrentDoc,
     onImported: onClose,
   });
-  return (
-    <GithubRepositoryPicker
-      picker={picker}
-      placement='dialog'
-      onClose={onClose}
-      batch={batch}
-    />
-  );
+  return <GithubRepositoryPicker picker={picker} batch={batch} />;
 }
