@@ -194,15 +194,20 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const editorContext = (text: string): AgentEditorContext => {
     const current = captureEditorContext();
     if (current.space) return current;
+    const references = splitCanvasReferences(text).filter(
+      (part) => typeof part !== 'string',
+    );
     const referencedIds = new Set(
-      splitCanvasReferences(text).flatMap((part) =>
-        typeof part === 'string' ? [] : part.nodeIds,
+      references.flatMap((part) =>
+        part.source && part.source.documentId !== input.documentId
+          ? []
+          : part.nodeIds,
       ),
     );
     return {
       ...current,
       selectedIds: [
-        ...(referencedIds.size ? referencedIds : current.selectedIds),
+        ...(references.length ? referencedIds : current.selectedIds),
       ].slice(0, AGENT_MAX_SELECTED_IDS),
     };
   };

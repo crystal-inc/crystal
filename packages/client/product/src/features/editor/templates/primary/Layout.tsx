@@ -305,7 +305,7 @@ function PrimaryEditorBody({
   const canvasChromeHidden =
     isCodeMode ||
     (!mainCanvasShown && !sideCanvasShown && !surfaceLayout?.panelCanvas);
-  const showChatInTitlebar = !isCodeMode && (inSpace || canvasChromeHidden);
+  const showChatInTitlebar = inSpace || canvasChromeHidden;
   // The canvas controls sit over the right-hand canvas, so in a split the
   // tile switching or closing a half belongs to that canvas's half.
   const controlsPaneId =
