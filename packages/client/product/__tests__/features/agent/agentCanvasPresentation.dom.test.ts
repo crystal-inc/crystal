@@ -45,6 +45,7 @@ const cleanups: (() => void)[] = [];
 function fixture(
   reduced = false,
   documentVisibility: 'browser' | 'native-window' = 'browser',
+  imageAssets?: AgentCanvasPresentationSource['imageAssets'],
 ) {
   let motionChanged: (() => void) | undefined;
   const media = {
@@ -97,6 +98,7 @@ function fixture(
     },
   };
   const source: AgentCanvasPresentationSource = {
+    imageAssets,
     getAnimationPort: () => animationPort,
     subscribeRenderer: (listener) => {
       rendererChanged = listener;
@@ -313,6 +315,95 @@ afterEach(() => {
 });
 
 describe('live canvas chrome', () => {
+  it('covers a new agent photo until its asset is ready and leaves manual changes alone', async () => {
+    const photos = new Map<string, readonly string[]>();
+    let ready!: (ok: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      ready = resolve;
+    });
+    const waitForImageAsset = vi.fn(() => pending);
+    const f = fixture(false, 'browser', {
+      captureSources() {
+        const snapshot = new Map(photos);
+        return (id) => snapshot.get(id) ?? [];
+      },
+      readSources: (id) => photos.get(id) ?? [],
+      waitUntilReady: waitForImageAsset,
+    });
+    const photo = () =>
+      f.instances().find((item) => item.clipId.startsWith('photo-'));
+    const manual = {
+      ...receipt,
+      phase: 'applied' as const,
+      delivery: 'live' as const,
+      nodeIds: ['frame'],
+    };
+    photos.set('frame', ['manual.jpg']);
+    f.canonical(manual);
+    expect(waitForImageAsset).not.toHaveBeenCalled();
+
+    f.before();
+    photos.set('frame', ['agent.jpg']);
+    f.canonical({
+      ...manual,
+      author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+    });
+    expect(waitForImageAsset).toHaveBeenCalledExactlyOnceWith('agent.jpg');
+    expect(photo()?.clipId).toBe('photo-loading');
+
+    ready(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(photo()?.clipId).toBe('photo-reveal');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(photo()).toBeUndefined();
+  });
+
+  it('skips an already registered image and drops a veil when the image is replaced', async () => {
+    let src = '';
+    let ready!: (ok: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      ready = resolve;
+    });
+    const waitForImageAsset = vi.fn((key: string) =>
+      key === 'cached' ? null : pending,
+    );
+    const f = fixture(false, 'browser', {
+      captureSources() {
+        const captured = src;
+        return () => (captured ? [captured] : []);
+      },
+      readSources: () => (src ? [src] : []),
+      waitUntilReady: waitForImageAsset,
+    });
+    const event = {
+      ...receipt,
+      phase: 'applied' as const,
+      delivery: 'live' as const,
+      nodeIds: ['frame'],
+    };
+    const agent = {
+      ...event,
+      author: { kind: 'agent' as const, runId: 't1', onBehalfOf: 'u1' },
+    };
+    const photo = () => f.instances().find((item) => item.id === 'photo:frame');
+
+    f.before();
+    src = 'cached';
+    f.canonical(agent);
+    expect(photo()).toBeUndefined();
+
+    f.before();
+    src = 'pending';
+    f.canonical(agent);
+    expect(photo()?.clipId).toBe('photo-loading');
+    src = 'manual';
+    f.canonical(event);
+    expect(photo()).toBeUndefined();
+    ready(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(photo()).toBeUndefined();
+  });
+
   it('keeps MCP context reads scan-only even when the host supplies a selected frame', () => {
     const f = fixture();
     const bridge = createMcpCanvasActivityBridge(f.store);
@@ -776,6 +867,36 @@ describe('live canvas chrome', () => {
     ).not.toBeNull();
     expect(f.store.getSnapshot().activities).toEqual([]);
   });
+});
+
+it('drops a deferred outline when a newer user write settles the animation', () => {
+  const f = fixture();
+  const ids = ['first', 'second', 'third'];
+  f.before();
+  ids.forEach((id, index) => f.geometry.set(id, box(30 + index)));
+  f.canonical({
+    ...receipt,
+    phase: 'applied',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+    nodeIds: ids,
+    delivery: 'live',
+  });
+  f.store.applied({ ...receipt, nodeIds: ids });
+  f.emit({ ...f.activity('committed'), nodeIds: ids, createdIds: ids });
+  expect(f.revealPaint().find((item) => item.nodeId === 'third')?.opacity).toBe(
+    0,
+  );
+
+  f.canonical({
+    ...receipt,
+    phase: 'before',
+    serverSequence: receipt.serverSequence + 1,
+    author: { kind: 'user' },
+    nodeIds: [],
+    delivery: 'live',
+  });
+  vi.advanceTimersByTime(80);
+  expect(f.effects('edit')).toEqual([]);
 });
 
 it('holds only UI scans and child outlines until section reveal finishes; canonical geometry is immediate', () => {

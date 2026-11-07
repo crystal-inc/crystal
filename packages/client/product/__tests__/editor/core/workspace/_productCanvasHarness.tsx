@@ -116,6 +116,7 @@ export const fixture: {
     reply: Promise<void>;
   } | null;
   prepareNativeHost: () => Promise<void>;
+  awaitNativePresentation?: platform.NativeRenderCoreHost['awaitPresentedScene'];
   useProductionResourceBudget: boolean;
   pendingSideFrame: { entered: () => void; reply: Promise<number> } | null;
   textMetrics:
@@ -179,6 +180,7 @@ export function setupProductCanvasHarness(
     fixture.pendingQuotaReply = null;
     nativeWork.length = 0;
     fixture.prepareNativeHost = () => Promise.resolve();
+    delete fixture.awaitNativePresentation;
     fixture.pendingSideFrame = null;
     fixture.textMetrics = null;
     fixture.hostDeaths.length = 0;
@@ -281,6 +283,7 @@ export function setupProductCanvasHarness(
           return {
             textLayoutMetrics: fixture.textMetrics?.(nativeWork.indexOf(work)),
             whenReady: fixture.prepareNativeHost,
+            awaitPresentedScene: fixture.awaitNativePresentation,
             applyDeltas: (buffer) => {
               work.deltas++;
               applyDeltaV2ToPool(scene, buffer);
@@ -445,9 +448,7 @@ function ReadyDocumentEditor({
           </PageTabWorkSurfaceBridge>
           <PrimaryToolbar />
           <DocumentPagesDialog />
-          <EditorCanvases
-            main={<Editor.Canvas />}
-          />
+          <EditorCanvases main={<Editor.Canvas />} />
           {layers}
           <InspectorContent />
         </Editor.Provider>
@@ -803,7 +804,13 @@ export async function openWorkspaceMenu(
   );
 }
 
-export function persistedProduct(docs: readonly WorkspaceDoc[]) {
+export function persistedProduct(
+  docs: readonly WorkspaceDoc[],
+  {
+    primaryLayout = false,
+    children,
+  }: { primaryLayout?: boolean; children?: ReactNode } = {},
+) {
   const { catalog } = createFakeWorkspaceCatalog();
   const summaries: WorkspaceSummary[] = docs.map((doc, index) => ({
     id: doc.id as WorkspaceId,
@@ -852,13 +859,14 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
     return (
       <DocumentEditor doc={doc}>
         <TopBarWorkspace panelCloseVisible={false} />
+        {children}
       </DocumentEditor>
     );
   }
   return (
     <ProductApp
       composition={createTestProductComposition({
-        screens: { editor: RoutedEditor },
+        screens: primaryLayout ? {} : { editor: RoutedEditor },
         services: {
           ...local,
           auth: signedInProductAuth(),
@@ -936,7 +944,9 @@ export async function closeActiveSideView(
     keys: '[MouseRight]',
     target: within(tabs).getByRole('tab', { selected: true }),
   });
-  await user.click(await screen.findByRole('menuitem', { name: 'Close split' }));
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Close split' }),
+  );
 }
 
 export async function manageDocumentPages(

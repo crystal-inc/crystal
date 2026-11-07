@@ -11,6 +11,10 @@ import {
 } from '@repo/engine/nodes';
 import { componentLayerId } from '@repo/engine/scene';
 import {
+  validatePathSubPaths,
+  withPathSubPathDefaults,
+} from '@repo/engine/serialization';
+import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
   type FlexDirection,
@@ -1076,13 +1080,23 @@ export const ATTR_SPECS = [
     (v) => isNum(v) && v > 0,
     seeds.image,
   ),
-  field(
-    'subPaths',
-    'path',
-    'subPaths',
-    (v) => isArr(v) && v.every(isObj),
-    seeds.path,
-  ),
+  {
+    attr: 'subPaths',
+    component: 'path',
+    read: (components) =>
+      components.path?.subPaths as unknown as CrystalAttrValue | undefined,
+    write(value, draft) {
+      const subPaths = withPathSubPathDefaults(value);
+      try {
+        validatePathSubPaths(subPaths, 'subPaths');
+      } catch (error) {
+        if (error instanceof Error) return error.message;
+        throw error;
+      }
+      ensure(draft, 'path', seeds.path).subPaths = subPaths;
+      return undefined;
+    },
+  } satisfies AttrSpec<'path'>,
   field(
     'fillRule',
     'path',

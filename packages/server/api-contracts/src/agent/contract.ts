@@ -1,10 +1,13 @@
+import { AgentCanvasCommitReceiptSchema } from './canvas-commit';
 import { AgentFileMentionSchema } from './fileMentions';
 import { ContextCompactionActivitySchema } from './context-compaction';
 import { DeviceRecoveryActivitySchema } from './device-recovery';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
+import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema } from '../local-ai/files';
 import { LocalAiIdSchema } from '../local-ai/id';
+import { UsageLimitResetsAtSchema } from '../local-ai/native-turn';
 import {
   AiAvailabilityDiagnosticCodeSchema,
   AiExecutionLocationSchema,
@@ -43,6 +46,20 @@ const ToolName = z.string().min(1).max(64);
 const ToolCallId = z.string().min(1).max(512);
 const Subject = z.string().max(200).nullable();
 const Lint = z.object({ errorCount: Count, warningCount: Count }).strict();
+const AgentPhotoCreditSchema = z
+  .object({
+    credit: z.string().min(1).max(200),
+    pageUrl: z
+      .string()
+      .url()
+      .max(2048)
+      .refine((value) => new URL(value).protocol === 'https:'),
+  })
+  .strict();
+const AgentPhotoAttributionSchema = AgentPhotoCreditSchema.extend({
+  thumbnailUrl: StockImageWireSchema.shape.thumbnailUrl.optional(),
+});
+export type AgentPhotoAttribution = z.infer<typeof AgentPhotoAttributionSchema>;
 
 /** Validated canvas work, scoped to its real nodes rather than the model's raw tool input. */
 export const AgentCanvasTargetSchema = z
@@ -134,6 +151,7 @@ export type AgentSessionModelOption = z.infer<
 export const AgentTurnStatusSchema = z.enum([
   'queued',
   'running',
+  'paused',
   'completed',
   'failed',
   'cancelled',
@@ -192,6 +210,7 @@ export const AgentSessionSummarySchema = z
       .object({
         id: ModelIdSchema,
         executionLocation: AiExecutionLocationSchema,
+        canPauseTurn: z.literal(true).optional(),
       })
       .strict(),
     title: z.string().max(80).nullable(),
@@ -204,11 +223,55 @@ export const AgentSessionSummarySchema = z
   .strict();
 export type AgentSessionSummary = z.infer<typeof AgentSessionSummarySchema>;
 
-/** Where the user is: focus for the agent, never a restriction (it may change the whole document). */
+const AgentSpacePaneSchema = z.strictObject({
+  id: NodeIdSchema,
+  position: z.enum(['single', 'left', 'right', 'right-top', 'right-bottom']),
+  view: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('canvas'),
+      documentId: DocumentIdSchema,
+      pageId: NodeIdSchema,
+      title: z.string().max(512),
+      selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS),
+      viewport: z
+        .strictObject({
+          x: z.number(),
+          y: z.number(),
+          width: z.number().positive(),
+          height: z.number().positive(),
+        })
+        .optional(),
+    }),
+    z.strictObject({
+      kind: z.literal('browser'),
+      viewId: z.string().min(1).max(1024),
+      title: z.string().max(512),
+      url: z.string().max(8192).nullable(),
+    }),
+    z.strictObject({ kind: z.literal('empty') }),
+  ]),
+});
+
+export const AgentSpaceContextSchema = z.strictObject({
+  id: z.string().min(1).max(1024),
+  panes: z
+    .array(AgentSpacePaneSchema)
+    .max(3)
+    .refine(
+      (panes) =>
+        new Set(panes.map((pane) => pane.id)).size === panes.length &&
+        new Set(panes.map((pane) => pane.position)).size === panes.length,
+      { message: 'Space pane ids and positions must be unique' },
+    ),
+});
+export type AgentSpaceContext = z.infer<typeof AgentSpaceContextSchema>;
+
+/** Where the user is and which panels are visible when the message was sent. */
 export const AgentEditorContextSchema = z
   .object({
     pageId: NodeIdSchema.nullable(),
     selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS),
+    space: AgentSpaceContextSchema.optional(),
   })
   .strict();
 export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>;
@@ -216,6 +279,7 @@ export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>;
 export const AgentSendMessageInputSchema = z
   .object({
     sessionId: AgentSessionIdSchema,
+    model: AgentSessionModelChoiceSchema.optional(),
     text: z.string().trim().min(1).max(AGENT_MESSAGE_MAX_CHARS),
     attachmentIds: z
       .array(AgentAttachmentIdSchema)
@@ -237,6 +301,7 @@ export const AGENT_TURN_FAILURE_CODES = [
   'device-not-bound',
   'device-unreachable',
   'device-recovery-unavailable',
+  'model-usage-limit',
   'model-rate-limited',
   'model-overloaded',
   'model-refused',
@@ -277,14 +342,7 @@ export const AgentCanvasActivitySchema = z
     operation: z.enum(['read', 'look', 'edit', 'review']),
     pageId: NodeIdSchema.nullable(),
     nodeIds: z.array(NodeIdSchema).max(4096),
-    receipt: z
-      .object({
-        generation: Count,
-        serverSequence: Count.min(1),
-        stateHash: z.string().regex(/^sha256:[0-9a-f]{64}$/),
-      })
-      .strict()
-      .optional(),
+    receipt: AgentCanvasCommitReceiptSchema.optional(),
     createdIds: z.array(NodeIdSchema).max(4096).optional(),
     removedIds: z.array(NodeIdSchema).max(4096).optional(),
   })
@@ -322,6 +380,7 @@ export const AgentSessionEventPayloadSchema = z
     z
       .object({
         kind: z.literal('message.received'),
+        pending: z.literal(true).optional(),
         messageId: AgentTurnIdSchema,
         text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
         fileMentions: z
@@ -340,16 +399,25 @@ export const AgentSessionEventPayloadSchema = z
       .strict(),
     z
       .object({
+        kind: z.literal('message.delivered'),
+        messageId: AgentTurnIdSchema,
+      })
+      .strict(),
+    z
+      .object({
         kind: z.literal('turn.started'),
         fileDeviceId: LocalAiIdSchema.optional(),
         ordinal: z.number().int().min(1),
       })
       .strict(),
+    z.object({ kind: z.literal('turn.paused') }).strict(),
+    z.object({ kind: z.literal('turn.resumed') }).strict(),
     z.object({ kind: z.literal('turn.completed') }).strict(),
     z
       .object({
         kind: z.literal('turn.failed'),
         code: AgentTurnFailureCodeSchema,
+        usageLimitResetsAt: UsageLimitResetsAtSchema.optional(),
       })
       .strict(),
     z.object({ kind: z.literal('turn.cancelled') }).strict(),
@@ -421,30 +489,9 @@ export const AgentSessionEventPayloadSchema = z
           .max(Number.MAX_SAFE_INTEGER)
           .optional(),
         lint: Lint.nullable(),
-        photoAttribution: z
-          .object({
-            credit: z.string().min(1).max(200),
-            pageUrl: z
-              .string()
-              .url()
-              .max(2048)
-              .refine((value) => new URL(value).protocol === 'https:'),
-          })
-          .strict()
-          .optional(),
+        photoAttribution: AgentPhotoCreditSchema.optional(),
         photoAttributions: z
-          .array(
-            z
-              .object({
-                credit: z.string().min(1).max(200),
-                pageUrl: z
-                  .string()
-                  .url()
-                  .max(2048)
-                  .refine((value) => new URL(value).protocol === 'https:'),
-              })
-              .strict(),
-          )
+          .array(AgentPhotoAttributionSchema)
           .min(1)
           .max(8)
           .optional(),
@@ -670,6 +717,16 @@ export const agentContract = {
     .input(AgentSessionsEventsInputSchema)
     .output(eventIterator(AgentSessionsStreamItemSchema)),
   cancelTurn: oc
+    .input(z.object({ turnId: AgentTurnIdSchema }).strict())
+    .output(
+      z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),
+    ),
+  pauseTurn: oc
+    .input(z.object({ turnId: AgentTurnIdSchema }).strict())
+    .output(
+      z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),
+    ),
+  resumeTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
     .output(
       z.object({ result: z.enum(['requested', 'already-ended']) }).strict(),

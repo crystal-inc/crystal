@@ -260,6 +260,12 @@ export class RenderCoreCanvasEngine {
     };
   }
 
+  /** Request a complete frame even if rapid Page changes coalesce to the same graph. */
+  public requestFirstFrame(): void {
+    this.firstFramePending = true;
+    this.frameDriver.signalStateChange('state');
+  }
+
   private notifyFirstFrameIfPainted(code: number): void {
     if (
       !this.firstFramePending ||
@@ -468,6 +474,10 @@ export class RenderCoreCanvasEngine {
   }
 
   /** Register encoded bytes in this engine's resource scope. */
+  waitForImageAsset(src: string): Promise<boolean> | null {
+    return this.graphBinding.waitForImageAsset(src);
+  }
+
   registerAsset(src: string, bytes: Uint8Array): void {
     this.graphBinding.registerAsset(src, bytes);
   }

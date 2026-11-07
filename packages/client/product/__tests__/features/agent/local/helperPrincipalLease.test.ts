@@ -166,15 +166,27 @@ it('binds both native identities for a Free local browser call', async () => {
       },
       (onmessage) => ({ onmessage }),
     );
+    const workspaceKey = '["workspace","local","owner","library","doc"]';
+    const mainAnchor = `page:${workspaceKey}:main`;
     ai.registerBrowserWorkspace!(
       'doc',
       'owner',
       createBrowserToolExecution({
         workspaceId: 'doc',
+        workspaceKey,
         editor: {
+          tabsOwned: true,
+          getWorkspaceKey: () => workspaceKey,
+          getPaneWorkspaceKey: () => workspaceKey,
           getPanes: () => [],
-          getAnchor: () => 'page:doc:main',
+          getAnchor: () => mainAnchor,
+          getMainAnchor: () => mainAnchor,
           open() {},
+          getBrowserOpenTarget: () => ({
+            paneId: 'space-1',
+            open: () => false,
+          }),
+          revealSpaceView: () => false,
           show() {},
           select() {},
         },

@@ -24,7 +24,11 @@ export type AgentLocalFile = z.infer<typeof AgentLocalFileSchema>;
 /** Local IPC only: registration is admitted by the native picker permission scope. */
 export const LocalFileRequestSchema = z.discriminatedUnion('action', [
   z
-    .object({ action: z.literal('register'), path: LocalFilePathSchema })
+    .object({
+      action: z.literal('register'),
+      path: LocalFilePathSchema,
+      kind: z.enum(['file', 'directory']).optional(),
+    })
     .strict(),
   z
     .object({
@@ -39,7 +43,22 @@ export type LocalFileRequest = z.infer<typeof LocalFileRequestSchema>;
 export const LocalFilePreviewSchema = z
   .object({
     file: AgentLocalFileSchema,
-    token: z.string().uuid(),
+    token: z.string().uuid().optional(),
     canOpenExternally: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.file.mediaType === 'inode/directory') {
+      if (value.token !== undefined || value.canOpenExternally === true)
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Directory context has no preview or open authority',
+        });
+    } else if (value.token === undefined) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['token'],
+        message: 'File preview token is required',
+      });
+    }
+  });

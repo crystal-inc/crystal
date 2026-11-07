@@ -17,9 +17,9 @@ export function createCanvasGeometryPublisher(
     initial.width > 0 && initial.height > 0
       ? { x: initial.originX, y: initial.originY }
       : null;
-  return (rect: CanvasGeometry): void => {
+  return (rect: CanvasGeometry, rebase = preserveScreenPosition): void => {
     // The first mount establishes the camera's reference, rather than moving it.
-    if (preserveScreenPosition && previous) {
+    if (rebase && previous) {
       state.viewport
         .getState()
         .rebaseOrigin(previous.x - rect.x, previous.y - rect.y);

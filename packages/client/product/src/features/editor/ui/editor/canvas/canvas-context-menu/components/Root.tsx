@@ -1,6 +1,6 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { ReactNode } from 'react';
-import { CanvasContextMenuProvider } from '../context/CanvasContextMenuContext';
+import { CanvasContextMenuProvider } from '../context/CanvasContextMenuProvider';
 
 /**
  * Root of the canvas context menu compound. Sets up the underlying
@@ -10,7 +10,7 @@ import { CanvasContextMenuProvider } from '../context/CanvasContextMenuContext';
  */
 export function Root({ children }: { children: ReactNode }) {
   return (
-    <ContextMenu appearance="toolbar">
+    <ContextMenu appearance='toolbar'>
       <CanvasContextMenuProvider>{children}</CanvasContextMenuProvider>
     </ContextMenu>
   );

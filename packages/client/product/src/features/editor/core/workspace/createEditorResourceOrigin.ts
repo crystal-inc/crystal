@@ -10,6 +10,8 @@ import {
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import { env } from '@/env';
+import type { HostedAgentDocumentRequest } from '@repo/api-contracts';
+import { LocalAgentEditorRequestError } from '@/platform';
 import { workspaceDbName } from '@repo/workspace';
 /** Capture one exact account/session/link origin before its canonical resource is acquired. */
 export function createEditorResourceOrigin(
@@ -101,6 +103,28 @@ export function createEditorResourceOrigin(
   };
   return {
     ...configuration,
+    async executeAgentDocument(request: HostedAgentDocumentRequest, signal: AbortSignal) {
+      if (request.documentId !== workspaceId)
+        throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document has changed.');
+      try {
+        return await api.agentDocument.execute(request, { signal });
+      } catch (error) {
+        signal.throwIfAborted();
+        const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+        const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+        if (status === 409 || code === 'VERSION_CONFLICT')
+          throw new LocalAgentEditorRequestError('document-conflict', 'The document changed. Read it again before writing.');
+        if (status === 401 || status === 403 || status === 404)
+          throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is unavailable.');
+        if (status === 400 || status === 422)
+          throw new LocalAgentEditorRequestError('document-write-rejected', 'The server rejected this document change.');
+        if (status === 408 || status === 504)
+          throw new LocalAgentEditorRequestError('timeout', 'The document server did not respond in time.');
+        if (status === 502 || status === 503 || error instanceof TypeError)
+          throw new LocalAgentEditorRequestError('unavailable', 'The document server could not be reached.');
+        throw error;
+      }
+    },
     async assertCanExport() {
       try {
         const metadata = await api.catalog.workspaces.get({ workspaceId });

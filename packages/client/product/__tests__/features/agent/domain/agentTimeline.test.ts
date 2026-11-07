@@ -21,6 +21,43 @@ const fold = (...events: AgentSessionEvent[]) =>
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent timeline', () => {
+  it('persists action cards in the artifact catalog without adding inspection images', () => {
+    const artifact = {
+      kind: 'ui' as const,
+      component: 'action-card' as const,
+      id: 'action:1',
+      title: 'Focus',
+      action: { type: 'open-focus' as const, pageId: 'p1', nodeId: 'frame' },
+      references: [],
+    };
+    const events = [
+      event(1, {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'c1',
+        name: 'show_in_chat',
+        subject: null,
+        count: 0,
+      }),
+      event(2, { kind: 'artifact.available', toolCallId: 'c1', artifact }),
+      event(3, {
+        kind: 'message.completed',
+        step: 0,
+        text: '![Focus](artifact:action:1)',
+      }),
+    ];
+    const timeline = fold(...events);
+    expect(timeline.artifacts).toEqual([{ seq: 2, artifact }]);
+    expect(
+      timeline.turns[0]?.items.filter((item) => item.kind === 'ui'),
+    ).toEqual([{ kind: 'ui', seq: 2, artifact }]);
+    expect(foldAgentEvents(timeline, events)).toBe(timeline);
+    expect(
+      timeline.turns[0]?.items.find((item) => item.kind === 'tool'),
+    ).toMatchObject({ name: 'show_in_chat', lookAssetRefs: [] });
+    expect(foldAgentEvents(EMPTY_AGENT_TIMELINE, events)).toEqual(timeline);
+  });
+
   it('keeps the pre-steering image version when completion appends a continuation', () => {
     const first = {
       kind: 'image' as const,
@@ -112,6 +149,37 @@ describe('agent timeline', () => {
         .map((item) => item.artifactSeq),
     ).toEqual([3, 5]);
     expect(foldAgentEvents(timeline, events)).toBe(timeline);
+  });
+
+  it('keeps queued steering below the full streaming reply until delivery', () => {
+    const events = [
+      event(1, { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: 'out' }),
+      event(2, { kind: 'message.received', pending: true, messageId: 'm1', text: '', attachmentIds: ['reference'] }),
+      event(3, { kind: 'message.received', pending: true, messageId: 'm2', text: 'Use blue', attachmentIds: [] }),
+      event(4, { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: 'line' }),
+      event(5, { kind: 'message.delivered', messageId: 'm1' }),
+      event(6, { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: '.' }),
+      event(7, { kind: 'message.completed', step: 0, text: 'outline.' }),
+      event(8, { kind: 'message.delivered', messageId: 'm1' }),
+      event(9, { kind: 'message.delta', messageId: 'after', step: 1, attempt: 1, delta: 'Updated.' }),
+    ];
+    const waiting = fold(...events.slice(0, 4));
+    expect(waiting.turns[0]?.items).toMatchObject([
+      { kind: 'text', text: 'outline' },
+    ]);
+    expect(waiting.turns[0]?.pendingMessages).toMatchObject([
+      { messageId: 'm1', attachmentIds: ['reference'] },
+      { messageId: 'm2', text: 'Use blue' },
+    ]);
+
+    const delivered = foldAgentEvents(waiting, events.slice(4));
+    expect(delivered).toEqual(fold(...events));
+    expect(delivered.turns[0]?.items).toMatchObject([
+      { kind: 'text', text: 'outline.', final: true },
+      { kind: 'user-message', messageId: 'm1' },
+      { kind: 'text', text: 'Updated.' },
+    ]);
+    expect(delivered.turns[0]?.pendingMessages).toMatchObject([{ messageId: 'm2' }]);
   });
 
   it('places completion-only continuation after the accepted steering message', () => {

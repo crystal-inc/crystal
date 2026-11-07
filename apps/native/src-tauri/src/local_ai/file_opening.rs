@@ -4,6 +4,7 @@ use std::path::Path;
 
 #[cfg(target_os = "macos")]
 pub fn can_open(path: &Path) -> bool {
+    if !path.is_file() { return false; }
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
     let Some(path) = path.to_str() else {
@@ -26,6 +27,12 @@ pub fn can_open(_path: &Path) -> bool {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    #[test]
+    fn directories_do_not_have_external_open_authority() {
+        let directory = tempfile::tempdir().unwrap();
+        assert!(!can_open(directory.path()));
+    }
+
     #[test]
     fn resolves_existing_text_files_without_launching_an_application() {
         let dir = tempfile::tempdir().unwrap();

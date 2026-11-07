@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
+import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
 /**
  * Origin of every write the on-device agent makes into a document. It is not a tracked
@@ -70,6 +71,7 @@ export function attachLocalAgentDocument(
   host: LocalAgentHost,
   options: {
     libraryId?: string;
+    hosted?: true;
     onStatus?: (status: LocalAgentSyncStatus) => void;
   } = {},
 ): () => Promise<void> {
@@ -85,6 +87,7 @@ export function attachLocalAgentDocument(
   let reopenQueued = false;
   let legacyHistoryRetained = false;
   let status: LocalAgentSyncStatus | undefined;
+  let lastPresentedSequence = 0;
 
   const report = (next: LocalAgentSyncStatus): void => {
     if (status === next) return;
@@ -126,24 +129,28 @@ export function attachLocalAgentDocument(
     if (detached || terminal) return;
     outOfSync = true;
     try {
-      let helperState: Uint8Array | null;
-      try {
-        helperState = await host.syncDocument(
-          documentId,
-          Y.encodeStateVector(doc.ydoc),
-          options.libraryId,
-        );
-      } catch (error) {
-        if (errorCode(error) !== 'NOT_OPEN') throw error;
-        helperState = null;
-      }
-      if (detached) return;
-      if (helperState === null)
-        await host.openDocument(documentId, snapshot(), options.libraryId);
-      else {
-        const missing = Y.encodeStateAsUpdate(doc.ydoc, helperState);
-        if (missing.byteLength > EMPTY_UPDATE_BYTES)
-          await host.pushEditorUpdate(documentId, missing, options.libraryId);
+      if (options.hosted) {
+        await host.openDocument(documentId, new Uint8Array(), options.libraryId, { hosted: true });
+      } else {
+        let helperState: Uint8Array | null;
+        try {
+          helperState = await host.syncDocument(
+            documentId,
+            Y.encodeStateVector(doc.ydoc),
+            options.libraryId,
+          );
+        } catch (error) {
+          if (errorCode(error) !== 'NOT_OPEN') throw error;
+          helperState = null;
+        }
+        if (detached) return;
+        if (helperState === null)
+          await host.openDocument(documentId, snapshot(), options.libraryId);
+        else {
+          const missing = Y.encodeStateAsUpdate(doc.ydoc, helperState);
+          if (missing.byteLength > EMPTY_UPDATE_BYTES)
+            await host.pushEditorUpdate(documentId, missing, options.libraryId);
+        }
       }
       attempts = 0;
       outOfSync = false;
@@ -181,7 +188,7 @@ export function attachLocalAgentDocument(
       }
     });
   };
-  doc.ydoc.on('update', onUpdate);
+  if (!options.hosted) doc.ydoc.on('update', onUpdate);
 
   const listen = () =>
     host.subscribeAgentUpdates((message) => {
@@ -204,8 +211,18 @@ export function attachLocalAgentDocument(
         queueReopen();
         return;
       }
+      if (options.hosted) return;
       try {
-        Y.applyUpdate(doc.ydoc, message.update, LOCAL_AGENT_ORIGIN);
+        const apply = () =>
+          Y.applyUpdate(doc.ydoc, message.update, LOCAL_AGENT_ORIGIN);
+        const { commit } = message;
+        if (
+          !detached && !outOfSync && commit &&
+          commit.serverSequence > lastPresentedSequence
+        ) {
+          observeWorkspaceCanonicalApply(doc, commit, apply);
+          lastPresentedSequence = commit.serverSequence;
+        } else apply();
       } catch (error) {
         fail(error, false);
       }

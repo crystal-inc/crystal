@@ -1,6 +1,8 @@
 import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
+  AgentArtifact,
   AgentEditorContext,
+  AgentPhotoAttribution,
   AgentSessionEvent,
   AgentSessionEventPayload,
   AgentSessionNoticeCode,
@@ -14,6 +16,7 @@ import type { AgentStandaloneActivity } from './agentStandaloneActivity';
 export type AgentTurnPhase =
   | 'queued'
   | 'running'
+  | 'paused'
   | 'completed'
   | 'failed'
   | 'cancelled';
@@ -57,10 +60,12 @@ export interface AgentToolItem {
     credit: string;
     pageUrl: string;
   }> | null;
-  readonly photoAttributions: readonly Readonly<{
-    credit: string;
-    pageUrl: string;
-  }>[];
+  readonly photoAttributions: readonly Readonly<AgentPhotoAttribution>[];
+}
+export interface AgentComponentItem {
+  readonly kind: 'ui';
+  readonly seq: number;
+  readonly artifact: Extract<AgentArtifact, { kind: 'ui' }>;
 }
 export interface AgentNoticeItem {
   readonly kind: 'notice';
@@ -88,6 +93,7 @@ export type AgentTimelineItem =
   | AgentUserMessageItem
   | AgentToolItem
   | AgentNoticeItem
+  | AgentComponentItem
   | AgentChildItem;
 export interface AgentTimelineTurn {
   readonly turnId: string;
@@ -103,7 +109,9 @@ export interface AgentTimelineTurn {
   readonly startedAtMs: number | null;
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
+  readonly usageLimitResetsAt?: number;
   readonly items: readonly AgentTimelineItem[];
+  readonly pendingMessages?: readonly AgentUserMessageItem[];
   readonly activity?: AgentActivityTrace;
   readonly undone: Readonly<{
     result: 'undone' | 'partial';
@@ -159,8 +167,30 @@ function settleItems(
   });
 }
 
-function startsMessageSegment(item: AgentTimelineItem): boolean {
-  return item.kind === 'user-message' || item.kind === 'activity';
+function hasMessageBoundary(
+  items: readonly AgentTimelineItem[],
+  index: number,
+  text: AgentTextItem,
+): boolean {
+  // Native deltas identify the reply they belong to, even if delivery happened
+  // before its final delta. Only a new reply belongs below the user message.
+  return items.slice(index + 1).some(
+    (item) => item.kind === 'activity' ||
+      (item.kind === 'user-message' && text.messageId === undefined),
+  );
+}
+
+function userMessage(
+  payload: Extract<AgentSessionEventPayload, { kind: 'message.received' }>,
+): AgentUserMessageItem {
+  return {
+    kind: 'user-message',
+    messageId: payload.messageId,
+    text: payload.text,
+    attachmentIds: payload.attachmentIds,
+    ...(payload.fileMentions?.length ? { fileMentions: payload.fileMentions } : {}),
+    ...(payload.localFiles?.length ? { localFiles: payload.localFiles } : {}),
+  };
 }
 
 function newTool(toolCallId: string, name: string): AgentToolItem {
@@ -225,21 +255,7 @@ function applyItem(
           item.kind === 'user-message' && item.messageId === payload.messageId,
       )
         ? items
-        : [
-            ...items,
-            {
-              kind: 'user-message',
-              messageId: payload.messageId,
-              text: payload.text,
-              attachmentIds: payload.attachmentIds,
-              ...(payload.fileMentions?.length
-                ? { fileMentions: payload.fileMentions }
-                : {}),
-              ...(payload.localFiles?.length
-                ? { localFiles: payload.localFiles }
-                : {}),
-            },
-          ];
+        : [...items, userMessage(payload)];
     case 'message.delta': {
       const imageContext = artifactSeq === undefined ? {} : { artifactSeq };
       const identity =
@@ -274,7 +290,7 @@ function applyItem(
           final: false,
         };
         if (
-          items.slice(index + 1).some(startsMessageSegment) ||
+          hasMessageBoundary(items, index, text) ||
           (payload.messageId !== undefined &&
             payload.messageId !== text.messageId)
         )
@@ -293,7 +309,7 @@ function applyItem(
         );
       }
       if (
-        items.slice(index + 1).some(startsMessageSegment) ||
+        hasMessageBoundary(items, index, text) ||
         (payload.messageId !== undefined &&
           payload.messageId !== text.messageId)
       )
@@ -335,9 +351,7 @@ function applyItem(
         ];
       const text = items[index] as AgentTextItem;
       if (text.final) return items;
-      const boundaryAfterLast = items
-        .slice(index + 1)
-        .some(startsMessageSegment);
+      const boundaryAfterLast = hasMessageBoundary(items, index, text);
       let offset = 0;
       // Completion contains the full step, including text before steering. Reconcile
       // it over the existing segment boundaries instead of repeating that prefix.
@@ -414,6 +428,20 @@ function applyItem(
         (tool) => ({ ...tool, status: 'failed' }),
       );
     case 'artifact.available':
+      if (payload.artifact.kind === 'ui') {
+        const index = items.findIndex(
+          (item) =>
+            item.kind === 'ui' && item.artifact.id === payload.artifact.id,
+        );
+        const component: AgentComponentItem = {
+          kind: 'ui',
+          seq,
+          artifact: payload.artifact,
+        };
+        return index < 0
+          ? [...items, component]
+          : replaceAt(items, index, component);
+      }
       return upsertTool(
         items,
         payload.toolCallId,
@@ -564,6 +592,26 @@ function applyToTurn(
   )
     return turn;
   switch (payload.kind) {
+    case 'message.received': {
+      if (!payload.pending)
+        return { ...turn, items: applyItem(turn.items, payload, seq, artifactSeq) };
+      const pending = turn.pendingMessages ?? [];
+      return pending.some((item) => item.messageId === payload.messageId) ||
+        turn.items.some((item) => item.kind === 'user-message' && item.messageId === payload.messageId)
+        ? turn
+        : { ...turn, pendingMessages: [...pending, userMessage(payload)] };
+    }
+    case 'message.delivered': {
+      const pending = turn.pendingMessages;
+      if (!pending) return turn;
+      const message = pending.find((item) => item.messageId === payload.messageId);
+      if (!message) return turn;
+      return {
+        ...turn,
+        pendingMessages: pending.filter((item) => item !== message),
+        items: [...turn.items, message],
+      };
+    }
     case 'device.recovery':
       return { ...turn, recovering: payload.status === 'running' };
     case 'turn.queued':
@@ -590,6 +638,17 @@ function applyToTurn(
         phase: isTerminalPhase(turn.phase) ? turn.phase : 'running',
         startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
       };
+    case 'turn.paused':
+      return isTerminalPhase(turn.phase) ? turn : {
+        ...turn,
+        phase: 'paused',
+        recovering: false,
+        items: settleItems(turn.items),
+      };
+    case 'turn.resumed':
+      return turn.phase === 'paused'
+        ? { ...turn, phase: 'running', startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt) }
+        : turn;
     case 'turn.completed':
       return {
         ...turn,
@@ -605,6 +664,9 @@ function applyToTurn(
         recovering: false,
         endedAtMs: eventTimeMs(createdAt),
         failureCode: payload.code,
+        ...(payload.usageLimitResetsAt === undefined
+          ? {}
+          : { usageLimitResetsAt: payload.usageLimitResetsAt }),
         items: settleItems(turn.items),
       };
     case 'turn.cancelled':

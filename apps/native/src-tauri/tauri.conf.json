@@ -14,7 +14,7 @@
         "label": "main",
         "title": "Crystal",
         "width": 1200,
-        "minWidth": 300,
+        "minWidth": 600,
         "height": 800,
         "minHeight": 500,
         "resizable": true,

@@ -61,12 +61,14 @@ export interface AgentSessionService {
   captureLaunch(documentId: string): AgentChatLaunch;
   /** Capture a foreground document reader before subscribing to existing history. */
   openReader?(documentId: string, sessionId: string, libraryId?: string): void;
-  /** The models a new session for this document may pin (a local document: the device agent's). */
+  /** The models a new session for this document may pin. */
   listModels(documentId?: string): Promise<AgentModelCatalog>;
   listSessions(
     documentId: string,
     libraryId?: string,
   ): Promise<readonly AgentSessionSummary[]>;
+  /** Whether listing this document's chats can use the native journal. */
+  listsOnDeviceSessions?(documentId: string): boolean;
   /** Whether a message for this document may carry attachments (the on-device agent takes none). */
   attachmentsAvailable?(documentId: string): boolean;
   createSession(
@@ -77,6 +79,7 @@ export interface AgentSessionService {
       documentId: string;
       sessionId: string;
       text: string;
+      model?: AgentSessionModelOption;
       editorContext: AgentEditorContext;
       attachments?: readonly AiAttachmentRef[];
       attachmentIds?: readonly string[];
@@ -95,8 +98,12 @@ export interface AgentSessionService {
     input: Readonly<{ documentId: string; reference: AgentFileReference }>,
   ): Promise<void>;
   cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
+  pauseTurn?(turnId: string): Promise<'requested' | 'already-ended'>;
+  resumeTurn?(turnId: string): Promise<'requested' | 'already-ended'>;
+  canPauseTurn?(turnId: string): boolean;
   isStopping(turnId: string): boolean;
   subscribeStatus(listener: () => void): () => void;
+  subscribeProjectChanges(documentId: string, listener: () => void): () => void;
   getConnectionStatus(
     sessionId: string | null,
     documentId?: string,
@@ -117,13 +124,15 @@ export interface AgentSessionService {
 }
 
 export interface AgentRequestCapture {
+  /** Origin of the reader, also retained while its chat runs in the background. */
+  readonly workspaceDocumentId?: string;
   readonly api: Pick<ApiClient, 'agent'>;
   getAuthorization(): Promise<RequestAuthorization>;
   readonly signal?: AbortSignal;
   /** Exact immutable API/account/resource-link origin; never included in diagnostics. */
   readonly eventScope?: string;
   /**
-   * The agent runs on this device (a local document): its own models, no device
+   * The agent runs on this device: its own models, no device
    * connection to establish or rebind; attachments stay in the helper. Its lifetime is the product's,
    * so switching between it and a hosted origin retires neither.
    */
@@ -135,7 +144,10 @@ export interface AgentRequestCapture {
 /** The device agent ignores the device grant; the contract still requires one. */
 const ON_DEVICE_GRANT = { deviceId: 'on-device', connectionId: 'on-device' };
 export interface AgentSessionServiceDependencies {
+  readonly draftAccountId?: string;
   captureRequest?(documentId?: string, libraryId?: string): AgentRequestCapture;
+  /** Native Hosted documents also have a device journal for new CLI chats. */
+  captureOnDeviceRequest?(documentId?: string): AgentRequestCapture | undefined;
   /** Whether this document's agent accepts attachments; absent: always. */
   attachmentsAvailable?(documentId: string): boolean;
   readonly api: Pick<ApiClient, 'agent'>;
@@ -162,13 +174,13 @@ export interface AgentSessionServiceDependencies {
 }
 
 /**
- * The product's one client of the `agent` contract. Sessions are server state (no IndexedDB): this
- * lists, creates and drives them, and owns the live event streams the chat renders.
+ * The product's one client of the `agent` contract. Sessions live in the server or helper
+ * journal. This service keeps their request origins and owns the live event streams.
  */
 export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
-  const drafts = createAgentComposerDrafts();
+  const drafts = createAgentComposerDrafts(deps.draftAccountId);
   const eventTransport = createAgentEventTransport<AgentRequestCapture>({
     openBatch: (request, sessions, signal) =>
       request.api.agent.eventsMany({ sessions: [...sessions] }, { signal }),
@@ -187,7 +199,10 @@ export function createAgentSessionService(
     string,
     { sessionId: string; pending: Promise<AgentRequestCapture> }
   >();
-  const readerRequests = new Map<string, AgentRequestCapture>();
+  const readerRequests = new Map<
+    string,
+    () => AgentRequestCapture | Promise<AgentRequestCapture>
+  >();
   const turnRequests = new Map<string, AgentRequestCapture>();
   // Canonical requests owned by this service and retired with their captured account.
   const turnSessions = new Map<string, string>();
@@ -196,12 +211,14 @@ export function createAgentSessionService(
     {
       sessionId: string | undefined;
       request: Promise<AgentRequestCapture>;
+      action: 'cancelTurn' | 'pauseTurn';
       accepted: boolean;
       release?: () => void;
       work?: Promise<'requested' | 'already-ended'>;
     }
   >();
   const statusListeners = new Set<() => void>();
+  const projectListeners = new Set<{ request: AgentRequestCapture; listener(): void }>();
   const changedStatus = () => {
     for (const listener of statusListeners) listener();
   };
@@ -223,7 +240,7 @@ export function createAgentSessionService(
       request.signal?.throwIfAborted();
       if (disposed || stopRequests.get(turnId) !== stop)
         throw new Error('Agent stop request retired.');
-      const { result } = await request.api.agent.cancelTurn({ turnId });
+      const { result } = await request.api.agent[stop.action]({ turnId });
       request.signal?.throwIfAborted();
       if (stopRequests.get(turnId) === stop) {
         if (result === 'already-ended') retireStop(turnId);
@@ -293,6 +310,7 @@ export function createAgentSessionService(
   const capture = (
     documentId?: string,
     libraryId?: string,
+    alternateSource?: AgentRequestCapture,
   ): AgentRequestCapture => {
     const activeDoc = getCurrentDoc();
     const ref =
@@ -302,9 +320,11 @@ export function createAgentSessionService(
     const provenLibrary =
       libraryId ??
       (ref?.origin.kind === 'local' ? ref.origin.libraryId : undefined);
-    const source = deps.captureRequest?.(documentId, provenLibrary) ?? deps;
+    const source =
+      alternateSource ?? deps.captureRequest?.(documentId, provenLibrary) ?? deps;
     const request: AgentRequestCapture = {
       ...source,
+      workspaceDocumentId: documentId,
       getAuthorization: () => source.getAuthorization(),
     };
     const doc = getCurrentDoc();
@@ -323,6 +343,44 @@ export function createAgentSessionService(
     }
     return request;
   };
+  const captureSources = (documentId?: string, libraryId?: string) => {
+    const primary = capture(documentId, libraryId);
+    const source = primary.onDevice
+      ? undefined
+      : deps.captureOnDeviceRequest?.(documentId);
+    return {
+      primary,
+      device: source && capture(documentId, libraryId, source),
+    };
+  };
+  type CapturedSources = ReturnType<typeof captureSources>;
+  const pinnedSource = (sources: CapturedSources, sessionId: string) => {
+    if (!sources.device) return sources.primary;
+    const pinned = sessionRequests.get(sessionId);
+    if (
+      !pinned ||
+      pinned.workspaceDocumentId !== sources.primary.workspaceDocumentId
+    )
+      return undefined;
+    return pinned.onDevice ? sources.device : sources.primary;
+  };
+  const resolveSessionSource = (
+    sources: CapturedSources,
+    documentId: string,
+    sessionId: string,
+    allowHostedRead = false,
+  ): AgentRequestCapture | Promise<AgentRequestCapture> =>
+    pinnedSource(sources, sessionId) ??
+    listCapturedSessions(documentId, sources).then(() => {
+      const request = pinnedSource(sources, sessionId);
+      if (request) return request;
+      // A conversation link can refer to a server chat older than the list limit.
+      // Only reading is safe until that server stream confirms the session.
+      if (allowHostedRead) return sources.primary;
+      throw new Error(
+        'Agent session origin is unavailable. Open its document first.',
+      );
+    });
   const forSession = (sessionId: string): AgentRequestCapture => {
     const request = sessionRequests.get(sessionId);
     if (request) {
@@ -348,6 +406,50 @@ export function createAgentSessionService(
       );
     return deps;
   };
+  const requestStop = async (turnId: string, action: 'cancelTurn' | 'pauseTurn') => {
+    if (!stopRequests.has(turnId)) {
+      const request = forTurn(turnId);
+      const stop: NonNullable<ReturnType<typeof stopRequests.get>> = {
+        sessionId: turnSessions.get(turnId),
+        request,
+        action,
+        accepted: false,
+      };
+      stopRequests.set(turnId, stop);
+      const retired = () => {
+        if (stopRequests.get(turnId) === stop && retireStop(turnId))
+          changedStatus();
+      };
+      void request.then((captured) => {
+        if (stopRequests.get(turnId) !== stop) return;
+        if (captured.signal?.aborted) return retired();
+        captured.signal?.addEventListener('abort', retired, { once: true });
+        stop.release = () =>
+          captured.signal?.removeEventListener('abort', retired);
+      }, retired);
+      changedStatus();
+    }
+    try {
+      return await attemptStop(turnId);
+    } catch (error) {
+      const code = orpcErrorCode(error);
+      if (
+        code === 'UNAUTHORIZED' ||
+        code === 'FORBIDDEN' ||
+        code === 'AGENT_NOT_FOUND' ||
+        code === 'AGENT_ACCESS_DENIED' ||
+        disposed ||
+        !stopRequests.has(turnId)
+      ) {
+        retireStop(turnId);
+        changedStatus();
+        throw error;
+      }
+      // Transport failure is unconfirmed Stop, never a terminal turn or a new prompt.
+      return 'requested';
+    }
+  };
+
   const rememberRecoveredTurn = (
     sessionId: string,
     turnId: string,
@@ -560,8 +662,10 @@ export function createAgentSessionService(
     deps.subscribeDeviceConnectionStatus?.(changedStatus);
   const timelines = createAgentTimelineRegistry({
     open: (sessionId) => {
-      const request = readerRequests.get(sessionId) ?? forSession(sessionId);
+      const reader = readerRequests.get(sessionId);
+      const pinned = reader ? undefined : forSession(sessionId);
       return async (sinceSeq, signal) => {
+        const request = pinned ?? (await reader!());
         await retryPendingStops(sessionId);
         signal.throwIfAborted();
         request.signal?.throwIfAborted();
@@ -574,6 +678,8 @@ export function createAgentSessionService(
         return (async function* () {
           for await (const event of events) {
             if (disposed || signal.aborted || request.signal?.aborted) return;
+            if (!sessionRequests.has(sessionId))
+              sessionRequests.set(sessionId, request);
             // Recovered actions inherit this immutable reader, never a later URL/reader.
             if ('turnId' in event && event.turnId)
               rememberRecoveredTurn(sessionId, event.turnId, request, signal);
@@ -581,12 +687,18 @@ export function createAgentSessionService(
               !('kind' in event) &&
               event.turnId &&
               event.sessionPath.length === 0 &&
-              ['turn.completed', 'turn.failed', 'turn.cancelled'].includes(
+              ['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.paused'].includes(
                 event.payload.kind,
               ) &&
               retireStop(event.turnId)
             )
               changedStatus();
+            if (!('kind' in event) && event.payload.kind === 'tool.completed' && event.payload.name === 'code_project') {
+              for (const entry of projectListeners) {
+                if (!entry.request.signal?.aborted && entry.request.workspaceDocumentId === request.workspaceDocumentId && entry.request.api === request.api && entry.request.eventScope === request.eventScope && entry.request.onDevice === request.onDevice)
+                  entry.listener();
+              }
+            }
             yield event;
           }
         })();
@@ -608,43 +720,32 @@ export function createAgentSessionService(
     models: (await request.api.agent.listModels({})).models,
     diagnostics: [diagnostic],
   });
+  const connectedModelChoice = async (model: AgentSessionModelOption, request: AgentRequestCapture) => {
+    const device = await deps.connectDevice();
+    if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+    assertMutation(request);
+    return {
+      kind: 'device' as const,
+      offeringId: model.id,
+      device: { deviceId: device.deviceId, connectionId: device.connectionId },
+    };
+  };
+  const modelChoice = (model: AgentSessionModelOption, request: AgentRequestCapture) => {
+    if (model.executionLocation === 'crystal') return { kind: 'crystal' as const, modelId: model.id };
+    if (request.onDevice)
+      return { kind: 'device' as const, offeringId: model.id, device: ON_DEVICE_GRANT };
+    return connectedModelChoice(model, request);
+  };
   const createSession = async (
     { documentId, model }: Parameters<AgentSessionService['createSession']>[0],
-    request = capture(documentId),
+    request: AgentRequestCapture,
   ): Promise<AgentSessionSummary> => {
     assertMutation(request);
-    let created: AgentSessionSummary;
-    if (request.onDevice)
-      created = await request.api.agent.createSession({
-        documentId,
-        model: {
-          kind: 'device',
-          offeringId: model.id,
-          device: ON_DEVICE_GRANT,
-        },
-      });
-    else if (model.executionLocation === 'crystal')
-      created = await request.api.agent.createSession({
-        documentId,
-        model: { kind: 'crystal', modelId: model.id },
-      });
-    else {
-      const device = await deps.connectDevice();
-      if (device.kind === 'unavailable')
-        throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-      assertMutation(request);
-      created = await request.api.agent.createSession({
-        documentId,
-        model: {
-          kind: 'device',
-          offeringId: model.id,
-          device: {
-            deviceId: device.deviceId,
-            connectionId: device.connectionId,
-          },
-        },
-      });
-    }
+    const choice = modelChoice(model, request);
+    const created = await request.api.agent.createSession({
+      documentId,
+      model: choice instanceof Promise ? await choice : choice,
+    });
     assertMutation(request);
     sessionRequests.set(created.sessionId, request);
     sessionLocations.set(created.sessionId, created.model.executionLocation);
@@ -656,13 +757,14 @@ export function createAgentSessionService(
       documentId,
       sessionId,
       text,
+      model,
       editorContext,
       attachments = [],
       attachmentIds: existingAttachmentIds = [],
       localFiles: existingLocalFiles = [],
       fileMentions: existingFileMentions = [],
     }: Parameters<AgentSessionService['sendMessage']>[0],
-    request = capture(documentId),
+    request: AgentRequestCapture,
   ) => {
     assertMutation(request);
     let complete!: (success: boolean) => void;
@@ -679,7 +781,7 @@ export function createAgentSessionService(
         sessionRequests.get(sessionId)?.signal?.aborted
       )
         sessionRequests.set(sessionId, request);
-      readerRequests.set(sessionId, request);
+      readerRequests.set(sessionId, () => request);
       await retryPendingStops(sessionId);
       assertMutation(request);
       const current = timelines.getSnapshot(sessionId);
@@ -701,6 +803,16 @@ export function createAgentSessionService(
           );
       }
       let deviceId: string | undefined;
+      const localDevice = request.onDevice ? deps.localDevice?.() : undefined;
+      if (
+        localDevice &&
+        attachments.some(
+          (attachment) => attachment.path && attachment.kind !== 'link',
+        )
+      ) {
+        deviceId = await localDevice.deviceId();
+        assertMutation(request);
+      }
       if (!request.onDevice && sessionLocations.get(sessionId) === 'device') {
         const device = await deps.connectDevice();
         if (device.kind === 'unavailable')
@@ -730,7 +842,11 @@ export function createAgentSessionService(
         ...existingLocalFiles,
       ];
       const remote: AiAttachmentRef[] = [];
-      const register = deviceId ? deps.localFiles?.() : undefined;
+      const register = deviceId
+        ? request.onDevice
+          ? localDevice?.localFile?.bind(localDevice)
+          : deps.localFiles?.()
+        : undefined;
       const localPaths = new Map<string, string>();
       for (const attachment of attachments) {
         if (!register || !attachment.path || attachment.kind === 'link') {
@@ -740,8 +856,14 @@ export function createAgentSessionService(
         const file = await register({
           action: 'register',
           path: attachment.path,
+          kind: attachment.kind === 'folder' ? 'directory' : 'file',
         });
-        if (!file || file.deviceId !== deviceId)
+        assertMutation(request);
+        if (
+          !file ||
+          file.deviceId !== deviceId ||
+          (attachment.kind === 'folder') !== (file.mediaType === 'inode/directory')
+        )
           throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
         localPaths.set(attachment.id, file.path);
         localFiles.push({
@@ -791,15 +913,17 @@ export function createAgentSessionService(
               };
             })
           : [...existingFileMentions];
+      const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,
+        ...(choice ? { model: choice } : {}),
         attachmentIds: [...attachmentIds],
         ...(fileMentions.length ? { fileMentions } : {}),
         ...(localFiles.length ? { localFiles } : {}),
         editorContext: {
-          pageId: editorContext.pageId,
+          ...editorContext,
           selectedIds: [...editorContext.selectedIds],
         },
       });
@@ -847,7 +971,8 @@ export function createAgentSessionService(
     }: { documentId: string; reference: AgentFileReference },
     action: 'resolve' | 'open' | 'register',
   ) => {
-    const request = capture(documentId);
+    const { primary, device: native } = captureSources(documentId);
+    const request = native ?? primary;
     if (request.onDevice) {
       assertMutation(request);
       const host = deps.localDevice?.();
@@ -895,11 +1020,18 @@ export function createAgentSessionService(
     return file;
   };
 
-  const listSessions = async (documentId: string, libraryId?: string) => {
-    const request = capture(documentId, libraryId);
-    const sessions = (await request.api.agent.listSessions({ documentId }))
-      .sessions;
+  const listSessionSource = async (
+    documentId: string,
+    request: AgentRequestCapture,
+    signal?: AbortSignal,
+  ) => {
+    const input = { documentId };
+    const { sessions } = signal
+      ? await request.api.agent.listSessions(input, { signal })
+      : await request.api.agent.listSessions(input);
+    serviceLifetime.signal.throwIfAborted();
     request.signal?.throwIfAborted();
+    signal?.throwIfAborted();
     for (const session of sessions) {
       if (
         !sessionRequests.has(session.sessionId) ||
@@ -925,43 +1057,121 @@ export function createAgentSessionService(
     return sessions;
   };
 
+  const listCapturedSessions = async (
+    documentId: string,
+    { primary, device }: CapturedSources,
+  ) => {
+    if (!device) return listSessionSource(documentId, primary);
+    // A stalled helper startup may not observe the RPC signal until it binds.
+    // Bound the wait for its journal so older server chats can still appear.
+    const deadline = AbortSignal.timeout(3_000);
+    const deviceHistory = new Promise<readonly AgentSessionSummary[]>(
+      (resolve, reject) => {
+        const expired = () => reject(deadline.reason);
+        deadline.addEventListener('abort', expired, { once: true });
+        void listSessionSource(documentId, device, deadline)
+          .then(resolve, reject)
+          .finally(() => deadline.removeEventListener('abort', expired));
+      },
+    );
+    const [server, local] = await Promise.allSettled([
+      listSessionSource(documentId, primary),
+      deviceHistory,
+    ]);
+    primary.signal?.throwIfAborted();
+    if (server.status === 'rejected') {
+      if (local.status === 'rejected') throw server.reason;
+      return local.value;
+    }
+    if (local.status === 'rejected') return server.value;
+    return [...server.value, ...local.value].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+  };
+  const listSessions = async (documentId: string, libraryId?: string) =>
+    listCapturedSessions(documentId, captureSources(documentId, libraryId));
+  const listsOnDeviceSessions = (documentId: string) => {
+    const origin = getWorkspaceOriginKind(documentId);
+    return (
+      origin === 'local' || (origin === 'hosted' && !!deps.captureOnDeviceRequest)
+    );
+  };
+  const modelSource = (
+    { primary, device }: CapturedSources,
+    model: AgentSessionModelOption,
+  ) => (model.executionLocation === 'device' && device ? device : primary);
+
   return {
     captureLaunch(documentId) {
       const doc = getCurrentDoc();
       if (!doc || doc.id !== documentId) throw new WorkspaceEditDeniedError();
       assertWorkspaceCanEdit(doc);
-      const request = capture(documentId);
-      const assertOriginal = (id: string) => {
+      const sources = captureSources(documentId);
+      const assertOriginal = (id: string, request: AgentRequestCapture) => {
         if (id !== documentId) throw new WorkspaceEditDeniedError();
         assertWorkspaceCanEdit(doc);
         assertMutation(request);
       };
       return {
         createSession(input) {
-          assertOriginal(input.documentId);
+          const request = modelSource(sources, input.model);
+          assertOriginal(input.documentId, request);
           return createSession(input, request);
         },
         sendMessage(input) {
-          assertOriginal(input.documentId);
+          const request = pinnedSource(sources, input.sessionId);
+          if (!request) throw new Error('Agent launch has no session origin.');
+          assertOriginal(input.documentId, request);
           return sendMessage(input, request);
         },
       };
     },
     openReader(documentId, sessionId, libraryId) {
-      const request = capture(documentId, libraryId);
+      const sources = captureSources(documentId, libraryId);
       unresolvedSessions.delete(sessionId);
       for (const [turnId, recovery] of turnRecoveries)
         if (recovery.sessionId === sessionId) turnRecoveries.delete(turnId);
+      const pinned = pinnedSource(sources, sessionId);
       if (
-        !sessionRequests.has(sessionId) ||
-        sessionRequests.get(sessionId)?.signal?.aborted
+        pinned &&
+        (!sessionRequests.has(sessionId) ||
+          sessionRequests.get(sessionId)?.signal?.aborted)
       )
-        sessionRequests.set(sessionId, request);
-      readerRequests.set(sessionId, request);
+        sessionRequests.set(sessionId, pinned);
+      readerRequests.set(sessionId, () =>
+        resolveSessionSource(sources, documentId, sessionId, true),
+      );
       timelines.reset(sessionId);
     },
     async listModels(documentId) {
-      const request = capture(documentId);
+      const { primary: request, device: local } = captureSources(documentId);
+      if (local) {
+        const [native, hosted] = await Promise.allSettled([
+          local.api.agent.listModels({}),
+          request.api.agent.listModels({}),
+        ]);
+        request.signal?.throwIfAborted();
+        if (native.status === 'rejected' && hosted.status === 'rejected')
+          throw hosted.reason;
+        return {
+          models: [
+            ...(hosted.status === 'fulfilled'
+              ? hosted.value.models.filter(
+                  (model) => model.executionLocation === 'crystal',
+                )
+              : []),
+            ...(native.status === 'fulfilled'
+              ? native.value.models.filter(
+                  (model) => model.executionLocation === 'device',
+                )
+              : []),
+          ],
+          diagnostics:
+            native.status === 'rejected'
+              ? [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC]
+              : [],
+        };
+      }
       if (request.onDevice)
         return {
           models: (await request.api.agent.listModels({})).models,
@@ -992,17 +1202,43 @@ export function createAgentSessionService(
       }
     },
     listSessions,
+    listsOnDeviceSessions,
     attachmentsAvailable: (documentId) =>
       deps.attachmentsAvailable?.(documentId) ?? true,
-    createSession: (input) => createSession(input),
-    sendMessage: (input) => sendMessage(input),
+    async createSession(input) {
+      return createSession(
+        input,
+        modelSource(captureSources(input.documentId), input.model),
+      );
+    },
+    async sendMessage(input) {
+      const sources = captureSources(input.documentId);
+      const request = await resolveSessionSource(
+        sources,
+        input.documentId,
+        input.sessionId,
+      );
+      return sendMessage(input, request);
+    },
     registerPickedFile: ({ documentId, path }) =>
       accessLocalFile({ documentId, reference: { path } }, 'register'),
     readLocalFile: (input) => accessLocalFile(input, 'resolve'),
     openLocalFile: async (input) => {
       await accessLocalFile(input, 'open');
     },
+    canPauseTurn: (turnId) => turnRequests.get(turnId)?.onDevice === true,
     isStopping: (turnId) => stopRequests.has(turnId),
+    subscribeProjectChanges(documentId, listener) {
+      const { primary, device } = captureSources(documentId);
+      const hosted = { request: primary, listener };
+      const local = device && { request: device, listener };
+      projectListeners.add(hosted);
+      if (local) projectListeners.add(local);
+      return () => {
+        projectListeners.delete(hosted);
+        if (local) projectListeners.delete(local);
+      };
+    },
     subscribeStatus(listener) {
       statusListeners.add(listener);
       return () => {
@@ -1012,7 +1248,9 @@ export function createAgentSessionService(
     getConnectionStatus(sessionId, documentId) {
       if (
         (sessionId !== null && sessionRequests.get(sessionId)?.onDevice) ||
-        (documentId && getWorkspaceOriginKind(documentId) === 'local')
+        (documentId &&
+          (getWorkspaceOriginKind(documentId) === 'local' ||
+            (sessionId === null && listsOnDeviceSessions(documentId))))
       )
         return 'idle';
       if (sessionId !== null && sessionLocations.get(sessionId) === 'device') {
@@ -1027,11 +1265,16 @@ export function createAgentSessionService(
     async retryConnection(sessionId, documentId) {
       if (disposed) return;
       if (sessionId === null) {
-        if (documentId && capture(documentId).onDevice) return;
+        if (documentId) {
+          const { primary, device } = captureSources(documentId);
+          if (primary.onDevice || device) return;
+        }
         await (deps.retryDeviceConnection?.() ?? deps.connectDevice());
         return;
       }
-      const request = forSession(sessionId);
+      const request = await (
+        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
+      );
       request.signal?.throwIfAborted();
       // Reopening this same stream retries pending Stop before following progress.
       const cancellation = retryPendingStops(sessionId);
@@ -1057,50 +1300,21 @@ export function createAgentSessionService(
           : Promise.resolve(),
       ]);
     },
-    async cancelTurn(turnId) {
-      if (!stopRequests.has(turnId)) {
-        const request = forTurn(turnId);
-        const stop: NonNullable<ReturnType<typeof stopRequests.get>> = {
-          sessionId: turnSessions.get(turnId),
-          request,
-          accepted: false,
-        };
-        stopRequests.set(turnId, stop);
-        const retired = () => {
-          if (stopRequests.get(turnId) === stop && retireStop(turnId))
-            changedStatus();
-        };
-        void request.then((captured) => {
-          if (stopRequests.get(turnId) !== stop) return;
-          if (captured.signal?.aborted) return retired();
-          captured.signal?.addEventListener('abort', retired, { once: true });
-          stop.release = () =>
-            captured.signal?.removeEventListener('abort', retired);
-        }, retired);
-        changedStatus();
-      }
-      try {
-        return await attemptStop(turnId);
-      } catch (error) {
-        const code = orpcErrorCode(error);
-        if (
-          code === 'UNAUTHORIZED' ||
-          code === 'FORBIDDEN' ||
-          code === 'AGENT_NOT_FOUND' ||
-          code === 'AGENT_ACCESS_DENIED' ||
-          disposed ||
-          !stopRequests.has(turnId)
-        ) {
-          retireStop(turnId);
-          changedStatus();
-          throw error;
-        }
-        // Transport failure is unconfirmed Stop, never a terminal turn or a new prompt.
-        return 'requested';
-      }
+    cancelTurn: (turnId) => requestStop(turnId, 'cancelTurn'),
+    pauseTurn: (turnId) => requestStop(turnId, 'pauseTurn'),
+    async resumeTurn(turnId) {
+      const request = await forTurn(turnId);
+      assertMutation(request);
+      const { result } = await request.api.agent.resumeTurn({ turnId });
+      request.signal?.throwIfAborted();
+      return result;
     },
     listUndoableTurns: async (sessionId) => {
-      const request = forSession(sessionId);
+      const request = await (
+        sessionRequests.has(sessionId)
+          ? forSession(sessionId)
+          : (readerRequests.get(sessionId)?.() ?? forSession(sessionId))
+      );
       const result = await request.api.agent.listUndoableTurns({ sessionId });
       request.signal?.throwIfAborted();
       for (const turnId of result.turnIds)
@@ -1121,8 +1335,10 @@ export function createAgentSessionService(
       return request.api.agent.undoTurn({ turnId });
     },
     readAttachment: async ({ sessionId, attachmentId }) => {
-      const request = readerRequests.get(sessionId) ?? forSession(sessionId);
       const revision = timelines.getRevision(sessionId);
+      const request = await (
+        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
+      );
       const content = await request.api.agent.readAttachment({
         sessionId,
         attachmentId,
@@ -1133,8 +1349,10 @@ export function createAgentSessionService(
       return content;
     },
     readLookImage: async ({ sessionId, assetRef }) => {
-      const request = readerRequests.get(sessionId) ?? forSession(sessionId);
       const revision = timelines.getRevision(sessionId);
+      const request = await (
+        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
+      );
       const image = await request.api.agent.readLookImage({
         sessionId,
         assetRef,
@@ -1155,6 +1373,7 @@ export function createAgentSessionService(
       unsubscribeDevice?.();
       unsubscribeDeviceStatus?.();
       statusListeners.clear();
+      projectListeners.clear();
       for (const timer of rebindTimers.values()) clearTimeout(timer);
       rebindTimers.clear();
       canvas.dispose();

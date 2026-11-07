@@ -16,10 +16,8 @@ import { OpenInFocusItem } from './components/OpenInFocusItem';
 import { ExportItem } from './components/ExportItem';
 import { AutoLayoutItem } from './components/AutoLayoutItem';
 
-export {
-  useCanvasContextMenu,
-  CanvasContextMenuProvider,
-} from './context/CanvasContextMenuContext';
+export { useCanvasContextMenu } from './context/CanvasContextMenuContext';
+export { CanvasContextMenuProvider } from './context/CanvasContextMenuProvider';
 
 export const CanvasContextMenu = {
   Root,

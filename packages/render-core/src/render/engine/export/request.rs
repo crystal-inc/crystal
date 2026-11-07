@@ -44,7 +44,7 @@ pub struct SelectionExportRequest {
 pub enum ExportRequest {
     Node(NodeExportRequest),
     Selection(SelectionExportRequest),
-    Region(super::RegionExportRequest),
+    Region(super::RegionExportRequest, super::RegionExportFormat),
 }
 
 impl From<NodeExportRequest> for ExportRequest {

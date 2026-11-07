@@ -1,6 +1,12 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { fromWorkspace } from '@repo/crystal-format';
+import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
+import { LocalAgentEditorRequestError } from '@/platform';
+import type { HostedAgentDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
+import { sha256 } from '@repo/shared';
+import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   attachLocalAgentDocument,
   type LocalAgentSyncStatus,
@@ -29,6 +35,7 @@ type Registered = {
   readonly accountId: string;
   readonly libraryId: string;
   readonly lifetime: AbortController;
+  readonly hosted?: HostedDocumentRequest;
   detach?: () => Promise<void>;
   closing?: Promise<void>;
   holds: number;
@@ -36,6 +43,19 @@ type Registered = {
   releaseRequests?: () => void;
   status: LocalAgentDocumentStatus;
 };
+
+function encodeImage(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 8192)
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  return btoa(binary);
+}
+
+type HostedDocumentRequest = (request: HostedAgentDocumentRequest, signal: AbortSignal) => Promise<HostedAgentDocumentResult>;
+
+export function hostedAgentLibraryId(endpoint: string): string {
+  return `hosted:${sha256(new URL(endpoint).href)}`;
+}
 
 /** A failure the agent panel maps to its own copy; `code` is the helper's vocabulary. */
 function localAgentError(code: 'NOT_OPEN' | 'UNAVAILABLE' | 'TOO_LARGE') {
@@ -78,16 +98,74 @@ export function createLocalAgentDocuments(
     else
       editorRequests.set(host, {
         documents: 1,
-        release: host.handleEditorRequests((request, signal) => {
+        release: host.handleEditorRequests(async (request, signal) => {
           const entry = registered.get(request.documentId);
-          if (!entry || entry.libraryId !== request.libraryId)
-            return Promise.reject(localAgentError('NOT_OPEN'));
+          if (!entry || entry.host !== host || !hasEditor(entry) || entry.libraryId !== request.libraryId)
+            throw localAgentError('NOT_OPEN');
+          const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
+          lifetime.throwIfAborted();
+          if (request.op === 'hosted-snapshot') {
+            if (!entry.hosted) throw localAgentError('NOT_OPEN');
+            await entry.doc.loadRemainingPages();
+            lifetime.throwIfAborted();
+            const access = getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
+            if (access !== 'edit' && access !== 'view')
+              throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not accessible.');
+            const { generation, serverSequence, stateHash, connectivity } =
+              workspaceHeadRegistry.storeFor(entry.doc.id).getSnapshot();
+            const pending = entry.doc.compactDocument?.pendingBatches.length;
+            const head = connectivity === 'online' && !pending &&
+              generation !== null && serverSequence !== null && stateHash !== null
+              ? { generation, serverSequence, stateHash }
+              : null;
+            const revision = entry.doc.getRevision();
+            if (request.knownRevision === revision)
+              return { op: request.op, head, revision, document: null };
+            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder } = fromWorkspace(entry.doc);
+            return {
+              op: request.op,
+              head,
+              revision,
+              document: {
+                version,
+                baseFontSize,
+                tokenSets: tokenSets.map((set) => ({ ...set })),
+                themeGroups: themeGroups.map((group) => ({ ...group })),
+                pages: pages.map((page) => ({ ...page })),
+                nodes: Array.from(nodes, ([id, node]) => [id, { ...node }]),
+                childOrder: Array.from(childOrder, ([id, ids]) => [id, [...ids]]),
+              },
+            };
+          }
+          if (request.op === 'hosted-document') {
+            if (!entry.hosted || request.request.documentId !== request.documentId)
+              throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not attached.');
+            return { op: request.op, result: await entry.hosted(request.request, lifetime) };
+          }
+          if (request.op === 'hosted-access') {
+            const status = entry.hosted && getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
+            return { op: request.op, role: status === 'edit' ? 'editor' : status === 'view' ? 'viewer' : null };
+          }
+          if (request.op === 'hosted-image') {
+            if (!entry.hosted) throw localAgentError('NOT_OPEN');
+            const authority = getWorkspaceEditAuthority(entry.doc);
+            const assertCanView = () => {
+              const status = authority?.getSnapshot().status;
+              if (status !== 'view' && status !== 'edit')
+                throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not accessible.');
+            };
+            assertCanView();
+            const bytes = await entry.doc.loadImage(request.hash);
+            lifetime.throwIfAborted();
+            assertCanView();
+            return { op: request.op, bytesBase64: bytes ? encodeImage(bytes) : null };
+          }
           return handler((documentId) => {
             const current = registered.get(documentId);
             return current?.host === host && hasEditor(current)
               ? current.doc
               : undefined;
-          })(request, AbortSignal.any([signal, entry.lifetime.signal]));
+          })(request, lifetime);
         }),
       });
     entry.releaseRequests = () => {
@@ -123,6 +201,7 @@ export function createLocalAgentDocuments(
       setStatus(entry, 'opening');
       const release = attachLocalAgentDocument(entry.doc, entry.host, {
         libraryId: entry.libraryId,
+        ...(entry.hosted ? { hosted: true } : {}),
         onStatus: (status) => {
           if (
             registered.get(entry.doc.id) === entry &&
@@ -188,16 +267,17 @@ export function createLocalAgentDocuments(
     },
 
     /** Register a resource; release waits for final helper delivery before local IO closes. */
-    register(doc: WorkspaceDoc, host: LocalAgentHost): () => Promise<void> {
+    register(doc: WorkspaceDoc, host: LocalAgentHost, hosted?: HostedDocumentRequest): () => Promise<void> {
       if (retiredHosts.has(host)) return () => Promise.resolve();
       const ref = getWorkspaceDocumentRef(doc);
-      if (ref?.origin.kind !== 'local' || ref.workspaceId !== doc.id)
+      if (!ref || ref.workspaceId !== doc.id || (ref.origin.kind === 'hosted' && !hosted))
         return () => Promise.resolve();
       const entry: Registered = {
         doc,
         host,
         accountId: ref.origin.accountId,
-        libraryId: ref.origin.libraryId,
+        libraryId: ref.origin.kind === 'local' ? ref.origin.libraryId : hostedAgentLibraryId(ref.origin.endpoint),
+        ...(ref.origin.kind === 'hosted' && hosted ? { hosted } : {}),
         lifetime: new AbortController(),
         status: 'detached',
         holds: 0,

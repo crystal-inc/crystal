@@ -4,7 +4,11 @@ import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
-import { createLocalAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import { createLocalAgentDocuments, hostedAgentLibraryId } from '@/features/agent/local/localAgentDocuments';
+import { bindWorkspaceEditAuthority, createWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
+import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 
 function fakeHost() {
   let replica: Y.Doc | null = null;
@@ -24,7 +28,7 @@ function fakeHost() {
       replica = null;
     }),
     subscribeAgentUpdates: vi.fn(() => () => undefined),
-    handleEditorRequests: vi.fn(() => () => undefined),
+    handleEditorRequests: vi.fn<LocalAgentHost['handleEditorRequests']>(() => () => undefined),
   } satisfies LocalAgentHost;
   return host;
 }
@@ -54,6 +58,47 @@ it('opening a local document mirrors nothing into the helper', async () => {
   expect(host.syncDocument).not.toHaveBeenCalled();
   expect(host.openDocument).not.toHaveBeenCalled();
   expect(documents.status(doc.id)).toBe('detached');
+});
+
+it('reads the open Hosted copy without a backend request, even when sync is offline', async () => {
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+  });
+  const host = fakeHost();
+  const backend = vi.fn(async () => { throw new Error('Unexpected backend request'); });
+  const endpoint = 'https://crystal.test';
+  bindWorkspaceDocumentRef(doc, {
+    workspaceId: doc.id,
+    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+  });
+  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
+    authorizationVersion: 'v1',
+    capabilities: { canView: true, canEdit: true },
+  }));
+  const head = createWorkspaceHeadController(doc.id);
+  const confirmed = { generation: 1, serverSequence: 2, stateHash: `sha256:${'a'.repeat(64)}` };
+  head.publishApplied(confirmed);
+  const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
+  retain(documents, doc);
+  const unregister = documents.register(doc, host, backend);
+  try {
+    const [request] = host.handleEditorRequests.mock.calls[0]!;
+    const scope = { op: 'hosted-snapshot' as const, documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) };
+    const signal = new AbortController().signal;
+    const current = await request(scope, signal);
+    if (current.op !== 'hosted-snapshot') throw new Error('Expected a Hosted snapshot');
+    expect(current.head).toEqual(confirmed);
+    expect(current.document?.pages).toEqual(doc.getPages().map(({ id, name }) => ({ id, name })));
+    head.setConnectivity('offline');
+    await expect(request({ ...scope, knownRevision: current.revision }, signal)).resolves.toEqual({
+      op: 'hosted-snapshot', head: null, revision: current.revision, document: null,
+    });
+    expect(backend).not.toHaveBeenCalled();
+  } finally {
+    await unregister();
+    unpublish();
+    revoke();
+  }
 });
 
 it('the AI panel mirrors the document while it shows it, and stops after when nothing used the agent', async () => {

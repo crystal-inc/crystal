@@ -14,6 +14,7 @@ import { editorStorage, EDITOR_STORAGE_KEYS } from '../storage/editorStorage';
 import {
   editorTabAnchor,
   editorTabWorkspaceKey,
+  isPanelSpace,
   mainViewResource,
 } from '../editor-tabs/editorTabs';
 
@@ -54,6 +55,7 @@ export function useEditorTabsBinding() {
     const emptySplits = restored.tabs.filter(
       (tab) =>
         tab.resource.kind === 'split' &&
+        !isPanelSpace(tab.resource) &&
         tab.id !== restored.activeTabId &&
         !editor
           ?.getPaneForAnchor(editorTabAnchor(tab))
@@ -63,9 +65,8 @@ export function useEditorTabsBinding() {
     );
     stale.push(...emptySplits);
     if (stale.length) controller.close(stale.map((tab) => tab.id));
-    // Opening this document from elsewhere — not by switching to it from one
-    // of its own tabs — starts on this document alone: another workspace's
-    // pages, and splits showing them, come back only through a new space.
+    // Pages and legacy splits follow the foreground document. Managed Spaces
+    // are owned by their original workspace and stay available on its strip.
     const context = controller.getSnapshot();
     if (
       (context.contextWorkspaceKey ?? context.contextWorkspaceId) !==
@@ -74,7 +75,9 @@ export function useEditorTabsBinding() {
       const foreign = context.tabs.filter((tab) => {
         const main = mainViewResource(tab);
         return (
-          main.kind === 'canvas' && editorTabWorkspaceKey(main) !== identity.key
+          !isPanelSpace(tab.resource) &&
+          main.kind === 'canvas' &&
+          editorTabWorkspaceKey(main) !== identity.key
         );
       });
       if (foreign.length) controller.close(foreign.map((tab) => tab.id));
@@ -114,7 +117,9 @@ export function useEditorTabsBinding() {
     } else if (
       (initial.contextWorkspaceKey ?? initial.contextWorkspaceId) !==
         identity.key ||
-      (target?.kind === 'canvas' && !doc.getPage(target.pageId))
+      (target?.kind === 'canvas' &&
+        !doc.getPage(target.pageId) &&
+        !isPanelSpace(activeTab?.resource))
     ) {
       const saved = decodeCanvasViewSnapshot(
         editor?.getMainViewState(identity.key) ??
@@ -140,6 +145,22 @@ export function useEditorTabsBinding() {
       controller.ensurePages(doc.id, doc.getPages(), reference);
     };
     update();
+    const rememberPage = (page: { id: string; name: string }) =>
+      controller.rememberView(identity.key, {
+        kind: 'canvas',
+        workspaceId: doc.id,
+        pageId: page.id,
+        reference,
+        title: page.name,
+      });
+    const snapshot = controller.getSnapshot();
+    const selected = snapshot.tabs.find(
+      (tab) => tab.id === snapshot.activeTabId,
+    );
+    if (selected?.resource.kind === 'canvas') {
+      const page = doc.getPage(selected.resource.pageId);
+      if (page) rememberPage(page);
+    }
     const releasePages = doc.subscribePages(update);
     const releaseActive = ports.page.subscribe((next, previous) => {
       if (!next.activePageId || next.activePageId === previous.activePageId)
@@ -151,6 +172,7 @@ export function useEditorTabsBinding() {
         (tab) => tab.id === snapshot.activeTabId,
       );
       const main = current ? mainViewResource(current) : null;
+      if (isPanelSpace(current?.resource)) return;
       if (
         current?.resource.kind === 'split' &&
         main?.kind === 'canvas' &&
@@ -158,11 +180,13 @@ export function useEditorTabsBinding() {
         main.pageId === next.activePageId
       )
         return;
-      if (page)
+      if (page) {
+        rememberPage(page);
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
           page.name,
         );
+      }
     });
     return () => {
       releasePages();

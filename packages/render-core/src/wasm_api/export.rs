@@ -1,6 +1,7 @@
 use render_core::export::pdf::PdfTerminalStatus;
 use render_core::render::engine::{
-    ExportOutcome, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportRequest, SelectionExportRequest, MAX_SELECTION_EXPORT_ROOTS,
+    ExportOutcome, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportFormat,
+    RegionExportRequest, SelectionExportRequest, MAX_SELECTION_EXPORT_ROOTS,
 };
 use render_core::render::FrameType;
 
@@ -97,6 +98,31 @@ pub extern "C" fn export_region(
         background_rgb: background,
     };
     with_state_mut(|state| state.map_or(0, |state| state.begin_region_export(request)))
+}
+
+#[no_mangle]
+pub extern "C" fn export_region_png(
+    viewport_x: f32,
+    viewport_y: f32,
+    scale: f32,
+    width: f32,
+    height: f32,
+    dpr: f32,
+) -> u32 {
+    let request = RegionExportRequest {
+        viewport_x,
+        viewport_y,
+        scale,
+        width,
+        height,
+        dpr,
+        background_rgb: 0,
+    };
+    with_state_mut(|state| {
+        state.map_or(0, |state| {
+            state.begin_region_export_with_format(request, RegionExportFormat::TransparentPng)
+        })
+    })
 }
 
 #[no_mangle]

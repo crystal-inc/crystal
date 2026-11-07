@@ -473,7 +473,6 @@ function BridgeHarness({ showCandidate }: { showCandidate: boolean }) {
       <PageTabConnectedWorkSurfaceFrame
         data-testid='frame'
         leftInset={6}
-        shadow='inset'
       />
       {showCandidate ? <Candidate /> : null}
     </PageTabWorkSurfaceBridge>
@@ -498,35 +497,20 @@ describe('PageTabWorkSurfaceBridge', () => {
 
     const { rerender } = render(<BridgeHarness showCandidate />);
 
-    // Connecting a new active tab must publish before the next paint; waiting
-    // for rAF exposes one frame of the plain rectangular inset shadow across
-    // the tab mouth while switching pages.
     expect(screen.getByTestId('candidate').dataset.connected).toBe('true');
     expect(screen.getByTestId('candidate').dataset.canvasColor).toBe('#f7f7f7');
 
     act(() => frames.flush());
 
-    expect(screen.getByTestId('candidate').dataset.connected).toBe('true');
-    // Connected: the rectangular inset shadow, which would cross the tab's
-    // mouth, gives way to the card-and-tab outline.
-    expect(
-      screen
-        .getByTestId('frame')
-        .querySelector('[data-work-surface-frame-shadow]'),
-    ).toBeNull();
-    expect(
-      screen
-        .getByTestId('frame')
-        .querySelector('[data-work-surface-frame-contour]'),
-    ).toBeTruthy();
+    const shadow = screen
+      .getByTestId('frame')
+      .querySelector<HTMLElement>('[data-work-surface-frame-shadow]');
+    expect(shadow?.style.boxShadow).toBe('var(--app-contour-shadow)');
 
     rerender(<BridgeHarness showCandidate={false} />);
 
-    expect(
-      screen
-        .getByTestId('frame')
-        .querySelector('[data-work-surface-frame-contour]'),
-    ).toBeNull();
+    expect(screen.queryByTestId('candidate')).toBeNull();
+    expect(shadow?.isConnected).toBe(true);
     rect.mockRestore();
   });
 });

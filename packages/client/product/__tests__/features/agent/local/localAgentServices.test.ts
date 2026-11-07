@@ -4,12 +4,17 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import * as platform from '@/platform';
 import { createProductServices } from '@/createProductServices';
+import { env } from '@/env';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
 import type { ProductServices } from '@/composition';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
-import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import {
+  hostedAgentLibraryId,
+  localAgentDocuments,
+} from '@/features/agent/local/localAgentDocuments';
+import type { AgentSessionModelOption } from '@repo/api-contracts';
 import { DEVICE_MODEL, fakeLocalAgentHost } from './_fakeLocalAgentHost';
 
 /** Documents offered to the on-device agent, as the document service does on open. */
@@ -41,7 +46,10 @@ function withHost(
   } as unknown as platform.ClientHost);
 }
 
-async function openDoc(origin: 'local' | 'hosted'): Promise<WorkspaceDoc> {
+async function openDoc(
+  origin: 'local' | 'hosted',
+  endpoint = env.VITE_API_URL,
+): Promise<WorkspaceDoc> {
   const doc = await WorkspaceTesting.open({
     workspaceId: `doc-${crypto.randomUUID()}`,
   });
@@ -52,7 +60,7 @@ async function openDoc(origin: 'local' | 'hosted'): Promise<WorkspaceDoc> {
         ? { kind: 'local', accountId: 'test-user', libraryId: 'library' }
         : {
             kind: 'hosted',
-            endpoint: 'https://api.crystal.design',
+            endpoint,
             accountId: 'test-user',
             sessionId: 'test-session',
           },
@@ -118,7 +126,7 @@ it('Free creates no agent without the on-device helper', async () => {
   expect(services.agent).toBeUndefined();
 });
 
-it('Pro routes a local document to the device agent and keeps hosted documents hosted', async () => {
+it('Pro retains server history when a Hosted document has no helper registration', async () => {
   const local = await openDoc('local');
   const fake = fakeLocalAgentHost(local.id);
   withHost(fake.host);
@@ -139,6 +147,140 @@ it('Pro routes a local document to the device agent and keeps hosted documents h
   await services.agent!.listSessions(hosted.id);
   expect(fake.order).toEqual(['bind:test-user', 'rpc:listModels']);
   expect(network).toHaveBeenCalled();
+});
+
+const CRYSTAL_MODEL: AgentSessionModelOption = {
+  id: 'crystal:example:model',
+  displayName: 'Crystal',
+  executionLocation: 'crystal',
+  availability: 'available',
+  vision: false,
+};
+
+it('routes new native Hosted CLI chats through the helper under the authenticated endpoint and account', async () => {
+  const doc = await openDoc('hosted');
+  const fake = fakeLocalAgentHost(doc.id);
+  withHost(fake.host);
+  const view = new AbortController();
+  localAgentDocuments.retainEditor(doc, view.signal);
+  offered.push(
+    () => view.abort(),
+    localAgentDocuments.register(doc, fake.host, async () => {
+      throw new Error('Unexpected document tool call');
+    }),
+    () => {
+      setCurrentDoc(null);
+      return doc.destroy();
+    },
+  );
+  const network = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (input) => {
+      if (input instanceof Request && input.url.endsWith('/listModels'))
+        return Response.json({ json: { models: [CRYSTAL_MODEL] } });
+      throw new Error('Unexpected server request');
+    });
+  const services = createProductServices({
+    context: proContext,
+    session: signedInProductAuth().session,
+  });
+  owned.push(services);
+  const agent = services.agent!;
+  expect((await agent.listModels()).models).toEqual([
+    CRYSTAL_MODEL,
+    DEVICE_MODEL,
+  ]);
+  const launch = agent.captureLaunch(doc.id);
+  const session = await launch.createSession({
+    documentId: doc.id,
+    model: DEVICE_MODEL,
+  });
+  await launch.sendMessage({
+    documentId: doc.id,
+    sessionId: session.sessionId,
+    text: 'Private CLI prompt',
+    editorContext: { pageId: null, selectedIds: [] },
+  });
+  const helperSend = fake.host.fetch.mock.calls
+    .map(([request]) => request)
+    .find((request) => request.url.endsWith('/sendMessage'));
+  expect(helperSend?.headers.get('x-crystal-local-library')).toBe(
+    hostedAgentLibraryId(env.VITE_API_URL),
+  );
+  expect(fake.order).toContain('bind:test-user');
+  expect(network).toHaveBeenCalledTimes(1);
+});
+
+it('refuses a native Hosted CLI launch for a registration belonging to a different endpoint', async () => {
+  const doc = await openDoc('hosted', 'https://different.example');
+  const fake = fakeLocalAgentHost(doc.id);
+  withHost(fake.host);
+  const view = new AbortController();
+  localAgentDocuments.retainEditor(doc, view.signal);
+  offered.push(
+    () => view.abort(),
+    localAgentDocuments.register(doc, fake.host, async () => {
+      throw new Error('Unexpected document tool call');
+    }),
+    () => {
+      setCurrentDoc(null);
+      return doc.destroy();
+    },
+  );
+  const network = vi.spyOn(globalThis, 'fetch');
+  const services = createProductServices({
+    context: proContext,
+    session: signedInProductAuth().session,
+  });
+  owned.push(services);
+  const launch = services.agent!.captureLaunch(doc.id);
+  await expect(
+    launch.createSession({ documentId: doc.id, model: DEVICE_MODEL }),
+  ).rejects.toBeInstanceOf(ProductCapabilityUnavailableError);
+  expect(fake.host.fetch).not.toHaveBeenCalled();
+  expect(network).not.toHaveBeenCalled();
+});
+
+it('keeps Hosted browser chats on the server when there is no native helper', async () => {
+  const doc = await openDoc('hosted');
+  offered.push(() => {
+    setCurrentDoc(null);
+    return doc.destroy();
+  });
+  withHost(undefined);
+  const network = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (input) => {
+      if (input instanceof Request && input.url.endsWith('/listModels'))
+        return Response.json({ json: { models: [CRYSTAL_MODEL] } });
+      if (input instanceof Request && input.url.endsWith('/createSession'))
+        return Response.json({
+          json: {
+            sessionId: 'server-session',
+            documentId: doc.id,
+            model: {
+              id: CRYSTAL_MODEL.id,
+              executionLocation: CRYSTAL_MODEL.executionLocation,
+            },
+            title: null,
+            lastTurn: null,
+            createdAt: '2026-10-30T10:00:00.000Z',
+          },
+        });
+      throw new Error('Unexpected server request');
+    });
+  const services = createProductServices({
+    context: proContext,
+    session: signedInProductAuth().session,
+  });
+  owned.push(services);
+  const agent = services.agent!;
+  expect((await agent.listModels()).models).toEqual([CRYSTAL_MODEL]);
+  const launch = agent.captureLaunch(doc.id);
+  await expect(
+    launch.createSession({ documentId: doc.id, model: CRYSTAL_MODEL }),
+  ).resolves.toMatchObject({ sessionId: 'server-session' });
+  expect(network).toHaveBeenCalledTimes(2);
 });
 
 it('Pro keeps refusing a local document when the device has no agent', async () => {

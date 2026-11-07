@@ -150,7 +150,10 @@ export function createStateProvider(
         readonly document: WorkspaceDoc | null;
         readonly getGraph?: () => ReturnType<typeof requireGraph>;
       },
-  options: { readonly acceptsCommands?: () => boolean } = {},
+  options: {
+    readonly acceptsCommands?: () => boolean;
+    readonly focusMode?: typeof useFocusModeStore;
+  } = {},
 ): AppCanvasStateProvider {
   const binding: CanvasStateBinding | undefined =
     owner && 'state' in owner
@@ -188,6 +191,7 @@ export function createStateProvider(
           })()
         : undefined;
   const state = binding?.state ?? mainCanvasViewState;
+  const focusMode = options.focusMode ?? useFocusModeStore;
   const getDocument = () =>
     binding?.document ??
     (owner && !('state' in owner) ? owner.document : getCurrentDoc());
@@ -238,21 +242,24 @@ export function createStateProvider(
       const ownsPage = () => ownsView() && currentPage() === page;
       const ownedState = ownCanvasViewState(state, ownsPage);
 
-      return createStateProvider({
-        document: doc,
-        signal: binding?.signal ?? new AbortController().signal,
-        getGraph: () => page.sceneGraph,
-        getPage: () => page,
-        isCurrent: ownsPage,
-        state: {
-          ...ownedState,
-          selection: options?.snapshotSelection
-            ? captureCanvasCommandSelection(state.selection, ownsPage)
-            : ownedState.selection,
-          viewport: state.viewport,
-          viewportSize: state.viewportSize,
+      return createStateProvider(
+        {
+          document: doc,
+          signal: binding?.signal ?? new AbortController().signal,
+          getGraph: () => page.sceneGraph,
+          getPage: () => page,
+          isCurrent: ownsPage,
+          state: {
+            ...ownedState,
+            selection: options?.snapshotSelection
+              ? captureCanvasCommandSelection(state.selection, ownsPage)
+              : ownedState.selection,
+            viewport: state.viewport,
+            viewportSize: state.viewportSize,
+          },
         },
-      });
+        { focusMode },
+      );
     },
     submitCommand: (command) =>
       submitWorkspaceCommand(captureScene().doc, command),
@@ -659,7 +666,7 @@ export function createStateProvider(
     // so the dim clears the moment a collaborator deletes the frame, before
     // the store's own exit runs.
     getFocusFrameId: () => {
-      const frameId = useFocusModeStore.getState().frameId;
+      const frameId = focusMode.getState().frameId;
       if (frameId === null) return null;
       // No bound graph (startup, teardown, a released view) means nothing to
       // focus, not an error — read the graph the way `currentPage` does.
@@ -714,7 +721,7 @@ export function createStateProvider(
         state.page.subscribe(notify),
         state.editing.subscribe(notify),
         useCanvasPreferencesStore.subscribe(notify),
-        useFocusModeStore.subscribe(notify),
+        focusMode.subscribe(notify),
         useFocusTwinReportStore.subscribe(notify),
         // A page's own background is document state; a change to it (or an
         // undo of one, or a collaborator's) arrives as a page-list change.

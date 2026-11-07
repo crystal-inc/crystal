@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNativeFileHost } from '../../src/host/nativeFileHost';
 
 const ports = vi.hoisted(() => ({
+  invoke: vi.fn(),
   open: vi.fn(),
   save: vi.fn(),
   readFile: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeFile: ports.writeFile,
 }));
 vi.mock('@tauri-apps/api/core', () => ({
+  invoke: ports.invoke,
   convertFileSrc: (path: string) =>
     `asset://localhost/${encodeURIComponent(path)}`,
 }));
@@ -60,6 +62,79 @@ describe('native files without desktop automation', () => {
     expect(await files.save(file, file.name)).toBe('saved');
     expect(new Uint8Array(await readFile(destination))).toEqual(original);
     expect(new Uint8Array(await readFile(source))).toEqual(original);
+  });
+
+  it('selects directories as path context without reading bytes or providing a preview', async () => {
+    ports.open.mockResolvedValue(directory);
+    const result = await createNativeFileHost().pickFiles({
+      kind: 'directory',
+      selection: 'single',
+    });
+    expect(ports.open).toHaveBeenCalledWith({
+      multiple: false,
+      directory: true,
+    });
+    if (result.status !== 'selected') throw Error('No selected directory');
+    expect(result.files[0]).toMatchObject({
+      kind: 'directory',
+      mediaType: 'inode/directory',
+      localReference: { path: directory },
+    });
+    expect(result.files[0].localReference).not.toHaveProperty('previewUrl');
+    await expect(result.files[0].toFile()).rejects.toThrow(
+      'DIRECTORY_CONTEXT_ONLY',
+    );
+    expect(ports.readFile).not.toHaveBeenCalled();
+    ports.open.mockResolvedValue(null);
+    expect(
+      await createNativeFileHost().pickFiles({
+        kind: 'directory',
+        selection: 'single',
+      }),
+    ).toEqual({ status: 'cancelled' });
+  });
+
+  it('selects files and folders together without materializing folder contents', async () => {
+    ports.invoke.mockResolvedValue([
+      { path: '/chosen/photo.png', kind: 'file' },
+      { path: '/chosen/references.png', kind: 'directory' },
+    ]);
+    const result = await createNativeFileHost().pickFiles({
+      kind: 'file-or-directory',
+      selection: 'multiple',
+    });
+    expect(ports.invoke).toHaveBeenCalledWith('pick_file_entries', {
+      multiple: true,
+    });
+    expect(ports.open).not.toHaveBeenCalled();
+    if (result.status !== 'selected') throw Error('No selected entries');
+    expect(result.files[0].localReference).toHaveProperty('previewUrl');
+    expect(result.files[1]).toMatchObject({
+      kind: 'directory',
+      mediaType: 'inode/directory',
+      localReference: { path: '/chosen/references.png' },
+    });
+    expect(result.files[1].localReference).not.toHaveProperty('previewUrl');
+    await expect(result.files[1].toFile()).rejects.toThrow(
+      'DIRECTORY_CONTEXT_ONLY',
+    );
+    expect(ports.readFile).not.toHaveBeenCalled();
+  });
+
+  it('preserves cancellation and errors from the mixed picker', async () => {
+    const host = createNativeFileHost();
+    ports.invoke.mockResolvedValue(null);
+    expect(
+      await host.pickFiles({
+        kind: 'file-or-directory',
+        selection: 'multiple',
+      }),
+    ).toEqual({ status: 'cancelled' });
+    ports.invoke.mockRejectedValue(Error('picker unavailable'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(
+      await host.pickFiles({ kind: 'file-or-directory', selection: 'single' }),
+    ).toEqual({ status: 'failed', code: 'system', retryable: true });
   });
 
   it('acknowledges export only after the actual filesystem write completes', async () => {

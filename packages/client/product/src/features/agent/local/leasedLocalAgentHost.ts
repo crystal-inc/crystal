@@ -98,8 +98,8 @@ export function createLeasedLocalAgentHost(input: {
         }, replayable);
       },
       // Replica operations are idempotent (Yjs updates and state vectors), so all replay.
-      openDocument: (documentId, snapshot, libraryId) =>
-        run(() => host.openDocument(documentId, snapshot, libraryId), true),
+      openDocument: (documentId, snapshot, libraryId, options) =>
+        run(() => options ? host.openDocument(documentId, snapshot, libraryId, options) : host.openDocument(documentId, snapshot, libraryId), true),
       pushEditorUpdate: (documentId, update, libraryId) =>
         run(() => host.pushEditorUpdate(documentId, update, libraryId), true),
       syncDocument: (documentId, stateVector, libraryId) =>

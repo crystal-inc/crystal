@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentArtifact } from '@repo/api-contracts';
-import { createAgentArtifactResolver } from '@/features/agent/domain/agentArtifacts';
+import {
+  createAgentArtifactResolver,
+  resolveInspectionImages,
+} from '@/features/agent/domain/agentArtifacts';
 
 const image: AgentArtifact = {
   id: `sha256:${'a'.repeat(64)}`,
@@ -10,6 +13,29 @@ const image: AgentArtifact = {
 };
 
 describe('agent artifact references', () => {
+  it('resolves an action reference without treating it as an inspection image', () => {
+    const card: AgentArtifact = {
+      kind: 'ui',
+      component: 'action-card',
+      id: 'action:1',
+      title: 'Focus',
+      action: { type: 'open-focus', pageId: 'p1', nodeId: 'frame' },
+      references: [],
+    };
+    const resolve = createAgentArtifactResolver([
+      { seq: 1, artifact: image },
+      { seq: 2, artifact: card },
+    ]);
+    expect(resolve('artifact:action:1', 1)).toBeUndefined();
+    expect(resolve('artifact:action:1', 2)).toBe(card);
+    expect(
+      resolveInspectionImages(
+        ['artifact:action:1', `artifact:${image.id}`],
+        resolve,
+      ),
+    ).toEqual([{ kind: 'image', assetRef: image.assetRef }]);
+  });
+
   it('resolves only registered IDs and exact observed native paths', () => {
     const resolve = createAgentArtifactResolver([{ seq: 1, artifact: image }]);
     expect(resolve(`artifact:${image.id}`)).toBe(image);

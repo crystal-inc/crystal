@@ -5,6 +5,7 @@ import { WorkSurfaceDecorations } from './work-surface-frame/Decorations';
 import {
   WorkSurfaceFrameShadow,
   WorkSurfaceFrameSurface,
+  type WorkSurfaceShadow,
 } from './work-surface-frame/Surface';
 import type { WorkSurfaceTopExtension } from './work-surface-frame/contour';
 
@@ -37,8 +38,9 @@ interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
    * `none` is for a frame whose content casts its own shadows — a split
    * surface, whose panes shade the tray around them. An inset frame shadow
    * there would darken the tray's narrow margins from the other side.
+   * `contour` keeps the tab's outer shadow style when the frame stands alone.
    */
-  shadow?: 'outset' | 'inset' | 'none';
+  shadow?: WorkSurfaceShadow | 'none';
   surfaceRef?: Ref<HTMLDivElement>;
   surfaceClassName?: string;
   topExtension?: WorkSurfaceTopExtension | null;
@@ -79,7 +81,7 @@ export function AppShellWorkSurfaceFrame({
       {shadow === 'none' ? null : (
         <WorkSurfaceFrameShadow
           cornerRadius={cornerRadius}
-          inset={shadow === 'inset'}
+          shadow={shadow}
           leftInset={leftInset}
           topExtension={topExtension}
           topInset={topInset}

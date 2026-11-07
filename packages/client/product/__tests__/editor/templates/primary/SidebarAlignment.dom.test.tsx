@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProductData } from '../../../_test-utils';
+import { createTestNode } from '@repo/engine/testing';
 import { WorkSpaceHarness } from './_workSpaceHarness';
 import { Sidebar } from '@/features/editor/templates/primary/Sidebar';
 import {
@@ -37,7 +38,9 @@ function SidebarHarness() {
 function renderSidebar() {
   return renderWithProductData(<SidebarHarness />, {
     setup: (doc) => {
-      attachSceneGraph(doc.getPages()[0].sceneGraph);
+      const page = doc.getPages()[0]!;
+      attachSceneGraph(page.sceneGraph);
+      page.sceneGraph.addNode({ ...createTestNode('rect'), name: 'Rectangle' });
     },
   });
 }
@@ -47,7 +50,7 @@ describe('editor sidebar leading alignment', () => {
   // separately proves that the real PrimaryLayout mounts it after chip selection.
   it('mounts the existing Plugins controls and returns to the default File view', async () => {
     await renderSidebar();
-    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Layers' })).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: 'Install local plugin' }),
     ).toBeNull();
@@ -60,9 +63,9 @@ describe('editor sidebar leading alignment', () => {
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(
       sidebarTabId('plugins'),
     );
-    expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Layers' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Select File view' }));
-    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Layers' })).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: 'Install local plugin' }),
     ).toBeNull();
@@ -70,7 +73,7 @@ describe('editor sidebar leading alignment', () => {
   it('applies the traffic-light inset to the panel content', async () => {
     await renderSidebar();
 
-    const item = screen.getByRole('button', { name: 'New task' });
+    const item = screen.getByRole('button', { name: 'Layers' });
     const content = item.closest('.m-1') as HTMLElement;
 
     expect(content).toBeTruthy();
@@ -81,7 +84,7 @@ describe('editor sidebar leading alignment', () => {
     await renderSidebar();
 
     const content = screen
-      .getByRole('button', { name: 'New task' })
+      .getByRole('button', { name: 'Layers' })
       .closest('.m-1') as HTMLElement;
 
     expect(content.style.marginLeft).toBe('');
