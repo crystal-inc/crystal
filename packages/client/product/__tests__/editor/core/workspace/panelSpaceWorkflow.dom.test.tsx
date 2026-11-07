@@ -685,7 +685,7 @@ it('resizes the columns and the stacked right panels independently', async () =>
   ).toBeNull();
 });
 
-it('uses the default Canvas background for Tools, page lists, and empty browsers', async () => {
+it('uses the default Canvas background for Recent previews, Tools, page lists, and empty browsers', async () => {
   const doc = await WorkspaceDoc.open({
     workspaceId: `space-surfaces-${crypto.randomUUID()}`,
   });
@@ -707,6 +707,15 @@ it('uses the default Canvas background for Tools, page lists, and empty browsers
     );
     const left = within(pane(1));
     const right = within(pane(2));
+    for (const [theme, expected] of [
+      ['dark', DARK_WORK_SURFACE_COLOR],
+      ['light', DEFAULT_WORK_SURFACE_COLOR],
+    ] as const) {
+      act(() => useAppThemeStore.setState({ theme }));
+      expect(
+        left.getByRole('img', { name: 'Canvas preview' }).style.backgroundColor,
+      ).toBe(color(expected));
+    }
     fireEvent.click(left.getByRole('button', { name: 'Open page' }));
     fireEvent.click(right.getByRole('button', { name: 'New browser' }));
     const browser = await right.findByRole('region', { name: 'Browser' });
