@@ -63,6 +63,12 @@ export interface WorkSpaceValue {
     modelId?: string,
     onSettled?: (sessionId: string | null) => void,
   ): boolean;
+  /** Start a separate, visible task through the same launch and recovery path as the composer. */
+  startTask(
+    content: string,
+    modelId?: string,
+    signal?: AbortSignal,
+  ): Promise<Readonly<{ sessionId: string; turnId: string }>>;
   /** Toggle the Tokens panel. */
   showTokens(): void;
   reset(): void;
@@ -173,6 +179,62 @@ export function useWorkSpaceValue({
         session.lastTurn !== null &&
         ACTIVE_STATUSES.has(session.lastTurn.status),
     }));
+    const launchChat = (
+      content: string,
+      modelId?: string,
+      signal?: AbortSignal,
+    ) => {
+      const model =
+        available.find((candidate) => candidate.id === modelId) ?? available[0];
+      const text = content.trim();
+      if (!service || !model || !text) return null;
+      const admission: WorkSpacePresentation = {
+        open: true,
+        documentId,
+        documentKey,
+        view: { kind: 'new-chat', modelId: model.id },
+      };
+      setPresentation(admission);
+      ensureOpen();
+      const editorContext = captureEditorContext();
+      return (async () => {
+        signal?.throwIfAborted();
+        const doc = getCurrentDoc();
+        const launch = captureAgentChatLaunch(service, documentId);
+        await documentSync?.waitForReady(documentId);
+        signal?.throwIfAborted();
+        if (getCurrentDoc() !== doc) throw new WorkspaceEditDeniedError();
+        return startAgentChat(
+          service,
+          {
+            documentId,
+            model,
+            text,
+            editorContext,
+            ...(signal ? { signal } : {}),
+          },
+          launch,
+        );
+      })().then(
+        (started) => {
+          void queryCache.refreshSessions(documentId);
+          publishView(admission, {
+            kind: 'chat',
+            sessionId: started.sessionId,
+          });
+          return started;
+        },
+        (error: unknown) => {
+          publishView(admission, {
+            kind: 'new-chat',
+            modelId: model.id,
+            draft: content,
+            error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
+          });
+          throw error;
+        },
+      );
+    };
     return {
       open: open && (view.kind !== 'tokens' || tokensAvailable),
       view,
@@ -210,57 +272,22 @@ export function useWorkSpaceValue({
         publishView(presentation, { kind: 'chat', sessionId });
       },
       startChat(content, modelId, onSettled) {
-        const model =
-          available.find((candidate) => candidate.id === modelId) ??
-          available[0];
-        const text = content.trim();
-        if (!service || !model || text.length === 0) {
+        const started = launchChat(content, modelId);
+        if (!started) {
           onSettled?.(null);
           return false;
         }
-        // Admission includes the opening requested by this command. That initial
-        // false -> true transition is valid; later close/reopen changes the owner.
-        const admission: WorkSpacePresentation = {
-          open: true,
-          documentId,
-          documentKey,
-          view: { kind: 'new-chat', modelId: model.id },
-        };
-        setPresentation(admission);
-        ensureOpen();
-        const editorContext = captureEditorContext();
-        void (async () => {
-          const doc = getCurrentDoc();
-          const launch = captureAgentChatLaunch(service, documentId);
-          await documentSync?.waitForReady(documentId);
-          if (getCurrentDoc() !== doc) throw new WorkspaceEditDeniedError();
-          return startAgentChat(
-            service,
-            {
-              documentId,
-              model,
-              text,
-              editorContext,
-            },
-            launch,
-          );
-        })().then(
-          ({ sessionId }) => {
-            void queryCache.refreshSessions(documentId);
-            publishView(admission, { kind: 'chat', sessionId });
-            onSettled?.(sessionId);
-          },
-          (error: unknown) => {
-            publishView(admission, {
-              kind: 'new-chat',
-              modelId: model.id,
-              draft: content,
-              error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
-            });
-            onSettled?.(null);
-          },
+        void started.then(
+          ({ sessionId }) => onSettled?.(sessionId),
+          () => onSettled?.(null),
         );
         return true;
+      },
+      startTask(content, modelId, signal) {
+        return (
+          launchChat(content, modelId, signal) ??
+          Promise.reject(new Error('No available AI model for this task.'))
+        );
       },
       showTokens() {
         if (!tokensAvailable) return;

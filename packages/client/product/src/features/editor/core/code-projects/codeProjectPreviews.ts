@@ -10,12 +10,20 @@ export interface CodeProjectReference {
   readonly name: string;
   readonly workspaceId: string;
 }
+/** Explicit user cancellation stops setup; leaving a preview only stops observing it. */
+export class PreviewTaskCancellation extends Error {
+  constructor() {
+    super('Project preview startup was cancelled.');
+    this.name = 'PreviewTaskCancellation';
+  }
+}
 export interface CodePreviewSnapshot {
   readonly project: CodeProject | null;
   readonly runtime: CodeProjectPreviewState;
   readonly recovery:
     | 'pending'
     | 'running'
+    | 'waiting'
     | 'unavailable'
     | 'failed'
     | undefined;
@@ -92,11 +100,11 @@ export function createCodeProjectPreviews(
     };
     let recovery: AbortController | undefined;
     let recoveryStarted = false;
-    const cancelRecovery = () => {
+    const cancelRecovery = (reason?: Error) => {
       const pending = recovery;
       recovery = undefined;
       recoveryStarted = false;
-      pending?.abort();
+      pending?.abort(reason);
     };
     let recoveryClaimed = false;
     let initialStart = true;
@@ -181,7 +189,7 @@ export function createCodeProjectPreviews(
           }
         }
         if (state.runtime.phase === 'failed')
-          publish({ ...state, recovery: ran ? 'failed' : 'unavailable' });
+          publish({ ...state, recovery: ran ? 'waiting' : 'unavailable' });
       } catch {
         if (!isCurrentRecovery()) return;
         recoveryClaimed = true;
@@ -198,10 +206,7 @@ export function createCodeProjectPreviews(
     const refresh = async (active: AbortSignal) => {
       let project: CodeProject | null = null;
       try {
-        project = await request(
-          { action: 'get', projectId: ref.id },
-          active,
-        );
+        project = await request({ action: 'get', projectId: ref.id }, active);
         let runtime = project.runtime ?? idle();
         publish({ ...state, project });
         if (initialStart && project.status !== 'preparing' && !cancelled) {
@@ -285,6 +290,7 @@ export function createCodeProjectPreviews(
         fenceWork();
         initialStart = true;
         cancelled = false;
+        recoveryClaimed = false;
         poll();
       },
       /** The public tool already launched this attempt before asking the UI to open it. */
@@ -293,9 +299,10 @@ export function createCodeProjectPreviews(
         fenceWork();
         initialStart = false;
         cancelled = false;
+        // The tool's existing agent task owns both startup and its errors.
+        recoveryClaimed = true;
         publish({ ...state, project, runtime: project.runtime });
         poll();
-        void recover();
       },
       acquire() {
         signal.throwIfAborted();
@@ -317,7 +324,7 @@ export function createCodeProjectPreviews(
         if (signal.aborted) return;
         cancelled = false;
         initialStart = true;
-        cancelRecovery();
+        cancelRecovery(new PreviewTaskCancellation());
         recoveryClaimed = false;
         fenceWork();
         publish({ ...state, runtime: { ...idle(), phase: 'starting' } });
@@ -327,7 +334,7 @@ export function createCodeProjectPreviews(
         if (signal.aborted) return;
         cancelled = true;
         initialStart = false;
-        cancelRecovery();
+        cancelRecovery(new PreviewTaskCancellation());
         recoveryClaimed = false;
         fenceWork();
         const current = beginWork();

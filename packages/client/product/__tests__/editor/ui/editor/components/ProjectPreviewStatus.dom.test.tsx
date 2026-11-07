@@ -43,7 +43,7 @@ describe('ProjectPreviewStatus', () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it('shows background setup in the preview and offers retry if the task fails', async () => {
+  it('shows setup in chat and offers retry if the task fails', async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();
     const onRetry = vi.fn();
@@ -59,7 +59,7 @@ describe('ProjectPreviewStatus', () => {
     );
 
     expect(screen.getByRole('status').textContent).toContain(
-      'The agent is setting up your preview in the background.',
+      'The agent is setting up your preview in chat.',
     );
     expect(screen.queryByText('Error details')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open agent' })).toBeNull();
@@ -86,4 +86,19 @@ describe('ProjectPreviewStatus', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
+});
+
+it('keeps a completed setup conversation available without calling it an agent failure', () => {
+  render(
+    <ProjectPreviewStatus
+      name='Monorepo'
+      phase='failed'
+      recovery='waiting'
+      onRetry={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole('heading', { name: 'Continue setup in chat' }),
+  ).toBeTruthy();
+  expect(screen.getByRole('status').textContent).not.toContain('couldn’t');
 });
