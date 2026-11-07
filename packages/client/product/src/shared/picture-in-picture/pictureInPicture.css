@@ -1,3 +1,13 @@
+.dark [data-picture-in-picture-floating]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
 /* Keep the drag target mounted so an inward pull retains pointer capture. */
 .picture-in-picture-handle[data-sliding='true'] {
   animation: none;

@@ -168,6 +168,12 @@ pub struct BrowserOverlayShadow {
     pub color: [f64; 4],
 }
 
+#[derive(Clone, Deserialize)]
+pub struct BrowserOverlayBorder {
+    pub width: f64,
+    pub color: [f64; 4],
+}
+
 /// Trusted product overlays, in window CSS pixels.
 #[derive(Clone, Deserialize)]
 pub struct BrowserOcclusion {
@@ -182,6 +188,8 @@ pub struct BrowserOcclusion {
     pub width: f64,
     pub height: f64,
     pub radius: f64,
+    #[serde(default)]
+    pub border: Option<BrowserOverlayBorder>,
     #[serde(default)]
     pub shadows: Vec<BrowserOverlayShadow>,
 }

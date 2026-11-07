@@ -123,6 +123,11 @@ export interface BrowserViewOcclusion {
   readonly width: number;
   readonly height: number;
   readonly radius: number;
+  /** Reproduce an overlay's inner edge above its own live native guest. */
+  readonly border?: {
+    readonly width: number;
+    readonly color: readonly [number, number, number, number];
+  };
   /** Native composition keeps these shadows above the live guest, outside the cutout. */
   readonly shadows?: readonly {
     readonly blur: number;

@@ -89,6 +89,15 @@ export function browserOverlayRegions(
             },
           ].filter((shadow) => shadow.color[3] > 0)
         : [];
+    let border: BrowserViewOcclusion['border'];
+    if (transparent) {
+      const edge = getComputedStyle(element, '::after');
+      const width = Number.parseFloat(edge.borderTopWidth) || 0;
+      if (width > 0) {
+        const color = backdropColor(edge.borderTopColor);
+        if (color[3] > 0) border = { width, color };
+      }
+    }
     regions.push({
       kind,
       interactive: kind === 'backdrop' || style.pointerEvents !== 'none',
@@ -97,6 +106,7 @@ export function browserOverlayRegions(
       width: bounds.width,
       height: bounds.height,
       radius,
+      ...(border ? { border } : {}),
       ...(shadows.length ? { shadows } : {}),
       ...(kind === 'backdrop'
         ? {
