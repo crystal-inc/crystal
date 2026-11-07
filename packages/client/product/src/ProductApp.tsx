@@ -133,6 +133,7 @@ import { installEditorDevtools } from '@/features/editor/devtools/installEditorD
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
+import { CodeProjectQueryEvents } from '@/features/editor/core/queries/CodeProjectQueryEvents';
 
 import {
   RequireWorkspacePreviewRuntime,
@@ -699,6 +700,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   return (
     <RouterProvider>
       <ApiProvider>
+        <CodeProjectQueryEvents />
         <AuthServicesProvider
           session={auth.session}
           api={auth.api}

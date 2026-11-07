@@ -94,7 +94,10 @@ export function ProjectConnection({
   onClose(): void;
 }) {
   useGithubRepositoryPrefetch();
-  const [github, setGithub] = useState(initialSource === 'repository');
+  const [view, setView] = useState<
+    'projects' | 'repository-root' | 'repository-add'
+  >(initialSource === 'repository' ? 'repository-root' : 'projects');
+  const github = view !== 'projects';
   const [draft, setDraft] = useState<readonly WorkspaceProjectSource[]>([]);
   const [picking, setPicking] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
@@ -179,35 +182,39 @@ export function ProjectConnection({
 
   const content = (
     <>
+      {(github || placement === 'pane') && (
+        <div className='mb-2 flex items-center justify-between'>
+          <Button
+            variant='ghost'
+            icon={<ArrowLeft size={14} aria-hidden='true' />}
+            disabled={picking}
+            onClick={() => {
+              if (view === 'repository-add') setView('projects');
+              else close();
+            }}
+          >
+            Back
+          </Button>
+          {placement === 'dialog' && closeAction}
+        </div>
+      )}
       {github ? (
-        <>
-          <div className='mb-2 flex items-center justify-between'>
-            <Button
-              variant='ghost'
-              icon={<ArrowLeft size={14} aria-hidden='true' />}
-              onClick={() => setGithub(false)}
-            >
-              Back
-            </Button>
-            {closeAction}
-          </div>
-          <GithubProjectSource
-            document={document}
-            onClose={onClose}
-            batch={
-              batch && {
-                isAdded,
-                onAdd: (sources) => {
-                  addSources(sources);
-                  setGithub(false);
-                },
-              }
+        <GithubProjectSource
+          document={document}
+          onClose={onClose}
+          batch={
+            batch && {
+              isAdded,
+              onAdd: (sources) => {
+                addSources(sources);
+                setView('projects');
+              },
             }
-          />
-        </>
+          }
+        />
       ) : (
         <>
-          {closeAction}
+          {placement === 'dialog' && closeAction}
           <div className='mb-3 grid size-8 place-items-center rounded-lg bg-app-control-hover'>
             <Folder size={17} aria-hidden='true' />
           </div>
@@ -312,7 +319,7 @@ export function ProjectConnection({
               <Button
                 variant={batch ? 'ghost' : 'primary'}
                 icon={<Github size={14} aria-hidden='true' />}
-                onClick={() => setGithub(true)}
+                onClick={() => setView('repository-add')}
                 disabled={picking}
               >
                 {batch ? 'Add repository' : 'Connect repository'}

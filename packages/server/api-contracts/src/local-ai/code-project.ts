@@ -85,25 +85,6 @@ export const CodeProjectLocalInputSchema = z.union([
     add: z.literal(true).optional(),
   }),
   z.strictObject({
-    action: z.literal('clone_repository'),
-    repository: z.strictObject({
-      id: z.number().int().positive(),
-      owner: z
-        .string()
-        .min(1)
-        .max(39)
-        .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/),
-      name: z
-        .string()
-        .min(1)
-        .max(100)
-        .regex(/^[A-Za-z0-9_.-]+$/)
-        .refine((value) => value !== '.' && value !== '..'),
-      defaultBranch: z.string().min(1).max(1024).refine(noControlOrWhitespace),
-    }),
-    accessToken: z.string().min(1).max(8192).refine(noControlOrWhitespace),
-  }),
-  z.strictObject({
     action: z.literal('cancel_operation'),
     operationId: z.string().min(1).max(512),
   }),

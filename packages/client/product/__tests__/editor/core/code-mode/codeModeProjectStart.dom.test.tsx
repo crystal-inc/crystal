@@ -272,6 +272,9 @@ it('loads the GitHub catalogue on entering Code before opening the picker', asyn
   expect(host.repositories).toHaveBeenCalledOnce();
   expect(host.connect).not.toHaveBeenCalled();
   expect(host.clone).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
 });
 
 it('uses the shared multi-project connection flow inline and imports after the chooser closes', async () => {
@@ -329,6 +332,12 @@ it('uses the shared multi-project connection flow inline and imports after the c
     expect(
       screen.getByRole('button', { name: 'Remove components' }),
     ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add repository' }));
+    await user.click(await screen.findByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Remove website' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Remove components' }),
+    ).toBeTruthy();
     expect(host.clone).not.toHaveBeenCalled();
     await user.click(
       screen.getByRole('button', { name: 'Connect 2 projects' }),
@@ -382,7 +391,7 @@ it('uses the existing canvas instead of a scratch tile and switches without star
   expect(execute).not.toHaveBeenCalled();
 });
 
-it('cancels GitHub authorization through the shared Close action in Code', async () => {
+it('cancels GitHub authorization by returning to the source chooser in Code', async () => {
   const tools = {
     git: { available: true, source: 'system' as const },
     github: { available: true, source: 'system' as const },
@@ -414,7 +423,7 @@ it('cancels GitHub authorization through the shared Close action in Code', async
   );
   expect(screen.getByText('ABCD-EFGH')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Close' }));
+  await user.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
   expect(authorizationSignal?.aborted).toBe(true);
 });

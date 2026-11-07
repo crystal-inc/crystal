@@ -321,7 +321,7 @@ impl LocalAiProcessState {
     async fn request_with(&self, payload: Value, raw: bool) -> Result<Value, String> {
         self.ensure().await?;
         let project_creation = payload["kind"] == "local-project-create"
-            || (payload["kind"] == "code-project" && matches!(payload["input"]["action"].as_str(), Some("clone_repository" | "clone_source")))
+            || (payload["kind"] == "code-project" && payload["input"]["action"] == "clone_source")
             || (payload["kind"] == "repository-connection" && payload["request"]["action"] == "repositories");
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();

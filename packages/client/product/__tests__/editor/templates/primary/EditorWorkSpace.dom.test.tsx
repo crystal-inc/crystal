@@ -432,6 +432,97 @@ describe('editor work space', () => {
     },
   );
 
+  it('opens a chat browser card in Code preview without changing the Design surface', async () => {
+    const url = 'https://example.com/preview';
+    const host = platform.getClientHost();
+    const browser: platform.BrowserHost = {
+      create() {
+        throw new Error(
+          'This test exercises tab ownership without a native guest.',
+        );
+      },
+      openExternal: async () => {},
+    };
+    const getHost = vi.spyOn(platform, 'getClientHost').mockReturnValue({
+      ...host,
+      browser,
+    });
+    const fake = createFakeAgentSessionService();
+    try {
+      const { user } = await renderWithProductData(
+        <EditorTabsProvider
+          ownerId='test'
+          createBrowser={(paneId, address, workspaceId) =>
+            createBrowserContent(
+              browser,
+              () => <div>Card preview</div>,
+              address,
+              {
+                paneId,
+                workspaceId,
+              },
+            )
+          }
+          createCanvas={() => null}
+        >
+          <EditorSpaceProvider>
+            <PrimaryLayout workspaceId='workspace-1' />
+          </EditorSpaceProvider>
+        </EditorTabsProvider>,
+        {
+          agentService: fake.service,
+          workspaceId: 'workspace-1',
+          setup: (doc) => {
+            workspace.document = doc;
+          },
+        },
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      const send = vi.mocked(fake.service.sendMessage);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const [{ sessionId, text }] = send.mock.lastCall!;
+      const { turnId } = await send.mock.results[0]!.value;
+      await user.click(screen.getByRole('button', { name: 'Code' }));
+      const originalAnchor = canvasSpace.current!.getMainAnchor();
+      act(() =>
+        fake.emit(
+          sessionId,
+          turnId,
+          { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'show-browser',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:preview',
+              title: 'View preview',
+              action: { type: 'open-browser', url },
+              references: [],
+            },
+          },
+          { kind: 'turn.completed' },
+        ),
+      );
+
+      await user.click(await screen.findByRole('button', { name: 'Open' }));
+
+      expect(canvasSpace.current!.codeBrowserTabs).toHaveLength(1);
+      expect(canvasSpace.current!.getMainAnchor()).toBe(originalAnchor);
+      expect(
+        canvasSpace.current!.codeBrowserTabs[0]!.adapter.captureViewState?.(),
+      ).toMatchObject({
+        url,
+        workspaceId: 'workspace-1',
+      });
+      expect(screen.getByText('Card preview')).toBeTruthy();
+    } finally {
+      getHost.mockRestore();
+    }
+  });
+
   it('opens the project dialog manually and connects exact chat card targets in one click', async () => {
     const project = {
       id: 'site',

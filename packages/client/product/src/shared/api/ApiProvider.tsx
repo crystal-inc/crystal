@@ -5,8 +5,6 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { attachFilePreviewCachePolicy } from '@/shared/file-preview/filePreviewCache';
 import { env } from '@/env';
 import { createQueryClient } from './queryClient';
-import { getClientHost } from '@/platform';
-import { connectCodeProjectQueries } from '@/features/editor/core/queries/codeProjectQueries';
 
 /**
  * Wraps the app in the TanStack Query context so any feature can drive a backend call through
@@ -19,9 +17,6 @@ import { connectCodeProjectQueries } from '@/features/editor/core/queries/codePr
 export function ApiProvider({ children }: { children: ReactNode }) {
   const [queryClient] = useState(createQueryClient);
   useMountEffect(() => attachFilePreviewCachePolicy(queryClient));
-  useMountEffect(() =>
-    connectCodeProjectQueries(queryClient, getClientHost().localAi),
-  );
   useMountEffect(() => {
     // Query owns teardown and reinstallation as its subscribers mount/unmount.
     // A separate mail window can return focus without changing visibility.
