@@ -39,6 +39,14 @@ function fakeWorkspace() {
   };
 }
 
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', {
+    value: state,
+    configurable: true,
+  });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
 function runtime(
   generator: WorkspacePreviewGenerator | null,
 ): WorkspacePreviewRuntime {
@@ -58,6 +66,7 @@ function renderLifecycle(
 
 afterEach(() => {
   cleanup();
+  setVisibility('visible');
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -66,6 +75,7 @@ describe('WorkspacePreviewLifecycle', () => {
   let generator: WorkspacePreviewGenerator;
 
   beforeEach(() => {
+    setVisibility('visible');
     generator = {
       generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
       repair: vi.fn(async () => undefined),
@@ -89,6 +99,16 @@ describe('WorkspacePreviewLifecycle', () => {
 
     act(() => {
       doc.observe('observed-revision');
+      vi.advanceTimersByTime(WORKSPACE_PREVIEW_IDLE_MS * 3);
+    });
+
+    // While the editor is on screen nothing is baked, however long it idles:
+    // a bake serializes, rebuilds and renders the whole document on the
+    // editor's thread, and the card it feeds is only seen outside the editor.
+    expect(generator.generateSnapshot).not.toHaveBeenCalled();
+
+    act(() => {
+      setVisibility('hidden');
       vi.advanceTimersByTime(WORKSPACE_PREVIEW_IDLE_MS);
     });
 

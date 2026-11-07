@@ -134,7 +134,7 @@ function fixture(path: string) {
     emit: () => listeners.forEach((listener) => listener()),
   };
 }
-it('hierarchy: creating a file from a team requires an explicit project and uses that route team instead of the remembered team', async () => {
+it('hierarchy: creating a file from a team preselects its default project, lets another be chosen, and uses the route team instead of the remembered team', async () => {
   const app = fixture('/teams/Alpha');
   await screen.findByRole('heading', { name: 'Alpha' });
   await app.user.click(
@@ -143,21 +143,26 @@ it('hierarchy: creating a file from a team requires an explicit project and uses
   const dialog = within(
     await screen.findByRole('dialog', { name: 'New file' }),
   );
+  // The team's first project is chosen and the name is filled in: nothing to
+  // decide before creating, and nothing created before asked.
   const project = dialog.getByRole('combobox', { name: 'Project' });
-  expect((project as HTMLSelectElement).value).toBe('');
-  expect(app.fake.catalog.createWorkspace).not.toHaveBeenCalled();
-  expect(
-    dialog
-      .getByRole('button', { name: 'Create file' })
-      .hasAttribute('disabled'),
-  ).toBe(true);
-  await app.user.selectOptions(project, 'alpha-project-1');
-  await app.user.click(
-    await dialog.findByRole('button', { name: 'Create file' }),
+  await waitFor(() =>
+    expect((project as HTMLButtonElement).value).toBe('alpha-project-0'),
   );
+  expect(
+    (dialog.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value,
+  ).toBe('Untitled');
+  expect(app.fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  await chooseProject(app.user, 'Branding');
+  const name = dialog.getByRole('textbox', { name: 'Name' });
+  await app.user.clear(name);
+  await app.user.type(name, 'Launch plan');
+  // Enter in the name field creates the file.
+  await app.user.keyboard('{Enter}');
   await waitFor(() =>
     expect(app.fake.catalog.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
+        name: 'Launch plan',
         location: {
           kind: 'project',
           teamId: 'Alpha',
@@ -184,30 +189,40 @@ it('hierarchy: a new file from personal Drafts stays personal even when a team p
   );
   await screen.findByRole('heading', { name: /^Editor / });
 });
-it('hierarchy: the sidebar groups projects under their actual team independently of the remembered team', async () => {
+it('hierarchy: the sidebar lists the route team projects independently of the remembered team', async () => {
   fixture('/teams/Alpha');
   await screen.findByRole('heading', { name: 'Alpha' });
   const sidebar = within(
     screen.getByRole('navigation', { name: 'Dashboard navigation' }),
   );
-  const group = within(sidebar.getByRole('group', { name: 'Alpha projects' }));
-  expect(group.getByRole('button', { name: 'Branding' })).toBeTruthy();
-  expect(sidebar.getByRole('button', { name: 'Open Beta' })).toBeTruthy();
-  expect(sidebar.getByRole('heading', { name: 'Personal' })).toBeTruthy();
+  const group = within(sidebar.getByRole('group', { name: 'Projects' }));
+  expect(await group.findByRole('button', { name: 'Branding' })).toBeTruthy();
+  // One team at a time: the switcher names it, and no other team's tree shows.
+  expect(
+    sidebar.getByRole('button', { name: 'Switch team: Alpha' }),
+  ).toBeTruthy();
+  expect(sidebar.queryByRole('button', { name: 'Open Beta' })).toBeNull();
 });
 
 it('hierarchy: opening a project from another local collection selects its owning team before creating a file', async () => {
   const app = fixture('/');
   await screen.findByRole('heading', { name: 'Recents' });
   await app.user.click(
-    await screen.findByRole('button', { name: 'Expand Alpha' }),
+    await screen.findByRole('button', { name: /^Switch team:/ }),
   );
-  await app.user.click(await screen.findByRole('button', { name: 'Branding' }));
+  await app.user.click(await screen.findByRole('menuitem', { name: 'Alpha' }));
+  await app.user.click(
+    await within(screen.getByRole('group', { name: 'Projects' })).findByRole(
+      'button',
+      { name: 'Branding' },
+    ),
+  );
   await screen.findByRole('heading', { name: 'Branding' });
   expect(app.fake.catalog.setCurrentTeam).toHaveBeenCalledWith('Alpha');
+  // The page is the project's in its own team: the sidebar shows that team.
   expect(
-    screen.getByRole('navigation', { name: 'Project location' }).textContent,
-  ).toContain('Alpha');
+    screen.getByRole('button', { name: 'Switch team: Alpha' }),
+  ).toBeTruthy();
   await app.user.click(screen.getByRole('button', { name: 'New file' }));
   await waitFor(() =>
     expect(app.fake.catalog.createWorkspace).toHaveBeenCalledWith(
@@ -223,12 +238,9 @@ it('hierarchy: opening a project from another local collection selects its ownin
   await screen.findByRole('heading', { name: /^Editor / });
 });
 
-it('hierarchy: Recents names its current location and creates only after the project is chosen explicitly', async () => {
+it("hierarchy: Recents follows the switcher's team and preselects that team's project without creating anything", async () => {
   const app = fixture('/');
   await screen.findByRole('heading', { name: 'Recents' });
-  expect(screen.getByLabelText('Recent files location').textContent).toBe(
-    'Beta',
-  );
   expect(
     screen.getByRole('button', { name: 'Switch team: Beta' }),
   ).toBeTruthy();
@@ -236,10 +248,12 @@ it('hierarchy: Recents names its current location and creates only after the pro
   const dialog = within(
     await screen.findByRole('dialog', { name: 'New file' }),
   );
-  expect(
-    (dialog.getByRole('combobox', { name: 'Project' }) as HTMLSelectElement)
-      .value,
-  ).toBe('');
+  await waitFor(() =>
+    expect(
+      (dialog.getByRole('combobox', { name: 'Project' }) as HTMLButtonElement)
+        .value,
+    ).toBe('beta-project'),
+  );
   expect(app.fake.catalog.createWorkspace).not.toHaveBeenCalled();
 });
 
@@ -265,10 +279,7 @@ it('hierarchy: refreshing the project list while file creation is pending keeps 
   try {
     await screen.findByRole('heading', { name: 'Alpha' });
     await app.user.click(screen.getByRole('button', { name: 'New file' }));
-    await app.user.selectOptions(
-      screen.getByRole('combobox', { name: 'Project' }),
-      'alpha-project-1',
-    );
+    await chooseProject(app.user, 'Branding');
     await app.user.click(screen.getByRole('button', { name: 'Create file' }));
     await waitFor(() =>
       expect(app.fake.catalog.createWorkspace).toHaveBeenCalledOnce(),
@@ -296,19 +307,13 @@ it('hierarchy: refreshing the project list while file creation is pending keeps 
 it.each(['sidebar', 'team page'] as const)(
   'hierarchy: creating a project in Alpha from the %s opens its actual parent despite the Beta preference',
   async (origin) => {
-    const app = fixture(origin === 'sidebar' ? '/' : '/teams/Alpha');
-    await screen.findByRole('heading', {
-      name: origin === 'sidebar' ? 'Recents' : 'Alpha',
-    });
+    const app = fixture('/teams/Alpha');
+    await screen.findByRole('heading', { name: 'Alpha' });
     if (origin === 'sidebar') {
       await app.user.click(
-        screen.getByRole('button', { name: 'Expand Alpha' }),
-      );
-      await app.user.click(
-        within(screen.getByRole('group', { name: 'Alpha projects' })).getByRole(
-          'button',
-          { name: 'New project' },
-        ),
+        await within(
+          screen.getByRole('group', { name: 'Projects' }),
+        ).findByRole('button', { name: 'New project' }),
       );
     } else {
       await app.user.click(
@@ -335,9 +340,10 @@ it.each(['sidebar', 'team page'] as const)(
     );
     await screen.findByRole('heading', { name: 'Campaign' });
     expect(app.fake.catalog.setCurrentTeam).toHaveBeenCalledWith('Alpha');
+    // The page is the project's in its own team: the sidebar shows that team.
     expect(
-      screen.getByRole('navigation', { name: 'Project location' }).textContent,
-    ).toContain('Alpha');
+      screen.getByRole('button', { name: 'Switch team: Alpha' }),
+    ).toBeTruthy();
     await app.user.click(screen.getByRole('button', { name: 'New file' }));
     const created = app.projects.find(
       (project) => project.name === 'Campaign',
@@ -354,7 +360,7 @@ it.each(['sidebar', 'team page'] as const)(
 );
 
 it('hierarchy: an accepted project creation cannot change local selection or open a project after newer navigation', async () => {
-  const app = fixture('/');
+  const app = fixture('/teams/Alpha');
   const create = vi
     .mocked(app.fake.catalog.createProject)
     .getMockImplementation()!;
@@ -369,10 +375,9 @@ it('hierarchy: an accepted project creation cannot change local selection or ope
     },
   );
   try {
-    await screen.findByRole('heading', { name: 'Recents' });
-    await app.user.click(screen.getByRole('button', { name: 'Expand Alpha' }));
+    await screen.findByRole('heading', { name: 'Alpha' });
     await app.user.click(
-      within(screen.getByRole('group', { name: 'Alpha projects' })).getByRole(
+      await within(screen.getByRole('group', { name: 'Projects' })).findByRole(
         'button',
         { name: 'New project' },
       ),
@@ -411,3 +416,14 @@ it('hierarchy: an accepted project creation cannot change local selection or ope
     release();
   }
 });
+
+/** Picks a project in the New file dialog's project select, as a person does. */
+async function chooseProject(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  const select = screen.getByRole('combobox', { name: 'Project' });
+  await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
+  await user.click(select);
+  await user.click(await screen.findByRole('option', { name }));
+}

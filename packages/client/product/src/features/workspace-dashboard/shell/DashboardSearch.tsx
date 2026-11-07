@@ -1,0 +1,222 @@
+import { useId, useState, type CSSProperties } from 'react';
+import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { File, Folder, Search } from '@repo/ui-kit/icons';
+import type { ProjectId, TeamId } from '@repo/workspace';
+import {
+  useCatalogNavigation,
+  useCurrentTeam,
+  useProjects,
+  useTabWorkspaceOptions,
+} from '@/features/workspace-catalog';
+import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
+import { WORK_SURFACE_TRAY_RADIUS } from '@/shared/app-shell/metrics';
+
+/** The floating chrome's own surface, so search reads as the editor's tab palette does. */
+const SURFACE_STYLE: CSSProperties = {
+  background: 'var(--floating-bg)',
+  boxShadow: 'var(--floating-shadow)',
+  borderRadius: WORK_SURFACE_TRAY_RADIUS,
+};
+
+/** Results shown at once; typing narrows them. */
+const RESULT_LIMIT = 50;
+
+type SearchResult =
+  | { readonly kind: 'file'; readonly id: string; readonly name: string }
+  | {
+      readonly kind: 'project';
+      readonly id: ProjectId;
+      readonly name: string;
+      readonly teamId: TeamId;
+      readonly local: boolean;
+    };
+
+/** Case- and accent-insensitive: "cafe" finds "Café". */
+function normalize(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+}
+
+/**
+ * Finds a file or a project by name. It reads catalog metadata only — the same index the editor's
+ * tab palette uses — so searching never opens a document. Files come from every place the account
+ * can reach (Drafts, shared, recents, every project); projects from the current team.
+ */
+export function DashboardSearch({ onClose }: { onClose(): void }) {
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      closeOnOutsideClick
+      ariaLabel='Search files and projects'
+      surface='bare'
+      style={SURFACE_STYLE}
+      className='w-[min(520px,calc(100vw-32px))] overflow-hidden'
+      backdropClassName='bg-transparent items-start pt-[14vh]'
+    >
+      <SearchBody onClose={onClose} />
+    </Dialog>
+  );
+}
+
+function SearchBody({ onClose }: { onClose(): void }) {
+  const id = useId();
+  const { navigate } = useCatalogNavigation();
+  const selection = useTeamSelection();
+  const files = useTabWorkspaceOptions();
+  const current = useCurrentTeam();
+  const team = current.data ?? null;
+  const projects = useProjects(team?.id ?? null);
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const needle = normalize(query.trim());
+  const all: SearchResult[] = [
+    ...(team
+      ? (projects.data ?? [])
+          .filter((project) => project.trashedAt === null)
+          .map((project) => ({
+            kind: 'project' as const,
+            id: project.id,
+            name: project.name,
+            teamId: team.id,
+            local: !('authority' in team) || team.authority !== 'hosted',
+          }))
+      : []),
+    ...(files.data ?? []).map((file) => ({
+      kind: 'file' as const,
+      id: file.id,
+      name: file.name,
+    })),
+  ];
+  const results = (
+    needle ? all.filter((item) => normalize(item.name).includes(needle)) : all
+  ).slice(0, RESULT_LIMIT);
+  const active = results[Math.min(activeIndex, results.length - 1)];
+
+  const open = (item: SearchResult) => {
+    onClose();
+    if (item.kind === 'file')
+      navigate({ screen: 'editor', workspaceId: item.id });
+    else if (item.local) selection.selectProject(item.teamId, item.id);
+    else navigate({ screen: 'project', projectId: item.id });
+  };
+
+  return (
+    <div className='flex max-h-[min(440px,70dvh)] flex-col'>
+      <div className='flex h-12 shrink-0 items-center gap-3 px-4'>
+        <Search
+          size={15}
+          strokeWidth={1.6}
+          aria-hidden='true'
+          className='shrink-0 text-app-label-faint'
+        />
+        <input
+          autoFocus
+          type='text'
+          role='combobox'
+          aria-label='Search files and projects'
+          aria-expanded={true}
+          aria-autocomplete='list'
+          aria-controls={id}
+          aria-activedescendant={
+            active ? `${id}-${active.kind}-${active.id}` : undefined
+          }
+          autoComplete='off'
+          spellCheck={false}
+          placeholder='Search files and projects…'
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveIndex(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              const step = event.key === 'ArrowDown' ? 1 : -1;
+              setActiveIndex((index) =>
+                results.length === 0
+                  ? 0
+                  : (index + step + results.length) % results.length,
+              );
+            }
+            if (event.key === 'Enter' && active) {
+              event.preventDefault();
+              open(active);
+            }
+          }}
+          className='h-full min-w-0 flex-1 border-0 bg-transparent text-title text-foreground outline-none placeholder:text-app-label-faint'
+        />
+        <kbd className='shrink-0 font-sans text-caption text-app-label-faint'>
+          esc
+        </kbd>
+      </div>
+      <div
+        aria-hidden='true'
+        className='mx-4 h-px shrink-0 bg-[var(--panel-separator)]'
+      />
+      <div
+        role='listbox'
+        id={id}
+        aria-label='Files and projects'
+        className='min-h-0 overflow-y-auto p-2'
+      >
+        {results.map((item) => {
+          const selected = item === active;
+          const Icon = item.kind === 'project' ? Folder : File;
+          return (
+            <button
+              key={`${item.kind}-${item.id}`}
+              id={`${id}-${item.kind}-${item.id}`}
+              type='button'
+              role='option'
+              aria-selected={selected}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActiveIndex(results.indexOf(item))}
+              onClick={() => open(item)}
+              className={cn(
+                'flex h-8 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] outline-none transition-colors',
+                selected
+                  ? 'bg-app-control-hover text-foreground'
+                  : 'text-app-label-muted',
+              )}
+            >
+              <Icon
+                size={14}
+                strokeWidth={1.6}
+                aria-hidden='true'
+                className='shrink-0'
+              />
+              <span className='min-w-0 flex-1 truncate'>{item.name}</span>
+              <span className='shrink-0 text-label text-app-label-faint'>
+                {item.kind === 'project' ? 'Project' : 'File'}
+              </span>
+            </button>
+          );
+        })}
+        {files.isPending ? (
+          <p
+            role='status'
+            className='px-2.5 py-2 text-label text-app-label-faint'
+          >
+            Loading files…
+          </p>
+        ) : files.isError ? (
+          <p
+            role='alert'
+            className='px-2.5 py-2 text-label text-app-label-faint'
+          >
+            Some files could not load.
+          </p>
+        ) : results.length === 0 ? (
+          <p className='px-2.5 py-6 text-center text-label text-app-label-faint'>
+            No matches.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}

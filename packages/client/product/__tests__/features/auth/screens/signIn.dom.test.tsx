@@ -25,7 +25,7 @@ describe('SignInScreen', () => {
 
     await user.type(screen.getByLabelText('Email'), 'ada@crystal.test');
     await user.type(screen.getByLabelText('Password'), 'correct horse battery');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
 
     await waitFor(() =>
       expect(session.getSnapshot().status).toBe('authenticated'),
@@ -40,12 +40,12 @@ describe('SignInScreen', () => {
 
     await user.type(screen.getByLabelText('Email'), 'ada@crystal.test');
     await user.type(screen.getByLabelText('Password'), 'wrong password here');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
     const wrongPassword = (await screen.findByRole('alert')).textContent;
 
     await user.clear(screen.getByLabelText('Email'));
     await user.type(screen.getByLabelText('Email'), 'nobody@crystal.test');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
     await waitFor(() =>
       expect(
         server.received.filter((request) => request.endsWith('/sign-in')),
@@ -120,10 +120,10 @@ describe('SignInScreen', () => {
   it('leads to account creation and password recovery', async () => {
     const { user } = renderAuthScreen(<SignInScreen />);
 
-    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await user.click(screen.getByRole('button', { name: 'Sign up' }));
     expect(currentRoute()).toEqual({ screen: 'sign-up' });
 
-    await user.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    await user.click(screen.getByRole('button', { name: 'Reset it' }));
     expect(currentRoute()).toEqual({ screen: 'forgot-password' });
   });
 

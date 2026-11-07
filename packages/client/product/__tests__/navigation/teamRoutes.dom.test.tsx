@@ -715,6 +715,8 @@ it('keeps the legacy project collection and creation when a hosted runtime selec
     }),
   ).toBeDefined();
   expect(screen.getByRole('button', { name: 'New file' })).toBeDefined();
+  // The project's importers are in the bar's Import menu.
+  await userEvent.click(screen.getByRole('button', { name: /^Import into / }));
   expect(screen.getByRole('button', { name: 'Import .fig' })).toBeDefined();
   await userEvent.click(screen.getByRole('button', { name: 'New file' }));
   await waitFor(() =>

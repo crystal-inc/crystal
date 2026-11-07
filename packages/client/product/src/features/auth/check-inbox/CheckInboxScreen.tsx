@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
 import {
   AuthAlert,
+  AuthAltLink,
+  AuthField,
+  AuthForm,
+  AuthPrimaryButton,
   AuthScreenFrame,
   AuthStatus,
-  AuthTextField,
 } from '../components/AuthScreenFrame';
 
 /**
@@ -21,11 +23,12 @@ const SENT_AGAIN =
  * the URL, where it would end up in history, logs and `Referer`. A cold load (a refresh, the
  * "send a new link" way out of an expired confirmation) therefore arrives without one and asks
  * for it: signing in cannot help here, because an unconfirmed account has no password yet.
+ * Either way the address sits in the field, so "Send again" goes where the field says.
  */
 export function CheckInboxScreen({ email }: { readonly email?: string }) {
   const { navigate } = useNavigation();
   const { resendVerification } = useAuthActions();
-  const [typedEmail, setTypedEmail] = useState('');
+  const [address, setAddress] = useState(email ?? '');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'failed'>(
     'idle',
   );
@@ -34,51 +37,42 @@ export function CheckInboxScreen({ email }: { readonly email?: string }) {
     event.preventDefault();
     if (status === 'sending') return;
     setStatus('sending');
-    const result = await resendVerification(email ?? typedEmail);
+    const result = await resendVerification(address);
     setStatus(result.ok ? 'sent' : 'failed');
   };
 
   return (
-    <AuthScreenFrame title='Check your inbox'>
-      <p className='text-label text-foreground-muted'>
-        {email
+    <AuthScreenFrame
+      title='Check your inbox'
+      description={
+        email
           ? `We sent a link to ${email}. Open it to choose your password.`
-          : 'Open the link we emailed you to choose your password. To get a new one, enter your address.'}
-      </p>
-      <form
-        onSubmit={handleResend}
-        aria-label='Send the confirmation link again'
-        className='flex flex-col gap-3'
-      >
-        {email ? null : (
-          <AuthTextField
-            label='Email'
-            type='email'
-            autoComplete='email'
-            value={typedEmail}
-            onChange={setTypedEmail}
-            disabled={status === 'sending'}
-          />
-        )}
-        <Button
-          type='submit'
-          variant={email ? 'ghost' : 'primary'}
+          : 'Open the link we emailed you to choose your password. To get a new one, enter your address.'
+      }
+    >
+      <AuthForm label='Send the confirmation link again' onSubmit={handleResend}>
+        <AuthField
+          label='Email'
+          placeholder='Email'
+          type='email'
+          autoComplete='email'
+          value={address}
+          onChange={setAddress}
           disabled={status === 'sending'}
-        >
+        />
+        {status === 'sent' ? <AuthStatus>{SENT_AGAIN}</AuthStatus> : null}
+        {status === 'failed' ? (
+          <AuthAlert>We couldn&apos;t send it. Try again.</AuthAlert>
+        ) : null}
+        <AuthPrimaryButton disabled={status === 'sending'}>
           Send again
-        </Button>
-      </form>
-      {status === 'sent' ? <AuthStatus>{SENT_AGAIN}</AuthStatus> : null}
-      {status === 'failed' ? (
-        <AuthAlert>We couldn&apos;t send it. Try again.</AuthAlert>
-      ) : null}
-      <Button
-        type='button'
-        variant='ghost'
-        onClick={() => navigate({ screen: 'sign-in' })}
-      >
-        Back to sign in
-      </Button>
+        </AuthPrimaryButton>
+      </AuthForm>
+      <AuthAltLink
+        text='Wrong email?'
+        action='Change it'
+        onClick={() => navigate({ screen: 'sign-up' })}
+      />
     </AuthScreenFrame>
   );
 }

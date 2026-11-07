@@ -7,7 +7,7 @@ import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
 import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
-import { DraftImportActions } from './DraftImportActions';
+import { CollectionEmpty } from '../workspace-collection/CollectionEmpty';
 import {
   usePersonalCollection,
   type PersonalCollection,
@@ -20,13 +20,25 @@ const labels = {
   'resource-trash': 'Personal trash',
 };
 const empty = {
-  drafts:
-    'Your personal files stay in Drafts. Use New file or import a file to get started.',
-  'shared-with-me':
-    'Projects and files shared directly with you will appear here.',
-  favorites: 'Your favorite files will appear here.',
-  'resource-trash':
-    'Your deleted personal resources will appear here for 30 days.',
+  drafts: {
+    title: 'No drafts yet',
+    description:
+      'Describe what you want above to start one, or import a Figma, Penpot or .crystal file from Import.',
+  },
+  'shared-with-me': {
+    title: 'Nothing shared with you yet',
+    description:
+      'Projects and files shared directly with you will appear here.',
+  },
+  favorites: {
+    title: 'No favorites yet',
+    description: 'Your favorite files will appear here.',
+  },
+  'resource-trash': {
+    title: 'Trash is empty',
+    description:
+      'Your deleted personal resources will appear here for 30 days.',
+  },
 };
 export function PersonalCollectionPage({ kind }: { kind: PersonalCollection }) {
   return kind === 'resource-trash' ? (
@@ -41,15 +53,8 @@ function WorkspacePersonalCollection({ kind }: { kind: PersonalCollection }) {
   const title = labels[kind];
   return (
     <CollectionPage.Frame aria-label={`${title} file collection`}>
-      <CollectionPage.Toolbar>
-        <h1 className='text-title font-medium text-foreground'>{title}</h1>
-      </CollectionPage.Toolbar>
+      {/* The page's title is in the action bar, beside the way back. */}
       <CollectionPage.Content>
-        {kind === 'drafts' ? (
-          <DraftImportActions
-            disabled={collection.retired || collection.isPending}
-          />
-        ) : null}
         {collection.retired ? (
           <p role='status'>This collection is unavailable for this session.</p>
         ) : collection.isPending ? (
@@ -64,7 +69,7 @@ function WorkspacePersonalCollection({ kind }: { kind: PersonalCollection }) {
         ) : collection.data.items.length === 0 &&
           (collection.data.kind !== 'workspaces' ||
             collection.data.projects.length === 0) ? (
-          <p className='text-label text-foreground-muted'>{empty[kind]}</p>
+          <CollectionEmpty {...empty[kind]} />
         ) : collection.data.kind === 'trash' ? (
           <ul className='space-y-3'>
             {collection.data.items.map((entry) => (

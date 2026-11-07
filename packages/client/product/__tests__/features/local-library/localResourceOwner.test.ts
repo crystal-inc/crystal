@@ -272,3 +272,51 @@ it('finishes a font family the catalog does not know as degraded, without blocki
   expect(graph.getNode(frame.id)).toBeDefined();
   await reopened.destroy();
 });
+it('keeps editing and saving when a catalog font cannot be fetched (offline)', async () => {
+  const lib = localLibraryFixture();
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const load = vi.fn(async (): Promise<'loaded'> => {
+    throw Error('Network unavailable');
+  });
+  const owner = createLocalResourceOwner(doc, {
+    current: () => [],
+    load,
+    restore: async () => {},
+  });
+  doc.setPersistencePreparation(owner);
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: 'Fraunces',
+      },
+      content: { textContent: 'Offline' },
+    },
+  );
+  await doc.atomic('Text', () => doc.getPages()[0]!.sceneGraph.addNode(text));
+  await owner.prepare('direct');
+  await doc.flushPersistence();
+  expect(load).toHaveBeenCalled();
+  expect(owner.pending()).toBe(false);
+  expect(doc.getPersistenceSnapshot().error).toBeFalsy();
+  expect(doc.getPersistenceSnapshot().phase).not.toBe('blocked');
+  const frame = createNode('frame');
+  await doc.atomic('Frame', () => doc.getPages()[0]!.sceneGraph.addNode(frame));
+  await doc.flushPersistence();
+  doc.setPersistencePreparation(undefined);
+  await doc.destroy();
+  owner.dispose();
+  const reopened = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const graph = reopened.getPages()[0]!.sceneGraph;
+  expect(graph.getNode(text.id)).toBeDefined();
+  expect(graph.getNode(frame.id)).toBeDefined();
+  await reopened.destroy();
+});

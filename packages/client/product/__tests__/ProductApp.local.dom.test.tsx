@@ -237,6 +237,66 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
   expect(screen.queryByText(/requires full access/i)).toBeNull();
 });
 
+it("opens the signed-in account's own library when the address names another account's", async () => {
+  // Signing in as another account on this Mac keeps the address of the last
+  // account's library. That library is fine — it just is not this account's —
+  // so this is never the "could not be opened" recovery screen.
+  const lib = localLibraryFixture('own-library');
+  const host = platform.getClientHost();
+  const open = lib.host.open;
+  const opened: (string | undefined)[] = [];
+  vi.spyOn(platform, 'getClientHost').mockReturnValue({
+    ...host,
+    localLibrary: {
+      ...lib.host,
+      open: async (accountId, libraryId) => {
+        opened.push(libraryId);
+        if (libraryId === 'another-accounts-library')
+          throw { code: 'FOREIGN_LIBRARY', outcome: 'not-committed' };
+        return open(accountId, libraryId);
+      },
+    },
+  });
+  const base = signedInProductAuth();
+  const auth = {
+    ...base,
+    access: {
+      read: async () => ({
+        schemaVersion: 1 as const,
+        userId: 'test-user',
+        edition: 'free' as const,
+        revision: '1',
+      }),
+    },
+  };
+  window.history.replaceState(
+    null,
+    '',
+    '/local/libraries/another-accounts-library',
+  );
+  render(
+    <ProductApp
+      composition={{
+        screens: {},
+        auth,
+        createServices: (context) =>
+          createProductServices({
+            context,
+            session: auth.session,
+            localLibraryHost: platform.getClientHost().localLibrary,
+          }),
+      }}
+    />,
+  );
+  await waitFor(() =>
+    expect(opened).toEqual(['another-accounts-library', undefined]),
+  );
+  await screen.findByRole('navigation', { name: 'Dashboard navigation' });
+  expect(screen.queryByText(/couldn't be opened/i)).toBeNull();
+  // Home, without the other account's library in the address.
+  expect(window.location.pathname).toBe('/');
+});
+
 it('offers an unavailable-host path for a local account without native storage', async () => {
   const base = signedInProductAuth();
   const host = platform.getClientHost();

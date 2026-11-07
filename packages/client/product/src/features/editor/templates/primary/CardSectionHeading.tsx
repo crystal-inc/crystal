@@ -1,0 +1,53 @@
+import type { ReactNode } from 'react';
+import { ChevronDown } from '@repo/ui-kit/icons';
+
+/**
+ * The card's sections speak the inspector's section language — the medium
+ * secondary label, hairlines between sections — so the two cards either side
+ * of the canvas read as one system. The header hugs its label (a 16px line,
+ * 4px above, 6px to the first row) rather than taking the inspector's 36px
+ * row: the card closes 4px under its last row, and a 36px header left the top
+ * of the card visibly emptier than its bottom. The header's 12px plus the card's 4px puts
+ * its text on the 16px column the rows' content starts on, as the inspector's
+ * headers share their fields' column.
+ */
+const SECTION_HEADING_CLASS =
+  'flex shrink-0 items-center px-3 pt-1 pb-1.5 text-section-label leading-4 font-medium text-foreground-secondary';
+/**
+ * A section's header in the card, the inspector's (`@repo/ui-kit` `Section`):
+ * the label, then a chevron that folds the section to this row.
+ */
+export function CardSectionHeading({
+  id,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  open: boolean;
+  onToggle(): void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      id={id}
+      role='heading'
+      aria-level={2}
+      className={SECTION_HEADING_CLASS}
+    >
+      <button
+        type='button'
+        aria-expanded={open}
+        onClick={onToggle}
+        className='flex min-w-0 cursor-pointer items-center gap-1'
+      >
+        <span className='truncate'>{children}</span>
+        <ChevronDown
+          aria-hidden='true'
+          size={10}
+          className={`shrink-0 text-app-label-muted transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
+        />
+      </button>
+    </div>
+  );
+}

@@ -36,6 +36,16 @@ export function TokensView() {
     next();
   };
 
+  const themeControls = (
+    <ThemeGroupControls
+      compact
+      beforeThemeChange={editor.close}
+      onCreateTheme={(groupId) =>
+        void navigate(() => panelView.openThemeCreation(groupId))
+      }
+    />
+  );
+
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
       {management ? (
@@ -62,19 +72,21 @@ export function TokensView() {
                   }
                 />
               ) : (
-                <span />
+                /* With nothing to switch between, the theme controls take
+                   the first row rather than leaving it empty. */
+                <div className='min-w-0 flex-1'>{themeControls}</div>
               )}
               <div
                 role='group'
                 aria-label='Token tools'
-                className='flex shrink-0 items-center gap-3'
+                className='flex shrink-0 items-center gap-1'
               >
                 <button
                   type='button'
                   onClick={() =>
                     void navigate(() => panelView.openManagement())
                   }
-                  className='flex h-[30px] shrink-0 items-center gap-1 rounded-md px-2 text-label font-medium text-app-label-muted transition-colors hover:bg-app-tile hover:text-foreground'
+                  className='flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] px-1.5 text-label font-[420] text-app-label-faint transition-colors hover:text-foreground'
                 >
                   <Settings2 aria-hidden='true' size={14} strokeWidth={1.5} />
                   Manage
@@ -82,22 +94,14 @@ export function TokensView() {
                 <TokensFileActions />
               </div>
             </div>
-            <div className='flex flex-wrap items-start justify-between gap-3'>
-              <div className='min-w-0 flex-1 basis-auto'>
-                <ThemeGroupControls
-                  compact
-                  beforeThemeChange={editor.close}
-                  onCreateTheme={(groupId) =>
-                    void navigate(() => panelView.openThemeCreation(groupId))
-                  }
-                />
-              </div>
-              {hasTokens ? (
+            {hasTokens ? (
+              <div className='flex flex-wrap items-start justify-between gap-3'>
+                <div className='min-w-0 flex-1 basis-auto'>{themeControls}</div>
                 <div className='ml-auto shrink-0'>
                   <AddTokenButton onCreate={createToken} />
                 </div>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
             {hasTokens && table ? (
               <TableHeaderRow beforeGroupChange={editor.close} />
             ) : null}

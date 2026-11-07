@@ -177,7 +177,7 @@ it('publishes a native import with required font bytes before any editor or prev
   }
 });
 
-it('does not publish an import when its font acquisition fails and can retry the same import', async () => {
+it('publishes an import whose font cannot be fetched, keeping the text and its family', async () => {
   const fonts = fontPorts();
   fonts.ports.load.mockRejectedValue(Error('Font source unavailable'));
   const lib = localLibraryFixture(crypto.randomUUID(), false);
@@ -187,27 +187,18 @@ it('does not publish an import when its font acquisition fails and can retry the
     seedWorkspace: false,
   });
   const identity = await catalog.getLocalIdentity();
-  const options = {
-    catalog,
-    workspaceName: 'Imported',
-    workspaceId: 'same-id',
-    location: { kind: 'draft' as const, userId: identity.userId },
-    populate: (doc: WorkspaceDoc) => addText(doc),
-  };
   let imported:
     | Awaited<ReturnType<typeof registerImportedWorkspace>>
     | undefined;
   try {
-    const attempt = registerImportedWorkspace(options).then((result) => {
-      imported = result;
-      return result;
+    imported = await registerImportedWorkspace({
+      catalog,
+      workspaceName: 'Imported',
+      workspaceId: 'same-id',
+      location: { kind: 'draft' as const, userId: identity.userId },
+      populate: (doc: WorkspaceDoc) => addText(doc),
     });
-    await expect(attempt).rejects.toThrow('Font source unavailable');
-    expect(
-      await catalog.listWorkspaces({ kind: 'drafts', userId: identity.userId }),
-    ).toEqual([]);
-    fonts.goOnline();
-    imported = await registerImportedWorkspace(options);
+    expect(fonts.ports.load).toHaveBeenCalled();
     expect(
       await catalog.listWorkspaces({ kind: 'drafts', userId: identity.userId }),
     ).toMatchObject([{ id: 'same-id' }]);

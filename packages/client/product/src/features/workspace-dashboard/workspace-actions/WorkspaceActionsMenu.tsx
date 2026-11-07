@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
+import { DASHBOARD_MENU_CLASS } from '../shared/dashboardMenu';
 import { type WorkspaceSummary } from '@repo/workspace';
 import { WorkspaceActionButtonMenu } from './components/WorkspaceActionButtonMenu';
 import { WorkspaceActionDialogs } from './components/WorkspaceActionDialogs';
@@ -25,9 +26,9 @@ export function WorkspaceActionsMenu({
 
   return (
     <div className='relative'>
-      <ContextMenu>
+      <ContextMenu appearance='toolbar'>
         <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
-        <ContextMenu.Content>
+        <ContextMenu.Content className={DASHBOARD_MENU_CLASS}>
           <WorkspaceActionItems {...actionItems} />
         </ContextMenu.Content>
       </ContextMenu>

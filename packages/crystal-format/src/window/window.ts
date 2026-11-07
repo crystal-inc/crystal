@@ -15,6 +15,13 @@ export interface WindowOptions {
    * (`model/inlineData.ts`) and measures the budget on that text; `'keep'` (default) prints values verbatim.
    */
   readonly inlineData?: 'elide' | 'keep';
+  /** Leave out the `<Tokens>` and `<Themes>` sections, for a reader that already holds them. */
+  readonly omitTokens?: boolean;
+  /**
+   * Expand each focus node only this many levels deep (1: the node itself, its children printed
+   * collapsed). Default: the whole subtree. For a focus too large to print whole.
+   */
+  readonly focusDepth?: number;
 }
 export interface WindowResult {
   readonly text: string;
@@ -38,13 +45,14 @@ function gap(a: CrystalNode, b: CrystalNode): number {
   return Math.hypot(dx, dy);
 }
 
-function subtreeIds(doc: CrystalDocument, id: string): string[] {
+function subtreeIds(doc: CrystalDocument, id: string, maxDepth = Infinity): string[] {
   const out: string[] = [];
-  const stack = [id];
+  const stack: Array<readonly [string, number]> = [[id, 1]];
   while (stack.length) {
-    const current = stack.pop()!;
+    const [current, depth] = stack.pop()!;
     out.push(current);
-    for (const child of childrenOf(doc, `node:${current}`)) stack.push(child);
+    if (depth >= maxDepth) continue;
+    for (const child of childrenOf(doc, `node:${current}`)) stack.push([child, depth + 1]);
   }
   return out;
 }
@@ -107,7 +115,7 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
 
   // 1. focus subtrees + ancestors
   for (const node of focus) {
-    for (const id of subtreeIds(doc, node.id)) expanded.add(id);
+    for (const id of subtreeIds(doc, node.id, options.focusDepth)) expanded.add(id);
     for (const id of ancestorIds(doc, node.id)) expanded.add(id);
   }
 
@@ -197,7 +205,7 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   // The mandatory render is the only render before the loop, and it seeds `used` — every
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
-  let used = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse }).length;
+  let used = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens }).length;
 
   // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
   // stop condition — so a farther, cheaper candidate still gets its chance. A candidate is
@@ -216,7 +224,7 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
     used += marginal;
   }
 
-  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse });
+  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens });
 
   const collapsedIds = new Set<string>();
   for (const pageId of pages) {

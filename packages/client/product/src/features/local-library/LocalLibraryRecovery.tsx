@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocalRecoveryCopies } from './queries/useLocalRecoveryCopies';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -8,6 +8,21 @@ import { getClientHost } from '@/platform';
 import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
 import { useOptionalNavigation } from '@/navigation/RouterProvider';
 import { LocalLibraryLocation } from './LocalLibraryLocation';
+import { StatusMessage } from '@/shared/app-shell/layouts/StatusMessage';
+import { StatusScreenFrame } from '@/shared/app-shell/layouts/StatusScreenFrame';
+
+const TITLE = "This local library couldn't be opened";
+
+/** The product's status screen; nowhere to go back to, since the library is what failed to open. */
+function RecoveryScreen({ children }: { children: ReactNode }) {
+  return (
+    <StatusScreenFrame>
+      <div className='absolute inset-0 flex items-center justify-center px-6'>
+        {children}
+      </div>
+    </StatusScreenFrame>
+  );
+}
 export function LocalLibraryRecovery({
   origin,
   retry,
@@ -20,13 +35,17 @@ export function LocalLibraryRecovery({
   const navigation = useOptionalNavigation();
   if (!recovery)
     return (
-      <main>
-        <p role='alert'>
-          This local library could not be opened. Your original files have been
-          kept.
-        </p>
-        <Button onClick={retry}>Retry file</Button>
-      </main>
+      <RecoveryScreen>
+        <StatusMessage
+          title={TITLE}
+          description='Your original files have been kept as they were.'
+          actions={
+            <Button variant='primary' onClick={retry}>
+              Try again
+            </Button>
+          }
+        />
+      </RecoveryScreen>
     );
   return (
     <LocalLibraryRecoveryView
@@ -72,61 +91,73 @@ export function LocalLibraryRecoveryView({
     [error, setError] = useState(false);
   const [attempts] = useState(() => new Map<string, string>());
   const copies = useLocalRecoveryCopies(origin, recovery);
+  const available = copies.data ?? [];
+  const openSelected = () => {
+    if (!selected || busy) return;
+    const attempt = attempts.get(selected) ?? crypto.randomUUID();
+    attempts.set(selected, attempt);
+    setBusy(true);
+    setError(false);
+    void restore(selected, attempt)
+      .catch(() => setError(true))
+      .finally(() => setBusy(false));
+  };
   return (
-    <main className='mx-auto flex max-w-xl flex-col gap-4 p-6'>
-      <h1 className='text-title'>This local library could not be opened</h1>
-      <p>
-        Your original files have been kept. You can retry or open a verified
-        recovery copy as a separate library.
-      </p>
-      {copies.isError ? (
-        <p role='alert'>
-          Recovery copies could not be read. Retry after checking your disk.
-        </p>
-      ) : null}
-      {copies.data?.length === 0 ? (
-        <p>No verified recovery copies are available.</p>
-      ) : null}
-      <fieldset disabled={busy}>
-        <legend>Available recovery copies</legend>
-        {copies.data?.map((copy) => (
-          <label className='block py-2' key={copy.copyId}>
-            <input
-              type='radio'
-              name='recovery-copy'
-              checked={selected === copy.copyId}
-              onChange={() => setSelected(copy.copyId)}
+    <RecoveryScreen>
+      <StatusMessage
+        title={TITLE}
+        description={
+          available.length > 0
+            ? 'Your original files have been kept as they were. Try again, or open a verified recovery copy as a separate library.'
+            : 'Your original files have been kept as they were. Try again, and if this keeps happening, restart Crystal.'
+        }
+        detail={
+          copies.isError
+            ? 'Recovery copies could not be read. Check your disk, then try again.'
+            : error
+              ? 'The copy could not be opened. The original library has been kept.'
+              : undefined
+        }
+        actions={
+          <>
+            <Button variant='primary' disabled={busy} onClick={retry}>
+              Try again
+            </Button>
+            {available.length > 0 ? (
+              <Button disabled={busy || !selected} onClick={openSelected}>
+                Open selected recovery copy
+              </Button>
+            ) : null}
+            <LocalLibraryLocation
+              reveal={() => recovery.reveal(origin.accountId, origin.libraryId)}
             />
-            {new Date(copy.createdAtMs).toLocaleString()}
-          </label>
-        ))}
-      </fieldset>
-      {error ? (
-        <p role='alert'>
-          The copy could not be opened. The original library has been kept.
-        </p>
-      ) : null}
-      <Button disabled={busy} onClick={retry}>
-        Retry file
-      </Button>
-      <Button
-        disabled={busy || !selected}
-        onClick={() => {
-          if (!selected || busy) return;
-          const attempt = attempts.get(selected) ?? crypto.randomUUID();
-          attempts.set(selected, attempt);
-          setBusy(true);
-          setError(false);
-          void restore(selected, attempt)
-            .catch(() => setError(true))
-            .finally(() => setBusy(false));
-        }}
+          </>
+        }
       >
-        Open selected recovery copy
-      </Button>
-      <LocalLibraryLocation
-        reveal={() => recovery.reveal(origin.accountId, origin.libraryId)}
-      />
-    </main>
+        {available.length > 0 ? (
+          <fieldset
+            disabled={busy}
+            className='flex flex-col gap-1 rounded-[12px] bg-app-control p-1 text-left'
+          >
+            <legend className='sr-only'>Verified recovery copies</legend>
+            {available.map((copy) => (
+              <label
+                key={copy.copyId}
+                className='flex h-9 cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] text-foreground transition-colors hover:bg-app-surface has-checked:bg-app-surface'
+              >
+                <input
+                  type='radio'
+                  name='recovery-copy'
+                  className='accent-foreground'
+                  checked={selected === copy.copyId}
+                  onChange={() => setSelected(copy.copyId)}
+                />
+                Copy from {new Date(copy.createdAtMs).toLocaleString()}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+      </StatusMessage>
+    </RecoveryScreen>
   );
 }

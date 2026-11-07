@@ -5,6 +5,7 @@ import {
   OverlayPortal,
   useOverlay,
   type Placement,
+  type SizeOptions,
 } from '../overlays';
 import { Glass } from './Glass';
 
@@ -54,7 +55,20 @@ interface PopoverProps {
    * input itself don't tear the popover down).
    */
   focusTransparent?: boolean;
+  /**
+   * `'surface'` (default): capped to the viewport, the surface itself scrolls.
+   * `'none'`: the surface is never made a scroll container — for a short menu
+   * that draws its own rounded, shadowed card. WebKit does not clip a
+   * transformed scroll container's layer to its corner radius, so such a card
+   * shows square corners of its shadow.
+   */
+  scroll?: 'surface' | 'none';
 }
+
+/** Keeps the viewport cap without making the surface a scroll container. */
+const capHeightOnly: SizeOptions['apply'] = ({ availableHeight, elements }) => {
+  elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+};
 
 /**
  * Floating popover anchored to an element or rect, positioned + dismissed
@@ -73,6 +87,7 @@ export function Popover({
   surfaceStyle,
   surface = 'glass',
   focusTransparent,
+  scroll = 'surface',
   'aria-label': ariaLabel,
 }: PopoverProps): JSX.Element {
   const { nodeId, setFloating, floatingStyles, context, getFloatingProps } =
@@ -84,6 +99,7 @@ export function Popover({
       anchor,
       placement,
       gap,
+      ...(scroll === 'none' ? { applySize: capHeightOnly } : {}),
       role: 'dialog',
       dismiss: focusTransparent
         ? { outsidePress: false }

@@ -27,13 +27,16 @@ import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache'
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
+import { agentMessageText } from '@/features/agent/domain/agentDraft';
+import { agentSessionDisplayTitle } from '@/features/agent/domain/agentSessionTitle';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import { notify } from '@repo/ui-kit/feedback/notify';
 
 /**
- * What the work space shows: the Tokens panel, one agent session, or a draft — a chat that has no
+ * What the Agents panel's chat column shows: one agent session, or a draft — a chat that has no
  * session yet because a session pins its model at creation (spec §3).
  */
 export type WorkSpaceView =
-  | { readonly kind: 'tokens' }
   | { readonly kind: 'chat'; readonly sessionId: string }
   | {
       readonly kind: 'new-chat';
@@ -49,7 +52,14 @@ export interface WorkSpaceSessionItem {
 }
 
 export interface WorkSpaceValue {
-  readonly open: boolean;
+  /** The Tokens panel, docked on the left. */
+  readonly tokensOpen: boolean;
+  /** The Agents panel's chat list. */
+  readonly listOpen: boolean;
+  /** The Agents panel's chat column. Either column can be open without the other. */
+  readonly chatOpen: boolean;
+  /** Whether any of the Agents panel is on screen. */
+  readonly agentsOpen: boolean;
   readonly view: WorkSpaceView;
   readonly documentId: string;
   /** This document's agent sessions (server state), newest first as the server lists them. */
@@ -57,23 +67,45 @@ export interface WorkSpaceValue {
   readonly canCreateChat: boolean;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
+  /** Show the chat column on the chat it last showed. */
   openChat(): void;
+  /** The titlebar's Agents: close whatever of the panel is open, else show the list. */
+  toggleAgents(): void;
+  toggleList(): void;
+  toggleChat(): void;
   newChat(modelId?: string | null): void;
   selectSession(sessionId: string): void;
   /** Publish a newly created session only while the captured chat view is still open. */
   openSession(sessionId: string): void;
-  /** The canvas prompt's hand-off: a new session with this first message. */
+  /**
+   * The canvas prompt's hand-off: a new session with this first message. `content` is composer
+   * draft text and may reference `options.attachments` (`[[attachment:<id>]]`); attachments this
+   * document's agent cannot take are not sent, and the user is told so.
+   */
   startChat(
     content: string,
     modelId?: string,
     onSettled?: (sessionId: string | null) => void,
+    options?: StartChatOptions,
   ): boolean;
   /** Toggle the Tokens panel. */
   showTokens(): void;
   reset(): void;
 }
 
+export interface StartChatOptions {
+  readonly attachments?: readonly AiAttachmentRef[];
+}
+
+/** Shown when a chat starts without the files picked for it (the on-device agent takes none). */
+export const ATTACHMENTS_NOT_SENT_NOTICE =
+  'Your files were not sent: AI for this file cannot take attachments.';
+/** The composer's own warning, repeated for a chat started outside it. */
+export const IMAGES_NOT_VISIBLE_NOTICE =
+  'This model cannot view images; it can only see their attachment names.';
+
 interface WorkSpacePanelControls {
+  /** The Tokens panel's open state and toggle. */
   readonly open: boolean;
   toggle(): void;
   readonly documentId: string;
@@ -83,7 +115,8 @@ interface WorkSpacePanelControls {
 
 interface WorkSpacePresentation {
   readonly documentKey: string;
-  readonly open: boolean;
+  readonly listOpen: boolean;
+  readonly chatOpen: boolean;
   readonly documentId: string;
   readonly view: WorkSpaceView;
 }
@@ -91,6 +124,8 @@ interface WorkSpacePresentation {
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
+
+const NEW_CHAT: WorkSpaceView = { kind: 'new-chat', modelId: null };
 
 export function useWorkSpaceValue({
   open,
@@ -111,37 +146,42 @@ export function useWorkSpaceValue({
   // so pending requests cannot replace the reader's newer presentation.
   const [presentation, setPresentation] = useState<WorkSpacePresentation>(
     () => ({
-      open,
+      listOpen: false,
+      chatOpen: !!service && !!initialSessionId,
       documentId,
       documentKey,
       view:
         service && initialSessionId
           ? { kind: 'chat', sessionId: initialSessionId }
-          : { kind: 'tokens' },
+          : NEW_CHAT,
     }),
   );
   if (presentation.documentKey !== documentKey)
     setPresentation({
-      open,
+      listOpen: presentation.listOpen,
+      chatOpen: false,
       documentId,
       documentKey,
-      view: { kind: 'tokens' },
+      view: NEW_CHAT,
     });
-  else if (presentation.open !== open || presentation.documentId !== documentId)
-    setPresentation({ ...presentation, open, documentId });
+  else if (presentation.documentId !== documentId)
+    setPresentation({ ...presentation, documentId });
   const view = presentation.view;
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
     // Only the published recovery can restore a failed canvas prompt.
     service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
   }, [documentKey, service, view]);
+  /** Show `view` in the chat column, opening it. */
   const setView = useCallback((view: WorkSpaceView) => {
-    setPresentation((current) => ({ ...current, view }));
+    setPresentation((current) => ({ ...current, view, chatOpen: true }));
   }, []);
   const publishView = useCallback(
     (admission: WorkSpacePresentation, view: WorkSpaceView) => {
       setPresentation((current) =>
-        current === admission && current.open ? { ...current, view } : current,
+        current === admission && current.chatOpen
+          ? { ...current, view }
+          : current,
       );
     },
     [],
@@ -152,9 +192,7 @@ export function useWorkSpaceValue({
   const listed = service ? sessionsQuery.data : undefined;
 
   return useMemo((): WorkSpaceValue => {
-    const ensureOpen = () => {
-      if (!open) toggle();
-    };
+    const { listOpen, chatOpen } = presentation;
     const models = catalog?.models ?? [];
     const catalogStatus: AgentModelCatalogStatus = catalog
       ? 'ready'
@@ -166,13 +204,18 @@ export function useWorkSpaceValue({
     );
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
-      title: session.title ?? AGENT_SESSION_UNTITLED,
+      title: session.title
+        ? agentSessionDisplayTitle(session.title) || AGENT_SESSION_UNTITLED
+        : AGENT_SESSION_UNTITLED,
       running:
         session.lastTurn !== null &&
         ACTIVE_STATUSES.has(session.lastTurn.status),
     }));
     return {
-      open: open && (view.kind !== 'tokens' || tokensAvailable),
+      tokensOpen: open && tokensAvailable,
+      listOpen: listOpen && !!service,
+      chatOpen: chatOpen && !!service,
+      agentsOpen: (listOpen || chatOpen) && !!service,
       view,
       documentId,
       sessions,
@@ -189,43 +232,78 @@ export function useWorkSpaceValue({
       },
       openChat() {
         if (!service) return;
-        if (view.kind === 'tokens')
-          setView({ kind: 'new-chat', modelId: null });
-        ensureOpen();
+        setPresentation((current) => ({ ...current, chatOpen: true }));
+      },
+      toggleAgents() {
+        if (!service) return;
+        setPresentation((current) =>
+          current.listOpen || current.chatOpen
+            ? { ...current, listOpen: false, chatOpen: false }
+            : { ...current, listOpen: true },
+        );
+      },
+      toggleList() {
+        if (!service) return;
+        setPresentation((current) => ({
+          ...current,
+          listOpen: !current.listOpen,
+        }));
+      },
+      toggleChat() {
+        if (!service) return;
+        setPresentation((current) => ({
+          ...current,
+          chatOpen: !current.chatOpen,
+        }));
       },
       newChat(modelId = null) {
         if (!service) return;
         setView({ kind: 'new-chat', modelId });
-        ensureOpen();
       },
       selectSession(sessionId) {
         if (!sessions.some((session) => session.id === sessionId)) return;
         setView({ kind: 'chat', sessionId });
-        ensureOpen();
       },
       openSession(sessionId) {
         if (!service) return;
         publishView(presentation, { kind: 'chat', sessionId });
       },
-      startChat(content, modelId, onSettled) {
+      startChat(content, modelId, onSettled, options) {
         const model =
           available.find((candidate) => candidate.id === modelId) ??
           available[0];
-        const text = content.trim();
-        if (!service || !model || text.length === 0) {
+        const picked = options?.attachments ?? [];
+        const attachable =
+          service?.attachmentsAvailable?.(documentId) !== false;
+        const attachments = attachable ? picked : [];
+        const text = agentMessageText(content, attachments).trim();
+        if (
+          !service ||
+          !model ||
+          (text.length === 0 && attachments.length === 0)
+        ) {
+          if (service && model && picked.length > 0)
+            notify(ATTACHMENTS_NOT_SENT_NOTICE, { severity: 'warning' });
           onSettled?.(null);
           return false;
         }
+        if (attachments.length < picked.length)
+          notify(ATTACHMENTS_NOT_SENT_NOTICE, { severity: 'warning' });
+        else if (
+          model.vision === false &&
+          attachments.some((attachment) => attachment.kind === 'image')
+        )
+          notify(IMAGES_NOT_VISIBLE_NOTICE);
         // Admission includes the opening requested by this command. That initial
         // false -> true transition is valid; later close/reopen changes the owner.
         const admission: WorkSpacePresentation = {
-          open: true,
+          listOpen,
+          chatOpen: true,
           documentId,
           documentKey,
           view: { kind: 'new-chat', modelId: model.id },
         };
         setPresentation(admission);
-        ensureOpen();
         const editorContext = captureEditorContext();
         void (async () => {
           const doc = getCurrentDoc();
@@ -239,6 +317,7 @@ export function useWorkSpaceValue({
               model,
               text,
               editorContext,
+              ...(attachments.length ? { attachments } : {}),
             },
             launch,
           );
@@ -249,10 +328,17 @@ export function useWorkSpaceValue({
             onSettled?.(sessionId);
           },
           (error: unknown) => {
+            // The draft keeps its files, so a retry from the composer sends them again.
+            if (attachments.length > 0) {
+              const draft = service.drafts.get(documentKey, null);
+              draft.setText(content);
+              draft.setAttachments(attachments);
+              attachments.forEach(draft.loadPreview);
+            }
             publishView(admission, {
               kind: 'new-chat',
               modelId: model.id,
-              draft: content,
+              draft: attachments.length < picked.length ? text : content,
               error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
             });
             onSettled?.(null);
@@ -262,15 +348,15 @@ export function useWorkSpaceValue({
       },
       showTokens() {
         if (!tokensAvailable) return;
-        if (open && view.kind === 'tokens') {
-          toggle();
-          return;
-        }
-        setView({ kind: 'tokens' });
-        ensureOpen();
+        toggle();
       },
       reset() {
-        setView({ kind: 'tokens' });
+        setPresentation((current) => ({
+          ...current,
+          listOpen: false,
+          chatOpen: false,
+          view: NEW_CHAT,
+        }));
       },
     };
   }, [

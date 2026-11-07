@@ -1,15 +1,14 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { use, type ReactNode } from 'react';
 import type { WorkspaceSummary } from '@repo/workspace';
-import { routeToPath } from '@/navigation/routes';
-import { routeForCatalog } from '@/navigation/workspaceRoutes';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import {
   WorkspaceActionsMenu,
   type WorkspaceActionSurface,
 } from '../workspace-actions/WorkspaceActionsMenu';
-import { workspaceLocationLabel } from './workspace-card/labels';
+import { useWorkspaceLink } from './workspace-card/useWorkspaceLink';
+import { WorkspaceListRowContent } from './workspace-card/WorkspaceListRowContent';
 import { WorkspaceMetadata } from './workspace-card/WorkspaceMetadata';
 import { WorkspacePreview } from './workspace-card/WorkspacePreview';
+import { CollectionLayoutContext } from './view-mode/CollectionLayoutContext';
 import { APP_CORNER_CLASS } from '@/shared/app-shell';
 
 interface WorkspaceCardProps {
@@ -19,56 +18,58 @@ interface WorkspaceCardProps {
   children?: ReactNode;
 }
 
+/**
+ * One file in a collection. Its container's layout decides the shape — a
+ * preview card in a grid, a row in a list — while the link, the navigation and
+ * the actions menu are the same in both.
+ */
 export function WorkspaceCard({
   workspace,
   onNavigate,
   actionSurface,
   children,
 }: WorkspaceCardProps) {
-  const catalog = useOptionalWorkspaceCatalog();
-  const editorRoute = routeForCatalog(
-    { screen: 'editor', workspaceId: workspace.id },
-    catalog?.origin,
-  );
+  const layout = use(CollectionLayoutContext);
+  const link = useWorkspaceLink(workspace, onNavigate);
 
-  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-    event.preventDefault();
-    onNavigate(workspace.id);
-  };
-
-  const cardLink = (
-    <a
-      href={routeToPath(editorRoute)}
-      onClick={handleClick}
-      aria-label={`Open ${workspace.name}, ${workspaceLocationLabel(workspace)}`}
-      className={`block min-w-0 ${APP_CORNER_CLASS} transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30`}
-    >
-      <WorkspacePreview workspace={workspace} />
-      <WorkspaceMetadata workspace={workspace} />
-    </a>
-  );
+  const anchor =
+    layout === 'list' ? (
+      <a
+        {...link}
+        className={`flex h-11 min-w-0 items-center gap-3 rounded-lg px-2 transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${children ? 'pr-12' : ''}`}
+      >
+        <WorkspaceListRowContent workspace={workspace} />
+      </a>
+    ) : (
+      <a
+        {...link}
+        className={`block min-w-0 ${APP_CORNER_CLASS} transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30`}
+      >
+        <WorkspacePreview workspace={workspace} />
+        <WorkspaceMetadata workspace={workspace} />
+      </a>
+    );
 
   return (
     <li className='group relative min-w-0'>
       {actionSurface ? (
         <WorkspaceActionsMenu workspace={workspace} surface={actionSurface}>
-          {cardLink}
+          {anchor}
         </WorkspaceActionsMenu>
       ) : (
-        cardLink
+        anchor
       )}
 
       {children ? (
-        <div className='absolute right-2 top-2 z-10'>{children}</div>
+        <div
+          className={
+            layout === 'list'
+              ? 'absolute right-2 top-1/2 z-10 -translate-y-1/2'
+              : 'absolute right-2 top-2 z-10'
+          }
+        >
+          {children}
+        </div>
       ) : null}
     </li>
   );
