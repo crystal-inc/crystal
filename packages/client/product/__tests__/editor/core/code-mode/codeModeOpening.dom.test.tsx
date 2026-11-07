@@ -105,9 +105,11 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
   );
   try {
     const canvas = screen.getByTestId('live-canvas');
-    expect(
-      screen.getByRole('group', { name: 'Editor mode' }).querySelector('svg'),
-    ).toBeNull();
+    for (const name of ['Design', 'Code']) {
+      const button = screen.getByRole('button', { name });
+      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(button.textContent).toBe('');
+    }
     expect(
       screen.queryByText('Project previews are available in the desktop app.'),
     ).toBeNull();
