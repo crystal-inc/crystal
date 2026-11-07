@@ -435,7 +435,10 @@ function PrimaryEditorBody({
       meta={{}}
     >
       <WorkSpaceContext value={workSpace}>
-        <ProjectPreviewRecoveryBridge key={doc.id} />
+        <ProjectPreviewRecoveryBridge
+          key={doc.id}
+          startTask={workSpace.startTask}
+        />
         <DocumentPagesDialog />
         <AppShell.Frame
           ref={frameRef}

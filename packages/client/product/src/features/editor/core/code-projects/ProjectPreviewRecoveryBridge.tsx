@@ -10,22 +10,30 @@ import { useDocumentSync } from '../workspace/documentSync/DocumentSyncProvider'
 import {
   runProjectPreviewTask,
   startProjectPreviewRecovery,
+  type StartPreviewTask,
 } from './startProjectPreviewRecovery';
 
 /** Wait for the initial catalog so a cold model query is not mistaken for unavailable device execution. */
-export function ProjectPreviewRecoveryBridge() {
+export function ProjectPreviewRecoveryBridge({
+  startTask,
+}: {
+  startTask: StartPreviewTask;
+}) {
   const modelsQuery = useAgentModels();
   return modelsQuery.isPending ? null : (
     <BoundProjectPreviewRecoveryBridge
       models={modelsQuery.data?.models ?? []}
+      startTask={startTask}
     />
   );
 }
 
 function BoundProjectPreviewRecoveryBridge({
   models,
+  startTask,
 }: {
   models: readonly AgentSessionModelOption[];
+  startTask: StartPreviewTask;
 }) {
   const owner = useOptionalEditorTabsOwner();
   const doc = useWorkspaceDoc();
@@ -38,6 +46,7 @@ function BoundProjectPreviewRecoveryBridge({
     editor,
     documentSync,
     models,
+    startTask,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -46,6 +55,7 @@ function BoundProjectPreviewRecoveryBridge({
       editor,
       documentSync,
       models,
+      startTask,
     };
   });
 
@@ -74,10 +84,10 @@ function BoundProjectPreviewRecoveryBridge({
               runTask: (content, model, active) =>
                 runProjectPreviewTask(
                   service,
-                  current.doc.id,
                   model,
                   content,
                   active,
+                  current.startTask,
                 ),
               ...(current.documentSync
                 ? {

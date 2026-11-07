@@ -3,8 +3,15 @@ import type { AgentSessionModelOption } from '@repo/api-contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import type { CodePreviewSnapshot } from '@/features/editor/core/code-projects/codeProjectPreviews';
-import { startProjectPreviewRecovery } from '@/features/editor/core/code-projects/startProjectPreviewRecovery';
+import {
+  PreviewTaskCancellation,
+  type CodePreviewSnapshot,
+} from '@/features/editor/core/code-projects/codeProjectPreviews';
+import {
+  runProjectPreviewTask,
+  startProjectPreviewRecovery,
+} from '@/features/editor/core/code-projects/startProjectPreviewRecovery';
+import { createFakeAgentSessionService } from '@test/features/agent/_fakeAgentSessionService';
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
 
 const local: AgentSessionModelOption = {
@@ -120,18 +127,20 @@ it('submits the approved project-specific message to an available device model',
   const [content, model] = deps.runTask.mock.calls[0]!;
   expect(model).toBe(local);
   const [message, data] = content.split('\n\n');
-  expect(message).toContain('Work only in its directory.');
   expect(message).toContain(
-    'code_project set_preview_command, then use code_project open_preview',
+    'Start the preview for the project(s) the user just connected.',
   );
-  expect(JSON.parse(data!)).toEqual({
-    projectId: 'project',
-    workspaceId: 'workspace',
-    directory: '/projects/studio',
-    command: 'npm run dev',
-    error: 'Port unavailable',
-    logs: 'x'.repeat(8000),
-  });
+  expect(message).toContain(
+    'code_project set_preview_command, then open it with code_project open_preview',
+  );
+  expect(JSON.parse(data!)).toEqual([
+    {
+      projectId: 'project',
+      workspaceId: 'workspace',
+      directory: '/projects/studio',
+      command: 'npm run dev',
+    },
+  ]);
 });
 it('does not fall back to hosted execution when no local model is available', async () => {
   const deps = await fixture();
@@ -199,4 +208,68 @@ it('recovers the visible Code preview even when it is outside the saved Design p
     ),
   ).toBe(true);
   expect(deps.runTask).toHaveBeenCalledOnce();
+});
+
+it('runs recovery through the visible task owner and does not cancel it when the preview is closed', async () => {
+  const fake = createFakeAgentSessionService();
+  const startTask = vi.fn(async () => ({
+    sessionId: 'visible-task',
+    turnId: 'preview-turn',
+  }));
+  const controller = new AbortController();
+  const pending = runProjectPreviewTask(
+    fake.service,
+    local,
+    'Start preview',
+    controller.signal,
+    startTask,
+  );
+  await vi.waitFor(() => expect(startTask).toHaveBeenCalledOnce());
+  expect(startTask).toHaveBeenCalledWith(
+    'Start preview',
+    local.id,
+    controller.signal,
+  );
+  controller.abort();
+  await pending;
+  expect(fake.service.cancelTurn).not.toHaveBeenCalled();
+  expect(fake.service.createSession).not.toHaveBeenCalled();
+});
+
+it('preserves explicit user cancellation of the setup task', async () => {
+  const fake = createFakeAgentSessionService();
+  const controller = new AbortController();
+  const subscribe = vi.spyOn(fake.service.timelines, 'subscribe');
+  const pending = runProjectPreviewTask(
+    fake.service,
+    local,
+    'Start preview',
+    controller.signal,
+    async () => ({ sessionId: 'visible-task', turnId: 'preview-turn' }),
+  );
+  await vi.waitFor(() => expect(subscribe).toHaveBeenCalled());
+  controller.abort(new PreviewTaskCancellation());
+  await pending;
+  expect(fake.service.cancelTurn).toHaveBeenCalledExactlyOnceWith(
+    'preview-turn',
+  );
+});
+
+it('cancels an explicitly stopped task even if submission settles after cancellation', async () => {
+  const fake = createFakeAgentSessionService();
+  const controller = new AbortController();
+  const pending = runProjectPreviewTask(
+    fake.service,
+    local,
+    'Start preview',
+    controller.signal,
+    async () => {
+      controller.abort(new PreviewTaskCancellation());
+      return { sessionId: 'visible-task', turnId: 'preview-turn' };
+    },
+  );
+  await pending;
+  expect(fake.service.cancelTurn).toHaveBeenCalledExactlyOnceWith(
+    'preview-turn',
+  );
 });

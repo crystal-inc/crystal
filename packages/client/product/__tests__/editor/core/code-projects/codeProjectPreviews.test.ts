@@ -61,6 +61,8 @@ afterEach(() => vi.useRealTimers());
 it('starts once for two tabs, discovers the live address and never restarts a process the agent stopped', async () => {
   vi.useFakeTimers();
   const f = fixture();
+  const recover = vi.fn(async () => true);
+  f.client.bindRecovery(ref.workspaceId, { start: recover });
   const releaseA = f.entry.acquire(),
     releaseB = f.entry.acquire();
   await vi.advanceTimersByTimeAsync(0);
@@ -84,8 +86,40 @@ it('starts once for two tabs, discovers the live address and never restarts a pr
   expect(f.commands.filter((x) => x.action === 'start_preview')).toHaveLength(
     1,
   );
+  expect(recover).not.toHaveBeenCalled();
   releaseA();
   releaseB();
+  f.client.dispose();
+});
+
+it('leaves a tool-opened failure with its agent and permits a later manual retry', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const recover = vi.fn(async () => true);
+  f.client.bindRecovery(ref.workspaceId, { start: recover });
+  const failed = {
+    ...idle(),
+    phase: 'failed' as const,
+    attemptId: 'agent-attempt',
+    error: 'Command failed',
+  };
+  f.setRuntime(failed);
+  f.entry.opened({
+    ...ref,
+    directory: '/local/project',
+    status: 'ready',
+    preview: { command: 'npm run dev' },
+    runtime: failed,
+  });
+  const release = f.entry.acquire();
+  await vi.advanceTimersByTimeAsync(1400);
+  expect(recover).not.toHaveBeenCalled();
+  await f.entry.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  f.setRuntime({ ...failed, attemptId: 'manual-attempt' });
+  await vi.advanceTimersByTimeAsync(1400);
+  expect(recover).toHaveBeenCalledOnce();
+  release();
   f.client.dispose();
 });
 
@@ -191,7 +225,7 @@ it.each(['resolve', 'reject'] as const)(
       pending[1]!.resolve(true);
       await vi.advanceTimersByTimeAsync(2100);
       expect(f.entry.getSnapshot()).toMatchObject({
-        recovery: 'failed',
+        recovery: 'waiting',
       });
       expect(pending).toHaveLength(2);
     } finally {
@@ -201,7 +235,7 @@ it.each(['resolve', 'reject'] as const)(
   },
 );
 
-it('runs one background task and follows the replacement runtime reported by the agent', async () => {
+it('runs one setup task and follows the replacement runtime reported by the agent', async () => {
   vi.useFakeTimers();
   const f = fixture();
   f.setConfigured(false);
@@ -439,7 +473,7 @@ it('adopts the attempt opened by the public tool without retrying a fast failure
   expect(
     f.commands.filter((input) => input.action === 'start_preview'),
   ).toHaveLength(0);
-  expect(recover).toHaveBeenCalledOnce();
+  expect(recover).not.toHaveBeenCalled();
   release();
   f.client.dispose();
 });
