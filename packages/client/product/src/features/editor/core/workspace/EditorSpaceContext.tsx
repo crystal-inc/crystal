@@ -1,4 +1,5 @@
 import { isSavedBrowserPreview } from '../browser/browserContent';
+import type { BrowserOpenPlacement } from '@repo/api-contracts';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import {
   editorTabAnchor,
@@ -676,6 +677,29 @@ function useOwnedEditorSpace(
   };
   const openBrowserSpace = (content: EditorPaneContent) =>
     openSpaceViews(() => [content], content.title || 'Browser');
+  const getBrowserOpenTarget = (placement: BrowserOpenPlacement = 'right') => {
+    if (placement === 'new-space' || !isPanelSpace(currentTab()?.resource))
+      return { paneId: FIRST_PANEL_SPACE_PANE, open: openBrowserSpace };
+
+    const targetAnchor = currentAnchor();
+    const panes: { id: string }[] = [...currentPanelSpacePanes()];
+    const existing = panes.length;
+    const index =
+      placement === 'left' ? 0 : placement === 'right-bottom' ? 2 : 1;
+    while (panes.length <= index)
+      panes.push({ id: nextPanelSpacePane(panes)! });
+
+    const paneId = panes[index]!.id;
+    return {
+      paneId,
+      open(content: EditorPaneContent) {
+        if (currentAnchor() !== targetAnchor) return false;
+        for (const { id } of panes.slice(existing, index))
+          open(createToolsContent(id));
+        return !!open(content);
+      },
+    };
+  };
   const openViewBeside = ({
     create,
     matches,
@@ -1308,6 +1332,7 @@ function useOwnedEditorSpace(
     revealSpaceView,
     openEmptySpace: () => openSpaceViews(() => []),
     openBrowserSpace,
+    getBrowserOpenTarget,
     openCanvasBeside,
     openViewBeside,
     activateMain,

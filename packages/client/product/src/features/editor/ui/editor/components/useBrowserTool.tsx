@@ -4,7 +4,6 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { getClientHost } from '@/platform';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import { FIRST_PANEL_SPACE_PANE } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -37,7 +36,7 @@ export function useBrowserTool(document: WorkspaceDoc) {
           throw new Error('workspace-unavailable: browser workspace closed');
         assertWorkspaceCanEdit(document);
       },
-      create: (url, viewId) =>
+      create: (url, viewId, paneId) =>
         createBrowserContent(
           browserHost,
           (request) => <BrowserView request={request} />,
@@ -45,7 +44,7 @@ export function useBrowserTool(document: WorkspaceDoc) {
           {
             viewId,
             workspaceId: document.id,
-            paneId: editor.tabsOwned ? FIRST_PANEL_SPACE_PANE : 'side',
+            paneId,
           },
         ),
     });

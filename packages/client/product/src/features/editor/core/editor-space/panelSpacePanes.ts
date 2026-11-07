@@ -17,6 +17,13 @@ export function nextPanelSpacePane(panes: readonly { id: string }[]) {
   return PANEL_IDS.find((id) => !panes.some((pane) => pane.id === id));
 }
 
+/** Positions follow display order, independently of pane identity. */
+export function panelSpacePanePositions(count: number) {
+  if (count <= 1) return ['single'] as const;
+  if (count === 2) return ['left', 'right'] as const;
+  return ['left', 'right-top', 'right-bottom'] as const;
+}
+
 /** Keep the tab bar and a usable area below it, even in a small window. */
 export function panelSpaceResizeRange(
   extent: number,

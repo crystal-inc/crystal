@@ -7,7 +7,7 @@
 .ai-prompt-editor .ProseMirror p {
   margin: 0;
 }
-.ai-prompt-editor .ProseMirror:has(> p:only-child > br:only-child)::before {
+.ai-prompt-editor .ProseMirror:where(:has(> p:only-child > br:only-child))::before {
   content: attr(data-placeholder);
   color: color-mix(in srgb, var(--foreground) 40%, transparent);
   position: absolute;

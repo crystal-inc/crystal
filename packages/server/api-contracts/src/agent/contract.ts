@@ -223,11 +223,55 @@ export const AgentSessionSummarySchema = z
   .strict();
 export type AgentSessionSummary = z.infer<typeof AgentSessionSummarySchema>;
 
-/** Where the user is: focus for the agent, never a restriction (it may change the whole document). */
+const AgentSpacePaneSchema = z.strictObject({
+  id: NodeIdSchema,
+  position: z.enum(['single', 'left', 'right', 'right-top', 'right-bottom']),
+  view: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('canvas'),
+      documentId: DocumentIdSchema,
+      pageId: NodeIdSchema,
+      title: z.string().max(512),
+      selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS),
+      viewport: z
+        .strictObject({
+          x: z.number(),
+          y: z.number(),
+          width: z.number().positive(),
+          height: z.number().positive(),
+        })
+        .optional(),
+    }),
+    z.strictObject({
+      kind: z.literal('browser'),
+      viewId: z.string().min(1).max(1024),
+      title: z.string().max(512),
+      url: z.string().max(8192).nullable(),
+    }),
+    z.strictObject({ kind: z.literal('empty') }),
+  ]),
+});
+
+export const AgentSpaceContextSchema = z.strictObject({
+  id: z.string().min(1).max(1024),
+  panes: z
+    .array(AgentSpacePaneSchema)
+    .max(3)
+    .refine(
+      (panes) =>
+        new Set(panes.map((pane) => pane.id)).size === panes.length &&
+        new Set(panes.map((pane) => pane.position)).size === panes.length,
+      { message: 'Space pane ids and positions must be unique' },
+    ),
+});
+export type AgentSpaceContext = z.infer<typeof AgentSpaceContextSchema>;
+
+/** Where the user is and which panels are visible when the message was sent. */
 export const AgentEditorContextSchema = z
   .object({
     pageId: NodeIdSchema.nullable(),
     selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS),
+    space: AgentSpaceContextSchema.optional(),
   })
   .strict();
 export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>;
@@ -353,7 +397,12 @@ export const AgentSessionEventPayloadSchema = z
           .max(AGENT_MAX_ATTACHMENTS),
       })
       .strict(),
-    z.object({ kind: z.literal('message.delivered'), messageId: AgentTurnIdSchema }).strict(),
+    z
+      .object({
+        kind: z.literal('message.delivered'),
+        messageId: AgentTurnIdSchema,
+      })
+      .strict(),
     z
       .object({
         kind: z.literal('turn.started'),
