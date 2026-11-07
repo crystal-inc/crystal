@@ -2,7 +2,6 @@ import { useEditorLinkNavigation } from '@/features/editor/core/hooks/useEditorL
 import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { TabPalette } from './tab-palette/TabPalette';
 import { useReducer, type CSSProperties } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
@@ -402,7 +401,6 @@ function PrimaryEditorBody({
     >
       <WorkSpaceContext value={workSpace}>
         <ProjectPreviewRecoveryBridge key={doc.id} />
-        <TabPalette />
         <DocumentPagesDialog />
         <AppShell.Frame
           aria-label='Editor shell'

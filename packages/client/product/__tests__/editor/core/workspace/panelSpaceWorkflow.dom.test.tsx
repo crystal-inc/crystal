@@ -8,6 +8,11 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkspaceDoc } from '@repo/workspace';
+import type {
+  BrowserExecute,
+  BrowserOpenPlacement,
+  BrowserPage,
+} from '@repo/api-contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { __resetForMeasurement } from '@/testing';
 import { getClientHost } from '@/platform';
@@ -16,9 +21,11 @@ import { createNode } from '@repo/engine/nodes';
 import { installEmbeddedBrowserFixture } from '@test/_embeddedBrowserFixture';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { NodeNameInput } from '@/features/editor/ui/properties/sections/NodeNameInput';
-import { TabPalette } from '@/features/editor/templates/primary/tab-palette/TabPalette';
 import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/cards/AgentChatWorkspaceComponent';
+import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
+import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import type { WorkspaceRealtimeOpenDocument } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -50,6 +57,155 @@ const spaceTab = (name = 'New tab · New tab') =>
   within(screen.getByRole('group', { name: 'Spaces' })).getByRole('tab', {
     name,
   });
+
+it('adds agent Browser tabs to the chosen pane in the active Space', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const { create, restore } = installEmbeddedBrowserFixture(getClientHost());
+  restoreBrowser = restore;
+  const createGuest = create.getMockImplementation()!;
+  const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
+  create.mockImplementation((options) => {
+    const guest = createGuest(options);
+    const snapshot = { ...guest.getSnapshot(), documentId: 1 };
+    return {
+      ...guest,
+      getSnapshot: () => snapshot,
+      screenshot: async () => image,
+    };
+  });
+  let execute: BrowserExecute | undefined;
+  function BrowserTool() {
+    execute = useBrowserTool(useWorkspaceDoc());
+    return null;
+  }
+  const open = async (
+    operationId: string,
+    position: BrowserPage['position'],
+    placement?: BrowserOpenPlacement,
+  ) => {
+    let opened: ReturnType<BrowserExecute> | undefined;
+    act(() => {
+      opened = execute!(
+        {
+          action: 'open',
+          url: 'https://example.com/',
+          ...(placement ? { placement } : {}),
+        },
+        operationId,
+      );
+    });
+    await expect(opened).resolves.toMatchObject({
+      result: {
+        viewId: `browser:${operationId}`,
+        visible: true,
+        position,
+        spaceId: expect.stringMatching(/^split:/),
+        paneId: expect.stringMatching(/^space-/),
+      },
+      image,
+    });
+  };
+  const spaces = () =>
+    within(screen.getByRole('group', { name: 'Spaces' })).getAllByRole('tab');
+  const browserTab = (panel: number) =>
+    within(pane(panel)).getByRole('tab', { name: 'Browser', selected: true });
+
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc], { children: <BrowserTool /> }));
+  const user = userEvent.setup();
+  const addSpace = await screen.findByRole('button', { name: 'Add new space' });
+  await open('fallback', 'single');
+  expect(browserTab(1)).toBeTruthy();
+  expect(spaces()).toHaveLength(1);
+  await open('default-in-single-pane-space', 'right');
+  expect(browserTab(2)).toBeTruthy();
+  expect(spaces()).toHaveLength(1);
+
+  await user.click(addSpace);
+  const blank = within(pane(2)).getByRole('tab', { name: 'New tab' });
+  await open('default', 'right');
+  const upper = browserTab(2);
+  expect(blank.isConnected).toBe(true);
+  expect(spaces()).toHaveLength(2);
+  await open('top', 'right-top', 'right-top');
+  expect(browserTab(2)).not.toBe(upper);
+  expect(upper.isConnected).toBe(true);
+  const bottomBlank = within(pane(3)).getByRole('tab', { name: 'New tab' });
+  await open('bottom', 'right-bottom', 'right-bottom');
+  const bottom = browserTab(3);
+  expect(bottomBlank.isConnected).toBe(true);
+  await open('left', 'left', 'left');
+  expect(browserTab(1)).toBeTruthy();
+  await open('default-in-split', 'right-top');
+  expect(browserTab(2)).toBeTruthy();
+  await open('bottom', 'right-bottom', 'new-space');
+  expect(browserTab(3)).toBe(bottom);
+  expect(spaces()).toHaveLength(2);
+
+  await open('explicit-space', 'single', 'new-space');
+  expect(browserTab(1)).toBeTruthy();
+  expect(spaces()).toHaveLength(3);
+});
+
+it('captures each visible Space panel for the agent without using focus as its target', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const firstPage = doc.getPages()[0]!;
+  const { restore } = installEmbeddedBrowserFixture(getClientHost());
+  restoreBrowser = restore;
+  const captured = vi.fn();
+  function Capture() {
+    const snapshot = useAgentEditorContext();
+    return <button onClick={() => captured(snapshot())}>Capture Space</button>;
+  }
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc], { children: <Capture /> }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
+  fireEvent.click(
+    within(pane(1)).getByRole('button', { name: firstPage.name }),
+  );
+  fireEvent.click(within(pane(2)).getByRole('button', { name: 'New browser' }));
+  const capture = screen.getByRole('button', { name: 'Capture Space' });
+  fireEvent.click(capture);
+  expect(captured).toHaveBeenLastCalledWith({
+    pageId: null,
+    selectedIds: [],
+    space: {
+      id: expect.any(String),
+      panes: [
+        {
+          id: 'space-1',
+          position: 'left',
+          view: expect.objectContaining({
+            kind: 'canvas',
+            documentId: doc.id,
+            pageId: firstPage.id,
+            title: firstPage.name,
+            selectedIds: [],
+          }),
+        },
+        {
+          id: 'space-2',
+          position: 'right',
+          view: {
+            kind: 'browser',
+            viewId: expect.any(String),
+            title: 'Browser',
+            url: null,
+          },
+        },
+      ],
+    },
+  });
+
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  fireEvent.click(capture);
+  expect(captured.mock.lastCall?.[0].space.panes[0].view).toEqual({
+    kind: 'empty',
+  });
+});
 
 it('closes the Space with its last New tab and returns to the last visited Page', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
@@ -760,82 +916,45 @@ it('opens a chat preview card in its own Space and revisits it on repeat', async
   expect(create).toHaveBeenCalledTimes(1);
 });
 
-it('uses the same palette in and out of Spaces and routes each creation action to its own view', async () => {
-  const doc = await WorkspaceDoc.open({
-    workspaceId: `palette-${crypto.randomUUID()}`,
-  });
+it('opens a fresh two-pane Space with Command T from Canvas and Browser', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
   documents.push(doc);
-  const { create } = installEmbeddedBrowserFixture(getClientHost());
-  const user = userEvent.setup();
-  const openPalette = () => {
-    fireEvent.keyDown(window, { key: 't', metaKey: true, ctrlKey: true });
-    return screen.findByRole('dialog', { name: 'Open a tab' });
-  };
-  const strip = () =>
-    within(screen.getByRole('tablist', { name: 'Open views' }));
+  const { create, restore } = installEmbeddedBrowserFixture(getClientHost());
+  restoreBrowser = restore;
   window.history.replaceState(null, '', `/editor/${doc.id}`);
-  render(persistedProduct([doc], { children: <TabPalette /> }));
+  render(persistedProduct([doc]));
   await screen.findByText(`Ready ${doc.id}`);
 
-  const palette = await openPalette();
-  await user.type(within(palette).getByRole('combobox'), 'space');
-  await user.click(
-    await within(palette).findByRole('option', { name: /^New Space/ }),
-  );
-  expect(spaceTab().getAttribute('aria-selected')).toBe('true');
-  expect(screen.getAllByRole('heading', { name: 'Tools' })).toHaveLength(2);
-
-  await user.click(
-    await within(await openPalette()).findByRole('option', {
-      name: /^New browser/,
-    }),
-  );
-  expect(
-    strip().getByRole('tab', { name: 'Browser', selected: true }),
-  ).toBeTruthy();
-  expect(within(pane(1)).getByRole('tab', { name: 'Browser' })).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Pane 2' })).toBeNull();
-  expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ initialUrl: null }),
-  );
-  await user.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
-  expect(within(pane(1)).getByRole('heading', { name: 'Tools' })).toBeTruthy();
-
-  await user.click(
-    await within(await openPalette()).findByRole('option', {
-      name: /^New page/,
-    }),
-  );
-  await waitFor(() =>
+  const spaces = () => within(screen.getByRole('group', { name: 'Spaces' }));
+  const expectEmptySpace = (count: number) => {
+    expect(spaces().getAllByRole('tab')).toHaveLength(count);
     expect(
-      strip().getByRole('tab', { name: 'Page 2', selected: true }),
-    ).toBeTruthy(),
-  );
-  expect(screen.queryByRole('region', { name: 'Pane 1' })).toBeNull();
+      spaces().getByRole('tab', { name: 'New tab · New tab', selected: true }),
+    ).toBeTruthy();
+    for (const number of [1, 2]) {
+      expect(
+        within(pane(number)).getByRole('tab', {
+          name: 'New tab',
+          selected: true,
+        }),
+      ).toBeTruthy();
+      expect(
+        within(pane(number)).getByRole('heading', { name: 'Tools' }),
+      ).toBeTruthy();
+    }
+    expect(screen.queryByRole('dialog', { name: 'Open a tab' })).toBeNull();
+  };
 
-  const urlPalette = await openPalette();
-  await user.type(
-    within(urlPalette).getByRole('combobox'),
-    'https://example.com',
-  );
-  await user.click(
-    await within(urlPalette).findByRole('option', { name: /^Open in browser/ }),
-  );
-  expect(within(pane(1)).getByRole('tab', { name: 'Browser' })).toBeTruthy();
-  expect(create).toHaveBeenLastCalledWith(
-    expect.objectContaining({ initialUrl: 'https://example.com/' }),
-  );
-  const opened = strip().getByRole('tab', { name: 'Browser', selected: true });
-  await user.click(strip().getByRole('tab', { name: 'Page 2' }));
-  const repeat = await openPalette();
-  await user.type(within(repeat).getByRole('combobox'), 'https://example.com/');
-  await user.click(
-    await within(repeat).findByRole('option', { name: /^Open in browser/ }),
-  );
-  expect(strip().getByRole('tab', { name: 'Browser', selected: true })).toBe(
-    opened,
-  );
-  expect(create).toHaveBeenCalledTimes(2);
+  fireEvent.keyDown(window, { key: 't', metaKey: true });
+  expectEmptySpace(1);
+
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'New browser' }));
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  act(() => create.mock.calls[0]![0].onNewTab!());
+  expectEmptySpace(2);
+
+  fireEvent.keyDown(window, { key: 't', metaKey: true });
+  expectEmptySpace(3);
 });
 
 it('opens Properties previews alone and returns to the same preview even after rapid repeated clicks', async () => {

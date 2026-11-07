@@ -147,11 +147,16 @@ function fixture({
       getMaximizedPaneId: () => maximizedPaneId,
       getFocusedViewId: () => focusedViewId,
       open,
-      openBrowserSpace(tab: EditorPaneContent) {
-        anchor = `split:${tab.adapter.descriptor.viewId}`;
-        paneWorkspaceKeys.set(anchor, workspaceKey);
-        open(tab);
-        return true;
+      getBrowserOpenTarget() {
+        return {
+          paneId: 'space-1',
+          open(tab: EditorPaneContent) {
+            anchor = `split:${tab.adapter.descriptor.viewId}`;
+            paneWorkspaceKeys.set(anchor, workspaceKey);
+            open(tab);
+            return true;
+          },
+        };
       },
       revealSpaceView(viewId: string) {
         if (!managed) return false;
@@ -169,12 +174,14 @@ function fixture({
       show() {},
       select() {},
     },
-    create,
     assertAccess() {
       if (!accessAllowed) throw new Error('access-denied');
     },
   };
-  const execute = createBrowserToolExecution(dependencies);
+  const execute = createBrowserToolExecution({
+    ...dependencies,
+    create: (url, id) => create(url, id),
+  });
   return {
     execute,
     screenshots,
@@ -223,7 +230,10 @@ it('opens in a managed Space and returns to its moved tab when the operation is 
     hidden: true,
   };
   f.setAnchor('split:another-space');
-  expect(await f.execute(input, 'operation')).toEqual(first);
+  expect(await f.execute(input, 'operation')).toEqual({
+    ...first,
+    result: { ...first.result, paneId: 'space-2' },
+  });
   expect(f.panes[0]).toMatchObject({
     id: 'space-2',
     activeViewId: 'browser:operation',

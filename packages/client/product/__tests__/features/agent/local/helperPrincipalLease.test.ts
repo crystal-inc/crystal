@@ -182,7 +182,10 @@ it('binds both native identities for a Free local browser call', async () => {
           getAnchor: () => mainAnchor,
           getMainAnchor: () => mainAnchor,
           open() {},
-          openBrowserSpace: () => false,
+          getBrowserOpenTarget: () => ({
+            paneId: 'space-1',
+            open: () => false,
+          }),
           revealSpaceView: () => false,
           show() {},
           select() {},
