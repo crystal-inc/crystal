@@ -732,6 +732,36 @@ describe('useAgentChatCore', () => {
     h.fake.service.dispose();
   });
 
+  it('keeps a hidden startup prompt hidden when retrying a failed task', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    h.fake.emit('s-existing', 'setup', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Technical setup prompt',
+      presentation: 'hidden',
+      editorContext: { pageId: 'page-1', selectedIds: [] },
+      attachmentIds: [],
+    });
+    h.fake.emit('s-existing', 'setup', {
+      kind: 'turn.failed',
+      code: 'device-unreachable',
+    });
+    await waitFor(() =>
+      expect(h.result.current.meta.retryableTurnId).toBe('setup'),
+    );
+    expect(h.result.current.state.turns[0]?.userText).toBeNull();
+    await act(async () => {
+      expect(await h.result.current.actions.retryTurn('setup')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: 'Technical setup prompt',
+        presentation: 'hidden',
+      }),
+    );
+    h.fake.service.dispose();
+  });
+
   it('retries a replayed failed turn with its original context and files after changing pages', async () => {
     const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
     const localFiles = [

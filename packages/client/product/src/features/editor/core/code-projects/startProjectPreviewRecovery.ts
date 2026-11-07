@@ -17,6 +17,7 @@ export type StartPreviewTask = (
   content: string,
   modelId: string,
   signal: AbortSignal,
+  presentation?: import('@repo/api-contracts').AgentMessagePresentation,
 ) => Promise<Readonly<{ sessionId: string; turnId: string }>>;
 interface RecoveryDependencies {
   readonly doc: WorkspaceDoc;
@@ -115,7 +116,7 @@ export async function runProjectPreviewTask(
   startTask: StartPreviewTask,
 ): Promise<void> {
   signal.throwIfAborted();
-  const { sessionId, turnId } = await startTask(text, model.id, signal);
+  const { sessionId, turnId } = await startTask(text, model.id, signal, 'hidden');
   const cancelIfRequested = () => {
     if (signal.reason instanceof PreviewTaskCancellation)
       void service.cancelTurn(turnId).catch(() => {});

@@ -19,6 +19,7 @@ export type AgentStreamConnection =
 export interface AgentPendingTurn {
   readonly turnId: string;
   readonly text: string;
+  readonly presentation?: import('@repo/api-contracts').AgentMessagePresentation;
   readonly attachmentIds?: readonly string[];
   readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
   readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];

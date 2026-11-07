@@ -90,6 +90,7 @@ export interface AgentSessionService {
       documentId: string;
       sessionId: string;
       text: string;
+      presentation?: import('@repo/api-contracts').AgentMessagePresentation;
       model?: AgentSessionModelOption;
       editorContext: AgentEditorContext;
       attachments?: readonly AiAttachmentRef[];
@@ -826,6 +827,7 @@ export function createAgentSessionService(
       documentId,
       sessionId,
       text,
+      presentation,
       model,
       editorContext,
       attachments = [],
@@ -987,6 +989,7 @@ export function createAgentSessionService(
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,
+        ...(presentation ? { presentation } : {}),
         ...(choice ? { model: choice } : {}),
         attachmentIds: [...attachmentIds],
         ...(fileMentions.length ? { fileMentions } : {}),
@@ -1010,6 +1013,7 @@ export function createAgentSessionService(
         timelines.notePending(sessionId, {
           turnId,
           text,
+          ...(presentation ? { presentation } : {}),
           ...(fileMentions.length ? { fileMentions } : {}),
           ...(localFiles.length ? { localFiles } : {}),
           ...(attachmentIds.length ? { attachmentIds } : {}),

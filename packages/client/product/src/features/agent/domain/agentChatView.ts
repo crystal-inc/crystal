@@ -237,6 +237,7 @@ function itemViews(
           },
         ];
       case 'user-message':
+        if (item.presentation === 'hidden') return [];
         return [
           {
             kind: 'user-message',
@@ -331,6 +332,7 @@ export function buildAgentChatView(
     pending: readonly Readonly<{
       turnId: string;
       text: string;
+      presentation?: import('@repo/api-contracts').AgentMessagePresentation;
       attachmentIds?: readonly string[];
       fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
       localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
@@ -341,10 +343,12 @@ export function buildAgentChatView(
     input.pending.map((turn) => [turn.turnId, turn]),
   );
   const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
-    const userText =
-      turn.userText ?? pendingTurns.get(turn.turnId)?.text ?? null;
     const pending =
       turn.userText === null ? pendingTurns.get(turn.turnId) : undefined;
+    const userText =
+      (turn.presentation ?? pending?.presentation) === 'hidden'
+        ? null
+        : (turn.userText ?? pending?.text ?? null);
     const fileMentions = pending?.fileMentions ?? turn.fileMentions;
     const localFiles = pending?.localFiles ?? turn.localFiles;
     const cached = turnViews.get(turn);
@@ -391,7 +395,7 @@ export function buildAgentChatView(
     .map(
       (turn): AgentChatTurnView => ({
         turnId: turn.turnId,
-        userText: turn.text,
+        userText: turn.presentation === 'hidden' ? null : turn.text,
         attachmentCount: turn.attachmentIds?.length ?? 0,
         ...(turn.fileMentions?.length
           ? { fileMentions: turn.fileMentions }

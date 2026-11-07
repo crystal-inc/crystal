@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runProjectPreviewTask } from '@/features/editor/core/code-projects/startProjectPreviewRecovery';
+import { startAgentChat } from '@/features/agent/application/startAgentChat';
 import type {
   AgentSessionModelOption,
   AgentSessionSummary,
@@ -162,16 +163,35 @@ it('runs a preview task through the local agent and waits for its terminal event
   try {
     await runProjectPreviewTask(
       h.service,
-      doc.id,
       deviceModel,
       'Start the preview',
       new AbortController().signal,
+      (text, modelId, signal, presentation) => {
+        expect(modelId).toBe(deviceModel.id);
+        return startAgentChat(h.service, {
+          documentId: doc.id,
+          model: deviceModel,
+          text,
+          signal,
+          presentation,
+          editorContext: { pageId: null, selectedIds: [] },
+        });
+      },
     );
     expect(h.local.createSession).toHaveBeenCalledWith(
-      expect.objectContaining({ documentId: doc.id, purpose: 'project-preview' }),
+      expect.objectContaining({ documentId: doc.id }),
+    );
+    expect(h.local.createSession).not.toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: 'project-preview' }),
     );
     expect(h.local.sendMessage).toHaveBeenCalledOnce();
-    expect(canvasPending).not.toHaveBeenCalled();
+    expect(h.local.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        presentation: 'hidden',
+        text: 'Start the preview',
+      }),
+    );
+    expect(canvasPending).toHaveBeenCalled();
     expect(h.hosted.createSession).not.toHaveBeenCalled();
   } finally {
     h.service.dispose();
