@@ -98,6 +98,49 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('shows agent work and questions while omitting the technical startup bubble', () => {
+    const base = value();
+    const events: AgentSessionEventPayload[] = [
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Technical preview instructions',
+        presentation: 'hidden',
+        attachmentIds: [],
+      },
+      { kind: 'turn.started', ordinal: 1 },
+      { kind: 'message.completed', step: 0, text: 'Which app should I start?' },
+    ];
+    const timeline = foldAgentEvents(
+      EMPTY_AGENT_TIMELINE,
+      events.map((payload, index) => ({
+        seq: index + 1,
+        turnId: 'setup',
+        sessionPath: [],
+        createdAt: '2026-11-07T12:00:00Z',
+        payload,
+      })),
+    );
+    render(
+      <AgentChat.Provider
+        value={{
+          ...base,
+          state: {
+            ...base.state,
+            running: true,
+            turns: buildAgentChatView({ timeline, pending: [] }),
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    expect(screen.queryByText('Technical preview instructions')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Agent activity' })).toBeTruthy();
+    expect(screen.getByRole('timer').textContent).toContain('Working');
+    expect(screen.getByText('Which app should I start?')).toBeTruthy();
+  });
+
   it('shows queued steering below live work and moves it above the next reply on delivery', () => {
     const base = value();
     const events: AgentSessionEventPayload[] = [

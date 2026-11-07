@@ -229,6 +229,7 @@ it('runs recovery through the visible task owner and does not cancel it when the
     'Start preview',
     local.id,
     controller.signal,
+    'hidden',
   );
   controller.abort();
   await pending;

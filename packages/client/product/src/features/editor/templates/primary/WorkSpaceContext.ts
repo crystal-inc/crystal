@@ -68,6 +68,7 @@ export interface WorkSpaceValue {
     content: string,
     modelId?: string,
     signal?: AbortSignal,
+    presentation?: import('@repo/api-contracts').AgentMessagePresentation,
   ): Promise<Readonly<{ sessionId: string; turnId: string }>>;
   /** Toggle the Tokens panel. */
   showTokens(): void;
@@ -183,6 +184,7 @@ export function useWorkSpaceValue({
       content: string,
       modelId?: string,
       signal?: AbortSignal,
+      messagePresentation?: import('@repo/api-contracts').AgentMessagePresentation,
     ) => {
       const model =
         available.find((candidate) => candidate.id === modelId) ?? available[0];
@@ -210,6 +212,9 @@ export function useWorkSpaceValue({
             documentId,
             model,
             text,
+            ...(messagePresentation
+              ? { presentation: messagePresentation }
+              : {}),
             editorContext,
             ...(signal ? { signal } : {}),
           },
@@ -228,7 +233,7 @@ export function useWorkSpaceValue({
           publishView(admission, {
             kind: 'new-chat',
             modelId: model.id,
-            draft: content,
+            draft: messagePresentation === 'hidden' ? '' : content,
             error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
           });
           throw error;
@@ -283,9 +288,9 @@ export function useWorkSpaceValue({
         );
         return true;
       },
-      startTask(content, modelId, signal) {
+      startTask(content, modelId, signal, presentation) {
         return (
-          launchChat(content, modelId, signal) ??
+          launchChat(content, modelId, signal, presentation) ??
           Promise.reject(new Error('No available AI model for this task.'))
         );
       },

@@ -41,6 +41,7 @@ export interface AgentUserMessageItem {
   readonly kind: 'user-message';
   readonly messageId: string;
   readonly text: string;
+  readonly presentation?: import('@repo/api-contracts').AgentMessagePresentation;
   readonly attachmentIds: readonly string[];
   readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
   readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
@@ -99,6 +100,7 @@ export interface AgentTimelineTurn {
   readonly turnId: string;
   readonly ordinal: number | null;
   readonly userText: string | null;
+  readonly presentation?: import('@repo/api-contracts').AgentMessagePresentation;
   readonly editorContext?: AgentEditorContext;
   readonly fileDeviceId?: string;
   readonly attachmentIds: readonly string[];
@@ -187,6 +189,7 @@ function userMessage(
     kind: 'user-message',
     messageId: payload.messageId,
     text: payload.text,
+    ...(payload.presentation ? { presentation: payload.presentation } : {}),
     attachmentIds: payload.attachmentIds,
     ...(payload.fileMentions?.length ? { fileMentions: payload.fileMentions } : {}),
     ...(payload.localFiles?.length ? { localFiles: payload.localFiles } : {}),
@@ -619,6 +622,7 @@ function applyToTurn(
         ...turn,
         ordinal: payload.ordinal,
         userText: payload.text,
+        ...(payload.presentation ? { presentation: payload.presentation } : {}),
         ...(payload.editorContext
           ? { editorContext: payload.editorContext }
           : {}),

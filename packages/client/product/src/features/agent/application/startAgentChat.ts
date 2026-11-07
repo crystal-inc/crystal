@@ -7,6 +7,7 @@ import type {
   AgentEditorContext,
   AgentSessionModelOption,
   AgentSessionPurpose,
+  AgentMessagePresentation,
 } from '@repo/api-contracts';
 import type {
   AgentSessionService,
@@ -42,6 +43,7 @@ export async function startAgentChat(
     documentId: string;
     model: AgentSessionModelOption;
     text: string;
+    presentation?: AgentMessagePresentation;
     editorContext: AgentEditorContext;
     attachments?: readonly AiAttachmentRef[];
     purpose?: AgentSessionPurpose;
@@ -60,6 +62,7 @@ export async function startAgentChat(
     documentId: input.documentId,
     sessionId: session.sessionId,
     text: input.text,
+    ...(input.presentation ? { presentation: input.presentation } : {}),
     editorContext: input.editorContext,
     ...(input.attachments?.length ? { attachments: input.attachments } : {}),
   });
