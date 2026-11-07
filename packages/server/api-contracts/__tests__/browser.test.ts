@@ -30,6 +30,32 @@ it('keeps open viewId optional and list independent of a view', () => {
   ).toBe(false);
 });
 
+it('accepts placement only when opening a browser', () => {
+  const open = { action: 'open', url: 'http://localhost:5173/' };
+  for (const placement of [
+    'new-space',
+    'left',
+    'right',
+    'right-top',
+    'right-bottom',
+  ]) {
+    expect(BrowserInputSchema.parse({ ...open, placement })).toEqual({
+      ...open,
+      placement,
+    });
+  }
+  expect(
+    BrowserInputSchema.safeParse({ ...open, placement: 'left-bottom' }).success,
+  ).toBe(false);
+  expect(
+    BrowserInputSchema.safeParse({
+      action: 'reload',
+      viewId: 'view-1',
+      placement: 'right',
+    }).success,
+  ).toBe(false);
+});
+
 it('accepts screenshot viewport and target options without relaxing other actions', () => {
   for (const viewport of ['user', { width: 390, height: 844 }]) {
     for (const target of [

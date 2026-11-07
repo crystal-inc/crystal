@@ -1,4 +1,5 @@
 import { isSavedBrowserPreview } from '../browser/browserContent';
+import type { BrowserOpenPlacement } from '@repo/api-contracts';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import {
   editorTabAnchor,
@@ -631,6 +632,35 @@ function useOwnedEditorSpace(
   };
   const openBrowserSpace = (content: EditorPaneContent) =>
     openSpaceViews(() => [content], content.title || 'Browser');
+  const getBrowserOpenTarget = (placement: BrowserOpenPlacement) => {
+    if (placement === 'new-space' || !isPanelSpace(currentTab()?.resource))
+      return { paneId: FIRST_PANEL_SPACE_PANE, open: openBrowserSpace };
+
+    const targetAnchor = currentAnchor();
+    const panes: { id: string }[] = [...currentPanelSpacePanes()];
+    const existing = panes.length;
+    const index =
+      placement === 'left' ? 0 : placement === 'right-bottom' ? 2 : 1;
+    const required = placement === 'right-top' ? 3 : index + 1;
+    while (panes.length < required)
+      panes.push({ id: nextPanelSpacePane(panes)! });
+
+    const paneId = panes[index]!.id;
+    return {
+      paneId,
+      open(content: EditorPaneContent) {
+        if (currentAnchor() !== targetAnchor) return false;
+        for (const { id } of panes.slice(existing)) {
+          if (id === paneId) {
+            if (!open(content)) return false;
+          } else open(createToolsContent(id));
+        }
+        if (index < existing) return !!open(content);
+        if (index < required - 1) select(content.adapter.descriptor.viewId);
+        return true;
+      },
+    };
+  };
   const openViewBeside = ({
     create,
     matches,
@@ -1203,6 +1233,7 @@ function useOwnedEditorSpace(
     revealSpaceView,
     openEmptySpace: () => openSpaceViews(() => []),
     openBrowserSpace,
+    getBrowserOpenTarget,
     openCanvasBeside,
     openViewBeside,
     activateMain,

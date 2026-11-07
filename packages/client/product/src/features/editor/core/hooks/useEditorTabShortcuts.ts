@@ -1,18 +1,21 @@
 import { useSyncExternalStore } from 'react';
+import { hasMod } from '@repo/shared';
 import { useWindowEvent } from '@repo/shared/react';
 import {
   CLOSE_TAB_EVENT,
+  OPEN_SPACE_EVENT,
   TAB_SHORTCUT_EVENT,
 } from '../editor-tabs/tabShortcuts';
 import { useEditorTabsOwner } from './useEditorTabs';
 
 /**
- * ⌘1–9 select a tab and ⌘W closes the active one. ⌘W is always taken from
- * the window menu, so it never closes the window, even where it closes nothing.
+ * ⌘T opens a Space, ⌘1–9 select a tab, and ⌘W closes the active one.
+ * ⌘W never closes the window, even where it closes nothing.
  */
 export function useEditorTabShortcuts(
   select: (number: number) => boolean,
   closeActive: () => void,
+  openSpace: () => void,
 ) {
   const { commandHints } = useEditorTabsOwner();
   const visible = useSyncExternalStore(
@@ -24,16 +27,16 @@ export function useEditorTabShortcuts(
   useWindowEvent(
     'keydown',
     (event) => {
-      if (
-        !event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.shiftKey ||
-        event.isComposing ||
-        event.repeat
-      )
+      if (event.altKey || event.shiftKey || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      if (key === 't' && hasMod(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) openSpace();
         return;
-      if (event.key.toLowerCase() === 'w') {
+      }
+      if (!event.metaKey || event.ctrlKey || event.repeat) return;
+      if (key === 'w') {
         event.preventDefault();
         event.stopPropagation();
         closeActive();
@@ -52,5 +55,6 @@ export function useEditorTabShortcuts(
     select(event.detail);
   });
   useWindowEvent(CLOSE_TAB_EVENT, () => closeActive());
+  useWindowEvent(OPEN_SPACE_EVENT, () => openSpace());
   return visible;
 }

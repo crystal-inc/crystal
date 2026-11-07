@@ -28,11 +28,24 @@ export const BrowserScreenshotOptionsSchema = z.strictObject({
 export type BrowserScreenshotOptions = z.infer<
   typeof BrowserScreenshotOptionsSchema
 >;
+const browserOpenPlacement = z.enum([
+  'new-space',
+  'left',
+  'right',
+  'right-top',
+  'right-bottom',
+]);
+export type BrowserOpenPlacement = z.infer<typeof browserOpenPlacement>;
 export const BrowserInputSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('open'),
     url: z.string().min(1).max(8192),
     viewId: viewId.optional(),
+    placement: browserOpenPlacement
+      .optional()
+      .describe(
+        'Placement for a new tab only. Defaults to the right pane of the active Space, or a new Space when no Space is active. Use "new-space" to always open a new Space. In a split right column, "right" uses the upper pane. Use "right-top" or "right-bottom" to split the right column if needed.',
+      ),
   }),
   z.strictObject({ action: z.literal('list') }),
   z.strictObject({
@@ -51,6 +64,11 @@ export const BrowserPageSchema = z.strictObject({
   selected: z.boolean().optional(),
   visible: z.boolean().optional(),
   focused: z.boolean().optional(),
+  spaceId: z.string().min(1).optional(),
+  paneId: z.string().min(1).optional(),
+  position: z
+    .enum(['single', 'left', 'right', 'right-top', 'right-bottom'])
+    .optional(),
   codeProject: z
     .strictObject({
       id: z.string().min(1),
@@ -84,7 +102,7 @@ export type BrowserExecute = (
   signal?: AbortSignal,
 ) => Promise<BrowserExecution>;
 export const BROWSER_DESCRIPTION =
-  'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. Supports HTTP and HTTPS, including localhost. Does not start a server.';
+  'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. New tabs open in the right pane of the active Space by default, or in a new Space if none is active. Use placement to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
   BrowserInputSchema,
   { target: 'draft-7' },

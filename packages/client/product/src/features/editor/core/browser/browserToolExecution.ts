@@ -2,8 +2,13 @@ import {
   BrowserExecutionSchema,
   BrowserInputSchema,
   type BrowserExecute,
+  type BrowserOpenPlacement,
   type BrowserPage,
 } from '@repo/api-contracts';
+import {
+  isPanelSpacePane,
+  panelSpacePanePositions,
+} from '../editor-space/panelSpacePanes';
 import type {
   EditorPane,
   EditorPaneContent,
@@ -24,7 +29,10 @@ interface BrowserEditor {
   getMaximizedPaneId?(): string | null;
   getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
-  openBrowserSpace(content: EditorPaneContent): boolean;
+  getBrowserOpenTarget(placement: BrowserOpenPlacement): {
+    paneId: string;
+    open(content: EditorPaneContent): boolean;
+  };
   revealSpaceView(viewId: string): boolean;
   show(paneId: string): void;
   select(viewId: string): void;
@@ -35,7 +43,7 @@ export function createBrowserToolExecution(deps: {
   workspaceId: string;
   workspaceKey: string;
   editor: BrowserEditor;
-  create(url: string, viewId: string): EditorPaneContent | null;
+  create(url: string, viewId: string, paneId: string): EditorPaneContent | null;
   assertAccess(): void;
 }): BrowserExecute {
   const { editor, workspaceId, workspaceKey } = deps;
@@ -66,6 +74,19 @@ export function createBrowserToolExecution(deps: {
     const state = browser.getSnapshot();
     const viewId = tab.adapter.descriptor.viewId;
     const pane = paneFor(tab);
+    let placement: Pick<BrowserPage, 'spaceId' | 'paneId' | 'position'> = {};
+    if (pane?.anchor && isPanelSpacePane(pane.id)) {
+      const panes = editor
+        .getPanes()
+        .filter(
+          (peer) => peer.anchor === pane.anchor && isPanelSpacePane(peer.id),
+        );
+      placement = {
+        spaceId: pane.anchor,
+        paneId: pane.id,
+        position: panelSpacePanePositions(panes.length)[panes.indexOf(pane)],
+      };
+    }
     const selected = pane?.activeViewId === viewId;
     const maximizedPaneId = editor.getMaximizedPaneId?.() ?? null;
     const visible =
@@ -82,6 +103,7 @@ export function createBrowserToolExecution(deps: {
       selected,
       visible,
       focused: visible && editor.getFocusedViewId?.() === viewId,
+      ...placement,
       ...(browser.codeProject ? { codeProject: browser.codeProject } : {}),
     };
   };
@@ -118,17 +140,20 @@ export function createBrowserToolExecution(deps: {
     let tab = tabs().find((tab) => tab.adapter.descriptor.viewId === id);
     let created = false;
     if (input.action === 'open' && !input.viewId && !tab) {
-      tab = deps.create(url!, id) ?? undefined;
+      const target = editor.tabsOwned
+        ? editor.getBrowserOpenTarget(input.placement ?? 'right')
+        : undefined;
+      tab = deps.create(url!, id, target?.paneId ?? 'side') ?? undefined;
       if (!tab)
         throw new Error(
           'browser-unavailable: embedded browsing is unavailable on this platform',
         );
       try {
         guard();
-        if (editor.tabsOwned) {
-          if (!editor.openBrowserSpace(tab))
+        if (target) {
+          if (!target.open(tab))
             throw new Error(
-              'browser-unavailable: could not open a Browser Space',
+              'browser-unavailable: could not open a Browser tab',
             );
         } else editor.open(tab);
       } catch (error) {
