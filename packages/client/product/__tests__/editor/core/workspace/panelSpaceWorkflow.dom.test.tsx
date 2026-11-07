@@ -1,0 +1,1300 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { WorkspaceDoc } from '@repo/workspace';
+import { afterEach, expect, it, vi } from 'vitest';
+import { __resetForMeasurement } from '@/testing';
+import { getClientHost } from '@/platform';
+import { getClientHost as getRegisteredClientHost } from '@/platform/clientHostRegistry';
+import { createNode } from '@repo/engine/nodes';
+import { installEmbeddedBrowserFixture } from '@test/_embeddedBrowserFixture';
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
+import { NodeNameInput } from '@/features/editor/ui/properties/sections/NodeNameInput';
+import { TabPalette } from '@/features/editor/templates/primary/tab-palette/TabPalette';
+import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/cards/AgentChatWorkspaceComponent';
+import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
+import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
+import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
+import type { WorkspaceRealtimeOpenDocument } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { useAppThemeStore } from '@/shared/stores/theme';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  DARK_WORK_SURFACE_COLOR,
+} from '@/shared/work-surface';
+import {
+  documents,
+  fixture,
+  measuredSplitGeometry,
+  nativeWork,
+  persistedProduct,
+  setupProductCanvasHarness,
+} from './_productCanvasHarness';
+
+setupProductCanvasHarness();
+let restoreBrowser: (() => void) | undefined;
+afterEach(() => {
+  restoreBrowser?.();
+  restoreBrowser = undefined;
+});
+
+const pane = (number: number) =>
+  screen.getByRole('region', { name: `Pane ${number}` });
+const spaceTab = (name = 'New tab · New tab') =>
+  within(screen.getByRole('group', { name: 'Spaces' })).getByRole('tab', {
+    name,
+  });
+
+it('closes the Space with its last New tab and returns to the last visited Page', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  doc.addPage('Later page');
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  fireEvent.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+  const space = spaceTab('New tab');
+  const page = screen.getByRole('tab', { name: 'Later page' });
+  fireEvent.click(page);
+  fireEvent.click(space);
+  fireEvent.click(
+    within(pane(1)).getByRole('button', { name: 'Close New tab' }),
+  );
+
+  expect(page.getAttribute('aria-selected')).toBe('true');
+  expect(space.isConnected).toBe(false);
+  expect(screen.queryByRole('region', { name: 'Pane 1' })).toBeNull();
+});
+
+it('returns to the first Page when a restored Space has no Page history', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  doc.addPage('Later page');
+  const [first, later] = doc.getPages();
+  const primary = {
+    kind: 'canvas' as const,
+    workspaceId: doc.id,
+    pageId: later!.id,
+  };
+  createEditorTabsStorage('test-user').write({
+    tabs: [
+      {
+        id: 'first',
+        title: first!.name,
+        resource: { ...primary, pageId: first!.id },
+      },
+      { id: 'later', title: later!.name, resource: primary },
+      {
+        id: 'space',
+        title: 'New Space',
+        resource: {
+          kind: 'split',
+          splitId: 'space',
+          primary,
+          mainSide: 'left',
+          panelSpace: true,
+        },
+      },
+    ],
+    activeTabId: 'space',
+  });
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  const right = await screen.findByRole('region', { name: 'Pane 2' });
+  fireEvent.click(within(right).getByRole('button', { name: 'Close New tab' }));
+  fireEvent.keyDown(window, { key: 'w', metaKey: true });
+
+  expect(
+    screen.getByRole('tab', { name: first!.name, selected: true }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Pane 1' })).toBeNull();
+});
+
+it('reuses a page in the chosen pane and allows a separate view in another pane', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  doc.addPage('Sketches');
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const measure = measuredSplitGeometry();
+  render(persistedProduct([doc]));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+
+  const left = within(pane(1));
+  const right = within(pane(2));
+  const openSketches = (panel: typeof left) => {
+    fireEvent.click(panel.getByRole('button', { name: 'Open page' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Sketches' }));
+  };
+  openSketches(left);
+  const original = left.getByRole('tab', { name: 'Sketches' });
+  openSketches(right);
+  const otherView = right.getByRole('tab', { name: 'Sketches' });
+  expect(otherView.id).not.toBe(original.id);
+
+  fireEvent.click(left.getByRole('button', { name: 'Add tab' }));
+  openSketches(left);
+  expect(left.getByRole('tab', { name: 'Sketches', selected: true })).toBe(
+    original,
+  );
+
+  measure();
+  const hit = vi
+    .spyOn(document, 'elementFromPoint')
+    .mockReturnValue(left.getByRole('tablist'));
+  try {
+    fireEvent.pointerDown(otherView, { button: 0, clientX: 410, clientY: 25 });
+    fireEvent.pointerMove(window, { clientX: 65, clientY: 25 });
+    fireEvent.pointerUp(window, { clientX: 65, clientY: 25 });
+  } finally {
+    hit.mockRestore();
+  }
+  expect(screen.queryByRole('region', { name: 'Pane 2' })).toBeNull();
+  expect(left.getAllByRole('tab', { name: 'Sketches' })).toEqual([original]);
+});
+
+it('keeps pages out of Recent until their last Space tab is closed', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  doc.addPage('Sketches');
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+
+  for (const number of [1, 2]) {
+    const panel = within(pane(number));
+    fireEvent.click(panel.getByRole('button', { name: 'Open page' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Sketches' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Add tab' }));
+  }
+  const right = within(pane(2));
+  const recent = () =>
+    within(right.getByRole('group', { name: 'Recent pages' }));
+  expect(recent().queryByRole('button', { name: 'Sketches' })).toBeNull();
+  fireEvent.click(
+    within(pane(1)).getByRole('button', { name: 'Close Sketches' }),
+  );
+  expect(recent().queryByRole('button', { name: 'Sketches' })).toBeNull();
+  fireEvent.click(right.getByRole('button', { name: 'Close Sketches' }));
+  expect(
+    recent()
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+  ).toEqual(['Sketches', doc.getPages()[0]!.name]);
+});
+
+it('keeps the newest canvas featured and shows earlier canvas and web visits', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  doc.addPage('Sketches');
+  const { create, restore } = installEmbeddedBrowserFixture(getClientHost());
+  restoreBrowser = restore;
+  function OpenWeb() {
+    const actions = useEditorTabActions();
+    return (
+      <button
+        onClick={() => actions.openBrowser('space-2', 'https://example.com/')}
+      >
+        Visit example
+      </button>
+    );
+  }
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc], { children: <OpenWeb /> }));
+  fireEvent.click(
+    await screen.findByRole('tab', { name: doc.getPages()[0]!.name }),
+  );
+  fireEvent.click(screen.getByRole('tab', { name: 'Sketches' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add new space' }));
+  const right = within(pane(2));
+  const newTab = right.getByRole('tab', { name: 'New tab', selected: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Visit example' }));
+  expect(
+    right.getByRole('tab', { name: 'Browser', selected: true }),
+  ).toBeTruthy();
+  expect(right.getByRole('tab', { name: 'New tab', selected: false })).toBe(
+    newTab,
+  );
+
+  const recent = within(
+    within(pane(1)).getByRole('group', { name: 'Recent pages' }),
+  );
+  const featured = recent.getByRole('button', { name: 'Sketches' });
+  expect(
+    within(featured).getByRole('img', { name: 'Canvas preview' }),
+  ).toBeTruthy();
+  expect(within(featured).getByText('Sketches')).toBeTruthy();
+  expect(featured.querySelector('button')).toBeNull();
+  expect(
+    recent.getByRole('button', { name: doc.getPages()[0]!.name }),
+  ).toBeTruthy();
+  expect(recent.queryByRole('button', { name: 'example.com' })).toBeNull();
+  fireEvent.click(
+    within(pane(2)).getByRole('button', { name: 'Close Browser' }),
+  );
+  fireEvent.click(recent.getByRole('button', { name: 'example.com' }));
+  expect(within(pane(1)).getAllByRole('tab')).toHaveLength(1);
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ initialUrl: 'https://example.com/' }),
+  );
+});
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((finish) => {
+    resolve = finish;
+  });
+  return { promise, resolve };
+}
+
+it('opens another workspace in only the chosen Space pane', async () => {
+  const main = await WorkspaceDoc.open({
+    workspaceId: `main-${crypto.randomUUID()}`,
+  });
+  const side = await WorkspaceDoc.open({
+    workspaceId: `side-${crypto.randomUUID()}`,
+  });
+  documents.push(main, side);
+  main.addPage('Sketches');
+  side.addPage('References');
+  const path = `/editor/${main.id}`;
+  window.history.replaceState(null, '', path);
+  const measure = measuredSplitGeometry();
+  const user = userEvent.setup();
+  const pickerAccess = deferred();
+  const canvasAccess = deferred();
+  const openForeignDocument = vi.fn();
+  let accessChecks = 0;
+  const origin = vi.mocked(resourceOrigins.createEditorResourceOrigin);
+  const createOrigin = origin.getMockImplementation()!;
+  origin.mockImplementation((session, workspaceId, linkId, endpoint) => {
+    const resource = createOrigin(session, workspaceId, linkId, endpoint);
+    return workspaceId === side.id
+      ? {
+          ...resource,
+          readAccess: async () => {
+            const access = accessChecks++ === 0 ? pickerAccess : canvasAccess;
+            await access.promise;
+            return { kind: 'legacy-realtime' };
+          },
+          openDocument: ((options) => {
+            openForeignDocument();
+            return WorkspaceDoc.open(options);
+          }) satisfies WorkspaceRealtimeOpenDocument,
+        }
+      : resource;
+  });
+  render(persistedProduct([main, side], { primaryLayout: true }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Add new space' }),
+  );
+  measure();
+  await user.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
+  await user.click(within(pane(1)).getByRole('button', { name: 'Sketches' }));
+  const leftCanvas = await waitFor(() => {
+    const canvas = pane(1).querySelector('canvas');
+    expect(canvas).not.toBeNull();
+    return canvas;
+  });
+  const titlebar = screen.getByLabelText('Editor titlebar');
+  const toolbar = await screen.findByRole('toolbar', { name: 'Editor tools' });
+  const assertStable = () => {
+    expect(window.location.pathname).toBe(path);
+    expect(screen.getByLabelText('Editor titlebar')).toBe(titlebar);
+    expect(screen.getByRole('toolbar', { name: 'Editor tools' })).toBe(toolbar);
+    expect(pane(1).querySelector('canvas')).toBe(leftCanvas);
+  };
+  try {
+    await user.click(
+      within(pane(2)).getByRole('button', { name: 'From workspace' }),
+    );
+    await user.click(
+      await within(pane(2)).findByRole('button', { name: 'Side document' }),
+    );
+    expect(within(pane(2)).getByText('Opening side workspace…')).toBeTruthy();
+    assertStable();
+    pickerAccess.resolve();
+    await user.click(
+      await within(pane(2)).findByRole('button', { name: 'References' }),
+    );
+    expect(
+      within(pane(2)).getByRole('status', { name: 'Loading canvas' }),
+    ).toBeTruthy();
+    expect(
+      within(pane(1)).queryByRole('status', { name: 'Loading canvas' }),
+    ).toBeNull();
+    assertStable();
+  } finally {
+    pickerAccess.resolve();
+    canvasAccess.resolve();
+  }
+  await waitFor(() => expect(pane(2).querySelector('canvas')).not.toBeNull());
+  expect(openForeignDocument).toHaveBeenCalledTimes(1);
+  assertStable();
+});
+
+it.each([
+  { side: 'left', x: 200, destination: 1, other: 2 },
+  { side: 'right', x: 700, destination: 2, other: 1 },
+])(
+  'moves the live page into the $side split and back to Main',
+  async ({ side, x, destination, other }) => {
+    const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+    documents.push(doc);
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const measure = measuredSplitGeometry();
+    const bounds = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    const measureElement = bounds.getMockImplementation()!;
+    bounds.mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('editor-tab-slot')
+        ? new DOMRect(100, 0, 100, 42)
+        : measureElement.call(this);
+    });
+    render(persistedProduct([doc], { primaryLayout: true }));
+    const pageName = doc.getPages()[0]!.name;
+    const main = await screen.findByRole('region', {
+      name: 'Main canvas pane',
+    });
+    await waitFor(() =>
+      expect(
+        main
+          .querySelector<HTMLElement>('[data-native-canvas-cover]')
+          ?.style.getPropertyValue('--native-canvas-reveal'),
+      ).toBe('transparent'),
+    );
+    const canvas = main.querySelector('canvas');
+    const hosts = [...nativeWork];
+    measure();
+
+    const tab = within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: pageName, selected: true });
+    fireEvent.pointerDown(tab, { button: 0, clientX: 150, clientY: 20 });
+    fireEvent.pointerMove(window, { clientX: x, clientY: 330 });
+    fireEvent.pointerMove(window, { clientX: x, clientY: 330 });
+    expect(
+      document
+        .querySelector(`[data-space-dock-target="${side}"]`)
+        ?.hasAttribute('data-space-dock-hit'),
+    ).toBe(true);
+    fireEvent.pointerUp(window, { clientX: x, clientY: 330 });
+    await waitFor(() =>
+      expect(pane(destination).querySelector('canvas')).toBe(canvas),
+    );
+    expect(
+      within(pane(other)).getByRole('tab', { name: 'New tab' }),
+    ).toBeTruthy();
+    expect(nativeWork).toEqual(hosts);
+
+    fireEvent.click(tab);
+    const returned = await screen.findByRole('region', {
+      name: 'Main canvas pane',
+    });
+    expect(returned.querySelector('canvas')).toBe(canvas);
+    expect(nativeWork).toEqual(hosts);
+    expect(hosts.every((host) => !host.closed)).toBe(true);
+  },
+);
+
+it('keeps the existing canvas visible while a newly opened split canvas waits for its first frame', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `split-presentation-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  doc.addPage('Page 2');
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const user = userEvent.setup();
+  render(persistedProduct([doc]));
+  const tab = await screen.findByRole('tab', { name: 'Page 2' });
+  const main = screen.getByRole('region', { name: 'Main canvas pane' });
+  await waitFor(() =>
+    expect(
+      main
+        .querySelector<HTMLElement>('[data-native-canvas-cover]')
+        ?.style.getPropertyValue('--native-canvas-reveal'),
+    ).toBe('transparent'),
+  );
+  const mainCanvas = main.querySelector('canvas');
+  const receipts: (() => void)[] = [];
+  fixture.awaitNativePresentation = () =>
+    new Promise((resolve) =>
+      receipts.push(() => resolve({ hostInstance: '1', sceneGeneration: '1' })),
+    );
+
+  await user.pointer({ keys: '[MouseRight]', target: tab });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
+  );
+  const cover = (index: number) =>
+    pane(index).querySelector<HTMLElement>('[data-native-canvas-cover]');
+  await screen.findByRole('region', { name: 'Pane 2' });
+  const reveal = (index: number) =>
+    cover(index)?.style.getPropertyValue('--native-canvas-reveal');
+  expect(pane(1).querySelector('canvas')).toBe(mainCanvas);
+  await waitFor(() => expect(receipts).toHaveLength(1));
+  expect(reveal(1)).toBe('transparent');
+  expect(reveal(2)).toBe('');
+  await act(async () => receipts[0]!());
+  expect(reveal(2)).toBe('transparent');
+
+  const right = within(pane(2));
+  const outlet = right.getByRole('tabpanel').firstElementChild as HTMLElement;
+  await user.click(right.getByRole('button', { name: 'Add tab' }));
+  expect(right.getByRole('region', { name: 'Choose a view' })).toBeTruthy();
+  expect(outlet).toBe(right.getByRole('tabpanel').firstElementChild);
+  expect(outlet.style.backgroundColor).toMatch(/^rgb/);
+  expect(cover(2)).toBeNull();
+  expect(reveal(1)).toBe('transparent');
+});
+
+it('resizes the columns and the stacked right panels independently', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `resize-space-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  const addSpace = await screen.findByRole('button', { name: 'Add new space' });
+  fireEvent.click(addSpace);
+
+  const width = (number: number) => Number.parseFloat(pane(number).style.width);
+  const height = (number: number) =>
+    Number.parseFloat(pane(number).style.height);
+  const drag = (handle: HTMLElement, dx: number, dy: number) => {
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 400, clientY: 250 });
+    fireEvent.pointerMove(handle, {
+      pointerId: 1,
+      clientX: 400 + dx,
+      clientY: 250 + dy,
+    });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+  };
+  const columns = () =>
+    screen.getByRole('separator', { name: 'Resize Space columns' });
+  const rows = () =>
+    screen.queryByRole('separator', { name: 'Resize right panels' });
+
+  expect(rows()).toBeNull();
+  const initialWidth = width(1);
+  drag(columns(), 64, 0);
+  expect(width(1)).toBeCloseTo(initialWidth + 64);
+  expect(width(2)).toBeCloseTo(initialWidth - 64);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+  const initialHeight = height(2);
+  expect(rows()?.getAttribute('aria-orientation')).toBe('horizontal');
+  drag(rows()!, 0, 44);
+  expect(height(2)).toBeCloseTo(initialHeight + 44);
+  expect(height(3)).toBeCloseTo(initialHeight - 44);
+  expect(width(3)).toBeCloseTo(width(2));
+  expect(width(1)).toBeCloseTo(initialWidth + 64);
+
+  fireEvent.keyDown(columns(), { key: 'ArrowLeft' });
+  expect(width(1)).toBeCloseTo(initialWidth + 56);
+  expect(height(2)).toBeCloseTo(initialHeight + 44);
+
+  fireEvent.click(addSpace);
+  expect(width(1)).toBeCloseTo(initialWidth);
+  expect(rows()).toBeNull();
+  fireEvent.click(spaceTab('New tab · New tab · New tab'));
+  expect(width(1)).toBeCloseTo(initialWidth + 56);
+  expect(height(2)).toBeCloseTo(initialHeight + 44);
+
+  fireEvent.click(
+    within(pane(3)).getByRole('button', { name: 'Close New tab' }),
+  );
+  expect(rows()).toBeNull();
+  expect(width(1)).toBeCloseTo(initialWidth + 56);
+  fireEvent.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+  expect(
+    screen.queryByRole('separator', { name: 'Resize Space columns' }),
+  ).toBeNull();
+});
+
+it('uses the default Canvas background for Tools, page lists, and empty browsers', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `space-surfaces-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const { restore } = installEmbeddedBrowserFixture(getClientHost());
+  restoreBrowser = restore;
+  const initialTheme = useAppThemeStore.getState().theme;
+  const color = (value: string) => {
+    const element = document.createElement('div');
+    element.style.backgroundColor = value;
+    return element.style.backgroundColor;
+  };
+
+  try {
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    render(persistedProduct([doc]));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Add new space' }),
+    );
+    const left = within(pane(1));
+    const right = within(pane(2));
+    fireEvent.click(left.getByRole('button', { name: 'Open page' }));
+    fireEvent.click(right.getByRole('button', { name: 'New browser' }));
+    const browser = await right.findByRole('region', { name: 'Browser' });
+    const outlet = left.getByRole('tabpanel').firstElementChild;
+
+    for (const [theme, expected] of [
+      ['light', DEFAULT_WORK_SURFACE_COLOR],
+      ['dark', DARK_WORK_SURFACE_COLOR],
+    ] as const) {
+      act(() => useAppThemeStore.setState({ theme }));
+      expect(outlet).toHaveProperty('style.backgroundColor', color(expected));
+      expect(browser.style.backgroundColor).toBe(color(expected));
+    }
+  } finally {
+    act(() => useAppThemeStore.setState({ theme: initialTheme }));
+  }
+});
+
+it('adds a tab while the first tab still shows Tools', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `empty-space-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  await user.click(
+    await screen.findByRole('button', { name: 'Add new space' }),
+  );
+
+  const firstPane = within(pane(1));
+  const original = firstPane.getByRole('tab', { name: 'New tab' });
+  await user.click(firstPane.getByRole('button', { name: 'Add tab' }));
+
+  expect(firstPane.getByRole('tab', { selected: false })).toBe(original);
+  expect(firstPane.getByRole('tab', { selected: true })).not.toBe(original);
+  expect(firstPane.getByRole('heading', { name: 'Tools' })).toBeTruthy();
+});
+
+it('fades the tab strip next to Add tab while tabs are clipped on the right', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `overflow-space-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+
+  const strip = within(pane(1)).getByRole('tablist');
+  Object.defineProperties(strip, {
+    clientWidth: { value: 80 },
+    scrollWidth: { value: 100 },
+  });
+  fireEvent.scroll(strip);
+  expect(strip.style.getPropertyValue('--tab-strip-fade-right')).toBe('16px');
+
+  strip.scrollLeft = 20;
+  fireEvent.scroll(strip);
+  expect(strip.style.getPropertyValue('--tab-strip-fade-right')).toBe('0px');
+});
+
+it('names a Space after its active tabs in panel order', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `named-space-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  for (const name of ['Left', 'Alternate', 'Right', 'Bottom'])
+    doc.addPage(name);
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  expect(spaceTab()).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+
+  const open = async (number: number, name: string) => {
+    const panel = within(pane(number));
+    fireEvent.click(panel.getByRole('button', { name: 'Open page' }));
+    fireEvent.click(await panel.findByRole('button', { name }));
+  };
+  await open(3, 'Bottom');
+  await open(2, 'Right');
+  await open(1, 'Left');
+  expect(spaceTab('Left · Right · Bottom').getAttribute('title')).toBe(
+    'Left · Right · Bottom',
+  );
+
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  expect(spaceTab('New tab · Right · Bottom')).toBeTruthy();
+  await open(1, 'Alternate');
+  expect(spaceTab('Alternate · Right · Bottom')).toBeTruthy();
+  fireEvent.click(within(pane(1)).getByRole('tab', { name: 'Left' }));
+  expect(spaceTab('Left · Right · Bottom')).toBeTruthy();
+  fireEvent.click(
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      { name: doc.getPages()[0]!.name },
+    ),
+  );
+  expect(spaceTab('Left · Right · Bottom').getAttribute('aria-selected')).toBe(
+    'false',
+  );
+});
+
+it('renames Spaces and keeps their tabs when switching between workspaces', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `owner-${crypto.randomUUID()}`,
+  });
+  const other = await WorkspaceDoc.open({
+    workspaceId: `other-${crypto.randomUUID()}`,
+  });
+  documents.push(doc, other);
+  doc.addPage('Moodboard');
+  function SwitchWorkspaces() {
+    const navigation = useNavigation();
+    return (
+      <>
+        <button
+          onClick={() =>
+            navigation.navigate({ screen: 'editor', workspaceId: doc.id })
+          }
+        >
+          Switch to owner
+        </button>
+        <button
+          onClick={() =>
+            navigation.navigate({ screen: 'editor', workspaceId: other.id })
+          }
+        >
+          Switch to other
+        </button>
+      </>
+    );
+  }
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc, other], { children: <SwitchWorkspaces /> }));
+  await screen.findByText(`Ready ${doc.id}`, {}, { timeout: 10000 });
+  await user.click(
+    await screen.findByRole('button', { name: 'Add new space' }),
+  );
+  await user.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
+  await user.click(within(pane(1)).getByRole('button', { name: 'Moodboard' }));
+  await user.dblClick(spaceTab('Moodboard · New tab'));
+  const title = within(
+    screen.getByRole('tablist', { name: 'Open views' }),
+  ).getByRole('textbox');
+  await user.clear(title);
+  await user.type(title, 'Design review{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Switch to other' }));
+  await screen.findByText(`Ready ${other.id}`, {}, { timeout: 10000 });
+  expect(screen.queryByRole('tab', { name: 'Design review' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Switch to owner' }));
+  await screen.findByText(`Ready ${doc.id}`, {}, { timeout: 10000 });
+  await user.click(screen.getByRole('tab', { name: 'Design review' }));
+  expect(within(pane(1)).getByRole('tab', { name: 'Moodboard' })).toBeTruthy();
+  expect(within(pane(2)).getByRole('heading', { name: 'Tools' })).toBeTruthy();
+  await user.click(
+    await screen.findByRole('button', { name: 'Main project / Main document' }),
+  );
+  await user.click(
+    await screen.findByRole('menuitem', {
+      name: 'Open Side document beside main',
+    }),
+  );
+  expect(
+    within(pane(2)).getByRole('tab', { name: 'Side document' }),
+  ).toBeTruthy();
+  expect(spaceTab('Design review')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Pane 3' })).toBeNull();
+});
+
+it('opens a chat preview card in its own Space and revisits it on repeat', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const { create, restore } = installEmbeddedBrowserFixture(getClientHost());
+  restoreBrowser = restore;
+  const url = 'https://example.com/preview';
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(
+    persistedProduct([doc], {
+      children: (
+        <AgentChatWorkspaceComponent
+          documentId={doc.id}
+          artifact={{
+            id: 'preview-card',
+            kind: 'ui',
+            component: 'action-card',
+            title: 'Visit preview',
+            action: { type: 'open-browser', url },
+            references: [],
+          }}
+        />
+      ),
+    }),
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  const original = spaceTab();
+  const open = screen.getByRole('button', { name: 'Open' });
+  fireEvent.click(open);
+
+  const preview = spaceTab('Browser');
+  expect(preview.getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('region', { name: 'Pane 2' })).toBeNull();
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ initialUrl: url }),
+    ),
+  );
+
+  fireEvent.click(original);
+  expect(within(pane(2)).getByRole('tab', { name: 'New tab' })).toBeTruthy();
+  fireEvent.click(open);
+  expect(spaceTab('Browser')).toBe(preview);
+  expect(preview.getAttribute('aria-selected')).toBe('true');
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+it('uses the same palette in and out of Spaces and routes each creation action to its own view', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `palette-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const { create } = installEmbeddedBrowserFixture(getClientHost());
+  const user = userEvent.setup();
+  const openPalette = () => {
+    fireEvent.keyDown(window, { key: 't', metaKey: true, ctrlKey: true });
+    return screen.findByRole('dialog', { name: 'Open a tab' });
+  };
+  const strip = () =>
+    within(screen.getByRole('tablist', { name: 'Open views' }));
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc], { children: <TabPalette /> }));
+  await screen.findByText(`Ready ${doc.id}`);
+
+  const palette = await openPalette();
+  await user.type(within(palette).getByRole('combobox'), 'space');
+  await user.click(
+    await within(palette).findByRole('option', { name: /^New Space/ }),
+  );
+  expect(spaceTab().getAttribute('aria-selected')).toBe('true');
+  expect(screen.getAllByRole('heading', { name: 'Tools' })).toHaveLength(2);
+
+  await user.click(
+    await within(await openPalette()).findByRole('option', {
+      name: /^New browser/,
+    }),
+  );
+  expect(
+    strip().getByRole('tab', { name: 'Browser', selected: true }),
+  ).toBeTruthy();
+  expect(within(pane(1)).getByRole('tab', { name: 'Browser' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Pane 2' })).toBeNull();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ initialUrl: null }),
+  );
+  await user.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  expect(within(pane(1)).getByRole('heading', { name: 'Tools' })).toBeTruthy();
+
+  await user.click(
+    await within(await openPalette()).findByRole('option', {
+      name: /^New page/,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      strip().getByRole('tab', { name: 'Page 2', selected: true }),
+    ).toBeTruthy(),
+  );
+  expect(screen.queryByRole('region', { name: 'Pane 1' })).toBeNull();
+
+  const urlPalette = await openPalette();
+  await user.type(
+    within(urlPalette).getByRole('combobox'),
+    'https://example.com',
+  );
+  await user.click(
+    await within(urlPalette).findByRole('option', { name: /^Open in browser/ }),
+  );
+  expect(within(pane(1)).getByRole('tab', { name: 'Browser' })).toBeTruthy();
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ initialUrl: 'https://example.com/' }),
+  );
+  const opened = strip().getByRole('tab', { name: 'Browser', selected: true });
+  await user.click(strip().getByRole('tab', { name: 'Page 2' }));
+  const repeat = await openPalette();
+  await user.type(within(repeat).getByRole('combobox'), 'https://example.com/');
+  await user.click(
+    await within(repeat).findByRole('option', { name: /^Open in browser/ }),
+  );
+  expect(strip().getByRole('tab', { name: 'Browser', selected: true })).toBe(
+    opened,
+  );
+  expect(create).toHaveBeenCalledTimes(2);
+});
+
+it('opens Properties previews alone and returns to the same preview even after rapid repeated clicks', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `preview-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const { create, restore } = installEmbeddedBrowserFixture();
+  restoreBrowser = restore;
+  getClientHost().browser = getRegisteredClientHost().browser;
+  const page = doc.getPages()[0]!;
+  page.sceneGraph.addNode({
+    ...createNode('frame'),
+    id: 'frame-a',
+    name: 'Prototype',
+  });
+  page.sceneGraph.addNode({
+    ...createNode('frame'),
+    id: 'frame-b',
+    name: 'Prototype',
+  });
+  page.sceneGraph.addNode({ ...createNode('text'), id: 'text-a' }, 'frame-a');
+  page.sceneGraph.addNode({ ...createNode('text'), id: 'text-b' }, 'frame-b');
+  const user = userEvent.setup();
+  const strip = () =>
+    within(screen.getByRole('tablist', { name: 'Open views' }));
+  const button = (label: string) =>
+    within(screen.getByRole('region', { name: label })).getByRole('button', {
+      name: 'Open in browser',
+    });
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const mounted = render(
+    persistedProduct([doc], {
+      children: (
+        <>
+          <section aria-label='First selection'>
+            <PropertyPanelSelectionHarness
+              ids={['frame-a']}
+              component={NodeNameInput}
+            />
+          </section>
+          <section aria-label='Second selection'>
+            <PropertyPanelSelectionHarness
+              ids={['frame-b']}
+              component={NodeNameInput}
+            />
+          </section>
+        </>
+      ),
+    }),
+  );
+  await screen.findByText(`Ready ${doc.id}`);
+  fireEvent.click(button('First selection'));
+  fireEvent.click(button('First selection'));
+  await screen.findByRole('region', { name: 'Pane 1' });
+  expect(screen.queryByRole('region', { name: 'Pane 2' })).toBeNull();
+  expect(within(pane(1)).getByRole('tab', { name: 'Prototype' })).toBeTruthy();
+  const first = strip().getByRole('tab', { name: 'Prototype', selected: true });
+  expect(create).toHaveBeenCalledTimes(1);
+
+  await user.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  await user.click(strip().getByRole('tab', { name: page.name }));
+  act(() =>
+    page.sceneGraph.updateNode('frame-a', { name: 'Prototype revised' }),
+  );
+  await user.click(button('First selection'));
+  await within(pane(1)).findByRole('tab', {
+    name: 'Prototype revised',
+    selected: true,
+  });
+  expect(
+    strip().getByRole('tab', { name: 'Prototype revised', selected: true }),
+  ).toBe(first);
+  expect(create).toHaveBeenCalledTimes(2);
+  await user.click(
+    within(pane(1)).getByRole('button', { name: 'Close New tab' }),
+  );
+
+  await user.click(strip().getByRole('tab', { name: page.name }));
+  await user.click(button('Second selection'));
+  expect(
+    strip().getByRole('tab', { name: 'Prototype', selected: true }),
+  ).toBeTruthy();
+  expect(strip().getByRole('tab', { name: 'Prototype revised' })).toBe(first);
+  expect(create).toHaveBeenCalledTimes(3);
+  await user.click(strip().getByRole('tab', { name: page.name }));
+  await user.click(button('First selection'));
+  await waitFor(() =>
+    expect(
+      strip().getByRole('tab', { name: 'Prototype revised', selected: true }),
+    ).toBe(first),
+  );
+  expect(create).toHaveBeenCalledTimes(3);
+  mounted.unmount();
+  await doc.destroy();
+  await waitFor(() => expect(doc.ydoc.isDestroyed).toBe(true));
+  documents.splice(documents.indexOf(doc), 1);
+  __resetForMeasurement();
+  const reopened = await WorkspaceDoc.open({ workspaceId: doc.id });
+  documents.push(reopened);
+  render(persistedProduct([reopened]));
+  await screen.findByText(`Ready ${doc.id}`);
+  expect(strip().queryByRole('tab', { name: 'Prototype' })).toBeNull();
+});
+
+it('moves a page already in the Space from the top bar into the third panel', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `dock-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  doc.addPage('Sketches');
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const measure = measuredSplitGeometry();
+  const bounds = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+  const measureElement = bounds.getMockImplementation()!;
+  bounds.mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-panel-space-tab-strip')) {
+      return new DOMRect(12, 72, 391, 36);
+    }
+    if (this.hasAttribute('data-panel-space-tab')) {
+      const index = Array.from(this.parentElement?.children ?? []).indexOf(
+        this,
+      );
+      return new DOMRect(20 + index * 110, 80, 100, 28);
+    }
+    return this.classList.contains('editor-tab-slot')
+      ? new DOMRect(100, 0, 100, 42)
+      : measureElement.call(this);
+  });
+  render(persistedProduct([doc], { primaryLayout: true }));
+  await user.click(
+    await screen.findByRole(
+      'button',
+      { name: 'Add new space' },
+      { timeout: 15_000 },
+    ),
+  );
+  measure();
+  await user.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
+  await user.click(within(pane(1)).getByRole('button', { name: 'Sketches' }));
+  await user.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+  const tab = within(
+    screen.getByRole('tablist', { name: 'Open views' }),
+  ).getByRole('tab', { name: 'Sketches', selected: false });
+  const topSlot = tab.closest<HTMLElement>('.editor-tab-slot');
+  fireEvent.pointerDown(tab, { button: 0, clientX: 150, clientY: 20 });
+  fireEvent.pointerMove(window, { clientX: 150, clientY: 54 });
+  fireEvent.pointerMove(window, { clientX: 150, clientY: 54 });
+  const topGoal = document.querySelector<HTMLElement>(
+    '[data-space-dock-target="left"]',
+  );
+  expect(topSlot?.style.transform).toContain('translateY');
+  expect(topSlot?.hasAttribute('data-strip-detached')).toBe(false);
+  expect(Number(topGoal?.style.scale)).toBeCloseTo(0.73);
+  expect(topGoal?.hasAttribute('data-space-dock-hit')).toBe(false);
+  fireEvent.pointerMove(window, { clientX: 150, clientY: 71 });
+  expect(topSlot?.hasAttribute('data-strip-detached')).toBe(true);
+  expect(topGoal?.style.scale).toBe('1');
+  const liftedTop = document.querySelector<HTMLElement>(
+    '[data-space-tab-lifted]',
+  );
+  expect(liftedTop?.style.left).toBe('100px');
+  expect(liftedTop?.style.top).toBe('51px');
+  expect(liftedTop?.style.width).toBe('100px');
+  expect(liftedTop?.style.height).toBe('42px');
+  fireEvent.pointerUp(window, { clientX: 150, clientY: 71 });
+  const drag = (
+    clientX: number,
+    clientY: number,
+    target: 'left' | 'below' | 'space-1' | 'space-2',
+    hit: boolean,
+    source = tab,
+  ) => {
+    fireEvent.pointerDown(source, { button: 0, clientX: 150, clientY: 20 });
+    fireEvent.pointerMove(window, { clientX, clientY });
+    fireEvent.pointerMove(window, { clientX, clientY });
+    const card = document.querySelector(`[data-space-dock-target="${target}"]`);
+    expect(card).not.toBeNull();
+    expect(card?.hasAttribute('data-space-dock-hit')).toBe(hit);
+    fireEvent.pointerUp(window, { clientX, clientY });
+  };
+  drag(200, 330, 'left', true);
+  expect(within(pane(1)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
+  expect(within(pane(2)).getByRole('tab', { name: 'New tab' })).toBeTruthy();
+  const firstPage = doc.getPages()[0]!.name;
+  const left = within(pane(1));
+  await user.click(left.getByRole('button', { name: 'Add tab' }));
+  await user.click(left.getByRole('button', { name: 'Open page' }));
+  await user.click(left.getByRole('button', { name: firstPage }));
+  const sketches = left.getByRole('tab', { name: 'Sketches', selected: false });
+  const tabOrder = left.getAllByRole('tab');
+  fireEvent.pointerDown(sketches, { button: 0, clientX: 65, clientY: 92 });
+  fireEvent.pointerMove(window, { clientX: 65, clientY: 111 });
+  fireEvent.pointerMove(window, { clientX: 65, clientY: 111 });
+  const spaceGoal = document.querySelector<HTMLElement>(
+    '[data-space-dock-target]',
+  );
+  const smallScale = Number(spaceGoal?.style.scale);
+  fireEvent.pointerMove(window, { clientX: 65, clientY: 118 });
+  fireEvent.pointerMove(window, { clientX: 65, clientY: 118 });
+  expect(Number(spaceGoal?.style.scale)).toBeGreaterThan(smallScale);
+  expect(sketches.parentElement?.style.translate).not.toBe('');
+  expect(document.querySelector('[data-space-tab-lifted]')).toBeNull();
+  expect(document.querySelector('[data-space-dock-target]')).not.toBeNull();
+  fireEvent.pointerMove(window, { clientX: 65, clientY: 122 });
+  expect(document.querySelector('[data-space-tab-lifted]')).not.toBeNull();
+  fireEvent.pointerUp(window, { clientX: 65, clientY: 122 });
+  drag(200, 330, 'space-2', true, sketches);
+  expect(left.getByRole('tab', { name: 'Sketches', selected: true })).toBe(
+    sketches,
+  );
+  expect(left.getAllByRole('tab')).toEqual(tabOrder);
+  await user.click(left.getByRole('tab', { name: firstPage }));
+  drag(200, 330, 'space-2', true);
+  expect(left.getByRole('tab', { name: 'Sketches', selected: true })).toBe(
+    sketches,
+  );
+  expect(left.getAllByRole('tab')).toEqual(tabOrder);
+  const hitStrip = vi
+    .spyOn(document, 'elementFromPoint')
+    .mockReturnValue(left.getByRole('tablist'));
+  try {
+    fireEvent.pointerDown(sketches, { button: 0, clientX: 65, clientY: 92 });
+    fireEvent.pointerMove(window, { clientX: 220, clientY: 92 });
+    fireEvent.pointerMove(window, { clientX: 220, clientY: 92 });
+    const neighbor = tabOrder[1]?.parentElement;
+    expect(neighbor?.style.transform).toMatch(/^translateX\(-/);
+    expect(sketches.parentElement?.style.transform).toMatch(
+      /^translateX\([1-9]/,
+    );
+    expect(document.querySelector('[data-space-tab-snap]')).toBeNull();
+    expect(document.querySelector('[data-space-dock-target]')).not.toBeNull();
+    fireEvent.pointerUp(window, { clientX: 220, clientY: 92 });
+    expect(left.getAllByRole('tab')).toEqual([tabOrder[1], sketches]);
+    expect(neighbor?.style.transform).toBe('');
+  } finally {
+    hitStrip.mockRestore();
+  }
+  await user.click(left.getByRole('button', { name: `Close ${firstPage}` }));
+  const ownStrip = vi
+    .spyOn(document, 'elementFromPoint')
+    .mockReturnValue(left.getByRole('tablist'));
+  try {
+    fireEvent.pointerDown(sketches, { button: 0, clientX: 65, clientY: 92 });
+    fireEvent.pointerMove(window, { clientX: 160, clientY: 92 });
+    fireEvent.pointerMove(window, { clientX: 160, clientY: 92 });
+    expect(sketches.parentElement?.hasAttribute('data-strip-dragging')).toBe(
+      false,
+    );
+    fireEvent.pointerUp(window, { clientX: 160, clientY: 92 });
+    expect(left.getAllByRole('tab')).toEqual([sketches]);
+  } finally {
+    ownStrip.mockRestore();
+  }
+  drag(460, 570, 'below', false);
+  expect(screen.queryByRole('region', { name: 'Pane 3' })).toBeNull();
+  expect(within(pane(1)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
+  drag(685, 480, 'below', true);
+  expect(within(pane(3)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
+  expect(within(pane(1)).getByRole('tab', { name: 'New tab' })).toBeTruthy();
+  await waitFor(() =>
+    expect(pane(3).hasAttribute('data-space-pane-arriving')).toBe(true),
+  );
+  drag(
+    685,
+    185,
+    'space-1',
+    true,
+    within(pane(3)).getByRole('tab', { name: 'Sketches' }),
+  );
+  expect(screen.queryByRole('region', { name: 'Pane 3' })).toBeNull();
+  expect(within(pane(2)).getByRole('tab', { name: 'Sketches' })).toBeTruthy();
+});
+
+it('fills and moves independent tabs, restores the Space and adds splits one at a time', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `space-${crypto.randomUUID()}`,
+  });
+  const other = await WorkspaceDoc.open({
+    workspaceId: `other-${crypto.randomUUID()}`,
+  });
+  documents.push(doc, other);
+  const initial = doc.getPages()[0]!;
+  doc.addPage('Sketches');
+  other.addPage('References');
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const measure = measuredSplitGeometry();
+  const first = render(persistedProduct([doc, other]));
+  await user.click(
+    await screen.findByRole('button', { name: 'Add new space' }),
+  );
+
+  expect(spaceTab().getAttribute('aria-selected')).toBe('true');
+  expect(screen.getAllByRole('heading', { name: 'Tools' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Split' })).toHaveLength(1);
+  expect(screen.queryByRole('region', { name: 'Pane 3' })).toBeNull();
+  await user.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+  expect(screen.queryByRole('region', { name: 'Pane 2' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Split' }));
+  expect(pane(2)).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Pane 3' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Split' }));
+  expect(pane(3)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Split' })).toBeNull();
+  await user.click(
+    within(pane(3)).getByRole('button', { name: 'Close New tab' }),
+  );
+
+  await user.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
+  await user.click(within(pane(1)).getByRole('button', { name: 'Sketches' }));
+  await user.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  const bounds = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+  const measureElement = bounds.getMockImplementation()!;
+  bounds.mockImplementation(function (this: HTMLElement) {
+    const start = this.closest('[data-panel-space-pane="space-2"]') ? 410 : 12;
+    if (this.hasAttribute('data-panel-space-tab-strip')) {
+      return new DOMRect(start, 16, 390, 36);
+    }
+    if (this.hasAttribute('data-panel-space-tab')) {
+      return new DOMRect(start + 8, 20, 100, 28);
+    }
+    if (this.hasAttribute('data-panel-space-tab-slot')) {
+      const besideTab = !this.previousElementSibling?.hasAttribute('hidden');
+      return new DOMRect(start + (besideTab ? 110 : 8), 20, 100, 28);
+    }
+    return measureElement.call(this);
+  });
+  measure();
+  const sketches = within(pane(1)).getByRole('tab', { name: 'Sketches' });
+  await user.click(sketches);
+  await waitFor(() => expect(pane(1).querySelector('canvas')).not.toBeNull());
+  const sketchesCanvas = pane(1).querySelector('canvas');
+  const hostsBeforeMove = nativeWork.length;
+  const destinationStrip = within(pane(2)).getByRole('tablist');
+  const destinationTab = within(pane(2)).getByRole('tab', { name: 'New tab' });
+  const hitTest = vi.spyOn(document, 'elementFromPoint').mockReturnValue(null);
+  try {
+    fireEvent.pointerDown(sketches, { button: 0, clientX: 25, clientY: 25 });
+    fireEvent.pointerMove(window, { clientX: 220, clientY: 160 });
+    fireEvent.pointerMove(window, { clientX: 220, clientY: 160 });
+    const lifted = document.querySelector('[data-space-tab-lifted]');
+    expect(lifted).not.toBeNull();
+    hitTest.mockReturnValue(destinationStrip);
+    fireEvent.pointerMove(window, { clientX: 560, clientY: 35 });
+    expect(document.querySelector('[data-space-tab-snap]')).toBe(lifted);
+    expect(document.querySelector('[data-space-dock-target]')).not.toBeNull();
+    expect(destinationTab.parentElement?.hidden).toBe(false);
+    fireEvent.pointerMove(window, { clientX: 790, clientY: 35 });
+    fireEvent.pointerMove(window, { clientX: 790, clientY: 35 });
+    expect(document.querySelector('[data-space-tab-snap]')).toBeNull();
+    expect(document.querySelector('[data-space-dock-target]')).not.toBeNull();
+    fireEvent.pointerMove(window, { clientX: 560, clientY: 35 });
+    expect(document.querySelector('[data-space-tab-snap]')).toBe(lifted);
+    fireEvent.pointerUp(window, { clientX: 560, clientY: 35 });
+  } finally {
+    hitTest.mockRestore();
+  }
+  expect(within(pane(1)).getByRole('heading', { name: 'Tools' })).toBeTruthy();
+  expect(
+    within(pane(2)).getByRole('tab', { name: 'Sketches', selected: true }),
+  ).toBeTruthy();
+  expect(pane(2).querySelector('canvas')).toBe(sketchesCanvas);
+  expect(nativeWork).toHaveLength(hostsBeforeMove);
+  expect(
+    within(pane(2)).getByRole('tab', { name: 'New tab', selected: false }),
+  ).toBe(destinationTab);
+  await user.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+  const picker = within(pane(1)).getByRole('tab', { name: 'New tab' });
+  const pickerId = picker.id;
+  await user.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  const pickerHit = vi
+    .spyOn(document, 'elementFromPoint')
+    .mockReturnValue(destinationStrip);
+  try {
+    fireEvent.pointerDown(picker, { button: 0, clientX: 25, clientY: 25 });
+    fireEvent.pointerMove(window, { clientX: 430, clientY: 35 });
+    fireEvent.pointerUp(window, { clientX: 430, clientY: 35 });
+  } finally {
+    pickerHit.mockRestore();
+  }
+  expect(
+    within(pane(2)).getByRole('tab', { name: 'New tab', selected: true }).id,
+  ).toBe(pickerId);
+  expect(within(pane(1)).getByRole('tab', { name: 'New tab' }).id).not.toBe(
+    pickerId,
+  );
+  await user.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+
+  await user.click(within(pane(2)).getByRole('button', { name: 'Add tab' }));
+  await user.click(
+    within(pane(2)).getByRole('button', { name: 'From workspace' }),
+  );
+  await user.click(
+    await within(pane(2)).findByRole('button', { name: 'Side document' }),
+  );
+  await user.click(
+    await within(pane(2)).findByRole('button', { name: 'References' }),
+  );
+  expect(within(pane(2)).getAllByRole('tab')).toHaveLength(2);
+  await user.click(
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      { name: initial.name },
+    ),
+  );
+  expect(screen.queryByRole('region', { name: 'Pane 1' })).toBeNull();
+  await user.click(spaceTab('New tab · References'));
+  expect(within(pane(2)).getAllByRole('tab')).toHaveLength(2);
+  const previousPaneWidth = pane(1).style.width;
+  fireEvent.keyDown(
+    screen.getByRole('separator', { name: 'Resize Space columns' }),
+    { key: 'ArrowRight' },
+  );
+  const savedPaneWidth = pane(1).style.width;
+  expect(savedPaneWidth).not.toBe(previousPaneWidth);
+  first.unmount();
+  await doc.destroy();
+  await other.destroy();
+  await waitFor(() => {
+    expect(doc.ydoc.isDestroyed).toBe(true);
+    expect(other.ydoc.isDestroyed).toBe(true);
+  });
+  documents.splice(documents.indexOf(doc), 1);
+  documents.splice(documents.indexOf(other), 1);
+  __resetForMeasurement();
+  const restoredDoc = await WorkspaceDoc.open({ workspaceId: doc.id });
+  const restoredOther = await WorkspaceDoc.open({ workspaceId: other.id });
+  documents.push(restoredDoc, restoredOther);
+  render(persistedProduct([restoredDoc, restoredOther]));
+
+  await screen.findByRole('region', { name: 'Pane 2' });
+  expect(within(pane(2)).getAllByRole('tab')).toHaveLength(2);
+  expect(pane(1).style.width).toBe(savedPaneWidth);
+  await user.click(
+    within(pane(1)).getByRole('button', { name: 'Close New tab' }),
+  );
+  await user.click(
+    within(pane(1)).getByRole('button', { name: 'Close Sketches' }),
+  );
+  await user.click(
+    within(pane(1)).getByRole('button', { name: 'Close References' }),
+  );
+  expect(
+    screen.getByRole('tab', { name: initial.name, selected: true }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Pane 1' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Add new space' }));
+  await user.click(within(pane(1)).getByRole('button', { name: 'New page' }));
+  expect(
+    await within(pane(1)).findByRole('tab', { name: 'Page 3' }),
+  ).toBeTruthy();
+});

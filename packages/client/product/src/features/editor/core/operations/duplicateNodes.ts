@@ -12,12 +12,10 @@ import {
 } from '@repo/engine/operations';
 import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
 import { materializeSceneGeometry } from '@repo/renderer';
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 export interface DuplicateNodesData {
@@ -92,9 +90,10 @@ function placeCopiesAfterOriginals(
  */
 export async function duplicateNodes(
   input: DuplicateNodesInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
+  selectCopies = useSelectionStore.getState().setSelection,
 ): Promise<OperationResult<DuplicateNodesData>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -103,13 +102,16 @@ export async function duplicateNodes(
   }
 
   try {
-    const prepared = prepareDuplicateForest(requireGraph(), input.nodeIds);
+    const prepared = prepareDuplicateForest(
+      context?.graph ?? requireGraph(),
+      input.nodeIds,
+    );
     if (!prepared.ok) return duplicateFailure(prepared.error);
     return await executeOperationAction(
       doc,
       'Duplicate',
       (): OperationResult<DuplicateNodesData> => {
-        const graph = requireGraph();
+        const graph = context?.graph ?? requireGraph();
         // Planned inside the action, against the order the write will see.
         const materialized = prepared.prepared.materialize(
           graph,
@@ -119,9 +121,7 @@ export async function duplicateNodes(
         // A duplicate inserted into current Flex changes the owning island.
         // Persist its one validated fixpoint in the same atomic action.
         materializeSceneGeometry(graph, materialized.rootIds);
-        useSelectionStore
-          .getState()
-          .setSelection(nodeSceneTargets(materialized.rootIds));
+        selectCopies(nodeSceneTargets(materialized.rootIds));
         return { ok: true, data: { rootIds: [...materialized.rootIds] } };
       },
       context,

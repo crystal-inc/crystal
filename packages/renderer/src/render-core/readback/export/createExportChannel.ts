@@ -196,6 +196,7 @@ function regionRequest(opts: ExportRegionOptions): ExportRequest {
     height: opts.height,
     dpr: opts.dpr,
     background: opts.background,
+    ...(opts.format && { format: opts.format }),
   };
 }
 

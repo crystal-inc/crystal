@@ -19,8 +19,8 @@ import {
 } from './renderWorkspacePreviewJob';
 import { editorPreviewFontSource } from './previewFontSource';
 import type {
+  PreviewRenderInput,
   PreviewRenderResult,
-  WorkspacePreviewRenderInput,
   WorkspacePreviewRenderer,
 } from './types';
 import { workspacePreviewViewport } from './workspacePreviewViewport';
@@ -31,7 +31,9 @@ export interface WebWorkspacePreviewRendererDependencies
 /** A small facade over renderer-lifetime queueing, host ownership, and one job. */
 export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
   private readonly hostLease: PreviewHostLease;
-  private readonly queue: PreviewJobQueue<PreviewRenderResult>;
+  private readonly queue: PreviewJobQueue<
+    PreviewRenderResult<'image/jpeg' | 'image/png'>
+  >;
   private readonly size: PreviewHostLeaseSize;
 
   constructor(
@@ -54,7 +56,18 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     );
   }
 
-  render(input: WorkspacePreviewRenderInput): Promise<PreviewRenderResult> {
+  render(
+    input: PreviewRenderInput & { format?: 'jpg' },
+  ): Promise<PreviewRenderResult>;
+  render(
+    input: PreviewRenderInput & { format: 'png' },
+  ): Promise<PreviewRenderResult<'image/png'>>;
+  render(
+    input: PreviewRenderInput,
+  ): Promise<PreviewRenderResult<'image/jpeg' | 'image/png'>>;
+  render(
+    input: PreviewRenderInput,
+  ): Promise<PreviewRenderResult<'image/jpeg' | 'image/png'>> {
     const { width, height } = this.size;
     if (input.width !== width || input.height !== height) {
       return Promise.reject(

@@ -1514,10 +1514,11 @@ fn handle(
         }
         Msg::ExportRegion {
             request,
+            format,
             accepted,
             outcome,
         } => {
-            let id = state.begin_region_export(request);
+            let id = state.begin_region_export_with_format(request, format);
             export_replies.insert(id, outcome);
             let _ = accepted.send(id);
             false

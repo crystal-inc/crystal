@@ -1,16 +1,21 @@
 /** Exercise the production loader and real WASM, including native streaming stalls. */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  createNativeTextMeasurementCore,
-  type NativeTextMeasurementCore,
-} from '../../src/host/render-core/textMeasurementCore';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NativeTextMeasurementCore } from '../../src/host/render-core/textMeasurementCore';
 
 const binary = readFileSync(
   resolve(process.cwd(), '../../packages/render-core/dist/render_core.wasm'),
 );
 const cores: NativeTextMeasurementCore[] = [];
+let createNativeTextMeasurementCore: typeof import('../../src/host/render-core/textMeasurementCore').createNativeTextMeasurementCore;
+
+beforeEach(async () => {
+  vi.resetModules();
+  ({ createNativeTextMeasurementCore } =
+    await import('../../src/host/render-core/textMeasurementCore'));
+});
+
 function core(): NativeTextMeasurementCore {
   const created = createNativeTextMeasurementCore(undefined, 1_500);
   cores.push(created);
@@ -24,6 +29,25 @@ afterEach(() => {
 });
 
 describe('the native measurement WASM loader', () => {
+  it('fetches and compiles the measurement module once when a split mounts two canvases', async () => {
+    const fetchWasm = vi.fn(
+      async () =>
+        new Response(new Uint8Array(binary), {
+          headers: { 'content-type': 'application/wasm' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchWasm);
+    const compile = vi.spyOn(WebAssembly, 'compileStreaming');
+    const first = core();
+    const second = core();
+    await Promise.all([first.whenReady(), second.whenReady()]);
+    expect(fetchWasm).toHaveBeenCalledOnce();
+    expect(compile).toHaveBeenCalledOnce();
+
+    first.teardown();
+    await expect(second.whenReady()).resolves.toBeUndefined();
+  });
+
   it('becomes ready when native streaming needs an independent body drain', async () => {
     let bodyDrained!: () => void;
     const drained = new Promise<void>((resolve) => {
@@ -97,10 +121,18 @@ describe('the native measurement WASM loader', () => {
 
   it('preserves a failed asset fetch as a readiness failure', async () => {
     const failure = new Error('measurement asset unavailable');
-    vi.stubGlobal('fetch', async () => {
-      throw failure;
-    });
+    const fetchWasm = vi
+      .fn(
+        async () =>
+          new Response(new Uint8Array(binary), {
+            headers: { 'content-type': 'application/wasm' },
+          }),
+      )
+      .mockRejectedValueOnce(failure);
+    vi.stubGlobal('fetch', fetchWasm);
 
     await expect(core().whenReady()).rejects.toBe(failure);
+    await expect(core().whenReady()).resolves.toBeUndefined();
+    expect(fetchWasm).toHaveBeenCalledTimes(2);
   });
 });

@@ -3,12 +3,11 @@ import type {
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 
@@ -18,9 +17,10 @@ import { getParentingConfig } from '@repo/engine/nodes';
  */
 async function _unwrapContainer(
   input: UnwrapContainerInput,
+  graph?: SceneGraphLike,
 ): Promise<OperationResult<{ childIds: NodeId[] }>> {
   try {
-    const graph = requireGraph();
+    graph ??= requireGraph();
     const promoted: NodeId[] = [];
     for (const id of input.nodeIds) {
       const node = graph.getNode(id);
@@ -53,9 +53,9 @@ async function _unwrapContainer(
  */
 export async function unwrapContainer(
   input: UnwrapContainerInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ childIds: NodeId[] }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -65,7 +65,7 @@ export async function unwrapContainer(
   return executeOperationAction(
     doc,
     'Ungroup',
-    () => _unwrapContainer(input),
+    () => _unwrapContainer(input, context?.graph),
     context,
   );
 }

@@ -22,9 +22,10 @@ interface EditorTabsValue {
   controller: ReturnType<typeof createEditorTabs>;
   createCanvas: (
     workspaceId: string,
-    pageId: string,
+    pageId: string | undefined,
     title: string,
     reference?: StoredWorkspaceRef,
+    paneId?: string,
   ) => EditorPaneContent | null;
   createBrowser: (
     paneId: string,

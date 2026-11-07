@@ -17,10 +17,7 @@ import { useTabPaletteShortcut } from '@/features/editor/core/hooks/useTabPalett
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceCanvasDocument } from '@/features/editor/core/workspace/WorkspaceCanvasDocument';
-import {
-  subscribeTabPalette,
-  type TabPaletteTarget,
-} from '@/features/editor/core/editor-tabs/tabPalette';
+import { subscribeTabPalette } from '@/features/editor/core/editor-tabs/tabPalette';
 import { TabPaletteRow } from './TabPaletteRow';
 
 /** The editor's floating surface — the toolbar's fill, shadow and the
@@ -32,24 +29,12 @@ const TAB_PALETTE_SURFACE_STYLE: CSSProperties = {
 };
 
 export function TabPalette() {
-  const [target, setTarget] = useState<TabPaletteTarget | null>(null);
+  const [open, setOpen] = useState(false);
   useTabPaletteShortcut();
-  useMountEffect(() => subscribeTabPalette(setTarget));
-  return target ? (
-    <OpenTabPalette
-      key={target}
-      target={target}
-      onClose={() => setTarget(null)}
-    />
-  ) : null;
+  useMountEffect(() => subscribeTabPalette(() => setOpen(true)));
+  return open ? <OpenTabPalette onClose={() => setOpen(false)} /> : null;
 }
-function OpenTabPalette({
-  target,
-  onClose,
-}: {
-  target: TabPaletteTarget;
-  onClose(): void;
-}) {
+function OpenTabPalette({ onClose }: { onClose(): void }) {
   const [mode, setMode] = useState<TabPaletteMode>({ kind: 'start' });
   const actions = useEditorTabActions();
   const doc = useWorkspaceDoc();
@@ -79,7 +64,6 @@ function OpenTabPalette({
       }
     : undefined;
   const props = {
-    target,
     mode,
     onMode: setMode,
     onClose,
@@ -116,7 +100,7 @@ function OpenTabPalette({
       open
       onClose={onClose}
       closeOnOutsideClick
-      ariaLabel={target === 'main' ? 'Open a tab' : 'Open a side view'}
+      ariaLabel='Open a tab'
       className='w-[min(520px,var(--tab-palette-available-width,calc(100vw-32px)))] overflow-hidden'
       surface='bare'
       style={TAB_PALETTE_SURFACE_STYLE}

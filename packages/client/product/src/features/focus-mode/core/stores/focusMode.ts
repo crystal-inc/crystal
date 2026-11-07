@@ -28,16 +28,14 @@ export interface FocusModeActions {
 }
 
 /** The current workspace's remembered device; an unknown stored value is `'full'`. */
-function preferredDevice(): FocusDeviceId {
+function preferredDevice(doc: WorkspaceDoc | null): FocusDeviceId {
   const stored =
-    useCanvasPreferencesStore.getState().focusDevices[
-      getCurrentDoc()?.id ?? ''
-    ];
+    useCanvasPreferencesStore.getState().focusDevices[doc?.id ?? ''];
   return isFocusDeviceId(stored) ? stored : 'full';
 }
 
-export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
-  (set, get) => ({
+export function createFocusModeStore(getDocument: () => WorkspaceDoc | null) {
+  return create<FocusModeState & FocusModeActions>()((set, get) => ({
     frameId: null,
     device: 'full',
     customWidth: null,
@@ -46,7 +44,7 @@ export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
       set({
         frameId,
         history: [],
-        device: preferredDevice(),
+        device: preferredDevice(getDocument()),
         customWidth: null,
       }),
     // The device stays: it is the reader's choice, not part of the session.
@@ -66,7 +64,7 @@ export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
     },
     setDevice: (device) => {
       set({ device, customWidth: null });
-      const doc = getCurrentDoc();
+      const doc = getDocument();
       if (doc)
         useCanvasPreferencesStore.getState().setFocusDevice(doc.id, device);
     },
@@ -79,8 +77,10 @@ export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
       const customWidth = normalizeFocusWidth(width);
       if (customWidth !== null) set({ customWidth });
     },
-  }),
-);
+  }));
+}
+
+export const useFocusModeStore = createFocusModeStore(getCurrentDoc);
 
 /**
  * Ties Focus mode to the document an editor mounted. While installed, a

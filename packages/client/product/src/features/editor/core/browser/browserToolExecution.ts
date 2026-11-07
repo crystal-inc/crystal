@@ -15,12 +15,17 @@ import {
 } from '@/platform/BrowserHost';
 
 interface BrowserEditor {
+  readonly tabsOwned: boolean;
+  getWorkspaceKey(): string | undefined;
+  getPaneWorkspaceKey(pane: EditorPane): string | undefined;
   getPanes(): readonly EditorPane[];
   getAnchor(): string | null;
   getMainAnchor(): string | null;
   getMaximizedPaneId?(): string | null;
   getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
+  openBrowserSpace(content: EditorPaneContent): boolean;
+  revealSpaceView(viewId: string): boolean;
   show(paneId: string): void;
   select(viewId: string): void;
 }
@@ -33,33 +38,41 @@ export function createBrowserToolExecution(deps: {
   create(url: string, viewId: string): EditorPaneContent | null;
   assertAccess(): void;
 }): BrowserExecute {
-  const pagePrefix = pageEditorSpaceAnchor(deps.workspaceKey, '');
+  const { editor, workspaceId, workspaceKey } = deps;
+  const pagePrefix = pageEditorSpaceAnchor(workspaceKey, '');
   const tabs = () =>
-    deps.editor
+    editor
       .getPanes()
+      .filter(
+        (pane) =>
+          !editor.tabsOwned ||
+          editor.getPaneWorkspaceKey(pane) === workspaceKey,
+      )
       .flatMap((pane) =>
         pane.tabs.filter(
           (tab) =>
-            tab.adapter.browser?.workspaceId === deps.workspaceId &&
+            tab.adapter.browser?.workspaceId === workspaceId &&
             !tab.adapter.signal.aborted,
         ),
       );
+  const paneFor = (tab: EditorPaneContent) =>
+    editor.getPanes().find((pane) => pane.tabs.includes(tab));
+  const isCurrentPane = (pane: EditorPane) =>
+    pane.anchor === null ||
+    pane.anchor ===
+      (pane.id === 'main' ? editor.getMainAnchor() : editor.getAnchor());
   const page = (tab: EditorPaneContent): BrowserPage => {
     const browser = tab.adapter.browser!;
     const state = browser.getSnapshot();
     const viewId = tab.adapter.descriptor.viewId;
-    const pane = deps.editor.getPanes().find((pane) => pane.tabs.includes(tab));
+    const pane = paneFor(tab);
     const selected = pane?.activeViewId === viewId;
-    const anchor =
-      pane?.id === 'main'
-        ? deps.editor.getMainAnchor()
-        : deps.editor.getAnchor();
-    const maximizedPaneId = deps.editor.getMaximizedPaneId?.() ?? null;
+    const maximizedPaneId = editor.getMaximizedPaneId?.() ?? null;
     const visible =
       !!pane &&
       selected &&
       !pane.hidden &&
-      (pane.anchor === null || pane.anchor === anchor) &&
+      isCurrentPane(pane) &&
       (maximizedPaneId === null || maximizedPaneId === pane.id);
     return {
       viewId: tab.adapter.descriptor.viewId,
@@ -68,7 +81,7 @@ export function createBrowserToolExecution(deps: {
       loading: state.loading,
       selected,
       visible,
-      focused: visible && deps.editor.getFocusedViewId?.() === viewId,
+      focused: visible && editor.getFocusedViewId?.() === viewId,
       ...(browser.codeProject ? { codeProject: browser.codeProject } : {}),
     };
   };
@@ -81,11 +94,14 @@ export function createBrowserToolExecution(deps: {
     const guard = () => {
       bounded.throwIfAborted();
       deps.assertAccess();
-      const anchor = deps.editor.getMainAnchor();
-      const ownedBrowserAnchor = tabs().some(
-        (tab) => anchor === `browser:${tab.adapter.descriptor.viewId}`,
-      );
-      if (!anchor?.startsWith(pagePrefix) && !ownedBrowserAnchor)
+      const anchor = editor.getMainAnchor();
+      const owned = editor.tabsOwned
+        ? editor.getWorkspaceKey() === workspaceKey
+        : anchor?.startsWith(pagePrefix) ||
+          tabs().some(
+            (tab) => anchor === `browser:${tab.adapter.descriptor.viewId}`,
+          );
+      if (!owned)
         throw new Error(
           'workspace-unavailable: open this workspace before using browser',
         );
@@ -107,8 +123,18 @@ export function createBrowserToolExecution(deps: {
         throw new Error(
           'browser-unavailable: embedded browsing is unavailable on this platform',
         );
-      guard();
-      deps.editor.open(tab);
+      try {
+        guard();
+        if (editor.tabsOwned) {
+          if (!editor.openBrowserSpace(tab))
+            throw new Error(
+              'browser-unavailable: could not open a Browser Space',
+            );
+        } else editor.open(tab);
+      } catch (error) {
+        tab.close();
+        throw error;
+      }
       created = true;
     }
     if (!tab?.adapter.browser)
@@ -158,8 +184,13 @@ export function createBrowserToolExecution(deps: {
           }, maxWaitMs);
         done();
       });
-    deps.editor.show(owned.adapter.descriptor.paneId);
-    deps.editor.select(id);
+    if (!editor.revealSpaceView(id)) {
+      const pane = paneFor(owned);
+      if (!pane || !isCurrentPane(pane))
+        throw new Error('browser-unavailable: could not show this browser tab');
+      editor.show(pane.id);
+      editor.select(id);
+    }
     await wait(() => browser.getSession() !== null);
     const session: BrowserSession = browser.getSession()!;
     await until(session.readiness);

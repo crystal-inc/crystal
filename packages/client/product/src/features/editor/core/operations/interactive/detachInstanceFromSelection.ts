@@ -1,6 +1,7 @@
 import type { NodeId } from '@repo/engine/nodes';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import type { CanvasSession } from '../../workspace/canvasSession';
+import { readCanvasSelectionOperation } from './canvasSelectionOperation';
 import {
   DETACH_FAILED_MESSAGE,
   detachInstances,
@@ -18,15 +19,17 @@ import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/
  * with it. It reports that failure rather than rejecting — the shortcut
  * dispatcher does not await this call, so a rejection would go unhandled.
  */
-export async function detachInstanceFromSelection(): Promise<void> {
-  const selectedIds = eligibleSceneSelectionNodeIds(
-    useSelectionStore.getState().selection,
-  );
+export async function detachInstanceFromSelection(
+  canvas?: CanvasSession,
+): Promise<void> {
+  const source = readCanvasSelectionOperation(canvas);
+  if (!source) return;
+  const selectedIds = eligibleSceneSelectionNodeIds(source.selection);
   if (!selectedIds || selectedIds.size === 0) return;
-
-  const result = await detachInstances({
-    instanceIds: [...selectedIds] as NodeId[],
-  });
+  const result = await detachInstances(
+    { instanceIds: [...selectedIds] as NodeId[] },
+    source.context,
+  );
   // A keystroke has no other channel: nothing on screen moved, so a silent
   // failure is indistinguishable from a shortcut that never fired.
   if (!result.ok) notify(DETACH_FAILED_MESSAGE, { severity: 'error' });

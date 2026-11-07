@@ -32,12 +32,18 @@ describe('DragManager', () => {
     element.remove();
   });
 
-  it('cancels an active pointer drag on Escape and ignores the later pointerup', () => {
+  it('cancels an active pointer drag on Escape and consumes its release click', () => {
     const onDragEnd = vi.fn();
     const manager = new DragManager({ activationDistance: 0, onDragEnd });
     const element = document.createElement('div');
     document.body.append(element);
     const unregister = manager.register('source', element);
+    const onClick = vi.fn();
+    element.addEventListener('click', onClick);
+    const click = (detail: number) =>
+      element.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail }),
+      );
 
     element.dispatchEvent(
       new MouseEvent('pointerdown', { button: 0, clientX: 0, clientY: 0 }),
@@ -51,7 +57,12 @@ describe('DragManager', () => {
       cancelable: true,
     });
     window.dispatchEvent(escape);
+    // Keyboard activation can still happen before the pointer is released.
+    click(0);
+    expect(onClick).toHaveBeenCalledOnce();
     window.dispatchEvent(new MouseEvent('pointerup'));
+    click(1);
+    expect(onClick).toHaveBeenCalledOnce();
 
     expect(escape.defaultPrevented).toBe(true);
     expect(onDragEnd).toHaveBeenCalledOnce();
@@ -60,6 +71,10 @@ describe('DragManager', () => {
       groupIds: ['source'],
       canceled: true,
     });
+    element.dispatchEvent(new MouseEvent('pointerdown', { button: 0 }));
+    window.dispatchEvent(new MouseEvent('pointerup'));
+    click(1);
+    expect(onClick).toHaveBeenCalledTimes(2);
 
     unregister();
     manager.destroy();

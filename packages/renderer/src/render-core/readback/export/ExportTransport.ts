@@ -1,4 +1,5 @@
 import type { RasterExportGeometry } from '@repo/engine/export';
+import type { RasterExportFormat } from './types';
 
 export type ExportRequest =
   | {
@@ -26,6 +27,7 @@ export type ExportRequest =
       readonly height: number;
       readonly dpr: number;
       readonly background: number;
+      readonly format?: RasterExportFormat;
     }
   | {
       readonly kind: 'pdf';

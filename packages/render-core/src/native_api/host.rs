@@ -10,7 +10,7 @@ use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
 
 use crate::render::engine::{
-    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest, SelectionExportRequest,
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportFormat, RegionExportRequest, SelectionExportRequest,
 };
 use crate::render::Viewport;
 #[cfg(debug_assertions)]
@@ -853,8 +853,17 @@ impl RenderHost {
         &self,
         request: RegionExportRequest,
     ) -> Result<ExportTicket, HostDead> {
+        self.begin_region_export_with_format(request, RegionExportFormat::Jpeg)
+    }
+
+    pub fn begin_region_export_with_format(
+        &self,
+        request: RegionExportRequest,
+        format: RegionExportFormat,
+    ) -> Result<ExportTicket, HostDead> {
         self.begin_export(|accepted, outcome| Msg::ExportRegion {
             request,
+            format,
             accepted,
             outcome,
         })

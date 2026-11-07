@@ -12,6 +12,12 @@ export interface CanvasResourceDescriptor extends EditorResourceDescriptor {
   readonly reference?: StoredWorkspaceRef;
   readonly pageId?: string;
 }
+export function canvasPageResource(resource: EditorResourceDescriptor) {
+  if (resource.kind !== 'canvas') return;
+  const canvas = resource as CanvasResourceDescriptor;
+  if (canvas.pageId !== undefined) return { ...canvas, pageId: canvas.pageId };
+}
+
 export interface EditorViewDescriptor<
   Resource extends EditorResourceDescriptor = EditorResourceDescriptor,
 > {
@@ -32,6 +38,9 @@ export interface EditorContentAdapter {
     readonly codeProject?: { readonly id: string; readonly name: string };
     getSnapshot(): import('@/platform/BrowserHost').BrowserState;
     getSession(): import('@/platform/BrowserHost').BrowserSession | null;
+    refreshPreview?(
+      document: import('@/platform/BrowserHost').BrowserHtmlDocument,
+    ): void;
     subscribe(listener: () => void): () => void;
   };
   /** Type-specific restorable UI payload; the container never interprets its contents. */
@@ -100,6 +109,12 @@ export function createEditorSpace() {
     },
     focus,
     getView: (id: string) => views.get(id),
+    getFocusedCanvasSession: () => {
+      const view = views.get(focusedViewId ?? '');
+      return !view || view.signal.aborted
+        ? null
+        : (view.canvasSession?.() ?? null);
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
