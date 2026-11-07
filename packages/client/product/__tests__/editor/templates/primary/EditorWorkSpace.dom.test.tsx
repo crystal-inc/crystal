@@ -1115,7 +1115,7 @@ describe('editor work space', () => {
               'translate(180px, -36px) scale(0.07142857142857142, 0.05)',
           }),
         ]),
-        expect.objectContaining({ duration: 80 }),
+        expect.objectContaining({ duration: 300 }),
       );
     } finally {
       bounds.mockRestore();
