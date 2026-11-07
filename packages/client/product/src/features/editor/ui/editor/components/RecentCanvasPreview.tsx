@@ -2,7 +2,10 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getPrimaryContent } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { effectivePageCanvasBackground } from '@/features/editor/core/pages/pageCanvasBackground';
@@ -38,17 +41,17 @@ export function RecentCanvasPreview({
   const page = doc.getPage(pageId);
   const hasContent = !!page?.sceneGraph.getRootIds().length;
   const background = effectivePageCanvasBackground(page, defaultBackground);
-  const color =
-    format === 'png'
-      ? '#ffffff'
-      : resolveWorkSurfaceColor(background.color, theme);
+  const color = resolveWorkSurfaceColor(
+    format === 'png' ? DEFAULT_WORK_SURFACE_COLOR : background.color,
+    theme,
+  );
   const stored = hasContent ? previews.get(pageId)?.url : undefined;
   const previewKey = [
     'recent-canvas-preview',
     key,
     pageId,
     format,
-    color,
+    format === 'png' ? 'transparent' : color,
   ] as const;
 
   // The catalog stores opaque JPEGs. Alpha previews have their own cache entry.
@@ -103,7 +106,7 @@ export function RecentCanvasPreview({
         ...(format === 'png'
           ? {
               backgroundImage:
-                'radial-gradient(circle, #d9d9d9 0.8px, transparent 1px)',
+                'radial-gradient(circle, color-mix(in srgb, currentColor 16%, transparent) 0.8px, transparent 1px)',
               backgroundSize: '17px 17px',
               backgroundPosition: 'center',
             }
