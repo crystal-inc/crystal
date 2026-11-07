@@ -39,6 +39,7 @@ import {
   DEFAULT_WORK_SURFACE_COLOR,
   DARK_WORK_SURFACE_COLOR,
 } from '@/shared/work-surface';
+import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import {
   documents,
   fixture,
@@ -1533,9 +1534,18 @@ it.each([1, 2, 3])(
     fireEvent.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
     fireEvent.click(within(pane(1)).getByRole('button', { name: 'Sketches' }));
     const panes = Array.from({ length: count }, (_, index) => pane(index + 1));
+    const designPanelStyle = within(panes[0]!).getByRole('tabpanel').style;
 
     fireEvent.click(screen.getByRole('button', { name: 'Code' }));
     const preview = screen.getByRole('region', { name: 'Space preview' });
+    const shellTray = document.querySelector('[data-pane-tray]');
+    expect(shellTray).not.toBeNull();
+    expect(preview.contains(shellTray)).toBe(false);
+    const app = within(screen.getByRole('region', { name: 'App pane' }));
+    const appPanel = app.getByRole('tabpanel');
+    expect(appPanel.style.borderRadius).toBe(designPanelStyle.borderRadius);
+    expect(appPanel.style.boxShadow).toBe(designPanelStyle.boxShadow);
+    expect(appPanel.parentElement?.style.backgroundColor).toBe(PANE_TRAY_FILL);
     const getPanes = () => [
       ...preview.querySelectorAll('[data-panel-space-pane]'),
     ];
