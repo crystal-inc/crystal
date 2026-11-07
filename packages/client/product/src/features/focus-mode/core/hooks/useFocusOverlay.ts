@@ -244,6 +244,7 @@ function liveRect(
   hasSession: boolean,
   frameId: string,
   device: FocusDeviceId,
+  customWidth: number | null,
 ): { rect: FocusOverlayRect | null; origin: Point } {
   const { originX, originY } = ports.viewportSize.getState();
   const origin = containingOrigin(hasSession, originX, originY);
@@ -259,7 +260,7 @@ function liveRect(
           device,
           { x, y, scale },
           origin,
-          useFocusModeStore.getState().customWidth,
+          customWidth,
         )
       : null,
   };
@@ -349,6 +350,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
     : null;
 
   const binding = session?.binding;
+  const focusMode = session?.focusMode ?? useFocusModeStore;
   const attachTwin = useCallback(
     (element: HTMLIFrameElement | null) => {
       const page = pageId === undefined ? undefined : doc.getPage(pageId);
@@ -378,17 +380,24 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
         viewport: ports.viewport,
         // Reads the live rect, so a pan or zoom between twin events is respected.
         toCanvas: (twinX, twinY) => {
-          const live = liveRect(doc, ports, hasSession, frameId, device);
+          const live = liveRect(
+            doc,
+            ports,
+            hasSession,
+            frameId,
+            device,
+            focusMode.getState().customWidth,
+          );
           return live.rect
             ? twinPointToCanvas(live.rect, live.origin, twinX, twinY)
             : { x: twinX, y: twinY };
         },
         binding,
-        onExit: () => useFocusModeStore.getState().exit(),
+        onExit: () => focusMode.getState().exit(),
         // The twin is keyed on the frame, so a store change remounts it on the
         // new target; the device carries over (the store keeps it).
         onNavigate: (target) => {
-          useFocusModeStore.getState().navigate(target);
+          focusMode.getState().navigate(target);
           focusOn(target);
         },
         onSelect: (target) => setSelection([target]),
@@ -399,17 +408,27 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
         onInspect: setInspectView,
         onPanHold: setTwinPanHold,
         onBack: () => {
-          const store = useFocusModeStore.getState();
+          const store = focusMode.getState();
           if (store.history.length === 0) return;
           store.back();
-          const target = useFocusModeStore.getState().frameId;
+          const target = focusMode.getState().frameId;
           if (target !== null) focusOn(target);
         },
       });
       twin.start();
       return () => twin.dispose();
     },
-    [doc, pageId, frameId, device, ports, hasSession, binding, setSelection],
+    [
+      doc,
+      pageId,
+      frameId,
+      device,
+      ports,
+      hasSession,
+      binding,
+      focusMode,
+      setSelection,
+    ],
   );
 
   const actions = useMemo<FocusOverlayModel['actions']>(

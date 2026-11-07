@@ -21,7 +21,7 @@ import type { PreviewHostLease } from './PreviewHostLease';
 import type {
   PreviewRenderResult,
   PreviewResources,
-  WorkspacePreviewRenderInput,
+  PreviewRenderInput,
 } from './types';
 import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
@@ -72,7 +72,7 @@ export interface RenderWorkspacePreviewJobDependencies {
 }
 
 export interface RenderWorkspacePreviewJobOptions {
-  input: WorkspacePreviewRenderInput;
+  input: PreviewRenderInput;
   dependencies: RenderWorkspacePreviewJobDependencies;
   hostLease: PreviewHostLease;
   signal: AbortSignal;
@@ -83,7 +83,9 @@ export async function renderWorkspacePreviewJob({
   dependencies,
   hostLease,
   signal,
-}: RenderWorkspacePreviewJobOptions): Promise<PreviewRenderResult> {
+}: RenderWorkspacePreviewJobOptions): Promise<
+  PreviewRenderResult<'image/jpeg' | 'image/png'>
+> {
   let clone: PreviewClone | null = null;
   let hasPrimaryError = false;
   try {
@@ -116,6 +118,7 @@ export async function renderWorkspacePreviewJob({
       page,
       framing: input,
       background: input.background,
+      format: input.format,
       dependencies,
       hostLease,
       signal,
@@ -148,6 +151,7 @@ export interface RenderPreviewPageOptions {
   page: WorkspacePage;
   framing: WorkspacePreviewFraming;
   background: string;
+  format?: PreviewRenderInput['format'];
   dependencies: Pick<
     RenderWorkspacePreviewJobDependencies,
     | 'createLocalScene'
@@ -162,18 +166,27 @@ export interface RenderPreviewPageOptions {
 
 /**
  * Render one page of an open document through a leased host: serialize it,
- * push its resources, frame it and export the region as a JPEG. The document
+ * push its resources, frame it and export the region. The document
  * is the caller's and outlives the call.
  */
+export function renderPreviewPage(
+  options: RenderPreviewPageOptions & { format?: 'jpg' },
+): Promise<PreviewRenderResult>;
+export function renderPreviewPage(
+  options: RenderPreviewPageOptions,
+): Promise<PreviewRenderResult<'image/jpeg' | 'image/png'>>;
 export async function renderPreviewPage({
   document,
   page,
   framing,
   background,
+  format,
   dependencies,
   hostLease,
   signal,
-}: RenderPreviewPageOptions): Promise<PreviewRenderResult> {
+}: RenderPreviewPageOptions): Promise<
+  PreviewRenderResult<'image/jpeg' | 'image/png'>
+> {
   let serializer: PreviewSerializer | null = null;
   let hasPrimaryError = false;
   try {
@@ -241,7 +254,8 @@ export async function renderPreviewPage({
         width: framing.width,
         height: framing.height,
         dpr: 1,
-        background: cssToRgb24(background),
+        background: format === 'png' ? 0 : cssToRgb24(background),
+        format,
       },
       signal,
     });

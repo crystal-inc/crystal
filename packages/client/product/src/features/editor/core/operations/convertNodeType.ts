@@ -2,12 +2,11 @@ import type {
   ConvertNodeTypeInput,
   OperationResult,
 } from '@repo/workspace/operations';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  executeOperationAction,
-  type WorkspaceOperationContext,
-} from '@/features/editor/core/workspace/workspaceOperationContext';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import {
   convertNodeType as engineConvertNodeType,
   canConvertNodeType,
@@ -19,9 +18,10 @@ import {
  */
 async function _convertNodeType(
   input: ConvertNodeTypeInput,
+  graph?: SceneGraphLike,
 ): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    graph ??= requireGraph();
     // Atomicity: pre-validate every id before mutating. Surface ops return
     // OperationResult rather than throw, so a mid-loop `return { ok: false }`
     // would NOT trigger the atomic's rollback — `attachAtomic` would see a
@@ -62,9 +62,9 @@ async function _convertNodeType(
  */
 export async function convertNodeType(
   input: ConvertNodeTypeInput,
-  context?: WorkspaceOperationContext,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -74,7 +74,7 @@ export async function convertNodeType(
   return executeOperationAction(
     doc,
     'Convert type',
-    () => _convertNodeType(input),
+    () => _convertNodeType(input, context?.graph),
     context,
   );
 }

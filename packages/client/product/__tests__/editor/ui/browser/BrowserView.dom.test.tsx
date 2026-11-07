@@ -10,13 +10,25 @@ import type {
 } from '@/platform/BrowserHost';
 import { getClientHost } from '@/platform';
 import type { BrowserContentRequest } from '@/features/editor/core/browser/browserContent';
+import { useMountEffect } from '@repo/shared/react';
+import { OverlayProvider } from '@repo/ui-kit/overlays';
+import {
+  EditorTabsProvider,
+  useEditorTabsOwner,
+} from '@/features/editor/core/hooks/useEditorTabs';
+import {
+  EditorSpaceProvider,
+  useEditorSpace,
+} from '@/features/editor/core/workspace/EditorSpaceContext';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import type { EditorViewDescriptor } from '@/features/editor/core/editor-space/editorSpace';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import {
   browserCaptureRequest,
   captureFromBrowser,
 } from '@/features/editor/core/browser/captureFromBrowser';
-import { browserCaptureTarget } from '@/features/editor/core/browser/browserCaptureTarget';
 import { insertCapturedLayers } from '@/features/editor/core/operations/insertCapturedLayers';
 import {
   beginClipboardCopy,
@@ -34,9 +46,6 @@ vi.mock(
     captureFromBrowser: vi.fn(),
   }),
 );
-vi.mock('@/features/editor/core/browser/browserCaptureTarget', () => ({
-  browserCaptureTarget: vi.fn(),
-}));
 vi.mock('@/features/editor/core/operations/insertCapturedLayers', () => ({
   insertCapturedLayers: vi.fn(),
 }));
@@ -47,7 +56,6 @@ vi.mock('@/features/editor/core/clipboard/importedClipboardSnapshot', () => ({
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 
 const capture = vi.mocked(captureFromBrowser);
-const target = vi.mocked(browserCaptureTarget);
 const insert = vi.mocked(insertCapturedLayers);
 const begin = vi.mocked(beginClipboardCopy);
 const copy = vi.mocked(copyCapturedLayers);
@@ -58,7 +66,6 @@ const IR = {
   assets: new Map(),
   warnings: [],
 } as unknown as SourceImportIR;
-const CANVAS = { canvas: true } as unknown as CanvasSession;
 const PICKED: PickedElement = {
   name: 'Get started',
   tag: 'button',
@@ -139,21 +146,35 @@ function fakeSession(overrides: Partial<BrowserState>) {
   } satisfies BrowserSession;
   /** What the native host does when the in-page pill is pressed. */
   const press = (action: BrowserPickerAction) =>
-    act(() => {
+    act(async () => {
       for (const listener of actionListeners) listener(action);
     });
   return { session, press, actionListeners };
 }
 
 /** The content request a tab owner hands the view, over one fake engine session. */
-async function renderBrowser(overrides: Partial<BrowserState>) {
+async function renderBrowser(
+  overrides: Partial<BrowserState>,
+  { managed = false } = {},
+) {
   const { session, press, actionListeners } = fakeSession(overrides);
   const navigate = vi.fn(async (_target: unknown) => true);
   const runtime = { session, sessionId: 'session-1' };
+  const descriptor: EditorViewDescriptor = {
+    viewId: 'browser-1',
+    paneId: managed ? 'space-1' : 'side',
+    resource: { kind: 'browser', key: 'browser-1' },
+  };
+  const controller = new AbortController();
   const request = {
-    adapter: {},
-    descriptor: { viewId: 'browser-1' },
-    signal: new AbortController().signal,
+    adapter: {
+      descriptor,
+      signal: controller.signal,
+      commands: {},
+      release() {},
+    },
+    descriptor,
+    signal: controller.signal,
     getRuntimeSnapshot: () => runtime,
     getSnapshot: session.getSnapshot,
     subscribe: () => () => {},
@@ -162,8 +183,88 @@ async function renderBrowser(overrides: Partial<BrowserState>) {
     retry: async () => {},
     subscribeFocusAddress: () => () => {},
   } as unknown as BrowserContentRequest;
-  const rendered = await renderWithDoc(<BrowserView request={request} />);
-  return { ...rendered, session, press, actionListeners, navigate };
+  const mountCanvas = (
+    doc: ReturnType<typeof useWorkspaceDoc>,
+    editor: NonNullable<ReturnType<typeof useEditorSpace>>,
+    viewId: string,
+    paneId: string,
+    pageId: string,
+  ) => {
+    const canvas = createPageCanvasSession(
+      doc,
+      doc.getPage(pageId)!,
+      { viewId, paneId, resource: { kind: 'canvas', key: pageId } },
+      () => true,
+    );
+    const unregister = editor.space.register(canvas.session.content);
+    return { ...canvas, unregister };
+  };
+  const mounted: {
+    editor?: NonNullable<ReturnType<typeof useEditorSpace>>;
+    main?: CanvasSession;
+  } = {};
+  function Harness() {
+    const current = useEditorSpace()!;
+    const doc = useWorkspaceDoc();
+    const tabs = useEditorTabsOwner();
+    useMountEffect(() => {
+      mounted.editor = current;
+      const pageId = doc.getPages()[0]!.id;
+      const main = mountCanvas(doc, current, 'main-canvas', 'main', pageId);
+      mounted.main = main.session;
+      if (managed) {
+        tabs.controller.openSpace({
+          kind: 'canvas',
+          workspaceId: doc.id,
+          pageId,
+        });
+        current.open({
+          adapter: request.adapter,
+          render: null,
+          close: () => controller.abort(),
+        });
+      }
+      return () => {
+        main.unregister();
+        main.close();
+      };
+    });
+    return <BrowserView request={request} />;
+  }
+  const rendered = await renderWithDoc(
+    <OverlayProvider>
+      <EditorTabsProvider
+        ownerId={crypto.randomUUID()}
+        createBrowser={() => null}
+        createCanvas={() => null}
+      >
+        <EditorSpaceProvider>
+          <Harness />
+        </EditorSpaceProvider>
+      </EditorTabsProvider>
+    </OverlayProvider>,
+  );
+  return {
+    ...rendered,
+    session,
+    press,
+    actionListeners,
+    navigate,
+    main: mounted.main!,
+    openCanvas(viewId: string, paneId: string, pageId: string) {
+      const current = mounted.editor!;
+      const canvas = mountCanvas(rendered.doc, current, viewId, paneId, pageId);
+      current.open({
+        adapter: canvas.session.content,
+        render: null,
+        close: () => {
+          canvas.unregister();
+          canvas.close();
+        },
+      });
+      return canvas.session;
+    },
+  };
 }
 
 it('shows the feature list before any page is open', async () => {
@@ -226,6 +327,38 @@ it('publishes pending browser geometry when its window becomes hidden', async ()
   );
 });
 
+it('tracks and clears a moving panel cutout without resizing the Browser', async () => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const { session } = await renderBrowser({ url: 'https://ex.com' });
+  const overlay = document.createElement('div');
+  overlay.setAttribute('data-browser-animated-overlay', '');
+  overlay.style.pointerEvents = 'none';
+  const bounds = vi
+    .spyOn(overlay, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 20, 420, 500));
+  const expectCutout = (width: number) =>
+    expect(session.updateView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: PANE.width, height: PANE.height }),
+      true,
+      [expect.objectContaining({ kind: 'cutout', interactive: false, width })],
+    );
+  document.body.append(overlay);
+  try {
+    await waitFor(() => expectCutout(420));
+    bounds.mockReturnValue(new DOMRect(30, 20, 240, 300));
+    await waitFor(() => expectCutout(240));
+  } finally {
+    overlay.remove();
+  }
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: PANE.width, height: PANE.height }),
+      true,
+      [],
+    ),
+  );
+});
+
 it('toggles select mode from the toolbar', async () => {
   const { user, session } = await renderBrowser({
     url: 'https://ex.com',
@@ -256,8 +389,7 @@ it('inserts the selection at the pane size when the page pill asks', async () =>
     name: 'Get started',
     warnings: [],
   });
-  target.mockReturnValue(CANVAS);
-  const { press } = await renderBrowser({
+  const { press, main } = await renderBrowser({
     url: 'https://ex.com',
     selection: PICKED,
   });
@@ -267,7 +399,7 @@ it('inserts the selection at the pane size when the page pill asks', async () =>
   );
   expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
   expect(capture.mock.calls[0]![1].selection).toEqual(PICKED);
-  expect(insert).toHaveBeenCalledWith(CANVAS, IR);
+  expect(insert).toHaveBeenCalledWith(main, IR);
 });
 
 it('keeps the pill busy for the whole insert, from capture through the editor insert', async () => {
@@ -280,7 +412,6 @@ it('keeps the pill busy for the whole insert, from capture through the editor in
     order.push('insert');
     return [];
   });
-  target.mockReturnValue(CANVAS);
   const { session, press } = await renderBrowser({
     url: 'https://ex.com',
     selection: PICKED,
@@ -302,7 +433,6 @@ it('says it is still working when a pill press arrives during a capture', async 
           resolve({ ok: true, ir: IR, name: 'Get started', warnings: [] });
       }),
   );
-  target.mockReturnValue(CANVAS);
   const { session, press } = await renderBrowser({
     url: 'https://ex.com',
     selection: PICKED,
@@ -328,7 +458,6 @@ it('marks the pill busy around a pill copy and the toolbar Insert page too', asy
     name: 'Example',
     warnings: [],
   });
-  target.mockReturnValue(CANVAS);
   const { session, press, user } = await renderBrowser({
     url: 'https://ex.com',
     selection: PICKED,
@@ -366,7 +495,6 @@ it('inserts the whole page from the toolbar', async () => {
     name: 'Example',
     warnings: [],
   });
-  target.mockReturnValue(CANVAS);
   const { user } = await renderBrowser({ url: 'https://ex.com' });
   await user.click(screen.getByRole('button', { name: 'Insert page' }));
   await waitFor(() =>
@@ -415,7 +543,6 @@ it('keeps the selection when the element is not on a fresh load', async () => {
     ok: false,
     message: "This element isn't on a fresh load of the page.",
   });
-  target.mockReturnValue(CANVAS);
   const { press, session } = await renderBrowser({
     url: 'https://ex.com',
     selection: PICKED,
@@ -433,7 +560,6 @@ it('keeps the selection when the element is not on a fresh load', async () => {
 
 it('reports a capture that throws', async () => {
   capture.mockRejectedValue(new Error('Too many fonts on this page.'));
-  target.mockReturnValue(CANVAS);
   const { user } = await renderBrowser({ url: 'https://ex.com' });
   await user.click(screen.getByRole('button', { name: 'Insert page' }));
   await waitFor(() =>
@@ -444,23 +570,99 @@ it('reports a capture that throws', async () => {
   expect(insert).not.toHaveBeenCalled();
 });
 
-it('refuses to insert without a canvas', async () => {
+it('offers copy but disables insert when only the hidden Main canvas is open', async () => {
   capture.mockResolvedValue({
     ok: true,
     ir: IR,
     name: 'Example',
     warnings: [],
   });
-  target.mockReturnValue(null);
-  const { user } = await renderBrowser({ url: 'https://ex.com' });
+  const { press } = await renderBrowser(
+    { url: 'https://ex.com', selection: PICKED },
+    { managed: true },
+  );
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Insert page' })
+      .disabled,
+  ).toBe(true);
+  screen.getByTitle(/open an editable canvas.*split/i);
+  await press('insert');
+  expect(capture).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+  await press('copy');
+  await waitFor(() => expect(copy).toHaveBeenCalledWith(IR));
+});
+
+it.each(['page', 'selection'] as const)(
+  'asks for a canvas before capturing the %s when both canvases are visible',
+  async (target) => {
+    capture.mockResolvedValue({
+      ok: true,
+      ir: IR,
+      name: 'Example',
+      warnings: [],
+    });
+    const { doc, openCanvas, press, user } = await renderBrowser(
+      { url: 'https://ex.com', selection: PICKED },
+      { managed: true },
+    );
+    const first = doc.addPage('Design');
+    const second = doc.addPage('Review');
+    let chosen!: CanvasSession;
+    act(() => {
+      openCanvas('design', 'space-2', first);
+      chosen = openCanvas('review', 'space-3', second);
+    });
+
+    const toolbar = screen.getByRole('button', { name: 'Insert page' });
+    expect(toolbar.getAttribute('aria-haspopup')).toBe('dialog');
+    if (target === 'page') await user.click(toolbar);
+    else await press('insert');
+    expect(toolbar.getAttribute('aria-expanded')).toBe('true');
+    const chooser = within(
+      await screen.findByRole('dialog', { name: 'Choose a canvas' }),
+    );
+    const workspace = doc.getWorkspaceMeta().workspaceName;
+    chooser.getByRole('button', { name: `Design, ${workspace}` });
+    expect(capture).not.toHaveBeenCalled();
+    await user.click(
+      chooser.getByRole('button', { name: `Review, ${workspace}` }),
+    );
+    await waitFor(() => expect(insert).toHaveBeenCalledWith(chosen, IR));
+    expect(capture).toHaveBeenCalledWith(...pageCaptureArgs(target));
+  },
+);
+
+it('drops a pending capture when its chosen canvas is replaced in the pane', async () => {
+  let answer!: (out: Awaited<ReturnType<typeof captureFromBrowser>>) => void;
+  capture.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  const { doc, openCanvas, user } = await renderBrowser(
+    { url: 'https://ex.com' },
+    { managed: true },
+  );
+  const first = doc.addPage('Design');
+  const second = doc.addPage('Review');
+  act(() => {
+    openCanvas('design', 'space-2', first);
+  });
   await user.click(screen.getByRole('button', { name: 'Insert page' }));
+  await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
+  act(() => {
+    openCanvas('review', 'space-2', second);
+  });
+
+  answer({ ok: true, ir: IR, name: 'Example', warnings: [] });
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith(
-      'Open a canvas beside the browser to insert.',
+      'The canvas is no longer available. Try inserting again.',
       { severity: 'error' },
     ),
   );
-  expect(capture).not.toHaveBeenCalled();
   expect(insert).not.toHaveBeenCalled();
 });
 
@@ -485,8 +687,7 @@ it('captures the page ahead of the click on a host that can, and inserts that ca
       ? { ok: true, ir: IR, name: 'Example', warnings: [] }
       : { ok: false, message: result.message };
   });
-  target.mockReturnValue(CANVAS);
-  const { user } = await renderBrowser({ url: 'https://ex.com' });
+  const { user, main } = await renderBrowser({ url: 'https://ex.com' });
   await waitFor(() => expect(host.capturePage).toHaveBeenCalledTimes(1), {
     timeout: 3_000,
   });
@@ -496,7 +697,7 @@ it('captures the page ahead of the click on a host that can, and inserts that ca
   );
   // The click was answered by the capture made ahead of it.
   expect(host.capturePage).toHaveBeenCalledTimes(1);
-  expect(insert).toHaveBeenCalledWith(CANVAS, IR);
+  expect(insert).toHaveBeenCalledWith(main, IR);
 });
 
 it('says nothing about a capture the closed tab cancelled', async () => {
@@ -507,7 +708,6 @@ it('says nothing about a capture the closed tab cancelled', async () => {
         answer = resolve;
       }),
   );
-  target.mockReturnValue(CANVAS);
   const { user, unmount } = await renderBrowser({ url: 'https://ex.com' });
   await user.click(screen.getByRole('button', { name: 'Insert page' }));
   await waitFor(() => expect(capture).toHaveBeenCalled());

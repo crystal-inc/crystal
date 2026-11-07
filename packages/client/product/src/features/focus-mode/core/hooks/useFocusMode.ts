@@ -1,3 +1,5 @@
+import { useStore } from 'zustand';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import {
   useFocusModeStore,
   type FocusModeActions,
@@ -10,16 +12,17 @@ import {
  * without subscribing the whole store; the actions are stable.
  */
 export function useFocusMode(): FocusModeState & FocusModeActions {
-  const frameId = useFocusModeStore((state) => state.frameId);
-  const device = useFocusModeStore((state) => state.device);
-  const customWidth = useFocusModeStore((state) => state.customWidth);
-  const history = useFocusModeStore((state) => state.history);
-  const enter = useFocusModeStore((state) => state.enter);
-  const exit = useFocusModeStore((state) => state.exit);
-  const navigate = useFocusModeStore((state) => state.navigate);
-  const back = useFocusModeStore((state) => state.back);
-  const setDevice = useFocusModeStore((state) => state.setDevice);
-  const setCustomWidth = useFocusModeStore((state) => state.setCustomWidth);
+  const focusMode = useOptionalCanvasSession()?.focusMode ?? useFocusModeStore;
+  const frameId = useStore(focusMode, (state) => state.frameId);
+  const device = useStore(focusMode, (state) => state.device);
+  const customWidth = useStore(focusMode, (state) => state.customWidth);
+  const history = useStore(focusMode, (state) => state.history);
+  const enter = useStore(focusMode, (state) => state.enter);
+  const exit = useStore(focusMode, (state) => state.exit);
+  const navigate = useStore(focusMode, (state) => state.navigate);
+  const back = useStore(focusMode, (state) => state.back);
+  const setDevice = useStore(focusMode, (state) => state.setDevice);
+  const setCustomWidth = useStore(focusMode, (state) => state.setCustomWidth);
   return {
     frameId,
     device,

@@ -1,3 +1,5 @@
+export const CANVAS_PLACEMENT_CHANGE = 'canvasplacementchange';
+
 /**
  * Call `moved` whenever a canvas opening is placed somewhere else.
  *
@@ -13,6 +15,24 @@ export function observeOpeningPlacement(
   moved: () => void,
 ): () => void {
   const observer = new MutationObserver(() => moved());
-  observer.observe(opening, { attributes: true, attributeFilter: ['style'] });
-  return () => observer.disconnect();
+  const observe = () => {
+    observer.disconnect();
+    const options = { attributes: true, attributeFilter: ['style'] };
+    observer.observe(opening, options);
+    // The stable canvas opening can move into a new layout box.
+    const pane = opening.parentElement?.closest(
+      '[data-panel-space-pane], [data-canvas-opening]',
+    );
+    if (pane) observer.observe(pane, options);
+  };
+  const placed = () => {
+    observe();
+    moved();
+  };
+  observe();
+  opening.addEventListener(CANVAS_PLACEMENT_CHANGE, placed);
+  return () => {
+    observer.disconnect();
+    opening.removeEventListener(CANVAS_PLACEMENT_CHANGE, placed);
+  };
 }

@@ -2,6 +2,7 @@ import {
   storedWorkspaceRefKey,
   type StoredWorkspaceRef,
 } from '@/features/workspace-runtime/storedWorkspaceRef';
+import { recentViewKey, type RecentEditorView } from './recentEditorViews';
 
 /** A view that can fill Main on its own: a page, or a browser. */
 export type EditorViewResource =
@@ -18,6 +19,7 @@ export type EditorViewResource =
       readonly reference?: StoredWorkspaceRef;
     };
 export type SplitSide = 'left' | 'right';
+export const NEW_SPACE_TITLE = 'New Space';
 /**
  * A split: Main's view (`primary`) on `mainSide`, the second view on the
  * other side. The second view is side-pane content anchored to this tab, so
@@ -28,6 +30,10 @@ export interface EditorSplitResource {
   readonly splitId: string;
   readonly primary: EditorViewResource;
   readonly mainSide: SplitSide;
+  /** The Space owns all of its panes. Primary only keeps the editor in the owning document. */
+  readonly panelSpace?: true;
+  /** Absent on Spaces saved before automatic names followed the active views. */
+  readonly autoTitle?: boolean;
 }
 export type EditorTabResource = EditorViewResource | EditorSplitResource;
 export interface EditorTab {
@@ -47,6 +53,8 @@ export interface EditorTabsSnapshot {
   readonly activeTabId: string | null;
   readonly contextWorkspaceId: string | null;
   readonly contextWorkspaceKey?: string | null;
+  readonly lastPageByWorkspace?: Readonly<Record<string, string>>;
+  readonly recentViews?: Readonly<Record<string, readonly RecentEditorView[]>>;
 }
 /** The document a resource names, by origin; a split names its Main view's. */
 export function editorTabWorkspaceKey(
@@ -101,7 +109,14 @@ export function mainViewResource(tab: EditorTab): EditorViewResource {
 }
 /** The anchor Main's own content belongs to while this tab is active. */
 export function mainViewAnchor(tab: EditorTab) {
-  return resourceAnchor(mainViewResource(tab));
+  return isPanelSpace(tab.resource)
+    ? editorTabAnchor(tab)
+    : resourceAnchor(mainViewResource(tab));
+}
+export function isPanelSpace(
+  resource: EditorTabResource | undefined,
+): resource is EditorSplitResource & { readonly panelSpace: true } {
+  return resource?.kind === 'split' && resource.panelSpace === true;
 }
 export function oppositeSide(side: SplitSide): SplitSide {
   return side === 'left' ? 'right' : 'left';
@@ -168,6 +183,19 @@ export function createEditorTabs(
   const publish = (next: EditorTabsSnapshot, sync = false) => {
     if (!alive) return;
     if (!sync) revision += 1;
+    if (snapshot.activeTabId !== next.activeTabId) {
+      const leaving = snapshot.tabs.find(
+        (tab) => tab.id === snapshot.activeTabId,
+      );
+      if (leaving?.resource.kind === 'canvas')
+        next = {
+          ...next,
+          lastPageByWorkspace: {
+            ...next.lastPageByWorkspace,
+            [editorTabWorkspaceKey(leaving.resource)]: leaving.resource.pageId,
+          },
+        };
+    }
     snapshot = next;
     save(snapshot);
     for (const listener of listeners) listener();
@@ -177,6 +205,24 @@ export function createEditorTabs(
     snapshot.contextWorkspaceKey ?? snapshot.contextWorkspaceId ?? undefined;
   return {
     getSnapshot: () => snapshot,
+    rememberView(workspaceKey: string, view: RecentEditorView) {
+      const previous = snapshot.recentViews?.[workspaceKey] ?? [];
+      const key = recentViewKey(view);
+      const first = previous[0];
+      if (first && recentViewKey(first) === key && first.title === view.title)
+        return;
+      const views = [
+        view,
+        ...previous.filter((entry) => recentViewKey(entry) !== key),
+      ].slice(0, 32);
+      publish(
+        {
+          ...snapshot,
+          recentViews: { ...snapshot.recentViews, [workspaceKey]: views },
+        },
+        true,
+      );
+    },
     attach: () => {
       alive = true;
       return () => {
@@ -312,7 +358,12 @@ export function createEditorTabs(
         });
     },
     /** Opens a new split and activates it. A split is never deduplicated. */
-    openSplit(primary: EditorViewResource, mainSide: SplitSide, title: string) {
+    openSplit(
+      primary: EditorViewResource,
+      mainSide: SplitSide,
+      title: string,
+      panelSpace?: true,
+    ) {
       assertOwnReference(primary);
       const tab: EditorTab = {
         id: crypto.randomUUID(),
@@ -321,6 +372,7 @@ export function createEditorTabs(
           splitId: crypto.randomUUID(),
           primary,
           mainSide,
+          ...(panelSpace ? { panelSpace, autoTitle: true } : {}),
         },
         title,
         openedIn: currentWorkspaceKey(),
@@ -351,6 +403,12 @@ export function createEditorTabs(
       });
       return tab;
     },
+    openSpace(
+      primary: Extract<EditorViewResource, { kind: 'canvas' }>,
+      title = NEW_SPACE_TITLE,
+    ) {
+      return this.openSplit(primary, 'left', title, true);
+    },
     /** Replaces a split's Main view or swaps the side it sits on. */
     updateSplit(
       id: string,
@@ -371,6 +429,9 @@ export function createEditorTabs(
             ...tab.resource,
             primary: patch.primary ?? tab.resource.primary,
             mainSide: patch.mainSide ?? tab.resource.mainSide,
+            ...(tab.resource.panelSpace && patch.title !== undefined
+              ? { autoTitle: false }
+              : {}),
           },
         };
         return updated;
@@ -378,7 +439,7 @@ export function createEditorTabs(
       if (updated) publish({ ...snapshot, tabs });
       return updated as EditorTab | null;
     },
-    close(ids: readonly string[]) {
+    close(ids: readonly string[], preferredTabId?: string) {
       const leaving = new Set(
         tabsClosedBy(snapshot.tabs, ids).map((tab) => tab.id),
       );
@@ -388,6 +449,7 @@ export function createEditorTabs(
       const tabs = snapshot.tabs.filter((tab) => !leaving.has(tab.id));
       // Closing a split returns to the view it showed in Main, when open.
       const closingActive = snapshot.tabs[index];
+      const preferred = tabs.find((tab) => tab.id === preferredTabId);
       const returnTo =
         closingActive?.resource.kind === 'split'
           ? tabs.find((tab) =>
@@ -412,7 +474,7 @@ export function createEditorTabs(
       const activeTabId =
         snapshot.activeTabId && !leaving.has(snapshot.activeTabId)
           ? snapshot.activeTabId
-          : (returnTo?.id ?? neighbour?.id ?? null);
+          : (preferred?.id ?? returnTo?.id ?? neighbour?.id ?? null);
       publish({ ...snapshot, tabs, activeTabId });
       return tabs.find((tab) => tab.id === activeTabId) ?? null;
     },
@@ -433,6 +495,20 @@ export function createEditorTabs(
           return [tab];
         const pageId = main.pageId;
         const page = pages.find((page) => page.id === pageId);
+        if (isPanelSpace(tab.resource)) {
+          const fallback = pages[0];
+          if (page || !fallback) return [tab];
+          changed = true;
+          return [
+            {
+              ...tab,
+              resource: {
+                ...tab.resource,
+                primary: { ...main, pageId: fallback.id },
+              },
+            },
+          ];
+        }
         if (!page) {
           changed = true;
           return [];
@@ -505,7 +581,10 @@ export function createEditorTabs(
       if (id === beforeId) return;
       const tab = snapshot.tabs.find((tab) => tab.id === id);
       if (!tab) return;
-      if (beforeId !== null && !snapshot.tabs.some((tab) => tab.id === beforeId))
+      if (
+        beforeId !== null &&
+        !snapshot.tabs.some((tab) => tab.id === beforeId)
+      )
         return;
       const tabs = snapshot.tabs.filter((tab) => tab.id !== id);
       tabs.splice(

@@ -7,7 +7,6 @@ import {
   useFocusOverlay,
   type FocusInspectShape,
 } from '../core/hooks/useFocusOverlay';
-import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import {
   FocusOverlayContext,
@@ -334,14 +333,12 @@ function Bar({ children }: { children: ReactNode }) {
 /**
  * Focus mode on the canvas: the selected top-level frame's live twin in place,
  * the dimmed canvas around it and the Focus bar. Renders nothing outside Focus,
- * without a scene, and on a side (non-main) canvas.
+ * or without a scene.
  */
 export function FocusOverlay() {
   const { frameId } = useFocusMode();
-  const session = useOptionalCanvasSession();
   const graph = useSceneGraph();
-  if (frameId === null || session?.main === false || graph === null)
-    return null;
+  if (frameId === null || graph === null) return null;
   return (
     <FocusOverlay.Root frameId={frameId}>
       <FocusOverlay.Catcher />

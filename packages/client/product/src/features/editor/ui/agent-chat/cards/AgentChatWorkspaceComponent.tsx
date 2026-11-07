@@ -42,7 +42,7 @@ function WorkspaceAction({
         await projects.attach(action.directory);
         return;
       case 'open-browser':
-        if (!tabs.openBrowser('side', action.url))
+        if (!tabs.openBrowser('main', action.url))
           throw new Error('The browser is unavailable.');
         return;
       case 'open-focus': {

@@ -168,7 +168,8 @@
 
 /* A tab being dragged along the strip lifts above its sliding neighbours:
    the capsule look of the active tab, raised by a floating shadow. */
-.editor-tab-slot[data-strip-dragging] [data-page-tab-id] {
+.editor-tab-slot[data-strip-dragging]:not([data-strip-detached])
+  [data-page-tab-id] {
   background: var(--page-tab-active-bg);
   color: var(--foreground);
   box-shadow:
@@ -180,15 +181,7 @@
   transition-timing-function: var(--motion-ease-out);
 }
 
-/* Torn off the strip, the tab travels as a chip under the pointer; its slot
-   empties so the neighbours can close the gap. */
-.editor-tab-slot[data-strip-detached] {
+/* A moving view leaves its strip. A copied page keeps its original slot. */
+.editor-tab-slot[data-strip-detached]:not([data-strip-detached='copy']) {
   opacity: 0;
-}
-
-.editor-tab-detached-chip {
-  box-shadow:
-    inset 0 0 0 1px var(--page-tab-active-edge),
-    var(--floating-shadow);
-  cursor: grabbing;
 }

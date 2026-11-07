@@ -4,6 +4,7 @@ import {
   type AgentEditorContext,
 } from '@repo/api-contracts';
 import { useAgentDocumentKey } from './useAgentDocumentKey';
+import { useAgentEditorContext } from './useAgentEditorContext';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import {
   useLayoutEffect,
@@ -27,9 +28,7 @@ import {
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import {
-  usePages,
   useSceneGraph,
-  useSelectedIds,
   useSelectionActions,
 } from '@/features/editor/core/hooks';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -95,8 +94,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     service.attachmentsAvailable?.(input.documentId) ?? true;
   const snapshot = useAgentTimeline(input.sessionId, input.documentId);
   const replaying = useAgentTimelineReplaying(input.sessionId);
-  const { activePageId } = usePages();
-  const selectedIds = useSelectedIds();
+  const captureEditorContext = useAgentEditorContext(input.documentId);
   const graph = useSceneGraph();
   const { setSelection } = useSelectionActions();
   const documentKey = useAgentDocumentKey(input.documentId);
@@ -162,10 +160,12 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       ? input.draftModelId
       : (available[0]?.id ?? ''));
   const selectedModelId =
-    modelSelection?.scope === pickerScope && modelSelection.from === savedModelId
+    modelSelection?.scope === pickerScope &&
+    modelSelection.from === savedModelId
       ? modelSelection.id
       : savedModelId;
-  const executionLocation = session?.model.executionLocation ??
+  const executionLocation =
+    session?.model.executionLocation ??
     models.find((model) => model.id === savedModelId)?.executionLocation;
   const latest = turns.at(-1) ?? null;
   const activeTurn = activeAgentTurn(snapshot.timeline);
@@ -197,12 +197,12 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         typeof part === 'string' ? [] : part.nodeIds,
       ),
     );
+    const current = captureEditorContext();
     return {
-      pageId: activePageId || null,
-      selectedIds: [...(referencedIds.size ? referencedIds : selectedIds)].slice(
-        0,
-        AGENT_MAX_SELECTED_IDS,
-      ),
+      ...current,
+      selectedIds: [
+        ...(referencedIds.size ? referencedIds : current.selectedIds),
+      ].slice(0, AGENT_MAX_SELECTED_IDS),
     };
   };
   const refreshSessions = () =>
@@ -272,7 +272,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         input.onOpenSession(started.sessionId);
       } else {
         const switching = selectedModelId !== savedModelId && !running;
-        const model = switching ? available.find((option) => option.id === selectedModelId) : undefined;
+        const model = switching
+          ? available.find((option) => option.id === selectedModelId)
+          : undefined;
         if (switching && !model) throw new Error('AI_EXECUTION_UNAVAILABLE');
         await service.sendMessage({
           documentId: input.documentId,
@@ -339,7 +341,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       selectedModelId,
       modelLocked: running || paused || sending,
       ...(input.sessionId !== null && executionLocation
-        ? { allowedModelIds: models.filter((model) => model.executionLocation === executionLocation).map((model) => model.id) }
+        ? {
+            allowedModelIds: models
+              .filter((model) => model.executionLocation === executionLocation)
+              .map((model) => model.id),
+          }
         : {}),
       running,
       paused,
@@ -436,22 +442,32 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       },
       stop() {
         if (!activeTurnId || stopping || paused) return;
-        const canPause = session?.model.canPauseTurn || service.canPauseTurn?.(activeTurnId);
-        const stop = canPause && service.pauseTurn
-          ? service.pauseTurn(activeTurnId)
-          : service.cancelTurn(activeTurnId);
-        void stop
-          .catch((error: unknown) =>
-            setSubmissionError(agentFailureMessage(error)),
-          );
+        const canPause =
+          session?.model.canPauseTurn || service.canPauseTurn?.(activeTurnId);
+        const stop =
+          canPause && service.pauseTurn
+            ? service.pauseTurn(activeTurnId)
+            : service.cancelTurn(activeTurnId);
+        void stop.catch((error: unknown) =>
+          setSubmissionError(agentFailureMessage(error)),
+        );
       },
       resume() {
-        if (!activeTurnId || !paused || !service.resumeTurn || sendingRef.current) return;
+        if (
+          !activeTurnId ||
+          !paused ||
+          !service.resumeTurn ||
+          sendingRef.current
+        )
+          return;
         sendingRef.current = true;
         setSending(true);
         setSubmissionError(null);
-        void service.resumeTurn(activeTurnId)
-          .catch((error: unknown) => setSubmissionError(agentFailureMessage(error)))
+        void service
+          .resumeTurn(activeTurnId)
+          .catch((error: unknown) =>
+            setSubmissionError(agentFailureMessage(error)),
+          )
           .finally(() => {
             sendingRef.current = false;
             setSending(false);
@@ -484,14 +500,24 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         );
       },
       selectModel(modelId) {
-        if (modelId === selectedModelId || running || paused || sendingRef.current) return;
+        if (
+          modelId === selectedModelId ||
+          running ||
+          paused ||
+          sendingRef.current
+        )
+          return;
         if (input.sessionId === null) {
           input.onNewChat(modelId);
           return;
         }
         const target = available.find((model) => model.id === modelId);
         if (target && target.executionLocation === executionLocation)
-          setModelSelection({ scope: pickerScope, from: savedModelId, id: modelId });
+          setModelSelection({
+            scope: pickerScope,
+            from: savedModelId,
+            id: modelId,
+          });
       },
       selectLayers(ids) {
         const present = ids.filter((id) => graph?.getNode(id) !== undefined);

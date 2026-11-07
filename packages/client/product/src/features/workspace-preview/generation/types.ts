@@ -51,6 +51,11 @@ export interface WorkspacePreviewRenderInput {
   pageId?: string;
 }
 
+/** The on-demand preview can request alpha independently of stored JPEG cards. */
+export type PreviewRenderInput = WorkspacePreviewRenderInput & {
+  format?: 'jpg' | 'png';
+};
+
 export type WorkspacePreviewGenerationResult =
   | { status: 'committed' }
   | { status: 'superseded' }
@@ -93,6 +98,9 @@ export interface PreviewResources {
 }
 
 /** A rendered preview, and — when its images were reported — whether one was missing. */
-export interface PreviewRenderResult extends WorkspacePreviewAsset {
+export interface PreviewRenderResult<
+  MimeType extends 'image/jpeg' | 'image/png' = 'image/jpeg',
+> extends Omit<WorkspacePreviewAsset, 'mimeType'> {
+  readonly mimeType: MimeType;
   readonly incomplete?: boolean;
 }

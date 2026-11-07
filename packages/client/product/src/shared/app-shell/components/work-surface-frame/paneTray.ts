@@ -19,9 +19,8 @@ export interface PaneTrayGeometry {
   readonly width: number;
   readonly height: number;
   /**
-   * The panes, tray-local, sharing one top and one height: one while a canvas
-   * is alone, two while split. In any order — a split with Main on the right
-   * lists Main's pane first, and the bands are laid out left to right here.
+   * The panes in tray-local coordinates, in any order. Columns share the
+   * same outer top and bottom, and may contain vertically stacked panes.
    */
   readonly holes: readonly TrayRect[];
   /** Corner radius of each hole. */
@@ -38,7 +37,7 @@ export interface PaneTrayGeometry {
  * painting the surrounding colour over the canvas wherever the pane is not.
  *
  * Bands cover everything outside the holes' boxes — the margin above, below,
- * before the first hole, between neighbours and after the last — and four
+ * before the first column, between neighbours and after the last — and four
  * radial layers per hole fill its corners outside the arc, each centred on the
  * corner's inner point. Nothing overlaps a hole's interior.
  *
@@ -60,7 +59,7 @@ export function paneTraySurfaceLayers({
     positions.push(position);
     sizes.push(size);
   };
-  const ordered = [...holes].sort((a, b) => a.left - b.left);
+  const ordered = [...holes].sort((a, b) => a.left - b.left || a.top - b.top);
   const first = ordered[0];
   if (!first) return { backgroundImage: solid };
 
@@ -80,13 +79,24 @@ export function paneTraySurfaceLayers({
   }
 
   const top = first.top;
-  const bottom = first.top + first.height;
+  const bottom = Math.max(...ordered.map((hole) => hole.top + hole.height));
   layer(solid, '0 0', `100% ${top}px`);
   layer(solid, `0 ${bottom}px`, `100% ${Math.max(0, height - bottom)}px`);
   let edge = 0;
+  let previous: TrayRect | undefined;
   for (const hole of ordered) {
-    layer(solid, `${edge}px 0`, `${Math.max(0, hole.left - edge)}px 100%`);
+    if (previous?.left === hole.left) {
+      const above = previous.top + previous.height;
+      layer(
+        solid,
+        `${hole.left}px ${above}px`,
+        `${hole.width}px ${Math.max(0, hole.top - above)}px`,
+      );
+    } else {
+      layer(solid, `${edge}px 0`, `${Math.max(0, hole.left - edge)}px 100%`);
+    }
     edge = hole.left + hole.width;
+    previous = hole;
   }
   layer(solid, `${edge}px 0`, `${Math.max(0, width - edge)}px 100%`);
 

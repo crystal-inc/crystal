@@ -1,5 +1,6 @@
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import type { CanvasSession } from '../../workspace/canvasSession';
+import { readCanvasSelectionOperation } from './canvasSelectionOperation';
 import { convertNodeType } from '@/features/editor/core/operations/convertNodeType';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
@@ -14,11 +15,14 @@ import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/
  */
 export async function convertNodeTypeFromSelection(
   targetType: BaseNode['type'],
+  canvas?: CanvasSession,
 ): Promise<void> {
-  const selectedIds = eligibleSceneSelectionNodeIds(
-    useSelectionStore.getState().selection,
-  );
+  const source = readCanvasSelectionOperation(canvas);
+  if (!source) return;
+  const selectedIds = eligibleSceneSelectionNodeIds(source.selection);
   if (!selectedIds || selectedIds.size === 0) return;
-
-  await convertNodeType({ nodeIds: [...selectedIds] as NodeId[], targetType });
+  await convertNodeType(
+    { nodeIds: [...selectedIds] as NodeId[], targetType },
+    source.context,
+  );
 }
