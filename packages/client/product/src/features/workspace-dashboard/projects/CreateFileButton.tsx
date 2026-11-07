@@ -10,23 +10,50 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type { ProjectId, TeamId, UserId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
-import { APP_CORNER_RADIUS } from '@/shared/app-shell';
+import { useKeyDown } from '@repo/shared/react';
+import { ActionTile } from '../shared/ActionTile';
+
+/**
+ * `row` is the sidebar's entry — a quiet row with its shortcut — and `tile` the home screen's quick
+ * action: the same action as the bar's button, in each place's own shape.
+ */
+export type NewFileAppearance = 'button' | 'row' | 'tile';
+
+/** `radius.lg` — the design's buttons. */
+const NEW_FILE_RADIUS = 8;
 
 export function NewFileButton({
   disabled,
   onClick,
   label = 'New file',
+  appearance = 'button',
+  submit = false,
 }: {
   disabled?: boolean;
   onClick?: () => void;
   label?: string;
+  appearance?: NewFileAppearance;
+  /** The confirming action of a form: Enter in its fields presses it, and it shows no icon. */
+  submit?: boolean;
 }) {
+  if (appearance === 'row')
+    return <NewFileRow disabled={disabled} onClick={onClick} label={label} />;
+  if (appearance === 'tile')
+    return (
+      <ActionTile
+        label={label}
+        description='Start from a blank canvas'
+        disabled={disabled}
+        onClick={onClick}
+      />
+    );
   return (
     <Button
       variant='primary'
-      className='dark:!bg-white dark:hover:!bg-white'
-      style={{ borderRadius: APP_CORNER_RADIUS }}
-      icon={<Plus aria-hidden='true' size={15} />}
+      type={submit ? 'submit' : 'button'}
+      className='h-8 gap-2 px-3 text-[13px] dark:!bg-white dark:hover:!bg-white'
+      style={{ borderRadius: NEW_FILE_RADIUS }}
+      icon={submit ? undefined : <Plus aria-hidden='true' size={16} />}
       disabled={disabled}
       onClick={onClick}
     >
@@ -42,8 +69,16 @@ export function ProjectFileButton({
   label,
   onBusyChange,
   disabled = false,
+  name,
+  submit,
+  appearance,
 }: {
+  appearance?: NewFileAppearance;
   disabled?: boolean;
+  /** The new file's name; absent takes the default. */
+  name?: string;
+  /** Rendered as a form's confirming action (see `NewFileButton`). */
+  submit?: boolean;
   projectId: ProjectId;
   localTeamId?: TeamId;
   expectedTeamId?: TeamId;
@@ -61,6 +96,9 @@ export function ProjectFileButton({
       label={label}
       onBusyChange={onBusyChange}
       disabled={disabled}
+      name={name}
+      submit={submit}
+      appearance={appearance}
     />
   ) : localTeamId ? (
     <CreateFileInProject
@@ -69,9 +107,17 @@ export function ProjectFileButton({
       label={label}
       onBusyChange={onBusyChange}
       disabled={disabled}
+      name={name}
+      submit={submit}
+      appearance={appearance}
     />
   ) : (
-    <NewFileButton disabled label={label} />
+    <NewFileButton
+      disabled
+      label={label}
+      submit={submit}
+      appearance={appearance}
+    />
   );
 }
 function HostedProjectFileButton({
@@ -81,8 +127,16 @@ function HostedProjectFileButton({
   label,
   onBusyChange,
   disabled = false,
+  name,
+  submit,
+  appearance,
 }: {
+  appearance?: NewFileAppearance;
   disabled?: boolean;
+  /** The new file's name; absent takes the default. */
+  name?: string;
+  /** Rendered as a form's confirming action (see `NewFileButton`). */
+  submit?: boolean;
   projectId: ProjectId;
   expectedTeamId?: TeamId;
   linkId?: string;
@@ -98,7 +152,12 @@ function HostedProjectFileButton({
       </div>
     ) : (
       <>
-        <NewFileButton disabled label={label} />
+        <NewFileButton
+          disabled
+          label={label}
+          submit={submit}
+          appearance={appearance}
+        />
         <p role='status' className='text-caption text-foreground-muted'>
           Checking project access…
         </p>
@@ -117,6 +176,9 @@ function HostedProjectFileButton({
         label={label}
         onBusyChange={onBusyChange}
         disabled={disabled || query.isError || query.isFetching || !allowed}
+        name={name}
+        submit={submit}
+        appearance={appearance}
       />
       {query.isError ? (
         <p role='alert' className='text-caption text-foreground-muted'>
@@ -146,13 +208,19 @@ function CreateFileInProject({
   disabled = false,
   label,
   onBusyChange,
+  name,
+  submit,
+  appearance,
 }: {
+  appearance?: NewFileAppearance;
   teamId: TeamId;
   projectId: ProjectId;
   origin?: ResourceOrigin;
   disabled?: boolean;
   label?: string;
   onBusyChange?: (busy: boolean) => void;
+  name?: string;
+  submit?: boolean;
 }) {
   const { captureNavigation } = useCatalogNavigation();
   const create = useCreateWorkspaceMutation(
@@ -165,11 +233,13 @@ function CreateFileInProject({
     <>
       <NewFileButton
         label={label}
+        submit={submit}
+        appearance={appearance}
         disabled={disabled || create.isPending || !!incomplete}
         onClick={() => {
           const navigate = captureNavigation();
           onBusyChange?.(true);
-          create.mutate(undefined, {
+          create.mutate(name ? { name } : undefined, {
             onSuccess: (file) =>
               navigate({
                 screen: 'editor',
@@ -194,7 +264,13 @@ function CreateFileInProject({
     </>
   );
 }
-export function PersonalFileButton({ userId }: { userId: UserId }) {
+export function PersonalFileButton({
+  userId,
+  appearance,
+}: {
+  userId: UserId;
+  appearance?: NewFileAppearance;
+}) {
   const { captureNavigation } = useCatalogNavigation();
   const create = useCreateWorkspaceMutation({ kind: 'draft', userId });
   const incomplete =
@@ -202,6 +278,7 @@ export function PersonalFileButton({ userId }: { userId: UserId }) {
   return (
     <>
       <NewFileButton
+        appearance={appearance}
         disabled={create.isPending || !!incomplete}
         onClick={() => {
           const navigate = captureNavigation();
@@ -223,5 +300,67 @@ export function PersonalFileButton({ userId }: { userId: UserId }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The sidebar's New file: a row like its neighbours, with ⌘N (Ctrl+N elsewhere) shown and bound —
+ * the shortcut does what the row does, and is ignored while typing in a field.
+ */
+function NewFileRow({
+  disabled,
+  onClick,
+  label,
+}: {
+  disabled?: boolean;
+  onClick?: () => void;
+  label: string;
+}) {
+  const apple = isApplePlatform();
+  useKeyDown((event) => {
+    if (disabled || !onClick) return;
+    if (event.key.toLowerCase() !== 'n' || event.shiftKey || event.altKey)
+      return;
+    if (!(apple ? event.metaKey : event.ctrlKey)) return;
+    if (isTypingTarget(event.target)) return;
+    event.preventDefault();
+    onClick();
+  });
+  return (
+    <button
+      type='button'
+      disabled={disabled}
+      onClick={onClick}
+      aria-keyshortcuts={apple ? 'Meta+N' : 'Control+N'}
+      className='flex h-8 w-full shrink-0 items-center gap-3 rounded-[6px] px-2 text-left text-[13px] leading-5 text-[var(--dashboard-text-tertiary,var(--foreground-muted))] transition-colors hover:bg-[var(--dashboard-hover,var(--app-control-bg))] hover:text-[var(--dashboard-text,var(--foreground))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:opacity-50'
+    >
+      <Plus
+        aria-hidden='true'
+        size={16}
+        strokeWidth={1.5}
+        className='shrink-0'
+      />
+      <span className='min-w-0 flex-1 truncate'>{label}</span>
+      <kbd className='shrink-0 font-sans text-[11px] font-medium leading-4 text-[var(--dashboard-text-tertiary,var(--foreground-subtle))]'>
+        {apple ? '⌘N' : 'Ctrl N'}
+      </kbd>
+    </button>
+  );
+}
+
+function isApplePlatform(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+  );
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT')
   );
 }

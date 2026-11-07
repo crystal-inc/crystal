@@ -46,7 +46,9 @@ export function TokenThemesSection({
     label: group.name,
     options: group.themeIds.flatMap((themeId) => {
       const tokenTheme = themes.get(themeId);
-      return tokenTheme ? [{ value: tokenTheme.id, label: tokenTheme.name }] : [];
+      return tokenTheme
+        ? [{ value: tokenTheme.id, label: tokenTheme.name }]
+        : [];
     }),
   }));
 
@@ -62,7 +64,8 @@ export function TokenThemesSection({
   /** Which Group a Token Theme belongs to — whose active slot a toggle acts on. */
   const groupIdByTokenTheme = new Map<string, string>();
   for (const group of groupList) {
-    for (const themeId of group.themeIds) groupIdByTokenTheme.set(themeId, group.id);
+    for (const themeId of group.themeIds)
+      groupIdByTokenTheme.set(themeId, group.id);
   }
 
   // Read in Group order, and only for Token Themes that still exist, so a stale
@@ -78,8 +81,8 @@ export function TokenThemesSection({
     firstActive === undefined
       ? 'No active Themes'
       : activeNames.length === 1
-        // A lone Token Theme reads as itself — a count would say less than its name.
-        ? firstActive.name
+        ? // A lone Token Theme reads as itself — a count would say less than its name.
+          firstActive.name
         : `${activeNames.length} active Themes`;
 
   const toggleTokenTheme = (themeId: string) => {
@@ -87,7 +90,9 @@ export function TokenThemesSection({
     if (groupId === undefined) return;
     void (activeThemes.get(groupId) === themeId
       ? runNotifiedAction('clear the Theme', () => unselectTokenTheme(groupId))
-      : runNotifiedAction('switch Theme', () => selectTokenTheme(groupId, themeId)));
+      : runNotifiedAction('switch Theme', () =>
+          selectTokenTheme(groupId, themeId),
+        ));
   };
 
   return (

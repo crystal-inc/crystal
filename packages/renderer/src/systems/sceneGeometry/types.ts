@@ -1,5 +1,6 @@
 import type { ConstraintBaselines } from './constraintBaselines';
 import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
+import type { LocalSceneComponentPatch } from '@repo/engine/scene';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 import type {
@@ -67,6 +68,16 @@ export interface GeometryProjectionOptions {
   /** Last private derived plan, relative to this same canonical read. Resume
    * measurement at its resolved boxes; this grants no publication authority. */
   readonly initialPatches?: SceneGeometryPlan;
+  /**
+   * The geometry each node was last settled at, as patches over this same
+   * canonical read — the private results a previous projection left. An
+   * incremental projection reads every node it does not re-solve at this
+   * geometry (the canonical one can be stale: a document written without
+   * layout keeps its solved boxes only here), and compares a container's new
+   * size against it to decide whether the container's children need laying
+   * out again. Without it the canonical geometry is the reference.
+   */
+  readonly settledPatches?: ReadonlyMap<string, LocalSceneComponentPatch>;
   /** Opt-in causal output evaluation; absent for authored previews. */
   readonly outputTracking?: GeometryOutputTracking;
   readonly invalidatedIds?: readonly string[];
@@ -157,6 +168,14 @@ export interface GeometryProjectionResult {
    * this frame; which pass it was spent in is a question nobody has asked.
    */
   readonly stageDurations: readonly StageTiming[];
+  /**
+   * Present when the projection read nodes it did not re-solve at their
+   * settled geometry (`settledPatches`): the nodes it DID re-solve from
+   * canonical input. A field a stage evaluated without change on any other
+   * node — a child its re-solved container placed again — equals that node's
+   * settled geometry, not its canonical one.
+   */
+  readonly solvedIds?: ReadonlySet<string>;
 }
 
 /**

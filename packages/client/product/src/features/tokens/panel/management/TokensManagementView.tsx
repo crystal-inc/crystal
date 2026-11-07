@@ -128,16 +128,20 @@ export function TokensManagementView({
         }
       }}
     >
-      <div className='flex shrink-0 items-center gap-3 p-3'>
+      <div className='flex shrink-0 items-center gap-1 px-[18px] pt-1 pb-4'>
+        {/* Pulled left by its own padding so the chevron's ink, not its
+            hit area, sits on the panel's 18px column. */}
         <ToolIconButton
           icon={<ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />}
           showIndicator={false}
-          className='h-[30px] w-[30px] shrink-0 rounded-md'
+          className='-ml-1.5 h-6 w-6 shrink-0 rounded-[7px]'
           aria-label={selected ? 'Back to Manage' : 'Back to tokens'}
           title={selected ? 'Back to Manage' : 'Back to tokens'}
           onClick={() => void back()}
         />
-        <h2 className='min-w-0 truncate text-title font-medium'>{title}</h2>
+        <h2 className='min-w-0 truncate text-title font-medium text-foreground'>
+          {title}
+        </h2>
       </div>
       {selected?.kind === 'create-theme' ? (
         <ThemeCreationPane
@@ -154,13 +158,13 @@ export function TokensManagementView({
         />
       ) : set ? (
         <>
-          <p className='px-3 pb-2 text-caption text-app-label-muted'>
+          <p className='px-[18px] pb-2 text-caption text-app-label-muted'>
             Used by:{' '}
             {setUsers.length > 0
               ? setUsers.map((candidate) => candidate.name).join(', ')
               : 'No themes'}
           </p>
-          <div className='px-3 pb-2'>
+          <div className='px-[18px] pb-2'>
             <TokenSearchRow
               query={query}
               onQueryChange={setQuery}
@@ -171,7 +175,7 @@ export function TokensManagementView({
               }
             />
           </div>
-          <div className='min-h-0 overflow-auto'>
+          <div className='min-h-0 overflow-auto px-[18px]'>
             <TokenTable
               key={set.id}
               setId={set.id}

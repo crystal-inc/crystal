@@ -1,24 +1,52 @@
 import type { ReactNode } from 'react';
 import type { DashboardRoute } from '@/navigation/routes';
-import { SidebarAppShell } from '@/shared/app-shell/layouts/SidebarAppShell';
+import { DashboardPrompt } from '../shared/prompt/DashboardPrompt';
+import { TrayWindow } from '@/shared/app-shell/layouts/TrayWindow';
 import { DashboardSidebar } from './DashboardSidebar';
+import { WorkspaceTopBar } from './WorkspaceTopBar';
 
+/**
+ * Collections where a new file is most often started: they open with the compact prompt, the home
+ * screen's own prompt without its greeting.
+ */
+const PROMPTED_SCREENS: ReadonlySet<DashboardRoute['screen']> = new Set([
+  'recents',
+  'drafts',
+  'project',
+]);
+
+/**
+ * The dashboard window: the shared tray window with the dashboard's sidebar, its action bar as the
+ * tray's first row, and the compact prompt on the collections that start files.
+ * `actions` are the route's own controls (view mode, import), placed before New file.
+ */
 export function WorkspaceAppShell({
   route,
-  titlebar,
+  actions,
+  bar,
+  current = true,
   children,
 }: {
   route: DashboardRoute;
-  titlebar: ReactNode;
+  actions?: ReactNode;
+  /** A page of the window that is not a collection (Settings) brings its own bar. */
+  bar?: ReactNode;
+  /** False while the tray shows such a page: no sidebar row is then the open one. */
+  current?: boolean;
   children: ReactNode;
 }) {
   return (
-    <SidebarAppShell
+    <TrayWindow
       label='Workspace dashboard'
-      titlebar={titlebar}
-      sidebar={<DashboardSidebar route={route} />}
+      sidebar={<DashboardSidebar route={route} current={current} />}
     >
+      {bar ?? <WorkspaceTopBar route={route} actions={actions} />}
+      {current && PROMPTED_SCREENS.has(route.screen) ? (
+        <div className='shrink-0 px-10 pb-2'>
+          <DashboardPrompt variant='compact' />
+        </div>
+      ) : null}
       {children}
-    </SidebarAppShell>
+    </TrayWindow>
   );
 }

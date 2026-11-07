@@ -14,11 +14,10 @@ export const EMPTY_ONBOARDING_ANSWERS: Readonly<OnboardingAnswers> = {
   goals: null,
   goalsOther: null,
 };
-export function getOnboardingSteps(
-  answers: Pick<OnboardingAnswers, 'workContext'>,
-): readonly OnboardingStep[] {
-  return answers.workContext === 'company_employee' ||
-    answers.workContext === 'company_owner'
-    ? ['role', 'discovery_source', 'work_context', 'company', 'tools', 'goals']
-    : ['role', 'discovery_source', 'work_context', 'tools', 'goals'];
+/**
+ * The questions the product asks. Work context, company, tools and goals stay in the answer
+ * schema (and are stored as null) so existing records and older clients remain valid.
+ */
+export function getOnboardingSteps(): readonly OnboardingStep[] {
+  return ['role', 'discovery_source'];
 }

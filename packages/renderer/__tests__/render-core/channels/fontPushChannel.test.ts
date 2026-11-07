@@ -227,6 +227,41 @@ describe('fontPushChannel', () => {
     dispose();
   });
 
+  it('pushes a face once per render-core: a page re-bind re-installs without re-pushing, a restore re-pushes', () => {
+    // Every push invalidates every text measurement taken so far, so a page
+    // switch that re-installs the channel against the same render-core (and
+    // the binding's shared font ids) must find every face already resident.
+    const registerFont = vi.fn();
+    const core = { registerFont };
+    const onFontPushed = vi.fn();
+    const channel = createFontPushChannel({
+      getCore: () => core,
+      getSerializer: () => ({
+        resolveFontId: () => 1,
+        resolveFontFaceId: () => 1,
+      }),
+      onFontPushed,
+    } as unknown as FontPushChannelDeps);
+    const buffer = new Uint8Array([1]).buffer;
+    registry.entries = [{ family: 'Inter', weight: 400, italic: false, buffer }];
+
+    channel.install()();
+    expect(registerFont).toHaveBeenCalledTimes(1);
+    channel.install()(); // page switch
+    expect(registerFont).toHaveBeenCalledTimes(1);
+    expect(onFontPushed).toHaveBeenCalledTimes(1);
+
+    channel.pushAll(); // context restore: the core's font table is gone
+    expect(registerFont).toHaveBeenCalledTimes(2);
+
+    // New bytes under the same face id are pushed.
+    registry.entries = [
+      { family: 'Inter', weight: 400, italic: false, buffer: new Uint8Array([2]).buffer },
+    ];
+    channel.install()();
+    expect(registerFont).toHaveBeenCalledTimes(3);
+  });
+
   it('is safe to omit onFontPushed — existing deps literals with nothing to invalidate need not supply it', () => {
     const registerFont = vi.fn();
     const channel = createFontPushChannel({

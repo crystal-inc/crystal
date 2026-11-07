@@ -4,7 +4,7 @@ import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../../workspace-collection/collection-page';
 import { ProjectNotFound } from './ProjectNotFound';
-import { ProjectWorkspaces } from './ProjectWorkspaces';
+import { ProjectWorkspaces } from './ProjectFileCollection';
 
 export function CurrentTeamProject({
   projectId,

@@ -5,6 +5,9 @@ import { getOpeningProgress } from '@/features/editor/core/opening/openingProgre
 import { SceneMirrorPreview } from './SceneMirrorPreview';
 import type { WorkspaceRef } from '@repo/workspace';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
+import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
+import { useAppThemeStore } from '@/shared/stores/theme';
+import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 
 /**
  * The loading surface's canvas placeholder, kept over the mounted editor's
@@ -21,6 +24,9 @@ export function MainCanvasLoadingPlaceholder({
   readonly reference?: WorkspaceRef;
 }) {
   const lifted = useCanvasLoadingPlaceholderLifted();
+  // The reader's default canvas: the placeholder stands in before any page is known.
+  const { background } = useCanvasPreferences();
+  const theme = useAppThemeStore((state) => state.theme);
   const openingKey =
     workspaceId === undefined
       ? undefined
@@ -31,7 +37,11 @@ export function MainCanvasLoadingPlaceholder({
   // Returning from a split mounts a canvas within the already-open file.
   if (!openingFile) return null;
   return (
-    <EditorCanvasPlaceholder lifted={lifted} workspaceId={openingKey}>
+    <EditorCanvasPlaceholder
+      lifted={lifted}
+      workspaceId={openingKey}
+      canvasColor={resolveWorkSurfaceColor(background.color, theme)}
+    >
       <SceneMirrorPreview workspaceId={openingKey} />
     </EditorCanvasPlaceholder>
   );

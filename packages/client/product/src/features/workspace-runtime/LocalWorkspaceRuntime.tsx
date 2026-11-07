@@ -1,4 +1,6 @@
 import { LocalLibraryRecovery } from '@/features/local-library/LocalLibraryRecovery';
+import { OpenOwnLibrary } from '@/features/local-library/OpenOwnLibrary';
+import { isForeignLibraryError } from '@/features/local-library/localLibraryOpenError';
 import { LocalLibraryFailure } from '@/features/local-library/LocalLibraryFailure';
 import { LocalWorkspaceTransportScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { useState, type ReactNode } from 'react';
@@ -111,6 +113,9 @@ function LocalWorkspaceAcquisition({
       closeWhenIdle();
     };
   });
+  // A file of another account's library is no failure: open this account's own.
+  if (result instanceof Error && isForeignLibraryError(result))
+    return <OpenOwnLibrary />;
   if (result instanceof Error)
     return showLocalLibraryRecovery && reference.origin.kind === 'local' ? (
       <LocalLibraryRecovery origin={reference.origin} retry={retry} />

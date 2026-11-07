@@ -39,7 +39,7 @@ function manifest(
   return {
     workspaceId: 'workspace-1' as never,
     preset: 'workspace-card-v1',
-    rendererVersion: '6:dark',
+    rendererVersion: '8:dark',
     width: 960,
     height: 600,
     targetRevision: 'revision-1',
@@ -133,10 +133,10 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     await f.generator.generateSnapshot(checkpoint());
 
     expect(f.repository.markStale).toHaveBeenCalledWith(
-      expect.objectContaining({ rendererVersion: '6:dark' }),
+      expect.objectContaining({ rendererVersion: '8:dark' }),
     );
     expect(f.renderer.render).toHaveBeenCalledWith(
-      expect.objectContaining({ background: '#101010' }),
+      expect.objectContaining({ background: '#2a2a2a' }),
     );
   });
 
@@ -156,12 +156,12 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       vi
         .mocked(f.repository.markStale)
         .mock.calls.map(([input]) => input.rendererVersion),
-    ).toEqual(['6:dark', '6:light']);
+    ).toEqual(['8:dark', '8:light']);
     expect(
       vi
         .mocked(f.renderer.render)
         .mock.calls.map(([input]) => input.background),
-    ).toEqual(['#101010', '#ffffff']);
+    ).toEqual(['#2a2a2a', '#ffffff']);
   });
 
   it('owns lease and settlement timestamps through one injected clock', async () => {

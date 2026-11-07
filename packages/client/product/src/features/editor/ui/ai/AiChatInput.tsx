@@ -17,6 +17,7 @@ import {
   AiPromptEditor,
   type AiPromptEditorHandle,
 } from './composer/AiPromptEditor';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ChevronRight, PlaySolid, Plus } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -34,10 +35,6 @@ const ACTION_LABELS = {
 };
 const PROMPT_GUIDANCE_CLASS = 'leading-6 text-foreground/64';
 
-/** One empty thumbnail slot on the attachment strip, hinting that it takes files. */
-const ATTACHMENT_SLOT_FILL =
-  'color-mix(in srgb, var(--foreground) 6%, var(--app-prompt-tray-bg))';
-
 /** Where the prompt sits: over the canvas as floating chrome, or on the shell
  *  as a card that reads like the canvas's own work surface. */
 export type AiChatInputSurface = 'floating' | 'work-surface';
@@ -53,7 +50,8 @@ const WORK_SURFACE_TRAY_STYLE = {
  *  reads as one more of the editor's surfaces. */
 const WORK_SURFACE_CARD_STYLE = {
   background: 'var(--app-surface-bg)',
-  boxShadow: 'var(--app-contour-shadow)',
+  // A host can lift the card further where it sits on white (the chat).
+  boxShadow: 'var(--app-prompt-card-shadow, var(--app-contour-shadow))',
   borderRadius: WORK_SURFACE_TRAY_RADIUS,
 } as const;
 
@@ -86,6 +84,8 @@ export interface AiChatInputProps {
   onAddAttachments?(): void;
   onRemoveAttachment?(attachmentId: string): void;
   surface?: AiChatInputSurface;
+  /** The work-surface card's minimum height, for a prompt that heads a page rather than a panel. */
+  cardMinHeight?: number;
   placeholder?: string;
 }
 
@@ -119,6 +119,7 @@ export function AiChatInput({
   onAddAttachments,
   onRemoveAttachment,
   surface = 'floating',
+  cardMinHeight,
   placeholder = 'What would you like to create?',
 }: AiChatInputProps) {
   const localEditorRef = useRef<AiPromptEditorHandle>(null);
@@ -286,9 +287,8 @@ export function AiChatInput({
             disabled={inputDisabled}
             onMouseDown={(event) => event.preventDefault()}
             onClick={onAddAttachments}
-            className='flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
+            className='flex h-6 shrink-0 cursor-pointer items-center rounded-[7px] px-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
           >
-            <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
             Add images or files
           </button>
         ) : null}
@@ -354,38 +354,42 @@ export function AiChatInput({
         style={WORK_SURFACE_TRAY_STYLE}
       >
         <div
-          className='flex min-h-24 flex-col gap-2 p-3'
-          style={WORK_SURFACE_CARD_STYLE}
+          className={cn(
+            'flex min-h-24 flex-col gap-2 p-3',
+            cardMinHeight !== undefined && 'justify-between',
+          )}
+          style={
+            cardMinHeight === undefined
+              ? WORK_SURFACE_CARD_STYLE
+              : { ...WORK_SURFACE_CARD_STYLE, minHeight: cardMinHeight }
+          }
         >
           {field}
           <div className='flex min-h-[30px] shrink-0 items-center justify-end gap-2'>
             {actionGroup}
           </div>
         </div>
-        <div className='flex h-9 min-w-0 items-center gap-2 px-2'>
-          <div className='flex shrink-0'>{attachControls}</div>
-          {attachments.length === 0 &&
-          onAddAttachments &&
-          !attachmentActions ? (
+        <div className='flex h-9 min-w-0 items-center gap-0.5 px-2'>
+          {attachments.length === 0 && onAddAttachments ? (
+            // A plus where the files will appear; the labelled button at the
+            // strip's end is the same action for assistive technology.
             <button
               type='button'
               tabIndex={-1}
               aria-hidden='true'
+              title='Add images or files'
               disabled={inputDisabled}
               onMouseDown={(event) => event.preventDefault()}
               onClick={onAddAttachments}
-              className='flex cursor-pointer items-center rounded-[7px] p-1 disabled:cursor-not-allowed disabled:opacity-50'
+              className='flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
             >
-              <span
-                className='size-4 rounded-[4px]'
-                style={{ background: ATTACHMENT_SLOT_FILL }}
-              />
+              <Plus aria-hidden='true' size={16} strokeWidth={1.75} />
             </button>
           ) : null}
           {attachments.length > 0 ? (
             <ul
               aria-label='Attached files'
-              className='ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]'
+              className='flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]'
             >
               {attachments.map((attachment) => (
                 <AiAttachmentChip
@@ -407,6 +411,7 @@ export function AiChatInput({
               ))}
             </ul>
           ) : null}
+          <div className='flex shrink-0'>{attachControls}</div>
         </div>
       </section>
     );

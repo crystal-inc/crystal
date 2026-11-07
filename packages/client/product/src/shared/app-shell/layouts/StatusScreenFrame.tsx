@@ -14,7 +14,8 @@ export function StatusScreenFrame({
   className,
 }: {
   readonly children: ReactNode;
-  readonly onBack: () => void;
+  /** Where the way back leads; absent where there is nowhere to go back to. */
+  readonly onBack?: () => void;
   readonly placement?: 'screen' | 'overlay';
   readonly className?: string;
 }) {
@@ -36,15 +37,17 @@ export function StatusScreenFrame({
         data-tauri-drag-region
         style={{ height: APP_SHELL_BAR_HEIGHT }}
       />
-      <div
-        className='pointer-events-auto absolute left-0 top-0 z-10 flex items-center'
-        style={{
-          height: APP_SHELL_BAR_HEIGHT,
-          marginLeft: DASHBOARD_BACK_BUTTON_LEADING_OFFSET,
-        }}
-      >
-        <DashboardBackButton onClick={onBack} />
-      </div>
+      {onBack ? (
+        <div
+          className='pointer-events-auto absolute left-0 top-0 z-10 flex items-center'
+          style={{
+            height: APP_SHELL_BAR_HEIGHT,
+            marginLeft: DASHBOARD_BACK_BUTTON_LEADING_OFFSET,
+          }}
+        >
+          <DashboardBackButton onClick={onBack} />
+        </div>
+      ) : null}
       {children}
     </div>
   );

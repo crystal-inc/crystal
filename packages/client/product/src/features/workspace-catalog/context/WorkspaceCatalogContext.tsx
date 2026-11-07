@@ -1,5 +1,9 @@
-import { LocalLibraryOpenError } from '@/features/local-library/localLibraryOpenError';
+import {
+  LocalLibraryOpenError,
+  isForeignLibraryError,
+} from '@/features/local-library/localLibraryOpenError';
 import { LocalLibraryRecovery } from '@/features/local-library/LocalLibraryRecovery';
+import { OpenOwnLibrary } from '@/features/local-library/OpenOwnLibrary';
 import type { ComponentProps } from 'react';
 import { parseWorkspaceRef, workspaceRefKey } from '@repo/workspace';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
@@ -88,7 +92,10 @@ export function RequireWorkspaceCatalog(
     <workspaceCatalogAcquisition.Require
       {...props}
       failed={(error) =>
-        error instanceof LocalLibraryOpenError ? (
+        // Another account's library is no failure: open this account's own.
+        isForeignLibraryError(error) ? (
+          <OpenOwnLibrary />
+        ) : error instanceof LocalLibraryOpenError ? (
           <LocalLibraryRecovery
             origin={error.origin}
             retry={() => {

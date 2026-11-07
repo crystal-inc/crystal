@@ -72,7 +72,7 @@ export function ThemeMembershipPane({
   return (
     <section
       aria-label={`Sets in ${theme.name}`}
-      className='flex w-full min-w-0 flex-col gap-3 px-3 pt-3 pb-3'
+      className='flex w-full min-w-0 flex-col gap-3 px-[18px] pb-3'
     >
       <div className='flex flex-wrap items-start justify-between gap-x-3 gap-y-3'>
         {renaming ? (

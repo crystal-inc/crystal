@@ -69,7 +69,13 @@ export function CreateProjectDialog({
         />
         {createMutation.isError ? (
           <InlineNotice appearance='surface' severity='error'>
-            {messageForCode({ 'Project name is required.': 'Project name is required.' }, createMutation.error instanceof Error ? createMutation.error.message : undefined, "Couldn't create project. Try again.")}
+            {messageForCode(
+              { 'Project name is required.': 'Project name is required.' },
+              createMutation.error instanceof Error
+                ? createMutation.error.message
+                : undefined,
+              "Couldn't create project. Try again.",
+            )}
           </InlineNotice>
         ) : null}
       </FormDialog.Body>

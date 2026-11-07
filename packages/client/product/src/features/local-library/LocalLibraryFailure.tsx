@@ -2,6 +2,7 @@ import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useState, useSyncExternalStore } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { AlertCircle } from '@repo/ui-kit/icons';
 import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
 import { getClientHost } from '@/platform';
 import { createLocalDocumentRecovery } from './localDocumentRecovery';
@@ -50,21 +51,44 @@ export function LocalLibraryFailureView({
   return (
     <aside
       role='alert'
-      className='fixed inset-x-4 bottom-4 z-[200] mx-auto max-w-xl rounded-xl bg-app-control p-4 shadow-lg'
+      className='fixed inset-x-4 bottom-4 z-[200] mx-auto flex max-w-xl items-start gap-3 rounded-[16px] bg-app-surface p-4 [box-shadow:var(--app-raised-shadow)]'
     >
-      <p className='text-title font-medium'>{localFailureMessage(error)}</p>
-      <p className='mt-1 text-label'>
-        Editing is paused. Your pending changes are kept in this window. Keep
-        Crystal open until storage recovers or you export a recovery copy.
-      </p>
-      {actionError ? <p className='mt-2 text-label'>{actionError}</p> : null}
-      <div className='mt-3 flex gap-2'>
-        <Button disabled={busy} onClick={() => void action(retry)}>
-          Retry storage
-        </Button>
-        <Button disabled={busy} onClick={() => void action(recover)}>
-          Export recovery copy
-        </Button>
+      {/* The status message's own mark, so this reads as the same family. */}
+      <span
+        aria-hidden='true'
+        className='flex size-8 shrink-0 items-center justify-center rounded-full bg-app-control'
+      >
+        <AlertCircle
+          size={16}
+          strokeWidth={1.5}
+          className='text-[var(--danger)]'
+        />
+      </span>
+      <div className='min-w-0 flex-1'>
+        <p className='text-[14px] font-semibold leading-5 text-foreground'>
+          {localFailureMessage(error)}
+        </p>
+        <p className='mt-1 text-[13px] leading-5 text-foreground-muted'>
+          Editing is paused. Your pending changes are kept in this window. Keep
+          Crystal open until storage recovers or you export a recovery copy.
+        </p>
+        {actionError ? (
+          <p className='mt-2 text-[12px] leading-4 text-foreground-subtle'>
+            {actionError}
+          </p>
+        ) : null}
+        <div className='mt-3 flex flex-wrap gap-2'>
+          <Button
+            variant='primary'
+            disabled={busy}
+            onClick={() => void action(retry)}
+          >
+            Retry storage
+          </Button>
+          <Button disabled={busy} onClick={() => void action(recover)}>
+            Export recovery copy
+          </Button>
+        </div>
       </div>
     </aside>
   );
