@@ -9,7 +9,12 @@ import { AppShell } from '@/shared/app-shell';
 import { useWorkSpace } from './WorkSpaceContext';
 
 export function TaskHistory() {
+  const document = useWorkspaceDoc();
+  const { sessions, view, selectSession } = useWorkSpace();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const ordered = sessions.toSorted(
+    (a, b) => Number(b.running) - Number(a.running),
+  );
 
   return (
     <>
@@ -40,51 +45,46 @@ export function TaskHistory() {
             <h3 className='px-3 pt-1 pb-1.5 text-section-label leading-4 font-medium text-foreground-secondary'>
               Tasks
             </h3>
-            <TaskHistoryList onSelect={() => setAnchor(null)} />
+            {ordered.length > 0 ? (
+              <ScrollArea style={{ maxHeight: 4 * 28 + 3 * 2 }}>
+                <div className='flex flex-col gap-0.5 px-1'>
+                  {ordered.map((session) => (
+                    <AppShell.Menu.Button
+                      key={session.id}
+                      emphasis='content'
+                      pressed={
+                        view.kind === 'chat' && view.sessionId === session.id
+                      }
+                      onClick={() => {
+                        selectSession(session.id);
+                        setAnchor(null);
+                      }}
+                    >
+                      <Comment
+                        aria-hidden='true'
+                        size={12}
+                        className='shrink-0 text-foreground-muted'
+                      />
+                      <span className='min-w-0 flex-1 truncate'>
+                        {session.title}
+                      </span>
+                      <TaskAgentWorkIndicator
+                        document={document}
+                        sessionId={session.id}
+                        running={session.running}
+                      />
+                    </AppShell.Menu.Button>
+                  ))}
+                </div>
+              </ScrollArea>
+            ) : (
+              <p className='px-3 pb-2 text-section-label text-foreground-muted'>
+                No tasks yet
+              </p>
+            )}
           </FloatingContainer>
         </Popover>
       ) : null}
     </>
-  );
-}
-
-export function TaskHistoryList({ onSelect }: { onSelect?: () => void }) {
-  const document = useWorkspaceDoc();
-  const { sessions, view, selectSession } = useWorkSpace();
-  const ordered = sessions.toSorted(
-    (a, b) => Number(b.running) - Number(a.running),
-  );
-  return ordered.length > 0 ? (
-    <ScrollArea style={{ maxHeight: 4 * 28 + 3 * 2 }}>
-      <div className='flex flex-col gap-0.5 px-1'>
-        {ordered.map((session) => (
-          <AppShell.Menu.Button
-            key={session.id}
-            emphasis='content'
-            pressed={view.kind === 'chat' && view.sessionId === session.id}
-            onClick={() => {
-              selectSession(session.id);
-              onSelect?.();
-            }}
-          >
-            <Comment
-              aria-hidden='true'
-              size={12}
-              className='shrink-0 text-foreground-muted'
-            />
-            <span className='min-w-0 flex-1 truncate'>{session.title}</span>
-            <TaskAgentWorkIndicator
-              document={document}
-              sessionId={session.id}
-              running={session.running}
-            />
-          </AppShell.Menu.Button>
-        ))}
-      </div>
-    </ScrollArea>
-  ) : (
-    <p className='px-3 pb-2 text-section-label text-foreground-muted'>
-      No tasks yet
-    </p>
   );
 }

@@ -82,7 +82,7 @@ describe('editor sidebar', () => {
   });
 
   it.each(['page', 'space'] as const)(
-    'places task history above layers only on Page (%s)',
+    'keeps task history out of the canvas sidebar (%s)',
     async (mode) => {
       const { doc, fake, queryClient } = await renderView({
         layers: true,
@@ -104,14 +104,10 @@ describe('editor sidebar', () => {
           queryKey: agentQueryKeys.sessions(doc.id),
         });
       });
-      if (mode === 'page') {
-        expect(screen.getByText('Make a hero')).toBeTruthy();
-        expect(screen.getByRole('heading', { name: 'Tasks' })).toBeTruthy();
+      expect(screen.queryByText('Make a hero')).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
+      if (mode === 'page')
         expect(screen.getByRole('heading', { name: 'Layers' })).toBeTruthy();
-      } else {
-        expect(screen.queryByText('Make a hero')).toBeNull();
-        expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
-      }
     },
   );
 

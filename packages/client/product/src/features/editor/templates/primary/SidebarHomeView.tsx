@@ -30,7 +30,6 @@ import {
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useWorkSpace } from './WorkSpaceContext';
-import { TaskHistoryList } from './TaskHistory';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
   useSidebarModuleHeight,
@@ -253,9 +252,6 @@ function SidebarHomeViewContent({
     mainTokens.availableInSpace &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
   const aiAvailable = useAgentPanelAvailable();
-  const hasTasks = onPage && aiAvailable && workSpace.sessions.length > 0;
-  const hasStructure = hasTasks || hasLayers;
-  const [tasksOpen, setTasksOpen] = useState(true);
   const showTokens = onPage || (tokensAvailable ?? mainTokens.availableInSpace);
   const [layersOpen, setLayersOpen] = useState(true);
 
@@ -289,7 +285,7 @@ function SidebarHomeViewContent({
     readonly floor: number;
     readonly resizable: boolean;
   }> = [
-    ...(hasStructure
+    ...(hasLayers
       ? [
           {
             module: 'layers' as const,
@@ -455,7 +451,7 @@ function SidebarHomeViewContent({
           />
         ) : null}
 
-        {hasStructure ? (
+        {hasLayers ? (
           // The one module the column may squeeze past its own content, and
           // the last to be asked for height it is not using.
           <SidebarModuleRegion
@@ -470,7 +466,7 @@ function SidebarHomeViewContent({
           >
             <FloatingContainer
               as='section'
-              aria-label={hasTasks ? 'Tasks and layers' : 'Layers'}
+              aria-label='Layers'
               radius={RIGHT_PANEL_MODULE_RADIUS}
               // Sized by its content, and the only module that may shrink — so it
               // fills what the capped ones leave when the tree is long, and takes
@@ -499,43 +495,23 @@ function SidebarHomeViewContent({
               }`}
               style={{ height: layersHeight.height ?? undefined }}
             >
-              {hasTasks ? (
-                <section
-                  aria-labelledby='sidebar-tasks-heading'
-                  className={`flex shrink-0 flex-col${tasksOpen ? ' pb-2' : ''}`}
+              <div
+                className={`flex min-h-0 flex-col${layersOpen ? ' flex-1' : ' shrink-0'}`}
+              >
+                <CardSectionHeading
+                  id='sidebar-layers-heading'
+                  open={layersOpen}
+                  onToggle={() => setLayersOpen((open) => !open)}
                 >
-                  <CardSectionHeading
-                    id='sidebar-tasks-heading'
-                    open={tasksOpen}
-                    onToggle={() => setTasksOpen((open) => !open)}
-                  >
-                    Tasks
-                  </CardSectionHeading>
-                  {tasksOpen ? <TaskHistoryList /> : null}
-                </section>
-              ) : null}
-              {hasTasks && hasLayers ? (
-                <div className='my-1 h-px shrink-0 bg-[var(--panel-separator)]' />
-              ) : null}
-              {hasLayers ? (
-                <div
-                  className={`flex min-h-0 flex-col${layersOpen ? ' flex-1' : ' shrink-0'}`}
-                >
-                  <CardSectionHeading
-                    id='sidebar-layers-heading'
-                    open={layersOpen}
-                    onToggle={() => setLayersOpen((open) => !open)}
-                  >
-                    <SharedLayersTitle />
-                  </CardSectionHeading>
-                  {/* The virtualized tree owns its scroll container. */}
-                  {layersOpen ? (
-                    <div className='flex min-h-0 flex-1 flex-col'>
-                      <SharedLayers />
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+                  <SharedLayersTitle />
+                </CardSectionHeading>
+                {/* The virtualized tree owns its scroll container. */}
+                {layersOpen ? (
+                  <div className='flex min-h-0 flex-1 flex-col'>
+                    <SharedLayers />
+                  </div>
+                ) : null}
+              </div>
             </FloatingContainer>
           </SidebarModuleRegion>
         ) : null}
