@@ -1,5 +1,5 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { ChevronDown, Folder, X } from '@repo/ui-kit/icons';
+import { ChevronDown, Folder, Plus, X } from '@repo/ui-kit/icons';
 import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import {
   projectSourceName,
@@ -14,6 +14,7 @@ export function AgentChatProjects({
   error,
   onSelect,
   onRemove,
+  onConnect,
 }: Readonly<{
   projects: readonly WorkspaceProject[];
   importing: readonly WorkspaceProjectSource[];
@@ -21,6 +22,7 @@ export function AgentChatProjects({
   error: string | null;
   onSelect(projectId: string): void;
   onRemove(projectId: string): void;
+  onConnect?(): void;
 }>) {
   const mainProject = projects.find((project) => project.connected);
   const orderedProjects = mainProject
@@ -82,6 +84,17 @@ export function AgentChatProjects({
                   {projectSourceName(source)}
                 </ContextMenu.Item>
               ))}
+              {onConnect ? (
+                <>
+                  <ContextMenu.Separator />
+                  <ContextMenu.Item
+                    icon={<Plus size={14} />}
+                    onSelect={onConnect}
+                  >
+                    Add another project
+                  </ContextMenu.Item>
+                </>
+              ) : null}
             </ContextMenu.Content>
           </ContextMenu>
         </div>

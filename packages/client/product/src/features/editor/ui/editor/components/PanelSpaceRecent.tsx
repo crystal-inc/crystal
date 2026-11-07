@@ -16,6 +16,7 @@ import { WorkspaceCanvasDocument } from '@/features/editor/core/workspace/Worksp
 import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { persistWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { RecentCanvasPreview } from './RecentCanvasPreview';
 
 const FOCUS_CLASS =
@@ -79,7 +80,7 @@ export function PanelSpaceRecent({
     <div
       role='group'
       aria-label='Recent pages'
-      className='mb-[18px] grid min-w-0 gap-2'
+      className='mb-[18px] grid min-w-0 grid-cols-1 gap-2'
     >
       <h2 className='text-title font-medium'>Recent</h2>
       {featured && (
@@ -106,7 +107,7 @@ export function PanelSpaceRecent({
           )}
           <span
             aria-hidden='true'
-            className={`${RECENT_CHIP_CLASS} pointer-events-none absolute top-2 left-2 max-w-[calc(100%-1rem)] group-hover/recent-preview:bg-app-control-hover`}
+            className={`${RECENT_CHIP_CLASS} pointer-events-none absolute top-2 left-2 max-w-[min(200px,calc(100%-1rem))] group-hover/recent-preview:bg-app-control-hover`}
           >
             <RecentChipLabel title={featured.title} icon={File} />
           </span>
@@ -152,31 +153,33 @@ function RecentChips({
   }, [views]);
 
   return (
-    <div ref={row} className='flex min-w-0' style={{ gap: CHIP_GAP }}>
-      {views.map((view, index) => {
-        const Icon =
-          view.kind === 'canvas'
-            ? File
-            : view.kind === 'web'
-              ? Globe
-              : LayoutGrid;
-        const title =
-          view.title ||
-          (view.kind === 'web' ? new URL(view.url).host || view.url : 'Page');
-        return (
-          <button
-            key={recentViewKey(view)}
-            type='button'
-            title={title}
-            inert={index >= count}
-            style={{ visibility: index >= count ? 'hidden' : undefined }}
-            onClick={() => onChoose(view)}
-            className={`${RECENT_CHIP_CLASS} max-w-full shrink-0 hover:bg-app-control-hover ${FOCUS_CLASS}`}
-          >
-            <RecentChipLabel title={title} icon={Icon} />
-          </button>
-        );
-      })}
+    <div className='-m-2 overflow-clip p-2'>
+      <div ref={row} className='flex min-w-0' style={{ gap: CHIP_GAP }}>
+        {views.map((view, index) => {
+          const Icon =
+            view.kind === 'canvas'
+              ? File
+              : view.kind === 'web'
+                ? Globe
+                : LayoutGrid;
+          const title =
+            view.title ||
+            (view.kind === 'web' ? new URL(view.url).host || view.url : 'Page');
+          return (
+            <button
+              key={recentViewKey(view)}
+              type='button'
+              title={title}
+              inert={index >= count}
+              style={{ visibility: index >= count ? 'hidden' : undefined }}
+              onClick={() => onChoose(view)}
+              className={`${RECENT_CHIP_CLASS} max-w-[min(200px,100%)] shrink-0 hover:bg-app-control-hover ${FOCUS_CLASS}`}
+            >
+              <RecentChipLabel title={title} icon={Icon} />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -195,7 +198,7 @@ function RecentChipLabel({
         size={14}
         aria-hidden='true'
       />
-      <span className='truncate'>{title}</span>
+      <OverflowFadeText>{title}</OverflowFadeText>
     </>
   );
 }

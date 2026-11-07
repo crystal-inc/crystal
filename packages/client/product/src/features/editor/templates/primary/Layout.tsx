@@ -599,15 +599,6 @@ function PrimaryEditorBody({
                             mode={editorMode}
                             onChange={changeMode}
                           />
-                          {isCodeMode && !workSpace.open && agentService ? (
-                            <button
-                              type='button'
-                              onClick={() => workSpace.showChat()}
-                              className='h-7 rounded-md px-2.5 text-label text-app-label-muted hover:bg-app-control hover:text-foreground'
-                            >
-                              Open chat
-                            </button>
-                          ) : null}
                           <TopBarResources />
                           <div className='flex shrink-0 items-center'>
                             <div
