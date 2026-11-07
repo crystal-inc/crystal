@@ -641,8 +641,7 @@ function useOwnedEditorSpace(
     const existing = panes.length;
     const index =
       placement === 'left' ? 0 : placement === 'right-bottom' ? 2 : 1;
-    const required = placement === 'right-top' ? 3 : index + 1;
-    while (panes.length < required)
+    while (panes.length <= index)
       panes.push({ id: nextPanelSpacePane(panes)! });
 
     const paneId = panes[index]!.id;
@@ -650,14 +649,9 @@ function useOwnedEditorSpace(
       paneId,
       open(content: EditorPaneContent) {
         if (currentAnchor() !== targetAnchor) return false;
-        for (const { id } of panes.slice(existing)) {
-          if (id === paneId) {
-            if (!open(content)) return false;
-          } else open(createToolsContent(id));
-        }
-        if (index < existing) return !!open(content);
-        if (index < required - 1) select(content.adapter.descriptor.viewId);
-        return true;
+        for (const { id } of panes.slice(existing, index))
+          open(createToolsContent(id));
+        return !!open(content);
       },
     };
   };

@@ -32,7 +32,6 @@ const browserOpenPlacement = z.enum([
   'new-space',
   'left',
   'right',
-  'right-top',
   'right-bottom',
 ]);
 export type BrowserOpenPlacement = z.infer<typeof browserOpenPlacement>;
@@ -44,7 +43,7 @@ export const BrowserInputSchema = z.discriminatedUnion('action', [
     placement: browserOpenPlacement
       .optional()
       .describe(
-        'Placement for a new tab only. Defaults to the right pane of the active Space, or a new Space when no Space is active. Use "new-space" to always open a new Space. In a split right column, "right" uses the upper pane. Use "right-top" or "right-bottom" to split the right column if needed.',
+        'Placement for a new tab only. Defaults to the right pane of the active Space, or a new Space when no Space is active. Use "new-space" to always open a new Space. In a split right column, "right" uses the upper pane. Use "right-bottom" to open the lower pane and split the right column if needed.',
       ),
   }),
   z.strictObject({ action: z.literal('list') }),
