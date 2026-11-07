@@ -3,6 +3,7 @@ import { File, Globe, X } from '@repo/ui-kit/icons';
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
+import { CONTROL_ROW_INSET } from '@/shared/app-shell/metrics';
 
 export const paneTabLabelClassName =
   'flex h-full min-w-0 items-center gap-1.5 rounded-[7px] px-2 text-label font-medium';
@@ -67,7 +68,10 @@ export function PaneTabs({
     <div
       data-panel-space-tab-strip={space ? '' : undefined}
       className='flex shrink-0 items-center gap-1 px-0.5'
-      style={{ height: PANEL_SPACE_TAB_HEIGHT }}
+      style={{
+        height: PANEL_SPACE_TAB_HEIGHT,
+        paddingBottom: CONTROL_ROW_INSET,
+      }}
     >
       <div
         ref={observeTabStrip}
