@@ -3,13 +3,23 @@ import { File, Globe, X } from '@repo/ui-kit/icons';
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
+
+export function usePaneTabBackground() {
+  const { theme } = useTheme();
+  return resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme);
+}
 
 export const paneTabLabelClassName =
   'flex h-full min-w-0 items-center gap-1.5 rounded-[7px] px-2 text-label font-medium';
 export const paneTabCloseClassName =
   'mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-[4px] text-app-label-muted';
 export const paneTabShellClassName = (active: boolean) =>
-  `flex h-7 max-w-48 shrink-0 items-center rounded-[7px] pr-0.5 ${active ? 'bg-app-surface text-foreground shadow-xs' : 'text-app-label-muted hover:bg-app-control-hover'}`;
+  `flex h-7 max-w-48 shrink-0 items-center rounded-[7px] pr-0.5 ${active ? 'text-foreground shadow-xs' : 'text-app-label-muted hover:bg-app-control-hover'}`;
 
 export function PaneTabLabel({
   browser,
@@ -103,6 +113,7 @@ export function PaneTab({
   onSelect(): void;
   onClose?(): void;
 }) {
+  const background = usePaneTabBackground();
   const title = useSyncExternalStore(
     tab?.adapter.subscribeMetadata ?? noMetadata,
     () => tab?.adapter.getMetadata?.().title || tab?.title || label || 'View',
@@ -112,6 +123,7 @@ export function PaneTab({
       data-panel-space-tab={dragRef ? id : undefined}
       className={`${paneTabShellClassName(active)}
       data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`}
+      style={{ backgroundColor: active ? background : undefined }}
     >
       <button
         id={id}
