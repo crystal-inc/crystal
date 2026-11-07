@@ -14,26 +14,25 @@ import {
   EDITOR_TAB_SLOT_CLASS_NAME,
   useEditorTabDrag,
 } from '@/features/editor/core/hooks/useEditorTabDrag';
-import { DetachedTabChip } from './page-tabs/DetachedTabChip';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { isPanelSpacePane } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   editorTabAnchor,
   editorTabWorkspaceKey,
+  isPanelSpace,
   mainViewResource,
+  NEW_SPACE_TITLE,
   type EditorTab,
 } from '@/features/editor/core/editor-tabs/editorTabs';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
-import {
-  requestDocumentPages,
-  requestTabPalette,
-} from '@/features/editor/core/editor-tabs/tabPalette';
+import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
 import { useAgentCanvasRuns } from '@/features/agent/hooks/useAgentCanvasRuns';
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { AddTabButton } from './page-tabs/AddTabButton';
 import { PageTab, type PageTabMenuItem } from './page-tabs/PageTab';
-import { SplitDropPreview } from './page-tabs/SplitDropPreview';
+import { SpaceDockPreview } from '@/features/editor/ui/editor/components/SpaceDockPreview';
 import { connectEditorTabStrip } from './page-tabs/tabStripLayout';
 
 const TAB_STRIP_MASK = edgeFadeMask(
@@ -52,8 +51,16 @@ export function TopBarPages() {
   const identity = useWorkspaceViewIdentity();
   const agentRuns = useAgentCanvasRuns(doc);
   const workingPageIds = new Set(agentRuns.flatMap((run) => run.pageIds));
-  const { stripRef, zone, detached, onDragStart, onDragEnd, consumedByDrag } =
-    useEditorTabDrag();
+  const {
+    stripRef,
+    dockCards,
+    detached,
+    cardScale,
+    tabRef,
+    onDragStart,
+    onDragEnd,
+    consumedByDrag,
+  } = useEditorTabDrag();
   useMountEffect(() => {
     if (stripRef.current) return connectEditorTabStrip(stripRef.current);
   });
@@ -75,12 +82,15 @@ export function TopBarPages() {
     // the page itself, removed only by deleting it.
     () => {
       const active = spaces.find((tab) => tab.id === activeTabId);
-      if (active) actions.close([active.id]);
+      if (isPanelSpace(active?.resource)) actions.closeSpaceTab();
+      else if (active) actions.close([active.id]);
     },
+    actions.openSpace,
   );
   /** A split's two views, in the order they sit on screen. */
   const splitSegments = (tab: EditorTab): [string, string] | undefined => {
-    if (tab.resource.kind !== 'split') return undefined;
+    if (tab.resource.kind !== 'split' || isPanelSpace(tab.resource))
+      return undefined;
     const pane = editor?.getPaneForAnchor(editorTabAnchor(tab));
     const content = pane?.tabs.find(
       (value) => value.adapter.descriptor.viewId === pane.activeViewId,
@@ -95,7 +105,8 @@ export function TopBarPages() {
   };
   /** A split reads as its two views, in the order they sit on screen. */
   const splitTitle = (tab: EditorTab) => {
-    if (tab.resource.kind !== 'split') return tab.title;
+    if (tab.resource.kind !== 'split' || isPanelSpace(tab.resource))
+      return tab.title;
     const pane = editor?.getPaneForAnchor(editorTabAnchor(tab));
     const content = pane?.tabs.find(
       (value) => value.adapter.descriptor.viewId === pane.activeViewId,
@@ -114,7 +125,7 @@ export function TopBarPages() {
    * replaced with another view or closed, leaving the other alone.
    */
   const splitMenuItems = (tab: EditorTab): PageTabMenuItem[] => {
-    if (tab.resource.kind !== 'split') return [];
+    if (tab.resource.kind !== 'split' || isPanelSpace(tab.resource)) return [];
     const mainSide = tab.resource.mainSide;
     const hasSecond = actions.splitHasSecondView(tab);
     const halves = (['left', 'right'] as const).map((side) => ({
@@ -145,12 +156,39 @@ export function TopBarPages() {
     const editable =
       resource.kind === 'canvas' &&
       editorTabWorkspaceKey(resource) === identity.key;
+    const spaceEditable = isPanelSpace(resource);
+    const spacePanes = spaceEditable
+      ? (editor?.panes.filter(
+          (pane) =>
+            isPanelSpacePane(pane.id) && pane.anchor === editorTabAnchor(tab),
+        ) ?? [])
+      : undefined;
+    // Older Spaces kept their generated browser title in the same field as a rename.
+    const autoTitle =
+      spaceEditable &&
+      (resource.autoTitle ??
+        (tab.title === NEW_SPACE_TITLE ||
+          tab.title === 'Browser' ||
+          spacePanes?.some((pane) =>
+            pane.tabs.some(
+              (view) => view.adapter.browser?.codeProject?.name === tab.title,
+            ),
+          )));
+    const spaceViews = autoTitle
+      ? spacePanes?.flatMap((pane) => {
+          const view = pane.tabs.find(
+            ({ adapter }) => adapter.descriptor.viewId === pane.activeViewId,
+          );
+          return view ? [view] : [];
+        })
+      : undefined;
     const main = mainViewResource(tab);
     const showsDocumentPage =
       main.kind === 'canvas' && editorTabWorkspaceKey(main) === identity.key;
     // A page of another workspace sits among the spaces, named with its file.
-    const name =
-      resource.kind === 'split'
+    const name = autoTitle
+      ? NEW_SPACE_TITLE
+      : resource.kind === 'split'
         ? splitTitle(tab)
         : resource.kind === 'canvas' && !editable && tab.workspaceName
           ? `${tab.workspaceName} / ${tab.title}`
@@ -165,7 +203,10 @@ export function TopBarPages() {
           actions.close([tab.id]);
         }
       : null;
-    const splitMenu = resource.kind === 'split' ? splitMenuItems(tab) : null;
+    const splitMenu =
+      resource.kind === 'split' && !isPanelSpace(resource)
+        ? splitMenuItems(tab)
+        : null;
     return (
       <ContextMenu key={tab.id}>
         <ContextMenu.Trigger
@@ -174,6 +215,7 @@ export function TopBarPages() {
           <PageTab
             id={tab.id}
             name={name}
+            spaceViews={spaceViews}
             segments={splitSegments(tab)}
             shortcut={
               shortcutNumber !== undefined
@@ -181,7 +223,11 @@ export function TopBarPages() {
                 : undefined
             }
             active={active}
+            copyDetached={
+              resource.kind === 'canvas' && detached?.sourceId === tab.id
+            }
             workSurfaceCandidate={active}
+            draggable={resource.kind !== 'split'}
             editing={editing === tab.id}
             workIndicator={
               ownPage && workingPageIds.has(ownPage.pageId) ? (
@@ -207,11 +253,12 @@ export function TopBarPages() {
                 }
               : { onClose: () => actions.close([tab.id]) })}
             onStartRename={() => {
-              if (editable) setEditing(tab.id);
+              if (editable || spaceEditable) setEditing(tab.id);
             }}
             onRename={(name) => {
               if (editable && resource.kind === 'canvas')
                 actions.rename(resource.pageId, name);
+              else if (spaceEditable) actions.renameSpace(tab.id, name);
             }}
             onEditComplete={() => setEditing(null)}
           />
@@ -224,16 +271,7 @@ export function TopBarPages() {
           ) : null}
           {resource.kind === 'canvas' ? (
             <ContextMenu.Item
-              onSelect={() =>
-                actions.openPage(
-                  resource.workspaceId,
-                  resource.pageId,
-                  tab.title,
-                  tab.workspaceName,
-                  'side',
-                  resource.reference,
-                )
-              }
+              onSelect={() => editor?.openCanvasBeside(resource, tab.title)}
             >
               Open in split
             </ContextMenu.Item>
@@ -250,6 +288,11 @@ export function TopBarPages() {
               </ContextMenu.Item>
               <ContextMenu.Separator />
             </>
+          ) : null}
+          {spaceEditable ? (
+            <ContextMenu.Item onSelect={() => setEditing(tab.id)}>
+              Rename
+            </ContextMenu.Item>
           ) : null}
           {splitMenu ? (
             splitMenu.map((item) => (
@@ -286,7 +329,12 @@ export function TopBarPages() {
       className='editor-tab-strip pointer-events-auto relative h-full w-full min-w-0'
       style={{ zIndex: APP_SHELL_FOREGROUND_Z_INDEX + 1 }}
     >
-      <SplitDropPreview zone={zone} />
+      <SpaceDockPreview
+        cards={dockCards}
+        tab={detached}
+        scale={cardScale}
+        tabRef={tabRef}
+      />
       <DragProvider onDragStart={onDragStart} onDragEnd={onDragEnd}>
         <div className='editor-tab-lane editor-tab-lane--pages'>
           <div
@@ -321,14 +369,9 @@ export function TopBarPages() {
           >
             <div className='editor-tab-row'>{spaces.map(renderTab)}</div>
           </div>
-          <AddTabButton
-            label='Add new space'
-            title='Add new space (⌘T)'
-            onClick={requestTabPalette}
-          />
+          <AddTabButton label='Add new space' onClick={actions.openSpace} />
         </div>
       </DragProvider>
-      {detached ? <DetachedTabChip tab={detached} /> : null}
     </div>
   );
 }

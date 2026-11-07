@@ -5,17 +5,13 @@ import {
   type StoredWorkspaceRef,
 } from '@/features/workspace-runtime/storedWorkspaceRef';
 import type { WorkspaceRef } from '@repo/workspace';
-import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { z } from 'zod';
 import { createElement } from 'react';
-import { decodeCanvasViewSnapshot } from '../workspace/canvasViewSnapshot';
+import { decodeCanvasViewSnapshot } from './canvasViewSnapshot';
 import type { SavedEditorTab } from '../storage/editorSpaceStorage';
 import type { ReactNode } from 'react';
-import { createWorkspaceCanvasViewState } from '../workspace/workspaceCanvasViewState';
-import {
-  useEditorSpace,
-  type EditorPaneContent,
-} from '../workspace/EditorSpaceContext';
+import { createWorkspaceCanvasViewState } from './workspaceCanvasViewState';
+import type { EditorPaneContent } from './EditorSpaceContext';
 import type {
   EditorViewDescriptor,
   CanvasResourceDescriptor,
@@ -114,6 +110,7 @@ export function restoreWorkspaceCanvasContent(
       release() {},
     },
     title: saved.title ?? workspaceId,
+    bindCanvasSession: request.viewState.own,
     render: unavailable
       ? createElement(
           'p',
@@ -122,42 +119,5 @@ export function restoreWorkspaceCanvasContent(
         )
       : render(request),
     close: () => controller.abort(),
-  };
-}
-
-/** Resource action owns its request lifetime; the rendering adapter acquires the document. */
-export function useOpenWorkspaceCanvasBeside(
-  render: (request: WorkspaceCanvasRequest) => ReactNode,
-) {
-  const editor = useEditorSpace();
-  const documents = useOptionalWorkspaceDocumentService();
-  return (
-    workspace: WorkspaceRef | string,
-    pageId?: string,
-    title?: string,
-  ) => {
-    const reference = typeof workspace === 'string' ? undefined : workspace;
-    const workspaceId = reference?.workspaceId ?? (workspace as string);
-    if (!editor) return;
-    const content = restoreWorkspaceCanvasContent(
-      {
-        descriptor: {
-          viewId: crypto.randomUUID(),
-          paneId: 'side',
-          resource: {
-            kind: 'canvas',
-            reference: reference ? persistWorkspaceRef(reference) : undefined,
-            workspaceId,
-            pageId,
-            key: pageId ? `${workspaceId}:${pageId}` : workspaceId,
-          },
-        },
-        title: title ?? workspaceId,
-        viewState: null,
-      },
-      render,
-      documents ? (saved) => documents.restore(saved) : undefined,
-    );
-    if (content) editor.open(content);
   };
 }

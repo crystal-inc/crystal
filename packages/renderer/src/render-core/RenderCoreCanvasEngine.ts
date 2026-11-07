@@ -260,6 +260,12 @@ export class RenderCoreCanvasEngine {
     };
   }
 
+  /** Request a complete frame even if rapid Page changes coalesce to the same graph. */
+  public requestFirstFrame(): void {
+    this.firstFramePending = true;
+    this.frameDriver.signalStateChange('state');
+  }
+
   private notifyFirstFrameIfPainted(code: number): void {
     if (
       !this.firstFramePending ||

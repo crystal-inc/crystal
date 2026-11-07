@@ -1,3 +1,4 @@
+import type { CanvasSession } from '../workspace/canvasSession';
 import { reorderLayersFromSelection } from '../operations/interactive/reorderLayersFromSelection';
 import type { ToolId } from '@/features/editor/core/types/tools';
 import type { ModifierKey } from '@/shared/utils/keyboard';
@@ -17,7 +18,7 @@ export interface Shortcut {
   modifiers?: ModifierKey[];
   tool: ToolId;
   subTool?: string;
-  onSelect?: () => void;
+  onSelect?: (canvas?: CanvasSession) => void;
   action?: boolean;
   /** Actions edit the selection unless explicitly document-scoped (e.g. importing an image). */
   scope?: 'document';
@@ -55,7 +56,7 @@ export const FOCUS_SHORTCUT: Shortcut = {
   modifiers: ['alt'],
   tool: 'move',
   subTool: FOCUS_SHORTCUT_ID,
-  onSelect: () => void openSelectionInFocus(),
+  onSelect: openSelectionInFocus,
   action: true,
 };
 
@@ -64,14 +65,14 @@ export const SHORTCUTS: Shortcut[] = [
     key: ']',
     tool: 'move',
     subTool: LAYER_ORDER_SHORTCUT_IDS.front,
-    onSelect: () => void reorderLayersFromSelection('front'),
+    onSelect: (canvas) => void reorderLayersFromSelection('front', canvas),
     action: true,
   },
   {
     key: '[',
     tool: 'move',
     subTool: LAYER_ORDER_SHORTCUT_IDS.back,
-    onSelect: () => void reorderLayersFromSelection('back'),
+    onSelect: (canvas) => void reorderLayersFromSelection('back', canvas),
     action: true,
   },
   {
@@ -79,7 +80,7 @@ export const SHORTCUTS: Shortcut[] = [
     modifiers: ['ctrl'],
     tool: 'move',
     subTool: LAYER_ORDER_SHORTCUT_IDS.forward,
-    onSelect: () => void reorderLayersFromSelection('forward'),
+    onSelect: (canvas) => void reorderLayersFromSelection('forward', canvas),
     action: true,
   },
   {
@@ -87,7 +88,7 @@ export const SHORTCUTS: Shortcut[] = [
     modifiers: ['ctrl'],
     tool: 'move',
     subTool: LAYER_ORDER_SHORTCUT_IDS.backward,
-    onSelect: () => void reorderLayersFromSelection('backward'),
+    onSelect: (canvas) => void reorderLayersFromSelection('backward', canvas),
     action: true,
   },
   { key: 'v', tool: 'move', subTool: 'move' },
@@ -131,7 +132,7 @@ export const SHORTCUTS: Shortcut[] = [
     modifiers: ['ctrl'],
     tool: 'move',
     subTool: 'group',
-    onSelect: () => wrapInContainerFromSelection('group'),
+    onSelect: (canvas) => void wrapInContainerFromSelection('group', canvas),
     action: true,
   },
   // Cmd/Ctrl+Alt+G is the same WRAP verb with a frame as the container, so it
@@ -145,7 +146,7 @@ export const SHORTCUTS: Shortcut[] = [
     modifiers: ['ctrl', 'alt'],
     tool: 'move',
     subTool: 'wrap-in-frame',
-    onSelect: () => wrapInContainerFromSelection('frame'),
+    onSelect: (canvas) => void wrapInContainerFromSelection('frame', canvas),
     action: true,
   },
   {

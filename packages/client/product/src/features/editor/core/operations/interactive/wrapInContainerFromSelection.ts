@@ -1,6 +1,7 @@
 import { nodeSceneTarget } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import type { CanvasSession } from '../../workspace/canvasSession';
+import { readCanvasSelectionOperation } from './canvasSelectionOperation';
 import { wrapInContainer } from '@/features/editor/core/operations/wrapInContainer';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
@@ -13,15 +14,21 @@ import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/
  */
 export async function wrapInContainerFromSelection(
   type: 'frame' | 'section' | 'group' = 'frame',
+  canvas?: CanvasSession,
 ): Promise<void> {
-  const { selection, setSelection } = useSelectionStore.getState();
+  const source = readCanvasSelectionOperation(canvas);
+  if (!source) return;
+  const { selection, setSelection, context } = source;
   const selectedIds = eligibleSceneSelectionNodeIds(selection);
   if (!selectedIds || selectedIds.size === 0) return;
 
-  const result = await wrapInContainer({
-    nodeIds: [...selectedIds] as NodeId[],
-    type,
-  });
+  const result = await wrapInContainer(
+    {
+      nodeIds: [...selectedIds] as NodeId[],
+      type,
+    },
+    context,
+  );
   if (result.ok) {
     setSelection([nodeSceneTarget(result.data!.containerId)]);
   }

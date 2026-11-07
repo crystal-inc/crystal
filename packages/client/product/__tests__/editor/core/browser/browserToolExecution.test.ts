@@ -10,9 +10,17 @@ import type {
 } from '@/features/editor/core/workspace/EditorSpaceContext';
 
 const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
-function fixture(workspaceKey = 'workspace', splitOnOpen = false) {
+function fixture({
+  managed = false,
+  splitOnOpen = false,
+  workspaceKey = managed
+    ? '["workspace","local","account","library","workspace"]'
+    : 'workspace',
+}: { managed?: boolean; splitOnOpen?: boolean; workspaceKey?: string } = {}) {
   let anchor = `page:${workspaceKey}:main`;
   let mainAnchor: string | undefined;
+  let currentWorkspaceKey = workspaceKey;
+  const paneWorkspaceKeys = new Map<string | null, string>();
   let maximizedPaneId: string | null = null;
   let focusedViewId: string | null = null;
   let accessAllowed = true;
@@ -108,7 +116,7 @@ function fixture(workspaceKey = 'workspace', splitOnOpen = false) {
         return null;
       },
       url,
-      { viewId: id, workspaceId },
+      { viewId: id, workspaceId, ...(managed ? { paneId: 'space-1' } : {}) },
     );
   const open = (tab: EditorPaneContent) => {
     const id = tab.adapter.descriptor.viewId;
@@ -129,21 +137,51 @@ function fixture(workspaceKey = 'workspace', splitOnOpen = false) {
     workspaceId: 'workspace',
     workspaceKey,
     editor: {
+      tabsOwned: managed,
+      getWorkspaceKey: () => currentWorkspaceKey,
+      getPaneWorkspaceKey: (pane: EditorPane) =>
+        paneWorkspaceKeys.get(pane.anchor),
       getPanes: () => panes,
       getAnchor: () => anchor,
       getMainAnchor: () => mainAnchor ?? anchor,
       getMaximizedPaneId: () => maximizedPaneId,
       getFocusedViewId: () => focusedViewId,
       open,
+      getBrowserOpenTarget() {
+        return {
+          paneId: 'space-1',
+          open(tab: EditorPaneContent) {
+            anchor = `split:${tab.adapter.descriptor.viewId}`;
+            paneWorkspaceKeys.set(anchor, workspaceKey);
+            open(tab);
+            return true;
+          },
+        };
+      },
+      revealSpaceView(viewId: string) {
+        if (!managed) return false;
+        const index = panes.findIndex((pane) =>
+          pane.tabs.some((tab) => tab.adapter.descriptor.viewId === viewId),
+        );
+        if (index === -1) return false;
+        const pane = panes[index]!;
+        anchor = pane.anchor!;
+        maximizedPaneId = null;
+        focusedViewId = viewId;
+        panes[index] = { ...pane, activeViewId: viewId, hidden: false };
+        return true;
+      },
       show() {},
       select() {},
     },
-    create,
     assertAccess() {
       if (!accessAllowed) throw new Error('access-denied');
     },
   };
-  const execute = createBrowserToolExecution(dependencies);
+  const execute = createBrowserToolExecution({
+    ...dependencies,
+    create: (url, id) => create(url, id),
+  });
   return {
     execute,
     screenshots,
@@ -152,6 +190,10 @@ function fixture(workspaceKey = 'workspace', splitOnOpen = false) {
     requests,
     create,
     open,
+    setWorkspaceKey(value: string) {
+      currentWorkspaceKey = value;
+      paneWorkspaceKeys.set(anchor, value);
+    },
     setAnchor: (value: string) => {
       anchor = value;
     },
@@ -172,6 +214,54 @@ function fixture(workspaceKey = 'workspace', splitOnOpen = false) {
     },
   };
 }
+
+it('opens in a managed Space and returns to its moved tab when the operation is retried', async () => {
+  const f = fixture({ managed: true });
+  const input = { action: 'open' as const, url: 'http://localhost:5173/' };
+  const first = await f.execute(input, 'operation');
+  expect(f.panes[0]).toMatchObject({
+    id: 'space-1',
+    anchor: 'split:browser:operation',
+  });
+  f.panes[0] = {
+    ...f.panes[0]!,
+    id: 'space-2',
+    activeViewId: 'another-tab',
+    hidden: true,
+  };
+  f.setAnchor('split:another-space');
+  expect(await f.execute(input, 'operation')).toEqual({
+    ...first,
+    result: { ...first.result, paneId: 'space-2' },
+  });
+  expect(f.panes[0]).toMatchObject({
+    id: 'space-2',
+    activeViewId: 'browser:operation',
+    hidden: false,
+  });
+  expect(f.guests).toHaveLength(1);
+});
+
+it('rejects browsers and active Spaces owned by another origin with the same workspace ID', async () => {
+  const f = fixture({ managed: true });
+  f.setAnchor('split:other-library');
+  f.setWorkspaceKey(
+    '["workspace","local","account","other-library","workspace"]',
+  );
+  f.open(f.create('http://localhost:7000/', 'foreign')!);
+  await expect(f.execute({ action: 'list' }, 'list')).rejects.toThrow(
+    'workspace-unavailable',
+  );
+  f.setAnchor('split:own-library');
+  f.setWorkspaceKey('["workspace","local","account","library","workspace"]');
+  f.open(f.create('http://localhost:5173/', 'own')!);
+  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
+    result: { views: [{ viewId: 'own' }] },
+  });
+  await expect(
+    f.execute({ action: 'screenshot', viewId: 'foreign' }, 'shot'),
+  ).rejects.toThrow('unknown-view');
+});
 
 it('opens once for a durable invocation and returns existing manually opened tabs with real images in MCP', async () => {
   const f = fixture();
@@ -231,18 +321,20 @@ it.each([
   '["workspace","local","account","library","workspace"]',
   '["workspace","hosted","account","https://example.test/",null,"workspace"]',
 ])('lists tabs from the exact open document %s', async (workspaceKey) => {
-  const f = fixture(workspaceKey);
+  const f = fixture({ workspaceKey });
   await expect(f.execute({ action: 'list' }, 'list')).resolves.toEqual({
     result: { views: [] },
   });
-  f.setAnchor('page:["workspace","local","account","other-library","workspace"]:main');
+  f.setAnchor(
+    'page:["workspace","local","account","other-library","workspace"]:main',
+  );
   await expect(f.execute({ action: 'list' }, 'foreign')).rejects.toThrow(
     'workspace-unavailable',
   );
 });
 
 it('captures the preview after opening it in a split beside the current canvas', async () => {
-  const f = fixture('workspace', true);
+  const f = fixture({ splitOnOpen: true });
   await expect(
     f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open'),
   ).resolves.toMatchObject({ result: { visible: true }, image });
@@ -483,6 +575,7 @@ it('rechecks workspace ownership when a reload completes after navigation away',
   const f = fixture();
   f.open(f.create('http://localhost:5173/', 'own')!);
   f.setAnchor('browser:own');
+  f.panes[0] = { ...f.panes[0]!, id: 'main', anchor: 'browser:own' };
   const work = f.execute({ action: 'reload', viewId: 'own' }, 'reload');
   const rejected = expect(work).rejects.toThrow('workspace-unavailable');
   await vi.waitFor(() =>

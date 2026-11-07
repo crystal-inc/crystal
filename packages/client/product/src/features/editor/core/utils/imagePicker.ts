@@ -1,12 +1,23 @@
-let openRegisteredPicker: (() => void) | null = null;
+import type { CanvasSession } from '../workspace/canvasSession';
+import { mainCanvasSession } from '../workspace/currentMainCanvasSession';
 
-export function registerImagePickerAction(open: () => void): () => void {
-  openRegisteredPicker = open;
+const standalone = {};
+const pickers = new WeakMap<object, () => void>();
+
+export function registerImagePickerAction(
+  open: () => void,
+  canvas: CanvasSession | null = null,
+): () => void {
+  const owner = canvas ?? standalone;
+  pickers.set(owner, open);
   return () => {
-    if (openRegisteredPicker === open) openRegisteredPicker = null;
+    if (pickers.get(owner) === open) pickers.delete(owner);
   };
 }
 
-export function openImagePicker() {
-  openRegisteredPicker?.();
+export function openImagePicker(canvas?: CanvasSession) {
+  const editor = mainCanvasSession.read();
+  const target = canvas ?? editor?.space.getFocusedCanvasSession();
+  if (target?.binding.isCurrent()) pickers.get(target)?.();
+  else if (!target && !editor) pickers.get(standalone)?.();
 }

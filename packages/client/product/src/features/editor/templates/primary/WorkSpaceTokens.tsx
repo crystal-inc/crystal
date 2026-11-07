@@ -16,11 +16,17 @@ import { MainTokensUnavailable } from './MainTokensUnavailable';
  * would be a third one wrapping both — the split would slide off the top as
  * soon as either side overflowed.
  */
-export function WorkSpaceTokens() {
+export function WorkSpaceTokens({
+  keepContentForExit = false,
+}: { keepContentForExit?: boolean } = {}) {
   const { eligible } = useMainTokensEligibility();
   return (
     <div className='flex min-h-0 flex-1 flex-col overflow-hidden'>
-      {eligible ? <TokensView /> : <MainTokensUnavailable />}
+      {eligible || keepContentForExit ? (
+        <TokensView />
+      ) : (
+        <MainTokensUnavailable />
+      )}
     </div>
   );
 }
