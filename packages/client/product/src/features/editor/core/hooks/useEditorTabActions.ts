@@ -397,7 +397,9 @@ export function useEditorTabActions() {
     drop?: SpaceTabDrop,
   ) => {
     if (!getClientHost().browser || !editor) return false;
+    const codePreview = target === 'main' && editor.isCodePresentationActive();
     if (
+      !codePreview &&
       target === 'main' &&
       editor.focusBrowserSpace(
         (adapter) => browserMatchesAddress(adapter, url),
@@ -406,8 +408,9 @@ export function useEditorTabActions() {
     )
       return true;
     const replace = typeof target === 'object' ? target : undefined;
-    const paneId =
-      typeof target === 'object'
+    const paneId = codePreview
+      ? 'presentation'
+      : typeof target === 'object'
         ? target.paneId
         : target === 'main'
           ? FIRST_PANEL_SPACE_PANE
@@ -415,7 +418,12 @@ export function useEditorTabActions() {
     const content = owner.createBrowser(paneId, url, doc.id);
     if (!content) return false;
     if (target === 'main') {
-      if (editor.openBrowserSpace(content)) return true;
+      if (
+        codePreview
+          ? editor.openCodeBrowser(content)
+          : editor.openBrowserSpace(content)
+      )
+        return true;
       content.close();
       return false;
     }

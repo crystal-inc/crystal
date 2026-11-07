@@ -133,7 +133,6 @@ export * from './local-ai/files';
 
 export { canvasReference, splitCanvasReferences, type CanvasReference } from './agent/canvasReference';
 export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';
-export * from './github/connection';
 
 export { agentModelInputId, agentTurnIdFromModelInputId } from './agent/modelInputIdentity';
 export { NativeTurnEventSchema, NativeUserContentPartSchema, UsageLimitResetsAtSchema, type NativeTurnEvent, type NativeUserContentPart } from './local-ai/native-turn';

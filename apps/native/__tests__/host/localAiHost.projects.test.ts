@@ -556,14 +556,14 @@ it.each(['signal', 'account'] as const)(
     const work = host.codeProject!(
       'workspace',
       {
-        action: 'clone_repository',
-        repository: {
-          id: 123,
+        action: 'clone_source',
+        source: {
+          kind: 'github',
+          accountId: 1,
+          repositoryId: 123,
           owner: 'crystal-inc',
           name: 'private',
-          defaultBranch: 'main',
         },
-        accessToken: 'fixture-token',
       },
       'clone-operation',
       controller.signal,

@@ -17,7 +17,7 @@ export function ChatTitlebarActions({
     <div
       role='group'
       aria-label='Chat controls'
-      className='flex shrink-0 items-center rounded-[12px] bg-app-surface px-0.5 [box-shadow:var(--app-contour-shadow)] dark:rounded-[9px] dark:bg-app-control dark:[box-shadow:none] dark:[&>button]:rounded-[9px]'
+      className='flex shrink-0 items-center rounded-[12px] bg-app-surface px-0.5 [box-shadow:var(--app-contour-shadow)]'
     >
       <button
         type='button'

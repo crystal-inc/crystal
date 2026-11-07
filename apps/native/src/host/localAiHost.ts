@@ -402,8 +402,7 @@ export function createNativeLocalAiHost(
       const request = CodeProjectLocalInputSchema.parse(input);
       const cancel = () => {
         if (
-          (request.action !== 'clone_repository' &&
-            request.action !== 'clone_source') ||
+          request.action !== 'clone_source' ||
           principal !== ownerId
         )
           return;
@@ -446,7 +445,6 @@ export function createNativeLocalAiHost(
           request.action === 'connect_folder' ||
           request.action === 'set_main' ||
           request.action === 'refresh_repository' ||
-          request.action === 'clone_repository' ||
           request.action === 'clone_source') &&
           'project' in result) ||
         (request.action === 'detach' && 'projects' in result) ||
