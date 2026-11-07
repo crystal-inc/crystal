@@ -12,6 +12,7 @@ import {
 import { ORPCError } from '@orpc/client';
 import {
   LocalFileRequestSchema,
+  type AgentEditorContext,
   type AgentSessionEvent,
   type AgentSessionModelOption,
   type AgentSessionSummary,
@@ -541,11 +542,21 @@ describe('agent session service', () => {
       expect(service.timelines.getSnapshot('s1').pending).toEqual([
         { turnId: 't1', text: 'Original', attachmentIds: ['original-file'] },
       ]);
+      const spaceContext: AgentEditorContext = {
+        pageId: null,
+        selectedIds: [],
+        space: {
+          id: 'split:space',
+          panes: [
+            { id: 'pane-right', position: 'right', view: { kind: 'empty' } },
+          ],
+        },
+      };
       await service.sendMessage({
         documentId: 'd1',
         sessionId: 's1',
         text: 'Steering',
-        editorContext: { pageId: 'p2', selectedIds: ['n2'] },
+        editorContext: spaceContext,
         attachmentIds: ['steering-file'],
       });
       expect(canvas.store.getSnapshot()).toBe(before);
@@ -556,7 +567,7 @@ describe('agent session service', () => {
         sessionId: 's1',
         text: 'Steering',
         attachmentIds: ['steering-file'],
-        editorContext: { pageId: 'p2', selectedIds: ['n2'] },
+        editorContext: spaceContext,
       });
     } finally {
       canvas.release();

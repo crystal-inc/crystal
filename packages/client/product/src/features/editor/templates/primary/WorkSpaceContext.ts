@@ -106,7 +106,7 @@ export function useWorkSpaceValue({
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(documentId);
-  const captureEditorContext = useAgentEditorContext(documentId);
+  const captureEditorContext = useAgentEditorContext();
   // The view and its panel presentation form one publication generation.
   // Reconcile an external close/reopen during render, before children commit,
   // so pending requests cannot replace the reader's newer presentation.

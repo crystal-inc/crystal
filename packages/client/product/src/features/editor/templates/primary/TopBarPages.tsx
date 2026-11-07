@@ -85,6 +85,7 @@ export function TopBarPages() {
       if (isPanelSpace(active?.resource)) actions.closeSpaceTab();
       else if (active) actions.close([active.id]);
     },
+    actions.openSpace,
   );
   /** A split's two views, in the order they sit on screen. */
   const splitSegments = (tab: EditorTab): [string, string] | undefined => {

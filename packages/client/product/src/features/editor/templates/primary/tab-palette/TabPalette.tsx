@@ -13,7 +13,6 @@ import {
   useTabPalette,
   type TabPaletteMode,
 } from '@/features/editor/core/hooks/useTabPalette';
-import { useTabPaletteShortcut } from '@/features/editor/core/hooks/useTabPaletteShortcut';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceCanvasDocument } from '@/features/editor/core/workspace/WorkspaceCanvasDocument';
@@ -30,7 +29,6 @@ const TAB_PALETTE_SURFACE_STYLE: CSSProperties = {
 
 export function TabPalette() {
   const [open, setOpen] = useState(false);
-  useTabPaletteShortcut();
   useMountEffect(() => subscribeTabPalette(() => setOpen(true)));
   return open ? <OpenTabPalette onClose={() => setOpen(false)} /> : null;
 }

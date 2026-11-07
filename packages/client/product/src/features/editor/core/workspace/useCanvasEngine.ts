@@ -293,10 +293,6 @@ export function useCanvasEngine(
       if (!entry || !canPublish()) return;
       publishOrigin();
     });
-    // Moving a PiP changes its coordinate origin without resizing the window-sized surface.
-    const stopOriginPlacement = opening
-      ? observeOpeningPlacement(opening, publishOrigin)
-      : undefined;
 
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
@@ -881,6 +877,11 @@ export function useCanvasEngine(
       }
     }
 
+    const stopWebPlacement =
+      renderer.kind !== 'native' && opening
+        ? observeOpeningPlacement(opening, publishOrigin)
+        : undefined;
+
     // The parent workspace unmounts before its canvas child. Stop every
     // document consumer while the scene and current doc are still published.
     const dispose = (): void => {
@@ -889,8 +890,8 @@ export function useCanvasEngine(
       releaseStyleReadiness?.();
       releaseStyleReadiness = null;
       detachAccessibility();
+      stopWebPlacement?.();
       resizeObserver.disconnect();
-      stopOriginPlacement?.();
       teardownCurrentEngine();
       if (!editorSpace) resourceBudgets.dispose();
     };

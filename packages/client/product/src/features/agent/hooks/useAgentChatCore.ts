@@ -94,7 +94,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     service.attachmentsAvailable?.(input.documentId) ?? true;
   const snapshot = useAgentTimeline(input.sessionId, input.documentId);
   const replaying = useAgentTimelineReplaying(input.sessionId);
-  const captureEditorContext = useAgentEditorContext(input.documentId);
+  const captureEditorContext = useAgentEditorContext();
   const graph = useSceneGraph();
   const { setSelection } = useSelectionActions();
   const documentKey = useAgentDocumentKey(input.documentId);
@@ -192,12 +192,13 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       : null;
 
   const editorContext = (text: string): AgentEditorContext => {
+    const current = captureEditorContext();
+    if (current.space) return current;
     const referencedIds = new Set(
       splitCanvasReferences(text).flatMap((part) =>
         typeof part === 'string' ? [] : part.nodeIds,
       ),
     );
-    const current = captureEditorContext();
     return {
       ...current,
       selectedIds: [

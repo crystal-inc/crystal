@@ -1,8 +1,8 @@
 import { createCacheScope } from '@repo/shared';
-import { requestTabPalette } from '../editor-tabs/tabPalette';
 import {
   requestTabShortcut,
   requestCloseTab,
+  requestOpenSpace,
   reportCommandModifier,
 } from '../editor-tabs/tabShortcuts';
 import { z } from 'zod';
@@ -180,7 +180,7 @@ function ownBrowserContent(
       onOpenUrl: (value) => {
         if (!controller.signal.aborted) popup?.(value);
       },
-      onNewTab: () => requestTabPalette(),
+      onNewTab: requestOpenSpace,
       onSelectTab: requestTabShortcut,
       onCloseTab: requestCloseTab,
       onCommandModifier: reportCommandModifier,

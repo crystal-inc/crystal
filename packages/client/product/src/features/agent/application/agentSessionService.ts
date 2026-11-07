@@ -984,7 +984,7 @@ export function createAgentSessionService(
         ...(fileMentions.length ? { fileMentions } : {}),
         ...(localFiles.length ? { localFiles } : {}),
         editorContext: {
-          pageId: editorContext.pageId,
+          ...editorContext,
           selectedIds: [...editorContext.selectedIds],
         },
       });
