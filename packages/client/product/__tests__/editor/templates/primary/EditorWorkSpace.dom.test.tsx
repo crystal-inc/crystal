@@ -1098,7 +1098,7 @@ describe('editor work space', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('shows history above layers on Page and in the chat header in Space', async () => {
+  it('keeps history in the chat header on Page and Space', async () => {
     const fake = createFakeAgentSessionService();
     fake.setSessions([
       {
@@ -1112,16 +1112,19 @@ describe('editor work space', () => {
     ]);
     const { user, rerender } = await renderEditor(fake);
     expect(screen.queryByRole('button', { name: 'Open AI chat' })).toBeNull();
-    await screen.findByRole('button', { name: 'Review checkout' });
+    expect(screen.queryByRole('button', { name: 'Review checkout' })).toBeNull();
     const newTask = screen.getByRole<HTMLButtonElement>('button', {
       name: 'New chat',
     });
     await waitFor(() => expect(newTask.disabled).toBe(false));
     await user.click(newTask);
-    expect(screen.queryByRole('button', { name: 'Task history' })).toBeNull();
+    const pageHistory = screen.getByRole('button', { name: 'Task history' });
+    expect(screen.queryByRole('button', { name: 'Review checkout' })).toBeNull();
+    await user.click(pageHistory);
     await user.click(
       await screen.findByRole('button', { name: 'Review checkout' }),
     );
+    expect(screen.queryByRole('dialog', { name: 'Task history' })).toBeNull();
     expect(
       screen.getByRole('heading', { name: 'Review checkout' }),
     ).toBeTruthy();
@@ -1151,9 +1154,12 @@ describe('editor work space', () => {
     expect(
       screen.getByRole('heading', { name: 'Review checkout' }),
     ).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Chat controls' })).toBeNull();
     const spaceNewTask = within(
       screen.getByRole('banner', { name: 'Editor titlebar' }),
     ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
+    expect(spaceNewTask.querySelector('svg')).not.toBeNull();
+    expect(spaceNewTask.querySelector('span')).toBeNull();
     await waitFor(() => expect(spaceNewTask.disabled).toBe(false));
     await user.click(spaceNewTask);
     expect(
@@ -1179,6 +1185,7 @@ describe('editor work space', () => {
     });
     await waitFor(() => expect(newTask.disabled).toBe(false));
     await user.click(newTask);
+    await user.click(screen.getByRole('button', { name: 'Task history' }));
     await user.click(
       await screen.findByRole('button', { name: 'Compare the browser views' }),
     );

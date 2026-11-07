@@ -73,8 +73,9 @@ import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { AgentChatPanel } from './AgentChatPanel';
 import { useChatComposerShortcut } from './useChatComposerShortcut';
-import { ChatTitlebarActions } from './ChatTitlebarActions';
-import { Comment } from '@repo/ui-kit/icons';
+import { TaskHistory } from './TaskHistory';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { ChatAdd, Comment } from '@repo/ui-kit/icons';
 import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
@@ -517,6 +518,16 @@ function PrimaryEditorBody({
                               <h2 className='translate-y-px min-w-0 flex-1 truncate text-title font-normal text-foreground'>
                                 {chatTitle}
                               </h2>
+                              {showChatInTitlebar ? (
+                                <IconButton
+                                  icon={ChatAdd}
+                                  title='New chat'
+                                  disabled={!workSpace.canCreateChat}
+                                  onClick={() => workSpace.newChat()}
+                                  size={16}
+                                />
+                              ) : null}
+                              <TaskHistory />
                             </>
                           ) : (
                             /* The work-space titlebar names whichever surface
@@ -542,17 +553,11 @@ function PrimaryEditorBody({
                               ) : null}
                             </>
                           )}
-                          {chatView && showChatInTitlebar ? (
-                            <ChatTitlebarActions
-                              closePanelLabel={closeWorkSpaceLabel}
-                            />
-                          ) : (
-                            <AppShell.PanelToggle
-                              side='left'
-                              surface='raised'
-                              expandedLabel={closeWorkSpaceLabel}
-                            />
-                          )}
+                          <AppShell.PanelToggle
+                            side='left'
+                            surface='raised'
+                            expandedLabel={closeWorkSpaceLabel}
+                          />
                         </div>
                       </div>
                     ) : null}
