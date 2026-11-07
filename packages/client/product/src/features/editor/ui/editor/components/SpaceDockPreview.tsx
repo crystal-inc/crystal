@@ -11,6 +11,7 @@ import {
   paneTabCloseClassName,
   paneTabLabelClassName,
   paneTabShellClassName,
+  usePaneTabBackground,
 } from './PaneTabs';
 
 export function SpaceDockPreview({
@@ -24,6 +25,7 @@ export function SpaceDockPreview({
   scale: number;
   tabRef: RefObject<HTMLDivElement | null>;
 }) {
+  const tabBackground = usePaneTabBackground();
   if (!cards.length && !tab) return null;
   const spaceTab = tab?.spaceTab;
   const box = tab?.slot ?? tab?.rect;
@@ -92,6 +94,7 @@ export function SpaceDockPreview({
           data-space-tab-lifted=''
           className={`absolute ${spaceTab ? `${paneTabShellClassName(spaceTab.active)} ${spaceTab.active ? '' : 'bg-app-control-hover'}` : `flex items-center gap-1.5 overflow-hidden bg-app-surface text-label text-foreground ${tab.slot ? 'rounded-[7px] px-2 font-medium shadow-xs' : 'rounded-[9px] border border-border px-3 shadow-lg'}`}`}
           style={{
+            backgroundColor: spaceTab?.active ? tabBackground : undefined,
             left: box.x,
             top: box.y,
             width: box.width,
