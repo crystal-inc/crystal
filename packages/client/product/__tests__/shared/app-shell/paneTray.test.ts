@@ -116,3 +116,22 @@ describe('pane tray surface, one canvas', () => {
     ]);
   });
 });
+
+it('paints the gutter between stacked panes across their column only', () => {
+  const style = paneTraySurfaceLayers({
+    ...GEOMETRY,
+    holes: [
+      GEOMETRY.holes[0]!,
+      { left: 612, top: 370, width: 400, height: 324 },
+      { left: 612, top: 6, width: 400, height: 324 },
+    ],
+  });
+  const positions = layers(style.backgroundPosition);
+  const sizes = layers(style.backgroundSize);
+  const gutter = positions.indexOf('612px 330px');
+  expect(gutter).toBeGreaterThanOrEqual(0);
+  expect(sizes[gutter]).toBe('400px 40px');
+  expect(layers(style.backgroundImage)[gutter]).toBe(
+    `linear-gradient(${PANE_TRAY_FILL}, ${PANE_TRAY_FILL})`,
+  );
+});

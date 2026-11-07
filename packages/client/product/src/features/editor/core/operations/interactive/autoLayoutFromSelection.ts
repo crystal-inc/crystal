@@ -1,7 +1,7 @@
 import { nodeSceneTargets } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import type { CanvasSession } from '../../workspace/canvasSession';
+import { readCanvasSelectionOperation } from './canvasSelectionOperation';
 import {
   eligibleSceneSelectionNodeIds,
   sceneSelectionNodeIds,
@@ -11,33 +11,42 @@ import { applyAutoLayout } from '../applyAutoLayout';
 import { removeAutoLayout } from '../removeAutoLayout';
 
 /** Shift+A always adds: an existing Auto Layout gets a new outer frame. */
-export async function addAutoLayoutFromSelection(): Promise<void> {
-  const { selection, setSelection } = useSelectionStore.getState();
+export async function addAutoLayoutFromSelection(
+  canvas?: CanvasSession,
+): Promise<void> {
+  const source = readCanvasSelectionOperation(canvas);
+  if (!source) return;
+  const { selection, setSelection, graph, context } = source;
   const selectedIds = sceneSelectionNodeIds(selection);
-  const graph = useSceneStore.getState().graph;
   if (!graph || !selectedIds) return;
   const nodeIds = [...selectedIds] as NodeId[];
   if (autoLayoutSelectionAction(graph, nodeIds) === null) return;
 
-  const result = await applyAutoLayout({
-    nodeIds,
-    wrapExistingAutoLayout: true,
-  });
+  const result = await applyAutoLayout(
+    {
+      nodeIds,
+      wrapExistingAutoLayout: true,
+    },
+    context,
+  );
   if (result.ok && result.data!.frameIds.length > 0) {
     setSelection(nodeSceneTargets(result.data!.frameIds));
   }
 }
 
 /** Option+Shift+A removes layout only when the whole selection has it. */
-export async function removeAutoLayoutFromSelection(): Promise<void> {
-  const { selection, setSelection } = useSelectionStore.getState();
+export async function removeAutoLayoutFromSelection(
+  canvas?: CanvasSession,
+): Promise<void> {
+  const source = readCanvasSelectionOperation(canvas);
+  if (!source) return;
+  const { selection, setSelection, graph, context } = source;
   const selectedIds = eligibleSceneSelectionNodeIds(selection);
-  const graph = useSceneStore.getState().graph;
   if (!graph || !selectedIds) return;
   const nodeIds = [...selectedIds] as NodeId[];
   if (autoLayoutSelectionAction(graph, nodeIds) !== 'remove') return;
 
-  const result = await removeAutoLayout({ nodeIds });
+  const result = await removeAutoLayout({ nodeIds }, context);
   if (result.ok && result.data!.frameIds.length > 0) {
     setSelection(nodeSceneTargets(result.data!.frameIds));
   }

@@ -140,15 +140,10 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
       },
       _text_layout_metrics: (ptr, len, boxW, boxH, revision) =>
         exports._measure_text_layout_metrics(ptr, len, boxW, boxH, revision),
-      _text_layout_metrics_len: () => exports._measure_text_layout_metrics_len(),
+      _text_layout_metrics_len: () =>
+        exports._measure_text_layout_metrics_len(),
       _text_layout_payload_snapshot: (ptr, len, boxW, boxH, revision) =>
-        exports._measure_text_layout_snapshot(
-          ptr,
-          len,
-          boxW,
-          boxH,
-          revision,
-        ),
+        exports._measure_text_layout_snapshot(ptr, len, boxW, boxH, revision),
       _text_layout_payload_snapshot_len: () =>
         exports._measure_text_layout_snapshot_len(),
     },
@@ -159,19 +154,18 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
 type RenderCoreMeasurementModuleLoader =
   () => Promise<RenderCoreTextMeasurementExports>;
 
-const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
-  const createModule = (await import('@repo/render-core/dist/render_core.js'))
-    .default as unknown as (
-    arg?: Record<string, unknown>,
-  ) => Promise<RenderCoreTextMeasurementExports>;
-  // NOTE the absence of an `init_gl` here, and keep it absent: this instance
-  // measures and must never acquire a surface. Emscripten's `main` is a no-op,
-  // so the factory resolving is the whole of the initialization.
+/** Fail a wedged measurement boot without penalizing an ordinary cold load. */
+const MEASUREMENT_LOAD_TIMEOUT_MS = 30_000;
+
+async function compileMeasurementModule(
+  signal: AbortSignal,
+): Promise<WebAssembly.Module> {
   // Native WKWebView exceeded the look deadline with implicit streaming and
   // with byte-only instantiation. Consume the body while compiling its stream,
   // as the native loader requires, before constructing the isolated instance.
   const response = await fetch(renderCoreWasmUrl, {
     credentials: 'same-origin',
+    signal,
   });
   if (!response.ok) {
     throw new Error(
@@ -183,6 +177,45 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
     WebAssembly.compile(await bytes),
   );
   const [wasmModule] = await Promise.all([compiled, bytes]);
+  return wasmModule;
+}
+
+let compiledMeasurementModule: Promise<WebAssembly.Module> | undefined;
+
+async function loadSharedMeasurementModule(): Promise<WebAssembly.Module> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('Timed out compiling the text measurement module.'));
+    }, MEASUREMENT_LOAD_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      compileMeasurementModule(controller.signal),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
+  // Share immutable code across outputs. Each canvas still has its own heap
+  // and fonts, and closing one does not affect another canvas.
+  compiledMeasurementModule ??= loadSharedMeasurementModule().catch((error) => {
+    compiledMeasurementModule = undefined;
+    throw error;
+  });
+  const [{ default: factory }, wasmModule] = await Promise.all([
+    import('@repo/render-core/dist/render_core.js'),
+    compiledMeasurementModule,
+  ]);
+  const createModule = factory as unknown as (
+    arg?: Record<string, unknown>,
+  ) => Promise<RenderCoreTextMeasurementExports>;
+  // Measurement must never acquire a surface. The factory is the entire init.
   return createModule({
     // Keep this hook synchronous: Emscripten cannot propagate an asynchronously
     // rejected instantiateWasm callback. Fetch/compile failures reject above.
@@ -200,9 +233,6 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
     },
   });
 };
-
-/** Fail a wedged measurement boot without penalizing an ordinary cold load. */
-const MEASUREMENT_LOAD_TIMEOUT_MS = 30_000;
 
 /** Start loading the measurement core and return an immediately usable handle. */
 export function createNativeTextMeasurementCore(

@@ -33,6 +33,14 @@ export interface RenderCoreExportExports {
     dpr: number,
     background: number,
   ): number;
+  _export_region_png?(
+    viewportX: number,
+    viewportY: number,
+    scale: number,
+    width: number,
+    height: number,
+    dpr: number,
+  ): number;
   _export_step(): number;
   _export_status(id: number): number;
   _export_cancel(id: number): void;
@@ -91,9 +99,6 @@ export class WasmExportTransport implements ExportTransport {
     if (this.disposed) throw new Error('render-core export transport is disposed');
     if (request.kind === 'pdf') return this.submitPdf(request);
 
-    if (request.kind === 'region' && typeof this.mod._export_region !== 'function') {
-      throw new Error('render-core region export is unavailable');
-    }
     const id = request.kind === 'node'
       ? this.mod._export_node(
           request.nodeId,
@@ -106,15 +111,7 @@ export class WasmExportTransport implements ExportTransport {
         )
       : request.kind === 'selection'
       ? this.submitSelection(request)
-      : this.mod._export_region(
-          request.viewportX,
-          request.viewportY,
-          request.scale,
-          request.width,
-          request.height,
-          request.dpr,
-          request.background,
-        );
+      : this.submitRegion(request);
     if (!Number.isSafeInteger(id) || id < 0 || this.pending.has(id)) {
       throw new Error(`render-core returned an invalid export request id (${id})`);
     }
@@ -140,6 +137,18 @@ export class WasmExportTransport implements ExportTransport {
         }
       },
     };
+  }
+
+  private submitRegion(request: Extract<ExportRequest, { kind: 'region' }>): number {
+    const { viewportX, viewportY, scale, width, height, dpr } = request;
+    if (request.format === 'png') {
+      if (typeof this.mod._export_region_png !== 'function')
+        throw new Error('render-core transparent region export is unavailable');
+      return this.mod._export_region_png(viewportX, viewportY, scale, width, height, dpr);
+    }
+    if (typeof this.mod._export_region !== 'function')
+      throw new Error('render-core region export is unavailable');
+    return this.mod._export_region(viewportX, viewportY, scale, width, height, dpr, request.background);
   }
 
   private submitSelection(request: Extract<ExportRequest, { kind: 'selection' }>): number {

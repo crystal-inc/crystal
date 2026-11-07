@@ -20,6 +20,7 @@ import {
 } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import type { StoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
 
 type Space = NonNullable<ReturnType<typeof useEditorSpace>>;
@@ -49,19 +50,28 @@ export function sideView(viewId: string, title: string): EditorPaneContent {
 export async function renderTopBar(options?: RenderWithDocOptions) {
   const captured = createRef<{ space: Space | null; tabs: Tabs }>();
   const createCanvas = vi.fn(
-    (workspaceId: string, pageId: string, title: string) => {
+    (
+      workspaceId: string,
+      pageId: string | undefined,
+      title: string,
+      reference?: StoredWorkspaceRef,
+      paneId = 'side',
+    ) => {
       const content = sideView(crypto.randomUUID(), title);
       return {
         ...content,
+        title,
         adapter: {
           ...content.adapter,
           descriptor: {
             ...content.adapter.descriptor,
+            paneId,
             resource: {
               kind: 'canvas',
               key: workspaceId + ':' + pageId,
               workspaceId,
               pageId,
+              reference,
             },
           },
         },

@@ -1,18 +1,20 @@
-import { useOpenBrowserBeside } from '@/features/editor/ui/editor/components/useOpenBrowserBeside';
+import { useOpenBrowserPreviewSpace } from '@/features/editor/ui/editor/components/useOpenBrowserPreviewSpace';
 import { ChevronDown, Globe, Maximize2 } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
-import { openNodesInBrowser } from '@/features/editor/core/operations/openNodesInBrowser';
 import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
 import { canOpenInBrowser } from '@/features/editor/core/operations/canOpenInBrowser';
 import {
   focusAnchorIds,
   resolveFocusFrame,
 } from '@/features/focus-mode/core/resolveFocusFrame';
-import { FOCUS_SHORTCUT_ID, SHORTCUT_KEYS } from '@/features/editor/core/constants';
+import {
+  FOCUS_SHORTCUT_ID,
+  SHORTCUT_KEYS,
+} from '@/features/editor/core/constants';
 import { formatShortcutKeys } from '@/shared/utils/keyboard';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
@@ -65,21 +67,14 @@ export function PreviewSplitButton({
   selection: PropertyPanelSelection;
 }) {
   const canvas = useOptionalCanvasSession();
-  const openBrowser = useOpenBrowserBeside();
+  const openBrowser = useOpenBrowserPreviewSpace();
   const graph = useSceneGraph();
   if (!canPreviewSelection(selection, graph)) return null;
 
   const canFocus = canFocusSelection(selection, graph);
   const canBrowse = canOpenSelectionInBrowser(selection);
   const focus = () => void openSelectionInFocus(canvas ?? undefined);
-  const openInBrowser = () =>
-    void openNodesInBrowser(
-      {
-        nodeIds: selection.nodeIds,
-        openPreview: (document) => openBrowser(null, document),
-      },
-      canvas ?? undefined,
-    );
+  const openInBrowser = () => openBrowser(selection.nodeIds, graph, canvas);
   const focusTitle = `Focus (${formatShortcutKeys(FOCUS_KEYS)})`;
 
   return (

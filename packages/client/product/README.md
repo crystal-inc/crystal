@@ -541,18 +541,14 @@ Opening anything beside Main (**Open in split**, **Open in browser**, a browser
 popup) makes a split of the view on screen, or replaces the second view of the
 split on screen.
 
-Dragging a tab onto the left or right half of the work area
-(`useEditorTabActions().dropOnSide`): an inactive page or browser splits with the
-view on screen, landing on that half; the view on screen dropped on a half
-moves there and leaves the other half to `SpacePicker`, a grid of every page
-and open browser plus a new page or browser. A page's card shows its stored
-page preview (`usePagePreviews`, from `WorkspaceCatalog.pagePreviews` of the
-catalog that lists the file); a page with nothing on it shows "Empty page",
-and one whose preview is not stored yet shows its name alone. Inside a split,
-dropping on Main's half replaces Main's view and on the other half the second
-view. A browser placed beside Main moves: its address
-opens there and its own tab closes. Closing a browser closes the splits showing
-it in Main; closing a split returns to the view it showed in Main.
+Dragging a tab onto a left or right dock card on a standalone page opens a
+Space (`useEditorTabActions().dockTab`). An inactive page or browser lands in
+the chosen pane beside the view on screen. Dragging the view on screen moves
+it to the chosen pane and leaves the other pane ready to pick a view. Inside a
+Space, the dock cards target existing panes or add a third pane below the right
+one. Dropping on a tab strip places the tab at the displayed insertion point.
+A browser placed beside Main moves its address into the Space and closes its
+standalone tab. Closing a split returns to the view it showed in Main.
 
 ### Page previews of a local file
 

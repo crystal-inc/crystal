@@ -32,8 +32,8 @@ use crate::scene::shapes_pool::{
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
 pub(super) const EXPORT_FORMAT_JPEG: u32 = 1;
 
-/// Encoder quality for the region (preview) bake. The region export is opaque by
-/// contract and is displayed at dashboard-card size, so it trades a lossless
+/// Encoder quality for the default opaque region (preview) bake. Dashboard
+/// cards are displayed at small sizes, so this trades a lossless
 /// encoder for a frame: measured on the bench scenes, PNG deflate costs 15–19 ms
 /// and JPEG 2 ms on the identical image — and PNG's cost is the one phase of an
 /// export that cannot be divided across frames.
@@ -57,8 +57,14 @@ pub struct RegionExportRequest {
     pub width: f32,
     pub height: f32,
     pub dpr: f32,
-    /// Opaque background as `0x00RRGGBB`; the region export has no alpha.
+    /// Opaque background as `0x00RRGGBB` for JPEG regions.
     pub background_rgb: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RegionExportFormat {
+    Jpeg,
+    TransparentPng,
 }
 
 struct RegionExportGeometry {

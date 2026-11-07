@@ -1,9 +1,19 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import {
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { useStore } from 'zustand';
 import { ChevronRight, Grid3X3, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { InspectorContent } from '@/features/editor/core/hooks';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { panelCanvasChromeSession } from '@/features/editor/core/workspace/useWorkSurfacePanes';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { ZoomPanel } from './ZoomPanel';
 import {
   CONTROL_HEIGHT,
@@ -124,12 +134,34 @@ export function useCanvasInspectorDisclosure({
  * adjacent panel toggle; zoom deliberately remains an explicit editor child
  * rather than becoming a shared shell default.
  */
+const subscribeWithoutSpace = () => () => {};
+
 export function EditorZoomControl() {
+  const editor = useEditorSpace();
+  const localCanvas = useOptionalCanvasSession();
+  const focused = useSyncExternalStore(
+    editor?.space.subscribe ?? subscribeWithoutSpace,
+    () =>
+      editor?.panelSpace
+        ? panelCanvasChromeSession(editor)
+        : editor
+          ? editor.space.getFocusedCanvasSession()
+          : localCanvas,
+  );
+  return editor && !focused ? null : (
+    <CanvasZoomControl session={focused ?? undefined} />
+  );
+}
+
+function CanvasZoomControl({ session }: { session?: CanvasSession }) {
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomTrigger, setZoomTrigger] = useState<HTMLButtonElement | null>(
     null,
   );
-  const scale = useViewportStore((viewport) => viewport.scale);
+  const scale = useStore(
+    session?.binding.state.viewport ?? useViewportStore,
+    (viewport) => viewport.scale,
+  );
   const zoomPercent = `${Math.round(scale * 100)}%`;
 
   return (
@@ -151,7 +183,7 @@ export function EditorZoomControl() {
           gap={6}
           surface='bare'
         >
-          <ZoomPanel />
+          <ZoomPanel session={session} />
         </Popover>
       ) : null}
     </>

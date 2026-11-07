@@ -39,6 +39,8 @@ const schema = z
             splitId: id,
             primary: z.discriminatedUnion('kind', [canvas, browser]),
             mainSide: z.enum(['left', 'right']),
+            panelSpace: z.literal(true).optional(),
+            autoTitle: z.boolean().optional(),
           }),
         ]),
       }),
@@ -46,6 +48,29 @@ const schema = z
     activeTabId: id.nullable(),
     contextWorkspaceId: id.nullable().optional(),
     contextWorkspaceKey: id.nullable().optional(),
+    lastPageByWorkspace: z.record(id, id).optional().catch(undefined),
+    recentViews: z
+      .record(
+        id,
+        z.array(
+          z.discriminatedUnion('kind', [
+            canvas.extend({ title: z.string() }),
+            z.object({
+              kind: z.literal('web'),
+              url: z.string().url(),
+              title: z.string(),
+            }),
+            z.object({
+              kind: z.literal('code-project'),
+              workspaceId: id,
+              projectId: id,
+              title: z.string(),
+            }),
+          ]),
+        ),
+      )
+      .optional()
+      .catch(undefined),
   })
   .superRefine((value, context) => {
     const ids = new Set(value.tabs.map((tab) => tab.id));

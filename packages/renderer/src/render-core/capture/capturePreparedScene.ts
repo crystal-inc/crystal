@@ -24,7 +24,6 @@ interface SelectionCapture {
 interface RegionCapture {
   readonly kind: 'region';
   readonly channel: Pick<ExportChannel, 'exportRegion'>;
-  /** The current region channel is opaque JPEG, not a general alpha/format capability. */
   readonly options: ExportRegionOptions;
   readonly signal: AbortSignal;
 }
@@ -47,7 +46,7 @@ export function capturePreparedScene(
   input: SelectionCapture,
 ): Promise<RasterOutput & { readonly mimeType: 'image/png' }>;
 export function capturePreparedScene(
-  input: RegionCapture,
+  input: RegionCapture & { readonly options: { format?: 'jpg' } },
 ): Promise<RasterOutput & { readonly mimeType: 'image/jpeg' }>;
 export function capturePreparedScene(
   input: PreparedSceneCapture,
@@ -123,7 +122,7 @@ export async function capturePreparedScene(
       requireExport(result);
       return {
         bytes: result.bytes,
-        mimeType: 'image/jpeg',
+        mimeType: input.options.format === 'png' ? 'image/png' : 'image/jpeg',
         width: Math.ceil(input.options.width * input.options.dpr),
         height: Math.ceil(input.options.height * input.options.dpr),
         diagnostics: [],

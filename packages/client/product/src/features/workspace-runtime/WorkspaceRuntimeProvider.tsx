@@ -7,12 +7,19 @@ import {
   HostedWorkspaceRuntime,
   type HostedWorkspaceRuntimeProps,
 } from './HostedWorkspaceRuntime';
-export function WorkspaceRuntimeProvider(props: HostedWorkspaceRuntimeProps) {
+export function WorkspaceRuntimeProvider({
+  showLocalLibraryRecovery,
+  ...props
+}: HostedWorkspaceRuntimeProps & { showLocalLibraryRecovery?: boolean }) {
   const { reference } = props;
   return (
     <WorkspaceDocumentBindingProvider value={{ ref: reference }}>
       {reference.origin.kind === 'local' ? (
-        <LocalWorkspaceRuntime key={workspaceRefKey(reference)} {...props} />
+        <LocalWorkspaceRuntime
+          key={workspaceRefKey(reference)}
+          {...props}
+          showLocalLibraryRecovery={showLocalLibraryRecovery}
+        />
       ) : (
         <HostedWorkspaceRuntime key={workspaceRefKey(reference)} {...props} />
       )}

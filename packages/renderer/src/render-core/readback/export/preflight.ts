@@ -75,10 +75,10 @@ export function precheck(
 /** Build the plan consumed by the pure region budget predicates. */
 export function regionPlan(opts: ExportRegionOptions): ExportPlan {
   return {
-    format: 'jpg',
+    format: opts.format ?? 'jpg',
     scale: opts.dpr,
     contentsOnly: true,
-    transparentBackground: false,
+    transparentBackground: opts.format === 'png',
     limits: opts.limits,
     signal: opts.signal,
   };
