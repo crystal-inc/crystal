@@ -72,7 +72,7 @@ function setup(connected = true) {
 it('requires an explicit choice, filters accessible rows and only opens on confirmation', async () => {
   const { host, picker, openProject } = setup();
   await picker.load();
-  render(<GithubRepositoryPicker picker={picker} onClose={vi.fn()} />);
+  render(<GithubRepositoryPicker picker={picker} />);
   const user = userEvent.setup();
   expect(
     screen.getByRole<HTMLButtonElement>('button', { name: 'Connect' }).disabled,
@@ -113,7 +113,7 @@ it('requires an explicit choice, filters accessible rows and only opens on confi
 it('offers a common Connect action and allows URL import without signing in', async () => {
   const { host, picker } = setup(false);
   await picker.load();
-  render(<GithubRepositoryPicker picker={picker} onClose={vi.fn()} />);
+  render(<GithubRepositoryPicker picker={picker} />);
   const user = userEvent.setup();
   expect(
     screen.getByRole('button', { name: 'Continue with GitHub' }),
@@ -135,18 +135,21 @@ it('offers a common Connect action and allows URL import without signing in', as
   picker.dispose();
 });
 
-it('leaves dismissal to the host dialog and omits the Git access caption there', async () => {
+it('leaves dismissal to the shared project connection surface and omits the old caption', async () => {
   const { picker } = setup();
   await picker.load();
-  render(<GithubRepositoryPicker picker={picker} placement='dialog' onClose={vi.fn()} />);
+  render(<GithubRepositoryPicker picker={picker} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Repository URL' }));
-  expect(screen.queryByText('Private repositories use this computer’s Git access.')).toBeNull();
+  expect(
+    screen.queryByText('Private repositories use this computer’s Git access.'),
+  ).toBeNull();
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   picker.dispose();
 });
 
-it('shows only the observed device code and aborts authorization on Close', async () => {
+it('shows only the observed device code and cancels when its owner retires', async () => {
   const { host, picker } = setup(false);
   let signal!: AbortSignal;
   host.connect.mockImplementationOnce(async ({ onAuthorization }, active) => {
@@ -159,17 +162,13 @@ it('shows only the observed device code and aborts authorization on Close', asyn
     return new Promise(() => {});
   });
   await picker.load();
-  const onClose = vi.fn();
-  render(<GithubRepositoryPicker picker={picker} onClose={onClose} />);
+  render(<GithubRepositoryPicker picker={picker} />);
   const user = userEvent.setup();
   await user.click(
     screen.getByRole('button', { name: 'Continue with GitHub' }),
   );
   expect(screen.getByText('ABCD-EFGH')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
-  await act(async () =>
-    user.click(screen.getByRole('button', { name: 'Cancel' })),
-  );
+  act(() => picker.dispose());
   expect(signal.aborted).toBe(true);
-  expect(onClose).toHaveBeenCalledOnce();
 });

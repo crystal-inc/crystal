@@ -16,13 +16,9 @@ import './githubRepositoryPicker.css';
 
 export function GithubRepositoryPicker({
   picker,
-  onClose,
-  placement = 'pane',
   batch,
 }: {
   picker: Picker;
-  onClose(): void;
-  placement?: 'pane' | 'dialog';
   batch?: {
     isAdded(source: RepositorySource): boolean;
     onAdd(sources: readonly RepositorySource[]): void;
@@ -70,10 +66,6 @@ export function GithubRepositoryPicker({
       : chosen.length > 1
         ? `Add ${chosen.length} repositories`
         : 'Add repositories';
-  function close() {
-    picker.dispose();
-    onClose();
-  }
   const showFooter = ![
     'preparing',
     'authorizing',
@@ -83,18 +75,13 @@ export function GithubRepositoryPicker({
   const progress =
     state.progress?.phase === 'downloading' ? state.progress : null;
   return (
-    <div
-      className={
-        placement === 'dialog'
-          ? 'github-project-source'
-          : 'github-project-source github-project-source--pane pointer-events-auto absolute inset-0 flex items-start overflow-auto rounded-xl px-6 pt-12 pb-56'
-      }
-    >
+    <div className='github-project-source'>
       <section
         className='github-project-source__picker'
         aria-label='Connect a repository'
       >
         <FormDialogHeader
+          closeDisabled={false}
           title={
             batch
               ? 'Add repositories'
@@ -104,8 +91,6 @@ export function GithubRepositoryPicker({
                 ? 'Choose a repository'
                 : 'Connect a repository'
           }
-          closeDisabled={false}
-          onClose={placement === 'pane' ? close : undefined}
         />
         <FormDialogBody className='github-project-source__body'>
           <div
@@ -225,11 +210,6 @@ export function GithubRepositoryPicker({
                 placeholder='https://github.com/owner/repository.git'
                 spellCheck={false}
               />
-              {placement === 'pane' && (
-                <p className='text-caption text-app-label-muted'>
-                  Private repositories use this computer’s Git access.
-                </p>
-              )}
             </div>
           ) : state.phase === 'loading' ? (
             <p role='status' className='text-label text-app-label-muted'>
@@ -398,11 +378,6 @@ export function GithubRepositoryPicker({
                   : selected?.fullName
                 : null}
           </span>
-          {!batch && (
-            <Button variant='ghost' onClick={close}>
-              {state.phase === 'opened' ? 'Close' : 'Cancel'}
-            </Button>
-          )}
           {showFooter && (
             <Button
               variant='primary'

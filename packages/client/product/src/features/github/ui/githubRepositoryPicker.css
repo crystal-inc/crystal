@@ -1,16 +1,10 @@
 .github-project-source {
   container: github-project-source / inline-size;
 }
-.github-project-source--pane {
-  background: var(--code-preview-background, var(--app-surface-bg));
-}
 .github-project-source__picker {
   width: 100%;
   max-width: 420px;
   margin: auto;
-}
-.github-project-source--pane .github-project-source__picker {
-  margin-block: 0;
 }
 .github-project-source__picker > div:first-child {
   padding: 0 0 14px;
