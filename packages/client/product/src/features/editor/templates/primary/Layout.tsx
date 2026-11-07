@@ -564,7 +564,7 @@ function PrimaryEditorBody({
                         <div
                           aria-hidden={!titlebarChatVisible || undefined}
                           inert={!titlebarChatVisible}
-                          className={`pointer-events-none flex h-full shrink-0 items-center overflow-hidden transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none ${titlebarChatVisible ? 'w-[34px] opacity-100' : 'w-0 opacity-0'}`}
+                          className={`pointer-events-none flex h-full shrink-0 items-center overflow-hidden transition-[width,opacity] duration-150 ease-out motion-reduce:transition-none ${titlebarChatVisible ? 'w-[34px] opacity-100' : 'w-0 opacity-0'}`}
                         >
                           <button
                             ref={chatTrigger}
