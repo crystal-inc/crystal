@@ -47,6 +47,8 @@ interface SelectBaseProps extends Pick<
   menuMinWidth?: number;
   /** Optional icon before the current selection. */
   leadingIcon?: ReactNode;
+  /** The trigger's disclosure chevron, in px. Defaults to the panel's compact 10. */
+  chevronSize?: number;
   /**
    * How the closed trigger names a nested selection: its whole `/`-joined
    * group path (the default, unambiguous), or just the chosen option when
@@ -132,6 +134,7 @@ export function Select(props: SelectProps): JSX.Element {
     menuSurface = 'panel',
     menuMinWidth = 0,
     leadingIcon,
+    chevronSize = 10,
     selectionLabel = 'path',
     disabled = false,
     menuZIndex,
@@ -399,7 +402,7 @@ export function Select(props: SelectProps): JSX.Element {
           {selectedLabel ?? placeholder}
         </span>
         <ChevronDown
-          size={10}
+          size={chevronSize}
           className={cn(
             'pointer-events-none absolute top-1/2 -translate-y-1/2',
             appearance === 'plain'

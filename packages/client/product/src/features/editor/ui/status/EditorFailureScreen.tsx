@@ -1,8 +1,7 @@
-import {
-  InlineNotice,
-  type InlineNoticeSeverity,
-} from '@repo/ui-kit/feedback/InlineNotice';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import type { InlineNoticeSeverity } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { StatusMessage } from '@/shared/app-shell/layouts/StatusMessage';
 import { EditorStatusFrame } from './EditorStatusFrame';
 
 interface EditorFailureAction {
@@ -24,7 +23,9 @@ interface EditorFailureScreenProps {
  * The single terminal state for opening and running an editor canvas.
  *
  * It owns the escape route as part of the state itself, so an acquisition or
- * renderer failure cannot replace the editor chrome and strand the user.
+ * renderer failure cannot replace the editor chrome and strand the user. It
+ * speaks in the product's one status message, so every screen that cannot be
+ * shown looks the same.
  */
 export function EditorFailureScreen({
   title,
@@ -40,20 +41,23 @@ export function EditorFailureScreen({
   return (
     <EditorStatusFrame onBack={onBack} placement={placement}>
       <div className='absolute inset-0 flex items-center justify-center px-6'>
-        <InlineNotice
-          appearance='surface'
-          severity={severity}
-          action={action}
+        <StatusMessage
+          tone={severity}
+          title={title}
+          description={message}
+          detail={detail}
           className={cn(
-            'w-full max-w-lg',
             overlay &&
-              'rounded-xl bg-[var(--color-surface-elevated)] p-6 shadow-lg',
+              'rounded-[16px] bg-app-surface p-6 [box-shadow:var(--app-raised-shadow)]',
           )}
-        >
-          <p className='font-medium'>{title}</p>
-          <p className='mt-1'>{message}</p>
-          {detail ? <p className='mt-2'>{detail}</p> : null}
-        </InlineNotice>
+          actions={
+            action ? (
+              <Button variant='primary' onClick={action.onClick}>
+                {action.label}
+              </Button>
+            ) : undefined
+          }
+        />
       </div>
     </EditorStatusFrame>
   );

@@ -118,12 +118,21 @@ pub struct FontStore {
     /// re-resolving through the provider. `Some` after `with_bundled`. `Typeface`
     /// is ref-counted, so cloning it out is cheap.
     inter_typeface: Option<Typeface>,
-    /// Chrome label measurements by `(text, font size bits)`, for the bundled
-    /// Inter. A measurement is a pure function of its key, so an entry never goes
-    /// stale; the map is cleared when it reaches `LABEL_METRICS_CAPACITY`. Labels
-    /// are painted every frame, and measuring re-shapes through the platform text
-    /// stack (CoreText on Apple) each time.
-    label_metrics: RefCell<HashMap<(String, u32), LabelMetrics>>,
+    /// Chrome labels by `(text, font size bits)`, for the bundled Inter: their
+    /// measurement and their glyph run. Both are pure functions of the key (Inter
+    /// is set once, at construction), so an entry never goes stale; the map is
+    /// cleared when it reaches `LABEL_METRICS_CAPACITY`. Labels are painted every
+    /// frame, and measuring or shaping them re-runs character-to-glyph mapping
+    /// through the platform text stack (CoreText on Apple) each time.
+    label_metrics: RefCell<HashMap<(String, u32), LabelGlyphs>>,
+}
+
+/// A chrome label shaped once: its metrics and the glyph run that draws it
+/// (`None` for text Skia cannot shape into a blob).
+#[derive(Clone, Debug)]
+pub struct LabelGlyphs {
+    pub metrics: LabelMetrics,
+    pub blob: Option<skia_safe::TextBlob>,
 }
 
 /// A chrome label's single-line metrics at one device font size.
@@ -512,19 +521,28 @@ impl FontStore {
     /// The single-line metrics of a chrome label in the bundled Inter at
     /// `font_px` device units, measured once per `(text, size)`.
     pub fn label_metrics(&self, font: &skia_safe::Font, text: &str, font_px: f32) -> LabelMetrics {
+        self.label_glyphs(font, text, font_px).metrics
+    }
+
+    /// A chrome label in the bundled Inter at `font_px` device units — its
+    /// metrics and its glyph run — shaped once per `(text, size)`.
+    pub fn label_glyphs(&self, font: &skia_safe::Font, text: &str, font_px: f32) -> LabelGlyphs {
         let key = (text.to_owned(), font_px.to_bits());
-        if let Some(metrics) = self.label_metrics.borrow().get(&key) {
-            return *metrics;
+        if let Some(glyphs) = self.label_metrics.borrow().get(&key) {
+            return glyphs.clone();
         }
         let (_, font_metrics) = font.metrics();
         let (advance, _) = font.measure_str(text, None);
-        let metrics = LabelMetrics { advance, ascent: font_metrics.ascent, descent: font_metrics.descent };
+        let glyphs = LabelGlyphs {
+            metrics: LabelMetrics { advance, ascent: font_metrics.ascent, descent: font_metrics.descent },
+            blob: skia_safe::TextBlob::from_str(text, font),
+        };
         let mut cache = self.label_metrics.borrow_mut();
         if cache.len() >= LABEL_METRICS_CAPACITY {
             cache.clear();
         }
-        cache.insert(key, metrics);
-        metrics
+        cache.insert(key, glyphs.clone());
+        glyphs
     }
 
     #[cfg(test)]
@@ -580,6 +598,11 @@ mod tests {
         assert_eq!(first.advance, measure_label_width(&typeface, "Frame 12", 22.0));
         assert_eq!((first.ascent, first.descent), (direct.ascent, direct.descent));
         assert_eq!(store.label_metrics(&font, "Frame 12", 22.0), first);
+        assert_eq!(store.label_metrics_len(), 1);
+        // The glyph run is shaped with the measurement and reused, not rebuilt.
+        let shaped = store.label_glyphs(&font, "Frame 12", 22.0).blob.expect("shaped run");
+        let again = store.label_glyphs(&font, "Frame 12", 22.0).blob.expect("shaped run");
+        assert_eq!(shaped.unique_id(), again.unique_id());
         assert_eq!(store.label_metrics_len(), 1);
         let larger = skia_safe::Font::from_typeface(typeface, 33.0);
         assert!(store.label_metrics(&larger, "Frame 12", 33.0).advance > first.advance);

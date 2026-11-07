@@ -17,8 +17,13 @@ if [ -s dist/render_core.js ] \
   && [ -s dist/render_core.wasm ] \
   && [ -f "$stamp" ] \
   && [ "$(cat "$stamp")" = "$fingerprint" ]; then
-  verify_measurement_exports
-  exit 0
+  if verify_measurement_exports; then
+    exit 0
+  fi
+  # The fingerprint says current but the artifacts do not load (e.g. a copy
+  # truncated by an earlier interrupted build): rebuild them rather than fail.
+  echo "render-core ensure: cached WASM failed verification; rebuilding" >&2
+  rm -f "$stamp"
 fi
 
 build_script=${RENDER_CORE_WASM_BUILD_SCRIPT:-scripts/build-wasm.sh}

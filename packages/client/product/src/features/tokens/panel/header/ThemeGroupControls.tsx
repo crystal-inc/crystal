@@ -12,12 +12,12 @@ import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagem
 import { themeHeaderLayout, type ThemeGroupRow } from '../domain/themeControls';
 
 const ADD_BUTTON =
-  'flex h-[30px] w-24 shrink-0 items-center justify-center rounded-md bg-app-tile px-2 text-label font-medium text-app-label-muted transition-colors hover:text-foreground';
+  'flex h-[30px] shrink-0 items-center justify-center rounded-[7px] px-1.5 text-label font-[420] text-app-label-faint transition-colors hover:text-foreground';
 
 function AddThemeContent() {
   return (
-    <span className='flex items-center justify-center gap-1 whitespace-nowrap font-medium text-app-label-muted'>
-      <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
+    <span className='flex items-center justify-center gap-1.5 whitespace-nowrap'>
+      <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
       Add theme
     </span>
   );

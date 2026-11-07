@@ -1688,15 +1688,33 @@ function updateCollection(
   } as UpdateCollectionItemIntent;
 }
 
+/**
+ * The resolver's view of one Token value snapshot, derived once per snapshot.
+ *
+ * Owner: the `values` map itself (weak key, released with it). Validity: a
+ * snapshot's `values` is a `ReadonlyMap` by contract and is shared by every
+ * consumer resolved against the same Token state, so the derived context cannot
+ * go stale. Building it per call was O(Tokens) for every prepared Property: a
+ * document-wide diagnostics reconcile or propagation paid consumers × Tokens.
+ */
+const tokenContexts = new WeakMap<
+  ReadonlyMap<string, TokenValue>,
+  ReadonlyMap<string, Token>
+>();
+
 function tokenContext(
   values: ReadonlyMap<string, TokenValue>,
 ): ReadonlyMap<string, Token> {
-  return new Map(
+  const cached = tokenContexts.get(values);
+  if (cached) return cached;
+  const context: ReadonlyMap<string, Token> = new Map(
     [...values].map(([path, value]) => [
       path,
       { name: path, path, type: value.type, value },
     ]),
   );
+  tokenContexts.set(values, context);
+  return context;
 }
 
 function failure(

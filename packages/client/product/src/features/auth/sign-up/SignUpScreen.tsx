@@ -1,14 +1,19 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { PROFILE_DISPLAY_NAME_MAX_LENGTH } from '@repo/api-contracts';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
+import { useAuthProviders } from '../queries/useAuthProviders';
 import type { AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,
+  AuthAltLink,
+  AuthDivider,
+  AuthField,
+  AuthForm,
+  AuthPrimaryButton,
   AuthScreenFrame,
-  AuthTextField,
 } from '../components/AuthScreenFrame';
+import { ProviderSignIn } from '../sign-in/ProviderSignIn';
 
 /**
  * An address and a name — deliberately NO password. The password is chosen on the confirmation
@@ -20,10 +25,14 @@ import {
  * the sender already knows, plus genuine failures (no connection, too many attempts) — those say
  * nothing about the address, and reporting a sent link for them would leave someone waiting for
  * an email that never left.
+ *
+ * A provider account needs no separate sign-up: the provider row starts the same flow sign-in
+ * does, and the server creates the account on first use.
  */
 export function SignUpScreen() {
   const { navigate } = useNavigation();
-  const { register } = useAuthActions();
+  const { register, signInWithProvider } = useAuthActions();
+  const providers = useAuthProviders();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [pending, setPending] = useState(false);
@@ -44,40 +53,50 @@ export function SignUpScreen() {
   };
 
   return (
-    <AuthScreenFrame title='Create your Crystal account'>
-      <form
-        onSubmit={handleSubmit}
-        aria-label='Sign up'
-        className='flex flex-col gap-3'
-      >
-        <AuthTextField
-          label='Name'
-          autoComplete='name'
-          maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
-          value={name}
-          onChange={setName}
-          disabled={pending}
-        />
-        <AuthTextField
-          label='Email'
-          type='email'
-          autoComplete='email'
-          value={email}
-          onChange={setEmail}
-          disabled={pending}
-        />
-        {error ? <AuthAlert>{error.message}</AuthAlert> : null}
-        <Button type='submit' variant='primary' disabled={pending}>
-          {pending ? 'Creating account…' : 'Create account'}
-        </Button>
-      </form>
-      <Button
-        type='button'
-        variant='ghost'
+    <AuthScreenFrame
+      title='Create your account'
+      description='Free for individuals. No card needed.'
+    >
+      <div className='flex w-full flex-col gap-3'>
+        {providers.length > 0 ? (
+          <>
+            <ProviderSignIn
+              providers={providers}
+              signInWithProvider={signInWithProvider}
+            />
+            <AuthDivider />
+          </>
+        ) : null}
+        <AuthForm label='Sign up' onSubmit={handleSubmit}>
+          <AuthField
+            label='Full name'
+            placeholder='Full name'
+            autoComplete='name'
+            maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
+            value={name}
+            onChange={setName}
+            disabled={pending}
+          />
+          <AuthField
+            label='Email'
+            placeholder='Email'
+            type='email'
+            autoComplete='email'
+            value={email}
+            onChange={setEmail}
+            disabled={pending}
+          />
+          {error ? <AuthAlert>{error.message}</AuthAlert> : null}
+          <AuthPrimaryButton disabled={pending}>
+            {pending ? 'Creating account…' : 'Create account'}
+          </AuthPrimaryButton>
+        </AuthForm>
+      </div>
+      <AuthAltLink
+        text='Already have an account?'
+        action='Log in'
         onClick={() => navigate({ screen: 'sign-in' })}
-      >
-        Already have an account? Sign in
-      </Button>
+      />
     </AuthScreenFrame>
   );
 }

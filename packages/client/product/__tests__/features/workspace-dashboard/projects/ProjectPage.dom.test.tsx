@@ -171,6 +171,22 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
   );
 }
 
+/** The project's importers live in the bar's Import menu: opened on demand, as a reader would. */
+const IMPORT_MENU = /^Import into /;
+async function findImporter(name: string) {
+  if (!screen.queryByRole('dialog', { name: 'Import a file' }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: IMPORT_MENU }),
+    );
+  return screen.findByRole('button', { name });
+}
+function getImporter(name: string) {
+  return screen.getByRole('button', { name });
+}
+function queryImporter(name: string) {
+  return screen.queryByRole('button', { name });
+}
+
 async function uploadFig(name = 'Launch.fig') {
   const file = new File([], name);
   hostPickFiles.mockResolvedValueOnce({
@@ -179,7 +195,7 @@ async function uploadFig(name = 'Launch.fig') {
       { name, size: file.size, mediaType: file.type, toFile: async () => file },
     ],
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Import .fig' }));
+  await userEvent.click(await findImporter('Import .fig'));
 }
 
 beforeEach(() => {
@@ -236,7 +252,12 @@ describe('Project page', () => {
       }),
     ).toBeTruthy();
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
-    expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2);
+    // The sidebar's Drafts count reads Drafts on its own; this page reads the rest.
+    expect(
+      vi
+        .mocked(fake.catalog.listWorkspaces)
+        .mock.calls.filter(([query]) => query.kind !== 'drafts'),
+    ).toHaveLength(2);
     expect(
       vi
         .mocked(fake.catalog.listWorkspaces)
@@ -342,7 +363,7 @@ describe('Project page', () => {
     await user.click(await screen.findByRole('button', { name: 'New file' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      "Couldn't create file",
+      'Could not create the file',
     );
     expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
     expect(window.location.pathname).toBe('/projects/project-1');
@@ -373,7 +394,7 @@ describe('Project page', () => {
     });
     renderProject(fake.catalog);
 
-    await screen.findByRole('button', { name: 'Import .fig' });
+    await findImporter('Import .fig');
     await uploadFig();
     expect(hostPickFiles).toHaveBeenCalledWith({
       selection: 'single',
@@ -396,7 +417,7 @@ describe('Project page', () => {
     expect(figDispose).toHaveBeenCalledOnce();
     expect(editorScreen).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Import from web' }));
+    await user.click(getImporter('Import from web'));
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
       'crystal.dev',
@@ -454,9 +475,7 @@ describe('Project page', () => {
         },
       ],
     });
-    await user.click(
-      await screen.findByRole('button', { name: 'Import .crystal' }),
-    );
+    await user.click(await findImporter('Import .crystal'));
     expect(hostPickFiles).toHaveBeenCalledWith({
       selection: 'single',
       filters: [{ label: 'Crystal', extensions: ['crystal'] }],
@@ -490,7 +509,7 @@ describe('Project page', () => {
     const zone = await screen.findByRole('region', {
       name: 'Launch file collection',
     });
-    await screen.findByRole('button', { name: 'Import .crystal' });
+    await findImporter('Import .crystal');
     const dropped = [
       new File([], 'a.png', { type: 'image/png' }),
       new File([new Uint8Array([80, 75])], 'Drop.crystal'),
@@ -524,9 +543,7 @@ describe('Project page', () => {
     mocks.importWebPage.mockReturnValue(result.promise);
     const view = renderProject(fake.catalog);
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Import from web' }),
-    );
+    await user.click(await findImporter('Import from web'));
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
       'crystal.dev',
@@ -549,10 +566,15 @@ describe('Project page', () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
-    fake.catalog.listWorkspaces = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('catalog unavailable'))
-      .mockResolvedValueOnce([]);
+    // Only the project's own collection fails; the sidebar's Drafts count is
+    // not part of what this page shows.
+    let projectReads = 0;
+    fake.catalog.listWorkspaces = vi.fn(async (query) => {
+      if (query.kind !== 'project') return [];
+      projectReads += 1;
+      if (projectReads === 1) throw new Error('catalog unavailable');
+      return [];
+    });
     renderProject(fake.catalog);
 
     const alert = await screen.findByRole('alert');
@@ -560,7 +582,7 @@ describe('Project page', () => {
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('No files yet')).toBeTruthy();
-    expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2);
+    expect(projectReads).toBe(2);
   });
 
   it.each([
@@ -589,7 +611,11 @@ describe('Project page', () => {
           name: 'Project not found',
         }),
       ).toBeTruthy();
-      expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+      expect(
+        vi
+          .mocked(fake.catalog.listWorkspaces)
+          .mock.calls.filter(([query]) => query.kind === 'project'),
+      ).toHaveLength(0);
       const user = userEvent.setup();
       await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
       await waitFor(() => expect(window.location.pathname).toBe('/'));
@@ -624,14 +650,10 @@ it('V2 hosted Project exposes Create and all existing import formats under its a
     expect(
       await screen.findByRole('button', { name: 'New file' }),
     ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Import .fig' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Import .penpot' })).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Import .crystal' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Import from web' }),
-    ).toBeTruthy();
+    expect(await findImporter('Import .fig')).toBeTruthy();
+    expect(await findImporter('Import .penpot')).toBeTruthy();
+    expect(await findImporter('Import .crystal')).toBeTruthy();
+    expect(await findImporter('Import from web')).toBeTruthy();
   } finally {
     view.unmount();
     fixture.destroy();
@@ -669,9 +691,7 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
       />,
     );
     try {
-      await userEvent.click(
-        await screen.findByRole('button', { name: 'Import .fig' }),
-      );
+      await userEvent.click(await findImporter('Import .fig'));
       await waitFor(() => expect(hostPickFiles).toHaveBeenCalledTimes(1));
       if (reason === 'retired scope') fixture.runtime.scope.destroy();
       if (reason === 'unmounted') view.unmount();
@@ -683,11 +703,7 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
             'Actual catalog invalidation subscription must exist',
           );
         notify();
-        await waitFor(() =>
-          expect(
-            screen.queryByRole('button', { name: 'Import .fig' }),
-          ).toBeNull(),
-        );
+        await waitFor(() => expect(queryImporter('Import .fig')).toBeNull());
       }
       const file = new File([], 'Late.fig');
       await act(async () => {
@@ -760,15 +776,11 @@ it('a committed hosted import never repeats automatically and keeps original chi
     />,
   );
   try {
-    await screen.findByRole('button', { name: 'Import .fig' });
+    await findImporter('Import .fig');
     await uploadFig('Committed.fig');
     await screen.findByText('File created, but setup did not finish.');
     expect(mocks.importFigFile).toHaveBeenCalledOnce();
-    expect(
-      screen
-        .getByRole('button', { name: 'Import .fig' })
-        .hasAttribute('disabled'),
-    ).toBe(true);
+    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(true);
     expect(
       fixture.requests.filter(
         (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
@@ -785,11 +797,7 @@ it('a committed hosted import never repeats automatically and keeps original chi
     await userEvent.click(
       screen.getByRole('button', { name: 'Import another file' }),
     );
-    expect(
-      screen
-        .getByRole('button', { name: 'Import .fig' })
-        .hasAttribute('disabled'),
-    ).toBe(false);
+    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(false);
     expect(mocks.importFigFile).toHaveBeenCalledOnce();
   } finally {
     view.unmount();
@@ -822,34 +830,18 @@ it('all hosted project import triggers pause while actual parent authority refet
     />,
   );
   try {
-    await screen.findByRole('button', { name: 'Import .fig' });
+    await findImporter('Import .fig');
     fixture.waitForParentRead(() => held.promise);
     const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
     if (!notify)
       throw new Error('Actual catalog invalidation subscription must exist');
     notify();
     await waitFor(() =>
-      expect(
-        screen
-          .getByRole('button', { name: 'Import .fig' })
-          .hasAttribute('disabled'),
-      ).toBe(true),
+      expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(true),
     );
-    expect(
-      screen
-        .getByRole('button', { name: 'Import .crystal' })
-        .hasAttribute('disabled'),
-    ).toBe(true);
-    expect(
-      screen
-        .getByRole('button', { name: 'Import .penpot' })
-        .hasAttribute('disabled'),
-    ).toBe(true);
-    expect(
-      screen
-        .getByRole('button', { name: 'Import from web' })
-        .hasAttribute('disabled'),
-    ).toBe(true);
+    expect(getImporter('Import .crystal').hasAttribute('disabled')).toBe(true);
+    expect(getImporter('Import .penpot').hasAttribute('disabled')).toBe(true);
+    expect(getImporter('Import from web').hasAttribute('disabled')).toBe(true);
   } finally {
     held.resolve();
     view.unmount();
@@ -904,9 +896,7 @@ it('hosted Crystal warning Open pauses for parent refetch while Dismiss still re
         },
       ],
     });
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Import .crystal' }),
-    );
+    await userEvent.click(await findImporter('Import .crystal'));
     await screen.findByRole('button', { name: 'Open file' });
     fixture.waitForParentRead(() => held.promise);
     const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
@@ -969,7 +959,7 @@ function reviewHostedImport(format: 'fig' | 'penpot' | 'web') {
   const trigger = format === 'web' ? 'Import from web' : `Import .${format}`;
   let triggerNode: HTMLElement | undefined;
   const start = async () => {
-    triggerNode = await screen.findByRole('button', { name: trigger });
+    triggerNode = await findImporter(trigger);
     await userEvent.click(triggerNode);
     if (format === 'web') {
       await userEvent.type(
@@ -1122,7 +1112,8 @@ it('review: web committed close reopens recovery for the same exact child withou
     expect(
       screen.queryByRole('dialog', { name: 'Import from website' }),
     ).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: h.trigger }));
+    // The press in the dialog closed the bar's Import menu; open it again.
+    await userEvent.click(await findImporter(h.trigger));
     await screen.findByText('File created, but setup did not finish.');
     expect(screen.getByText(h.id)).toBeTruthy();
     await userEvent.click(

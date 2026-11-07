@@ -108,9 +108,9 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   if (!codex) throw new Error('Missing Codex connector');
   await user.click(within(codex).getByText('Connect'));
   await waitFor(() => expect(within(codex).getByText('Ready')).toBeTruthy());
-  expect(
-    within(codex).getByText('Ready').firstElementChild?.className,
-  ).toContain('bg-[var(--success)]');
+  expect(within(codex).getByText('Ready').className).toContain(
+    'text-[var(--dashboard-success)]',
+  );
   const previousClass = document.documentElement.className;
   try {
     for (const dark of [false, true]) {
@@ -119,13 +119,17 @@ it('reads provider readiness and refreshes shared model discovery after a connec
       // Tailwind's build-time import is unrelated to the real theme declarations.
       style.textContent = themeStyles.replace('@import "tailwindcss";', '');
       document.head.append(style);
+      // The status reads the dashboard's scope, which Settings opens.
+      const surface = document.createElement('div');
+      surface.className = 'dashboard-surface';
+      document.body.append(surface);
       try {
-        expect(
-          getComputedStyle(document.documentElement)
-            .getPropertyValue('--success')
-            .trim(),
-        ).not.toBe('');
+        for (const token of ['--dashboard-success', '--dashboard-success-bg'])
+          expect(
+            getComputedStyle(surface).getPropertyValue(token).trim(),
+          ).not.toBe('');
       } finally {
+        surface.remove();
         style.remove();
       }
     }

@@ -2,66 +2,71 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import { ChangeEmailDialog } from '@/features/auth/email-change/ChangeEmailDialog';
 import { DeleteAccountDialog } from '@/features/auth/account-deletion/DeleteAccountDialog';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import {
+  SURFACE_BUTTON_CLASS,
+  SURFACE_BUTTON_STYLE,
+} from '@/shared/app-shell/controls/surfaceButton';
 import { useProfileData } from '@/features/profile/queries/useProfile';
-import { SettingsGroup, SettingsRow } from './components/SettingsGroup';
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+} from './components/SettingsGroup';
 
 export function AccountSettings() {
   const { data: profile, isLoading, error, refetch } = useProfileData();
   const [changingEmail, setChangingEmail] = useState(false);
   const [deleting, setDeleting] = useState(false);
   return (
-    <div className='flex flex-col gap-4'>
+    <>
       {isLoading ? (
-        <InlineNotice appearance='plain' severity='info'>Loading account…</InlineNotice>
+        <InlineNotice appearance='plain' severity='info'>
+          Loading account…
+        </InlineNotice>
       ) : null}
       {error ? (
-        <InlineNotice appearance='surface'
+        <InlineNotice
+          appearance='surface'
           severity='error'
           action={{ label: 'Try again', onClick: () => void refetch() }}
         >
           Couldn&apos;t load your account.
         </InlineNotice>
       ) : null}
-      <section
-        className='flex flex-col gap-3'
-        aria-labelledby='account-settings-heading'
-      >
-        <h2
-          id='account-settings-heading'
-          className='text-section-label font-medium text-foreground'
-        >
-          Account
-        </h2>
-        <SettingsGroup>
-          {profile ? (
-            <SettingsRow
-              label='Email'
-              description='Confirm a new address to change your login email.'
-            >
-              <span className='truncate text-label text-foreground-secondary'>
-                {profile.email}
-              </span>
-              <Button type='button' onClick={() => setChangingEmail(true)}>
+      {profile ? (
+        <SettingsSection title='Account'>
+          <SettingsGroup>
+            <SettingsRow label='Email' description={profile.email}>
+              <button
+                type='button'
+                onClick={() => setChangingEmail(true)}
+                className={SURFACE_BUTTON_CLASS}
+                style={SURFACE_BUTTON_STYLE}
+              >
                 Change email
-              </Button>
+              </button>
             </SettingsRow>
-          ) : null}
+          </SettingsGroup>
+        </SettingsSection>
+      ) : null}
+      <SettingsSection title='Danger zone'>
+        <SettingsGroup>
           <SettingsRow
-            label={<span className='text-danger'>Delete your account</span>}
+            label='Delete account'
             description='Review and confirm deletion of your account.'
           >
-            <Button
+            <button
               type='button'
-              variant='ghost'
               disabled={!profile || isLoading || !!error}
               onClick={() => setDeleting(true)}
+              className={`${SURFACE_BUTTON_CLASS} !text-[var(--dashboard-danger)]`}
+              style={SURFACE_BUTTON_STYLE}
             >
               Delete account
-            </Button>
+            </button>
           </SettingsRow>
         </SettingsGroup>
-      </section>
+      </SettingsSection>
       {changingEmail && profile ? (
         <ChangeEmailDialog
           currentEmail={profile.email}
@@ -74,6 +79,6 @@ export function AccountSettings() {
       {deleting ? (
         <DeleteAccountDialog onClose={() => setDeleting(false)} />
       ) : null}
-    </div>
+    </>
   );
 }

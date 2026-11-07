@@ -82,9 +82,12 @@ export default defineConfig({
   server: {
     ...nativeDevServer,
     // FSEvents misses edits in macOS worktrees; Node's event watcher also
-    // invalidates shared modules without polling the filesystem.
+    // invalidates shared modules without polling the filesystem. Polling is
+    // refused explicitly: chokidar turns `useFsEvents: false` into stat polling
+    // of every watched file on macOS, which keeps the dev server busy.
     watch: {
       useFsEvents: false,
+      usePolling: false,
       // Packaging replaces the helper's bundled npm docs. They are not frontend inputs.
       ignored: ['**/src-tauri/target/**', '**/src-tauri/resources/local-ai/**'],
     },

@@ -1,39 +1,6 @@
 import type { ReactNode } from 'react';
-import type { TeamId } from '@repo/workspace';
 import { Folder } from '@repo/ui-kit/icons';
-import { ProjectBreadcrumbs } from './ProjectBreadcrumbs';
 
-export function ProjectHeader({
-  projectName,
-  teamId,
-  actions,
-}: {
-  projectName: string;
-  teamId?: TeamId;
-  actions?: ReactNode;
-}) {
-  return (
-    <header className='flex shrink-0 flex-col gap-4 px-6 pt-6'>
-      <div className='min-w-0'>
-        {teamId ? (
-          <ProjectBreadcrumbs teamId={teamId} projectName={projectName} />
-        ) : null}
-        <h1 className='break-words text-title font-semibold text-foreground'>
-          {projectName}
-        </h1>
-      </div>
-      {actions ? (
-        <div
-          role='toolbar'
-          aria-label='Project actions'
-          className='flex flex-wrap items-center gap-2'
-        >
-          {actions}
-        </div>
-      ) : null}
-    </header>
-  );
-}
 export function ProjectEmptyState({
   canCreate,
   children,

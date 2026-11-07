@@ -612,6 +612,15 @@ impl RenderState {
         self.debug_tiles = on;
     }
 
+    /// Host policy: the minimum time (ms) the live scale must hold still before a
+    /// zoom counts as settled, on top of the stable-frame count. A host that
+    /// renders on its own thread, independently of when input arrives, needs it
+    /// (see `zoom_settle_quiet_ms`); a host that renders once per input frame
+    /// leaves it at `0.0`. Negative or non-finite values mean `0.0`.
+    pub fn set_zoom_settle_quiet_ms(&mut self, ms: f64) {
+        self.zoom_settle_quiet_ms = if ms.is_finite() && ms > 0.0 { ms } else { 0.0 };
+    }
+
     /// DEV-TOOLS: toggle the phantom-pixel correctness probe (see the `phantom_check`
     /// field + `count_phantom_pixels`). Off by default — the per-tile re-bake +
     /// readback is costly. The profiler flips it on to measure on-screen content a

@@ -14,17 +14,17 @@ export function WorkSpaceHarness({
   children: ReactNode;
   initialSessionId?: string;
 }) {
-  const [open, setOpen] = useState(false);
   const doc = useWorkspaceDoc();
+  const [tokensOpen, setTokensOpen] = useState(false);
   const value = useWorkSpaceValue({
-    open,
-    toggle: () => setOpen((current) => !current),
+    open: tokensOpen,
+    toggle: () => setTokensOpen((current) => !current),
     documentId: doc.id,
     ...(initialSessionId ? { initialSessionId } : {}),
   });
   return (
     <WorkSpaceContext value={value}>
-      <button type='button' onClick={() => setOpen((current) => !current)}>
+      <button type='button' onClick={value.toggleChat}>
         Probe toggle panel
       </button>
       {children}
@@ -38,7 +38,8 @@ export function WorkSpaceProbe() {
   const view = workSpace.view;
   return (
     <>
-      <output aria-label='Panel open'>{String(workSpace.open)}</output>
+      <output aria-label='Panel open'>{String(workSpace.chatOpen)}</output>
+      <output aria-label='Tokens open'>{String(workSpace.tokensOpen)}</output>
       <output aria-label='Can create chat'>
         {String(workSpace.canCreateChat)}
       </output>

@@ -54,7 +54,12 @@ import {
   collectLayoutGridsChrome,
   type LayoutGridsChromeCollection,
 } from './collectLayoutGridsChrome';
-import { collectComponentSetOutlinesChrome } from './collectComponentSetOutlinesChrome';
+import {
+  collectComponentSetOutlines,
+  outlineRects,
+  updateComponentSetOutlines,
+  type ComponentSetOutlines,
+} from './collectComponentSetOutlinesChrome';
 import { collectPathEditChrome } from './collectPathEditChrome';
 import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
@@ -298,6 +303,14 @@ export class ChromeProducer {
   private cachedGrids: LayoutGridsChromeCollection | null = null;
   /** Cached output of the Component Set scene-wide chrome collector. */
   private cachedComponentSetOutlines: readonly FlatChromeRect[] | null = null;
+  /**
+   * Every Component Set's outline by id, behind `cachedComponentSetOutlines`.
+   * Owner: this producer; capacity: one entry per Component Set on the page.
+   * Validity: a node edit refreshes only the sets at, above or below it; a
+   * structural, presence or whole-scene change rebuilds it. Cleared with the
+   * cache scope.
+   */
+  private componentSetOutlineMap: ComponentSetOutlines | null = null;
   /** Tear-down for the DOM font-load listener (FOUT invalidation); null off-DOM. */
   private disposeFontListener: (() => void) | null = null;
 
@@ -334,6 +347,7 @@ export class ChromeProducer {
       this.lastLabelFocusFrameId = null;
       this.cachedGrids = null;
       this.cachedComponentSetOutlines = null;
+      this.componentSetOutlineMap = null;
     });
     // The base measurer: an injected one (tests), else canvas-backed when a DOM is
     // available (production), else a font-size box (headless) so collision AABBs
@@ -604,12 +618,29 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, COMPONENT_SET_OUTLINE_RELEVANT_KEYS);
     }
     if (rebuildComponentSetOutlines) {
-      this.cachedComponentSetOutlines = collectComponentSetOutlinesChrome({
+      const inputs = {
         graph: resolvedGraph,
         presence,
         transformFrame: createEffectiveTransformFrame(null),
         worldTransformCache: chromeTransformCache,
-      });
+      };
+      // A node edit moves only the sets at, above or below it. Presence and
+      // structural changes keep walking the page, as before.
+      const previous = this.componentSetOutlineMap;
+      const incremental =
+        previous !== null &&
+        dirty !== undefined &&
+        !dirty.presence &&
+        !dirty.nodes.has(ALL_SENTINEL) &&
+        [...dirty.nodes].every(
+          (id) => (dirty.nodeTouches.get(id)?.size ?? 0) > 0,
+        )
+          ? updateComponentSetOutlines(previous, dirty.nodes, inputs)
+          : null;
+      const next = incremental ?? collectComponentSetOutlines(inputs);
+      if (next !== previous || this.cachedComponentSetOutlines === null)
+        this.cachedComponentSetOutlines = outlineRects(next);
+      this.componentSetOutlineMap = next;
     }
     const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
 

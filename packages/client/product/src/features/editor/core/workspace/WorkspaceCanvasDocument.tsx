@@ -4,6 +4,7 @@ import {
   useOptionalWorkspaceDocumentService,
 } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { useState, type ReactNode } from 'react';
+import { LoadingIndicator } from '@/shared/components/LoadingTrack';
 import { WorkspaceDoc } from '@repo/workspace';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useMountEffect } from '@repo/shared/react';
@@ -19,7 +20,7 @@ import {
 export function WorkspaceCanvasDocument({
   workspaceId,
   reference,
-  loading = <p role='status'>Opening side workspace…</p>,
+  loading = <LoadingIndicator label='Opening side workspace…' />,
   quiet = false,
   children,
 }: {

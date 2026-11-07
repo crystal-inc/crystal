@@ -83,7 +83,7 @@ function directDeclarationValues(
 it('owns the approved work-surface color in one neutral module', () => {
   // `styles/index.css` declares `--app-prompt-tray-bg`, a chrome token for the
   // AI composer's tray that happens to share the light hex; it is themed on
-  // its own (dark `#1a1a1c`, not the work surface's `#242424`), so it is not a
+  // its own (dark `#111111`, not the work surface's `#242424`), so it is not a
   // second owner of the work-surface colour.
   expect(productionLiteralOccurrences('#fafafa')).toEqual([
     'shared/work-surface.ts',

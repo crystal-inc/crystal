@@ -14,6 +14,7 @@ import {
   GeometryDependencyForest,
   geometryRootOf,
   planGeometryWorklist,
+  touchesPreserveGeometryDependencies,
 } from '../../src/systems/sceneGeometry/dependencyGraph';
 import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
 
@@ -22,6 +23,58 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 describe('geometry quantity dependency graph', () => {
+  it('keeps the index across layout edits that change no edge, and only those', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    frame.id = 'f';
+    graph.addNode(frame);
+    const child = createNode('frame', {
+      children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+      layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+    });
+    child.id = 'c';
+    graph.addNode(child, 'f');
+    const forest = GeometryDependencyForest.build(graphGeometryRead(graph));
+    const preserves = (
+      id: string,
+      key: keyof NodeComponents,
+      patch: Record<string, unknown>,
+    ) => {
+      const node = graph.getNode(id)!;
+      return touchesPreserveGeometryDependencies(
+        forest.index,
+        {
+          ...node,
+          components: {
+            ...node.components,
+            [key]: { ...(node.components[key] as object), ...patch },
+          },
+        },
+        new Set([key]),
+      );
+    };
+    const flex = (patch: Partial<typeof DEFAULT_FLEX_LAYOUT>) => ({
+      flexLayout: { ...DEFAULT_FLEX_LAYOUT, ...patch },
+    });
+    expect(
+      preserves('f', 'children', flex({ distribution: { mode: 'packed', gap: 32 } })),
+    ).toBe(true);
+    expect(
+      preserves('f', 'children', flex({ padding: { top: 1, right: 2, bottom: 3, left: 4 } })),
+    ).toBe(true);
+    expect(
+      preserves('c', 'layoutChild', { sizing: { horizontal: 'fill', vertical: 'fixed' } }),
+    ).toBe(true);
+    expect(preserves('f', 'children', flex({ direction: 'vertical' }))).toBe(false);
+    expect(
+      preserves('f', 'children', flex({ sizing: { horizontal: 'fixed', vertical: 'hug' } })),
+    ).toBe(false);
+    expect(preserves('f', 'children', { flexLayout: undefined })).toBe(false);
+    expect(preserves('c', 'layoutChild', { participation: 'absolute' })).toBe(false);
+  });
+
   it('replans siblings only for a container that reads its children', () => {
     const graph = createStandaloneSceneGraph();
     const add = (

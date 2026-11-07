@@ -27,7 +27,12 @@ export function RendererFatalOverlay({ onBack }: { onBack(): void }) {
     <EditorFailureScreen
       placement='overlay'
       title='Canvas renderer unavailable'
-      message='The graphics engine could not start. Your work is safe — reload the page to try again.'
+      message={
+        // Development builds name the failure, so a broken renderer can be told apart at a glance.
+        import.meta.env.DEV
+          ? `The graphics engine could not start (${status.reason}). Your work is safe — reload the page to try again.`
+          : 'The graphics engine could not start. Your work is safe — reload the page to try again.'
+      }
       onBack={onBack}
     />
   );

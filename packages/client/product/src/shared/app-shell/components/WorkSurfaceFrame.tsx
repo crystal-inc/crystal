@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, Ref } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { WORK_SURFACE_CORNER_RADIUS } from '../metrics';
 import { WorkSurfaceDecorations } from './work-surface-frame/Decorations';
@@ -45,6 +45,14 @@ interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
   surfaceClassName?: string;
   topExtension?: WorkSurfaceTopExtension | null;
   topInset?: number;
+  /**
+   * An opaque column that shares the frame with the canvases, along its right
+   * edge (the editor's chat). The frame's contour, corners and shadow wrap
+   * both; the work area the panes are laid out in — and `surfaceRef` measures
+   * — stops where the column begins.
+   */
+  trailing?: ReactNode;
+  trailingWidth?: number;
 }
 
 export function AppShellWorkSurfaceFrame({
@@ -60,8 +68,28 @@ export function AppShellWorkSurfaceFrame({
   surfaceRef,
   topExtension,
   topInset = 0,
+  trailing,
+  trailingWidth = 0,
   ...props
 }: WorkSurfaceFrameProps) {
+  const content = contentInset ? (
+    <div
+      data-work-surface-content=''
+      style={{
+        position: 'absolute',
+        ...contentInset,
+        display: 'flex',
+        minWidth: 0,
+        minHeight: 0,
+        pointerEvents: 'none',
+      }}
+    >
+      {children}
+    </div>
+  ) : (
+    children
+  );
+  const split = trailing != null && trailingWidth > 0;
   return (
     <div
       ref={frameRef}
@@ -91,25 +119,35 @@ export function AppShellWorkSurfaceFrame({
         className={surfaceClassName}
         cornerRadius={cornerRadius}
         leftInset={leftInset}
-        surfaceRef={surfaceRef}
+        surfaceRef={split ? undefined : surfaceRef}
         topInset={topInset}
       >
-        {contentInset ? (
-          <div
-            data-work-surface-content=''
-            style={{
-              position: 'absolute',
-              ...contentInset,
-              display: 'flex',
-              minWidth: 0,
-              minHeight: 0,
-              pointerEvents: 'none',
-            }}
-          >
-            {children}
-          </div>
+        {split ? (
+          <>
+            <div
+              ref={surfaceRef}
+              data-work-surface-work-area=''
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                bottom: 0,
+                right: trailingWidth,
+                pointerEvents: 'none',
+              }}
+            >
+              {content}
+            </div>
+            <div
+              data-work-surface-trailing=''
+              className='pointer-events-auto absolute inset-y-0 right-0 flex min-h-0'
+              style={{ width: trailingWidth }}
+            >
+              {trailing}
+            </div>
+          </>
         ) : (
-          children
+          content
         )}
       </WorkSurfaceFrameSurface>
     </div>

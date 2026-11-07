@@ -1,25 +1,19 @@
-import { LocalRecoveryImport } from '@/features/local-library/LocalRecoveryImport';
-import { CurrentLocalLibraryLocation } from '@/features/local-library/LocalCatalogFailure';
-import { LegacyLibraryMigrationEntry } from '@/features/local-library-migration/LegacyLibraryMigrationEntry';
 import { useNavigation as useRootNavigation } from '@/navigation/RouterProvider';
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { LocalLibraryEntry } from '@/features/product-access/LocalLibraryEntry';
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
 import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
 import { useState, type ReactNode } from 'react';
+import { useKeyDown } from '@repo/shared/react';
 import {
   Clock,
   Folder,
+  Group,
+  File,
   Plus,
-  ChevronDown,
-  ChevronRight,
+  Search,
+  Home,
 } from '@repo/ui-kit/icons';
-import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  DEFAULT_WORK_SURFACE_COLOR,
-  resolveWorkSurfaceColor,
-} from '@/shared/work-surface';
-import { useAppThemeStore } from '@/shared/stores/theme';
 import { type TeamId } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { type DashboardRoute } from '@/navigation/routes';
@@ -27,13 +21,24 @@ import {
   useCurrentTeam,
   useProjects,
   useWorkspaceCatalog,
+  useWorkspaceCollection,
 } from '@/features/workspace-catalog';
-import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
-import { CreateProjectDialog } from '../projects/create-project/CreateProjectDialog';
+import { SidebarAccount } from '@/features/auth/account-menu/SidebarAccount';
+import {
+  CreateProjectAction,
+  type ProjectCreationTeam,
+} from '../projects/create-project/CreateProjectAction';
 import { useTeams } from '@/features/teams/queries/useTeams';
 import { teamDisplayName } from '@/features/teams/ui/teamLabels';
+import {
+  SidebarBrand,
+  SidebarGroup,
+  SidebarNav,
+  SidebarNavRow,
+} from '@/shared/app-shell/sidebar/SidebarNav';
+import { DashboardSearch } from './DashboardSearch';
+import { NewWorkspaceButton } from './NewWorkspaceButton';
 import { useProjectRoute } from '../projects/queries/useProjectRoute';
-import { APP_NAVIGATION_SIDEBAR_WIDTH } from '@/shared/app-shell';
 
 /**
  * One place in the product decides where the dashboard can go, and it is
@@ -47,12 +52,18 @@ import { APP_NAVIGATION_SIDEBAR_WIDTH } from '@/shared/app-shell';
  * canvas aside: navigation is chrome, so it shares the chrome's colour rather
  * than floating as a card inside the content it navigates.
  */
-/** The sidebar's width, shared with the titlebar: the bar's brand starts
- *  where the work-surface sheet starts, which is this width plus the
- *  surface's gutter. */
-export const DASHBOARD_SIDEBAR_WIDTH = APP_NAVIGATION_SIDEBAR_WIDTH;
 
-export function DashboardSidebar({ route }: { route: DashboardRoute }) {
+export function DashboardSidebar({
+  route,
+  current = true,
+}: {
+  route: DashboardRoute;
+  /**
+   * Whether `route` is the screen on show. Settings keeps this sidebar beside a page of its own,
+   * so no row is the open one there.
+   */
+  current?: boolean;
+}) {
   const { navigate } = useCatalogNavigation();
   const selection = useTeamSelection();
   const catalog = useWorkspaceCatalog();
@@ -62,16 +73,9 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
     useProductCapability('collaboration') && catalog.origin?.kind !== 'local';
 
   return (
-    <nav
-      aria-label='Dashboard navigation'
-      className='flex shrink-0 flex-col overflow-y-auto pb-3 pl-3 pr-1.5'
-      style={{ width: DASHBOARD_SIDEBAR_WIDTH }}
-    >
-      {cloud ? (
-        <RouteTeamSwitcher route={route} />
-      ) : (
-        <p className='px-2 py-3 text-label'>On this device</p>
-      )}
+    <SidebarNav label='Dashboard navigation'>
+      <SidebarHeader route={route} cloud={cloud} />
+      <NewWorkspaceButton route={route} appearance='row' />
       {cloud ? (
         <LocalLibraryEntry />
       ) : full ? (
@@ -83,49 +87,119 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
           Cloud projects
         </button>
       ) : null}
-      <SidebarRow
-        icon={<Clock aria-hidden='true' size={15} strokeWidth={1.75} />}
-        label='Recents'
-        active={route.screen === 'dashboard'}
+      <div aria-hidden='true' className='h-2 shrink-0' />
+      <SidebarNavRow
+        icon={<Home aria-hidden='true' size={16} strokeWidth={1.5} />}
+        label='Home'
+        active={current && route.screen === 'dashboard'}
         onClick={() => navigate({ screen: 'dashboard' })}
       />
-      <h2 className='select-none px-2 pb-2 pt-1 text-caption font-medium text-foreground-muted'>
-        Personal
-      </h2>
-      <SidebarRow
-        icon={<Folder size={15} />}
+      <SidebarNavRow
+        icon={<Clock aria-hidden='true' size={16} strokeWidth={1.5} />}
+        label='Recents'
+        active={current && route.screen === 'recents'}
+        onClick={() => navigate({ screen: 'recents' })}
+      />
+      <SidebarNavRow
+        icon={<File aria-hidden='true' size={16} strokeWidth={1.5} />}
         label='Drafts'
-        active={route.screen === 'drafts'}
+        trailing={<DraftsCount />}
+        active={current && route.screen === 'drafts'}
         onClick={selection.selectPersonalSpace}
       />
       {cloud ? (
-        <SidebarRow
-          icon={<Folder size={15} />}
+        <SidebarNavRow
+          icon={<Group aria-hidden='true' size={16} strokeWidth={1.5} />}
           label='Shared with me'
-          active={route.screen === 'shared-with-me'}
+          active={current && route.screen === 'shared-with-me'}
           onClick={() => navigate({ screen: 'shared-with-me' })}
         />
       ) : null}
-      <SidebarRow
-        icon={<Folder size={15} />}
-        label='Favorites'
-        active={route.screen === 'favorites'}
-        onClick={() => navigate({ screen: 'favorites' })}
-      />
-      <SidebarRow
-        icon={<Folder size={15} />}
-        label='Personal trash'
-        active={route.screen === 'resource-trash'}
-        onClick={() => navigate({ screen: 'resource-trash' })}
-      />
       {cloud ? (
-        <RouteTeamTree route={route} />
+        <RouteTeamProjects route={route} />
       ) : (
         <LocalProjects route={route} />
       )}
-      <AccountRow />
-    </nav>
+      <SidebarAccount />
+    </SidebarNav>
   );
+}
+
+/**
+ * The sidebar's head: the product's name (or, for an account with teams, the team switcher) over
+ * a search field that finds any file or project (⌘K / Ctrl+K anywhere on the dashboard).
+ */
+function SidebarHeader({
+  route,
+  cloud,
+}: {
+  route: DashboardRoute;
+  cloud: boolean;
+}) {
+  const [searching, setSearching] = useState(false);
+  const apple =
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  useKeyDown((event) => {
+    if (event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey)
+      return;
+    if (!(apple ? event.metaKey : event.ctrlKey)) return;
+    event.preventDefault();
+    setSearching(true);
+  });
+  return (
+    <div className='flex shrink-0 flex-col gap-1'>
+      {cloud ? (
+        <RouteTeamSwitcher route={route} />
+      ) : (
+        // One library, on this machine: the product's own name heads it.
+        // Centred between the window's controls above and the search field below: the same gap on
+        // both sides of the name.
+        <SidebarBrand />
+      )}
+      <button
+        type='button'
+        aria-label='Search files and projects'
+        aria-keyshortcuts={apple ? 'Meta+K' : 'Control+K'}
+        onClick={() => setSearching(true)}
+        className='flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-left text-[13px] leading-5 text-[var(--dashboard-text-tertiary)] transition-colors hover:text-[var(--dashboard-text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+        style={{
+          background: 'var(--dashboard-raised)',
+          boxShadow: 'var(--dashboard-shadow)',
+        }}
+      >
+        <Search
+          aria-hidden='true'
+          size={16}
+          strokeWidth={1.5}
+          className='shrink-0'
+        />
+        <span className='min-w-0 flex-1 truncate'>Search</span>
+        <kbd className='shrink-0 font-sans text-[11px] font-medium leading-4'>
+          {apple ? '⌘K' : 'Ctrl K'}
+        </kbd>
+      </button>
+      {searching ? (
+        <DashboardSearch onClose={() => setSearching(false)} />
+      ) : null}
+    </div>
+  );
+}
+
+function DraftsCount() {
+  const { identity } = useWorkspaceCatalog();
+  const drafts = useWorkspaceCollection({
+    kind: 'drafts',
+    userId: identity.userId,
+  });
+  const count = (drafts.data ?? []).filter(
+    (workspace) => workspace.trashedAt === null,
+  ).length;
+  return count > 0 ? (
+    <span className='shrink-0 text-[12px] leading-4 tabular-nums text-[var(--dashboard-text-tertiary)]'>
+      {count}
+    </span>
+  ) : null;
 }
 
 function LocalProjects({ route }: { route: DashboardRoute }) {
@@ -134,62 +208,16 @@ function LocalProjects({ route }: { route: DashboardRoute }) {
   const team = current.data ?? teams.data?.[0];
   if (!team) return null;
   return (
-    <section className='mt-4'>
-      <h2 className='px-2 text-caption'>Projects</h2>
+    <ProjectsSection>
       <ProjectRows teamId={team.id} local route={route} />
-      <NewProjectRow teamId={team.id} teamName='On this device' local />
-    </section>
+      <NewProjectRow teamId={team.id} teamName={teamDisplayName(team)} local />
+    </ProjectsSection>
   );
 }
 
-/**
- * The row is one shape in two states, like the bar's control tiles: quiet
- * with a hover surface at rest, the control-hover fill held down while its
- * screen is the open one.
- */
-function SidebarRow({
-  icon,
-  label,
-  active = false,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  active?: boolean;
-  onClick: () => void;
-}) {
-  const theme = useAppThemeStore((state) => state.theme);
-  return (
-    <button
-      type='button'
-      aria-current={active ? 'page' : undefined}
-      onClick={onClick}
-      className={cn(
-        'flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
-        active
-          ? 'font-medium text-foreground'
-          : 'font-[420] text-foreground-secondary hover:bg-app-control hover:text-foreground',
-      )}
-      // The open screen's row wears the SHEET's own colour rather than the
-      // chrome's hover grey: the row and the surface it opens are one thing,
-      // the way a selected tab shares its page's paper.
-      style={
-        active
-          ? {
-              backgroundColor: resolveWorkSurfaceColor(
-                DEFAULT_WORK_SURFACE_COLOR,
-                theme,
-              ),
-            }
-          : undefined
-      }
-    >
-      <span className='flex size-[15px] shrink-0 items-center justify-center text-foreground-subtle'>
-        {icon}
-      </span>
-      <span className='min-w-0 flex-1 truncate'>{label}</span>
-    </button>
-  );
+/** "Projects" over the current team's projects: one flat list, then the way to make one. */
+function ProjectsSection({ children }: { children: ReactNode }) {
+  return <SidebarGroup label='Projects'>{children}</SidebarGroup>;
 }
 
 function RouteTeamSwitcher({ route }: { route: DashboardRoute }) {
@@ -201,15 +229,12 @@ function RouteTeamSwitcher({ route }: { route: DashboardRoute }) {
     ) : (
       <TeamSwitcher />
     );
-  return (
-    <TeamSwitcher
-      teamId={
-        route.screen === 'team' || route.screen === 'team-settings'
-          ? route.teamId
-          : null
-      }
-    />
-  );
+  if (route.screen === 'team' || route.screen === 'team-settings')
+    return <TeamSwitcher teamId={route.teamId} />;
+  // Drafts is the personal space. Pages that are no place of their own
+  // (Recents, Favorites, Shared with me, the trash) keep the team the sidebar's
+  // projects belong to, as Home does, instead of flipping it on every visit.
+  return <TeamSwitcher teamId={route.screen === 'drafts' ? null : undefined} />;
 }
 function ProjectTeamSwitcher({
   route,
@@ -223,183 +248,63 @@ function ProjectTeamSwitcher({
     />
   );
 }
-function RouteTeamTree({ route }: { route: DashboardRoute }) {
+/** The selected team's projects; the personal space has Drafts and no projects. */
+function RouteTeamProjects({ route }: { route: DashboardRoute }) {
   const { hosted } = useWorkspaceCatalog();
-  const current = useCurrentTeam();
   if (route.screen === 'project' && hosted?.version === 2)
-    return <ProjectTeamTree route={route} />;
-  const active =
-    route.screen === 'team' || route.screen === 'team-settings'
-      ? route.teamId
-      : route.screen === 'project'
-        ? current.data?.id
-        : null;
-  return <TeamTree route={route} activeTeamId={active} />;
+    return <ProjectRouteTeamProjects route={route} />;
+  return (
+    <CurrentTeamProjects
+      route={route}
+      teamId={
+        route.screen === 'team' || route.screen === 'team-settings'
+          ? route.teamId
+          : undefined
+      }
+    />
+  );
 }
-function ProjectTeamTree({
+function ProjectRouteTeamProjects({
   route,
 }: {
   route: Extract<DashboardRoute, { screen: 'project' }>;
 }) {
   const query = useProjectRoute(route.projectId, route.linkId);
   return (
-    <TeamTree
+    <CurrentTeamProjects
       route={route}
-      activeTeamId={query.data?.project.teamId as TeamId | undefined}
+      teamId={query.data?.project.teamId as TeamId | undefined}
     />
   );
 }
-function TeamTree({
+function CurrentTeamProjects({
   route,
-  activeTeamId,
+  teamId,
 }: {
   route: DashboardRoute;
-  activeTeamId?: TeamId | null;
+  teamId?: TeamId;
 }) {
   const teams = useTeams();
   const current = useCurrentTeam();
-  const { hosted } = useWorkspaceCatalog();
-  const entries = (teams.data ?? []).map((team) => ({
-    id: team.id,
-    name: teamDisplayName(team),
-    local: team.authority !== 'hosted',
-    canCreate: team.authority !== 'hosted' || team.capabilities.canCreateChild,
-  }));
-  // Legacy catalogs can retain a selected device team without a list projection.
-  if (
-    hosted?.version !== 2 &&
-    current.data &&
-    !entries.some((team) => team.id === current.data?.id)
-  )
-    entries.push({
-      id: current.data.id,
-      name: teamDisplayName(current.data),
-      local: true,
-      canCreate: true,
-    });
-  const groups = [
-    { name: 'Teams', items: entries.filter((team) => !team.local) },
-    {
-      name: hosted ? 'Connected projects' : 'On this device',
-      items: entries.filter((team) => team.local),
-    },
-  ];
+  const team =
+    (teamId ? teams.data?.find((entry) => entry.id === teamId) : null) ??
+    current.data ??
+    null;
+  if (!team) return null;
+  const hostedTeam = 'authority' in team && team.authority === 'hosted';
+  const local = !hostedTeam;
+  const canCreate = !hostedTeam || team.capabilities.canCreateChild;
   return (
-    <>
-      {teams.isError ? (
-        <p role='alert' className='px-2 text-caption'>
-          Teams could not load.{' '}
-          <button onClick={() => void teams.refetch()}>Retry</button>
-        </p>
+    <ProjectsSection>
+      <ProjectRows teamId={team.id} local={local} route={route} />
+      {canCreate ? (
+        <NewProjectRow
+          teamId={team.id}
+          teamName={teamDisplayName(team)}
+          local={local}
+        />
       ) : null}
-      {groups.map((group) =>
-        group.items.length || group.name === 'Teams' ? (
-          <section key={group.name} className='mt-4'>
-            <h2 className='select-none px-2 pb-2 text-caption font-semibold text-foreground-muted'>
-              {group.name}
-            </h2>
-            {group.items.map((team) =>
-              team.local &&
-              team.name === 'On this device' &&
-              group.items.length === 1 ? (
-                <div
-                  key={team.id}
-                  role='group'
-                  aria-label='On this device projects'
-                  className='pl-2'
-                >
-                  <ProjectRows teamId={team.id} local route={route} />
-                  {team.canCreate ? (
-                    <NewProjectRow
-                      teamId={team.id}
-                      teamName={team.name}
-                      local={team.local}
-                    />
-                  ) : null}
-                </div>
-              ) : (
-                <TeamProjectRows
-                  key={team.id}
-                  route={route}
-                  team={team}
-                  active={activeTeamId === team.id}
-                  defaultExpanded={team.local && group.items.length === 1}
-                />
-              ),
-            )}
-            {group.name === 'Teams' && group.items.length === 0 ? (
-              <p className='px-2 text-caption leading-relaxed text-foreground-muted'>
-                Create a team from the menu above to share projects and files.
-              </p>
-            ) : null}
-          </section>
-        ) : null,
-      )}
-    </>
-  );
-}
-function TeamProjectRows({
-  team,
-  active,
-  defaultExpanded,
-  route,
-}: {
-  team: { id: TeamId; name: string; local: boolean; canCreate: boolean };
-  active: boolean;
-  defaultExpanded: boolean;
-  route: DashboardRoute;
-}) {
-  const selection = useTeamSelection();
-  const [expanded, setExpanded] = useState<boolean | null>(null);
-  const open = expanded ?? (active || defaultExpanded);
-  return (
-    <div>
-      <div className='flex items-center gap-0.5'>
-        <button
-          type='button'
-          aria-label={`${open ? 'Collapse' : 'Expand'} ${team.name}`}
-          aria-expanded={open}
-          className='rounded-md p-1 text-foreground-muted hover:bg-app-control focus-visible:outline-2 focus-visible:outline-accent'
-          onClick={() => setExpanded(!open)}
-        >
-          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-        </button>
-        <button
-          type='button'
-          aria-label={`Open ${team.name}`}
-          aria-current={active && route.screen === 'team' ? 'page' : undefined}
-          className='min-w-0 flex-1 truncate rounded-lg px-1 py-2 text-left text-label font-semibold hover:bg-app-control focus-visible:outline-2 focus-visible:outline-accent'
-          onClick={() => {
-            setExpanded(true);
-            selection.selectTeam(team.id);
-          }}
-        >
-          {team.name}
-        </button>
-      </div>
-      {open ? (
-        <div
-          role='group'
-          aria-label={`${team.name} projects`}
-          className='ml-3 border-l border-border pl-2'
-        >
-          <SidebarRow
-            icon={<Folder size={14} />}
-            label='All projects'
-            active={active && route.screen === 'team'}
-            onClick={() => selection.selectTeam(team.id)}
-          />
-          <ProjectRows teamId={team.id} local={team.local} route={route} />
-          {team.canCreate ? (
-            <NewProjectRow
-              teamId={team.id}
-              teamName={team.name}
-              local={team.local}
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+    </ProjectsSection>
   );
 }
 function ProjectRows({
@@ -434,9 +339,9 @@ function ProjectRows({
         </p>
       ) : null}
       {visible.map((project) => (
-        <SidebarRow
+        <SidebarNavRow
           key={project.id}
-          icon={<Folder size={14} />}
+          icon={<Folder aria-hidden='true' size={16} strokeWidth={1.5} />}
           label={project.name}
           active={route.screen === 'project' && route.projectId === project.id}
           onClick={() =>
@@ -450,58 +355,17 @@ function ProjectRows({
   );
 }
 
-/**
- * Identity anchors the COLUMN's foot, the way the AI apps this layout borrows
- * from keep theirs — and it is the account's own menu, so the way to the
- * profile and out of the session sits under the name it belongs to.
- */
-function AccountRow() {
-  return (
-    <div className='mt-auto shrink-0 pb-1.5 pt-4'>
-      <LegacyLibraryMigrationEntry />
-      <LocalRecoveryImport />
-      <CurrentLocalLibraryLocation />
-      <AccountMenu />
-    </div>
-  );
-}
-
 /** The create affordance lives WITH the list it extends, as its last row. */
-function NewProjectRow({
-  teamId,
-  teamName,
-  local,
-}: {
-  teamId: TeamId;
-  teamName: string;
-  local: boolean;
-}) {
-  const { captureNavigation } = useCatalogNavigation();
-  const selection = useTeamSelection();
-  const [intent, setIntent] = useState<{
-    navigate: ReturnType<typeof captureNavigation>;
-  } | null>(null);
-
+function NewProjectRow(team: ProjectCreationTeam) {
   return (
-    <>
-      <SidebarRow
-        icon={<Plus aria-hidden='true' size={15} strokeWidth={1.75} />}
-        label='New project'
-        onClick={() => setIntent({ navigate: captureNavigation() })}
-      />
-      {intent ? (
-        <CreateProjectDialog
-          teamId={teamId}
-          teamName={teamName}
-          onClose={() => setIntent(null)}
-          onCreated={(projectId) => {
-            setIntent(null);
-            if (local)
-              selection.selectProject(teamId, projectId, intent.navigate);
-            else intent.navigate({ screen: 'project', projectId });
-          }}
+    <CreateProjectAction {...team}>
+      {(start) => (
+        <SidebarNavRow
+          icon={<Plus aria-hidden='true' size={16} strokeWidth={1.5} />}
+          label='New project'
+          onClick={start}
         />
-      ) : null}
-    </>
+      )}
+    </CreateProjectAction>
   );
 }

@@ -7,7 +7,10 @@ import { installClientHost } from '@repo/product/platform';
 import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
-import { receiveNativeInvitations } from './host/invitationDeepLink';
+import {
+  nativeLinkTarget,
+  receiveNativeInvitations,
+} from './host/invitationDeepLink';
 import {
   createNativeHost,
   replaceNativeNavigation,
@@ -65,6 +68,8 @@ async function startNativeApp(): Promise<void> {
   const cleanupHost = installClientHost(host);
   const invitationReceiver = receiveNativeInvitations({
     scheme: import.meta.env.VITE_NATIVE_AUTH_SCHEME || 'crystal-auth',
+    // Invitations, and the mailed confirm / reset links the server hands to the app.
+    target: nativeLinkTarget,
     getCurrent,
     onOpenUrl,
     deliver: (target) => replaceNativeNavigation(host.navigation, target),

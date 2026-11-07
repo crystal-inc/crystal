@@ -1,18 +1,21 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
 import { MIN_PASSWORD_LENGTH, type AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,
+  AuthAltLink,
+  AuthField,
+  AuthForm,
+  AuthPrimaryButton,
   AuthScreenFrame,
-  AuthTextField,
 } from '../components/AuthScreenFrame';
 
 /**
  * The page the reset mail links to. Like confirmation, it spends the token only on submit, never
  * on arrival, so a link scanner cannot use it up. A reset does not sign anyone in — it hands the
- * visitor to sign-in with the password they just chose, and says so there.
+ * visitor to sign-in with the password they just chose, and says so there. The token does not
+ * say which address it is for, so the description cannot name it.
  */
 export function ResetPasswordScreen({
   token,
@@ -22,24 +25,28 @@ export function ResetPasswordScreen({
   const { navigate } = useNavigation();
   const { resetPassword } = useAuthActions();
   const [password, setPassword] = useState('');
+  const [repeated, setRepeated] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<AuthErrorView | null>(null);
+  const [mismatch, setMismatch] = useState(false);
 
-  const requestNewLink = (
-    <Button
-      type='button'
-      variant={token === null ? 'primary' : 'ghost'}
-      onClick={() => navigate({ screen: 'forgot-password' })}
-    >
-      Request a new link
-    </Button>
+  const requestNewLink = () => navigate({ screen: 'forgot-password' });
+  const backToSignIn = (
+    <AuthAltLink
+      text='Back to'
+      action='Log in'
+      onClick={() => navigate({ screen: 'sign-in' })}
+    />
   );
 
   if (token === null) {
     return (
       <AuthScreenFrame title='Incomplete link'>
         <AuthAlert>This link is incomplete. Request a new one.</AuthAlert>
-        {requestNewLink}
+        <AuthPrimaryButton type='button' onClick={requestNewLink}>
+          Request a new link
+        </AuthPrimaryButton>
+        {backToSignIn}
       </AuthScreenFrame>
     );
   }
@@ -47,6 +54,13 @@ export function ResetPasswordScreen({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending) return;
+    // Checked here rather than by the server, which only ever sees one of the two fields.
+    if (password !== repeated) {
+      setError(null);
+      setMismatch(true);
+      return;
+    }
+    setMismatch(false);
     setPending(true);
     const result = await resetPassword({ token, newPassword: password });
     setPending(false);
@@ -58,14 +72,14 @@ export function ResetPasswordScreen({
   };
 
   return (
-    <AuthScreenFrame title='Reset your password'>
-      <form
-        onSubmit={handleSubmit}
-        aria-label='Reset password'
-        className='flex flex-col gap-3'
-      >
-        <AuthTextField
+    <AuthScreenFrame
+      title='Reset your password'
+      description='Choose a new password for your account.'
+    >
+      <AuthForm label='Reset password' onSubmit={handleSubmit}>
+        <AuthField
           label='New password'
+          placeholder='New password'
           type='password'
           autoComplete='new-password'
           minLength={MIN_PASSWORD_LENGTH}
@@ -73,12 +87,31 @@ export function ResetPasswordScreen({
           onChange={setPassword}
           disabled={pending}
         />
+        <AuthField
+          label='Repeat new password'
+          placeholder='Repeat new password'
+          type='password'
+          autoComplete='new-password'
+          minLength={MIN_PASSWORD_LENGTH}
+          value={repeated}
+          onChange={setRepeated}
+          disabled={pending}
+        />
+        {mismatch ? <AuthAlert>The two passwords do not match.</AuthAlert> : null}
         {error ? <AuthAlert>{error.message}</AuthAlert> : null}
-        <Button type='submit' variant='primary' disabled={pending}>
+        <AuthPrimaryButton disabled={pending}>
           {pending ? 'Resetting…' : 'Reset password'}
-        </Button>
-      </form>
-      {error?.kind === 'link-invalid' ? requestNewLink : null}
+        </AuthPrimaryButton>
+      </AuthForm>
+      {error?.kind === 'link-invalid' ? (
+        <AuthAltLink
+          text='Link expired?'
+          action='Request a new link'
+          onClick={requestNewLink}
+        />
+      ) : (
+        backToSignIn
+      )}
     </AuthScreenFrame>
   );
 }

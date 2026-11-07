@@ -6,7 +6,6 @@ import { createFakeWorkspaceCatalog } from '../../workspace-catalog/_fakeCatalog
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceAppShell } from '@/features/workspace-dashboard';
-import { AppShell } from '@/shared/app-shell';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
@@ -74,14 +73,7 @@ function DashboardShell() {
       <QueryClientProvider client={new QueryClient()}>
         <WorkspaceCatalogContext value={{ status: 'ready', value }}>
           <AuthServicesProvider session={auth.session} api={auth.api}>
-            <WorkspaceAppShell
-              route={{ screen: 'dashboard' }}
-              titlebar={
-                <AppShell.TopBar aria-label='Workspace titlebar'>
-                  <h1>Dashboard</h1>
-                </AppShell.TopBar>
-              }
-            >
+            <WorkspaceAppShell route={{ screen: 'dashboard' }}>
               <section
                 aria-label='Dashboard'
                 className='flex h-full min-h-0 w-full flex-col'
@@ -99,7 +91,7 @@ function DashboardShell() {
 }
 
 describe('WorkspaceAppShell', () => {
-  it('composes the page inside one work surface, under the titlebar', () => {
+  it('composes the page inside one work surface, under its action bar', () => {
     const { container } = render(<DashboardShell />);
 
     const main = screen.getByRole('main');
@@ -107,9 +99,7 @@ describe('WorkspaceAppShell', () => {
       '[data-work-surface]',
     );
     const workSurface = workSurfaces[0];
-    const titlebar = screen.getByRole('banner', {
-      name: 'Workspace titlebar',
-    });
+    const actions = screen.getByRole('toolbar', { name: 'Workspace actions' });
 
     expect(
       screen.getByRole('region', { name: 'Workspace dashboard' }),
@@ -125,21 +115,15 @@ describe('WorkspaceAppShell', () => {
     ).toBeNull();
     expect(screen.queryByRole('button', { name: /side panel/i })).toBeNull();
     expect(workSurfaces).toHaveLength(1);
-    expect(
-      titlebar.contains(
-        screen.getByRole('heading', { level: 1, name: 'Dashboard' }),
-      ),
-    ).toBe(true);
     expect(workSurface?.contains(screen.getByText('Dashboard content'))).toBe(
       true,
     );
-    // The editor's arrangement: the bar OWNS the top of the window and the
-    // work surface is a separate sheet below it — the titlebar precedes the
-    // surface rather than living inside it.
-    expect(workSurface?.contains(titlebar)).toBe(false);
-    expect(main.contains(titlebar)).toBe(true);
+    // No title row: the window's top belongs to the sidebar and the sheet. The
+    // action bar is the sheet's own first row, above the page it acts on.
+    expect(screen.queryByRole('banner')).toBeNull();
+    expect(workSurface?.contains(actions)).toBe(true);
     expect(
-      titlebar.compareDocumentPosition(workSurface!) &
+      actions.compareDocumentPosition(screen.getByText('Dashboard content')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
