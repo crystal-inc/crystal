@@ -5,7 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProductData } from '@test/_test-utils';
 import { RecentCanvasPreview } from '@/features/editor/ui/editor/components/RecentCanvasPreview';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
 import { useAppThemeStore } from '@/shared/stores/theme';
 
 afterEach(() => {
@@ -13,7 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('shows transparent Recent PNGs on the editor tray and reuses them across themes', async () => {
+it('shows transparent Recent PNGs on the default canvas background and reuses them across themes', async () => {
   const initialTheme = useAppThemeStore.getState().theme;
   const createObjectURL = vi.fn(() => 'blob:recent-alpha-preview');
   const revokeObjectURL = vi.fn();
@@ -60,7 +63,14 @@ it('shows transparent Recent PNGs on the editor tray and reuses them across them
     expect(image?.src).toBe('blob:recent-alpha-preview');
     for (const theme of ['light', 'dark', 'light'] as const) {
       act(() => useAppThemeStore.setState({ theme }));
-      expect(preview.style.backgroundColor).toBe(PANE_TRAY_FILL);
+      const background = document.createElement('div');
+      background.style.backgroundColor = resolveWorkSurfaceColor(
+        DEFAULT_WORK_SURFACE_COLOR,
+        theme,
+      );
+      expect(preview.style.backgroundColor).toBe(
+        background.style.backgroundColor,
+      );
       expect(preview.style.backgroundImage).toMatch(/currentcolor/i);
       expect(preview.querySelector('img')).toBe(image);
       expect(createObjectURL).toHaveBeenCalledTimes(1);

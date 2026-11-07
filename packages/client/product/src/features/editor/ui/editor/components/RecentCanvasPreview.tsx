@@ -2,8 +2,10 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getPrimaryContent } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { effectivePageCanvasBackground } from '@/features/editor/core/pages/pageCanvasBackground';
@@ -39,7 +41,10 @@ export function RecentCanvasPreview({
   const page = doc.getPage(pageId);
   const hasContent = !!page?.sceneGraph.getRootIds().length;
   const background = effectivePageCanvasBackground(page, defaultBackground);
-  const color = resolveWorkSurfaceColor(background.color, theme);
+  const color = resolveWorkSurfaceColor(
+    format === 'png' ? DEFAULT_WORK_SURFACE_COLOR : background.color,
+    theme,
+  );
   const stored = hasContent ? previews.get(pageId)?.url : undefined;
   const previewKey = [
     'recent-canvas-preview',
@@ -97,7 +102,7 @@ export function RecentCanvasPreview({
       aria-label='Canvas preview'
       className='absolute inset-0'
       style={{
-        backgroundColor: format === 'png' ? PANE_TRAY_FILL : color,
+        backgroundColor: color,
         ...(format === 'png'
           ? {
               backgroundImage:

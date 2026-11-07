@@ -39,7 +39,6 @@ import {
   DEFAULT_WORK_SURFACE_COLOR,
   DARK_WORK_SURFACE_COLOR,
 } from '@/shared/work-surface';
-import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import {
   documents,
   fixture,
@@ -686,7 +685,7 @@ it('resizes the columns and the stacked right panels independently', async () =>
   ).toBeNull();
 });
 
-it('themes Recent with the editor wrapper and Tools, page lists, and empty browsers with the Canvas', async () => {
+it('uses the default Canvas background for Recent, Tools, page lists, and empty browsers', async () => {
   const doc = await WorkspaceDoc.open({
     workspaceId: `space-surfaces-${crypto.randomUUID()}`,
   });
@@ -708,11 +707,14 @@ it('themes Recent with the editor wrapper and Tools, page lists, and empty brows
     );
     const left = within(pane(1));
     const right = within(pane(2));
-    for (const theme of ['dark', 'light'] as const) {
+    for (const [theme, expected] of [
+      ['dark', DARK_WORK_SURFACE_COLOR],
+      ['light', DEFAULT_WORK_SURFACE_COLOR],
+    ] as const) {
       act(() => useAppThemeStore.setState({ theme }));
       expect(
         left.getByRole('img', { name: 'Canvas preview' }).style.backgroundColor,
-      ).toBe(PANE_TRAY_FILL);
+      ).toBe(color(expected));
     }
     fireEvent.click(left.getByRole('button', { name: 'Open page' }));
     fireEvent.click(right.getByRole('button', { name: 'New browser' }));
