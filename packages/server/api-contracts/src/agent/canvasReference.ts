@@ -3,6 +3,7 @@ import { AGENT_MAX_SELECTED_IDS } from './contract';
 export interface CanvasReference {
   readonly label: string;
   readonly nodeIds: readonly string[];
+  readonly source?: { readonly documentId: string; readonly pageId: string };
 }
 
 /** Durable inline text. Preserves the label and exact IDs in drafts and chat history. */
@@ -16,7 +17,17 @@ export function canvasReference(reference: CanvasReference): string {
       char === '(' ? '%28' : '%29',
     ),
   );
-  return `[${label}](crystal-node:${ids.join(',')})`;
+  const source = reference.source;
+  const query = source
+    ? '?' +
+      new URLSearchParams({
+        documentId: source.documentId,
+        pageId: source.pageId,
+      })
+        .toString()
+        .replace(/[()]/g, (char) => (char === '(' ? '%28' : '%29'))
+    : '';
+  return `[${label}](crystal-node:${ids.join(',')}${query})`;
 }
 
 export function splitCanvasReferences(
@@ -27,8 +38,24 @@ export function splitCanvasReferences(
   for (const match of text.matchAll(
     /\[((?:\\[\\[\]]|[^\\[\]\n])+)\]\(crystal-node:([^\s()]+)\)/g,
   )) {
-    const [, label, encodedIds] = match;
-    if (!label || !encodedIds) continue;
+    const [, label, encodedReference] = match;
+    if (!label || !encodedReference) continue;
+    const [encodedIds, query] = encodedReference.split('?');
+    if (!encodedIds) continue;
+    let source: CanvasReference['source'];
+    if (query !== undefined) {
+      const parameters = new URLSearchParams(query);
+      const documentId = parameters.get('documentId');
+      const pageId = parameters.get('pageId');
+      if (
+        !documentId ||
+        !pageId ||
+        documentId.length > 512 ||
+        pageId.length > 512
+      )
+        continue;
+      source = { documentId, pageId };
+    }
     let nodeIds: string[];
     try {
       nodeIds = encodedIds.split(',').map(decodeURIComponent);
@@ -41,7 +68,11 @@ export function splitCanvasReferences(
     )
       continue;
     if (match.index > end) parts.push(text.slice(end, match.index));
-    parts.push({ label: label.replace(/\\([\\[\]])/g, '$1'), nodeIds });
+    parts.push({
+      label: label.replace(/\\([\\[\]])/g, '$1'),
+      nodeIds,
+      ...(source ? { source } : {}),
+    });
     end = match.index + match[0].length;
   }
   if (end < text.length) parts.push(text.slice(end));

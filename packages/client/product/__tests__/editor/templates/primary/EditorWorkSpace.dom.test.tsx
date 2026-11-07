@@ -343,6 +343,10 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Code' }));
     expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    const newChat = within(
+      screen.getByRole('banner', { name: 'Editor titlebar' }),
+    ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
+    await waitFor(() => expect(newChat.disabled).toBe(false));
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
     expect(fake.service.createSession).not.toHaveBeenCalled();
     expect(

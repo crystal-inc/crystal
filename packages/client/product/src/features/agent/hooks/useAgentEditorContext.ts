@@ -4,6 +4,7 @@ import {
   type AgentSpaceContext,
 } from '@repo/api-contracts';
 import { screenToWorld } from '@repo/engine/geometry';
+import { getCanvasViewPresentation } from '@/features/editor/core/engine/canvasViewPresentation';
 import { useCallback } from 'react';
 import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
 import { canvasPageResource } from '@/features/editor/core/editor-space/editorSpace';
@@ -65,10 +66,14 @@ function visibleView(pane: EditorPane): SpacePane['view'] {
     pageId,
     title,
     selectedIds: state
-      ? [...sceneSelectionNodeIds(state.selection.getState().selection)].slice(
-          0,
-          AGENT_MAX_SELECTED_IDS,
-        )
+      ? [
+          ...sceneSelectionNodeIds(
+            (
+              getCanvasViewPresentation(state.selection)?.selection ??
+              state.selection
+            ).getState().selection,
+          ),
+        ].slice(0, AGENT_MAX_SELECTED_IDS)
       : [],
     ...(viewport ? { viewport } : {}),
   };
