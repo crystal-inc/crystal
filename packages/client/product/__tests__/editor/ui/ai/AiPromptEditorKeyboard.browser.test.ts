@@ -499,10 +499,10 @@ it('keeps same-ID references from separate workspaces distinct through draft res
   const submitted = vi.fn();
   function Harness() {
     const [value, setValue] = useState('');
-    return createElement(
-      WorkspaceDocProvider,
-      { value: doc },
-      createElement(AiChatInput, {
+    // eslint-disable-next-line react/no-children-prop -- This provider requires children in createElement's typed props.
+    return createElement(WorkspaceDocProvider, {
+      value: doc,
+      children: createElement(AiChatInput, {
         id: 'scoped-reference-input',
         surface: 'work-surface',
         value,
@@ -513,7 +513,7 @@ it('keeps same-ID references from separate workspaces distinct through draft res
           setValue('');
         },
       }),
-    );
+    });
   }
   try {
     flushSync(() => root.render(createElement(Harness)));
