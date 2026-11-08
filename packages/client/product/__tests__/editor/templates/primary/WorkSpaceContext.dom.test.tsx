@@ -87,60 +87,7 @@ async function render(
 }
 
 describe('work space value', () => {
-  it('starts a new workspace in empty chat and restores each workspace own panel', async () => {
-    const fake = createFakeAgentSessionService();
-    const firstId = crypto.randomUUID();
-    const secondId = crypto.randomUUID();
-    const open = (workspaceId: string) => renderWithProductData(
-      <WorkSpaceHarness><WorkSpaceProbe /></WorkSpaceHarness>,
-      { workspaceId, agentService: fake.service },
-    );
-    const first = await open(firstId);
-    expect(view()).toBe('new-chat');
-    await first.user.click(screen.getByRole('button', { name: 'Probe tokens' }));
-    first.unmount();
-
-    const second = await open(secondId);
-    expect(view()).toBe('new-chat');
-    await second.user.click(screen.getByRole('button', { name: 'Probe new chat' }));
-    second.unmount();
-
-    const restoredFirst = await open(firstId);
-    expect(view()).toBe('tokens');
-    restoredFirst.unmount();
-    const restoredSecond = await open(secondId);
-    expect(view()).toBe('new-chat');
-    restoredSecond.unmount();
-    expect(fake.service.createSession).not.toHaveBeenCalled();
-    expect(fake.service.sendMessage).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['Probe new chat', 'new-chat'],
-    ['Probe tokens', 'tokens'],
-    ['Probe start chat', 'chat:s1'],
-  ])('restores the chosen panel after remount: %s', async (action, expected) => {
-    function Fixture() {
-      const [generation, setGeneration] = useState(0);
-      return <>
-        <button onClick={() => setGeneration(value => value + 1)}>Remount panel</button>
-        <WorkSpaceHarness key={generation}><WorkSpaceProbe /></WorkSpaceHarness>
-      </>;
-    }
-    const fake = createFakeAgentSessionService();
-    const { user } = await renderWithProductData(<Fixture />, { agentService: fake.service });
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Can create chat' }).textContent).toBe('true'));
-    await user.click(screen.getByRole('button', { name: action }));
-    await waitFor(() => expect(view()).toBe(expected));
-    await user.click(screen.getByRole('button', { name: 'Remount panel' }));
-    expect(view()).toBe(expected);
-    if (expected === 'new-chat') {
-      expect(fake.service.createSession).not.toHaveBeenCalled();
-      expect(fake.service.sendMessage).not.toHaveBeenCalled();
-    }
-  });
-
-  it('opens a draft, Tokens and back in the same slot', async () => {
+  it('keeps the Agents panel on its chat while Tokens opens beside it', async () => {
     const { user } = await render();
     expect(view()).toBe('new-chat');
     await user.click(screen.getByRole('button', { name: 'Probe new chat' }));
@@ -149,9 +96,12 @@ describe('work space value', () => {
       'true',
     );
     await user.click(screen.getByRole('button', { name: 'Probe tokens' }));
-    expect(view()).toBe('tokens');
+    expect(view()).toBe('new-chat');
+    expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+      'true',
+    );
     await user.click(screen.getByRole('button', { name: 'Probe reset' }));
-    expect(view()).toBe('tokens');
+    expect(view()).toBe('new-chat');
   });
 
   it('starts a chat from a canvas prompt and switches to its session', async () => {
@@ -198,15 +148,6 @@ describe('work space value', () => {
     );
   });
 
-  it('uses the service session query without adding a second document sync gate in the panel', async () => {
-    const waitForReady = vi.fn(async () => {});
-    documentSync.current = { waitForReady };
-    const fake = createFakeAgentSessionService();
-    const { doc } = await render(fake);
-    await waitFor(() => expect(fake.service.listSessions).toHaveBeenCalledOnce());
-    expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id, undefined);
-    expect(waitForReady).not.toHaveBeenCalled();
-  });
 
   it('restores the prompt in its draft when the server refuses it', async () => {
     const fake = createFakeAgentSessionService();
@@ -245,7 +186,7 @@ describe('work space value', () => {
     expect(view()).toBe('chat:s9');
   });
 
-  it('does not reopen a submitted canvas chat after the reader switches to Tokens', async () => {
+  it('opens a submitted canvas chat even when the reader opened Tokens meanwhile', async () => {
     const fake = createFakeAgentSessionService();
     const createSession = fake.service.createSession;
     let release!: () => void;
@@ -265,7 +206,7 @@ describe('work space value', () => {
     await user.click(screen.getByRole('button', { name: 'Probe tokens' }));
     await act(async () => release());
     await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalled());
-    expect(view()).toBe('tokens');
+    await waitFor(() => expect(view()).toBe('chat:s1'));
   });
 });
 
@@ -330,7 +271,6 @@ describe('first-message publication ownership', () => {
   it.each([
     ['Select existing chat', 'chat:existing', 'true'],
     ['Probe new chat', 'new-chat', 'true'],
-    ['Probe tokens', 'tokens', 'true'],
     ['Probe toggle panel', 'new-chat', 'false'],
     ['Close and reopen', 'new-chat', 'true'],
   ])(

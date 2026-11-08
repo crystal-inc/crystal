@@ -45,7 +45,6 @@ import type {
   AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
-import { formatShortcutKeys, isApplePlatform } from '@/shared/utils/keyboard';
 import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
 import { AgentChatProjects } from './AgentChatProjects';
@@ -1073,11 +1072,6 @@ function Composer() {
         resolveAttachmentPreview={meta.resolveAttachmentPreview}
         editorRef={composerRef}
         canvasReferenceState={meta.canvasReferenceState}
-        focusHint={
-          isApplePlatform
-            ? `${formatShortcutKeys(['ctrl', 'e'])} to focus`
-            : undefined
-        }
         onAttachFiles={attachable ? actions.addPickedFiles : undefined}
         onDraftAttachmentsChange={actions.syncDraftAttachments}
         value={state.draft}

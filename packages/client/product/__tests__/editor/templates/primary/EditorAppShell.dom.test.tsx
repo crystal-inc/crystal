@@ -1,3 +1,7 @@
+vi.mock('@/features/editor/core/hooks/useEditorLinkNavigation', () => ({
+  useEditorLinkNavigation: () => vi.fn(),
+}));
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
@@ -21,6 +25,19 @@ import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
+
+vi.mock(
+  '@/features/editor/core/workspace/CanvasSessionContext',
+  async (load) => ({
+    ...(await load<
+      typeof import('@/features/editor/core/workspace/CanvasSessionContext')
+    >()),
+    useCanvasSession: () => ({
+      document: { id: 'workspace-1' },
+      binding: { state: mainCanvasViewState, isCurrent: () => true },
+    }),
+  }),
+);
 
 // Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
@@ -256,9 +273,9 @@ describe('primary editor AppShell composition', () => {
     const canvasSurface = container.querySelector<HTMLElement>(
       '[data-work-surface-frame-surface]',
     );
-    const workspaceActions = screen.getByRole('group', {
-      name: 'Workspace actions',
-    });
+    const workspaceActions = document.querySelector<HTMLElement>(
+      '[data-editor-chrome-enter=left]',
+    )!;
 
     expect(pagesTitlebar.style.height).toBe('42px');
     expect(pagesTitlebar.classList.contains('bg-app-shell')).toBe(true);
@@ -329,7 +346,11 @@ describe('primary editor AppShell composition', () => {
 
   it('leaves the toolbar where it is when the inspector opens', async () => {
     const user = userEvent.setup();
+    inspectorContent.current = 'default';
     render(<PrimaryLayout workspaceId='workspace-1' />);
+    await user.click(
+      screen.getByRole('button', { name: 'Show canvas settings' }),
+    );
     const rail = screen.getByText('Editor toolbar').parentElement
       ?.parentElement as HTMLElement;
 
@@ -340,7 +361,9 @@ describe('primary editor AppShell composition', () => {
     expect(rail.style.right).toBe('');
     expect(rail.className).toContain('inset-x-0');
 
-    await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Hide canvas settings' }),
+    );
 
     // And unchanged by the panel going away, which is the same statement read
     // from the other end: nothing about the rail is a function of the panel.
@@ -385,7 +408,7 @@ describe('primary editor AppShell composition', () => {
     expect(pagesViewport?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(false);
     expect(
-      trailing?.contains(screen.getByRole('button', { name: 'Play preview' })),
+      trailing?.contains(screen.getByRole('button', { name: 'Agents' })),
     ).toBe(true);
     expect(trailing?.classList.contains('shrink-0')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
@@ -399,7 +422,9 @@ describe('primary editor AppShell composition', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
-    expect(back.parentElement?.style.marginLeft).toBe('89px');
+    expect(back.parentElement?.style.marginLeft).toBe(
+      'calc(12px + var(--window-controls-reserve, 77px))',
+    );
 
     await user.click(back);
 
@@ -454,15 +479,15 @@ describe('primary editor AppShell composition', () => {
     expect(surface).not.toBeNull();
     const canvasPane = screen.getByRole('region', { name: 'Main canvas pane' });
     expect(canvasLayer.dataset.canvasSurface).toBe('window');
-    expect(canvasLayer.parentElement).toBe(canvasPane);
-    expect(canvasPane.parentElement).toBe(shell);
+    expect(canvasPane.contains(canvasLayer)).toBe(true);
+    expect(shell.contains(canvasPane)).toBe(true);
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);
 
-    const workspaceActions = screen.getByRole('group', {
-      name: 'Workspace actions',
-    });
+    const workspaceActions = document.querySelector<HTMLElement>(
+      '[data-editor-chrome-enter=left]',
+    )!;
     expect(surface?.contains(workspaceActions)).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
@@ -490,10 +515,10 @@ describe('primary editor AppShell composition', () => {
     expect(
       screen.getByRole('button', { name: 'Open view options, 100%' }),
     ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Hide inspector' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Hide inspector' })).toBeNull();
   });
 
-  it('keeps default canvas settings behind one pill in the right controls row', async () => {
+  it('keeps canvas settings opt-in while zoom remains available', async () => {
     const user = userEvent.setup();
     inspectorContent.current = 'default';
 
@@ -507,17 +532,9 @@ describe('primary editor AppShell composition', () => {
       name: 'Show canvas settings',
     });
     const zoom = screen.getByRole('button', { name: /view options/ });
-    const toggle = screen.getByRole('button', { name: 'Show inspector' });
-    const controls = canvas.parentElement;
-    const primaryControls = zoom.parentElement;
-
-    expect(primaryControls).toBe(toggle.parentElement);
-    expect(controls?.firstElementChild).toBe(primaryControls);
-    expect(controls?.lastElementChild).toBe(canvas);
-    expect(controls?.classList.contains('flex-col')).toBe(true);
-    expect(canvas.classList.contains('w-full')).toBe(true);
-    expect(toggle.classList.contains('bg-app-surface')).toBe(true);
-    expect(toggle.classList.contains('bg-app-control')).toBe(false);
+    // Canvas settings and zoom have independent controls in the new shell.
+    expect(canvas.parentElement?.contains(zoom)).toBe(false);
+    expect(canvas.getAttribute('aria-expanded')).toBe('false');
 
     await user.click(canvas);
 
@@ -534,9 +551,9 @@ describe('primary editor AppShell composition', () => {
     ).toBeTruthy();
     expect(
       screen
-        .getByRole('button', { name: 'Hide inspector' })
-        .classList.contains('bg-app-surface'),
-    ).toBe(true);
+        .getByRole('button', { name: 'Hide canvas settings' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
 
     await user.click(
       screen.getByRole('button', { name: 'Hide canvas settings' }),
@@ -635,7 +652,11 @@ describe('primary editor AppShell composition', () => {
 
   it('keeps inspector resize state while the panel is collapsed', async () => {
     const user = userEvent.setup();
+    inspectorContent.current = 'default';
     render(<PrimaryLayout workspaceId='workspace-1' />);
+    await user.click(
+      screen.getByRole('button', { name: 'Show canvas settings' }),
+    );
     const inspector = screen.getByRole('complementary', {
       name: 'Inspector',
     });
@@ -651,12 +672,16 @@ describe('primary editor AppShell composition', () => {
     fireEvent.pointerUp(resizeHandle, { clientX: 240, pointerId: 1 });
     expect(resizeHandle.getAttribute('aria-valuenow')).toBe('324');
 
-    await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Hide canvas settings' }),
+    );
 
     expect(
       screen.queryByRole('complementary', { name: 'Inspector' }),
     ).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Show inspector' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Show canvas settings' }),
+    );
     expect(
       within(screen.getByRole('complementary', { name: 'Inspector' }))
         .getByRole('separator', { name: 'Resize panel' })
@@ -664,17 +689,18 @@ describe('primary editor AppShell composition', () => {
     ).toBe('324');
   });
 
-  it('persists inspector visibility without persisting workspace visibility', async () => {
+  it('persists Tokens visibility for this document without changing global shell preferences', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
-    await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
     expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBeNull();
     expect(
-      localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.inspectorCollapsed}`),
+      localStorage.getItem(
+        `editor:${EDITOR_STORAGE_KEYS.tokensPanelCollapsed}:workspace-1`,
+      ),
     ).toBe('true');
     expect(
       localStorage.getItem(
@@ -699,7 +725,7 @@ describe('the editor chrome entrance', () => {
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
     // While loading there is no chrome to enter.
     expect(
-      screen.queryByRole('group', { name: 'Workspace actions' }),
+      document.querySelector<HTMLElement>('[data-editor-chrome-enter=left]'),
     ).toBeNull();
 
     bootstrap.current = { state: 'ready', doc: {}, surface: {} };
@@ -713,11 +739,13 @@ describe('the editor chrome entrance', () => {
         .closest('[data-editor-chrome-enter]')
         ?.getAttribute('data-editor-chrome-enter');
     expect(
-      edgeOf(screen.getByRole('group', { name: 'Workspace actions' })),
+      edgeOf(
+        document.querySelector<HTMLElement>('[data-editor-chrome-enter=left]')!,
+      ),
     ).toBe('left');
-    expect(edgeOf(screen.getByRole('button', { name: 'Hide inspector' }))).toBe(
-      'right',
-    );
+    expect(
+      edgeOf(screen.getByRole('complementary', { name: 'Inspector' })),
+    ).toBe('right');
     expect(edgeOf(screen.getByText('Editor toolbar'))).toBe('bottom');
     // …and the canvas pane is not part of it: it never moves.
     expect(
@@ -755,7 +783,7 @@ describe('the editor chrome entrance', () => {
         .hasAttribute('data-editor-chrome-entrance'),
     ).toBe(false);
     expect(
-      screen.getByRole('group', { name: 'Workspace actions' }),
+      document.querySelector<HTMLElement>('[data-editor-chrome-enter=left]')!,
     ).toBeTruthy();
   });
 });

@@ -214,9 +214,14 @@ export function useCanvasEngine(
         err,
       );
       teardownCurrentEngine();
+      // Development builds carry the cause too, so the failure screen names it.
+      const detail =
+        import.meta.env.DEV && err !== undefined
+          ? `: ${err instanceof Error ? err.message : String(err)}`
+          : '';
       state.rendererStatus
         .getState()
-        .setRendererStatus({ kind: 'fatal', reason });
+        .setRendererStatus({ kind: 'fatal', reason: `${reason}${detail}` });
     }
 
     // Production state/presence — the SAME instances the backend receives, so

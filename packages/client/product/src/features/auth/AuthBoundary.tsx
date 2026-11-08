@@ -1,3 +1,4 @@
+import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   Fragment,
@@ -217,5 +218,5 @@ function AuthScreen({ route }: { readonly route: Route }) {
 
 function ResumeSignInTarget({ resume }: { resume(): void }) {
   useMountEffect(resume);
-  return <p role='status'>Opening your destination…</p>;
+  return <LoadingScreen label='Opening your destination…' />;
 }

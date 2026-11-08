@@ -10,7 +10,6 @@ import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 import { save } from '../../../_setup/clientHost';
-import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { renderTopBar } from './_topBarPagesHarness';
@@ -31,7 +30,8 @@ const navigation = vi.hoisted(() => ({
   forward: vi.fn(),
 }));
 
-vi.mock('@/navigation/RouterProvider', () => ({
+vi.mock('@/navigation/RouterProvider', async (load) => ({
+  ...(await load<typeof import('@/navigation/RouterProvider')>()),
   RouterProvider: ({ children }: { children: React.ReactNode }) => children,
   useNavigation: () => navigation,
 }));
@@ -108,20 +108,6 @@ afterEach(() => {
 });
 
 describe('primary editor top-bar chrome', () => {
-  it('uses the compact titlebar action metric for preview', () => {
-    render(<TopBarPlay />);
-
-    const play = screen.getByRole('button', { name: 'Play preview' });
-    const icon = play.querySelector('svg');
-
-    expect(play.classList.contains('size-[30px]')).toBe(true);
-    expect(play.classList.contains('rounded-[9px]')).toBe(true);
-    expect(icon?.getAttribute('width')).toBe('16');
-    expect(icon?.getAttribute('height')).toBe('16');
-    expect(icon?.getAttribute('fill')).toBe('none');
-    expect(icon?.getAttribute('stroke-width')).toBe('1.75');
-  });
-
   it('renders active and editing pages as the same quiet layered segment', async () => {
     const { user } = await renderTopBar();
 
@@ -181,17 +167,14 @@ describe('primary editor top-bar chrome', () => {
     ).toBe(true);
   });
 
-  it('keeps the tab bounded from 94 to 118 pixels throughout inline rename', async () => {
+  it('keeps the responsive tab slot throughout inline rename', async () => {
     const { user, doc } = await renderTopBar();
     const pageTab = screen.getByRole('tab', { name: 'Page 1' });
     const tabSlot = pageTab.parentElement?.parentElement;
     if (!(tabSlot instanceof HTMLElement))
       throw new Error('Tab slot is missing');
     const expectBoundedTab = () => {
-      expect(tabSlot.classList.contains('w-[118px]')).toBe(true);
-      expect(tabSlot.classList.contains('min-w-[94px]')).toBe(true);
-      expect(tabSlot.classList.contains('max-w-[118px]')).toBe(true);
-      expect(tabSlot.classList.contains('flex-[1_1_118px]')).toBe(true);
+      expect(tabSlot.classList.contains('editor-tab-slot')).toBe(true);
       expect(tabSlot.style.width).toBe('');
       expect(tabSlot.style.flexBasis).toBe('');
     };

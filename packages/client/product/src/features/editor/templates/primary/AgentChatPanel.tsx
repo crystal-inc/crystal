@@ -340,7 +340,10 @@ export function AgentChatPanel({
         }}
       >
         <AgentChat.Timeline key={input.sessionId ?? 'draft'} />
-        <div className='shrink-0 px-1.5 pb-1.5'>
+        {/* The composer keeps the conversation's side margin (the messages'
+            12px edge) and stands as far off the bottom as the header does
+            off the top. */}
+        <div className='shrink-0 px-3 pb-3'>
           <AgentChat.Composer />
         </div>
       </AgentChat.Provider>

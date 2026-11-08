@@ -22,7 +22,7 @@ export function TableSidebar({
   return (
     <aside
       aria-label='Sets and themes'
-      className='flex flex-col gap-3 px-3 pb-3'
+      className='flex flex-col gap-3 px-[18px] pb-3'
     >
       <ThemesArea
         shownThemeId={shownThemeId}

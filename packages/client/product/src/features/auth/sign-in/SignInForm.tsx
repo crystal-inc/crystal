@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import type { AuthActionResult } from '../mutations/useAuthActions';
 import type { AuthErrorView } from '../core/authErrors';
-import { AuthAlert, AuthTextField } from '../components/AuthScreenFrame';
+import {
+  AuthAlert,
+  AuthField,
+  AuthForm,
+  AuthPrimaryButton,
+  AuthStatus,
+} from '../components/AuthScreenFrame';
 
 export interface SignInFormProps {
   readonly onSignIn: (input: {
@@ -10,7 +15,6 @@ export interface SignInFormProps {
     password: string;
   }) => Promise<AuthActionResult>;
   readonly onResendVerification: (email: string) => Promise<AuthActionResult>;
-  readonly onForgotPassword: () => void;
 }
 
 /**
@@ -18,11 +22,7 @@ export interface SignInFormProps {
  * A successful sign-in needs no step of its own here — the session it opened is what switches
  * the product in.
  */
-export function SignInForm({
-  onSignIn,
-  onResendVerification,
-  onForgotPassword,
-}: SignInFormProps) {
+export function SignInForm({ onSignIn, onResendVerification }: SignInFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   // The address the LAST attempt used, not whatever is typed now: a resend must go to the account
@@ -53,68 +53,50 @@ export function SignInForm({
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      aria-label='Sign in'
-      className='flex flex-col gap-4'
-    >
-      <AuthTextField
+    <AuthForm label='Log in' onSubmit={handleSubmit}>
+      <AuthField
         label='Email'
+        placeholder='Email address'
         type='email'
         autoComplete='email'
-        placeholder='you@example.com'
         value={email}
         onChange={setEmail}
         disabled={pending}
       />
-      <AuthTextField
+      <AuthField
         label='Password'
+        placeholder='Password'
         type='password'
         autoComplete='current-password'
         value={password}
         onChange={setPassword}
         disabled={pending}
       />
-
       {error ? (
         <div className='flex flex-col items-start gap-2'>
           <AuthAlert>{error.message}</AuthAlert>
           {error.canResendVerification ? (
-            <>
-              <Button
+            resendStatus === 'sent' ? (
+              <AuthStatus>Confirmation email sent.</AuthStatus>
+            ) : (
+              <button
                 type='button'
-                variant='ghost'
                 onClick={handleResend}
                 disabled={resendStatus === 'sending'}
+                className='text-[14px] leading-5 font-medium text-[var(--auth-text)] hover:underline hover:underline-offset-4 disabled:opacity-50'
               >
-                {resendStatus === 'sent'
-                  ? 'Confirmation email sent'
-                  : 'Resend confirmation email'}
-              </Button>
-              {resendStatus === 'failed' ? (
-                <AuthAlert>We couldn&apos;t send it. Try again.</AuthAlert>
-              ) : null}
-            </>
+                Resend confirmation email
+              </button>
+            )
+          ) : null}
+          {resendStatus === 'failed' ? (
+            <AuthAlert>We couldn&apos;t send it. Try again.</AuthAlert>
           ) : null}
         </div>
       ) : null}
-
-      <Button
-        type='button'
-        variant='ghost'
-        className='-mt-2 self-end underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
-        onClick={onForgotPassword}
-      >
-        Forgot password?
-      </Button>
-      <Button
-        type='submit'
-        variant='primary'
-        className='!h-10 text-title focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
-        disabled={pending}
-      >
-        {pending ? 'Signing in…' : 'Sign in'}
-      </Button>
-    </form>
+      <AuthPrimaryButton disabled={pending}>
+        {pending ? 'Logging in…' : 'Log in'}
+      </AuthPrimaryButton>
+    </AuthForm>
   );
 }

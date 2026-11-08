@@ -6,6 +6,7 @@ import {
   type PropertySourceTokenSnapshot,
   type SerializedTokenStoreV1,
 } from '@repo/engine/tokens';
+import { toPropertySourceTokenSnapshot } from '@repo/workspace';
 import type { CrystalDocument, CrystalNode } from '../model/types';
 
 /** Reuse the engine's theme/status/alias context for the few authoring forms that need expansion. */
@@ -118,12 +119,7 @@ export function createTextTokenContext(
           current.parentId === null ? undefined : nodes.get(current.parentId);
       }
       const snapshot = store.getResolutionSnapshot({ themeOverrides: themes });
-      return {
-        values: new Map(
-          [...snapshot.flatContext].map(([path, token]) => [path, token.value]),
-        ),
-        enabledPaths: snapshot.enabledPaths,
-      };
+      return toPropertySourceTokenSnapshot(snapshot);
     },
     dispose() {
       store.destroy();

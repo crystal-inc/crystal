@@ -5,12 +5,25 @@ import { isApplePlatform } from '@/shared/utils/keyboard';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import type { WorkSpaceValue } from './WorkSpaceContext';
 
-export function useChatComposerShortcut(
-  { documentId, view, open, canCreateChat, newChat }: WorkSpaceValue,
-  togglePanel: () => void,
-) {
+/** Marks the chat column, whose own fields ⌘E may be pressed from. */
+export const AGENTS_CHAT_ATTRIBUTE = 'data-agents-chat';
+
+/**
+ * ⌘E toggles the chat: closes it when it is open, otherwise opens the chat it
+ * last showed — a new one when none was opened yet. Whenever the chat opens or
+ * switches conversation, its prompt takes focus at once.
+ *
+ * Inside the chat's own prompt ⌘E still closes it; any other field (canvas
+ * text editing, inputs elsewhere) keeps the key.
+ */
+export function useChatComposerShortcut({
+  documentId,
+  view,
+  chatOpen,
+  canCreateChat,
+  toggleChat,
+}: WorkSpaceValue) {
   const composer = useRef<AiPromptEditorHandle>(null);
-  const pendingDocument = useRef<string | null>(null);
   useKeyDown(
     (event) => {
       if (
@@ -20,34 +33,34 @@ export function useChatComposerShortcut(
         event.shiftKey ||
         event.repeat ||
         event.isComposing ||
-        event.key.toLowerCase() !== 'e' ||
-        isInputOwnedEvent(event) ||
-        (view.kind === 'tokens' && !canCreateChat)
+        event.key.toLowerCase() !== 'e'
       )
         return;
+      const inChat =
+        event.target instanceof Element &&
+        event.target.closest(`[${AGENTS_CHAT_ATTRIBUTE}]`) !== null;
+      if (isInputOwnedEvent(event) && !inChat) return;
+      if (!chatOpen && view.kind === 'new-chat' && !canCreateChat) return;
       event.preventDefault();
       event.stopPropagation();
-      if (open && composer.current) {
-        composer.current.focus();
-        return;
-      }
-      pendingDocument.current = documentId;
-      if (view.kind === 'tokens') newChat();
-      else if (!open) togglePanel();
+      toggleChat();
     },
     isApplePlatform,
     true,
   );
 
+  // The prompt takes focus as the chat opens and as it changes conversation.
+  const sessionKey = view.kind === 'chat' ? view.sessionId : 'new-chat';
   useLayoutEffect(() => {
-    if (pendingDocument.current !== documentId) {
-      pendingDocument.current = null;
+    if (!chatOpen) return;
+    if (composer.current) {
+      composer.current.focus('end');
       return;
     }
-    if (!open || !composer.current) return;
-    pendingDocument.current = null;
-    composer.current.focus('end');
-  }, [documentId, open, view]);
+    // The prompt mounts a frame later when its conversation is still loading.
+    const frame = requestAnimationFrame(() => composer.current?.focus('end'));
+    return () => cancelAnimationFrame(frame);
+  }, [chatOpen, documentId, sessionKey]);
 
   return composer;
 }

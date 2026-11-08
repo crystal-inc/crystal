@@ -21,8 +21,8 @@ export interface LocalFontSource extends Omit<WorkspaceFontResource, 'id'> {
 }
 /**
  * What a load attempt established. `unknown-family` is permanent: the font
- * catalog has no such family, so nothing can ever be fetched for it (a
- * catalog family that fails to load rejects instead).
+ * catalog has no such family, so nothing can ever be fetched for it. A
+ * catalog family that fails to load (offline, a failed fetch) rejects instead.
  */
 export type LocalFontLoadOutcome = 'loaded' | 'unknown-family';
 interface FontPorts {
@@ -232,29 +232,34 @@ export function createLocalResourceOwner(
             ([from, to]) => codepoint >= from && codepoint <= to,
           ),
       );
-    let outcome: LocalFontLoadOutcome = 'loaded';
+    let outcome: LocalFontLoadOutcome | 'unavailable' = 'loaded';
     if (
       !exact.length ||
       usage.codepoints.some((codepoint) => !covers(codepoint))
-    )
-      outcome = await fonts.load(usage);
+    ) {
+      try {
+        outcome = await fonts.load(usage);
+      } catch (error) {
+        if (disposed) throw error;
+        outcome = 'unavailable';
+      }
+    }
     const current = fonts.current(),
       used = current.filter((font) => match(font, usage));
-    // A family neither the catalog nor this file has is not a storage
-    // failure: nothing could ever be stored for it, so the usage finishes
-    // degraded and the renderer keeps drawing its fallback face.
-    if (!used.length && outcome === 'unknown-family') {
-      devTrace('workspace.local-font-unknown-family', () => ({
+    // A font this device cannot get right now — a family the catalog does
+    // not know, or one that cannot be fetched (offline) — is not a storage
+    // failure. The text keeps its family and the renderer draws the fallback
+    // face, so the usage finishes degraded and editing and saving go on; the
+    // faces are stored the next time this text changes with them available.
+    if (!used.length) {
+      devTrace('workspace.local-font-unavailable', () => ({
         family: usage.family,
         weight: usage.weight,
         italic: usage.italic,
+        outcome,
       }));
       return;
     }
-    if (!used.length)
-      throw new LocalResourceUnavailableError(
-        `The required font “${usage.family}” is unavailable. Connect to the internet and retry.`,
-      );
     const resources: WorkspaceFontResource[] = [];
     for (const source of [
       ...used,

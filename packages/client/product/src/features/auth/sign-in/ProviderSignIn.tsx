@@ -10,10 +10,11 @@ import { env } from '@/env';
 import type { BrowserAuthProvider } from '../authSession';
 import type { AuthErrorView } from '../core/authErrors';
 import type { AuthActionResult } from '../mutations/useAuthActions';
-import { AuthAlert } from '../components/AuthScreenFrame';
-
-const PROVIDER_CLASS =
-  'inline-flex h-10 items-center justify-center rounded-md border border-border bg-transparent px-3 text-title font-medium text-app-ink transition-colors hover:bg-app-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink';
+import {
+  AUTH_SECONDARY_BUTTON_CLASS,
+  AuthAlert,
+} from '../components/AuthScreenFrame';
+import { hasProviderLogo, ProviderLogo } from '../components/ProviderLogo';
 
 /**
  * One entry per provider the server publishes. Where the host runs the provider in the system
@@ -86,30 +87,46 @@ export function ProviderSignIn({
     return destination.toString();
   };
 
+  // The design's provider row: one equal-width icon button per provider. The visible content is
+  // the mark alone, so each still says what it does to assistive technology.
+  const content = (provider: BrowserAuthProvider) =>
+    hasProviderLogo(provider.provider) ? (
+      <ProviderLogo provider={provider.provider} />
+    ) : (
+      provider.displayName
+    );
+
   return (
-    <div className='flex flex-col gap-2'>
-      {providers.map((provider) =>
-        signInWithProvider === null && !preserveTarget ? (
-          <a
-            key={provider.provider}
-            href={browserStartUrl(provider.startUrl)}
-            className={PROVIDER_CLASS}
-          >
-            Continue with {provider.displayName}
-          </a>
-        ) : (
-          <button
-            key={provider.provider}
-            type='button'
-            className={PROVIDER_CLASS}
-            onClick={() => void start(provider.startUrl)}
-          >
-            Continue with {provider.displayName}
-          </button>
-        ),
-      )}
+    <div className='flex w-full flex-col gap-3'>
+      <div className='flex w-full gap-3'>
+        {providers.map((provider) =>
+          signInWithProvider === null && !preserveTarget ? (
+            <a
+              key={provider.provider}
+              href={browserStartUrl(provider.startUrl)}
+              aria-label={`Continue with ${provider.displayName}`}
+              className={AUTH_SECONDARY_BUTTON_CLASS}
+            >
+              {content(provider)}
+            </a>
+          ) : (
+            <button
+              key={provider.provider}
+              type='button'
+              aria-label={`Continue with ${provider.displayName}`}
+              className={AUTH_SECONDARY_BUTTON_CLASS}
+              onClick={() => void start(provider.startUrl)}
+            >
+              {content(provider)}
+            </button>
+          ),
+        )}
+      </div>
       {pending ? (
-        <div role='status' className='text-label'>
+        <div
+          role='status'
+          className='text-center text-[12px] leading-4 text-[var(--auth-text-tertiary)]'
+        >
           Finish signing in in the browser.{' '}
           <button
             type='button'

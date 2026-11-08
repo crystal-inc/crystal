@@ -67,6 +67,14 @@ DESTINATION="$OUT_DIR/CrystalPluginHost.xpc"
 trap 'rm -rf "$STAGING"; rm -rf "$LOCK"' EXIT HUP INT TERM
 
 # 1. Compile the service bin (links libxpc via libSystem).
+#
+# Build-time crates (proc macros, build scripts) are not stripped. With an
+# explicit MACOSX_DEPLOYMENT_TARGET, Xcode 27's linker (ld-27037) plus the
+# release profile's default `strip = "debuginfo"` produces proc-macro dylibs
+# dyld refuses to load ("mis-aligned LINKEDIT string pool"), so a clean build
+# fails at `can't find crate for thiserror_impl`. Those dylibs never ship;
+# the service binary itself is still stripped as before.
+CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none \
 MACOSX_DEPLOYMENT_TARGET=13.0 cargo build \
   --manifest-path "$CRATE_DIR/Cargo.toml" \
   --release --features macos-host \

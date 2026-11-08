@@ -289,3 +289,16 @@ export function compactInlineReferences(attrs: CrystalAttrs): CrystalAttrs {
   else result.bind = bindings;
   return result;
 }
+
+/**
+ * The attribute whose value a `bind` key drives, or `null` when no single attribute owns it
+ * (text marks, item fields other than paint). Writing an attribute anew replaces the
+ * bindings it owns, so an edit of `fill` cannot leave the previous fill's token in force.
+ */
+export function bindKeyAttribute(key: string): string | null {
+  const kind = /^(fill|stroke|effect):/.exec(key)?.[1];
+  if (kind) return kind === 'effect' ? 'effects' : kind;
+  if (PADDING_KEYS.includes(key)) return 'padding';
+  for (const [attr, scalar] of Object.entries(SCALARS)) if (scalar.key === key) return attr;
+  return null;
+}

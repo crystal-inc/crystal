@@ -39,7 +39,7 @@ export function CodePreviewTabs({
             className={paneTabActionClassName}
             onClick={add}
           >
-            <Plus size={15} aria-hidden='true' />
+            <Plus size={13} aria-hidden='true' />
           </button>
         ) : null
       }

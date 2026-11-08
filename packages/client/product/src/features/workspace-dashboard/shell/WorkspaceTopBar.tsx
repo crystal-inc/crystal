@@ -1,85 +1,85 @@
 import { useNavigation } from '@/navigation/RouterProvider';
-import {
-  DashboardBackButton,
-  DASHBOARD_BACK_BUTTON_LEADING_OFFSET,
-} from '@/shared/app-shell/controls/DashboardBackButton';
+import { DashboardBackButton } from '@/shared/app-shell/controls/DashboardBackButton';
 import { NotificationCenter } from '@/features/notifications/ui/NotificationCenter';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProjectRoute } from '../projects/queries/useProjectRoute';
+import { useProjectSummary } from '../projects/queries/useProjectSummary';
 import { type ProjectId } from '@repo/workspace';
 import { type DashboardRoute } from '@/navigation/routes';
-import {
-  AppShell,
-  DASHBOARD_BAR_HEIGHT,
-  WORK_SURFACE_CONTENT_INSET,
-  WORK_SURFACE_GUTTER,
-} from '@/shared/app-shell';
-import { CrystalMark } from '@/shared/components/CrystalMark';
-import { DASHBOARD_SIDEBAR_WIDTH } from './DashboardSidebar';
 import { NewWorkspaceButton } from './NewWorkspaceButton';
 
+const BAR_TITLE_CLASS =
+  'truncate text-[14px] font-semibold leading-8 tracking-[-0.01em] text-[var(--dashboard-text)]';
+
+/** A project's name, in the bar as Drafts' title is; nothing until the project has loaded. */
+function ProjectBarTitle({
+  projectId,
+  linkId,
+}: {
+  projectId: ProjectId;
+  linkId?: string;
+}) {
+  const project = useProjectSummary(projectId, linkId);
+  return project ? <h1 className={BAR_TITLE_CLASS}>{project.name}</h1> : null;
+}
+
+/** The page a collection route names, shown beside the way back. A project's comes from the project. */
+const ROUTE_TITLES: Partial<Record<DashboardRoute['screen'], string>> = {
+  recents: 'Recents',
+  drafts: 'Drafts',
+  'shared-with-me': 'Shared with me',
+  favorites: 'Favorites',
+  'resource-trash': 'Personal trash',
+};
+
 /**
- * The dashboard's titlebar — one row, taller than the shell's standard bar
- * because it is the window's whole top strip and its contents were pressed
- * into the corners at the standard inset. Both occupants align to what sits
- * BELOW them rather than to the window: the brand starts where the
- * work-surface sheet starts (past the sidebar, so it heads the content rather
- * than crowding the traffic lights), and the one action ends on the content
- * COLUMN's right edge — the line every card below it ends on — so it keeps
- * the column's own margin from the window instead of touching the border.
- * Identity lives in the sidebar's account row, not here.
+ * The sheet's action bar: one row across the top of the content. A route other than the
+ * dashboard leads with the way back; the trailing run holds the route's controls and ends on
+ * New file, the page's one filled action. It is not a titlebar — the window has none; the empty
+ * run between the two ends stays a window drag region because nothing interactive covers it.
  */
-export function WorkspaceTopBar({ route }: { route: DashboardRoute }) {
+export function WorkspaceTopBar({
+  route,
+  actions,
+}: {
+  route: DashboardRoute;
+  actions?: ReactNode;
+}) {
   const { navigate } = useNavigation();
   return (
-    <AppShell.TopBar
-      aria-label='Workspace titlebar'
-      height={DASHBOARD_BAR_HEIGHT}
+    <div
+      role='toolbar'
+      aria-label='Workspace actions'
+      // The design's bar: 32px controls 16px from the tray's top and right
+      // edges, 8px apart.
+      className='flex h-12 shrink-0 items-end gap-2 px-4'
     >
       {route.screen !== 'dashboard' ? (
-        <div
-          className='pointer-events-auto absolute flex h-full items-center'
-          style={{ left: DASHBOARD_BACK_BUTTON_LEADING_OFFSET }}
-        >
-          <DashboardBackButton
-            onClick={() => navigate({ screen: 'dashboard' })}
-          />
-        </div>
+        <DashboardBackButton
+          onClick={() => navigate({ screen: 'dashboard' })}
+        />
       ) : null}
-      <div
-        className='pointer-events-auto flex h-full min-w-0 flex-1 items-center gap-1.5'
-        style={{
-          // The sheet's left edge: the sidebar's full width plus the gutter
-          // the surface keeps from it.
-          paddingLeft: DASHBOARD_SIDEBAR_WIDTH + WORK_SURFACE_GUTTER,
-          // The content column's right edge: the surface's gutter plus its
-          // content inset.
-          paddingRight: WORK_SURFACE_GUTTER + WORK_SURFACE_CONTENT_INSET,
-        }}
-      >
-        <div className='flex select-none items-center gap-2'>
-          <CrystalMark solid className='size-[18px] shrink-0 text-foreground' />
-          <span className='text-title font-semibold tracking-[-0.01em] text-foreground'>
-            Crystal
-          </span>
-        </div>
-        {/* The empty run stays a drag region. */}
-        <div className='min-w-0 flex-1' />
-        {route.screen === 'project' ? (
-          <ProjectShare
-            key={`${route.projectId}:${route.linkId ?? ''}`}
-            projectId={route.projectId}
-            linkId={route.linkId}
-          />
-        ) : null}
-        <NotificationsButton />
-        <NewWorkspaceButton route={route} />
-      </div>
-    </AppShell.TopBar>
+      {ROUTE_TITLES[route.screen] ? (
+        <h1 className={BAR_TITLE_CLASS}>{ROUTE_TITLES[route.screen]}</h1>
+      ) : route.screen === 'project' ? (
+        <ProjectBarTitle projectId={route.projectId} linkId={route.linkId} />
+      ) : null}
+      <div className='min-w-0 flex-1' />
+      {route.screen === 'project' ? (
+        <ProjectShare
+          key={`${route.projectId}:${route.linkId ?? ''}`}
+          projectId={route.projectId}
+          linkId={route.linkId}
+        />
+      ) : null}
+      <NotificationsButton />
+      {actions}
+      <NewWorkspaceButton route={route} />
+    </div>
   );
 }
 

@@ -1,36 +1,20 @@
 import { useSyncExternalStore, type ReactNode, type RefCallback } from 'react';
-import { File, Globe, X } from '@repo/ui-kit/icons';
+import { X } from '@repo/ui-kit/icons';
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { CONTROL_ROW_INSET } from '@/shared/app-shell/metrics';
 
-export const paneTabLabelClassName =
-  'flex h-full min-w-0 items-center gap-1.5 rounded-[7px] px-2 text-label font-medium';
-export const paneTabCloseClassName =
-  'mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-[4px] text-app-label-muted';
-export const paneTabShellClassName = (active: boolean) =>
-  `flex h-7 max-w-48 shrink-0 items-center rounded-[7px] pr-0.5 ${active ? 'bg-app-surface text-foreground [box-shadow:var(--app-surface-shadow)]' : 'text-app-label-muted hover:bg-app-control-hover'}`;
-
-export function PaneTabLabel({
-  browser,
-  title,
-}: {
-  browser?: boolean;
-  title: string;
-}) {
-  const Icon = browser ? Globe : File;
-  return (
-    <>
-      <Icon size={14} className='shrink-0' aria-hidden='true' />
-      <span className='truncate'>{title}</span>
-    </>
-  );
-}
+import {
+  SpaceTabLabel as PaneTabLabel,
+  spaceTabLabelClassName as paneTabLabelClassName,
+  spaceTabCloseClassName as paneTabCloseClassName,
+  spaceTabShellClassName as paneTabShellClassName,
+} from './spaceTabStyles';
 
 const noMetadata = () => () => {};
 export const paneTabActionClassName =
-  'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-1.5 text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
+  'flex h-[22px] shrink-0 items-center justify-center gap-1.5 rounded-[7px] px-1.5 text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
 const TAB_STRIP_FADE_RIGHT = '--tab-strip-fade-right';
 const TAB_STRIP_MASK = edgeFadeMask(
   'to right',
@@ -149,7 +133,12 @@ export function PaneTab({
           className={`${paneTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`}
           onClick={onClose}
         >
-          <X size={13} aria-hidden='true' />
+          <X
+            aria-hidden='true'
+            size={8}
+            viewBox='6 6 12 12'
+            strokeWidth={1.5}
+          />
         </button>
       ) : null}
     </div>

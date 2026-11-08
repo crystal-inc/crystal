@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
 import type { AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,
+  AuthAltLink,
+  AuthField,
+  AuthForm,
+  AuthPrimaryButton,
   AuthScreenFrame,
   AuthStatus,
-  AuthTextField,
 } from '../components/AuthScreenFrame';
 
 /**
@@ -41,34 +43,32 @@ export function ForgotPasswordScreen() {
     setError(result.error);
   };
 
-  const backToSignIn = (
-    <Button
-      type='button'
-      variant='ghost'
+  const backToSignIn = (text: string) => (
+    <AuthAltLink
+      text={text}
+      action='Log in'
       onClick={() => navigate({ screen: 'sign-in' })}
-    >
-      Back to sign in
-    </Button>
+    />
   );
 
   if (submitted) {
     return (
       <AuthScreenFrame title='Check your inbox'>
         <AuthStatus>{CONFIRMATION_MESSAGE}</AuthStatus>
-        {backToSignIn}
+        {backToSignIn('Back to')}
       </AuthScreenFrame>
     );
   }
 
   return (
-    <AuthScreenFrame title='Forgot your password'>
-      <form
-        onSubmit={handleSubmit}
-        aria-label='Forgot password'
-        className='flex flex-col gap-3'
-      >
-        <AuthTextField
+    <AuthScreenFrame
+      title='Forgot your password?'
+      description="Enter your email and we'll send you a reset link."
+    >
+      <AuthForm label='Forgot password' onSubmit={handleSubmit}>
+        <AuthField
           label='Email'
+          placeholder='Email'
           type='email'
           autoComplete='email'
           value={email}
@@ -76,11 +76,11 @@ export function ForgotPasswordScreen() {
           disabled={pending}
         />
         {error ? <AuthAlert>{error.message}</AuthAlert> : null}
-        <Button type='submit' variant='primary' disabled={pending}>
+        <AuthPrimaryButton disabled={pending}>
           {pending ? 'Sending…' : 'Send reset link'}
-        </Button>
-      </form>
-      {backToSignIn}
+        </AuthPrimaryButton>
+      </AuthForm>
+      {backToSignIn('Remember it?')}
     </AuthScreenFrame>
   );
 }

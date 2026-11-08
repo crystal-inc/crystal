@@ -7,11 +7,11 @@ import type {
 } from '@/features/editor/core/editor-space/panelSpaceDock';
 
 import {
-  PaneTabLabel,
-  paneTabCloseClassName,
-  paneTabLabelClassName,
-  paneTabShellClassName,
-} from './PaneTabs';
+  SpaceTabLabel as PaneTabLabel,
+  spaceTabCloseClassName as paneTabCloseClassName,
+  spaceTabLabelClassName as paneTabLabelClassName,
+  spaceTabShellClassName as paneTabShellClassName,
+} from './spaceTabStyles';
 
 export function SpaceDockPreview({
   cards,
@@ -105,7 +105,12 @@ export function SpaceDockPreview({
               </span>
               {spaceTab.closable ? (
                 <span className={paneTabCloseClassName}>
-                  <X size={13} aria-hidden='true' />
+                  <X
+                    aria-hidden='true'
+                    size={8}
+                    viewBox='6 6 12 12'
+                    strokeWidth={1.5}
+                  />
                 </span>
               ) : null}
             </>

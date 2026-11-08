@@ -6,6 +6,7 @@ import {
   autoUpdate,
   useFloatingNodeId,
   type Placement,
+  type SizeOptions,
   type UseFloatingReturn,
 } from './floating';
 import { overlayMiddleware } from './overlayMiddleware';
@@ -65,6 +66,8 @@ export interface UseOverlayOptions {
   role?: 'menu' | 'listbox' | 'dialog' | 'tooltip';
   gap?: number;
   viewportPadding?: number;
+  /** Custom sizing for a surface that owns its scroll behaviour (see `overlayMiddleware`). */
+  applySize?: SizeOptions['apply'];
   /** Defaults: escapeKey true, outsidePress true. */
   dismiss?: OverlayDismissOptions;
 }
@@ -85,12 +88,13 @@ export function useOverlay({
   role = 'dialog',
   gap,
   viewportPadding,
+  applySize,
   dismiss,
 }: UseOverlayOptions): UseOverlayReturn {
   const nodeId = useFloatingNodeId();
   const middleware = useMemo(
-    () => overlayMiddleware({ gap, viewportPadding }),
-    [gap, viewportPadding],
+    () => overlayMiddleware({ gap, viewportPadding, applySize }),
+    [gap, viewportPadding, applySize],
   );
 
   const floating = useFloating({
