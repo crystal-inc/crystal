@@ -11,6 +11,7 @@ import {
   subtreeIds,
 } from '@repo/design-render/rasterScene';
 import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
+import { AtomicError, WorkspaceActionRunner } from '@repo/workspace';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
@@ -286,13 +287,24 @@ export async function renderLocalLook(
         'rasterizer did not return selection framing',
       );
     // Reuse the renderer's settled layout for metadata; no second measurement or render.
-    await scene.workspace.atomic('Local look final geometry', () => {
+    const geometryLabel = 'Local look final geometry';
+    const geometryResult = await new WorkspaceActionRunner(scene.workspace, {
+      ownerId: 'local-look-preview',
+    }).run(geometryLabel, (mutation) => {
+      const previewGraph = mutation.scene(scene.pageId);
       for (const { id, transform } of frame.geometry) {
-        graph.updateComponent(id, 'transform', transform, {
+        previewGraph.updateComponent(id, 'transform', transform, {
           preserveFractionalTransform: true,
         });
       }
     });
+    if (!geometryResult.ok)
+      throw new AtomicError(
+        geometryLabel,
+        geometryResult.error.cause,
+        geometryResult.error.rolledBack,
+        geometryResult.error.cleanupErrors,
+      );
     const { bounds, scale } = frame;
     const rootBounds = new Map(
       paintedRoots.map((id) => [id, getNodeRotatedVisualBounds(graph, id)]),
