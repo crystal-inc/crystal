@@ -1,3 +1,6 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { createQueryClient } from '@/shared/api/queryClient';
+import { createAgentMetadataQueries } from '../queries/agentMetadataQueries';
 import {
   getWorkspaceDocumentRef,
   getWorkspaceOriginKind,
@@ -34,6 +37,12 @@ import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import { inspectStream } from './eventStreamIteration';
+import {
+  observeAgentToolEnded,
+  observeAgentTurnEnded,
+  observeAgentTurnSent,
+} from '@/features/product-analytics/core/observe';
 import { activeAgentTurn } from '../domain/agentTimeline';
 import { uploadAgentAttachments } from './uploadAgentAttachments';
 import {
@@ -44,7 +53,10 @@ import {
   createAgentTimelineRegistry,
   type AgentTimelineRegistry,
 } from './agentTimelineRegistry';
-import { createAgentEventTransport } from './agentEventTransport';
+import {
+  createAgentEventTransport,
+  sameAgentEventSource,
+} from './agentEventTransport';
 
 export interface AgentModelCatalog {
   readonly models: readonly AgentSessionModelOption[];
@@ -57,6 +69,7 @@ export type AgentChatLaunch = Pick<
 >;
 
 export interface AgentSessionService {
+  readonly queries: ReturnType<typeof createAgentMetadataQueries>;
   /** One original document/request acquisition for session creation and its first send. */
   captureLaunch(documentId: string): AgentChatLaunch;
   /** Capture a foreground document reader before subscribing to existing history. */
@@ -120,7 +133,7 @@ export interface AgentSessionService {
   readonly drafts: AgentComposerDrafts;
   readonly timelines: AgentTimelineRegistry;
   readonly canvas: AgentCanvasActivityRegistry;
-  dispose(): void;
+  dispose(reason?: unknown): void;
 }
 
 export interface AgentRequestCapture {
@@ -144,6 +157,8 @@ export interface AgentRequestCapture {
 /** The device agent ignores the device grant; the contract still requires one. */
 const ON_DEVICE_GRANT = { deviceId: 'on-device', connectionId: 'on-device' };
 export interface AgentSessionServiceDependencies {
+  queryClient?: QueryClient;
+  waitForDocument?(documentId: string): Promise<void>;
   readonly draftAccountId?: string;
   captureRequest?(documentId?: string, libraryId?: string): AgentRequestCapture;
   /** Native Hosted documents also have a device journal for new CLI chats. */
@@ -177,16 +192,36 @@ export interface AgentSessionServiceDependencies {
  * The product's one client of the `agent` contract. Sessions live in the server or helper
  * journal. This service keeps their request origins and owns the live event streams.
  */
+/**
+ * The helper's answer that it cannot pause this turn: no pause procedure (an older helper)
+ * or pause refused as unsupported. Anything else is an outage the Stop retries as itself.
+ */
+function pauseRefused(error: unknown): boolean {
+  const code = orpcErrorCode(error);
+  return code === 'NOT_FOUND' || code === 'AGENT_INPUT_INVALID';
+}
+
 export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
   const drafts = createAgentComposerDrafts(deps.draftAccountId);
+  const queries = createAgentMetadataQueries(
+    deps.queryClient ?? createQueryClient(),
+    {
+      scope: documentScope,
+      models: (signal, documentId, libraryId) =>
+        readModels(signal, documentId, libraryId),
+      sessions: (documentId, signal, libraryId) =>
+        readSessions(documentId, signal, libraryId),
+    },
+  );
   const eventTransport = createAgentEventTransport<AgentRequestCapture>({
     openBatch: (request, sessions, signal) =>
       request.api.agent.eventsMany({ sessions: [...sessions] }, { signal }),
   });
   const serviceLifetime = new AbortController();
   const mutationGuards = new WeakMap<AgentRequestCapture, () => void>();
+  const requestLibraries = new WeakMap<AgentRequestCapture, string>();
   const assertMutation = (request: AgentRequestCapture) => {
     serviceLifetime.signal.throwIfAborted();
     request.signal?.throwIfAborted();
@@ -218,7 +253,10 @@ export function createAgentSessionService(
     }
   >();
   const statusListeners = new Set<() => void>();
-  const projectListeners = new Set<{ request: AgentRequestCapture; listener(): void }>();
+  const projectListeners = new Set<{
+    request: AgentRequestCapture;
+    listener(): void;
+  }>();
   const changedStatus = () => {
     for (const listener of statusListeners) listener();
   };
@@ -240,7 +278,15 @@ export function createAgentSessionService(
       request.signal?.throwIfAborted();
       if (disposed || stopRequests.get(turnId) !== stop)
         throw new Error('Agent stop request retired.');
-      const { result } = await request.api.agent[stop.action]({ turnId });
+      const { result } = await request.api.agent[stop.action]({ turnId }).catch(
+        (error: unknown) => {
+          // A helper that cannot pause still stops: the Stop becomes a cancel rather
+          // than an unconfirmed pause that leaves the agent running.
+          if (stop.action !== 'pauseTurn' || !pauseRefused(error)) throw error;
+          stop.action = 'cancelTurn';
+          return request.api.agent.cancelTurn({ turnId });
+        },
+      );
       request.signal?.throwIfAborted();
       if (stopRequests.get(turnId) === stop) {
         if (result === 'already-ended') retireStop(turnId);
@@ -303,36 +349,54 @@ export function createAgentSessionService(
     timelines.dispose();
   };
   const retireOwner = () => {
+    activeSignal?.removeEventListener('abort', retireOwner);
+    activeSignal = undefined;
     connectedDevice = null;
     drafts.clear();
     clearCaptured();
+    queries.clear();
   };
+  function documentScope(documentId: string, libraryId?: string) {
+    const doc = getCurrentDoc();
+    const ref =
+      doc?.id === documentId ? getWorkspaceDocumentRef(doc) : undefined;
+    const provenLibrary =
+      libraryId ??
+      (ref?.origin.kind === 'local' ? ref.origin.libraryId : undefined);
+    return {
+      // Account/origin ownership is the query generation; libraries may share raw IDs.
+      key: provenLibrary
+        ? JSON.stringify(['local', provenLibrary, documentId])
+        : documentId,
+      libraryId: provenLibrary,
+    };
+  }
   const capture = (
     documentId?: string,
     libraryId?: string,
     alternateSource?: AgentRequestCapture,
   ): AgentRequestCapture => {
-    const activeDoc = getCurrentDoc();
-    const ref =
-      activeDoc && activeDoc.id === documentId
-        ? getWorkspaceDocumentRef(activeDoc)
-        : undefined;
-    const provenLibrary =
-      libraryId ??
-      (ref?.origin.kind === 'local' ? ref.origin.libraryId : undefined);
+    serviceLifetime.signal.throwIfAborted();
+    const provenLibrary = documentId
+      ? documentScope(documentId, libraryId).libraryId
+      : undefined;
     const source =
-      alternateSource ?? deps.captureRequest?.(documentId, provenLibrary) ?? deps;
+      alternateSource ??
+      deps.captureRequest?.(documentId, provenLibrary) ??
+      deps;
     const request: AgentRequestCapture = {
       ...source,
       workspaceDocumentId: documentId,
       getAuthorization: () => source.getAuthorization(),
     };
+    if (provenLibrary) requestLibraries.set(request, provenLibrary);
     const doc = getCurrentDoc();
     const authority =
       doc && doc.id === documentId ? getWorkspaceEditAuthority(doc) : undefined;
     if (authority) mutationGuards.set(request, authority.assertCanEdit);
     request.signal?.throwIfAborted();
     if (!request.onDevice && request.signal !== activeSignal) {
+      const previous = activeSignal;
       activeSignal?.removeEventListener('abort', retireOwner);
       if (activeSignal) {
         drafts.clear();
@@ -340,6 +404,8 @@ export function createAgentSessionService(
       }
       activeSignal = request.signal;
       activeSignal?.addEventListener('abort', retireOwner, { once: true });
+      // Initial request acquisition must not cancel the query acquiring it.
+      if (previous) queries.clear();
     }
     return request;
   };
@@ -406,7 +472,10 @@ export function createAgentSessionService(
       );
     return deps;
   };
-  const requestStop = async (turnId: string, action: 'cancelTurn' | 'pauseTurn') => {
+  const requestStop = async (
+    turnId: string,
+    action: 'cancelTurn' | 'pauseTurn',
+  ) => {
     if (!stopRequests.has(turnId)) {
       const request = forTurn(turnId);
       const stop: NonNullable<ReturnType<typeof stopRequests.get>> = {
@@ -641,9 +710,15 @@ export function createAgentSessionService(
     rebindTimers.set(sessionId, timer);
     changedStatus();
   };
+  let acquiringModelConnection = 0;
   const unsubscribeDevice = deps.subscribeDeviceConnected?.((device) => {
+    const changed = connectedDevice?.connectionId !== device.connectionId;
     deviceDiscoveryRevision++;
     connectedDevice = device;
+    // A model read acquires this connection itself; its announcement must not
+    // cancel the query before connectDevice returns.
+    if (changed && acquiringModelConnection === 0)
+      void queries.invalidateModels();
     for (const [sessionId, location] of sessionLocations) {
       if (location !== 'device' || sessionRequests.get(sessionId)?.onDevice)
         continue;
@@ -675,33 +750,75 @@ export function createAgentSessionService(
           sinceSeq,
           signal,
         );
-        return (async function* () {
-          for await (const event of events) {
-            if (disposed || signal.aborted || request.signal?.aborted) return;
-            if (!sessionRequests.has(sessionId))
-              sessionRequests.set(sessionId, request);
-            // Recovered actions inherit this immutable reader, never a later URL/reader.
-            if ('turnId' in event && event.turnId)
-              rememberRecoveredTurn(sessionId, event.turnId, request, signal);
-            if (
-              !('kind' in event) &&
-              event.turnId &&
-              event.sessionPath.length === 0 &&
-              ['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.paused'].includes(
-                event.payload.kind,
-              ) &&
-              retireStop(event.turnId)
-            )
-              changedStatus();
-            if (!('kind' in event) && event.payload.kind === 'tool.completed' && event.payload.name === 'code_project') {
-              for (const entry of projectListeners) {
-                if (!entry.request.signal?.aborted && entry.request.workspaceDocumentId === request.workspaceDocumentId && entry.request.api === request.api && entry.request.eventScope === request.eventScope && entry.request.onDevice === request.onDevice)
-                  entry.listener();
-              }
+        return inspectStream(events, (event) => {
+          if (disposed || signal.aborted || request.signal?.aborted)
+            return false;
+          if (!sessionRequests.has(sessionId))
+            sessionRequests.set(sessionId, request);
+          // Recovered actions inherit this immutable reader, never a later URL/reader.
+          if ('turnId' in event && event.turnId)
+            rememberRecoveredTurn(sessionId, event.turnId, request, signal);
+          if (
+            !('kind' in event) &&
+            event.turnId &&
+            event.sessionPath.length === 0 &&
+            (event.payload.kind === 'tool.completed' ||
+              event.payload.kind === 'tool.failed')
+          )
+            observeAgentToolEnded(
+              event.turnId,
+              event.payload.toolCallId,
+              event.payload.kind,
+              event.payload.name,
+              event.payload.kind === 'tool.failed'
+                ? event.payload.code
+                : undefined,
+            );
+          if (
+            !('kind' in event) &&
+            event.turnId &&
+            event.sessionPath.length === 0 &&
+            event.payload.kind.startsWith('turn.')
+          )
+            observeAgentTurnEnded(
+              event.turnId,
+              event.payload.kind,
+              event.payload.kind === 'turn.failed'
+                ? event.payload.code
+                : undefined,
+            );
+          if (
+            !('kind' in event) &&
+            event.turnId &&
+            event.sessionPath.length === 0 &&
+            [
+              'turn.completed',
+              'turn.failed',
+              'turn.cancelled',
+              'turn.paused',
+            ].includes(event.payload.kind) &&
+            retireStop(event.turnId)
+          )
+            changedStatus();
+          if (
+            !('kind' in event) &&
+            event.payload.kind === 'tool.completed' &&
+            event.payload.name === 'code_project'
+          ) {
+            for (const entry of projectListeners) {
+              if (
+                entry.request.workspaceDocumentId ===
+                  request.workspaceDocumentId &&
+                entry.request.onDevice === request.onDevice &&
+                requestLibraries.get(entry.request) ===
+                  requestLibraries.get(request) &&
+                sameAgentEventSource(entry.request, request)
+              )
+                entry.listener();
             }
-            yield event;
           }
-        })();
+          return true;
+        });
       };
     },
     ...(deps.graceMs === undefined ? {} : { graceMs: deps.graceMs }),
@@ -711,18 +828,24 @@ export function createAgentSessionService(
   });
   const canvas = createAgentCanvasActivityRegistry({
     timelines,
-    listSessions: (documentId) => listSessions(documentId),
+    observeSessions: (documentId, notify, active, libraryId) =>
+      queries.observeSessions(documentId, notify, active, libraryId),
   });
   const crystalOnly = async (
     diagnostic: AgentAvailabilityDiagnostic,
     request: AgentRequestCapture,
+    signal: AbortSignal,
   ): Promise<AgentModelCatalog> => ({
-    models: (await request.api.agent.listModels({})).models,
+    models: (await request.api.agent.listModels({}, { signal })).models,
     diagnostics: [diagnostic],
   });
-  const connectedModelChoice = async (model: AgentSessionModelOption, request: AgentRequestCapture) => {
+  const connectedModelChoice = async (
+    model: AgentSessionModelOption,
+    request: AgentRequestCapture,
+  ) => {
     const device = await deps.connectDevice();
-    if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+    if (device.kind === 'unavailable')
+      throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
     assertMutation(request);
     return {
       kind: 'device' as const,
@@ -730,10 +853,18 @@ export function createAgentSessionService(
       device: { deviceId: device.deviceId, connectionId: device.connectionId },
     };
   };
-  const modelChoice = (model: AgentSessionModelOption, request: AgentRequestCapture) => {
-    if (model.executionLocation === 'crystal') return { kind: 'crystal' as const, modelId: model.id };
+  const modelChoice = (
+    model: AgentSessionModelOption,
+    request: AgentRequestCapture,
+  ) => {
+    if (model.executionLocation === 'crystal')
+      return { kind: 'crystal' as const, modelId: model.id };
     if (request.onDevice)
-      return { kind: 'device' as const, offeringId: model.id, device: ON_DEVICE_GRANT };
+      return {
+        kind: 'device' as const,
+        offeringId: model.id,
+        device: ON_DEVICE_GRANT,
+      };
     return connectedModelChoice(model, request);
   };
   const createSession = async (
@@ -749,6 +880,7 @@ export function createAgentSessionService(
     assertMutation(request);
     sessionRequests.set(created.sessionId, request);
     sessionLocations.set(created.sessionId, created.model.executionLocation);
+    void queries.invalidateSessions(documentId, requestLibraries.get(request));
     return created;
   };
 
@@ -862,7 +994,8 @@ export function createAgentSessionService(
         if (
           !file ||
           file.deviceId !== deviceId ||
-          (attachment.kind === 'folder') !== (file.mediaType === 'inode/directory')
+          (attachment.kind === 'folder') !==
+            (file.mediaType === 'inode/directory')
         )
           throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
         localPaths.set(attachment.id, file.path);
@@ -935,6 +1068,11 @@ export function createAgentSessionService(
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
       turnSessions.set(turnId, sessionId);
       successful = true;
+      observeAgentTurnSent(
+        turnId,
+        model?.executionLocation ?? (request.onDevice ? 'device' : 'crystal'),
+        model?.id,
+      );
       // Steering returns the active turn. Its ordered message event owns the new
       // bubble; replaying optimistic turn setup would overwrite the active scope.
       if (!knownTurn) {
@@ -953,6 +1091,10 @@ export function createAgentSessionService(
           editorContext.pageId,
         );
       }
+      void queries.invalidateSessions(
+        documentId,
+        requestLibraries.get(request),
+      );
       return { turnId };
     } finally {
       if (!successful && !request.signal?.aborted)
@@ -1020,18 +1162,20 @@ export function createAgentSessionService(
     return file;
   };
 
+  const requestSignal = (request: AgentRequestCapture, signal: AbortSignal) =>
+    request.signal ? AbortSignal.any([signal, request.signal]) : signal;
+
   const listSessionSource = async (
     documentId: string,
     request: AgentRequestCapture,
-    signal?: AbortSignal,
+    signal: AbortSignal,
   ) => {
-    const input = { documentId };
-    const { sessions } = signal
-      ? await request.api.agent.listSessions(input, { signal })
-      : await request.api.agent.listSessions(input);
-    serviceLifetime.signal.throwIfAborted();
-    request.signal?.throwIfAborted();
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
+    const { sessions } = await request.api.agent.listSessions(
+      { documentId },
+      { signal },
+    );
+    signal.throwIfAborted();
     for (const session of sessions) {
       if (
         !sessionRequests.has(session.sessionId) ||
@@ -1060,25 +1204,32 @@ export function createAgentSessionService(
   const listCapturedSessions = async (
     documentId: string,
     { primary, device }: CapturedSources,
+    signal = serviceLifetime.signal,
   ) => {
-    if (!device) return listSessionSource(documentId, primary);
+    const ownerSignal = requestSignal(primary, signal);
+    ownerSignal.throwIfAborted();
+    if (!device) return listSessionSource(documentId, primary, ownerSignal);
     // A stalled helper startup may not observe the RPC signal until it binds.
     // Bound the wait for its journal so older server chats can still appear.
-    const deadline = AbortSignal.timeout(3_000);
+    const localSignal = requestSignal(
+      device,
+      AbortSignal.any([ownerSignal, AbortSignal.timeout(3_000)]),
+    );
     const deviceHistory = new Promise<readonly AgentSessionSummary[]>(
       (resolve, reject) => {
-        const expired = () => reject(deadline.reason);
-        deadline.addEventListener('abort', expired, { once: true });
-        void listSessionSource(documentId, device, deadline)
+        if (localSignal.aborted) return reject(localSignal.reason);
+        const abort = () => reject(localSignal.reason);
+        localSignal.addEventListener('abort', abort, { once: true });
+        void listSessionSource(documentId, device, localSignal)
           .then(resolve, reject)
-          .finally(() => deadline.removeEventListener('abort', expired));
+          .finally(() => localSignal.removeEventListener('abort', abort));
       },
     );
     const [server, local] = await Promise.allSettled([
-      listSessionSource(documentId, primary),
+      listSessionSource(documentId, primary, ownerSignal),
       deviceHistory,
     ]);
-    primary.signal?.throwIfAborted();
+    ownerSignal.throwIfAborted();
     if (server.status === 'rejected') {
       if (local.status === 'rejected') throw server.reason;
       return local.value;
@@ -1088,12 +1239,25 @@ export function createAgentSessionService(
       b.createdAt.localeCompare(a.createdAt),
     );
   };
-  const listSessions = async (documentId: string, libraryId?: string) =>
-    listCapturedSessions(documentId, captureSources(documentId, libraryId));
+  async function readSessions(
+    documentId: string,
+    signal: AbortSignal,
+    libraryId?: string,
+  ) {
+    const sources = captureSources(documentId, libraryId);
+    if (!sources.device) await deps.waitForDocument?.(documentId);
+    return listCapturedSessions(documentId, sources, signal);
+  }
+
+  const listSessions = async (documentId: string, libraryId?: string) => {
+    const request = capture(documentId, libraryId);
+    return queries.sessions(documentId, requestLibraries.get(request));
+  };
   const listsOnDeviceSessions = (documentId: string) => {
     const origin = getWorkspaceOriginKind(documentId);
     return (
-      origin === 'local' || (origin === 'hosted' && !!deps.captureOnDeviceRequest)
+      origin === 'local' ||
+      (origin === 'hosted' && !!deps.captureOnDeviceRequest)
     );
   };
   const modelSource = (
@@ -1101,6 +1265,96 @@ export function createAgentSessionService(
     model: AgentSessionModelOption,
   ) => (model.executionLocation === 'device' && device ? device : primary);
 
+  async function readModels(
+    querySignal: AbortSignal,
+    documentId?: string,
+    libraryId?: string,
+  ): Promise<AgentModelCatalog> {
+    const { primary: request, device: local } = captureSources(
+      documentId,
+      libraryId,
+    );
+    const signal = requestSignal(request, querySignal);
+    signal.throwIfAborted();
+    if (local) {
+      const localSignal = requestSignal(local, signal);
+      const [native, hosted] = await Promise.allSettled([
+        local.api.agent
+          .listModels({}, { signal: localSignal })
+          .then((result) => {
+            localSignal.throwIfAborted();
+            return result;
+          }),
+        request.api.agent.listModels({}, { signal }),
+      ]);
+      signal.throwIfAborted();
+      if (native.status === 'rejected' && hosted.status === 'rejected')
+        throw hosted.reason;
+      return {
+        models: [
+          ...(hosted.status === 'fulfilled'
+            ? hosted.value.models.filter(
+                (model) => model.executionLocation === 'crystal',
+              )
+            : []),
+          ...(native.status === 'fulfilled'
+            ? native.value.models.filter(
+                (model) => model.executionLocation === 'device',
+              )
+            : []),
+        ],
+        diagnostics:
+          native.status === 'rejected'
+            ? [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC]
+            : [],
+      };
+    }
+    if (request.onDevice) {
+      const { models } = await request.api.agent.listModels({}, { signal });
+      signal.throwIfAborted();
+      return { models, diagnostics: [] };
+    }
+    const device = await (async () => {
+      acquiringModelConnection++;
+      try {
+        return await deps.connectDevice();
+      } finally {
+        acquiringModelConnection--;
+      }
+    })();
+    signal.throwIfAborted();
+    if (device.kind === 'unavailable')
+      return crystalOnly(device.diagnostic, request, signal);
+    let diagnostics: readonly AgentAvailabilityDiagnostic[] = [];
+    if (deps.discoverDeviceModels) {
+      try {
+        diagnostics = await deps.discoverDeviceModels();
+      } catch {
+        diagnostics = [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC];
+      }
+    }
+    signal.throwIfAborted();
+    try {
+      const { models } = await request.api.agent.listModels(
+        {
+          device: {
+            deviceId: device.deviceId,
+            connectionId: device.connectionId,
+          },
+        },
+        { signal },
+      );
+      signal.throwIfAborted();
+      return { models, diagnostics };
+    } catch (error) {
+      if (orpcErrorCode(error) !== 'AGENT_MODEL_UNAVAILABLE') throw error;
+      return crystalOnly(
+        LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
+        request,
+        signal,
+      );
+    }
+  }
   return {
     captureLaunch(documentId) {
       const doc = getCurrentDoc();
@@ -1143,63 +1397,14 @@ export function createAgentSessionService(
       );
       timelines.reset(sessionId);
     },
+    queries,
     async listModels(documentId) {
-      const { primary: request, device: local } = captureSources(documentId);
-      if (local) {
-        const [native, hosted] = await Promise.allSettled([
-          local.api.agent.listModels({}),
-          request.api.agent.listModels({}),
-        ]);
-        request.signal?.throwIfAborted();
-        if (native.status === 'rejected' && hosted.status === 'rejected')
-          throw hosted.reason;
-        return {
-          models: [
-            ...(hosted.status === 'fulfilled'
-              ? hosted.value.models.filter(
-                  (model) => model.executionLocation === 'crystal',
-                )
-              : []),
-            ...(native.status === 'fulfilled'
-              ? native.value.models.filter(
-                  (model) => model.executionLocation === 'device',
-                )
-              : []),
-          ],
-          diagnostics:
-            native.status === 'rejected'
-              ? [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC]
-              : [],
-        };
-      }
-      if (request.onDevice)
-        return {
-          models: (await request.api.agent.listModels({})).models,
-          diagnostics: [],
-        };
-      const device = await deps.connectDevice();
-      if (device.kind === 'unavailable')
-        return crystalOnly(device.diagnostic, request);
-      let diagnostics: readonly AgentAvailabilityDiagnostic[] = [];
-      if (deps.discoverDeviceModels) {
-        try {
-          diagnostics = await deps.discoverDeviceModels();
-        } catch {
-          diagnostics = [LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC];
-        }
-      }
-      try {
-        const { models } = await request.api.agent.listModels({
-          device: {
-            deviceId: device.deviceId,
-            connectionId: device.connectionId,
-          },
-        });
-        return { models, diagnostics };
-      } catch (error) {
-        if (orpcErrorCode(error) !== 'AGENT_MODEL_UNAVAILABLE') throw error;
-        return crystalOnly(LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC, request);
-      }
+      const request = capture(documentId);
+      return queries.models(
+        documentId,
+        requestLibraries.get(request),
+        request.onDevice,
+      );
     },
     listSessions,
     listsOnDeviceSessions,
@@ -1272,9 +1477,8 @@ export function createAgentSessionService(
         await (deps.retryDeviceConnection?.() ?? deps.connectDevice());
         return;
       }
-      const request = await (
-        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
-      );
+      const request = await (readerRequests.get(sessionId)?.() ??
+        forSession(sessionId));
       request.signal?.throwIfAborted();
       // Reopening this same stream retries pending Stop before following progress.
       const cancellation = retryPendingStops(sessionId);
@@ -1310,11 +1514,9 @@ export function createAgentSessionService(
       return result;
     },
     listUndoableTurns: async (sessionId) => {
-      const request = await (
-        sessionRequests.has(sessionId)
-          ? forSession(sessionId)
-          : (readerRequests.get(sessionId)?.() ?? forSession(sessionId))
-      );
+      const request = await (sessionRequests.has(sessionId)
+        ? forSession(sessionId)
+        : (readerRequests.get(sessionId)?.() ?? forSession(sessionId)));
       const result = await request.api.agent.listUndoableTurns({ sessionId });
       request.signal?.throwIfAborted();
       for (const turnId of result.turnIds)
@@ -1336,9 +1538,8 @@ export function createAgentSessionService(
     },
     readAttachment: async ({ sessionId, attachmentId }) => {
       const revision = timelines.getRevision(sessionId);
-      const request = await (
-        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
-      );
+      const request = await (readerRequests.get(sessionId)?.() ??
+        forSession(sessionId));
       const content = await request.api.agent.readAttachment({
         sessionId,
         attachmentId,
@@ -1350,9 +1551,8 @@ export function createAgentSessionService(
     },
     readLookImage: async ({ sessionId, assetRef }) => {
       const revision = timelines.getRevision(sessionId);
-      const request = await (
-        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
-      );
+      const request = await (readerRequests.get(sessionId)?.() ??
+        forSession(sessionId));
       const image = await request.api.agent.readLookImage({
         sessionId,
         assetRef,
@@ -1365,9 +1565,10 @@ export function createAgentSessionService(
     drafts,
     timelines,
     canvas,
-    dispose: () => {
+    dispose: (reason = new Error('Agent session service is disposed')) => {
       disposed = true;
-      serviceLifetime.abort();
+      serviceLifetime.abort(reason);
+      queries.dispose();
       activeSignal?.removeEventListener('abort', retireOwner);
       retireOwner();
       unsubscribeDevice?.();

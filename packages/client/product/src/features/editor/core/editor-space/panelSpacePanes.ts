@@ -3,6 +3,7 @@ import type { PaneRect } from './workSurfacePanes';
 const PANEL_IDS = ['space-1', 'space-2', 'space-3'] as const;
 export const FIRST_PANEL_SPACE_PANE = PANEL_IDS[0];
 export const SECOND_PANEL_SPACE_PANE = PANEL_IDS[1];
+// Each tab is 22px tall; the pane supplies the same 6px inset above and below.
 export const PANEL_SPACE_TAB_HEIGHT = 28;
 
 export type PanelSpacePaneId = (typeof PANEL_IDS)[number];

@@ -50,3 +50,7 @@ getrandom = { version = "0.3.4", optional = true }
 
 [dev-dependencies]
 pretty_assertions = "1"
+
+# Rust 1.96 stripping can misalign proc-macro dylibs needed by the host build.
+[profile.release.build-override]
+strip = "none"

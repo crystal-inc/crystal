@@ -10,7 +10,14 @@ import '../features/onboarding/_existingAccountRpc';
 import { StrictMode } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { transferableAbortController } from 'node:util';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
@@ -180,13 +187,11 @@ it('deep link survives sign-in and selects its resource context; missing members
   } as never);
   render(<ProductApp composition={f.composition} />);
   expect(
-    await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
+    await screen.findByRole('heading', { name: 'Log in to Crystal' }),
   ).toBeDefined();
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Create an account' }));
-  await user.click(
-    screen.getByRole('button', { name: 'Already have an account? Sign in' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Sign up' }));
+  await user.click(screen.getByRole('button', { name: 'Log in' }));
   await act(async () =>
     session.publish(signedInProductAuth().session.getSnapshot()),
   );
@@ -302,8 +307,9 @@ function hostedFixture(
       ...f.composition,
       createServices(
         context: import('@/features/product-access/ProductAccessProvider').ProductRuntimeContext,
+        queryClient: import('@tanstack/react-query').QueryClient,
       ) {
-        const services = f.composition.createServices(context);
+        const services = f.composition.createServices(context, queryClient);
         return {
           ...services,
           workspaceCatalog: {
@@ -498,12 +504,8 @@ it.each([
   const open = vi.spyOn(window, 'open').mockReturnValue(popup as never);
   render(<ProductApp composition={f.composition} />);
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole('button', { name: 'Create an account' }),
-  );
-  await user.click(
-    screen.getByRole('button', { name: 'Already have an account? Sign in' }),
-  );
+  await user.click(await screen.findByRole('button', { name: 'Sign up' }));
+  await user.click(screen.getByRole('button', { name: 'Log in' }));
   await user.click(
     await screen.findByRole('button', { name: 'Continue with Google' }),
   );
@@ -658,7 +660,12 @@ it.each([
     window.history.replaceState(null, '', path);
     const f = hostedFixture();
     render(<ProductApp composition={f.composition} />);
-    await screen.findByRole('heading', { name: title });
+    if (path === '/trash') {
+      const trash = await screen.findByRole('region', {
+        name: 'Personal trash',
+      });
+      expect(within(trash).getByRole('heading', { name: title })).toBeDefined();
+    } else await screen.findByRole('heading', { name: title });
     expect(f.fake.catalog.setCurrentTeam).not.toHaveBeenCalled();
     if (path === '/trash')
       await waitFor(() =>
@@ -697,8 +704,9 @@ it('keeps the legacy project collection and creation when a hosted runtime selec
     ...f.composition,
     createServices(
       context: import('@/features/product-access/ProductAccessProvider').ProductRuntimeContext,
+      queryClient: QueryClient,
     ) {
-      const services = f.composition.createServices(context);
+      const services = f.composition.createServices(context, queryClient);
       return {
         ...services,
         workspaceCatalog: {

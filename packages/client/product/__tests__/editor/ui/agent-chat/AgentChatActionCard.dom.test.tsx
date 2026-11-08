@@ -3,12 +3,12 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  AgentChatActionCard,
-  type ChatActionArtifact,
-} from '@/features/editor/ui/agent-chat/cards/AgentChatActionCard';
+  AgentChatComponent,
+  type ChatComponentArtifact,
+} from '@/features/editor/ui/agent-chat/AgentChatComponent';
 
 afterEach(cleanup);
-const card: ChatActionArtifact = {
+const card: ChatComponentArtifact = {
   kind: 'ui',
   component: 'action-card',
   id: 'action:focus',
@@ -25,7 +25,7 @@ it('prevents duplicate pending clicks and allows another attempt after an action
         rejectAction = reject;
       }),
   );
-  render(<AgentChatActionCard artifact={card} onAction={execute} />);
+  render(<AgentChatComponent artifact={card} onAction={execute} />);
   await user.click(screen.getByRole('button', { name: 'Open' }));
   expect(screen.getByRole('button').hasAttribute('disabled')).toBe(true);
   await user.click(screen.getByRole('button', { name: 'Opening…' }));
@@ -42,7 +42,7 @@ it('prevents duplicate pending clicks and allows another attempt after an action
   expect(screen.queryByRole('alert')).toBeNull();
 });
 it('leaves a card readable when its originating workspace is unavailable', () => {
-  render(<AgentChatActionCard artifact={card} />);
+  render(<AgentChatComponent artifact={card} />);
   expect(screen.getByText('Test animations')).toBeTruthy();
   expect(screen.getByRole('button').hasAttribute('disabled')).toBe(true);
 });
@@ -54,14 +54,14 @@ it('opens browser cards internally by default and uses a selected external brows
     list: vi.fn(async () => [{ id: 'safari', name: 'Safari' }]),
     open: vi.fn(async () => undefined),
   };
-  const webCard: ChatActionArtifact = {
+  const webCard: ChatComponentArtifact = {
     ...card,
     action: { type: 'open-browser', url: 'https://example.com/preview' },
   };
   const queryClient = new QueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <AgentChatActionCard
+      <AgentChatComponent
         artifact={webCard}
         onAction={execute}
         externalBrowsers={browsers}
@@ -88,7 +88,7 @@ it('opens browser cards internally by default and uses a selected external brows
   const nextUrl = 'https://another.example/preview';
   view.rerender(
     <QueryClientProvider client={queryClient}>
-      <AgentChatActionCard
+      <AgentChatComponent
         key={nextUrl}
         artifact={{
           ...webCard,
@@ -120,7 +120,7 @@ it('opens Crystal from the menu while the browser list is still loading', async 
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AgentChatActionCard
+      <AgentChatComponent
         artifact={{ ...card, action }}
         onAction={execute}
         externalBrowsers={browsers}
@@ -149,7 +149,7 @@ it('keeps Copy link available when system browsers cannot be listed', async () =
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AgentChatActionCard
+      <AgentChatComponent
         artifact={{
           ...card,
           action: { type: 'open-browser', url: 'https://example.com/preview' },

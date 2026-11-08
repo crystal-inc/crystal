@@ -13,6 +13,7 @@ import {
   type DocumentRendererProps,
 } from '../DocumentSurface';
 import { usePreviewBytes } from '../usePreviewBytes';
+import { previewDocumentQueryOptions } from '../filePreviewCache';
 import { docxImportOptions } from './docx/docxImportOptions';
 
 setWasmSource(wasmUrl);
@@ -52,18 +53,20 @@ function ReadyDocx({
 
 export default function DocxDocument(props: DocumentRendererProps) {
   const bytes = usePreviewBytes(props.src);
-  const parsed = useQuery({
-    queryKey: ['file-preview-docx', props.src],
-    enabled: !!bytes.data,
-    queryFn: () => parseDocxForViewer(bytes.data!, docxImportOptions),
-    retry: false,
-    gcTime: 0,
-    staleTime: 0,
-  });
+  const parsed = useQuery(
+    previewDocumentQueryOptions(props.src, bytes.snapshot, (buffer, signal) =>
+      parseDocxForViewer(buffer, {
+        ...docxImportOptions,
+        signal,
+        // The mounted editor owns font resources and releases them on close.
+        loadEmbeddedFonts: false,
+      }),
+    ),
+  );
   if (bytes.isError || parsed.isError)
     return <FailedPreview {...props} error={bytes.error ?? parsed.error} />;
-  return parsed.data ? (
-    <ReadyDocx {...props} document={parsed.data} />
+  return bytes.data && parsed.data ? (
+    <ReadyDocx {...props} document={parsed.data.document} />
   ) : (
     <DocumentSurface onClose={props.onClose}>
       <p role='status' className='p-4'>

@@ -3,6 +3,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 export interface ProductActionEvent {
   readonly id: object;
   readonly label: string;
+  readonly operationId?: string;
   readonly phase: 'started' | 'committed' | 'failed';
 }
 

@@ -1,4 +1,5 @@
 import type { WorkspaceSummary } from '@repo/workspace';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { workspacePreviewBackgroundColor } from '@/features/workspace-preview/workspacePreviewBackground';
 import { workspaceDateLabel, workspaceLocationLabel } from './labels';
@@ -20,7 +21,10 @@ export function WorkspaceListRowContent({
         style={{ backgroundColor: workspacePreviewBackgroundColor(theme) }}
         imageClassName='absolute inset-0 size-full object-contain'
       />
-      <span className='min-w-0 flex-1 truncate text-section-label font-medium text-foreground'>
+      <span
+        className='min-w-0 flex-1 truncate text-section-label font-medium text-foreground'
+        {...REPLAY_PRIVATE}
+      >
         {workspace.name}
       </span>
       <span className='shrink-0 truncate text-label text-foreground-subtle'>

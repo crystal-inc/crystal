@@ -1,3 +1,4 @@
+import { canvasReference, splitCanvasReferences } from '@repo/api-contracts';
 import { createElement, createRef, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -210,6 +211,7 @@ it('follows the same canvas node in the draft and sent message across pages', as
     initial: string;
   }) {
     const [value, setValue] = useState(initial);
+    // eslint-disable-next-line react/no-children-prop -- This provider requires children in createElement's typed props.
     return createElement(WorkspaceDocProvider, {
       value: workspace,
       children: [
@@ -347,7 +349,9 @@ it('places the focus hint beside the placeholder and fades only clipped text', a
     expect(Math.abs(hintRect.top - promptRect.top)).toBeLessThan(2);
 
     host.style.width = '850px';
-    await expect.poll(() => prompt.hasAttribute('data-overflowing')).toBe(false);
+    await expect
+      .poll(() => prompt.hasAttribute('data-overflowing'))
+      .toBe(false);
     const input = page.getByRole('textbox', { name: 'Ask AI' });
     await input.click();
     await expect.element(hint).not.toBeVisible();
@@ -379,6 +383,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
   }) {
     const editor = useRef<AiPromptEditorHandle>(null);
     useCanvasChatReferences(editor);
+    // eslint-disable-next-line react-hooks/refs -- Passes the ref as a prop without reading its current value.
     return createElement(AiChatInput, {
       id: 'reopened-chat',
       surface: 'work-surface',
@@ -468,5 +473,74 @@ it('restores the canvas selection on opening without duplicating the draft or th
     selection.clearSelection();
     detach();
     host.remove();
+  }
+});
+
+it('keeps same-ID references from separate workspaces distinct through draft restore and submission', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const localPage = doc.getPages()[0]!;
+  localPage.sceneGraph.addNode({
+    ...createTestNode('frame'),
+    id: 'hero',
+    name: 'Local Hero',
+  });
+  const local = {
+    label: 'Local Hero',
+    nodeIds: ['hero'],
+    source: { documentId: doc.id, pageId: localPage.id },
+  };
+  const foreign = {
+    label: 'Foreign Hero',
+    nodeIds: ['hero'],
+    source: { documentId: 'other-workspace', pageId: 'other-page' },
+  };
+  const editor = createRef<AiPromptEditorHandle>();
+  const submitted = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState('');
+    // eslint-disable-next-line react/no-children-prop -- This provider requires children in createElement's typed props.
+    return createElement(WorkspaceDocProvider, {
+      value: doc,
+      children: createElement(AiChatInput, {
+        id: 'scoped-reference-input',
+        surface: 'work-surface',
+        value,
+        onValueChange: setValue,
+        editorRef: editor,
+        onSubmit: (text) => {
+          submitted(text);
+          setValue('');
+        },
+      }),
+    });
+  }
+  try {
+    flushSync(() => root.render(createElement(Harness)));
+    const input = page.getByRole('textbox', { name: 'Ask AI' });
+    flushSync(() => {
+      editor.current!.updateCanvasReference(local);
+      editor.current!.commitCanvasReference();
+      editor.current!.updateCanvasReference(foreign, true);
+    });
+    await expect.element(input).toHaveTextContent('Local HeroForeign Hero');
+    await page.getByRole('button', { name: 'Send' }).click();
+    expect(splitCanvasReferences(submitted.mock.lastCall![0])).toEqual([
+      local,
+      foreign,
+    ]);
+    expect(submitted).toHaveBeenCalledWith(
+      canvasReference(local) + canvasReference(foreign),
+    );
+    flushSync(() => editor.current!.updateCanvasReference(foreign, true));
+    await expect.element(input).toHaveTextContent('');
+    flushSync(() => editor.current!.updateCanvasReference(local, true));
+    await expect.element(input).toHaveTextContent('Local Hero');
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+    await doc.destroy();
   }
 });

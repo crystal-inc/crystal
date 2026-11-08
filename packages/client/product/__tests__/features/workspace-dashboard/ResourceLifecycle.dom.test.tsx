@@ -2511,7 +2511,6 @@ it('Drafts imports a file as a personal draft and other personal collections kee
   const menu = await screen.findByRole('dialog', { name: 'Import a file' });
   for (const name of [
     'Import .fig',
-    'Import .penpot',
     'Import .crystal',
     'Import from web',
   ])

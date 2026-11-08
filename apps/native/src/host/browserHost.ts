@@ -868,7 +868,11 @@ export function createNativeBrowserHost(
             .then(async () => {
               if (created) await invoke('browser_close', { id });
             })
-            .catch((cause: unknown) => report(cause));
+            .catch((cause: unknown) => {
+              report(cause);
+              closing = undefined;
+              throw cause;
+            });
           return closing;
         },
       };

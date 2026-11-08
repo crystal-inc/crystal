@@ -24,6 +24,11 @@ fn trusted_product_can_boot_and_use_native_rendering_and_services() {
     let authority = authority();
     for command in [
         "host_platform",
+        "native_crash_set_identity",
+        "native_crash_set_privacy_policy",
+        "native_crash_pending",
+        "native_crash_upload",
+        "native_crash_health",
         "frame_commit",
         "register_font",
         "register_asset",
@@ -64,6 +69,11 @@ fn product_commands_remain_unavailable_to_remote_and_embedded_webviews() {
     let authority = authority();
     for command in [
         "host_platform",
+        "native_crash_set_identity",
+        "native_crash_set_privacy_policy",
+        "native_crash_pending",
+        "native_crash_upload",
+        "native_crash_health",
         "register_asset",
         "register_animation_clip",
         "local_mcp_start",
