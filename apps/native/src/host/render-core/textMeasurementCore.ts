@@ -238,6 +238,7 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
 export function createNativeTextMeasurementCore(
   load: RenderCoreMeasurementModuleLoader = loadMeasurementModule,
   timeoutMs: number = MEASUREMENT_LOAD_TIMEOUT_MS,
+  now: () => number = () => performance.now(),
 ): NativeTextMeasurementCore {
   let adapted: ReturnType<typeof adaptForSharedChannels> | null = null;
   let transport: TextLayoutMetricsTransport | null = null;
@@ -279,29 +280,51 @@ export function createNativeTextMeasurementCore(
     if (failure) throw failure.error;
   }
 
-  /** `timeoutMs <= 0` disables the bound for never-ready test doubles. */
+  /**
+   * `timeoutMs <= 0` disables the bound for never-ready test doubles.
+   *
+   * The bound is for a load that is STUCK, so it counts only time the event loop was free to
+   * finish it. Opening a large document holds the main thread for seconds while this loads; a
+   * wall-clock timer then fires the moment the thread frees, failing a load that was about to
+   * land. Each tick is credited at most two intervals, so a tick that arrives late — the thread
+   * was busy elsewhere — adds what a free loop would have, and the rest is reported, not charged.
+   */
   function awaitLoadWithinBound(): Promise<void> {
     if (timeoutMs <= 0) return loaded.then(rethrowFailedLoad);
-    return Promise.race([
-      loaded,
-      new Promise<never>((_, reject) => {
-        const timer = setTimeout(() => {
-          reject(
-            new Error(
-              `the text measurement core did not load within ${timeoutMs}ms. ` +
-                'Native text cannot be sized without it. Check that ' +
-                '`packages/render-core/dist/render_core.{js,wasm}` exists and is ' +
-                'reachable from the webview — run `pnpm --filter native prepare:wasm`.',
-            ),
-          );
-        }, timeoutMs);
-        // A load that lands first cancels the timer; one that never lands is
-        // cancelled by the timer firing. So nothing is left pending either way,
-        // and no `unref` is needed (nor available — this runs in a webview,
-        // where `setTimeout` returns a number).
-        void loaded.finally(() => clearTimeout(timer));
-      }),
-    ]).then(rethrowFailedLoad);
+    const interval = Math.min(250, timeoutMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      let credited = 0;
+      let busy = 0;
+      let last = now();
+      const tick = () => {
+        const at = now();
+        const elapsed = Math.max(0, at - last);
+        last = at;
+        const counted = Math.min(elapsed, interval * 2);
+        credited += counted;
+        busy += elapsed - counted;
+        if (credited < timeoutMs) {
+          timer = setTimeout(tick, interval);
+          return;
+        }
+        reject(
+          new Error(
+            `the text measurement core did not load within ${timeoutMs}ms` +
+              (busy >= 1_000
+                ? ` (the page was also busy elsewhere for ${Math.round(busy / 1_000)}s)`
+                : '') +
+              '. Native text cannot be sized without it. Check that ' +
+              '`packages/render-core/dist/render_core.{js,wasm}` exists and is ' +
+              'reachable from the webview — run `pnpm --filter native prepare:wasm`.',
+          ),
+        );
+      };
+      timer = setTimeout(tick, interval);
+    });
+    // A load that lands first stops the ticking; nothing is left pending either way.
+    void loaded.finally(() => clearTimeout(timer));
+    return Promise.race([loaded, expired]).then(rethrowFailedLoad);
   }
 
   let ready: Promise<void> | null = null;

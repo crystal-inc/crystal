@@ -21,8 +21,14 @@ export function connectWorkspacePreviewLifecycle(
   const document = options.document ?? globalThis.document;
   const window = options.window ?? globalThis.window;
 
+  // The card a preview feeds is only seen outside this editor, and a bake costs
+  // the editor's own thread seconds on a large file (serialize the whole
+  // document, rebuild it, render it). So a bake never runs while the editor
+  // is on screen: the document is captured when the editor is hidden or left
+  // (`pagehide` and disconnect flush below), never in the middle of work.
+  const captureAllowed = () => document.visibilityState === 'hidden';
   const onVisibilityChange = () => {
-    options.scheduler.setCaptureAllowed(document.visibilityState !== 'hidden');
+    options.scheduler.setCaptureAllowed(captureAllowed());
   };
   const onPageHide = () => {
     void options.scheduler.flushBestEffort();
@@ -34,7 +40,7 @@ export function connectWorkspacePreviewLifecycle(
   options.scheduler.documentChanged(options.workspace.getRevision());
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', onPageHide);
-  options.scheduler.setCaptureAllowed(document.visibilityState !== 'hidden');
+  options.scheduler.setCaptureAllowed(captureAllowed());
 
   let cleaned = false;
   return () => {

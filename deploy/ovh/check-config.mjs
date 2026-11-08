@@ -152,12 +152,35 @@ requireApi(
 );
 if (api.get('LOCAL_DOCUMENT_PROVISIONING_TENANT_ID'))
   failures.push('OVH cannot combine hosted and local provisioning tenants');
-if (
-  api.get('AUTH_OIDC_PROVIDERS_JSON') ||
-  api.get('AUTH_GOOGLE_CLIENT_ID') ||
-  api.get('AUTH_GOOGLE_CLIENT_SECRET')
-)
-  failures.push('Hosted OVH requires password-only authentication');
+// Google, GitHub and Apple sign-in are optional. Provider sign-in answers to the same
+// registration allowlist as password registration. A provider is configured completely, with its
+// callback on this API origin, or not at all: a half-set provider is a button that cannot finish.
+if (api.get('AUTH_OIDC_PROVIDERS_JSON'))
+  failures.push('Hosted OVH supports only the Google, GitHub and Apple sign-in variables');
+for (const [provider, names] of [
+  ['google', ['AUTH_GOOGLE_CLIENT_ID', 'AUTH_GOOGLE_CLIENT_SECRET']],
+  ['github', ['AUTH_GITHUB_CLIENT_ID', 'AUTH_GITHUB_CLIENT_SECRET']],
+  [
+    'apple',
+    [
+      'AUTH_APPLE_CLIENT_ID',
+      'AUTH_APPLE_TEAM_ID',
+      'AUTH_APPLE_KEY_ID',
+      'AUTH_APPLE_PRIVATE_KEY',
+    ],
+  ],
+]) {
+  const redirect = `AUTH_${provider.toUpperCase()}_REDIRECT_URI`;
+  const all = [...names, redirect];
+  if (!all.some((name) => api.get(name))) continue;
+  for (const name of all)
+    if (!api.get(name)) failures.push(`${name} is required when ${provider} sign-in is configured`);
+  if (
+    api.get(redirect) &&
+    api.get(redirect) !== `${api.get('API_PUBLIC_ORIGIN')}/auth/oidc/${provider}/callback`
+  )
+    failures.push(`${redirect} must be API_PUBLIC_ORIGIN/auth/oidc/${provider}/callback`);
+}
 if (
   api.get('AUTH_OIDC_INSECURE_LOOPBACK_COOKIES') &&
   api.get('AUTH_OIDC_INSECURE_LOOPBACK_COOKIES') !== 'false'

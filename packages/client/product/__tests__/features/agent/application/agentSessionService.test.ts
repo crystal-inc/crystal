@@ -1558,3 +1558,36 @@ it('publishes background project changes to readers of the same captured documen
     service.dispose();
   }
 });
+
+it('waits for the original document before reading its hosted chat catalogue', async () => {
+  const h = setup();
+  h.service.dispose();
+  let release!: () => void;
+  const waitForDocument = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  const service = createAgentSessionService({
+    api: { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>,
+    connectDevice: async () => connected,
+    waitForDocument,
+    getAuthorization: async () => ({
+      credential: 'c',
+      credentials: 'include',
+      headers: {},
+    }),
+    uploadBaseUrl: '',
+  });
+  try {
+    const pending = service.listSessions('d1');
+    await vi.waitFor(() => expect(waitForDocument).toHaveBeenCalledWith('d1'));
+    expect(h.agent.listSessions).not.toHaveBeenCalled();
+    release();
+    expect(await pending).toEqual([summary]);
+    expect(h.agent.listSessions).toHaveBeenCalledOnce();
+  } finally {
+    service.dispose();
+  }
+});

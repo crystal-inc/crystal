@@ -12,6 +12,7 @@ export type Route =
       libraryId?: string;
     }
   | { screen: 'drafts'; libraryId?: string }
+  | { screen: 'recents'; libraryId?: string }
   | { screen: 'shared-with-me'; libraryId?: string }
   | { screen: 'favorites'; libraryId?: string }
   | { screen: 'resource-trash'; libraryId?: string }
@@ -66,6 +67,7 @@ export type SettingsReturnRoute = Extract<
       | 'team'
       | 'team-settings'
       | 'drafts'
+      | 'recents'
       | 'shared-with-me'
       | 'favorites'
       | 'resource-trash';
@@ -113,6 +115,7 @@ export type DashboardRoute = Extract<
       | 'team'
       | 'team-settings'
       | 'drafts'
+      | 'recents'
       | 'shared-with-me'
       | 'favorites'
       | 'resource-trash';
@@ -142,6 +145,7 @@ const tokenPath = (path: string, token: string | null): string =>
 
 const routePatterns: RoutePattern[] = [
   exact('/drafts', { screen: 'drafts' }),
+  exact('/recents', { screen: 'recents' }),
   exact('/shared-with-me', { screen: 'shared-with-me' }),
   exact('/favorites', { screen: 'favorites' }),
   exact('/trash', { screen: 'resource-trash' }),
@@ -239,7 +243,7 @@ export function parseRoute(
   if (path === '/local' || path.startsWith('/local/')) {
     try {
       const collection =
-        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})\/(drafts|favorites|trash|shared-with-me)$/.exec(
+        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})\/(drafts|recents|favorites|trash|shared-with-me)$/.exec(
           path,
         );
       if (collection)
@@ -247,7 +251,11 @@ export function parseRoute(
           screen:
             collection[2] === 'trash'
               ? 'resource-trash'
-              : (collection[2] as 'drafts' | 'favorites' | 'shared-with-me'),
+              : (collection[2] as
+                  | 'drafts'
+                  | 'recents'
+                  | 'favorites'
+                  | 'shared-with-me'),
           libraryId: collection[1],
         };
       const team =
@@ -335,6 +343,8 @@ export function routeToPath(route: Route): string {
       return `/teams/${encodeURIComponent(route.teamId)}/settings/${encodeURIComponent(route.section)}`;
     case 'drafts':
       return '/drafts';
+    case 'recents':
+      return '/recents';
     case 'shared-with-me':
       return '/shared-with-me';
     case 'favorites':

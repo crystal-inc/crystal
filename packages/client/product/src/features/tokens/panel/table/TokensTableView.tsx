@@ -24,10 +24,12 @@ export function TokensTableView({
     panelView.columns.kind === 'themes'
       ? panelView.columns.groupId
       : (available[0]?.id ?? null);
+  // Inset by the header's own 12px so the hairlines span the search field's
+  // width and the cell text lands on its placeholder's line.
   return (
     <section
       aria-label='Token table'
-      className='flex min-h-0 min-w-0 flex-1 flex-col overflow-auto pb-3'
+      className='flex min-h-0 min-w-0 flex-1 flex-col overflow-auto px-3 pb-3'
     >
       <ThemeColumnsTable groupId={groupId} query={query} editor={editor} />
     </section>

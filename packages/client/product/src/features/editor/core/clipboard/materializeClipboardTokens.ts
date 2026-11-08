@@ -1,3 +1,4 @@
+import { toPropertySourceTokenSnapshot } from '@repo/workspace';
 import { cloneCanonicalJson } from '@repo/shared';
 import {
   cloneNode,
@@ -46,12 +47,7 @@ export function materializeClipboardTokens(
 
   let preparedSnapshot: PropertySourceTokenSnapshot | undefined;
   const tokenSnapshot = (): PropertySourceTokenSnapshot =>
-    (preparedSnapshot ??= {
-      values: new Map(
-        [...snapshot.flatContext].map(([path, token]) => [path, token.value]),
-      ),
-      enabledPaths: snapshot.enabledPaths,
-    });
+    (preparedSnapshot ??= toPropertySourceTokenSnapshot(snapshot));
   let node = cloneNode(source, 'independent');
   const preparedComposites = new Set<string>();
   const resolvedTextFields = new Set<string>();

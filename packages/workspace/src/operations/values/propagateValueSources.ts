@@ -368,12 +368,7 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
       sceneTarget: address.sceneTarget,
       bindingTarget: propertyTarget,
       authoredSource: source.source,
-      tokenSnapshot: {
-        values: new Map(
-          [...snapshot.flatContext].map(([path, token]) => [path, token.value]),
-        ),
-        enabledPaths: snapshot.enabledPaths,
-      },
+      tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
       environment: { baseFontSize: store.getBaseFontSize() },
       ...(currentNode ? { currentNode } : {}),
       ...(source.modifier === undefined ? {} : { modifier: source.modifier }),

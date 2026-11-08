@@ -261,7 +261,7 @@ function SpacePane({
               className={paneTabActionClassName}
               onClick={() => editor.addSpaceTab(paneId)}
             >
-              <Plus size={15} aria-hidden='true' />
+              <Plus size={13} aria-hidden='true' />
             </button>
             {canSplit ? (
               <button
@@ -308,7 +308,7 @@ function SpacePane({
           data-panel-space-tab-slot
           aria-hidden='true'
           hidden
-          className='invisible h-7 max-w-48 shrink-0 truncate px-[30px] text-label font-medium'
+          className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
         />
       </PaneTabs>
       <div

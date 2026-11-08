@@ -64,7 +64,7 @@ function manifest(
   return {
     workspaceId,
     preset: 'workspace-card-v1',
-    rendererVersion: '6:dark',
+    rendererVersion: '8:dark',
     width: 960,
     height: 600,
     targetRevision: 'revision',
@@ -146,7 +146,7 @@ afterEach(() => {
 describe('WorkspacePreview', () => {
   it.each([
     ['light', 'rgb(255, 255, 255)'],
-    ['dark', 'rgb(16, 16, 16)'],
+    ['dark', 'rgb(42, 42, 42)'],
   ] as const)(
     'uses the %s preview background while loading',
     (theme, background) => {

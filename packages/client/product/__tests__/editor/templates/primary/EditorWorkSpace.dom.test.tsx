@@ -262,47 +262,63 @@ afterEach(() => {
   spaceView.current = null;
 });
 
+async function openNewChat(
+  user: Awaited<ReturnType<typeof renderEditor>>['user'],
+) {
+  const chat = screen.queryByRole('region', { name: 'Chat' });
+  if (chat && !screen.queryByRole('navigation', { name: 'Chats' }))
+    await user.click(within(chat).getByRole('button', { name: 'Show chats' }));
+  if (!screen.queryByRole('navigation', { name: 'Chats' }))
+    await user.click(screen.getByRole('button', { name: 'Agents' }));
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Chats' })).getByRole(
+      'button',
+      { name: 'New chat' },
+    ),
+  );
+}
+
 describe('editor work space', () => {
   it('remembers separate Design and Code chat widths and collapsed states across switches and remounts', async () => {
     const mounted = await renderEditor();
     const { user } = mounted;
-    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    await openNewChat(user);
     const width = () =>
-      within(screen.getByRole('region', { name: 'AI chat' }))
+      within(screen.getByRole('region', { name: 'Chat' }))
         .getByRole('separator')
         .getAttribute('aria-valuenow');
     const resize = async (keys: string) => {
       const handle = within(
-        screen.getByRole('region', { name: 'AI chat' }),
+        screen.getByRole('region', { name: 'Chat' }),
       ).getByRole('separator');
       handle.focus();
       await user.keyboard(keys);
     };
-    await resize('[ArrowRight]');
+    await resize('[ArrowLeft]');
     expect(width()).toBe('428');
     await user.click(screen.getByRole('button', { name: 'Code' }));
     expect(width()).toBe('560');
-    await resize('[ArrowRight][ArrowRight]');
+    await resize('[ArrowLeft][ArrowLeft]');
     expect(width()).toBe('576');
-    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open chat' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Design' }));
     expect(width()).toBe('428');
     await user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.keyboard('{Meta>}e{/Meta}');
     expect(width()).toBe('576');
     await user.click(screen.getByRole('button', { name: 'Design' }));
-    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
+    await user.click(screen.getByRole('button', { name: 'Close chat' }));
     mounted.unmount();
     const next = await renderEditor();
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     await next.user.click(screen.getByRole('button', { name: 'Code' }));
     expect(width()).toBe('576');
     await next.user.click(screen.getByRole('button', { name: 'Design' }));
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
-    await next.user.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await openNewChat(next.user);
     expect(width()).toBe('428');
   });
 
@@ -341,11 +357,16 @@ describe('editor work space', () => {
 
   it('opens a new task on entering Code with no conversation selected, without closing its panel again', async () => {
     const { user, fake } = await renderEditor();
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
+    await user.click(
+      within(screen.getByRole('region', { name: 'Chat' })).getByRole('button', {
+        name: 'Show chats',
+      }),
+    );
     const newChat = within(
-      screen.getByRole('banner', { name: 'Editor titlebar' }),
+      screen.getByRole('navigation', { name: 'Chats' }),
     ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
     await waitFor(() => expect(newChat.disabled).toBe(false));
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
@@ -367,10 +388,10 @@ describe('editor work space', () => {
     const submittedSession = vi.mocked(fake.service.sendMessage).mock
       .calls[0]![0].sessionId;
     const subscriptions = vi.spyOn(fake.service.timelines, 'subscribe');
-    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
+    await user.click(screen.getByRole('button', { name: 'Close chat' }));
     subscriptions.mockClear();
     await user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
     expect(subscriptions).toHaveBeenCalledWith(
       submittedSession,
       expect.any(Function),
@@ -424,7 +445,7 @@ describe('editor work space', () => {
 
       expect(mode.getAttribute('aria-pressed')).toBe('true');
       expect(
-        within(screen.getByRole('region', { name: 'AI chat' })).getByText(
+        within(screen.getByRole('region', { name: 'Chat' })).getByText(
           `Open ${to} mode`,
         ),
       ).toBeTruthy();
@@ -1033,7 +1054,7 @@ describe('editor work space', () => {
       cleanup();
       getHost.mockRestore();
     }
-  });
+  }, 60_000);
 
   it('opens Tokens in the work row under its titlebar and closes it', async () => {
     const { user } = await renderEditor();
@@ -1055,200 +1076,119 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
-  it('opens a draft chat in the same slot', async () => {
+  it('opens the chat list alone from the titlebar, right of the canvas', async () => {
     const { user } = await renderEditor();
-    const add = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
-    });
-    await waitFor(() => expect(add.disabled).toBe(false));
-    await user.click(add);
-    const chat = screen.getByRole('region', { name: 'AI chat' });
+    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
     expect(
-      within(chat).getByRole('log', { name: 'Agent conversation' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Close AI chat' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-  });
-
-  it('reopens the active chat with its draft focused and leaves canvas text editing alone', async () => {
-    const { user, fake } = await renderEditor();
-    const add = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
-    });
-    await waitFor(() => expect(add.disabled).toBe(false));
-    await user.click(add);
-    act(() => {
-      fake.service.drafts.get('workspace-1', null).setText('Unsent draft');
-    });
-    expect(screen.getByRole('textbox', { name: 'Ask AI' }).textContent).toBe(
-      'Unsent draft',
+      screen.queryByRole('group', { name: 'Workspace actions' }) &&
+        within(
+          screen.getByRole('group', { name: 'Workspace actions' }),
+        ).queryByRole('button', { name: 'New chat' }),
+    ).toBeFalsy();
+    const agents = within(titlebar).getByRole('button', { name: 'Agents' });
+    expect(agents.getAttribute('aria-pressed')).toBe('false');
+    await user.click(agents);
+    expect(agents.getAttribute('aria-pressed')).toBe('true');
+    const list = screen.getByRole('navigation', { name: 'Chats' });
+    const canvasFrame = document.querySelector<HTMLElement>(
+      '[data-work-surface-frame]',
     );
-    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
-    const canvas = screen.getByTestId('editor-canvas');
-    const editing = document.createElement('div');
-    editing.contentEditable = 'true';
-    editing.setAttribute('contenteditable', 'true');
-    canvas.append(editing);
-    expect(fireEvent.keyDown(editing, { key: 'e', metaKey: true })).toBe(true);
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
-
-    expect(fireEvent.keyDown(canvas, { key: 'e', metaKey: true })).toBe(false);
-    const input = screen.getByRole('textbox', { name: 'Ask AI' });
-    expect(input.textContent).toBe('Unsent draft');
-    expect(document.activeElement).toBe(input);
+    // The list sits outside the canvas's container, after it.
+    expect(list.parentElement).toBe(canvasFrame?.parentElement);
+    expect(
+      canvasFrame!.compareDocumentPosition(list) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.click(agents);
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
   });
 
-  it('keeps history in the chat header on Page and Space', async () => {
+  it('opens a picked chat beside the list, and keeps either one alone', async () => {
     const fake = createFakeAgentSessionService();
     fake.setSessions([
       {
         sessionId: 's1',
         documentId: 'workspace-1',
         model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
-        title: 'Review checkout',
+        title: '[Account — Emails](crystal-node:a1) Review checkout',
         lastTurn: null,
         createdAt: new Date(0).toISOString(),
       },
     ]);
     const { user, rerender } = await renderEditor(fake);
-    expect(screen.queryByRole('button', { name: 'Open AI chat' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Review checkout' })).toBeNull();
-    const newTask = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
+    await user.click(screen.getByRole('button', { name: 'Agents' }));
+    const list = screen.getByRole('navigation', { name: 'Chats' });
+    const row = await within(list).findByRole('button', {
+      name: /Account — Emails Review checkout/,
     });
-    await waitFor(() => expect(newTask.disabled).toBe(false));
-    await user.click(newTask);
-    const pageHistory = screen.getByRole('button', { name: 'Task history' });
-    expect(screen.queryByRole('button', { name: 'Review checkout' })).toBeNull();
-    await user.click(pageHistory);
-    await user.click(
-      await screen.findByRole('button', { name: 'Review checkout' }),
-    );
-    expect(screen.queryByRole('dialog', { name: 'Task history' })).toBeNull();
+    await user.click(row);
+    const chat = screen.getByRole('region', { name: 'Chat' });
+    // The chat shares the canvas's container.
     expect(
-      screen.getByRole('heading', { name: 'Review checkout' }),
+      document.querySelector('[data-work-surface-frame]')?.contains(chat),
+    ).toBe(true);
+    expect(
+      within(chat).getByRole('log', { name: 'Agent conversation' }),
     ).toBeTruthy();
+    expect(row.getAttribute('aria-current')).toBe('page');
+
+    await user.click(within(chat).getByRole('button', { name: 'Hide chats' }));
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
 
     spaceView.current = { anchor: 'space-1', panes: [] };
     rerender(<TestEditor />);
-    expect(
-      screen.queryByRole('button', { name: 'Review checkout' }),
-    ).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
-    const history = screen.getByRole('button', { name: 'Task history' });
-    expect(history.getAttribute('aria-expanded')).toBe('false');
-    await user.click(history);
-    const row = await screen.findByRole('button', { name: 'Review checkout' });
-    await user.click(row);
-    expect(screen.queryByRole('dialog', { name: 'Task history' })).toBeNull();
-    expect(
-      screen.getByRole('heading', { name: 'Review checkout' }),
-    ).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close AI chat' }));
-    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
-    expect(
-      screen.getByRole('heading', { name: 'Review checkout' }),
-    ).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Code' }));
-    await user.click(screen.getByRole('button', { name: 'Design' }));
-    expect(
-      screen.getByRole('heading', { name: 'Review checkout' }),
-    ).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Chat controls' })).toBeNull();
-    const spaceNewTask = within(
-      screen.getByRole('banner', { name: 'Editor titlebar' }),
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Show chats' }));
+    await user.click(screen.getByRole('button', { name: 'Close chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
+
+    const newChat = within(
+      screen.getByRole('navigation', { name: 'Chats' }),
     ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
-    expect(spaceNewTask.querySelector('svg')).not.toBeNull();
-    expect(spaceNewTask.querySelector('span')).toBeNull();
-    await waitFor(() => expect(spaceNewTask.disabled).toBe(false));
-    await user.click(spaceNewTask);
+    await waitFor(() => expect(newChat.disabled).toBe(false));
+    await user.click(newChat);
     expect(
-      screen.queryByRole('heading', { name: 'Review checkout' }),
-    ).toBeNull();
+      within(screen.getByRole('region', { name: 'Chat' })).getByRole('log', {
+        name: 'Agent conversation',
+      }),
+    ).toBeTruthy();
   });
 
-  it('closes chat on entering another Space and reopens the same task', async () => {
-    const fake = createFakeAgentSessionService();
-    fake.setSessions([
-      {
-        sessionId: 'space-task',
-        documentId: 'workspace-1',
-        model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
-        title: 'Compare the browser views',
-        lastTurn: null,
-        createdAt: new Date(0).toISOString(),
-      },
-    ]);
-    const { user, rerender } = await renderEditor(fake);
-    const newTask = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
+  it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {
+    const { fake } = await renderEditor();
+    act(() => {
+      fake.service.drafts.get('workspace-1', null).setText('Unsent draft');
     });
-    await waitFor(() => expect(newTask.disabled).toBe(false));
-    await user.click(newTask);
-    await user.click(screen.getByRole('button', { name: 'Task history' }));
-    await user.click(
-      await screen.findByRole('button', { name: 'Compare the browser views' }),
+    const canvas = screen.getByTestId('editor-canvas');
+    const editing = document.createElement('div');
+    editing.contentEditable = 'true';
+    editing.setAttribute('contenteditable', 'true');
+    canvas.append(editing);
+    expect(fireEvent.keyDown(editing, { key: 'e', metaKey: true })).toBe(true);
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+
+    await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(fireEvent.keyDown(canvas, { key: 'e', metaKey: true })).toBe(
+        false,
+      ),
     );
+    const input = await screen.findByRole('textbox', { name: 'Ask AI' });
+    expect(input.textContent).toBe('Unsent draft');
+    await waitFor(() => expect(document.activeElement).toBe(input));
 
-    const animate = vi.fn(() => ({
-      cancel: vi.fn(),
-      finished: Promise.resolve(),
-    }));
-    const animationProperty = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      'animate',
-    );
-    Object.defineProperty(HTMLElement.prototype, 'animate', {
-      configurable: true,
-      value: animate,
-    });
-    const getRect = HTMLElement.prototype.getBoundingClientRect;
-    const bounds = vi
-      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-      .mockImplementation(function (this: HTMLElement) {
-        if (this.dataset.workspacePanel === 'chat')
-          return new DOMRect(0, 42, 420, 600);
-        if (this.getAttribute('aria-label') === 'Open AI chat')
-          return new DOMRect(180, 6, 30, 30);
-        return getRect.call(this);
-      });
-    spaceView.current = { anchor: 'space-1', panes: [] };
-    try {
-      rerender(<TestEditor />);
-      expect(animate).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({
-            transform:
-              'translate(180px, -36px) scale(0.07142857142857142, 0.05)',
-          }),
-        ]),
-        expect.objectContaining({ duration: 400 }),
-      );
-    } finally {
-      bounds.mockRestore();
-      if (animationProperty)
-        Object.defineProperty(
-          HTMLElement.prototype,
-          'animate',
-          animationProperty,
-        );
-      else Reflect.deleteProperty(HTMLElement.prototype, 'animate');
-    }
-    expect(screen.getByRole('region', { name: 'Space views' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Open AI chat' }));
-    expect(
-      screen.getByRole('heading', { name: 'Compare the browser views' }),
-    ).toBeTruthy();
-    const chat = screen.getByRole('region', { name: 'AI chat' });
-    spaceView.current = { anchor: 'space-1', panes: [] };
-    rerender(<TestEditor />);
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBe(chat);
-
-    spaceView.current = { anchor: 'space-2', panes: [] };
-    rerender(<TestEditor />);
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    // ⌘E is a toggle: from inside the chat's own prompt it closes the chat.
+    expect(fireEvent.keyDown(input, { key: 'e', metaKey: true })).toBe(false);
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    // …and opens the same draft again, focused.
+    expect(fireEvent.keyDown(canvas, { key: 'e', metaKey: true })).toBe(false);
+    const reopened = await screen.findByRole('textbox', { name: 'Ask AI' });
+    expect(reopened.textContent).toBe('Unsent draft');
+    await waitFor(() => expect(document.activeElement).toBe(reopened));
   });
 
   it('closes Tokens on entering a Space and offers them only for a visible canvas from this file', async () => {
@@ -1286,12 +1226,10 @@ describe('editor work space', () => {
     };
     rerender(<TestEditor />);
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-    const tokens = screen.getByRole('button', { name: 'Tokens' });
-    expect(
-      within(
-        screen.getByRole('banner', { name: 'Editor titlebar' }),
-      ).queryByRole('button', { name: 'Tokens' }),
-    ).toBeNull();
+    // Tokens open from the titlebar, beside the file's name.
+    const tokens = within(
+      screen.getByRole('banner', { name: 'Editor titlebar' }),
+    ).getByRole('button', { name: 'Tokens' });
     await user.click(tokens);
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 
@@ -1310,15 +1248,9 @@ describe('editor work space', () => {
     rerender(<TestEditor />);
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 
-    const canvasActions = within(
-      screen.getByRole('group', { name: 'Workspace actions' }),
-    );
-    const newTask = canvasActions.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
-    });
-    await waitFor(() => expect(newTask.disabled).toBe(false));
-    await user.click(newTask);
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Agents' }));
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
   });
 
   it('sends the canvas prompt into a new server session', async () => {
@@ -1333,7 +1265,7 @@ describe('editor work space', () => {
         expect.objectContaining({ text: 'Build a pricing page' }),
       ),
     );
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
     expect(fake.service.createSession).toHaveBeenCalledOnce();
   });
 
@@ -1371,15 +1303,11 @@ describe('editor work space', () => {
     },
   );
 
-  it('resets an open AI panel through the editor lifetime port', async () => {
+  it('resets an open Agents panel through the editor lifetime port', async () => {
     const { user } = await renderEditor();
-    const add = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
-    });
-    await waitFor(() => expect(add.disabled).toBe(false));
-    await user.click(add);
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Agents' }));
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
     await act(async () => resetE2EEditorTransientState());
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
   });
 });

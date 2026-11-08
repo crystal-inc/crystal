@@ -22,6 +22,16 @@ import {
   CONTROL_TILE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from '@/shared/app-shell';
+import {
+  TOOLBAR_EDGE_GAP,
+  TOOLBAR_SURFACE_VERTICAL_INSET,
+} from '@/features/editor/ui/toolbar/metrics';
+
+/** The toolbar's height: its 40px controls plus the surface's inset. */
+const TOOLBAR_HEIGHT = 40 + 2 * TOOLBAR_SURFACE_VERTICAL_INSET;
+/** The zoom capsule's distance from the canvas's bottom, centred on the toolbar's row. */
+export const ZOOM_CAPSULE_BOTTOM =
+  TOOLBAR_EDGE_GAP + (TOOLBAR_HEIGHT - CONTROL_HEIGHT) / 2;
 
 interface CanvasInspectorTriggerProps {
   expanded: boolean;
@@ -66,18 +76,14 @@ export function CanvasInspectorTrigger({
 
 interface CanvasInspectorDisclosureOptions {
   content: InspectorContent;
-  panelCollapsed: boolean;
-  togglePanel(): void;
 }
 
 /**
- * Keeps document settings opt-in while preserving the regular persisted panel
- * behavior for paths, presets, and selected objects.
+ * Keeps document settings opt-in behind the Canvas trigger. A selection's
+ * inspector is always shown: hiding the one panel on its own bought nothing.
  */
 export function useCanvasInspectorDisclosure({
   content,
-  panelCollapsed,
-  togglePanel,
 }: CanvasInspectorDisclosureOptions) {
   const [canvasRequested, setCanvasRequested] = useState(false);
   const showCanvasTrigger = content === 'default';
@@ -91,49 +97,25 @@ export function useCanvasInspectorDisclosure({
     if (content === 'default') setCanvasRequested(false);
   }
 
-  const collapsed = showCanvasTrigger ? !canvasRequested : panelCollapsed;
-
-  const openCanvas = () => {
-    setCanvasRequested(true);
-  };
+  const collapsed = showCanvasTrigger && !canvasRequested;
 
   const toggleCanvas = () => {
     if (!showCanvasTrigger) return;
-
-    if (collapsed) {
-      openCanvas();
-      return;
-    }
-
-    setCanvasRequested(false);
-  };
-
-  const toggleInspector = () => {
-    if (!showCanvasTrigger) {
-      togglePanel();
-      return;
-    }
-
-    if (collapsed) {
-      openCanvas();
-      return;
-    }
-
-    setCanvasRequested(false);
+    setCanvasRequested(collapsed);
   };
 
   return {
     collapsed,
     showCanvasTrigger,
     toggleCanvas,
-    toggleInspector,
+    toggleInspector: toggleCanvas,
   };
 }
 
 /**
- * Editor-only zoom capsule. AppShell owns the control-row position and the
- * adjacent panel toggle; zoom deliberately remains an explicit editor child
- * rather than becoming a shared shell default.
+ * Editor-only zoom capsule, in the canvas's bottom-right corner. Zoom
+ * deliberately remains an explicit editor child rather than becoming a shared
+ * shell default.
  */
 const subscribeWithoutSpace = () => () => {};
 
@@ -182,7 +164,7 @@ function CanvasZoomControl({ session }: { session?: CanvasSession }) {
         <Popover
           anchor={zoomTrigger}
           onClose={() => setZoomOpen(false)}
-          placement='bottom-end'
+          placement='top-end'
           gap={6}
           surface='bare'
         >

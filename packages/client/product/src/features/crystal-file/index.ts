@@ -10,7 +10,10 @@ export {
   type CrystalImportResult,
   type ImportCrystalFileOptions,
 } from './importCrystalFile';
-export { ImportCrystalButton } from './ImportCrystalButton';
+export {
+  CrystalImportOutcome,
+  ImportCrystalButton,
+} from './ImportCrystalButton';
 export { useImportCrystalFileMutation } from './mutations/useImportCrystalFileMutation';
 export { isCrystalFileName, useCrystalDropZone } from './useCrystalDropZone';
 export { useCrystalImport, type CrystalImporter } from './useCrystalImport';

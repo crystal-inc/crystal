@@ -42,8 +42,8 @@ export async function createConfirmedE2EAccount(
 ): Promise<ConfirmedE2EAccount> {
   const ui = teamsUi(driver);
   await ui.navigate('/auth/sign-up');
-  await ui.screen('Create your Crystal account');
-  await ui.fill('Name', credentials.email.split('@')[0]!);
+  await ui.screen('Create your account');
+  await ui.fill('Full name', credentials.email.split('@')[0]!);
   await ui.fill('Email', credentials.email);
   await ui.click('Create account');
   await ui.screen('Check your inbox');
@@ -77,10 +77,10 @@ export async function switchE2EAccount(
   await ui.activate(
     driver.$('//*[@role="menuitem"][normalize-space(.)="Sign out"]'),
   );
-  await ui.screen('Welcome to Crystal');
+  await ui.screen('Log in to Crystal');
   await ui.fill('Email', credentials.email);
   await ui.fill('Password', credentials.password);
-  await ui.click('Sign in');
+  await ui.click('Log in');
   await driver.waitUntil(
     async () => {
       const signed = nativeTeamsActor(driver)
@@ -215,10 +215,10 @@ export async function createTeamsOwner(
       (await ui.driver
         .$('[aria-label="Get started with Crystal"]')
         .isDisplayed()) ||
-      (await ui.driver.$('[aria-label="Welcome to Crystal"]').isDisplayed()),
+      (await ui.driver.$('[aria-label="Log in to Crystal"]').isDisplayed()),
     { timeout: TEAMS_TIMEOUT },
   );
-  if (await ui.driver.$('[aria-label="Welcome to Crystal"]').isDisplayed())
+  if (await ui.driver.$('[aria-label="Log in to Crystal"]').isDisplayed())
     await signInTeamsAccount(readE2EAccount(), ui.driver);
   await finishE2EOnboarding();
   await ui.click('Account menu');
@@ -227,7 +227,7 @@ export async function createTeamsOwner(
   );
   // The physical activation can finish before async session revocation. An
   // auth route requested while still authenticated is correctly resumed to '/'.
-  await ui.screen('Welcome to Crystal');
+  await ui.screen('Log in to Crystal');
   const id = randomUUID();
   return createConfirmedE2EAccount(
     credentials ?? {
@@ -297,7 +297,7 @@ export async function signInNativeTeams(
     await h.input.clickControl(input, { mustBeAimed: 'takes-focus' });
     await h.input.keyboard.type(value!);
   }
-  await nativeTeamsClick('Sign in');
+  await nativeTeamsClick('Log in');
   await finishNativeTeamsOnboarding();
 }
 
@@ -308,10 +308,10 @@ export async function signInTeamsAccount(
 ): Promise<void> {
   const ui = teamsUi(driver);
   await ui.navigate('/auth/sign-in');
-  await ui.screen('Welcome to Crystal');
+  await ui.screen('Log in to Crystal');
   await ui.fill('Email', credentials.email);
   await ui.fill('Password', credentials.password);
-  await ui.click('Sign in');
+  await ui.click('Log in');
   await finishE2EOnboarding(driver);
 }
 

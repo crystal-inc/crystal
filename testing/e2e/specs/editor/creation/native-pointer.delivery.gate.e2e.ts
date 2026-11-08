@@ -1,5 +1,8 @@
 import { browser, expect } from '@wdio/globals';
-import { skipPendingAccountOnboarding } from '../../../harness/core/lifecycle/onboarding.ts';
+import {
+  SKIP_ONBOARDING_CONTROL,
+  skipPendingAccountOnboarding,
+} from '../../../harness/core/lifecycle/onboarding.ts';
 
 import {
   E2E_WORKSPACE_LAUNCHER_NAME,
@@ -59,7 +62,7 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
   await browser.waitUntil(
     async () =>
       await browser.execute(
-        (candidateLabels: readonly string[]) => {
+        (candidateLabels: readonly string[], skipOnboardingLabel: string) => {
           const mountedLabels = new Set(
             Array.from(
               document.querySelectorAll<HTMLElement>('button'),
@@ -69,11 +72,12 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
             ]),
           );
           return (
-            document.querySelector('form[aria-label="Account onboarding"]') !==
-              null || candidateLabels.some((label) => mountedLabels.has(label))
+            mountedLabels.has(skipOnboardingLabel) ||
+            candidateLabels.some((label) => mountedLabels.has(label))
           );
         },
         [resetLabel, coldLabel],
+        SKIP_ONBOARDING_CONTROL,
       ),
     {
       timeout: 30_000,
@@ -83,9 +87,11 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
   );
   if (
     await browser.execute(
-      () =>
-        document.querySelector('form[aria-label="Account onboarding"]') !==
-        null,
+      (skipOnboardingLabel: string) =>
+        Array.from(document.querySelectorAll('button')).some(
+          (button) => button.textContent?.trim() === skipOnboardingLabel,
+        ),
+      SKIP_ONBOARDING_CONTROL,
     )
   ) {
     const harness = createHarness();

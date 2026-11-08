@@ -1,6 +1,7 @@
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import { createCacheScope } from '@repo/shared';
+import { WireFontIds } from './wireFontIds';
 
 /**
  * The wire id space + structure mirror the {@link DeltaSerializerV2} writes
@@ -20,17 +21,24 @@ export class DeltaWireRegistry {
   private readonly onRetire: ((nodeId: string) => void) | undefined;
   private readonly cacheScope = createCacheScope();
   private readonly assets: AssetRegistry | null;
+  /** The binding's font numbering, or a private one for a standalone serializer. */
+  private readonly fonts: WireFontIds;
 
-  constructor(onRetire?: (nodeId: string) => void, assets?: AssetRegistry) {
+  constructor(
+    onRetire?: (nodeId: string) => void,
+    assets?: AssetRegistry,
+    fonts?: WireFontIds,
+  ) {
     this.onRetire = onRetire;
     this.assets = assets ?? null;
+    const ownFonts = fonts === undefined;
+    this.fonts = fonts ?? new WireFontIds();
     this.cacheScope.own(() => {
       this.writingAssetSources = null;
       this.nextInternId = 1;
       this.nextAssetId = 1;
-      this.nextFontId = 1;
-      this.nextFontFaceId = 0x8000_0000;
       this.nextComponentPropDefId = 1;
+      if (ownFonts) this.fonts.dispose();
     });
   }
 
@@ -115,24 +123,6 @@ export class DeltaWireRegistry {
     await Promise.all([...sources].map((src) => assets.ensureLoaded(src)));
     return [...sources].every((src) => assets.has(src));
   }
-
-  /**
-   * `{family,weight,italic}` → fontId intern map for text spans (monotonic from
-   * 1). The fontId is the key `register_font` (A.4) keys its loaded face on, so
-   * — like `assetIds` — font identity outlives the node id space and is NOT
-   * reset by a bulk.
-   */
-  private readonly fontIds = this.cacheScope.map<string, number>();
-  private nextFontId = 1;
-
-  /**
-   * Physical subset-face ids. These never appear in scene deltas; they only
-   * distinguish the byte buffers attached to one logical `fontId`. The high
-   * half of u32 is reserved for them so a subset id can never accidentally
-   * equal its logical family id (canonical faces deliberately use that equality).
-   */
-  private readonly fontFaceIds = this.cacheScope.map<string, number>();
-  private nextFontFaceId = 0x8000_0000;
 
   /**
    * `componentPropertyDef.id` (string) → interned u32 for the componentProps
@@ -256,17 +246,12 @@ export class DeltaWireRegistry {
   }
 
   /**
-   * Intern a `{family,weight,italic}` font tuple, assigning a fresh monotonic
-   * fontId on first sight. Like `assetIdFor`, NOT reset by a bulk — font
-   * identity (what `register_font` keys on) outlives the node id space.
+   * The wire fontId of a `{family,weight,italic}` tuple. NOT reset by a bulk —
+   * font identity (what `register_font` keys on) belongs to the render-core
+   * binding and outlives every page's node id space (see `WireFontIds`).
    */
   fontIdFor(family: string, weight: number, italic: boolean): number {
-    const key = `${family}|${weight}|${italic ? 1 : 0}`;
-    const existing = this.fontIds.get(key);
-    if (existing !== undefined) return existing;
-    const id = this.nextFontId++;
-    this.fontIds.set(key, id);
-    return id;
+    return this.fonts.fontIdFor(family, weight, italic);
   }
 
   /**
@@ -279,14 +264,7 @@ export class DeltaWireRegistry {
     italic: boolean,
     subsetTag?: string,
   ): number {
-    const familyId = this.fontIdFor(family, weight, italic);
-    if (subsetTag === undefined) return familyId;
-    const key = `${family}|${weight}|${italic ? 1 : 0}|${subsetTag}`;
-    const existing = this.fontFaceIds.get(key);
-    if (existing !== undefined) return existing;
-    const id = this.nextFontFaceId++;
-    this.fontFaceIds.set(key, id);
-    return id;
+    return this.fonts.fontFaceIdFor(family, weight, italic, subsetTag);
   }
 
   /**

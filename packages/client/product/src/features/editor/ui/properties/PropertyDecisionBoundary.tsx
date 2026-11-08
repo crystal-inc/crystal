@@ -31,7 +31,10 @@ export function PropertyDecisionBoundary({
       disabled={disabled}
       aria-disabled={disabled || undefined}
       title={reason}
-      className='contents disabled:cursor-not-allowed disabled:opacity-50'
+      // `contents` keeps the controls in their grid, but a box-less element
+      // paints nothing — so its own opacity dims nothing. The disabled look is
+      // drawn on the controls it holds.
+      className='contents [&:disabled>*]:cursor-not-allowed [&:disabled>*]:opacity-50'
     >
       {children}
     </fieldset>

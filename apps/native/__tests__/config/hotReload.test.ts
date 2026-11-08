@@ -36,6 +36,13 @@ describe('development hot reload of shared workspace modules', () => {
       });
       try {
         await server.listen();
+        // chokidar turns `useFsEvents: false` into stat POLLING on macOS unless polling is
+        // refused explicitly; polling every module kept the dev server busy enough to time
+        // out the renderer's 11 MB WASM load.
+        expect(
+          (server.watcher as unknown as { options: { usePolling?: boolean } })
+            .options.usePolling,
+        ).toBe(false);
         const send = vi.spyOn(server.ws, 'send');
         expect((await server.transformRequest(url))?.code).toContain(
           'first-value',

@@ -1,9 +1,9 @@
 import { z } from 'zod/v4';
+import type { EditorMode } from '../code-mode/codeModePresentation';
 import { editorStorage, EDITOR_STORAGE_KEYS } from '../storage/editorStorage';
 
-/** A draft has no agent session until its first message is sent. */
+/** A draft has no agent session until its first message is sent. Tokens is an independent panel. */
 export type WorkSpaceView =
-  | { readonly kind: 'tokens' }
   | { readonly kind: 'chat'; readonly sessionId: string }
   | {
       readonly kind: 'new-chat';
@@ -14,33 +14,46 @@ export type WorkSpaceView =
 
 export interface WorkSpacePresentation {
   readonly documentKey: string;
-  readonly open: boolean;
   readonly documentId: string;
+  readonly mode: EditorMode;
+  readonly listOpen: boolean;
+  readonly chatOpen: boolean;
   readonly view: WorkSpaceView;
 }
 
-// Only the selected view is a preference; prompt recovery owns draft text.
 const storedView = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('tokens') }),
   z.object({ kind: z.literal('chat'), sessionId: z.string().min(1) }),
   z.object({ kind: z.literal('new-chat'), modelId: z.string().nullable() }),
 ]);
-const storageKey = (documentKey: string) =>
+const storedPanels = z.object({ listOpen: z.boolean(), chatOpen: z.boolean() });
+const viewKey = (documentKey: string) =>
   `${EDITOR_STORAGE_KEYS.workSpaceView}:${documentKey}`;
+const panelKey = (documentKey: string, mode: EditorMode) =>
+  `${EDITOR_STORAGE_KEYS.workSpaceView}:agents:${mode}:${documentKey}`;
 
-/** Saved choices win; a workspace without a choice starts in an empty chat. */
-export function restoreWorkSpaceView(
-  documentKey: string,
-  chatAvailable: boolean,
-): WorkSpaceView {
-  if (!chatAvailable) return { kind: 'tokens' };
+export function restoreWorkSpaceView(documentKey: string): WorkSpaceView {
   const result = storedView.safeParse(
-    editorStorage.get<unknown>(storageKey(documentKey), null),
+    editorStorage.get<unknown>(viewKey(documentKey), null),
   );
   return result.success ? result.data : { kind: 'new-chat', modelId: null };
 }
 
-/** Publish and persist one generation, so stale async completions cannot save another view. */
+export function restoreAgentsPanels(
+  documentKey: string,
+  mode: EditorMode,
+  available: boolean,
+  initiallyOpen = false,
+) {
+  if (!available) return { listOpen: false, chatOpen: false };
+  const result = storedPanels.safeParse(
+    editorStorage.get<unknown>(panelKey(documentKey, mode), null),
+  );
+  return result.success
+    ? result.data
+    : { listOpen: false, chatOpen: initiallyOpen };
+}
+
+/** Publish and persist one generation; abandoned launches cannot replace a newer panel choice. */
 export function createWorkSpacePresentation(initial: WorkSpacePresentation) {
   let current = initial;
   const listeners = new Set<() => void>();
@@ -62,11 +75,21 @@ export function createWorkSpacePresentation(initial: WorkSpacePresentation) {
       const viewChanged =
         value.documentKey !== current.documentKey ||
         value.view !== current.view;
+      const panelsChanged =
+        value.documentKey !== current.documentKey ||
+        value.mode !== current.mode ||
+        value.chatOpen !== current.chatOpen ||
+        value.listOpen !== current.listOpen;
       current = value;
       if (viewChanged)
         editorStorage.set(
-          storageKey(value.documentKey),
+          viewKey(value.documentKey),
           storedView.parse(value.view),
+        );
+      if (panelsChanged)
+        editorStorage.set(
+          panelKey(value.documentKey, value.mode),
+          storedPanels.parse(value),
         );
       for (const listener of listeners) listener();
     },

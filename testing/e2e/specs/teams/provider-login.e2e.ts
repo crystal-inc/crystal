@@ -38,11 +38,11 @@ async function signOut(driver: TeamsBrowser) {
   await ui.activate(
     driver.$('//*[@role="menuitem"][normalize-space(.)="Sign out"]'),
   );
-  await ui.screen('Welcome to Crystal');
+  await ui.screen('Log in to Crystal');
 }
 async function providerLogin(driver: TeamsBrowser) {
   const ui = teamsUi(driver);
-  await ui.screen('Welcome to Crystal');
+  await ui.screen('Log in to Crystal');
   const opener = await driver.getWindowHandle();
   const before = await driver.getWindowHandles();
   await ui.click('Continue with local');

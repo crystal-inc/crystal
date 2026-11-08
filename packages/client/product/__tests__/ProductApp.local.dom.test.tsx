@@ -159,7 +159,7 @@ it('Free acquires device integrations before rendering a local editor', async ()
   window.history.pushState(null, '', '/settings/profile');
   fireEvent.popState(window);
   await screen.findByText('Your files are stored on this device.');
-  expect(accountRpc.get).not.toHaveBeenCalled();
+  expect(accountRpc.get).toHaveBeenCalledOnce();
   expect(accountRpc.record).not.toHaveBeenCalled();
   expect(profile).not.toHaveBeenCalled();
   expect(productRequests).toEqual([]);
@@ -210,7 +210,7 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
       })),
     },
   };
-  window.history.replaceState(null, '', '/settings/profile');
+  window.history.replaceState(null, '', '/settings/agents');
   render(
     <ProductApp
       composition={{
@@ -225,16 +225,74 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
       }}
     />,
   );
-  const nav = await screen.findByRole('navigation', {
-    name: 'Settings navigation',
-  });
-  await userEvent.click(within(nav).getByRole('button', { name: 'Agents' }));
   expect(window.location.pathname).toBe('/settings/agents');
   const agents = await screen.findByRole('region', { name: 'Agents' });
   expect(
-    within(agents).getByText('Connect your accounts to use agents in Crystal.'),
+    within(agents).getByText(
+      'Agents run on your Mac with your own account. Connect them to use them in Crystal.',
+    ),
   ).toBeTruthy();
   expect(screen.queryByText(/requires full access/i)).toBeNull();
+});
+
+it("opens the signed-in account's own library when the address names another account's", async () => {
+  // Signing in as another account on this Mac keeps the address of the last
+  // account's library. That library is fine — it just is not this account's —
+  // so this is never the "could not be opened" recovery screen.
+  const lib = localLibraryFixture('own-library');
+  const host = platform.getClientHost();
+  const open = lib.host.open;
+  const opened: (string | undefined)[] = [];
+  vi.spyOn(platform, 'getClientHost').mockReturnValue({
+    ...host,
+    localLibrary: {
+      ...lib.host,
+      open: async (accountId, libraryId) => {
+        opened.push(libraryId);
+        if (libraryId === 'another-accounts-library')
+          throw { code: 'FOREIGN_LIBRARY', outcome: 'not-committed' };
+        return open(accountId, libraryId);
+      },
+    },
+  });
+  const base = signedInProductAuth();
+  const auth = {
+    ...base,
+    access: {
+      read: async () => ({
+        schemaVersion: 1 as const,
+        userId: 'test-user',
+        edition: 'free' as const,
+        revision: '1',
+      }),
+    },
+  };
+  window.history.replaceState(
+    null,
+    '',
+    '/local/libraries/another-accounts-library',
+  );
+  render(
+    <ProductApp
+      composition={{
+        screens: {},
+        auth,
+        createServices: (context) =>
+          createProductServices({
+            context,
+            session: auth.session,
+            localLibraryHost: platform.getClientHost().localLibrary,
+          }),
+      }}
+    />,
+  );
+  await waitFor(() =>
+    expect(opened).toEqual(['another-accounts-library', undefined]),
+  );
+  await screen.findByRole('navigation', { name: 'Dashboard navigation' });
+  expect(screen.queryByText(/couldn't be opened/i)).toBeNull();
+  // Home, without the other account's library in the address.
+  expect(window.location.pathname).toBe('/');
 });
 
 it('offers an unavailable-host path for a local account without native storage', async () => {

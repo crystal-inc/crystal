@@ -8,7 +8,11 @@ import {
   createPendingLocalRecovery,
   type PendingRecoveryPart,
 } from './features/local-library/pendingLocalRecovery';
-import { LocalLibraryOpenError } from './features/local-library/localLibraryOpenError';
+import {
+  ForeignLocalLibraryError,
+  LocalLibraryOpenError,
+  isForeignLibraryFailure,
+} from './features/local-library/localLibraryOpenError';
 import {
   createHostedCatalogScope,
   createResourceLinkContext,
@@ -284,9 +288,7 @@ export function createProductServices(options: {
     }
     const existing = captured && localAgentRequests.get(captured.signal);
     if (existing?.owner === owner) return existing.request;
-    const signal = captured
-      ? AbortSignal.any([owner, captured.signal])
-      : owner;
+    const signal = captured ? AbortSignal.any([owner, captured.signal]) : owner;
     const scoped = {
       async fetch(request: Request) {
         assertActive();
@@ -382,13 +384,15 @@ export function createProductServices(options: {
       const remembered = await options.localLibraryIdentity.read();
       signal?.throwIfAborted();
       assertActive();
-      if (remembered && remembered.accountId !== accountId)
-        throw new Error('Remembered local library belongs to another account');
-      libraryId = remembered?.libraryId;
+      // Another account's remembered library is simply not this account's: the
+      // host opens this account's own primary library instead.
+      if (remembered?.accountId === accountId) libraryId = remembered.libraryId;
     }
     const library = await localLibraryHost
       .open(accountId, libraryId)
       .catch((error) => {
+        if (isForeignLibraryFailure(error))
+          throw new ForeignLocalLibraryError(error);
         if (libraryId)
           throw new LocalLibraryOpenError(
             { kind: 'local', accountId, libraryId },

@@ -10,9 +10,9 @@ describe('E2E editor storage baseline', () => {
 
   it('forgets workspace panel width before the next mount', () => {
     editorStorage.set(EDITOR_STORAGE_KEYS.workSpaceWidth, 517);
-    editorStorage.set(EDITOR_STORAGE_KEYS.workSpaceCollapsed, false);
+    editorStorage.set(EDITOR_STORAGE_KEYS.tokensPanelCollapsed, false);
     editorStorage.set(EDITOR_STORAGE_KEYS.codeWorkSpaceWidth, 816);
-    editorStorage.set(EDITOR_STORAGE_KEYS.codeWorkSpaceCollapsed, true);
+    editorStorage.set(EDITOR_STORAGE_KEYS.agentsPanelWidth, 480);
 
     resetE2EEditorStorageBaseline();
 
@@ -20,13 +20,13 @@ describe('E2E editor storage baseline', () => {
       null,
     );
     expect(
-      editorStorage.get(EDITOR_STORAGE_KEYS.workSpaceCollapsed, null),
+      editorStorage.get(EDITOR_STORAGE_KEYS.tokensPanelCollapsed, null),
     ).toBeNull();
     expect(
       editorStorage.get(EDITOR_STORAGE_KEYS.codeWorkSpaceWidth, null),
     ).toBeNull();
     expect(
-      editorStorage.get(EDITOR_STORAGE_KEYS.codeWorkSpaceCollapsed, null),
+      editorStorage.get(EDITOR_STORAGE_KEYS.agentsPanelWidth, null),
     ).toBeNull();
   });
 });

@@ -106,6 +106,46 @@ for (const changes of [
     ])
       assert.ok(!result.stderr.includes(v));
   });
+const providers = {
+  AUTH_GOOGLE_CLIENT_ID: 'google-client',
+  AUTH_GOOGLE_CLIENT_SECRET: 'google-secret-fixture',
+  AUTH_GOOGLE_REDIRECT_URI: 'https://api.crystal.test/auth/oidc/google/callback',
+  AUTH_GITHUB_CLIENT_ID: 'github-client',
+  AUTH_GITHUB_CLIENT_SECRET: 'github-secret-fixture',
+  AUTH_GITHUB_REDIRECT_URI: 'https://api.crystal.test/auth/oidc/github/callback',
+  AUTH_APPLE_CLIENT_ID: 'test.crystal.signin',
+  AUTH_APPLE_TEAM_ID: 'TEAM123456',
+  AUTH_APPLE_KEY_ID: 'KEY1234567',
+  AUTH_APPLE_PRIVATE_KEY: 'apple-key-fixture',
+  AUTH_APPLE_REDIRECT_URI: 'https://api.crystal.test/auth/oidc/apple/callback',
+};
+test('hosted OVH accepts fully configured Google, GitHub and Apple sign-in', () => {
+  assert.equal(check(providers).status, 0);
+});
+for (const changes of [
+  { ...providers, AUTH_GOOGLE_CLIENT_SECRET: undefined },
+  { ...providers, AUTH_GITHUB_CLIENT_SECRET: undefined },
+  { ...providers, AUTH_APPLE_PRIVATE_KEY: undefined },
+  { ...providers, AUTH_APPLE_TEAM_ID: undefined },
+  {
+    ...providers,
+    AUTH_GOOGLE_REDIRECT_URI: 'https://other.crystal.test/auth/oidc/google/callback',
+  },
+  {
+    ...providers,
+    AUTH_APPLE_REDIRECT_URI: 'https://api.crystal.test/auth/oidc/github/callback',
+  },
+])
+  test(`incomplete provider ${Object.entries(changes).find(([key, value]) => value !== providers[key])?.[0]}`, () => {
+    const result = check(changes);
+    assert.equal(result.status, 1);
+    for (const secret of [
+      providers.AUTH_GOOGLE_CLIENT_SECRET,
+      providers.AUTH_GITHUB_CLIENT_SECRET,
+      providers.AUTH_APPLE_PRIVATE_KEY,
+    ])
+      assert.ok(!result.stderr.includes(secret));
+  });
 test('a registration allowlist entry may name a whole domain', () => {
   assert.equal(
     check({ AUTH_REGISTRATION_ALLOWED_EMAILS: '@crystal.test,one@other.test' })
