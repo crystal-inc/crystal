@@ -34,9 +34,15 @@ export interface ImportWebPageDeps {
   location: WorkspaceLocation;
   generateId?: () => string;
   now?: () => number;
-  /** Capture a URL → full capture result. Defaults to the oRPC capture client. */
-  render?: (url: string) => Promise<CaptureResult>;
+  /** Capture a URL. Defaults to the oRPC capture client; a device that captures pages itself
+   *  passes its own (`nativeWebLayersRender`). */
+  render?: (url: string) => Promise<WebLayersCapture>;
 }
+
+/** What an import needs from a capture: the layer tree and what the capture warns about. */
+export type WebLayersCapture = Pick<CaptureResult, 'layerTree'> & {
+  readonly warnings: readonly { readonly message: string }[];
+};
 
 export interface ImportWebPageResult {
   committed?: CommittedWorkspace;

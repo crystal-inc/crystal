@@ -39,10 +39,13 @@ export type Route =
   // `notice` rides in memory only, like `check-inbox`'s address: it is what the reset screen hands
   // over on success, and a reload of the sign-in page has nothing left to announce.
   | { screen: 'sign-in'; notice?: 'password-changed' }
-  | { screen: 'sign-up' }
+  // What the form held, handed back by "Change it" on check-inbox, in memory only for the same
+  // reason as check-inbox's address.
+  | { screen: 'sign-up'; name?: string; email?: string }
   // The address rides in memory only, handed over by an in-app navigation right after sign-up —
-  // an address in the URL would land in history, logs and `Referer`. A cold load has none.
-  | { screen: 'check-inbox'; email?: string }
+  // an address in the URL would land in history, logs and `Referer`. A cold load has none. The
+  // name rides along so "Change it" can hand the form back filled in.
+  | { screen: 'check-inbox'; email?: string; name?: string }
   // The mailed links open these two pages with the token in the QUERY; the server builds them
   // from `API_PUBLIC_ORIGIN` and these canonical paths.
   // `null` is a truncated or hand-typed link: the screen says so instead of sending a request

@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { ORPCError } from '@orpc/client';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type {
@@ -63,6 +64,7 @@ function agentApi(models: AgentSessionModelOption[]) {
     createSession: vi.fn(async () => localSummary),
     sendMessage: vi.fn(async () => ({ turnId: 'turn-1' })),
     cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
+    pauseTurn: vi.fn(async () => ({ result: 'requested' as const })),
     events,
     eventsMany: fakeAgentEventsMany(events),
   };
@@ -264,6 +266,32 @@ it('first hosted capture preserves the local conversation and its pending Stop',
     expect(h.local.cancelTurn).toHaveBeenCalledTimes(2);
     expect(h.hosted.cancelTurn).not.toHaveBeenCalled();
     expect(h.local.sendMessage).toHaveBeenCalledOnce();
+  } finally {
+    h.service.dispose();
+  }
+});
+
+it.each([
+  ['a helper without pause', new ORPCError('NOT_FOUND')],
+  ['a helper that refuses pause', new ORPCError('AGENT_INPUT_INVALID')],
+])('Stop cancels the turn when %s answers the pause', async (_name, refusal) => {
+  const h = setup();
+  try {
+    await h.service.createSession({
+      documentId: 'local-doc',
+      model: deviceModel,
+    });
+    await h.service.sendMessage({
+      documentId: 'local-doc',
+      sessionId: 'local-session',
+      text: 'Original prompt',
+      editorContext: { pageId: null, selectedIds: [] },
+    });
+    h.local.pauseTurn.mockRejectedValueOnce(refusal);
+    await expect(h.service.pauseTurn!('turn-1')).resolves.toBe('requested');
+    expect(h.local.pauseTurn).toHaveBeenCalledOnce();
+    expect(h.local.cancelTurn).toHaveBeenCalledWith({ turnId: 'turn-1' });
+    expect(h.service.isStopping('turn-1')).toBe(true);
   } finally {
     h.service.dispose();
   }
