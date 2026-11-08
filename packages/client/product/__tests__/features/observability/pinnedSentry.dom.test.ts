@@ -1,0 +1,214 @@
+import { expect, it, vi } from 'vitest';
+import { createBrowserObservability } from '@/features/observability/createBrowserObservability';
+
+it('persists a redacted exception from the installed SDK and only delivers for its original account after admission', async () => {
+  const requests: { url: string; body: string }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith('http://localhost:9876/'))
+        throw new Error('NON_LOOPBACK_EGRESS');
+      requests.push({ url, body: String(options?.body) });
+      return new Response('', { status: 200 });
+    }),
+  );
+  const sentry = await import('@sentry/react');
+  let admitted = false;
+  const reserve = vi.fn(async () => ({
+    allowed: admitted,
+    expiresAt: Date.now() + 5000,
+  }));
+  const client = await createBrowserObservability({
+    mode: 'remote',
+    sentryDsn: 'http://public@localhost:9876/1',
+    appOrigin: 'http://app.test',
+    release: 'fixture-release',
+    diagnosticDatabaseName: crypto.randomUUID(),
+    reserve,
+  });
+  try {
+    client.setPrivacyPolicy({
+      replay: false,
+      diagnostics: true,
+      generation: 'one',
+    });
+    client.setIdentity('a');
+    client.setDiagnosticCollectionIdentity({
+      subjectId: 'a',
+      generation: 'one',
+      expiresAt: Date.now() + 60000,
+    });
+    const error = new TypeError('CUSTOMER_SECRET');
+    error.stack =
+      'TypeError: CUSTOMER_SECRET\n    at privateFunction (http://app.test/assets/main.js:10:5)\n    at local (/Users/customer/private.ts:1:2)';
+    client.captureKnownError(error);
+    await sentry.flush(5000);
+    await client.flushDiagnostics();
+    expect(requests).toEqual([]);
+    client.setDiagnosticCollectionIdentity(null);
+    client.setIdentity('b');
+    admitted = true;
+    await client.flushDiagnostics();
+    expect(requests).toEqual([]);
+    client.setIdentity('a');
+    await client.flushDiagnostics();
+    expect(requests).toEqual([]);
+    client.setPrivacyPolicy({
+      replay: false,
+      diagnostics: true,
+      generation: 'two',
+    });
+    client.setDiagnosticCollectionIdentity({
+      subjectId: 'a',
+      generation: 'two',
+      expiresAt: Date.now() + 60000,
+    });
+    const freshError = new TypeError('NEW_CUSTOMER_SECRET');
+    freshError.stack = error.stack;
+    client.captureKnownError(freshError);
+    await sentry.flush(5000);
+    await client.flushDiagnostics();
+    expect(requests).toHaveLength(1);
+    const body = requests[0]!.body;
+    expect(body).not.toContain('CUSTOMER_SECRET');
+    expect(body).not.toContain('/Users/customer');
+    expect(body).not.toContain('privateFunction');
+    const lines = body.trim().split('\n');
+    expect(JSON.parse(lines[1]!)).toMatchObject({ type: 'event' });
+    expect(JSON.parse(lines[2]!)).toMatchObject({
+      release: 'fixture-release',
+      user: { id: 'a' },
+      exception: {
+        values: [
+          {
+            type: 'TypeError',
+            value: '[redacted]',
+            stacktrace: {
+              frames: [
+                { filename: 'app:///assets/main.js', lineno: 10, colno: 5 },
+              ],
+            },
+          },
+        ],
+      },
+    });
+  } finally {
+    await client.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('collects new sanitized errors while offline without fresh admission and delivers the original receipt after restart', async () => {
+  const send = vi.fn(
+    async (_url: RequestInfo | URL, _options?: RequestInit) =>
+      new Response('', { status: 200 }),
+  );
+  vi.stubGlobal('fetch', send);
+  const sentry = await import('@sentry/react');
+  const databaseName = crypto.randomUUID();
+  let live = false;
+  const reserve = vi.fn(async () => ({
+    allowed: true,
+    expiresAt: Date.now() + 60000,
+  }));
+  const config = {
+    mode: 'remote' as const,
+    sentryDsn: 'http://public@localhost:9876/1',
+    diagnosticDatabaseName: databaseName,
+    reserve,
+    diagnosticCollectionAllowed: async () => true,
+    diagnosticDeliveryAllowed: () => live,
+  };
+  const receipt = {
+    subjectId: 'original-subject',
+    generation: 'original-generation',
+    expiresAt: Date.now() + 60000,
+  };
+  const first = await createBrowserObservability(config);
+  let second:
+    | Awaited<ReturnType<typeof createBrowserObservability>>
+    | undefined;
+  try {
+    first.setDiagnosticCollectionIdentity(receipt);
+    first.pausePrivacy();
+    first.captureKnownError(new Error('OFFLINE_CUSTOMER_SECRET'));
+    await sentry.flush(5000);
+    await first.flushDiagnostics();
+    expect(reserve).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    await first.dispose();
+    second = await createBrowserObservability(config);
+    second.setDiagnosticCollectionIdentity(receipt);
+    second.setIdentity('original-subject');
+    second.setPrivacyPolicy({
+      replay: false,
+      diagnostics: true,
+      generation: 'original-generation',
+    });
+    live = true;
+    await second.flushDiagnostics();
+    expect(send).toHaveBeenCalledTimes(1);
+    const body = String(send.mock.calls[0]?.[1]?.body);
+    expect(body).toContain('original-subject');
+    expect(body).not.toContain('OFFLINE_CUSTOMER_SECRET');
+  } finally {
+    await first.dispose();
+    await second?.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('never transfers an installed SDK exception delayed across withdrawal even if the same receipt is restored', async () => {
+  const send = vi.fn(
+    async (_url: RequestInfo | URL, _options?: RequestInit) =>
+      new Response('', { status: 200 }),
+  );
+  vi.stubGlobal('fetch', send);
+  const sentry = await import('@sentry/react');
+  const client = await createBrowserObservability({
+    mode: 'remote',
+    sentryDsn: 'http://public@localhost:9876/1',
+    diagnosticDatabaseName: crypto.randomUUID(),
+    diagnosticCollectionAllowed: async () => true,
+    diagnosticDeliveryAllowed: () => true,
+    reserve: async () => ({ allowed: true, expiresAt: Date.now() + 60000 }),
+  });
+  let release!: () => void;
+  try {
+    client.setDiagnosticCollectionIdentity({
+      subjectId: 'a',
+      generation: 'one',
+      expiresAt: Date.now() + 60000,
+    });
+    sentry.withScope((scope) => {
+      scope.addEventProcessor(async (event) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return event;
+      });
+      client.captureKnownError(new Error('DELAYED_CUSTOMER_SECRET'));
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    client.setDiagnosticCollectionIdentity(null);
+    client.setDiagnosticCollectionIdentity({
+      subjectId: 'a',
+      generation: 'one',
+      expiresAt: Date.now() + 60000,
+    });
+    client.setIdentity('a');
+    client.setPrivacyPolicy({
+      replay: false,
+      diagnostics: true,
+      generation: 'one',
+    });
+    release();
+    await sentry.flush(5000);
+    await client.flushDiagnostics();
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    await client.dispose();
+    vi.unstubAllGlobals();
+  }
+});

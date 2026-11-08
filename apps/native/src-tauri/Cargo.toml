@@ -83,6 +83,10 @@ objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCom
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+minidumper-child = "=0.7.0"
+minidumper = "=0.10.1"
+crash-handler = "=0.7.0"
+sentry = { version = "=0.49.5", default-features = false, features = ["minidump", "panic", "backtrace", "debug-images"] }
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "AVAsset", "AVAssetImageGenerator", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
 objc2-core-media = { version = "0.3.2", default-features = false, features = ["CMTime"] }
 uuid = { version = "1", features = ["v4"] }
@@ -103,9 +107,10 @@ tauri-plugin-updater = { version = "~2.12.0", default-features = false, features
 flate2 = "1"
 tar = "0.4"
 plist = "1.10"
-reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["rt", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+time = { version = "0.3", features = ["parsing"] }
 eventsource-stream = "0.2"
 futures-util = "0.3"
 semver = { version = "1", features = ["serde"] }
@@ -139,6 +144,10 @@ rfd = { path = "vendor/rfd" }
 # Based on https://github.com/tauri-apps/wry/pull/1716 until the fix ships upstream.
 wry = { path = "vendor/wry" }
 
+# Preserve line tables for symbolication of production native crashes.
+[profile.release]
+debug = "line-tables-only"
+
 # Build-time proc-macro libraries must remain loadable by macOS dyld.
 # Rust 1.96 stripping can misalign LINKEDIT: https://github.com/rust-lang/rust/issues/157750
 [profile.release.build-override]
@@ -160,3 +169,7 @@ harness = false
 # the renderer alone; the app itself stays debuggable.
 [profile.dev.package.render-core]
 opt-level = 3
+
+[[test]]
+name = "native_crash_probe"
+harness = false

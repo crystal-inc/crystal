@@ -1,3 +1,9 @@
+import { AnalyticsPrivacyInvitation } from '@/features/analytics-privacy/AnalyticsPrivacyInvitation';
+import {
+  ProductAnalyticsLifetime,
+  AnalyticsAccountPresence,
+  OfflineAnalyticsCollectionLifetime,
+} from '@/features/product-analytics/ProductAnalyticsLifetime';
 import { useQueryClient } from '@tanstack/react-query';
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { flushSync } from 'react-dom';
@@ -756,6 +762,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   return (
     <RouterProvider>
       <ApiProvider>
+        <ProductAnalyticsLifetime session={auth.session} />
         <AuthServicesProvider
           session={auth.session}
           api={auth.api}
@@ -948,11 +955,27 @@ function MountedProduct({
       </WorkspaceDocumentsProvider>
     </DocumentSyncProvider>
   );
-  // Every edition is onboarded; usage reporting is a cloud service, so it stays with Pro.
+  const accountId =
+    context.kind === 'online' ? context.access.userId : context.accountId;
   return (
-    <AuthenticatedOnboardingBoundary cloud={full}>
-      {product}
-    </AuthenticatedOnboardingBoundary>
+    <>
+      {context.kind === 'local-library' ? (
+        <OfflineAnalyticsCollectionLifetime
+          key={accountId}
+          accountId={accountId}
+        />
+      ) : null}
+      <AnalyticsPrivacyInvitation accountId={accountId} />
+      <AnalyticsAccountPresence
+        key={`${accountId}:${full ? 'hosted' : 'local'}`}
+        accountId={accountId}
+        storage={full ? 'hosted' : 'local'}
+        onboarding
+      />
+      <AuthenticatedOnboardingBoundary cloud={full}>
+        {product}
+      </AuthenticatedOnboardingBoundary>
+    </>
   );
 }
 

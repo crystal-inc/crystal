@@ -1,0 +1,11 @@
+# Crystal analytics — first rollout
+
+The first rollout includes PostHog product analytics/replay and Sentry diagnostics. Agent reporting, task/tool analytics, AI traces, dynamic categories, private report tools and model continuations are removed from active source. The full earlier implementation is retained on `codex/agent-analytics-saved`: public `8890fd843`, private `a62c5957`.
+
+See the [operations guide](analytics-operations.pl.md) for consent, offline delivery, fixed quotas, append-only configuration and rollout verification; the [data catalog](analytics-data-catalog.pl.md) lists collected facts and access paths.
+
+`VITE_ANALYTICS_MODE=local` is the source default. Remote builds require complete SDK configuration and current server permissions. Product, replay, diagnostics and raw crash memory have separate default-off choices. Keys alone do not authorize collection.
+
+The backend must include migrations077–081 and the matching private-server revision. Provider billing windows and zero-overage settings must be verified before admitting uploads. Standard production deployment includes a backup and health check; the existing service env is only appended to, never inspected by the configuration operation.
+
+A signed test installer must confirm actual vendor receipt, JS/native symbolication, WebView replay, offline/restart, quotas and erasure. Unit tests and configured credentials are not proof of these release outcomes.

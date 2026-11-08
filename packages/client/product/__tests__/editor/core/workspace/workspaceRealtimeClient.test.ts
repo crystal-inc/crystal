@@ -1,3 +1,4 @@
+import { createReconnectBackoff } from '@/shared/sync/retryBackoff';
 import { LocalScene } from '@repo/engine/scene';
 import { SceneGeometryProjection, SceneGeometrySystem } from '@repo/renderer';
 import { createDefaultGeometryStages } from '@repo/renderer/geometry-projection';
@@ -20,7 +21,6 @@ import * as Y from 'yjs';
 import {
   WorkspaceRealtimeProtocolError,
   chainStateHash,
-  createReconnectBackoff,
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeSocket,
   type WorkspaceRealtimeClientOptions,
@@ -5548,7 +5548,9 @@ it('holds a local update until the images queued before it are published', async
   doc.ydoc.getMap('meta').set('image-ref', 'f'.repeat(64));
   await new Promise((resolve) => setTimeout(resolve, 20));
   const updates = () =>
-    socket.sent.map((value) => JSON.parse(value)).filter((frame) => frame.kind === 'update');
+    socket.sent
+      .map((value) => JSON.parse(value))
+      .filter((frame) => frame.kind === 'update');
   expect(whenImagesPublished).toHaveBeenCalledTimes(1);
   expect(updates()).toEqual([]);
   publish();

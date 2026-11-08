@@ -1,9 +1,6 @@
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
-import {
-  MAX_RETRY_AFTER_MS,
-  parseRetryAfter,
-} from '@/features/editor/core/workspace/documentSync/retryAfter';
+import { MAX_RETRY_AFTER_MS, parseRetryAfter } from '@/shared/sync/retryAfter';
 
 describe('parseRetryAfter invariants', () => {
   it.prop([fc.nat(), fc.nat()])(

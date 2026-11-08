@@ -1,4 +1,5 @@
 import { useCallback, type ReactNode } from 'react';
+import { AnalyticsPrivacySettings } from './AnalyticsPrivacySettings';
 import {
   LocalAccountDangerZone,
   LocalAccountSettings,
@@ -44,6 +45,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
       <div className='flex flex-col gap-8' data-settings-section='profile'>
         {cloud ? <ProfileScreen /> : null}
         {cloud ? <AccountSettings /> : <LocalAccountSettings />}
+        <AnalyticsPrivacySettings />
       </div>
       {agents ? (
         <div data-settings-section='agents'>

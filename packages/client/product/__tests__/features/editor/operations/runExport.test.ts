@@ -651,3 +651,47 @@ describe('runExport effective geometry', () => {
     expect(graph.getNode('rect')!.components.transform.width).toBe(100);
   });
 });
+
+it('keeps an export with its starting account while the save dialog is pending', async () => {
+  await setup();
+  const { AnalyticsOutbox } =
+    await import('@/features/product-analytics/core/analyticsOutbox');
+  const { createProductAnalytics, installProductAnalytics } =
+    await import('@/features/product-analytics/core/productAnalytics');
+  const analytics = createProductAnalytics({
+    store: new AnalyticsOutbox({ name: crypto.randomUUID() }),
+    endpoint: 'test',
+    platform: 'macos',
+    build: 'test',
+    mode: 'local',
+    authorizedAccount: () => null,
+    send: vi.fn(),
+  });
+  const uninstall = installProductAnalytics(analytics);
+  await analytics.bindAccount('a', 'local');
+  let finish: (() => void) | undefined;
+  vi.mocked(saveFile).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve('saved');
+      }),
+  );
+  const exporting = runExport({
+    nodeId: 'rect',
+    setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+  });
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  await analytics.bindAccount('b', 'hosted');
+  finish!();
+  await exporting;
+  expect((await analytics.snapshot()).events).toEqual([]);
+  await analytics.bindAccount('a');
+  expect((await analytics.snapshot()).events).toMatchObject([
+    {
+      storage: 'local',
+      data: { type: 'output', kind: 'export', status: 'succeeded' },
+    },
+  ]);
+  uninstall();
+  await analytics.close();
+});

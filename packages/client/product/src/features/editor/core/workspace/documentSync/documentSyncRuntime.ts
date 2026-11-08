@@ -1,3 +1,4 @@
+import { subscribeResumeSignals } from '@/shared/sync/resumeSignals';
 import { WorkspaceDoc } from '@repo/workspace';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import {
@@ -76,7 +77,11 @@ export interface DocumentSyncRuntime {
    * Queue image bytes a document now references. Reserved in call order, ahead
    * of any update frozen after it.
    */
-  enqueueImage?(workspaceId: string, key: string, bytes: Uint8Array): Promise<void>;
+  enqueueImage?(
+    workspaceId: string,
+    key: string,
+    bytes: Uint8Array,
+  ): Promise<void>;
   /** Resolves when every image this document had pending is on the server. */
   whenImagesPublished?(workspaceId: string): Promise<void>;
   /**
@@ -607,14 +612,19 @@ export function createDocumentSyncRuntime(input: {
         workspaceId,
         key,
         bytes,
-        origin: jobs.get(workspaceId)?.origin ?? input.captureOrigin?.(workspaceId),
+        origin:
+          jobs.get(workspaceId)?.origin ?? input.captureOrigin?.(workspaceId),
       });
       publishStatus(workspaceId, { status: 'unsynced', error: null });
       await pending;
       requestDrain();
     },
     async whenImagesPublished(workspaceId) {
-      if (!authorized() || accountId === null || !coordinator.whenImagesPublished)
+      if (
+        !authorized() ||
+        accountId === null ||
+        !coordinator.whenImagesPublished
+      )
         return;
       await coordinator.whenImagesPublished(accountId, workspaceId);
     },
@@ -725,14 +735,16 @@ export function createDocumentSyncRuntime(input: {
         } else pause();
       };
       const unsubscribe = input.session.subscribe(recover);
-      window.addEventListener('online', recover);
-      window.addEventListener('offline', recover);
+      const stopSignals = subscribeResumeSignals(recover, {
+        window,
+        document,
+        signals: ['online', 'offline'],
+      });
       schedule();
       return () => {
         started = false;
         unsubscribe();
-        window.removeEventListener('online', recover);
-        window.removeEventListener('offline', recover);
+        stopSignals();
         pause();
         for (const pending of waiting.values())
           pending.reject(new Error('The document sync session ended.'));
