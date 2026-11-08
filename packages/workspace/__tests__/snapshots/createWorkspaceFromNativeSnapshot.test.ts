@@ -10,7 +10,7 @@ import {
   createTestNode as createNode,
 } from "@repo/engine/testing";
 import { describe, expect, it } from "vitest";
-import { WorkspaceDoc } from "../../src/doc/WorkspaceDoc";
+import { WorkspaceDoc } from "../../src/design-document/WorkspaceDoc";
 import { createWorkspaceFromNativeSnapshot, validateNativeSnapshotResourceClosure } from "../../src/snapshots/createWorkspaceFromNativeSnapshot";
 
 describe("createWorkspaceFromNativeSnapshot", () => {

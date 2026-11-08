@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import { ComponentRegistry } from '../src/indexes/ComponentRegistry';
-import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../src/design-document/WorkspaceDoc';
 
 const fixtures: Array<{ graph: SceneGraph; ydoc: Y.Doc }> = [];
 afterEach(() => {

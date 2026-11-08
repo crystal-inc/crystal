@@ -15,6 +15,9 @@ function fixture() {
         sequence: String(writes.length),
       };
     }),
+    publishMigration: async () => {
+      throw new Error('Not used by this rig');
+    },
     resolveReceipt: async () => null,
     checkpoint: async () => {},
     flush: async () => {},

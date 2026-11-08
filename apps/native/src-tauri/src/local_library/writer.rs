@@ -313,6 +313,24 @@ impl LibraryWriter {
         let stream = stream.to_owned();
         self.request(move |store| store.reserve_document(&identity, &stream))
     }
+    pub fn publish_migration(
+        &self,
+        identity: &LibraryIdentity,
+        stream: &str,
+        operation: &str,
+        expected_sequence: &str,
+        update: Vec<u8>,
+    ) -> Result<WorkspaceWriteReceipt, LocalLibraryError> {
+        let identity = identity.clone();
+        let stream = stream.to_owned();
+        let operation = operation.to_owned();
+        let expected_sequence = expected_sequence.to_owned();
+        let receipt = self.request(move |store| {
+            store.publish_migration(&identity, &stream, &operation, &expected_sequence, &update)
+        })?;
+        self.notify_backup();
+        Ok(receipt)
+    }
     pub fn append(
         &self,
         identity: &LibraryIdentity,

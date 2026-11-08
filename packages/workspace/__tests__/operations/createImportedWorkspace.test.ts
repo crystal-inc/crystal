@@ -5,7 +5,7 @@ import {
 } from '@repo/engine/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
-import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import {
   claimImportHandoff,
   createImportedWorkspace,
