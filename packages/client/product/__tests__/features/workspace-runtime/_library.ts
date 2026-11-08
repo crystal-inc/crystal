@@ -48,6 +48,12 @@ export function localLibraryFixture(
       receipts.set(input.operationId, receipt);
       return receipt;
     }),
+    publishMigration: async (input) => {
+      const prior = receipts.get(input.operationId);
+      if (prior) return prior;
+      if (input.expectedSequence !== String(sequence)) throw new Error('MIGRATION_CONFLICT');
+      return journal.append(input);
+    },
     checkpoint: async () => {
       throw new Error('Not used');
     },

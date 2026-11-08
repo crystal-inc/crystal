@@ -6,7 +6,7 @@ import type {
 import type { KeyedValueStore } from '../../persistence/KeyedValueStore';
 import type { WorkspaceCatalog } from '../WorkspaceCatalog';
 import type { WorkspaceStorageNamespace } from '../../persistence/WorkspaceStorageNamespace';
-import type { WorkspaceOrigin } from '../../doc/WorkspaceRef';
+import type { WorkspaceOrigin } from '../../design-document/WorkspaceRef';
 export interface LocalWorkspaceCatalogBinding {
   /** A document lease outlives the catalog facade that initiated its import. */
   readonly acquireDocument?: (workspaceId: string) => Promise<{

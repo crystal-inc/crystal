@@ -19,7 +19,7 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { WorkspaceTesting } from '../../src/testing';
 import { atomicOp, type AtomicOp } from './_atomicArbitraries';
-import type { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import type { BaseNode } from '@repo/engine/nodes';
 
 // ---------------------------------------------------------------------------

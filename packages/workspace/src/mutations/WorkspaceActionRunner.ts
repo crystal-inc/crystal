@@ -7,7 +7,7 @@ import {
 import type { LocalOrigin } from '@repo/engine/scene';
 import { AtomicError } from '../atomic/AtomicError';
 import { runAttachedAtomic } from '../atomic/attachAtomic';
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import {
   createWorkspaceMutationContext,
   type WorkspaceMutationContext,

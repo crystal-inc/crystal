@@ -1,5 +1,5 @@
 import { runLocalMutationRollback } from '@repo/engine/scene';
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import type { LocalOrigin } from '@repo/engine/scene';
 import { NetworkUpdateBuffer } from './NetworkUpdateBuffer';
 import type { OutboundUpdateBroadcaster } from './types';

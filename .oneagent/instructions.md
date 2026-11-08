@@ -153,6 +153,16 @@ Use the single shared domain context under `.oneagent/context/`. See
 
 ## Guidelines
 
+### Compatibility with shipped clients
+
+Crystal has shipped desktop clients. Preserve their API, sync and persisted-data
+contracts by default, including clients returning after offline work. Before
+changing these boundaries, read `.oneagent/rules/shipped-client-compatibility.md`.
+Every relevant change must include the required migration/compatibility path and
+regression evidence, or explain why no migration is needed. Retiring support or
+forcing updates requires an explicit owner decision; merging new code does not
+retire a shipped client.
+
 - Use composition over inheritance
 - Keep components small and focused
 - Colocate state as close to where it's used as possible

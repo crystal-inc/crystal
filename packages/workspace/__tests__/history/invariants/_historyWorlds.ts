@@ -20,7 +20,7 @@ import { setIdGenerator } from '@repo/shared';
 import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { parseTokenId } from '@repo/engine/tokens';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { WorkspaceDoc } from '../../../src/doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../../src/design-document/WorkspaceDoc';
 import { WorkspaceTesting } from '../../../src/testing';
 import { YjsOracleUndo } from './_yjsUndoOracle';
 import { differs, predict } from './_historyPrediction';

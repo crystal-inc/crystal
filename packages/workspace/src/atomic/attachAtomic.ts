@@ -2,7 +2,7 @@ import {
   assertLocalMutationAllowed,
   type LocalOrigin,
 } from '@repo/engine/scene';
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import { ActionQueue } from './ActionQueue';
 import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';

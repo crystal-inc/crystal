@@ -8,7 +8,7 @@ import type {
   TokenThemeStoreFailure,
 } from '@repo/engine/tokens';
 import type { SceneTarget } from '@repo/engine/scene';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
 import {
   captureValueSourceResolutions,

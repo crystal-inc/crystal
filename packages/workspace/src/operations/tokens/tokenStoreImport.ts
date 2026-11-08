@@ -1,5 +1,5 @@
 import { applyPreparedTokenStoreImport, prepareStandardTokenStoreImport, prepareTokenStoreImport, type PrepareTokenStoreImportResult, type PreparedTokenStoreImport, type TokenStoreDiagnostic, type TokenStoreImportMode, type PropertySourceResult } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../mutations/WorkspaceActionRunner';
 import {
   propagateAllValueSources,

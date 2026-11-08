@@ -317,3 +317,80 @@ fn document_admission_never_seeds_unknown_or_private_import_streams() {
     state.execute("main", check(), vec![]).unwrap();
     state.close("main", &library.handle_id).unwrap();
 }
+
+#[test]
+fn migration_publication_rejects_a_stale_head_and_replays_only_matching_operations() {
+    let root = TempDir::new().unwrap();
+    let profile = LibraryProfile::new(
+        root.path().join("app"),
+        root.path().join("production"),
+        Some("migration-cas".into()),
+    )
+    .unwrap();
+    let state = LibraryCommandState::new(profile, "https://api.example.test".into()).unwrap();
+    state.test_verify("account-a", "epoch").unwrap();
+    let handle = state.open("main", "account-a", None).unwrap();
+    state
+        .test_reserve(&handle.handle_id, "document-one")
+        .unwrap();
+    let header = json!({"handleId": handle.handle_id, "operation":"publish_migration", "streamId":"document-one", "operationId":"migration-one", "expectedSequence":"0"});
+    let first = state.execute("main", header.clone(), vec![0, 255]).unwrap();
+    assert_eq!(decode_frame(&first).unwrap().0["receipt"]["sequence"], "1");
+    state.execute("main", json!({"handleId":handle.handle_id, "operation":"append", "streamId":"document-one", "operationId":"later-edit"}), vec![3]).unwrap();
+    let replayed = state.execute("main", header.clone(), vec![0, 255]).unwrap();
+    assert_eq!(
+        decode_frame(&replayed).unwrap().0["receipt"],
+        decode_frame(&first).unwrap().0["receipt"]
+    );
+    assert!(matches!(
+        state.execute("main", header, vec![9]),
+        Err(LocalLibraryError::OperationConflict)
+    ));
+    assert_eq!(state.execute("main", json!({"handleId":handle.handle_id, "operation":"publish_migration", "streamId":"document-one", "operationId":"migration-two", "expectedSequence":"0"}), vec![4]).unwrap_err().code(), "MIGRATION_CONFLICT");
+    state.close("main", &handle.handle_id).unwrap();
+}
+
+#[test]
+fn large_migration_publication_checks_the_head_at_final_commit() {
+    let root = TempDir::new().unwrap();
+    let profile = LibraryProfile::new(
+        root.path().join("app"),
+        root.path().join("production"),
+        Some("migration-large".into()),
+    )
+    .unwrap();
+    let state = LibraryCommandState::new(profile, "https://api.example.test".into()).unwrap();
+    state.test_verify("account-a", "epoch").unwrap();
+    let handle = state.open("main", "account-a", None).unwrap();
+    state
+        .test_reserve(&handle.handle_id, "document-one")
+        .unwrap();
+    let bytes = vec![137; 8 * 1024 * 1024 + 17];
+    for (operation, expected, conflict) in
+        [("migration-one", "0", false), ("migration-two", "1", true)]
+    {
+        let started = state.execute("main", json!({"handleId":handle.handle_id, "operation":"publish_migration_start", "streamId":"document-one", "operationId":operation, "expectedSequence":expected, "totalLength":bytes.len().to_string()}), vec![]).unwrap();
+        let transfer = decode_frame(&started).unwrap().0["transferId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for (index, chunk) in bytes.chunks(8 * 1024 * 1024).enumerate() {
+            state.execute("main", json!({"handleId":handle.handle_id, "operation":"append_part", "transferId":transfer, "offset":(index * 8 * 1024 * 1024).to_string()}), chunk.to_vec()).unwrap();
+        }
+        if conflict {
+            state.execute("main", json!({"handleId":handle.handle_id, "operation":"append", "streamId":"document-one", "operationId":"intervening-edit"}), vec![3]).unwrap();
+        }
+        let result = state.execute("main", json!({"handleId":handle.handle_id, "operation":"append_commit", "transferId":transfer}), vec![]);
+        if conflict {
+            assert_eq!(result.unwrap_err().code(), "MIGRATION_CONFLICT");
+            let resolved = state.execute("main", json!({"handleId":handle.handle_id, "operation":"resolve_receipt", "operationId":operation}), vec![]).unwrap();
+            assert!(decode_frame(&resolved).unwrap().0["receipt"].is_null());
+        } else {
+            assert_eq!(
+                decode_frame(&result.unwrap()).unwrap().0["receipt"]["sequence"],
+                "1"
+            );
+        }
+    }
+    state.close("main", &handle.handle_id).unwrap();
+}
