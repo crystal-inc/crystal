@@ -18,11 +18,29 @@ Wycofanie usuwa odpowiednią kolejkę; historia już wysłana wymaga osobnego ż
 
 ## Limity i koszt
 
-Stałe wspólne pule na zweryfikowany okres: 1 000 000 prób produktu, 5 000 dopuszczeń replayu, 5 000 prób błędów Sentry łącznie JS/native. Ponowienia zużywają pulę, a usunięcie konta jej nie zwraca. Natywne załączniki domyślnie mają 0 bajtów; dodatni limit nadal wymaga osobnej zgody użytkownika i flagi operatora.
+Konta dostawców działają na darmowych planach bez karty. To PostHog i Sentry
+pilnują swoich pul; Crystal nie odtwarza ich rozliczeń, liczników miesięcznych ani
+dat okresów. Nie ma ręcznego odnawiania env co miesiąc. Po osiągnięciu limitu
+u dostawcy część danych może nie zostać przyjęta.
 
-Retencja eksportuje najwyżej jeden `activity.active_day` i jeden `activity.value_day` na konto i dzień UTC. Dwa sygnały dziennie dla 5 000 codziennie aktywnych osób przez 30 dni to 300 000 zdarzeń; pozostałe akcje dochodzą do tej liczby. Same wykresy i kohorty nie zużywają kolejnych zdarzeń. Luki w pokryciu są widoczne w `product_analytics_retention_coverage`; brak sygnału po wyczerpaniu puli nie jest dowodem odejścia użytkownika.
+PostHog Free obejmuje obecnie 1 000 000 zdarzeń produktu i 5 000 replayów na
+miesiąc; po wyczerpaniu puli zatrzymuje przyjmowanie kolejnych danych. Sentry
+Developer nie przyjmuje kolejnych zdarzeń po wyczerpaniu limitu i nie ma płatnych
+przekroczeń. Źródła: [PostHog pricing](https://posthog.com/pricing),
+[Sentry quota](https://www.sentry.help/en/articles/13964891-i-ve-exhausted-my-quota-what-now).
+Przed dodaniem karty lub zmianą planu należy ustawić limity wydatków u dostawcy.
 
-Po końcu jawnie ustawionego okresu wysyłka staje. Nie odnawiamy dat ani pul przez zgadywanie. Blokady płatnego overage po stronie dostawcy pozostają wymagane także wobec nadużycia publicznego klucza poza naszą integracją.
+Odpowiedź PostHoga HTTP200 może zawierać `quota_limited` i nie potwierdzać zapisu
+zdarzenia. Eksporter traktuje odmowę limitową oddzielnie od dostarczenia i robi
+przerwę przed ponowieniem; nie próbuje od razu wysłać całej oczekującej kolejki.
+Przy błędach transportu i ograniczeniu API zachowuje zwykły backoff. Ograniczone rozmiarem
+kolejki, limity rozmiaru raportu i fizycznej bazy nadal chronią zasoby aplikacji.
+
+Retencja eksportuje najwyżej jeden `activity.active_day` i jeden `activity.value_day`
+na konto i dzień UTC. Dwa sygnały dziennie dla 5 000 codziennie aktywnych osób
+przez 30 dni to 300 000 zdarzeń; pozostałe akcje dochodzą do tej liczby. Same
+wykresy i kohorty nie zużywają kolejnych zdarzeń. Luki w pokryciu są widoczne
+w `product_analytics_retention_coverage`; odmowa dostawcy nie jest dowodem churnu.
 
 ## Replay i crashy
 
@@ -40,4 +58,4 @@ Migracje 077–081 są zarejestrowane w runnerze; nie zmieniamy opublikowanych m
 
 ## Weryfikacja
 
-Przed pierwszym wydaniem należy potwierdzić aktualne okresy i blokady opłat dostawców, uruchomić zgodny backend oraz podpisany build testowy. Następnie trzeba sprawdzić rzeczywiste odebranie zdarzenia/błędu, symbole JS/native, replay WebView, offline/restart, wycofanie i usuwanie. Testy kodu nie zastępują próby podpisanego wydania. Aktualny wynik wdrożenia i builda należy dopisać po ich zakończeniu.
+Przed pierwszym wydaniem należy uruchomić zgodny backend oraz podpisany build testowy. Następnie trzeba sprawdzić rzeczywiste odebranie zdarzenia/błędu, symbole JS/native, replay WebView, offline/restart, wycofanie i usuwanie. Testy kodu nie zastępują próby podpisanego wydania. Aktualny wynik wdrożenia i builda należy dopisać po ich zakończeniu.

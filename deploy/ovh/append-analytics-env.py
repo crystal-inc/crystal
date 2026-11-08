@@ -1,7 +1,6 @@
 #!/usr/bin/python3 -I
 """Append a complete, validated analytics block without reading existing config."""
 
-from datetime import datetime, timezone
 import fcntl
 import json
 import os
@@ -11,27 +10,18 @@ import sys
 
 KEYS = (
     'ANALYTICS_POSTHOG_ENABLED',
-    'ANALYTICS_POSTHOG_ZERO_OVERAGE_VERIFIED',
     'ANALYTICS_POSTHOG_HOST',
     'ANALYTICS_POSTHOG_TOKEN',
     'ANALYTICS_POSTHOG_MANAGEMENT_HOST',
     'ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID',
     'ANALYTICS_POSTHOG_MANAGEMENT_TOKEN',
-    'ANALYTICS_POSTHOG_PERIOD_START',
-    'ANALYTICS_POSTHOG_PERIOD_END',
-    'ANALYTICS_NATIVE_PERIOD_START',
-    'ANALYTICS_NATIVE_PERIOD_END',
-    'ANALYTICS_NATIVE_ZERO_OVERAGE_VERIFIED',
     'ANALYTICS_NATIVE_RAW_REPORTS_ENABLED',
-    'ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES',
 )
 
 
 MAX_BYTES = 16 * 1024
 BOOLEAN_KEYS = frozenset((
     'ANALYTICS_POSTHOG_ENABLED',
-    'ANALYTICS_POSTHOG_ZERO_OVERAGE_VERIFIED',
-    'ANALYTICS_NATIVE_ZERO_OVERAGE_VERIFIED',
     'ANALYTICS_NATIVE_RAW_REPORTS_ENABLED',
 ))
 
@@ -66,25 +56,12 @@ def validate_config(payload):
             raise ValueError('invalid token format')
     if not re.fullmatch(r'[1-9][0-9]{0,19}', config['ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID']):
         raise ValueError('invalid project identifier')
-    amount = config['ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES']
-    if not re.fullmatch(r'0|[1-9][0-9]{0,9}', amount) or int(amount) > 1000000000:
-        raise ValueError('invalid attachment limit')
-    now = datetime.now(timezone.utc)
-    for provider in ('POSTHOG', 'NATIVE'):
-        period = []
-        for boundary in ('START', 'END'):
-            value = config['ANALYTICS_' + provider + '_PERIOD_' + boundary]
-            if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])', value):
-                raise ValueError('invalid RFC3339 period')
-            period.append(datetime.fromisoformat(value.replace('Z', '+00:00')))
-        if not period[0] <= now < period[1]:
-            raise ValueError('period must contain current UTC time')
     return config
 
 
 def append_config(payload, target='/etc/crystal/api.env', *, owner_uid=0):
     config = validate_config(payload)
-    block = ('\n# Crystal analytics configuration (append-only v1)\n' +
+    block = ('\n# Crystal analytics configuration (append-only v2)\n' +
              ''.join(key + '=' + config[key] + '\n' for key in KEYS)).encode()
     descriptor = os.open(target, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
@@ -105,7 +82,7 @@ def append_config(payload, target='/etc/crystal/api.env', *, owner_uid=0):
 
 def main():
     if sys.argv[1:] == ['--version']:
-        print('1')
+        print('2')
         return 0
     if sys.argv[1:] or os.geteuid() != 0:
         print('Analytics append refused: invalid invocation.', file=sys.stderr)
