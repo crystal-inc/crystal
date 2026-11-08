@@ -6,27 +6,18 @@ import { readFileSync } from 'node:fs';
 const source = new URL('../append-analytics-env.py', import.meta.url).pathname;
 const harness = String.raw`
 import contextlib, importlib.util, io, json, os, pathlib, tempfile
-from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('analytics_append', __import__('sys').argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-now = datetime.now(timezone.utc)
 config = {
  'ANALYTICS_POSTHOG_ENABLED': 'true',
- 'ANALYTICS_POSTHOG_ZERO_OVERAGE_VERIFIED': 'true',
  'ANALYTICS_POSTHOG_HOST': 'https://eu.i.posthog.com',
  'ANALYTICS_POSTHOG_TOKEN': 'phc_fixture_public_token',
  'ANALYTICS_POSTHOG_MANAGEMENT_HOST': 'https://eu.posthog.com',
  'ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID': '339913',
  'ANALYTICS_POSTHOG_MANAGEMENT_TOKEN': 'phx_fixture_private_token',
- 'ANALYTICS_POSTHOG_PERIOD_START': (now-timedelta(days=1)).isoformat(),
- 'ANALYTICS_POSTHOG_PERIOD_END': (now+timedelta(days=1)).isoformat(),
- 'ANALYTICS_NATIVE_PERIOD_START': (now-timedelta(days=1)).isoformat(),
- 'ANALYTICS_NATIVE_PERIOD_END': (now+timedelta(days=1)).isoformat(),
- 'ANALYTICS_NATIVE_ZERO_OVERAGE_VERIFIED': 'true',
  'ANALYTICS_NATIVE_RAW_REPORTS_ENABLED': 'true',
- 'ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES': '100000000',
 }
 with tempfile.TemporaryDirectory(prefix='crystal-analytics-fixture-') as directory:
  target = pathlib.Path(directory)/'fixture-config'
@@ -69,7 +60,7 @@ test('appends one complete block and preserves every original byte without readi
    return real_open(path, flags, *args, **kwargs)
   with patch.object(module.os, 'open', side_effect=write_only), patch.object(module.os, 'read', side_effect=AssertionError('read forbidden')), patch.object(builtins, 'open', side_effect=forbid_read(real_builtin_open)), patch.object(io, 'open', side_effect=forbid_read(real_io_open)):
    module.append_config(payload, target, owner_uid=os.getuid())
-  expected = b'\n# Crystal analytics configuration (append-only v1)\n' + ''.join(key+'='+config[key]+'\n' for key in module.KEYS).encode()
+  expected = b'\n# Crystal analytics configuration (append-only v2)\n' + ''.join(key+'='+config[key]+'\n' for key in module.KEYS).encode()
   assert target.read_bytes() == original + expected
   assert target.stat().st_mode & 0o777 == 0o600
   `);
@@ -79,7 +70,9 @@ test('invalid or incomplete payloads cannot open or change the target', () => {
   check(String.raw`
   invalid = [b'{}', b'[]', b'null', b'{broken', b'\xff', b'['*2000+b']'*2000, payload + b' '*16385,
    payload[:-1] + b',"ANALYTICS_POSTHOG_ENABLED":"false"}',
-   json.dumps({**config, 'DATABASE_URL':'forbidden'}).encode()]
+   json.dumps({**config, 'DATABASE_URL':'forbidden'}).encode(),
+   json.dumps({**config, 'ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES':'100'}).encode(),
+   json.dumps({**config, 'ANALYTICS_POSTHOG_PERIOD_END':'2026-11-01T00:00:00Z'}).encode()]
   mutations = [
    ('ANALYTICS_POSTHOG_ENABLED', True),
    ('ANALYTICS_POSTHOG_ENABLED', 'TRUE'),
@@ -92,15 +85,6 @@ test('invalid or incomplete payloads cannot open or change the target', () => {
    ('ANALYTICS_POSTHOG_HOST', 'https://us.i.posthog.com'),
    ('ANALYTICS_POSTHOG_MANAGEMENT_HOST', 'https://eu.posthog.com/'),
    ('ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID', '339913;bad'),
-   ('ANALYTICS_POSTHOG_PERIOD_START', '2026-02-30T00:00:00Z'),
-   ('ANALYTICS_POSTHOG_PERIOD_START', '2026-11-01'),
-   ('ANALYTICS_POSTHOG_PERIOD_START', (now-timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%S')+'+00:60'),
-   ('ANALYTICS_POSTHOG_PERIOD_START', config['ANALYTICS_POSTHOG_PERIOD_END']),
-   ('ANALYTICS_NATIVE_PERIOD_END', '2000-01-01T00:00:00Z'),
-   ('ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES', '-1'),
-   ('ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES', '1000000001'),
-   ('ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES', '1e8'),
-   ('ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES', ' 100'),
   ]
   invalid += [json.dumps({**config,key:value}).encode() for key,value in mutations]
   for candidate in invalid:
@@ -144,7 +128,7 @@ test('CLI version is public and arguments cannot override the fixed target', () 
     encoding: 'utf8',
   });
   assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout, '1\n');
+  assert.equal(version.stdout, '2\n');
   for (const args of [['/tmp/forbidden'], ['--version', 'extra']]) {
     const result = spawnSync('python3', ['-I', '-B', source, ...args], {
       input: 'phx_fixture_private_token',

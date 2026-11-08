@@ -35,12 +35,10 @@ ssh crystal-ovh 'sudo -n /bin/sh -c '\''exec /usr/bin/python3 -I -B /root/crysta
 ```
 
 The helper has no command arguments for paths or owners. Its CLI always appends
-to `/etc/crystal/api.env`. It accepts only the 14 analytics keys in `KEYS`, as
+to `/etc/crystal/api.env`. It accepts only the 7 analytics keys in `KEYS`, as
 strings, with no unknown, duplicate or missing keys. Tokens need their expected
-`phc_` / `phx_` prefixes; hosts must be the fixed EU endpoints; both RFC3339
-periods must contain the current UTC time; attachment bytes must be an integer
-from 0 to 1,000,000,000. Input is limited to 16 KiB. Invalid input fails before
-the target is opened. `--version` prints `1` without opening configuration.
+`phc_` / `phx_` prefixes; hosts must be the fixed EU endpoints; the raw-report switch must be a boolean. Input is limited to 16 KiB. Invalid input fails before
+the target is opened. `--version` prints `2` without opening configuration.
 
 The helper opens the existing target with write-only, append and no-follow
 flags. It requires a regular root-owned file with mode 0600, takes an exclusive
@@ -68,12 +66,31 @@ workflow fixes to EU endpoints. The public capture key uses the variable
 `ANALYTICS_POSTHOG_TOKEN`. No additional private key or SSH credential is needed.
 Missing configuration fails closed.
 
-Set reporting and provider verification flags only after their operational
-requirements are satisfied. Set `ANALYTICS_NATIVE_RAW_REPORTS_ENABLED=true` only
-with the user's consent to raw report collection. A conservative initial
-attachment limit is `100000000` bytes; the helper does not verify billing plans
-or establish consent. Exact periods must come from the verified provider billing
-window.
+The runtime uses the provider Free plan's own billing and usage limits. It has no
+manual billing-period dates, monthly event counters, zero-overage attestations or
+monthly native-byte budget. SDK/provider quota refusals must remain visible and
+must not be reported as successful delivery. Keep the provider accounts on Free
+without a payment card; review provider-side billing limits before any paid plan.
+
+The seven staged keys are:
+
+- `ANALYTICS_POSTHOG_ENABLED`
+- `ANALYTICS_POSTHOG_HOST` (fixed EU ingestion endpoint)
+- `ANALYTICS_POSTHOG_TOKEN` (public capture key)
+- `ANALYTICS_POSTHOG_MANAGEMENT_HOST` (fixed EU API endpoint)
+- `ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID`
+- `ANALYTICS_POSTHOG_MANAGEMENT_TOKEN` (private production Secret)
+- `ANALYTICS_NATIVE_RAW_REPORTS_ENABLED`
+
+The raw-report flag enables the feature for users who give separate explicit
+consent. It never establishes consent. Per-report size and bounded local/server
+queue protections still apply.
+
+Removed settings: `ANALYTICS_POSTHOG_PERIOD_START/END`,
+`ANALYTICS_NATIVE_PERIOD_START/END`, both `*_ZERO_OVERAGE_VERIFIED` fields and
+`ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES`. Do not stage these fields. Remove
+obsolete GitHub Variables by name; do not inspect old service env files for this
+cleanup. Unknown old env fields are ignored by the new runtime.
 
 ## Isolated verification
 
