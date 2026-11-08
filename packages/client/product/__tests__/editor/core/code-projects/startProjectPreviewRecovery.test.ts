@@ -26,6 +26,14 @@ const hosted: AgentSessionModelOption = {
   id: 'crystal:model',
   executionLocation: 'crystal',
 };
+const claude: AgentSessionModelOption = {
+  ...local,
+  id: 'device:claude-code-cli:default',
+};
+const codex: AgentSessionModelOption = {
+  ...local,
+  id: 'device:codex-cli:gpt',
+};
 const ref = { id: 'project', name: 'Studio website', workspaceId: 'workspace' };
 const snapshot: CodePreviewSnapshot = {
   project: {
@@ -152,6 +160,257 @@ it('does not fall back to hosted execution when no local model is available', as
   );
   expect(result).toBe(false);
   expect(deps.runTask).not.toHaveBeenCalled();
+});
+
+it('starts with the conversation model instead of the first device provider', async () => {
+  const deps = await fixture();
+  await startProjectPreviewRecovery(
+    { ...deps, models: [claude, codex], getPreferredModelId: async () => codex.id },
+    ref,
+    snapshot,
+    new AbortController().signal,
+  );
+  expect(deps.runTask.mock.calls[0]?.[1]).toBe(codex);
+});
+
+it('stops waiting for the conversation model when the preview is cancelled', async () => {
+  const deps = await fixture();
+  const controller = new AbortController();
+  const pending = startProjectPreviewRecovery(
+    { ...deps, getPreferredModelId: () => new Promise<string>(() => {}) },
+    ref,
+    snapshot,
+    controller.signal,
+  );
+  await Promise.resolve();
+  controller.abort();
+  expect(await pending).toBe(false);
+  expect(deps.runTask).not.toHaveBeenCalled();
+});
+
+it('skips the unavailable conversation provider when another provider is available', async () => {
+  const deps = await fixture();
+  await startProjectPreviewRecovery(
+    {
+      ...deps,
+      models: [
+        { ...claude, availability: 'unavailable' },
+        { ...claude, id: 'device:claude-code-cli:other' },
+        codex,
+      ],
+      getPreferredModelId: async () => claude.id,
+    },
+    ref,
+    snapshot,
+    new AbortController().signal,
+  );
+  expect(deps.runTask.mock.calls[0]?.[1]).toBe(codex);
+});
+
+it('continues a quota-limited preview with another provider in the same visible chat', async () => {
+  const fake = createFakeAgentSessionService();
+  const controller = new AbortController();
+  const context = { pageId: 'page', selectedIds: [], mode: 'code' as const };
+  const startTask = vi.fn(async () => ({
+    sessionId: 'setup',
+    turnId: 'first',
+  }));
+  const pending = runProjectPreviewTask(
+    fake.service,
+    claude,
+    'Start preview',
+    controller.signal,
+    startTask,
+    {
+      documentId: ref.workspaceId,
+      models: [
+        claude,
+        { ...claude, id: 'device:claude-code-cli:other' },
+        hosted,
+        codex,
+      ],
+      canContinue: () => true,
+    },
+  );
+  const outcome = pending.then(
+    () => 'completed',
+    () => 'failed',
+  );
+  await vi.waitFor(() => expect(startTask).toHaveBeenCalledOnce());
+  fake.emit(
+    'setup',
+    'first',
+    {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Start preview',
+      presentation: 'hidden',
+      attachmentIds: [],
+      editorContext: context,
+    },
+    { kind: 'turn.failed', code: 'model-usage-limit' },
+  );
+  await vi.waitFor(() =>
+    expect(fake.service.sendMessage).toHaveBeenCalledWith({
+      documentId: ref.workspaceId,
+      sessionId: 'setup',
+      text: 'Start preview',
+      presentation: 'hidden',
+      model: codex,
+      editorContext: context,
+    }),
+  );
+  const retryId = (
+    await vi.mocked(fake.service.sendMessage).mock.results[0]!.value
+  ).turnId;
+  fake.emit(
+    'setup',
+    retryId,
+    {
+      kind: 'turn.queued',
+      ordinal: 2,
+      text: 'Start preview',
+      presentation: 'hidden',
+      attachmentIds: [],
+      editorContext: context,
+    },
+    { kind: 'turn.completed' },
+  );
+  expect(await outcome).toBe('completed');
+  expect(startTask).toHaveBeenCalledOnce();
+  expect(fake.service.createSession).not.toHaveBeenCalled();
+  fake.service.dispose();
+});
+
+it.each(['model-refused', 'document-unavailable', 'no-progress'] as const)(
+  'does not change providers for %s',
+  async (code) => {
+    const fake = createFakeAgentSessionService();
+    const pending = runProjectPreviewTask(
+      fake.service,
+      claude,
+      'Start preview',
+      new AbortController().signal,
+      async () => ({ sessionId: 'setup', turnId: 'first' }),
+      {
+        documentId: ref.workspaceId,
+        models: [claude, codex],
+        canContinue: () => true,
+      },
+    );
+    const outcome = pending.then(
+      () => 'completed',
+      () => 'failed',
+    );
+    fake.emit(
+      'setup',
+      'first',
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Start preview',
+        attachmentIds: [],
+        editorContext: { pageId: 'page', selectedIds: [] },
+      },
+      { kind: 'turn.failed', code },
+    );
+    expect(await outcome).toBe('failed');
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+    fake.service.dispose();
+  },
+);
+
+it('does not retry a provider or fall back to cloud after both device providers fail', async () => {
+  const fake = createFakeAgentSessionService();
+  const context = { pageId: 'page', selectedIds: [] };
+  const pending = runProjectPreviewTask(
+    fake.service,
+    claude,
+    'Start preview',
+    new AbortController().signal,
+    async () => ({ sessionId: 'setup', turnId: 'first' }),
+    {
+      documentId: ref.workspaceId,
+      models: [
+        claude,
+        codex,
+        hosted,
+        { ...claude, id: 'device:claude-code-cli:other' },
+      ],
+      canContinue: () => true,
+    },
+  );
+  const outcome = pending.then(
+    () => 'completed',
+    () => 'failed',
+  );
+  fake.emit(
+    'setup',
+    'first',
+    {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Start preview',
+      attachmentIds: [],
+      editorContext: context,
+    },
+    { kind: 'turn.failed', code: 'model-usage-limit' },
+  );
+  await vi.waitFor(() =>
+    expect(fake.service.sendMessage).toHaveBeenCalledOnce(),
+  );
+  const retry = await vi.mocked(fake.service.sendMessage).mock.results[0]!
+    .value;
+  fake.emit(
+    'setup',
+    retry.turnId,
+    {
+      kind: 'turn.queued',
+      ordinal: 2,
+      text: 'Start preview',
+      attachmentIds: [],
+      editorContext: context,
+    },
+    { kind: 'turn.failed', code: 'model-overloaded' },
+  );
+  expect(await outcome).toBe('failed');
+  expect(fake.service.sendMessage).toHaveBeenCalledOnce();
+  fake.service.dispose();
+});
+
+it('does not submit a fallback after the original preview is no longer eligible', async () => {
+  const fake = createFakeAgentSessionService();
+  const pending = runProjectPreviewTask(
+    fake.service,
+    claude,
+    'Start preview',
+    new AbortController().signal,
+    async () => ({ sessionId: 'setup', turnId: 'first' }),
+    {
+      documentId: ref.workspaceId,
+      models: [claude, codex],
+      canContinue: () => false,
+    },
+  );
+  const outcome = pending.then(
+    () => 'completed',
+    () => 'failed',
+  );
+  fake.emit(
+    'setup',
+    'first',
+    {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Start preview',
+      attachmentIds: [],
+      editorContext: { pageId: 'page', selectedIds: [] },
+    },
+    { kind: 'turn.failed', code: 'model-usage-limit' },
+  );
+  expect(await outcome).toBe('failed');
+  expect(fake.service.sendMessage).not.toHaveBeenCalled();
+  fake.service.dispose();
 });
 it.each(['navigation', 'account abort', 'hidden tab'] as const)(
   'does not send after %s while document readiness is pending',

@@ -7,6 +7,8 @@ import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useDocumentSync } from '../workspace/documentSync/DocumentSyncProvider';
+import { getCurrentDoc } from '../engine/currentDoc';
+import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 import {
   runProjectPreviewTask,
   startProjectPreviewRecovery,
@@ -16,14 +18,17 @@ import {
 /** Wait for the initial catalog so a cold model query is not mistaken for unavailable device execution. */
 export function ProjectPreviewRecoveryBridge({
   startTask,
+  getTaskModelId,
 }: {
   startTask: StartPreviewTask;
+  getTaskModelId(): Promise<string | null>;
 }) {
   const modelsQuery = useAgentModels();
   return modelsQuery.isPending ? null : (
     <BoundProjectPreviewRecoveryBridge
       models={modelsQuery.data?.models ?? []}
       startTask={startTask}
+      getTaskModelId={getTaskModelId}
     />
   );
 }
@@ -31,9 +36,11 @@ export function ProjectPreviewRecoveryBridge({
 function BoundProjectPreviewRecoveryBridge({
   models,
   startTask,
+  getTaskModelId,
 }: {
   models: readonly AgentSessionModelOption[];
   startTask: StartPreviewTask;
+  getTaskModelId(): Promise<string | null>;
 }) {
   const owner = useOptionalEditorTabsOwner();
   const doc = useWorkspaceDoc();
@@ -47,6 +54,7 @@ function BoundProjectPreviewRecoveryBridge({
     documentSync,
     models,
     startTask,
+    getTaskModelId,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -56,6 +64,7 @@ function BoundProjectPreviewRecoveryBridge({
       documentSync,
       models,
       startTask,
+      getTaskModelId,
     };
   });
 
@@ -76,6 +85,7 @@ function BoundProjectPreviewRecoveryBridge({
             {
               doc: current.doc,
               models: current.models,
+              getPreferredModelId: current.getTaskModelId,
               editor: current.editor
                 ? {
                     getVisibleContents: current.editor.getVisibleContents,
@@ -88,6 +98,23 @@ function BoundProjectPreviewRecoveryBridge({
                   content,
                   active,
                   current.startTask,
+                  {
+                    documentId: ref.workspaceId,
+                    models: current.models,
+                    canContinue: () =>
+                      getCurrentDoc() === current.doc &&
+                      isWorkspaceEditable(current.doc) &&
+                      owner.previews.entry(ref).getSnapshot().runtime.phase ===
+                        'failed' &&
+                      !!current.editor
+                        ?.getVisibleContents()
+                        .some(
+                          ({ adapter }) =>
+                            !adapter.signal.aborted &&
+                            adapter.browser?.workspaceId === ref.workspaceId &&
+                            adapter.browser.codeProject?.id === ref.id,
+                        ),
+                  },
                 ),
               ...(current.documentSync
                 ? {

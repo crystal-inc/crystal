@@ -1,9 +1,13 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProductData } from '../../../_test-utils';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 import { WorkSpaceHarness, WorkSpaceProbe } from './_workSpaceHarness';
 import { useWorkSpace } from '@/features/editor/templates/primary/WorkSpaceContext';
+import {
+  useWorkspaceDoc,
+  WorkspaceDocumentBindingProvider,
+} from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 afterEach(cleanup);
 function StartVisibleTask({
@@ -76,6 +80,72 @@ it.each([false, true])(
     );
   },
 );
+
+it('reads the model last used by the current conversation for preview setup', async () => {
+  const fake = createFakeAgentSessionService();
+  const selected = vi.fn();
+  function Capture() {
+    const workSpace = useWorkSpace();
+    return (
+      <button onClick={() => void workSpace.getTaskModelId().then(selected)}>
+        Read task model
+      </button>
+    );
+  }
+  function LocalPanel() {
+    const doc = useWorkspaceDoc();
+    return (
+      <WorkspaceDocumentBindingProvider
+        value={{
+          ref: {
+            workspaceId: doc.id,
+            origin: {
+              kind: 'local',
+              accountId: 'owner',
+              libraryId: 'qa-library',
+            },
+          },
+        }}
+      >
+        <WorkSpaceHarness initialSessionId='active'>
+          <Capture />
+        </WorkSpaceHarness>
+      </WorkspaceDocumentBindingProvider>
+    );
+  }
+  const { doc, user } = await renderWithProductData(<LocalPanel />, {
+    agentService: fake.service,
+  });
+  await act(async () =>
+    fake.setSessions([
+      {
+        sessionId: 'newest',
+        documentId: doc.id,
+        model: {
+          id: 'device:claude-code-cli:default',
+          executionLocation: 'device',
+        },
+        title: null,
+        lastTurn: null,
+        createdAt: '2026-11-08',
+      },
+      {
+        sessionId: 'active',
+        documentId: doc.id,
+        model: { id: 'device:codex-cli:gpt', executionLocation: 'device' },
+        title: null,
+        lastTurn: null,
+        createdAt: '2026-11-07',
+      },
+    ]),
+  );
+  vi.mocked(fake.service.listSessions).mockClear();
+  await user.click(screen.getByRole('button', { name: 'Read task model' }));
+  await waitFor(() =>
+    expect(selected).toHaveBeenCalledWith('device:codex-cli:gpt'),
+  );
+  expect(fake.service.listSessions).toHaveBeenCalledWith(doc.id, 'qa-library');
+});
 it.each([false, true])(
   'keeps delivery errors visible without revealing hidden instructions (hidden prompt: %s)',
   async (hidden) => {
