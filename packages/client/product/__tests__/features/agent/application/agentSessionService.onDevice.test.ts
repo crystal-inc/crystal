@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { ORPCError } from '@orpc/client';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import type {
@@ -63,12 +64,16 @@ function agentApi(models: AgentSessionModelOption[]) {
     createSession: vi.fn(async () => localSummary),
     sendMessage: vi.fn(async () => ({ turnId: 'turn-1' })),
     cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
+    pauseTurn: vi.fn(async () => ({ result: 'requested' as const })),
     events,
     eventsMany: fakeAgentEventsMany(events),
   };
 }
 
-function setup(file?: import('@repo/api-contracts').AgentLocalFile, mixed = false) {
+function setup(
+  file?: import('@repo/api-contracts').AgentLocalFile,
+  mixed = false,
+) {
   const localFile = vi.fn(async () => file ?? null);
   const local = agentApi([deviceModel]);
   const hosted = agentApi([crystalModel]);
@@ -99,9 +104,7 @@ function setup(file?: import('@repo/api-contracts').AgentLocalFile, mixed = fals
         };
   const service = createAgentSessionService({
     captureRequest: capture,
-    ...(mixed
-      ? { captureOnDeviceRequest: () => capture('local-doc') }
-      : {}),
+    ...(mixed ? { captureOnDeviceRequest: () => capture('local-doc') } : {}),
     ...(file
       ? {
           localDevice: () => ({
@@ -146,7 +149,10 @@ it('lists the device agent models of a local document without a device connectio
   const h = setup();
   const catalog = await h.service.listModels('local-doc');
   expect(catalog).toEqual({ models: [deviceModel], diagnostics: [] });
-  expect(h.local.listModels).toHaveBeenCalledWith({});
+  expect(h.local.listModels).toHaveBeenCalledWith(
+    {},
+    { signal: expect.any(AbortSignal) },
+  );
   expect(h.connectDevice).not.toHaveBeenCalled();
   expect(h.hosted.listModels).not.toHaveBeenCalled();
   h.service.dispose();
@@ -260,6 +266,32 @@ it('first hosted capture preserves the local conversation and its pending Stop',
     expect(h.local.cancelTurn).toHaveBeenCalledTimes(2);
     expect(h.hosted.cancelTurn).not.toHaveBeenCalled();
     expect(h.local.sendMessage).toHaveBeenCalledOnce();
+  } finally {
+    h.service.dispose();
+  }
+});
+
+it.each([
+  ['a helper without pause', new ORPCError('NOT_FOUND')],
+  ['a helper that refuses pause', new ORPCError('AGENT_INPUT_INVALID')],
+])('Stop cancels the turn when %s answers the pause', async (_name, refusal) => {
+  const h = setup();
+  try {
+    await h.service.createSession({
+      documentId: 'local-doc',
+      model: deviceModel,
+    });
+    await h.service.sendMessage({
+      documentId: 'local-doc',
+      sessionId: 'local-session',
+      text: 'Original prompt',
+      editorContext: { pageId: null, selectedIds: [] },
+    });
+    h.local.pauseTurn.mockRejectedValueOnce(refusal);
+    await expect(h.service.pauseTurn!('turn-1')).resolves.toBe('requested');
+    expect(h.local.pauseTurn).toHaveBeenCalledOnce();
+    expect(h.local.cancelTurn).toHaveBeenCalledWith({ turnId: 'turn-1' });
+    expect(h.service.isStopping('turn-1')).toBe(true);
   } finally {
     h.service.dispose();
   }
@@ -383,16 +415,40 @@ it.each(['inode/directory', 'text/plain'])(
   },
 );
 
-it.each(['folder', 'file'] as const)('rejects a selected %s replaced by the other entry kind before sending', async kind => {
-  const file = { deviceId: 'mac', path: '/Users/test/context', name: 'context', mediaType: kind === 'folder' ? 'text/plain' : 'inode/directory', byteLength: 0, modifiedAt: 1000 };
-  const h = setup(file);
-  try {
-    await h.service.createSession({ documentId: 'local-doc', model: deviceModel });
-    await expect(h.service.sendMessage({ documentId: 'local-doc', sessionId: 'local-session', text: 'Use context', editorContext: { pageId: 'p1', selectedIds: [] }, attachments: [{ id: 'picked', kind, name: file.name, path: file.path }] })).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
-    expect(h.local.sendMessage).not.toHaveBeenCalled();
-  } finally { h.service.dispose(); }
-});
-
+it.each(['folder', 'file'] as const)(
+  'rejects a selected %s replaced by the other entry kind before sending',
+  async (kind) => {
+    const file = {
+      deviceId: 'mac',
+      path: '/Users/test/context',
+      name: 'context',
+      mediaType: kind === 'folder' ? 'text/plain' : 'inode/directory',
+      byteLength: 0,
+      modifiedAt: 1000,
+    };
+    const h = setup(file);
+    try {
+      await h.service.createSession({
+        documentId: 'local-doc',
+        model: deviceModel,
+      });
+      await expect(
+        h.service.sendMessage({
+          documentId: 'local-doc',
+          sessionId: 'local-session',
+          text: 'Use context',
+          editorContext: { pageId: 'p1', selectedIds: [] },
+          attachments: [
+            { id: 'picked', kind, name: file.name, path: file.path },
+          ],
+        }),
+      ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
+      expect(h.local.sendMessage).not.toHaveBeenCalled();
+    } finally {
+      h.service.dispose();
+    }
+  },
+);
 
 it('offers native CLIs and hosted models without contacting the server device bridge', async () => {
   const h = setup(undefined, true);

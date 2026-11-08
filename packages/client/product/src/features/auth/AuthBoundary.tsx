@@ -198,9 +198,9 @@ export function AuthBoundary({
 function AuthScreen({ route }: { readonly route: Route }) {
   switch (route.screen) {
     case 'sign-up':
-      return <SignUpScreen />;
+      return <SignUpScreen name={route.name} email={route.email} />;
     case 'check-inbox':
-      return <CheckInboxScreen email={route.email} />;
+      return <CheckInboxScreen email={route.email} name={route.name} />;
     case 'confirm':
       return <ConfirmScreen token={route.token} />;
     case 'forgot-password':

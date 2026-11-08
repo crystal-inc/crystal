@@ -1,4 +1,5 @@
 import { createCacheScope } from '@repo/shared';
+import { observeFeature } from '@/features/product-analytics/core/observe';
 import {
   requestTabShortcut,
   requestCloseTab,
@@ -225,7 +226,7 @@ function ownBrowserContent(
               };
               if (runtime.session) {
                 unsubscribe?.();
-                void runtime.session.close();
+                void runtime.session.close().catch(() => {});
                 createSession(null);
               } else notify();
             },
@@ -283,7 +284,8 @@ function ownBrowserContent(
         getSnapshot().errorUrl ?? getSnapshot().url ?? requestedUrl;
       if (creationFailed) {
         unsubscribe?.();
-        void runtime.session?.close();
+        // The session snapshot already reports terminal native close failures.
+        void runtime.session?.close().catch(() => {});
         createSession(target);
       } else if (target) await runtime.session?.navigate(target);
       else await runtime.session?.reload();
@@ -307,7 +309,8 @@ function ownBrowserContent(
       listeners.clear();
       metadataScope.dispose();
       addressListeners.clear();
-      void runtime.session?.close();
+      // The session snapshot already reports terminal native close failures.
+      void runtime.session?.close().catch(() => {});
     },
   };
 }
@@ -323,6 +326,7 @@ export function createBrowserContent(
     codeProject?: { id: string; name: string };
   } = {},
 ): EditorPaneContent | null {
+  observeFeature('browser');
   const viewId = options.viewId ?? crypto.randomUUID();
   return restoreBrowserContent(
     {

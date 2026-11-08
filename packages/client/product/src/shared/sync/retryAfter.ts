@@ -21,8 +21,12 @@ const MONTH = `(${MONTHS.join('|')})`;
 const TIME = '(\\d{2}):(\\d{2}):(\\d{2})';
 
 const DELAY_SECONDS = /^\d+$/;
-const IMF_FIXDATE = new RegExp(`^${DAY}, (\\d{2}) ${MONTH} (\\d{4}) ${TIME} GMT$`);
-const RFC_850 = new RegExp(`^${LONG_DAY}, (\\d{2})-${MONTH}-(\\d{2}) ${TIME} GMT$`);
+const IMF_FIXDATE = new RegExp(
+  `^${DAY}, (\\d{2}) ${MONTH} (\\d{4}) ${TIME} GMT$`,
+);
+const RFC_850 = new RegExp(
+  `^${LONG_DAY}, (\\d{2})-${MONTH}-(\\d{2}) ${TIME} GMT$`,
+);
 const ASCTIME = new RegExp(`^${DAY} ${MONTH} ([ \\d]\\d) ${TIME} (\\d{4})$`);
 
 type DateFields = Readonly<{
@@ -99,12 +103,13 @@ function httpDateMs(value: string, nowMs: number): number | null {
 export function parseRetryAfter(
   value: string | null,
   nowMs: number,
+  maximumMs = MAX_RETRY_AFTER_MS,
 ): number | null {
   if (value === null) return null;
   const trimmed = value.trim();
   if (DELAY_SECONDS.test(trimmed))
-    return Math.min(Number(trimmed) * 1000, MAX_RETRY_AFTER_MS);
+    return Math.min(Number(trimmed) * 1000, maximumMs);
   const date = httpDateMs(trimmed, nowMs);
   if (date === null) return null;
-  return Math.min(Math.max(0, date - nowMs), MAX_RETRY_AFTER_MS);
+  return Math.min(Math.max(0, date - nowMs), maximumMs);
 }

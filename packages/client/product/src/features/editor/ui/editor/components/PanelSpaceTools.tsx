@@ -78,7 +78,7 @@ export function PanelSpaceTools({
     >
       {mode.kind === 'tools' ? (
         <div
-          className={`mx-auto w-full ${single ? 'max-w-[510px]' : 'max-w-[390px]'}`}
+          className={`mx-auto min-w-0 w-full ${single ? 'max-w-[510px]' : 'max-w-[390px]'}`}
         >
           <PanelSpaceRecent
             browserAvailable={actions.browserAvailable}
@@ -115,7 +115,7 @@ export function PanelSpaceTools({
           </div>
         </div>
       ) : (
-        <div className='mx-auto w-full max-w-[390px]'>
+        <div className='mx-auto min-w-0 w-full max-w-[390px]'>
           <div className='mb-2 flex items-center gap-2 text-label text-app-label-muted'>
             <button
               type='button'
@@ -198,7 +198,7 @@ function Tool({
       onClick={onClick}
       disabled={disabled}
     >
-      <span className='grid size-11 place-items-center rounded-[13px] border border-border bg-app-surface'>
+      <span className='grid size-11 place-items-center rounded-[13px] bg-app-surface [box-shadow:var(--app-surface-shadow)]'>
         <Icon size={19} aria-hidden='true' />
       </span>
       <span className='max-w-full truncate whitespace-nowrap'>{label}</span>

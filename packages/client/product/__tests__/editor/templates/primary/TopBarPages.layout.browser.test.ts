@@ -20,7 +20,7 @@ import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import '../../../_setup/clientHost';
 
-it('shares unused strip width and keeps a full Space, with labels prioritized on narrow windows', async () => {
+it('shares unused width and protects a full Page before a full Space on narrow strips', async () => {
   await page.viewport(1200, 800);
   const sources: Record<string, string> = {
     tailwindcss: tailwindCss,
@@ -117,14 +117,15 @@ it('shares unused strip width and keeps a full Space, with labels prioritized on
       [...strip.querySelectorAll('.editor-tab-add')].map(
         (button) => !button.hasAttribute('data-icon-only'),
       );
-    const fullyVisibleSpaces = () => {
-      const { viewport } = lane('spaces');
+    const fullyVisibleTabs = (name: 'pages' | 'spaces') => {
+      const { viewport } = lane(name);
       const bounds = viewport.getBoundingClientRect();
       return [...viewport.querySelectorAll('[role=tab]')].filter((tab) => {
         const rect = tab.getBoundingClientRect();
         return rect.left >= bounds.left && rect.right <= bounds.right;
       }).length;
     };
+    const fullyVisibleSpaces = () => fullyVisibleTabs('spaces');
 
     measure();
     await expect.poll(() => fullyVisibleSpaces()).toBeGreaterThan(1);
@@ -141,6 +142,23 @@ it('shares unused strip width and keeps a full Space, with labels prioritized on
     spaceViewport.scrollLeft = 144;
     await expect.poll(() => spaceViewport.scrollLeft).toBeGreaterThan(0);
     expect(lane('pages').viewport.scrollLeft).toBe(0);
+
+    // Code mode and chat chrome can narrow the strip without resizing the
+    // window. A full Space must not take the last full Page's room.
+    container.style.width = '320px';
+    await expect.poll(() => fullyVisibleTabs('pages')).toBeGreaterThan(0);
+    expect(labels()).toEqual([false, false]);
+    for (const button of strip.querySelectorAll('.editor-tab-add')) {
+      const bounds = button.getBoundingClientRect();
+      const header = strip.getBoundingClientRect();
+      expect(bounds.left).toBeGreaterThanOrEqual(header.left);
+      expect(bounds.right).toBeLessThanOrEqual(header.right + 0.25);
+    }
+
+    // Growing the same strip restores the Space minimum and both labels.
+    container.style.width = '920px';
+    await expect.poll(() => labels()).toEqual([true, true]);
+    await expect.poll(() => fullyVisibleSpaces()).toBeGreaterThan(1);
 
     await page.viewport(760, 800);
     container.style.width = '500px';

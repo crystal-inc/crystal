@@ -30,6 +30,7 @@ describe('SignUpScreen', () => {
       expect(currentRoute()).toEqual({
         screen: 'check-inbox',
         email: 'ada@crystal.test',
+        name: 'Ada',
       }),
     );
     expect(server.registrations).toEqual([
@@ -53,9 +54,21 @@ describe('SignUpScreen', () => {
       expect(currentRoute()).toEqual({
         screen: 'check-inbox',
         email: 'ada@crystal.test',
+        name: 'Ada',
       }),
     );
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('opens with the name and address check-inbox hands back through "Change it"', () => {
+    renderAuthScreen(<SignUpScreen name='Ada' email='ada@crystal.test' />);
+
+    expect(
+      (screen.getByLabelText('Full name') as HTMLInputElement).value,
+    ).toBe('Ada');
+    expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe(
+      'ada@crystal.test',
+    );
   });
 
   it('keeps the visitor on the form when the input itself is refused', async () => {

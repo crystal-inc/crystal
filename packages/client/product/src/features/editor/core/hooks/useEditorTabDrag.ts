@@ -50,7 +50,6 @@ export function useEditorTabDrag() {
     x: number;
     y: number;
   } | null>(null);
-  const consumed = useRef(false);
   const [dockCards, setDockCards] =
     useState<ReturnType<typeof spaceDockCards>>(NO_DOCK_CARDS);
   const [detached, setDetached] = useState<
@@ -212,13 +211,7 @@ export function useEditorTabDrag() {
     detached,
     cardScale,
     tabRef: flight.tabRef,
-    consumedByDrag: () => {
-      if (!consumed.current) return false;
-      consumed.current = false;
-      return true;
-    },
     onDragStart: (event: DragStartEvent) => {
-      consumed.current = true;
       const items = slotsFor(event.sourceId);
       const source = items.find(({ id }) => id === event.sourceId)?.element;
       if (!source) return;
@@ -247,11 +240,6 @@ export function useEditorTabDrag() {
       drag.current = null;
       setDockCards(NO_DOCK_CARDS);
       setDetached(null);
-      // The browser dispatches a click immediately after pointerup. Only consume
-      // that click; a cancelled drag must not swallow a later selection.
-      window.setTimeout(() => {
-        consumed.current = false;
-      }, 0);
       if (!current) return;
       const { session, state } = current;
       const tab = tabOf(current.id);

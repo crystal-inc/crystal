@@ -369,50 +369,49 @@ export function AiChatInput({
             {actionGroup}
           </div>
         </div>
-        <div className='flex h-9 min-w-0 items-center gap-0.5 px-2'>
-          {attachments.length === 0 && onAddAttachments ? (
-            // A plus where the files will appear; the labelled button at the
-            // strip's end is the same action for assistive technology.
-            <button
-              type='button'
-              tabIndex={-1}
-              aria-hidden='true'
-              title='Add images or files'
-              disabled={inputDisabled}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={onAddAttachments}
-              className='flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
-            >
-              <Plus aria-hidden='true' size={16} strokeWidth={1.75} />
-            </button>
-          ) : null}
-          {attachments.length > 0 ? (
-            <ul
-              aria-label='Attached files'
-              className='flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]'
-            >
-              {attachments.map((attachment) => (
-                <AiAttachmentChip
-                  key={attachment.id}
-                  attachment={attachment}
-                  resolvePreview={resolveAttachmentPreview}
-                  {...(onRemoveAttachment
-                    ? {
-                        onRemove: (id: string) => {
-                          if (
-                            !onAttachFiles ||
-                            !localEditorRef.current?.removeAttachment(id)
-                          )
-                            onRemoveAttachment(id);
-                        },
-                      }
-                    : {})}
-                />
-              ))}
-            </ul>
-          ) : null}
-          <div className='flex shrink-0'>{attachControls}</div>
-        </div>
+        {attachments.length === 0 && onAddAttachments && !attachmentActions ? (
+          // The whole strip is the one action: its label at the start, a plus
+          // where the files will appear, one hover and one click.
+          <button
+            type='button'
+            disabled={inputDisabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onAddAttachments}
+            className='flex h-9 w-full min-w-0 cursor-pointer items-center justify-between rounded-b-[inherit] px-3.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
+          >
+            Add images or files
+            <Plus aria-hidden='true' size={16} strokeWidth={1.75} />
+          </button>
+        ) : (
+          <div className='flex h-9 min-w-0 items-center gap-2 px-2'>
+            <div className='flex shrink-0'>{attachControls}</div>
+            {attachments.length > 0 ? (
+              <ul
+                aria-label='Attached files'
+                className='ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]'
+              >
+                {attachments.map((attachment) => (
+                  <AiAttachmentChip
+                    key={attachment.id}
+                    attachment={attachment}
+                    resolvePreview={resolveAttachmentPreview}
+                    {...(onRemoveAttachment
+                      ? {
+                          onRemove: (id: string) => {
+                            if (
+                              !onAttachFiles ||
+                              !localEditorRef.current?.removeAttachment(id)
+                            )
+                              onRemoveAttachment(id);
+                          },
+                        }
+                      : {})}
+                  />
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        )}
       </section>
     );
   }

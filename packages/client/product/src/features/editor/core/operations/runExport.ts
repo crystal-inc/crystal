@@ -1,3 +1,4 @@
+import { bindProductTracker } from '@/features/product-analytics/core/productAnalytics';
 import { effectiveSceneGraph } from '@repo/renderer';
 import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
@@ -99,10 +100,23 @@ export async function runExport(
   input: RunExportInput,
   canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
+  const track = bindProductTracker();
   try {
-    return await runExportUnsafe(input, canvas);
+    const result = await runExportUnsafe(input, canvas);
+    track({
+      type: 'output',
+      kind: 'export',
+      status: result.ok
+        ? 'succeeded'
+        : result.error?.code.includes('cancel')
+          ? 'cancelled'
+          : 'failed',
+    });
+    return result;
   } catch (error) {
     console.error('runExport: export failed', error);
+    track({ type: 'error', code: 'export' });
+    track({ type: 'output', kind: 'export', status: 'failed' });
     notify('Export failed', { severity: 'error' });
     return {
       ok: false,
@@ -136,11 +150,15 @@ async function runExportUnsafe(
   if (setting.format === 'svg') {
     const images = new Map<string, string>();
     if (doc) {
-      const keys = new Set([...graph.getAllNodes().values()].flatMap(nodeImageKeys));
-      await Promise.all([...keys].map(async (key) => {
-        const bytes = await doc.loadImage(key);
-        if (bytes) images.set(key, encodeImageDataUrl(bytes));
-      }));
+      const keys = new Set(
+        [...graph.getAllNodes().values()].flatMap(nodeImageKeys),
+      );
+      await Promise.all(
+        [...keys].map(async (key) => {
+          const bytes = await doc.loadImage(key);
+          if (bytes) images.set(key, encodeImageDataUrl(bytes));
+        }),
+      );
     }
     const result = serializeNodeToSvg(graph, nodeId, {
       image: (hash) => images.get(hash) ?? null,

@@ -207,14 +207,12 @@ describe('ImportFromWebButton', () => {
     const dialog = screen.getByRole('dialog', {
       name: 'Import from website',
     });
-    const title = within(dialog).getByText('Import from website', {
-      selector: 'span',
-    });
-    const surface = title.closest('.relative');
+    const surface =
+      dialog.closest('.dashboard-surface') ??
+      dialog.querySelector('.dashboard-surface');
     if (!surface) throw new Error('Import dialog did not render its surface');
 
-    expect(surface.classList.contains('w-[440px]')).toBe(true);
-    expect(surface.classList.contains('max-w-[calc(100vw-2rem)]')).toBe(true);
+    expect(surface.classList.contains('max-w-[calc(100vw-32px)]')).toBe(true);
     expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
   });

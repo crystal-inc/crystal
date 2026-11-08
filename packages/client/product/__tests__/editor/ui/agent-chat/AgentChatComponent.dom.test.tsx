@@ -100,3 +100,100 @@ it.each(['future-component', '__proto__', 'toString'])(
     expect(execute).not.toHaveBeenCalled();
   },
 );
+
+it('retires an action error when a different artifact replaces the component', async () => {
+  const user = userEvent.setup();
+  const execute = vi.fn(async () => {
+    throw new Error('Frame no longer exists');
+  });
+  const artifact: ChatComponentArtifact = {
+    kind: 'ui',
+    component: 'action-card',
+    id: 'ui:first',
+    title: 'Open the old frame',
+    action: { type: 'open-focus', pageId: 'page', nodeId: 'old' },
+    references: [],
+  };
+  const view = render(
+    <AgentChatComponent artifact={artifact} onAction={execute} />,
+  );
+  await user.click(screen.getByRole('button', { name: 'Open' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Frame no longer exists',
+  );
+
+  view.rerender(
+    <AgentChatComponent
+      artifact={{
+        ...artifact,
+        id: 'ui:second',
+        title: 'Open the new frame',
+        action: { type: 'open-focus', pageId: 'page', nodeId: 'new' },
+      }}
+      onAction={execute}
+    />,
+  );
+  expect(screen.getByText('Open the new frame')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Open' }).disabled,
+  ).toBe(false);
+});
+
+it.each(actionCards)(
+  'uses the shared muted error presentation for $title and clears it on retry',
+  async ({ title, action, label }) => {
+    const user = userEvent.setup();
+    const execute = vi.fn(async () => undefined);
+    execute.mockRejectedValueOnce(new Error('This action could not finish.'));
+    render(
+      <AgentChatComponent
+        artifact={{
+          kind: 'ui',
+          component: 'action-card',
+          id: `ui:error:${action.type}`,
+          title,
+          action,
+          references: [],
+        }}
+        onAction={execute}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: label }));
+    const error = await screen.findByRole('alert');
+    expect(error.textContent).toBe('This action could not finish.');
+    expect(error.classList.contains('text-app-label-muted')).toBe(true);
+    expect(error.closest('.ai-chat-component')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: label }));
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);
+
+it.each([new Error(''), undefined])(
+  'shows a useful fallback when an action rejects without an error message',
+  async (error) => {
+    const user = userEvent.setup();
+    render(
+      <AgentChatComponent
+        artifact={{
+          kind: 'ui',
+          component: 'action-card',
+          id: 'ui:empty-error',
+          title: 'Test animations',
+          action: { type: 'open-focus', pageId: 'page', nodeId: 'hero' },
+          references: [],
+        }}
+        onAction={async () => {
+          throw error;
+        }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This action is unavailable.',
+    );
+  },
+);

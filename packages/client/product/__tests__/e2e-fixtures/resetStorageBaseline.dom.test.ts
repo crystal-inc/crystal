@@ -11,10 +11,21 @@ describe('E2E editor storage baseline', () => {
   it('forgets workspace panel width before the next mount', () => {
     editorStorage.set(EDITOR_STORAGE_KEYS.workSpaceWidth, 517);
 
+    const tokensKey = `${EDITOR_STORAGE_KEYS.tokensPanelCollapsed}:document-a`;
+    const viewKey = `${EDITOR_STORAGE_KEYS.workSpaceView}:agents:document-a`;
+    editorStorage.set(tokensKey, true);
+    editorStorage.set(viewKey, { listOpen: true, chatOpen: false });
+    editorStorage.set(EDITOR_STORAGE_KEYS.agentsPanelWidth, 480);
+
     resetE2EEditorStorageBaseline();
 
     expect(editorStorage.get(EDITOR_STORAGE_KEYS.workSpaceWidth, null)).toBe(
       null,
     );
+    expect(editorStorage.get(tokensKey, null)).toBeNull();
+    expect(editorStorage.get(viewKey, null)).toBeNull();
+    expect(
+      editorStorage.get(EDITOR_STORAGE_KEYS.agentsPanelWidth, null),
+    ).toBeNull();
   });
 });
