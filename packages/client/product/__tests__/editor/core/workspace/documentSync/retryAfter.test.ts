@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  MAX_RETRY_AFTER_MS,
-  parseRetryAfter,
-} from '@/features/editor/core/workspace/documentSync/retryAfter';
+import { MAX_RETRY_AFTER_MS, parseRetryAfter } from '@/shared/sync/retryAfter';
 
 // RFC 9110 §5.6.7: the same instant in the three HTTP-date formats.
 const IMF_FIXDATE = 'Sun, 06 Nov 1994 08:49:37 GMT';

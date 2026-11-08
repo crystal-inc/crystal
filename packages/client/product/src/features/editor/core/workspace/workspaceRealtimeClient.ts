@@ -1,4 +1,8 @@
 import {
+  createReconnectBackoff,
+  type ReconnectBackoff,
+} from '@/shared/sync/retryBackoff';
+import {
   observeWorkspaceCanonicalApply,
   type WorkspaceCanonicalCommit,
 } from './workspaceCanonicalActivity';
@@ -44,7 +48,7 @@ import {
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
-import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
+import { parseRetryAfter } from '@/shared/sync/retryAfter';
 import { updateCoversServerStateVector } from './documentSync/bootstrapCoverage';
 import {
   captureAttachedState,
@@ -442,8 +446,6 @@ function retryAfterMsOf(error: unknown): number {
     : 0;
 }
 
-const RECONNECT_BASE_DELAY_MS = 250;
-const RECONNECT_MAX_DELAY_MS = 30_000;
 // 2 x the 5 s head-reconcile cadence without an applied row.
 const REPLAY_DEGRADED_AFTER_MS = 10_000;
 // A reconnect costs a bootstrap, so only a connection that stayed settled
@@ -467,40 +469,6 @@ function defaultSetTimer(callback: () => void, delay: number): () => void {
 /** Connected states in which local edits keep flowing. */
 function isLive(connectivity: WorkspaceConnectivityV1): boolean {
   return connectivity === 'online' || connectivity === 'degraded';
-}
-
-export type ReconnectBackoff = Readonly<{
-  /** `minDelayMs` (e.g. Retry-After) is added to the jittered delay, never replacing it. */
-  schedule: (reconnect: () => void, minDelayMs?: number) => () => void;
-  /** Call after a completed handshake, never merely on socket open. */
-  reset: () => void;
-}>;
-
-/** Exponential reconnect delay with full jitter, so outages do not herd clients. */
-export function createReconnectBackoff(
-  input: Readonly<{
-    random?: () => number;
-    setTimer?: (callback: () => void, delay: number) => () => void;
-  }> = {},
-): ReconnectBackoff {
-  const random = input.random ?? Math.random;
-  const setTimer = input.setTimer ?? defaultSetTimer;
-  let attempt = 0;
-  return {
-    schedule(reconnect: () => void, minDelayMs = 0) {
-      const ceiling = Math.min(
-        RECONNECT_MAX_DELAY_MS,
-        RECONNECT_BASE_DELAY_MS * 2 ** Math.min(attempt, 16),
-      );
-      attempt += 1;
-      // Additive rather than max(): a shared Retry-After must not re-herd clients.
-      const floor = Math.min(Math.max(0, minDelayMs), MAX_RETRY_AFTER_MS);
-      return setTimer(reconnect, floor + Math.floor(random() * ceiling));
-    },
-    reset() {
-      attempt = 0;
-    },
-  };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -688,7 +656,9 @@ export function createWorkspaceRealtimeClient(
   // compact store that Y.Doc holds only resources, so syncing it would publish
   // a document without its pages: refuse rather than corrupt the server copy.
   if (options.document.backend === 'compact') {
-    throw new WorkspaceRealtimeProtocolError('COMPACT_DOCUMENT_NEEDS_BATCH_TRANSPORT');
+    throw new WorkspaceRealtimeProtocolError(
+      'COMPACT_DOCUMENT_NEEDS_BATCH_TRANSPORT',
+    );
   }
   if (options.head.store.getSnapshot().documentId !== documentId) {
     throw new WorkspaceRealtimeProtocolError('HEAD_DOCUMENT_IDENTITY_MISMATCH');
@@ -2554,7 +2524,8 @@ export function createWorkspaceRealtimeClient(
     // access it grants. Re-reading it first only put an HTTP round trip — and
     // whatever the main thread was busy with when it returned — between the
     // document load and the hello. A reconnect re-reads it: time has passed.
-    const refresh = connectionAttempts++ > 0 ? options.refreshAccess : undefined;
+    const refresh =
+      connectionAttempts++ > 0 ? options.refreshAccess : undefined;
     try {
       if (typeof options.webSocketProtocols === 'function') {
         void options

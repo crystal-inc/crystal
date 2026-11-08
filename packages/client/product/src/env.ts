@@ -22,6 +22,11 @@ import { z } from 'zod';
 export const env = createEnv({
   clientPrefix: 'VITE_',
   client: {
+    // Local dry-run is the default. No telemetry network without an explicit opt-in.
+    VITE_ANALYTICS_MODE: z.enum(['local', 'remote']).default('local'),
+    VITE_POSTHOG_KEY: z.string().optional(),
+    VITE_POSTHOG_HOST: z.string().url().optional(),
+    VITE_SENTRY_DSN: z.string().url().optional(),
     // Base URL of the `server` backend. The web-import capture client
     // points its oRPC RPCLink at `${VITE_API_URL}/rpc`.
     VITE_API_URL: z.string().url().default('http://localhost:3001'),

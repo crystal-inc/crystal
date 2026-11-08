@@ -1,0 +1,47 @@
+import type { ClientHost } from '@repo/product/platform';
+import { z } from 'zod';
+const metadata = z
+  .array(
+    z
+      .object({
+        eventId: z.string().min(1).max(64),
+        size: z
+          .number()
+          .int()
+          .min(0)
+          .max(16 * 1024 * 1024),
+        owner: z.string().max(512).nullable(),
+        release: z.string().max(128),
+        consent: z
+          .object({
+            accountGeneration: z.number().int().nonnegative().safe(),
+            deviceGeneration: z.number().int().nonnegative().safe(),
+            deviceId: z.string().uuid(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict(),
+  )
+  .max(20);
+export function createNativeDiagnosticsHost(
+  invoke: (
+    command: string,
+    input?: Record<string, unknown>,
+  ) => Promise<unknown>,
+): NonNullable<ClientHost['nativeDiagnostics']> {
+  return {
+    async setIdentity(authorization) {
+      await invoke('native_crash_set_identity', { authorization });
+    },
+    async setPrivacyPolicy(policy) {
+      await invoke('native_crash_set_privacy_policy', { policy });
+    },
+    async pending() {
+      return metadata.parse(await invoke('native_crash_pending'));
+    },
+    async upload(eventId, authorization) {
+      await invoke('native_crash_upload', { eventId, authorization });
+    },
+  };
+}

@@ -746,43 +746,44 @@ export function createAgentSessionService(
           signal,
         );
         return inspectStream(events, (event) => {
-            if (disposed || signal.aborted || request.signal?.aborted) return false;
-            if (!sessionRequests.has(sessionId))
-              sessionRequests.set(sessionId, request);
-            // Recovered actions inherit this immutable reader, never a later URL/reader.
-            if ('turnId' in event && event.turnId)
-              rememberRecoveredTurn(sessionId, event.turnId, request, signal);
-            if (
-              !('kind' in event) &&
-              event.turnId &&
-              event.sessionPath.length === 0 &&
-              [
-                'turn.completed',
-                'turn.failed',
-                'turn.cancelled',
-                'turn.paused',
-              ].includes(event.payload.kind) &&
-              retireStop(event.turnId)
-            )
-              changedStatus();
-            if (
-              !('kind' in event) &&
-              event.payload.kind === 'tool.completed' &&
-              event.payload.name === 'code_project'
-            ) {
-              for (const entry of projectListeners) {
-                if (
-                  entry.request.workspaceDocumentId ===
-                    request.workspaceDocumentId &&
-                  entry.request.onDevice === request.onDevice &&
-                  requestLibraries.get(entry.request) ===
-                    requestLibraries.get(request) &&
-                  sameAgentEventSource(entry.request, request)
-                )
-                  entry.listener();
-              }
+          if (disposed || signal.aborted || request.signal?.aborted)
+            return false;
+          if (!sessionRequests.has(sessionId))
+            sessionRequests.set(sessionId, request);
+          // Recovered actions inherit this immutable reader, never a later URL/reader.
+          if ('turnId' in event && event.turnId)
+            rememberRecoveredTurn(sessionId, event.turnId, request, signal);
+          if (
+            !('kind' in event) &&
+            event.turnId &&
+            event.sessionPath.length === 0 &&
+            [
+              'turn.completed',
+              'turn.failed',
+              'turn.cancelled',
+              'turn.paused',
+            ].includes(event.payload.kind) &&
+            retireStop(event.turnId)
+          )
+            changedStatus();
+          if (
+            !('kind' in event) &&
+            event.payload.kind === 'tool.completed' &&
+            event.payload.name === 'code_project'
+          ) {
+            for (const entry of projectListeners) {
+              if (
+                entry.request.workspaceDocumentId ===
+                  request.workspaceDocumentId &&
+                entry.request.onDevice === request.onDevice &&
+                requestLibraries.get(entry.request) ===
+                  requestLibraries.get(request) &&
+                sameAgentEventSource(entry.request, request)
+              )
+                entry.listener();
             }
-            return true;
+          }
+          return true;
         });
       };
     },

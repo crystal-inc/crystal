@@ -4,6 +4,7 @@ import {
   documentPreviewPrebundle,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
+import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
@@ -117,6 +118,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    analyticsSymbolsPlugin(),
     documentPreviewAssets(),
     benchWorkspaceFilesPlugin(),
     browserPreviewEnvPlugin(),
