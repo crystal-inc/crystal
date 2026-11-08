@@ -13,7 +13,7 @@ Current implementation checkpoint: 8 November 2026. The authoritative operations
 - At most one active day and one persisted-value day per account/UTC day, with durable deduplication and a daily waiting outbox. Coverage gaps are observable. Seven managed PostHog reports cover retention, activation, performed/requested/missing categories and coverage.
 - Durable vendor-erasure jobs, privacy rotation, exact PostHog event/profile/replay verification, and explicit Sentry operator states. An HTTP202 response does not establish erasure completion.
 - Controlled native crash capture that installs the handler only after current identity and raw-memory permission are verified. Withdrawal detaches it and stops the reporter. Raw report provenance survives queuing; no anonymous startup report is later assigned to an account. Busy privacy locks drop immediately with a loss counter.
-- Migrations076–080 registered in the actual runner, authenticated local/free analytics infrastructure routes, separate management credentials, release flags and a safe readiness command.
+- Migrations077–081 registered in the actual runner, authenticated local/free analytics infrastructure routes, separate management credentials, release flags and a safe readiness command.
 
 `unknown-tool` refusals, historical closed-session backfill and every editor mutation are not comprehensively covered. There is no per-button expected-action or monetization instrumentation. Source facts and model categories have different evidence levels; reported completion is not a user satisfaction score.
 

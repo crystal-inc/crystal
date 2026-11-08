@@ -50,7 +50,7 @@ Publiczne klucze są w ignorowanym `apps/native/.env.local` oraz Variables repoz
 
 Konfiguracja serwerowa jest w ignorowanym `.private/crystal-server/apps/server/.env.local`, a na OVH w `/etc/crystal/api.env`; code-only deploy jej nie nadpisuje. Klucz zarządzający PostHoga jest zapisany jako `ANALYTICS_POSTHOG_MANAGEMENT_TOKEN` w lokalnym ignorowanym pliku backendu (prawa `0600`) i w GitHub Environment `production` repozytorium `crystal-inc/crystal`. Host/projekt są tam Variables. GitHub nie kopiuje go automatycznie na OVH; szablon `deploy/ovh/api.env.example` przypomina wymagane ustawienia. Klucz nigdy nie należy do `VITE_*`, desktopu ani treści repozytorium. Potrzebne są host API `https://eu.posthog.com`, projekt `339913` i osobny token z minimalnymi zakresami. Klucz ingest (`phc_`) nie daje odczytu, dashboardów ani usuwania.
 
-Migracje **076–080** są dodane do rzeczywistego runnera. Wydanie musi zawierać zarówno zmiany aplikacji, jak i właściwą wersję prywatnego backendu. Przygotowany PR konfiguracji wydań: https://github.com/crystal-inc/crystal-releases/pull/14 — nadal draft, bez uruchamiania wydania.
+Migracje **077–081** są dodane do rzeczywistego runnera. Wydanie musi zawierać zarówno zmiany aplikacji, jak i właściwą wersję prywatnego backendu. Przygotowany PR konfiguracji wydań: https://github.com/crystal-inc/crystal-releases/pull/14 — nadal draft, bez uruchamiania wydania.
 
 Kontrola konfiguracji, bez wysyłki i wyświetlania kluczy:
 
@@ -72,6 +72,6 @@ Końcowy zestaw klienta: 110/110 testów w 21 plikach, pełna kontrola TypeScrip
 
 Instalator można skompilować przed migracjami. Zdalna analityka nadal potrzebuje backendu obsługującego `privacyGet`, zgody, rezerwacje pul i ingest. Nowa instalacja bez takiego backendu nie ma zweryfikowanego potwierdzenia zgody, więc nie tworzy opcjonalnej kolejki na zapas. Późniejsze uruchomienie zgodnego backendu pozwoli aktywować przygotowaną paczkę przez zwykłe odświeżenie uprawnień; flagi zdalnego zbierania muszą być uwzględnione już w tej paczce.
 
-Pozostałe kroki: opublikować sprawdzone źródła aplikacji/helpera i włączyć konfigurację CI; ustawić na serwerze rzeczywiste okresy i blokady płatnych przekroczeń; osobno zaplanować wdrożenie backendu z migracjami 076–080; po jego zatwierdzeniu potwierdzić działanie podpisanego wydania u dostawców. Produkcyjny start backendu uruchamia runner migracji, dlatego wdrożenie nowego backendu również należy odłożyć do zgody na ten etap.
+Pozostałe kroki: opublikować sprawdzone źródła aplikacji/helpera i włączyć konfigurację CI; ustawić na serwerze rzeczywiste okresy i blokady płatnych przekroczeń; osobno zaplanować wdrożenie backendu z migracjami 077–081; po jego zatwierdzeniu potwierdzić działanie podpisanego wydania u dostawców. Produkcyjny start backendu uruchamia runner migracji, dlatego wdrożenie nowego backendu również należy odłożyć do zgody na ten etap.
 
 Pełne natywne raporty mają nadal nasz limit 0 bajtów. [Aktualny research darmowego przydziału Sentry](research/2026-11-08-sentry-native-free-budget.pl.md) potwierdza 1 GB attachments w Developer i rozróżnia przetworzenie minidumpa od jego przechowywania. Konserwatywny kandydat do późniejszej aktywacji to 100 000 000 bajtów kopert na okres, po sprawdzeniu pozostałego przydziału organizacji i ustawień przechowywania. W tym kroku nie zmieniono limitu ani ustawień konta.
