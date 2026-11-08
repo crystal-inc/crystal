@@ -115,6 +115,7 @@ async function executeWorkspaceAction<T>(
     id: eventId,
     label,
     phase: result.ok ? 'committed' : 'failed',
+    ...(result.ok ? { operationId: result.origin.actionId } : {}),
   });
   if (!result.ok)
     throw new AtomicError(label, result.error.cause, result.error.rolledBack);

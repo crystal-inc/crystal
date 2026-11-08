@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { symbolConfig } from '../../../../scripts/analytics-symbols.ts';
 import {
   currentDevStack,
   nativeDevAuthScheme,
@@ -395,6 +396,7 @@ export async function runNativeLifecycle(
     // An explicit VITE_API_URL (a real release) passes through untouched;
     // a local release build talks to the local dev stack.
     const env = deps.env ?? process.env;
+    const symbols = symbolConfig(env);
     await prepareFrontend();
     await prepareLocalAi();
     await runBuildStep('frontend', {
@@ -435,6 +437,29 @@ export async function runNativeLifecycle(
       ],
       cwd: tauriRoot,
     });
+    if (symbols) {
+      const binary = join(tauriRoot, 'target', 'release', 'Crystal');
+      const dsym = `${binary}.dSYM`;
+      await deps.run({
+        command: 'dsymutil',
+        args: [binary, '-o', dsym],
+        cwd: tauriRoot,
+      });
+      await deps.run({
+        command: join(repoRoot, 'node_modules', '.bin', 'sentry-cli'),
+        args: [
+          'debug-files',
+          'upload',
+          '--wait',
+          '--org',
+          symbols.org,
+          '--project',
+          symbols.project,
+          dsym,
+        ],
+        cwd: repoRoot,
+      });
+    }
     await publishSignedArtifact(releaseBundlePath, appBundlePath, signing);
     return;
   }

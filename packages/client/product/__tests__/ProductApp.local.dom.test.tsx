@@ -160,6 +160,9 @@ it('Free acquires device integrations before rendering a local editor', async ()
   fireEvent.popState(window);
   await screen.findByText('Your files are stored on this device.');
   expect(accountRpc.get).toHaveBeenCalledOnce();
+  expect(
+    screen.getByRole('region', { name: 'Analytics privacy' }),
+  ).toBeTruthy();
   expect(accountRpc.record).not.toHaveBeenCalled();
   expect(profile).not.toHaveBeenCalled();
   expect(productRequests).toEqual([]);
