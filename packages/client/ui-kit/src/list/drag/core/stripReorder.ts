@@ -271,7 +271,10 @@ export class StripReorderSession {
         : dx;
     sourceElement.style.transform = `translateX(${sourceOffset}px)${pull?.y ? ` translateY(${pull.y}px)` : ''}`;
     if (detached)
-      sourceElement.setAttribute('data-strip-detached', keepSourceOnDetach ? 'copy' : '');
+      sourceElement.setAttribute(
+        'data-strip-detached',
+        keepSourceOnDetach ? 'copy' : '',
+      );
     else sourceElement.removeAttribute('data-strip-detached');
     this.state = {
       index,

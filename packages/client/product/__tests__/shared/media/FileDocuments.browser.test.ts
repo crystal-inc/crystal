@@ -8,7 +8,7 @@ import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import { attachFilePreviewCachePolicy } from '@/shared/file-preview/filePreviewCache';
 import embeddedFontUrl from '@/assets/fonts/InterVariable.ttf?url';
-import { docxWithEmbeddedFont } from './docxCacheFixtures';
+import { docxWithEmbeddedFont } from './_docxCacheFixtures';
 import {
   documentFixture,
   pdfFixture,
@@ -478,12 +478,10 @@ for (const kind of [
       if (kind === 'docx') {
         flushSync(() => root.render(null));
         expect(
-          client
-            .getQueryCache()
-            .findAll({
-              queryKey: ['file-preview-docx'],
-              predicate: (query) => query.state.data !== undefined,
-            }),
+          client.getQueryCache().findAll({
+            queryKey: ['file-preview-docx'],
+            predicate: (query) => query.state.data !== undefined,
+          }),
         ).toHaveLength(1);
         expect(
           [...document.fonts].some((face) => face.family === 'PreviewEmbedded'),

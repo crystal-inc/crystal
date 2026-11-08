@@ -365,7 +365,9 @@ export function createAgentSessionService(
       ? documentScope(documentId, libraryId).libraryId
       : undefined;
     const source =
-      alternateSource ?? deps.captureRequest?.(documentId, provenLibrary) ?? deps;
+      alternateSource ??
+      deps.captureRequest?.(documentId, provenLibrary) ??
+      deps;
     const request: AgentRequestCapture = {
       ...source,
       workspaceDocumentId: documentId,
@@ -454,7 +456,10 @@ export function createAgentSessionService(
       );
     return deps;
   };
-  const requestStop = async (turnId: string, action: 'cancelTurn' | 'pauseTurn') => {
+  const requestStop = async (
+    turnId: string,
+    action: 'cancelTurn' | 'pauseTurn',
+  ) => {
     if (!stopRequests.has(turnId)) {
       const request = forTurn(turnId);
       const stop: NonNullable<ReturnType<typeof stopRequests.get>> = {
@@ -741,9 +746,12 @@ export function createAgentSessionService(
               !('kind' in event) &&
               event.turnId &&
               event.sessionPath.length === 0 &&
-              ['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.paused'].includes(
-                event.payload.kind,
-              ) &&
+              [
+                'turn.completed',
+                'turn.failed',
+                'turn.cancelled',
+                'turn.paused',
+              ].includes(event.payload.kind) &&
               retireStop(event.turnId)
             )
               changedStatus();
@@ -787,9 +795,13 @@ export function createAgentSessionService(
     models: (await request.api.agent.listModels({}, { signal })).models,
     diagnostics: [diagnostic],
   });
-  const connectedModelChoice = async (model: AgentSessionModelOption, request: AgentRequestCapture) => {
+  const connectedModelChoice = async (
+    model: AgentSessionModelOption,
+    request: AgentRequestCapture,
+  ) => {
     const device = await deps.connectDevice();
-    if (device.kind === 'unavailable') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+    if (device.kind === 'unavailable')
+      throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
     assertMutation(request);
     return {
       kind: 'device' as const,
@@ -797,14 +809,26 @@ export function createAgentSessionService(
       device: { deviceId: device.deviceId, connectionId: device.connectionId },
     };
   };
-  const modelChoice = (model: AgentSessionModelOption, request: AgentRequestCapture) => {
-    if (model.executionLocation === 'crystal') return { kind: 'crystal' as const, modelId: model.id };
+  const modelChoice = (
+    model: AgentSessionModelOption,
+    request: AgentRequestCapture,
+  ) => {
+    if (model.executionLocation === 'crystal')
+      return { kind: 'crystal' as const, modelId: model.id };
     if (request.onDevice)
-      return { kind: 'device' as const, offeringId: model.id, device: ON_DEVICE_GRANT };
+      return {
+        kind: 'device' as const,
+        offeringId: model.id,
+        device: ON_DEVICE_GRANT,
+      };
     return connectedModelChoice(model, request);
   };
   const createSession = async (
-    { documentId, model, purpose }: Parameters<AgentSessionService['createSession']>[0],
+    {
+      documentId,
+      model,
+      purpose,
+    }: Parameters<AgentSessionService['createSession']>[0],
     request: AgentRequestCapture,
   ): Promise<AgentSessionSummary> => {
     assertMutation(request);
@@ -818,7 +842,11 @@ export function createAgentSessionService(
     sessionRequests.set(created.sessionId, request);
     sessionLocations.set(created.sessionId, created.model.executionLocation);
     if (purpose) backgroundSessions.add(created.sessionId);
-    else void queries.invalidateSessions(documentId, requestLibraries.get(request));
+    else
+      void queries.invalidateSessions(
+        documentId,
+        requestLibraries.get(request),
+      );
     return created;
   };
 
@@ -933,7 +961,8 @@ export function createAgentSessionService(
         if (
           !file ||
           file.deviceId !== deviceId ||
-          (attachment.kind === 'folder') !== (file.mediaType === 'inode/directory')
+          (attachment.kind === 'folder') !==
+            (file.mediaType === 'inode/directory')
         )
           throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
         localPaths.set(attachment.id, file.path);
@@ -1193,7 +1222,8 @@ export function createAgentSessionService(
   const listsOnDeviceSessions = (documentId: string) => {
     const origin = getWorkspaceOriginKind(documentId);
     return (
-      origin === 'local' || (origin === 'hosted' && !!deps.captureOnDeviceRequest)
+      origin === 'local' ||
+      (origin === 'hosted' && !!deps.captureOnDeviceRequest)
     );
   };
   const modelSource = (
@@ -1215,10 +1245,12 @@ export function createAgentSessionService(
     if (local) {
       const localSignal = requestSignal(local, signal);
       const [native, hosted] = await Promise.allSettled([
-        local.api.agent.listModels({}, { signal: localSignal }).then((result) => {
-          localSignal.throwIfAborted();
-          return result;
-        }),
+        local.api.agent
+          .listModels({}, { signal: localSignal })
+          .then((result) => {
+            localSignal.throwIfAborted();
+            return result;
+          }),
         request.api.agent.listModels({}, { signal }),
       ]);
       signal.throwIfAborted();
@@ -1411,9 +1443,8 @@ export function createAgentSessionService(
         await (deps.retryDeviceConnection?.() ?? deps.connectDevice());
         return;
       }
-      const request = await (
-        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
-      );
+      const request = await (readerRequests.get(sessionId)?.() ??
+        forSession(sessionId));
       request.signal?.throwIfAborted();
       // Reopening this same stream retries pending Stop before following progress.
       const cancellation = retryPendingStops(sessionId);
@@ -1449,11 +1480,9 @@ export function createAgentSessionService(
       return result;
     },
     listUndoableTurns: async (sessionId) => {
-      const request = await (
-        sessionRequests.has(sessionId)
-          ? forSession(sessionId)
-          : (readerRequests.get(sessionId)?.() ?? forSession(sessionId))
-      );
+      const request = await (sessionRequests.has(sessionId)
+        ? forSession(sessionId)
+        : (readerRequests.get(sessionId)?.() ?? forSession(sessionId)));
       const result = await request.api.agent.listUndoableTurns({ sessionId });
       request.signal?.throwIfAborted();
       for (const turnId of result.turnIds)
@@ -1475,9 +1504,8 @@ export function createAgentSessionService(
     },
     readAttachment: async ({ sessionId, attachmentId }) => {
       const revision = timelines.getRevision(sessionId);
-      const request = await (
-        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
-      );
+      const request = await (readerRequests.get(sessionId)?.() ??
+        forSession(sessionId));
       const content = await request.api.agent.readAttachment({
         sessionId,
         attachmentId,
@@ -1489,9 +1517,8 @@ export function createAgentSessionService(
     },
     readLookImage: async ({ sessionId, assetRef }) => {
       const revision = timelines.getRevision(sessionId);
-      const request = await (
-        readerRequests.get(sessionId)?.() ?? forSession(sessionId)
-      );
+      const request = await (readerRequests.get(sessionId)?.() ??
+        forSession(sessionId));
       const image = await request.api.agent.readLookImage({
         sessionId,
         assetRef,

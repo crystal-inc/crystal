@@ -230,7 +230,11 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       const payload = event.payload;
       if (!CANVAS_LIFECYCLE_KINDS.has(payload.kind)) return;
       const fresh = delivery === 'live' || acceptedTurns.has(owner);
-      if (payload.kind === 'turn.queued' || payload.kind === 'turn.started' || payload.kind === 'turn.resumed') {
+      if (
+        payload.kind === 'turn.queued' ||
+        payload.kind === 'turn.started' ||
+        payload.kind === 'turn.resumed'
+      ) {
         if (!terminal.has(owner))
           runs.set(owner, {
             key: owner,
@@ -251,7 +255,8 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         locallyPending.delete(owner);
         acceptedTurns.delete(owner);
         if (payload.kind !== 'turn.paused') terminal.add(owner);
-        if (payload.kind !== 'turn.completed' && payload.kind !== 'turn.paused') interrupted.add(owner);
+        if (payload.kind !== 'turn.completed' && payload.kind !== 'turn.paused')
+          interrupted.add(owner);
         retireWorking(owner);
         while (acceptedTurns.size > LIMIT)
           acceptedTurns.delete(acceptedTurns.values().next().value!);

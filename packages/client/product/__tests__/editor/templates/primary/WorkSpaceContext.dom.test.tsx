@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { WorkspaceDocumentBindingProvider, useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { QueryClient } from '@tanstack/react-query';
+import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
+import {
+  WorkspaceDocumentBindingProvider,
+  useWorkspaceDoc,
+} from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { AgentSessionSummary } from '@repo/api-contracts';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +32,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   documentSync.current = null;
+  localStorage.clear();
 });
 
 const view = () =>
@@ -148,6 +154,49 @@ describe('work space value', () => {
     );
   });
 
+  it('does not list chats before a persisted local document is available on the server', async () => {
+    let release!: () => void;
+    let ready = false;
+    const waitForReady = vi.fn(
+      (_documentId: string) =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            ready = true;
+            resolve();
+          };
+        }),
+    );
+    documentSync.current = { waitForReady };
+    const fake = createFakeAgentSessionService();
+    fake.service.listSessions = vi.fn(async () => {
+      if (!ready)
+        throw Object.assign(new Error('AGENT_NOT_FOUND'), {
+          code: 'AGENT_NOT_FOUND',
+        });
+      return [];
+    });
+
+    // Readiness belongs to the shared service query source, not its React observer.
+    const queries = createAgentMetadataQueries(new QueryClient(), {
+      models: (_signal, documentId) => fake.service.listModels(documentId),
+      sessions: async (documentId) => {
+        await waitForReady(documentId);
+        return fake.service.listSessions(documentId);
+      },
+    });
+    const { doc } = await renderWithProductData(
+      <WorkSpaceHarness>
+        <WorkSpaceProbe />
+      </WorkSpaceHarness>,
+      { agentService: { ...fake.service, queries } },
+    );
+    expect(waitForReady).toHaveBeenCalledWith(doc.id);
+    expect(fake.service.listSessions).not.toHaveBeenCalled();
+    await act(async () => release());
+    await waitFor(() =>
+      expect(fake.service.listSessions).toHaveBeenCalledOnce(),
+    );
+  });
 
   it('restores the prompt in its draft when the server refuses it', async () => {
     const fake = createFakeAgentSessionService();
@@ -510,19 +559,95 @@ it('captures the original recovery launch before sync and does not send after na
   setCurrentDoc(doc);
 });
 
-
 it('resets the selected chat when a restored library retains the physical document ID', async () => {
   function ScopedPanel() {
     const doc = useWorkspaceDoc();
     const [libraryId, setLibraryId] = useState('original');
-    return <WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: doc.id, origin: { kind: 'local', accountId: 'owner', libraryId } } }}>
-      <button onClick={() => setLibraryId('restored')}>Restore library</button>
-      <WorkSpaceHarness initialSessionId="original-session"><WorkSpaceProbe /></WorkSpaceHarness>
-    </WorkspaceDocumentBindingProvider>;
+    return (
+      <WorkspaceDocumentBindingProvider
+        value={{
+          ref: {
+            workspaceId: doc.id,
+            origin: { kind: 'local', accountId: 'owner', libraryId },
+          },
+        }}
+      >
+        <button onClick={() => setLibraryId('restored')}>
+          Restore library
+        </button>
+        <WorkSpaceHarness initialSessionId='original-session'>
+          <WorkSpaceProbe />
+        </WorkSpaceHarness>
+      </WorkspaceDocumentBindingProvider>
+    );
   }
   const fake = createFakeAgentSessionService();
-  const { user } = await renderWithProductData(<ScopedPanel />, { agentService: fake.service });
+  const { user } = await renderWithProductData(<ScopedPanel />, {
+    agentService: fake.service,
+  });
   expect(view()).toBe('chat:original-session');
   await user.click(screen.getByRole('button', { name: 'Restore library' }));
   expect(view()).toBe('new-chat');
+});
+
+function RemountPanelProbe() {
+  const [generation, setGeneration] = useState(0);
+  return (
+    <>
+      <button onClick={() => setGeneration((current) => current + 1)}>
+        Reopen document
+      </button>
+      <WorkSpaceHarness key={generation}>
+        <WorkSpaceProbe />
+        <DraftDeliveryProbe />
+      </WorkSpaceHarness>
+    </>
+  );
+}
+
+it('restores an empty new chat and its visibility after reopening the document', async () => {
+  const fake = createFakeAgentSessionService();
+  const { user } = await renderWithProductData(<RemountPanelProbe />, {
+    agentService: fake.service,
+  });
+  await user.click(screen.getByRole('button', { name: 'Probe new chat' }));
+  await user.click(screen.getByRole('button', { name: 'Reopen document' }));
+  expect(view()).toBe('new-chat');
+  expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+    'true',
+  );
+  await user.click(screen.getByRole('button', { name: 'Probe toggle panel' }));
+  await user.click(screen.getByRole('button', { name: 'Reopen document' }));
+  expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+    'false',
+  );
+});
+
+it('restores the selected session after reopening the document', async () => {
+  const existing: AgentSessionSummary = {
+    sessionId: 'existing',
+    documentId: 'x',
+    model: { id: SCRIPTED_MODEL.id, executionLocation: 'crystal' },
+    title: 'Existing',
+    lastTurn: null,
+    createdAt: new Date(0).toISOString(),
+  };
+  const fake = createFakeAgentSessionService({ sessions: [existing] });
+  const { user } = await renderWithProductData(<RemountPanelProbe />, {
+    agentService: fake.service,
+    workspaceId: existing.documentId,
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Session list' }).textContent,
+    ).toBe('existing'),
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Select existing chat' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Reopen document' }));
+  expect(view()).toBe('chat:existing');
+  expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+    'true',
+  );
 });
