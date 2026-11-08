@@ -120,6 +120,10 @@ export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
         }
       },
     },
+    runtimeInfo: {
+      platform: 'web',
+      build: import.meta.env.VITE_APP_BUILD || 'development',
+    },
     renderer: { kind: 'wasm', load: loadRenderCore },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHost(),

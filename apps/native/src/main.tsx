@@ -1,3 +1,8 @@
+import {
+  reportReactError,
+  startApplicationAnalytics,
+  configureAnalyticsRuntime,
+} from '@repo/product/observability';
 import { createDeviceServicesRuntime } from './host/deviceServicesRuntime';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -24,6 +29,13 @@ import { env } from '@repo/product/env';
 import { startNativeMcpHost } from './host/localMcpHost';
 
 setIdGenerator(() => nanoid());
+const stopAnalytics = startApplicationAnalytics({
+  platform: 'unknown',
+  build: import.meta.env.VITE_APP_BUILD || 'development',
+});
+import.meta.hot?.dispose(() => {
+  void stopAnalytics();
+});
 
 async function startNativeApp(): Promise<void> {
   if (import.meta.env.MODE === 'e2e') {
@@ -46,7 +58,16 @@ async function startNativeApp(): Promise<void> {
     enableLocalLibrary: platform === 'macos',
     enableColorSampling: platform === 'macos',
     enableHaptics: platform === 'macos',
+    enableNativeDiagnostics: platform === 'macos',
     enableLocalAi,
+  });
+  host.runtimeInfo = {
+    platform: platform === 'macos' ? 'macos' : 'ios',
+    build: import.meta.env.VITE_APP_BUILD || 'development',
+  };
+  configureAnalyticsRuntime({
+    ...host.runtimeInfo,
+    nativeDiagnostics: host.nativeDiagnostics,
   });
   if (enableLocalAi) {
     const deviceRuntime = createDeviceServicesRuntime({
@@ -98,7 +119,11 @@ async function startNativeApp(): Promise<void> {
       );
   }
 
-  product.root = createRoot(document.getElementById('root')!);
+  product.root = createRoot(document.getElementById('root')!, {
+    onCaughtError: reportReactError,
+    onUncaughtError: reportReactError,
+    onRecoverableError: reportReactError,
+  });
   product.root.render(
     <StrictMode>
       <ProductApp composition={nativeProductComposition} />

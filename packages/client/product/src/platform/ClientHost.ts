@@ -587,6 +587,30 @@ export interface CloseBarrierHandlers {
 }
 
 export interface ClientHost {
+  /** Raw native envelopes remain in the shell; the shared product sees metadata only. */
+  nativeDiagnostics?: {
+    setIdentity(authorization: string | null): Promise<void>;
+    setPrivacyPolicy(policy: {
+      allowed: boolean;
+      accountId?: string;
+      consent?: {
+        accountGeneration: number;
+        deviceGeneration: number;
+        deviceId: string;
+      };
+    }): Promise<void>;
+    pending(): Promise<
+      readonly {
+        eventId: string;
+        size: number;
+        owner: string | null;
+        release: string;
+      }[]
+    >;
+    upload(eventId: string, authorization: string): Promise<void>;
+  };
+
+  runtimeInfo?: { platform: 'web' | 'macos' | 'ios'; build: string };
   registerCloseBarrier?(handlers: CloseBarrierHandlers): Promise<() => void>;
   /** Acquire native device integrations after product access is verified. */
   startDeviceServices?(

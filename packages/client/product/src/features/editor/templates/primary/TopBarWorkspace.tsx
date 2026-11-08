@@ -1,4 +1,5 @@
 import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
   workspaceReferenceForCatalog,
   useOptionalWorkspaceCatalog,
@@ -168,7 +169,10 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
         >
           {project ? (
             <>
-              <span className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'>
+              <span
+                className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'
+                {...REPLAY_PRIVATE}
+              >
                 {projectCrumbLabel(project.name)}
               </span>
               <span
@@ -179,7 +183,9 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
               </span>
             </>
           ) : null}
-          <span className='truncate'>{name}</span>
+          <span className='truncate' {...REPLAY_PRIVATE}>
+            {name}
+          </span>
           <ChevronDown
             aria-hidden='true'
             size={10}
@@ -323,7 +329,9 @@ function TeamWorkspaceGroups({
     <>
       {visible.map((project) => (
         <Fragment key={project.id}>
-          <div className={MENU_GROUP_LABEL_CLASS_NAME}>{project.name}</div>
+          <div className={MENU_GROUP_LABEL_CLASS_NAME} {...REPLAY_PRIVATE}>
+            {project.name}
+          </div>
           <ProjectWorkspaceOptions
             teamId={teamId}
             projectId={project.id}
@@ -371,7 +379,9 @@ function ProjectWorkspaceOptions({
               className={MENU_ROW_CLASS_NAME}
               onClick={() => onPick(workspace.id)}
             >
-              <span className='min-w-0 flex-1 truncate'>{workspace.name}</span>
+              <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
+                {workspace.name}
+              </span>
               {current && (
                 <Check aria-hidden='true' size={12} strokeWidth={2} />
               )}

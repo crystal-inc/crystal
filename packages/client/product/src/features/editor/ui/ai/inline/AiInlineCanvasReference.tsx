@@ -21,10 +21,12 @@ export function AiInlineCanvasReference({
   const nodeId = single ? reference.nodeIds[0] : undefined;
   const subscribe = useCallback(
     (notify: () => void) =>
-      doc && nodeId
+      doc &&
+      (!reference.source || reference.source.documentId === doc.id) &&
+      nodeId
         ? subscribeCanvasReferenceLabel(doc, nodeId, notify)
         : () => {},
-    [doc, nodeId],
+    [doc, nodeId, reference.source],
   );
   const read = () => readCanvasReferenceLabel(doc, reference);
   const label = useSyncExternalStore(subscribe, read, read);

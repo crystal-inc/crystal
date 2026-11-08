@@ -9,9 +9,10 @@ import { getClientHost } from '@repo/product/platform';
 export const nativeProductComposition = {
   screens: {},
   auth: productAuth,
-  createServices: (context) =>
+  createServices: (context, queryClient) =>
     createProductServices({
       context,
+      queryClient,
       localLibraryHost: getClientHost().localLibrary,
       localLibraryIdentity: getClientHost().localLibraryIdentity,
       localHost: () => getClientHost().localAi,

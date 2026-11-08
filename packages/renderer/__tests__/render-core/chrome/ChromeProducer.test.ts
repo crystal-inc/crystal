@@ -131,6 +131,7 @@ interface Plugins {
 }
 
 interface ContextOptions {
+  editable?: boolean;
   graph?: SceneGraph;
   componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
@@ -179,6 +180,7 @@ function makeContext(
   } as unknown as PresenceProvider;
 
   const state = {
+    isEditable: () => opts.editable ?? true,
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
@@ -677,25 +679,40 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
         firstLine: { blockSize: 20, baselineFromTop: 15 },
       }),
     };
-    const context = makeContext({}, {
-      graph,
-      selectedIds: new Set([columnId!]),
-      componentIndex: createTestComponentIndex(graph, 'page'),
-    });
+    const context = makeContext(
+      {},
+      {
+        graph,
+        selectedIds: new Set([columnId!]),
+        componentIndex: createTestComponentIndex(graph, 'page'),
+      },
+    );
     context.getTextLayoutMetricsProvider = () => metrics;
     const store = autoLayoutCanvasPreviewStore(context);
     const version = graph.getVersion();
     try {
       store.setPreview({
         target: { kind: 'node', nodeId: columnId! },
-        kind: 'container-sizing', axis: 'horizontal', value: 'hug',
+        kind: 'container-sizing',
+        axis: 'horizontal',
+        value: 'hug',
       });
-      expect(store.resolve()).toEqual([{
-        axis: 'horizontal', label: '130',
-        points: [{ x: 0, y: 0 }, { x: 130, y: 0 }, { x: 130, y: 50 }, { x: 0, y: 50 }],
-      }]);
+      expect(store.resolve()).toEqual([
+        {
+          axis: 'horizontal',
+          label: '130',
+          points: [
+            { x: 0, y: 0 },
+            { x: 130, y: 0 },
+            { x: 130, y: 50 },
+            { x: 0, y: 50 },
+          ],
+        },
+      ]);
       expect(graph.getVersion()).toBe(version);
-      expect(graph.getNode(instanceIds[0]!)!.components.transform).toMatchObject({ width: 30, height: 20 });
+      expect(
+        graph.getNode(instanceIds[0]!)!.components.transform,
+      ).toMatchObject({ width: 30, height: 20 });
     } finally {
       store.clearPreview();
       graph.destroy();
@@ -709,25 +726,43 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
       ...DEFAULT_FLEX_ITEM_LAYOUT,
       bounds: { horizontal: { min: 70 }, vertical: {} },
     });
-    const context = makeContext({}, {
-      graph, selectedIds: new Set([instanceId]),
-      componentIndex: createTestComponentIndex(graph, 'page'),
-    });
+    const context = makeContext(
+      {},
+      {
+        graph,
+        selectedIds: new Set([instanceId]),
+        componentIndex: createTestComponentIndex(graph, 'page'),
+      },
+    );
     context.getTextLayoutMetricsProvider = () => ({
       internFont: () => 1,
       measureText: ({ revision }) => ({
-        revision, logicalSize: { width: 120, height: 40 },
+        revision,
+        logicalSize: { width: 120, height: 40 },
         firstLine: { blockSize: 20, baselineFromTop: 15 },
       }),
     });
     const store = autoLayoutCanvasPreviewStore(context);
     const version = graph.getVersion();
     try {
-      store.setPreview({ target: { kind: 'node', nodeId: instanceId }, kind: 'bound', axis: 'horizontal', bound: 'min' });
-      expect(store.resolve()).toEqual([{
-        axis: 'horizontal', label: 'Min 70',
-        points: [{ x: 0, y: 0 }, { x: 70, y: 0 }, { x: 70, y: 50 }, { x: 0, y: 50 }],
-      }]);
+      store.setPreview({
+        target: { kind: 'node', nodeId: instanceId },
+        kind: 'bound',
+        axis: 'horizontal',
+        bound: 'min',
+      });
+      expect(store.resolve()).toEqual([
+        {
+          axis: 'horizontal',
+          label: 'Min 70',
+          points: [
+            { x: 0, y: 0 },
+            { x: 70, y: 0 },
+            { x: 70, y: 50 },
+            { x: 0, y: 50 },
+          ],
+        },
+      ]);
       expect(graph.getVersion()).toBe(version);
     } finally {
       store.clearPreview();
@@ -736,16 +771,31 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
   });
 
   it('omits a sizing preview whose occurrence text cannot be measured within the batch', () => {
-    const { graph, columnId } = cardDesign(1, { inColumn: true, overrideFor: () => 'x'.repeat(5000) });
-    const context = makeContext({}, {
-      graph, selectedIds: new Set([columnId!]),
-      componentIndex: createTestComponentIndex(graph, 'page'),
+    const { graph, columnId } = cardDesign(1, {
+      inColumn: true,
+      overrideFor: () => 'x'.repeat(5000),
     });
+    const context = makeContext(
+      {},
+      {
+        graph,
+        selectedIds: new Set([columnId!]),
+        componentIndex: createTestComponentIndex(graph, 'page'),
+      },
+    );
     const measureText = vi.fn<TextLayoutMetricsProvider['measureText']>();
-    context.getTextLayoutMetricsProvider = () => ({ internFont: () => 1, measureText });
+    context.getTextLayoutMetricsProvider = () => ({
+      internFont: () => 1,
+      measureText,
+    });
     const store = autoLayoutCanvasPreviewStore(context);
     try {
-      store.setPreview({ target: { kind: 'node', nodeId: columnId! }, kind: 'container-sizing', axis: 'horizontal', value: 'hug' });
+      store.setPreview({
+        target: { kind: 'node', nodeId: columnId! },
+        kind: 'container-sizing',
+        axis: 'horizontal',
+        value: 'hug',
+      });
       expect(store.resolve()).toEqual([]);
       expect(measureText).not.toHaveBeenCalled();
     } finally {
@@ -1517,6 +1567,33 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     const id = addRect(graph, { x: 10, y: 20, width: 80, height: 40 });
     return { graph, id };
   }
+
+  it('keeps native readonly selection and hover contours while hiding editing controls', () => {
+    const { graph, id } = selectedRect();
+    const opts: ContextOptions = {
+      graph,
+      selectedIds: new Set([id]),
+      hoveredId: id,
+    };
+    const producer = new ChromeProducer(makeContext({}, opts));
+    try {
+      expect(producer.build().selection[0]?.showHandles).toBe(true);
+      opts.editable = false;
+      const readonly = producer.build();
+      expect(readonly.selection).toHaveLength(1);
+      expect(readonly.selection[0]?.showHandles).toBe(false);
+      expect(readonly.hover).not.toBeNull();
+      expect(readonly.cornerHandles).toEqual([]);
+      expect(readonly.pathVertices).toEqual([]);
+      expect(readonly.autoLayoutMarks).toEqual([]);
+      opts.editable = true;
+      expect(producer.build().selection[0]?.showHandles).toBe(true);
+      expect(producer.build().cornerHandles).toHaveLength(1);
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
+  });
 
   it('draws the frame, its handles, the corner knobs, the badge and the outline with no gesture running', () => {
     const { graph, id } = selectedRect();
@@ -4081,6 +4158,14 @@ describe('ChromeProducer — focus dim', () => {
       build(spacingPlugins, spacingOpts, null).autoLayoutMarks.length,
     ).toBeGreaterThan(0);
     expect(build({}, pathOpts, null).pathVertices.length).toBeGreaterThan(0);
+    // The same native controls also respect a host's readonly presentation.
+    expect(
+      build(spacingPlugins, { ...spacingOpts, editable: false }, null)
+        .autoLayoutMarks,
+    ).toEqual([]);
+    expect(
+      build({}, { ...pathOpts, editable: false }, null).pathVertices,
+    ).toEqual([]);
 
     const spacing = build(spacingPlugins, spacingOpts, frame.id);
     expect(spacing.focusDim).not.toBeNull();

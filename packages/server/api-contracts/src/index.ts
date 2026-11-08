@@ -1,3 +1,4 @@
+import { productAnalyticsContract } from './product-analytics/contract';
 import type { ContractRouterClient } from '@orpc/contract';
 import { teamsContract } from './teams/contract';
 import { catalogContract } from './catalog/contract';
@@ -65,6 +66,7 @@ type ApiContract = {
   profile: typeof profileContract;
   onboarding: typeof onboardingContract;
   appUsage: typeof appUsageContract;
+  productAnalytics: typeof productAnalyticsContract;
   imageSearch: typeof imageSearchContract;
 };
 
@@ -81,6 +83,7 @@ export const apiContract: ApiContract = {
   profile: profileContract,
   onboarding: onboardingContract,
   appUsage: appUsageContract,
+  productAnalytics: productAnalyticsContract,
   imageSearch: imageSearchContract,
 };
 export {
@@ -130,8 +133,26 @@ export * from './agent/artifacts';
 export * from './agent/chat-components';
 export * from './local-ai/files';
 
-export { canvasReference, splitCanvasReferences, type CanvasReference } from './agent/canvasReference';
-export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';
+export {
+  canvasReference,
+  splitCanvasReferences,
+  type CanvasReference,
+} from './agent/canvasReference';
+export {
+  AgentFileMentionSchema,
+  type AgentFileMention,
+} from './agent/fileMentions';
 
-export { agentModelInputId, agentTurnIdFromModelInputId } from './agent/modelInputIdentity';
-export { NativeTurnEventSchema, NativeUserContentPartSchema, UsageLimitResetsAtSchema, type NativeTurnEvent, type NativeUserContentPart } from './local-ai/native-turn';
+export {
+  agentModelInputId,
+  agentTurnIdFromModelInputId,
+} from './agent/modelInputIdentity';
+export {
+  NativeTurnEventSchema,
+  NativeUserContentPartSchema,
+  UsageLimitResetsAtSchema,
+  type NativeTurnEvent,
+  type NativeUserContentPart,
+} from './local-ai/native-turn';
+
+export * from './product-analytics/contract';

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useSceneWithStructure } from '@/features/editor/core/hooks';
@@ -121,6 +122,7 @@ function LayersTreeContent({
         ref={scrollRef}
         role='tree'
         aria-label={label}
+        {...REPLAY_PRIVATE}
         aria-multiselectable='true'
         // `min-h-0 flex-1` rather than `h-full`: a percentage height only
         // resolves against a parent whose own height is definite, and engines

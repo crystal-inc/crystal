@@ -5,6 +5,7 @@ interface StripLayoutInput {
   windowWidth: number;
   pageTabs: number;
   spaceTabs: number;
+  onePage: number;
   oneSpace: number;
   pageAction: ActionWidth;
   spaceAction: ActionWidth;
@@ -26,11 +27,12 @@ export function tabViewportOverflow(viewport: HTMLElement, width: number) {
   };
 }
 
-function tabStripLayout({
+export function tabStripLayout({
   available,
   windowWidth,
   pageTabs,
   spaceTabs,
+  onePage,
   oneSpace,
   pageAction,
   spaceAction,
@@ -39,41 +41,75 @@ function tabStripLayout({
   const fit = (pageLabel: boolean, spaceLabel: boolean) => {
     const pageButton = pageLabel ? pageAction.full : pageAction.icon;
     const spaceButton = spaceLabel ? spaceAction.full : spaceAction.icon;
-    const spaceRoom = Math.max(spaceButton, available - pageButton);
-    const spaceMinimum = Math.min(oneSpace + spaceButton, spaceRoom);
-    const spaceShare = hasSpaces
-      ? Math.min(spaceRoom, Math.max(spaceMinimum, available / 3))
-      : spaceMinimum;
+    const pageDemand = pageTabs + pageButton;
     const spaceDemand = spaceTabs + spaceButton;
-    const reservedForSpaces = Math.min(spaceDemand, spaceShare);
+    // Protect one Page before reserving a full Space. Neither lane can take
+    // the other lane's add button, even when both full cards cannot fit.
+    const pageMinimum = Math.min(
+      pageDemand,
+      onePage + pageButton,
+      Math.max(0, available - spaceButton),
+    );
+    const spaceRoom = Math.max(0, available - pageMinimum);
+    const spaceMinimum = Math.min(
+      spaceDemand,
+      oneSpace + spaceButton,
+      spaceRoom,
+    );
+    const reservedForSpaces = Math.min(
+      spaceDemand,
+      spaceRoom,
+      Math.max(spaceMinimum, hasSpaces ? available / 3 : spaceButton),
+    );
     const pages = Math.min(
-      pageTabs + pageButton,
-      Math.max(0, available - reservedForSpaces),
+      pageDemand,
+      Math.max(pageMinimum, available - reservedForSpaces),
     );
     const spaces = Math.min(
       spaceDemand,
-      Math.max(reservedForSpaces, available - pages),
+      Math.max(spaceMinimum, available - pages),
     );
-    return { pages, spaces, spaceMinimum, pageLabel, spaceLabel };
+    return {
+      pages,
+      spaces,
+      spaceMinimum,
+      pageLabel,
+      spaceLabel,
+      pageButton,
+      spaceButton,
+    };
   };
 
+  const compact = fit(false, false);
+  const keepsCardsVisible = (layout: ReturnType<typeof fit>) =>
+    layout.pages + 0.25 >=
+      Math.min(
+        onePage + layout.pageButton,
+        compact.pages + layout.pageButton - pageAction.icon,
+      ) &&
+    layout.spaces + 0.25 >=
+      Math.min(
+        oneSpace + layout.spaceButton,
+        compact.spaces + layout.spaceButton - spaceAction.icon,
+      );
+  const full = fit(true, true);
   const fullDemand = pageTabs + pageAction.full + spaceTabs + spaceAction.full;
   if (
     fullDemand <= available ||
-    (windowWidth >= LABEL_BREAKPOINT &&
-      oneSpace + spaceAction.full + pageAction.full <= available)
+    (windowWidth >= LABEL_BREAKPOINT && keepsCardsVisible(full))
   ) {
-    return fit(true, true);
+    return full;
   }
 
   // Below the breakpoint, keep only the preferred label if it leaves room for
-  // the page row and a full Space. With no Space, advertise how to open one.
+  // the page row and the protected cards. With no Space, advertise opening one.
   const preferred = fit(hasSpaces, !hasSpaces);
   const pageWidthNeeded =
     pageTabs + (hasSpaces ? pageAction.full : pageAction.icon);
-  return preferred.pages + 0.25 >= pageWidthNeeded
+  return preferred.pages + 0.25 >= pageWidthNeeded &&
+    keepsCardsVisible(preferred)
     ? preferred
-    : fit(false, false);
+    : compact;
 }
 
 const widthOf = (node: Element) => node.getBoundingClientRect().width;
@@ -109,6 +145,20 @@ function readLane(strip: HTMLElement, kind: 'pages' | 'spaces') {
   };
 }
 
+function firstTabWidth(row: HTMLElement) {
+  const first = row.firstElementChild;
+  if (!first) return 0;
+  const rowStyle = getComputedStyle(row);
+  const slotStyle = getComputedStyle(first);
+  return (
+    widthOf(first) +
+    pixels(rowStyle, 'padding-left') +
+    pixels(rowStyle, 'padding-right') +
+    pixels(slotStyle, 'margin-left') +
+    pixels(slotStyle, 'margin-right')
+  );
+}
+
 export function connectEditorTabStrip(strip: HTMLElement): () => void {
   const pages = readLane(strip, 'pages');
   const spaces = readLane(strip, 'spaces');
@@ -122,23 +172,13 @@ export function connectEditorTabStrip(strip: HTMLElement): () => void {
         pixels(dividerStyle, 'margin-left') -
         pixels(dividerStyle, 'margin-right'),
     );
-    const firstSpace = spaces.row.firstElementChild;
-    const rowStyle = getComputedStyle(spaces.row);
-    const slotStyle = firstSpace && getComputedStyle(firstSpace);
-    const oneSpace =
-      firstSpace && slotStyle
-        ? widthOf(firstSpace) +
-          pixels(rowStyle, 'padding-left') +
-          pixels(rowStyle, 'padding-right') +
-          pixels(slotStyle, 'margin-left') +
-          pixels(slotStyle, 'margin-right')
-        : 0;
     const next = tabStripLayout({
       available: budget,
       windowWidth: document.documentElement.clientWidth,
       pageTabs: widthOf(pages.row),
       spaceTabs: widthOf(spaces.row),
-      oneSpace,
+      onePage: firstTabWidth(pages.row),
+      oneSpace: firstTabWidth(spaces.row),
       pageAction: actionWidth(pages.button, pages.label),
       spaceAction: actionWidth(spaces.button, spaces.label),
     });

@@ -774,7 +774,7 @@ pub(super) fn open_count() -> usize {
 
 /// A borderless window far off every screen, never made key or main, kept
 /// out of the Window menu, window cycling and Mission Control.
-fn offscreen_window(mtm: MainThreadMarker, size: CGSize) -> Retained<NSWindow> {
+pub(super) fn offscreen_window(mtm: MainThreadMarker, size: CGSize) -> Retained<NSWindow> {
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
             mtm.alloc(),
@@ -808,7 +808,7 @@ fn offscreen_window(mtm: MainThreadMarker, size: CGSize) -> Retained<NSWindow> {
 /// occlusion detection on, a closure awaiting one `requestAnimationFrame` never
 /// answers (`evaluate-timeout`); with both, it answers and the page reports
 /// `visibilityState` `visible`.
-fn present_offscreen(window: &NSWindow) {
+pub(super) fn present_offscreen(window: &NSWindow) {
     window.setAlphaValue(0.);
     window.orderBack(None);
     if let Some(view) = window.contentView() {

@@ -1,4 +1,5 @@
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
+import { observeFeature } from '@/features/product-analytics/core/observe';
 import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
 import {
   createContext,
@@ -7,6 +8,7 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import {
   AGENT_SESSION_UNTITLED,
@@ -32,18 +34,14 @@ import { agentSessionDisplayTitle } from '@/features/agent/domain/agentSessionTi
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { notify } from '@repo/ui-kit/feedback/notify';
 
-/**
- * What the Agents panel's chat column shows: one agent session, or a draft — a chat that has no
- * session yet because a session pins its model at creation (spec §3).
- */
-export type WorkSpaceView =
-  | { readonly kind: 'chat'; readonly sessionId: string }
-  | {
-      readonly kind: 'new-chat';
-      readonly modelId: string | null;
-      readonly draft?: string;
-      readonly error?: string;
-    };
+import {
+  createWorkSpacePresentation,
+  restoreAgentsPanels,
+  restoreWorkSpaceView,
+  type WorkSpacePresentation,
+  type WorkSpaceView,
+} from '@/features/editor/core/workspace/workSpacePresentation';
+export type { WorkSpaceView } from '@/features/editor/core/workspace/workSpacePresentation';
 
 export interface WorkSpaceSessionItem {
   readonly id: string;
@@ -113,14 +111,6 @@ interface WorkSpacePanelControls {
   readonly tokensAvailable?: boolean;
 }
 
-interface WorkSpacePresentation {
-  readonly documentKey: string;
-  readonly listOpen: boolean;
-  readonly chatOpen: boolean;
-  readonly documentId: string;
-  readonly view: WorkSpaceView;
-}
-
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
@@ -144,28 +134,38 @@ export function useWorkSpaceValue({
   // The view and its panel presentation form one publication generation.
   // Reconcile an external close/reopen during render, before children commit,
   // so pending requests cannot replace the reader's newer presentation.
-  const [presentation, setPresentation] = useState<WorkSpacePresentation>(
-    () => ({
-      listOpen: false,
-      chatOpen: !!service && !!initialSessionId,
+  const [presentationOwner] = useState(() =>
+    createWorkSpacePresentation({
+      ...restoreAgentsPanels(documentKey, service !== null),
       documentId,
       documentKey,
+      ...(service && initialSessionId ? { chatOpen: true } : {}),
       view:
         service && initialSessionId
           ? { kind: 'chat', sessionId: initialSessionId }
-          : NEW_CHAT,
+          : restoreWorkSpaceView(documentKey),
     }),
   );
-  if (presentation.documentKey !== documentKey)
-    setPresentation({
-      listOpen: presentation.listOpen,
-      chatOpen: false,
-      documentId,
-      documentKey,
-      view: NEW_CHAT,
-    });
-  else if (presentation.documentId !== documentId)
-    setPresentation({ ...presentation, documentId });
+  const snapshot = useSyncExternalStore(
+    presentationOwner.subscribe,
+    presentationOwner.getSnapshot,
+  );
+  const setPresentation = presentationOwner.set;
+  const presentation = useMemo<WorkSpacePresentation>(() => {
+    if (snapshot.documentKey !== documentKey)
+      return {
+        ...restoreAgentsPanels(documentKey, service !== null),
+        documentId,
+        documentKey,
+        view: restoreWorkSpaceView(documentKey),
+      };
+    return snapshot.documentId !== documentId
+      ? { ...snapshot, documentId }
+      : snapshot;
+  }, [snapshot, documentKey, documentId, service]);
+  useLayoutEffect(() => {
+    setPresentation(presentation);
+  }, [presentation, setPresentation]);
   const view = presentation.view;
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
@@ -173,9 +173,12 @@ export function useWorkSpaceValue({
     service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
   }, [documentKey, service, view]);
   /** Show `view` in the chat column, opening it. */
-  const setView = useCallback((view: WorkSpaceView) => {
-    setPresentation((current) => ({ ...current, view, chatOpen: true }));
-  }, []);
+  const setView = useCallback(
+    (view: WorkSpaceView) => {
+      setPresentation((current) => ({ ...current, view, chatOpen: true }));
+    },
+    [setPresentation],
+  );
   const publishView = useCallback(
     (admission: WorkSpacePresentation, view: WorkSpaceView) => {
       setPresentation((current) =>
@@ -184,7 +187,7 @@ export function useWorkSpaceValue({
           : current,
       );
     },
-    [],
+    [setPresentation],
   );
   const catalog = service ? modelsQuery.data : undefined;
   const catalogFailed = modelsQuery.isError;
@@ -236,6 +239,7 @@ export function useWorkSpaceValue({
       },
       toggleAgents() {
         if (!service) return;
+        observeFeature('agent.panel');
         setPresentation((current) =>
           current.listOpen || current.chatOpen
             ? { ...current, listOpen: false, chatOpen: false }
@@ -348,6 +352,7 @@ export function useWorkSpaceValue({
       },
       showTokens() {
         if (!tokensAvailable) return;
+        observeFeature('tokens.panel');
         toggle();
       },
       reset() {
@@ -377,6 +382,7 @@ export function useWorkSpaceValue({
     presentation,
     setView,
     publishView,
+    setPresentation,
   ]);
 }
 

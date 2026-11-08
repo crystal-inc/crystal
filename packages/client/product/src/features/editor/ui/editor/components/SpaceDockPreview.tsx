@@ -5,13 +5,13 @@ import type {
   SpaceDockCard,
   SpaceDockTab,
 } from '@/features/editor/core/editor-space/panelSpaceDock';
-import {
-  SpaceTabLabel,
-  spaceTabCloseClassName,
-  spaceTabLabelClassName,
-  spaceTabShellClassName,
-} from './spaceTabStyles';
 
+import {
+  SpaceTabLabel as PaneTabLabel,
+  spaceTabCloseClassName as paneTabCloseClassName,
+  spaceTabLabelClassName as paneTabLabelClassName,
+  spaceTabShellClassName as paneTabShellClassName,
+} from './spaceTabStyles';
 
 export function SpaceDockPreview({
   cards,
@@ -90,7 +90,7 @@ export function SpaceDockPreview({
           data-browser-overlay=''
           data-space-tab-snap={tab.slot ? '' : undefined}
           data-space-tab-lifted=''
-          className={`absolute ${spaceTab ? `${spaceTabShellClassName(spaceTab.active)} ${spaceTab.active ? '' : 'bg-app-control-hover'}` : `flex items-center gap-1.5 overflow-hidden bg-app-surface text-label text-foreground ${tab.slot ? 'rounded-[7px] px-2 font-medium shadow-xs' : 'rounded-[9px] border border-border px-3 shadow-lg'}`}`}
+          className={`absolute ${spaceTab ? `${paneTabShellClassName(spaceTab.active)} ${spaceTab.active ? '' : 'bg-app-control-hover'}` : `flex items-center gap-1.5 overflow-hidden bg-app-surface text-label text-foreground ${tab.slot ? 'rounded-[7px] px-2 font-medium shadow-xs' : 'rounded-[9px] border border-border px-3 shadow-lg'}`}`}
           style={{
             left: box.x,
             top: box.y,
@@ -100,17 +100,22 @@ export function SpaceDockPreview({
         >
           {spaceTab ? (
             <>
-              <span className={spaceTabLabelClassName}>
-                <SpaceTabLabel browser={tab.browser} title={tab.title} />
+              <span className={paneTabLabelClassName}>
+                <PaneTabLabel browser={tab.browser} title={tab.title} />
               </span>
               {spaceTab.closable ? (
-                <span className={spaceTabCloseClassName}>
-                  <X size={13} aria-hidden='true' />
+                <span className={paneTabCloseClassName}>
+                  <X
+                    aria-hidden='true'
+                    size={8}
+                    viewBox='6 6 12 12'
+                    strokeWidth={1.5}
+                  />
                 </span>
               ) : null}
             </>
           ) : (
-            <SpaceTabLabel browser={tab.browser} title={tab.title} />
+            <PaneTabLabel browser={tab.browser} title={tab.title} />
           )}
         </div>
       ) : null}

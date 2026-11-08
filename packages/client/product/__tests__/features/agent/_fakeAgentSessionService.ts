@@ -1,3 +1,5 @@
+import { QueryClient } from '@tanstack/react-query';
+import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import { createAgentComposerDrafts } from '@/features/agent/application/agentComposerDrafts';
 import type {
   AgentSessionEvent,
@@ -65,13 +67,19 @@ export function createFakeAgentSessionService(
         }
       })(),
   });
+  const queries = createAgentMetadataQueries(new QueryClient(), {
+    models: (_signal, documentId) => service.listModels(documentId),
+    sessions: (documentId, _signal, libraryId) =>
+      service.listSessions(documentId, libraryId),
+  });
   const canvas = createAgentCanvasActivityRegistry({
     timelines,
-    listSessions: async (documentId) =>
-      sessions.filter((s) => s.documentId === documentId),
+    observeSessions: (documentId, notify, active, libraryId) =>
+      queries.observeSessions(documentId, notify, active, libraryId),
   });
   const drafts = createAgentComposerDrafts();
   const service: AgentSessionService = {
+    queries,
     drafts,
     captureLaunch: () => ({
       createSession: (input) => service.createSession(input),
@@ -96,6 +104,7 @@ export function createFakeAgentSessionService(
         createdAt: new Date(0).toISOString(),
       };
       sessions = [summary, ...sessions];
+      void queries.invalidateSessions(documentId);
       return summary;
     }),
     sendMessage: vi.fn(async ({ sessionId, text }) => {
@@ -132,6 +141,7 @@ export function createFakeAgentSessionService(
     timelines,
     canvas,
     dispose: () => {
+      queries.dispose();
       drafts.clear();
       canvas.dispose();
       timelines.dispose();
@@ -178,10 +188,13 @@ export function createFakeAgentSessionService(
     },
     setModels(next: readonly AgentSessionModelOption[]) {
       models = next;
+      void queries.invalidateModels();
     },
     setSessions(next: readonly AgentSessionSummary[]) {
       sessions = [...next];
       for (const session of next) usedSessionIds.add(session.sessionId);
+      for (const id of new Set(next.map((session) => session.documentId)))
+        void queries.invalidateSessions(id);
     },
   };
 }
