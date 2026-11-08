@@ -169,7 +169,11 @@ export interface BrowserSession {
     visible: boolean,
     occlusions?: readonly BrowserViewOcclusion[],
   ): Promise<void>;
-  /** Terminal and idempotent, including while native creation is pending. */
+  /**
+   * Terminal and idempotent, including while native creation is pending.
+   * Resolves only after guest closure is confirmed; rejects and reports failures
+   * in the snapshot. Calling again after rejection retries native closure.
+   */
   close(): Promise<void>;
   /** Present when the host can pick elements; failures land in the snapshot. */
   setPicking?(on: boolean): Promise<void>;

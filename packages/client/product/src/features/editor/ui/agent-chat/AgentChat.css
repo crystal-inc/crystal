@@ -53,8 +53,8 @@
   }
 }
 
-/* Action artifacts share Markdown placement with media, but occupy a full row. */
-.ai-chat-image-results > .ai-chat-action-card {
+/* Chat components share Markdown placement with media, but occupy a full row. */
+.ai-chat-image-results > .ai-chat-component {
   flex-basis: 100%;
   max-width: none;
 }
