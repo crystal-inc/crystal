@@ -55,15 +55,16 @@ function restore(
 }
 
 async function seed(name: string, headSeq = 0) {
-  const { persistence } = await open(name);
+  const { persistence, stored } = await open(name);
   const state = new CompactDocumentState();
   state.headSeq = headSeq;
   const doc = CompactDocument.fromSnapshot(encodeSnapshot(state));
-  persistence.seedCommitted(
-    encodeSnapshot(doc.committed),
+  await persistence.publishReplacement(stored, {
+    snapshot: encodeSnapshot(doc.committed),
     headSeq,
-    doc.committedRevision,
-  );
+    revision: doc.committedRevision,
+    pending: [],
+  });
   persistence.attach(doc);
   return { persistence, doc };
 }

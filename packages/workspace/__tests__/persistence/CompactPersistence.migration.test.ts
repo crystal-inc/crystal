@@ -1,3 +1,4 @@
+import { writeHistoricalCompactSource } from './_compactStoredSource';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { createTestWebLocks } from '../../src/testing';
 import { holdWorkspaceDatabase } from '../../src/persistence/databaseLock';
@@ -71,10 +72,14 @@ function initial() {
   return encodeSnapshot(state);
 }
 async function seed(name: string) {
-  const { persistence } = await open(name);
+  const created = await open(name);
   const snapshot = initial();
+  await writeHistoricalCompactSource(name, {
+    committed: { snapshot, headSeq: 1, revision: 'original-revision' },
+  });
+  await created.persistence.destroy();
+  const { persistence } = await open(name);
   const doc = CompactDocument.fromSnapshot(snapshot);
-  persistence.seedCommitted(snapshot, 1, 'original-revision');
   persistence.attach(doc);
   doc.applyRemote({
     opId: 'log-one',
@@ -90,13 +95,13 @@ async function seed(name: string) {
       },
     ],
   });
-  persistence.recordPending(pending);
   persistence.writeCursor({
     generation: 4,
     serverSeq: 2,
     stateHash: 'old-content-hash',
   });
   await persistence.flush();
+  await writeHistoricalCompactSource(name, { pending });
   await persistence.destroy();
   doc.destroy();
   return open(name);
@@ -204,14 +209,23 @@ it.each(['snapshot', 'revision', 'pending', 'cursor', 'log'] as const)(
         'changed snapshot',
         { seq: 1, op: 3 },
       );
-      concurrent.persistence.seedCommitted(
-        encodeSnapshot(changed),
-        1,
-        'original-revision',
-      );
+      await writeHistoricalCompactSource(name, {
+        committed: {
+          snapshot: encodeSnapshot(changed),
+          headSeq: 1,
+          revision: 'original-revision',
+        },
+      });
     } else if (field === 'revision')
-      concurrent.persistence.seedCommitted(initial(), 1, 'changed-revision');
-    else if (field === 'pending') concurrent.persistence.recordPending([]);
+      await writeHistoricalCompactSource(name, {
+        committed: {
+          snapshot: initial(),
+          headSeq: 1,
+          revision: 'changed-revision',
+        },
+      });
+    else if (field === 'pending')
+      await writeHistoricalCompactSource(name, { pending: [] });
     else if (field === 'cursor')
       concurrent.persistence.writeCursor({ generation: 4, serverSeq: 3 });
     else {

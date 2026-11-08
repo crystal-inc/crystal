@@ -1,3 +1,4 @@
+import { writeHistoricalCompactSource } from '../persistence/_compactStoredSource';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { decodeSnapshot, encodeSnapshot } from '@repo/document-ops';
 import { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
@@ -78,8 +79,10 @@ async function seed() {
   ];
   const database = compactWorkspaceDbName(workspaceDbName(workspaceId));
   const { persistence } = await CompactPersistence.open(database);
-  persistence.seedCommitted(snapshot, doc.headSeq, 'old-revision');
-  persistence.recordPending(pending);
+  await writeHistoricalCompactSource(database, {
+    committed: { snapshot, headSeq: doc.headSeq, revision: 'old-revision' },
+    pending,
+  });
   await persistence.destroy();
   return { workspaceId, database, pending, snapshot, pageId };
 }

@@ -536,11 +536,12 @@ batch locally, holds no state), or a shared VALIDATING one (runs `applyOps`
 like the server) so tests can put several documents on one document.
 `compact.snapshot` + `compact.resources` open a CDS2 snapshot and its
 resource update, the shape the server hands out. With persistence they are used
-when the durable copy is empty (or `compact.replaceStored` empties it first),
-and the snapshot is then stored as the copy's committed state;
+when the durable copy is empty or `compact.replaceStored` requests a replacement.
+The source is validated before the snapshot, pending batches and recovery copy
+are published atomically; failure retains the previous durable copy;
 `compact.pending` holds batches over it (unanswered edits carried across a
-snapshot reload of the same generation). The realtime Yjs client refuses a compact
-document, and the product does not start document sync for it.
+snapshot reload of the same generation). The Yjs realtime client refuses compact
+state; hosted compact sessions use the separate v4 batch realtime client.
 
 Persistence (`persistence/CompactPersistence.ts`, `WorkspaceDoc.open` on this
 backend): a write-ahead log in `<db>:compact` — the CDS2 committed snapshot,

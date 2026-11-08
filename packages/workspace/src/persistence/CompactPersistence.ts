@@ -271,15 +271,9 @@ export class CompactPersistence {
       this.contiguousSeq += 1;
   }
 
-  /**
-   * Open (creating if needed) and read what is stored. `replace` empties the
-   * copy first (one transaction): the caller is about to open the document
-   * from a newer snapshot, and the old committed state, log, pending batches
-   * and cursor belong to a state the server no longer answers for.
-   */
+  /** Read the durable source without modifying it; publish validated replacements separately. */
   static async open(
     name: string,
-    options: { readonly replace?: boolean } = {},
   ): Promise<{ persistence: CompactPersistence; stored: CompactStoredState }> {
     const release = holdWorkspaceDatabase(name);
     let browserOwner: ReturnType<
@@ -290,12 +284,6 @@ export class CompactPersistence {
       browserOwner = registerBrowserPersistenceOwner(name);
       await browserOwner.ready;
       db = await openDatabase(name);
-      if (options.replace) {
-        const clear = db.transaction([STATE, LOG], 'readwrite');
-        clear.objectStore(STATE).clear();
-        clear.objectStore(LOG).clear();
-        await done(clear);
-      }
       const tx = db.transaction([STATE, LOG], 'readonly');
       const [committed, pending, cursor, keys, values] = await Promise.all([
         request(tx.objectStore(STATE).get(COMMITTED)) as Promise<
@@ -567,39 +555,11 @@ export class CompactPersistence {
     this.track(done(tx));
   }
 
-  /**
-   * Store `snapshot` (CDS2) as the committed state, verbatim — a document
-   * opened from a server snapshot, so a reload before the first compaction
-   * finds the state its log continues from.
-   */
-  seedCommitted(snapshot: Uint8Array, headSeq: number, revision: string): void {
-    if (this.destroyed) return;
-    const value: StoredCommitted = {
-      headSeq,
-      revision,
-      snapshot: snapshot.slice(),
-    };
-    const tx = this.db.transaction([STATE, LOG], 'readwrite');
-    tx.objectStore(STATE).put(value, COMMITTED);
-    tx.objectStore(LOG).delete(IDBKeyRange.upperBound(headSeq));
-    this.track(done(tx));
-    this.contiguousSeq = Math.max(this.contiguousSeq, headSeq);
-    for (const seq of this.sequencesAhead)
-      if (seq <= this.contiguousSeq) this.sequencesAhead.delete(seq);
-    while (this.sequencesAhead.delete(this.contiguousSeq + 1))
-      this.contiguousSeq += 1;
-  }
-
   /** Start recording `doc`'s ledger. */
   attach(doc: CompactDocument): void {
     this.admissionSource = null;
     this.doc = doc;
     this.unsubscribe = doc.subscribeLedger((event) => this.record(event));
-  }
-
-  /** Record `batches` as the pending list (restored before {@link attach}). */
-  recordPending(batches: readonly ClientBatch[]): void {
-    this.record({ kind: 'pending', batches });
   }
 
   private record(event: CompactLedgerEvent): void {
