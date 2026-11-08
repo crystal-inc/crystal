@@ -6,7 +6,7 @@ import {
 } from '@/features/analytics-privacy/analyticsPrivacy';
 import { createNativeDiagnosticSync } from '@/features/observability/nativeDiagnosticSync';
 import type { ClientHost } from '@/platform/ClientHost';
-import { env } from '@/env';
+import { analyticsEnvironment, env } from '@/env';
 import type {
   BrowserAuthSession,
   BrowserAuthSnapshot,
@@ -125,6 +125,9 @@ export function startApplicationAnalytics(
       return createAccountApiClient({ session, userId }).productAnalytics;
     },
     changed: updateBrowser,
+    // Early access: every remote build shares by default, without asking at start. Opting
+    // out stays in Settings → Privacy.
+    shareByDefault: env.VITE_ANALYTICS_MODE === 'remote',
   });
   const stopPrivacy = installAnalyticsPrivacy(privacy);
   const storageChanged = (event: StorageEvent) =>
@@ -280,6 +283,7 @@ export function startApplicationAnalytics(
   void createBrowserObservability({
     mode: env.VITE_ANALYTICS_MODE,
     release: config.build,
+    environment: analyticsEnvironment,
     replayAllowed: () => privacy?.current()?.purposes.replay ?? false,
     diagnosticCollectionAllowed: () =>
       privacy.allowsLocalCollection('diagnostics'),

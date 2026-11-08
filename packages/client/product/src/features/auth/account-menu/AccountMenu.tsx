@@ -1,4 +1,5 @@
 import { useOptionalProductRuntimeContext } from '@/features/product-access/ProductAccessProvider';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthServices } from '../core/authServices';
 import { useProductCapability } from '@/features/product-access/useProductAccess';
@@ -103,12 +104,18 @@ function SignedInAccountMenu({
           alt='Account picture'
         />
         {sidebar ? (
-          <span className='min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--dashboard-text-secondary,var(--foreground))]'>
+          <span
+            className='min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--dashboard-text-secondary,var(--foreground))]'
+            {...REPLAY_PRIVATE}
+          >
             {name}
           </span>
         ) : !compact ? (
           <>
-            <span className='min-w-0 flex-1 truncate text-label font-medium text-foreground'>
+            <span
+              className='min-w-0 flex-1 truncate text-label font-medium text-foreground'
+              {...REPLAY_PRIVATE}
+            >
               {name}
             </span>
             <ChevronDown
@@ -125,7 +132,7 @@ function SignedInAccountMenu({
             size={36}
             alt='Account picture'
           />
-          <div className='min-w-0 flex-1'>
+          <div className='min-w-0 flex-1' {...REPLAY_PRIVATE}>
             <p className='truncate text-title font-medium text-foreground'>
               {name}
             </p>

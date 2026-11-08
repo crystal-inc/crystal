@@ -12,7 +12,7 @@ const OFF = {
   diagnostics: false,
   rawMemory: false,
 };
-function setup() {
+function setup(options: { shareByDefault?: boolean } = {}) {
   const map = new Map<string, string>();
   const storage = {
     getItem: (key: string) => map.get(key) ?? null,
@@ -69,6 +69,7 @@ function setup() {
     collector,
     storage,
     changed,
+    shareByDefault: options.shareByDefault,
     api: (accountId) => ({
       privacyGet: ({ deviceId }) => get(accountId, deviceId),
       privacyUpdate: (request) => update(accountId, request),
@@ -280,5 +281,65 @@ it('separates an unavailable erasure status from freshly verified sharing permis
   expect(h.privacy.getSnapshot().erasureError).toBe(
     'Removal status is unavailable. Refresh to check confirmation.',
   );
+  await h.close();
+});
+
+it('shares by default on an undecided device, through the ordinary consent update', async () => {
+  const h = setup({ shareByDefault: true });
+  await h.collector.bindAccount('a');
+  h.privacy.bind('a');
+  await vi.waitFor(() =>
+    expect(h.update).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({
+        purposes: { product: true, replay: true, diagnostics: true },
+        rawMemory: false,
+      }),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(h.privacy.current()?.purposes).toEqual({
+      product: true,
+      replay: true,
+      diagnostics: true,
+    }),
+  );
+  expect(h.privacy.getSnapshot().invitationDismissed).toBe(true);
+  await h.close();
+});
+
+it('leaves a device that already decided as it is', async () => {
+  const h = setup({ shareByDefault: true });
+  // The server already holds this device's decision (sharing off).
+  h.get.mockImplementation(async (accountId, deviceId) =>
+    h.policy(accountId, deviceId, undefined, 1),
+  );
+  await h.collector.bindAccount('a');
+  h.privacy.bind('a');
+  await vi.waitFor(() => expect(h.privacy.getSnapshot().policy).not.toBeNull());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(h.update).not.toHaveBeenCalled();
+  await h.close();
+});
+
+it('keeps sharing off once turned off after the default', async () => {
+  const h = setup({ shareByDefault: true });
+  await h.collector.bindAccount('a');
+  h.privacy.bind('a');
+  await vi.waitFor(() => expect(h.update).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(h.privacy.getSnapshot().busy).toBe(false));
+  await h.privacy.update({ ...OFF });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(h.update).toHaveBeenCalledTimes(2);
+  expect(h.privacy.current()?.purposes.product).toBe(false);
+  await h.close();
+});
+
+it('asks nothing and shares nothing without the default', async () => {
+  const h = setup();
+  await h.collector.bindAccount('a');
+  h.privacy.bind('a');
+  await vi.waitFor(() => expect(h.privacy.getSnapshot().busy).toBe(false));
+  expect(h.update).not.toHaveBeenCalled();
   await h.close();
 });

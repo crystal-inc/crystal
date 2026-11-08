@@ -45,3 +45,17 @@ it('keeps symbolication coordinates while excluding messages, variables, source 
   ]);
   expect(event.user).toEqual({ id: 'a' });
 });
+
+it('keeps the environment the build files its errors under, and only that', () => {
+  const event = redactDiagnostic(
+    { environment: 'production-from-sdk', exception: { values: [] } },
+    'release',
+    'tauri://localhost',
+    'development',
+  );
+  expect(event.environment).toBe('development');
+  expect(
+    redactDiagnostic({ environment: 'leaked' }, 'release', 'tauri://localhost')
+      .environment,
+  ).toBeUndefined();
+});

@@ -66,53 +66,38 @@ it('exposes independent accessible choices and reports an accepted removal as pe
   });
   const uninstall = installAnalyticsPrivacy(privacy);
   const view = render(<AnalyticsPrivacySettings />);
-  expect(
-    screen.getByRole('checkbox', { name: 'Product analytics' }),
-  ).toHaveProperty('disabled', true);
+  const share = () => screen.getByRole('switch', { name: 'Share usage data' });
+  expect(share()).toHaveProperty('disabled', true);
   await collector.bindAccount('a');
   privacy.bind('a');
-  await waitFor(() =>
-    expect(
-      screen.getByRole('checkbox', { name: 'Session replay' }),
-    ).toHaveProperty('disabled', false),
-  );
-  await userEvent.click(
-    screen.getByRole('checkbox', { name: 'Session replay' }),
-  );
+  await waitFor(() => expect(share()).toHaveProperty('disabled', false));
+  expect(share().getAttribute('aria-checked')).toBe('false');
+  await userEvent.click(share());
+  // One switch shares everything that improves Crystal, never native crash memory.
   await waitFor(() =>
     expect(update.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
         purposes: {
-          product: false,
+          product: true,
           replay: true,
-          diagnostics: false,
+          diagnostics: true,
         },
         rawMemory: false,
       }),
     ),
   );
-  expect(
-    screen.getByRole('checkbox', { name: 'Product analytics' }),
-  ).toHaveProperty('checked', false);
-  expect(
-    screen.getByRole('checkbox', { name: 'Native crash memory reports' }),
-  ).toHaveProperty('checked', false);
   await waitFor(() =>
     expect(
-      screen.getByRole('button', { name: 'Request history removal' }),
+      screen.getByRole('button', { name: 'Delete data' }),
     ).toHaveProperty('disabled', false),
   );
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Request history removal' }),
-  );
+  await userEvent.click(screen.getByRole('button', { name: 'Delete data' }));
   await waitFor(() =>
-    expect(screen.getByRole('status').textContent).toContain(
-      'History removal pending; removal is not yet confirmed.',
-    ),
+    expect(
+      screen.getByText('Deletion requested. It can take a few days to finish.'),
+    ).toBeTruthy(),
   );
-  expect(
-    screen.getByRole('checkbox', { name: 'Session replay' }),
-  ).toHaveProperty('checked', false);
+  expect(share().getAttribute('aria-checked')).toBe('false');
   view.unmount();
   privacy.close();
   uninstall();
