@@ -445,6 +445,7 @@ function PrimaryEditorBody({
         <ProjectPreviewRecoveryBridge
           key={doc.id}
           startTask={workSpace.startTask}
+          getTaskModelId={workSpace.getTaskModelId}
         />
         <DocumentPagesDialog />
         <AppShell.Frame

@@ -22,6 +22,7 @@ import {
   startAgentChat,
 } from '@/features/agent/application/startAgentChat';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
@@ -51,6 +52,8 @@ export interface WorkSpaceValue {
   readonly canCreateChat: boolean;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
+  /** Reuse the current conversation's model for a separate automatic task. */
+  getTaskModelId(): Promise<string | null>;
   /** Choose the current conversation or a draft; reveal=false leaves panel presentation to its owner. */
   showChat(options?: { reveal?: boolean }): void;
   newChat(modelId?: string | null): void;
@@ -95,6 +98,12 @@ export function useWorkSpaceValue({
   tokensAvailable = true,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const documentKey = useAgentDocumentKey(documentId);
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const libraryId =
+    binding?.ref.workspaceId === documentId &&
+    binding.ref.origin.kind === 'local'
+      ? binding.ref.origin.libraryId
+      : undefined;
   const service = useOptionalAgentSessionService();
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
@@ -256,6 +265,20 @@ export function useWorkSpaceValue({
       reloadModels() {
         if (service) void refetchModels();
       },
+      async getTaskModelId() {
+        if (view.kind === 'new-chat' && view.modelId) return view.modelId;
+        const current = service
+          ? await service.listSessions(documentId, libraryId)
+          : listed;
+        if (view.kind === 'chat')
+          return (
+            current?.find((session) => session.sessionId === view.sessionId)
+              ?.model.id ??
+            queryCache.openedSessionModel(documentId, view.sessionId) ??
+            null
+          );
+        return current?.[0]?.model.id ?? null;
+      },
       showChat({ reveal = true } = {}) {
         if (!service) return;
         if (view.kind === 'tokens')
@@ -309,6 +332,7 @@ export function useWorkSpaceValue({
     };
   }, [
     documentKey,
+    libraryId,
     open,
     toggle,
     tokensAvailable,

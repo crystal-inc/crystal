@@ -3,9 +3,10 @@ import type { AgentSessionModelOption } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { ArrowRight, Replace } from '@repo/ui-kit/icons';
+import { deviceAgentProvider } from '@/features/agent/domain/deviceAgentProvider';
 
-const isCodex = (id: string) => id.startsWith('device:codex-cli:');
-const isClaude = (id: string) => id.startsWith('device:claude-code-cli:');
+const isCodex = (id: string) => deviceAgentProvider(id) === 'codex-cli';
+const isClaude = (id: string) => deviceAgentProvider(id) === 'claude-code-cli';
 
 export const modelSwitchNeedsConfirmation = (from: string, to: string) =>
   !(isCodex(from) && isCodex(to));
