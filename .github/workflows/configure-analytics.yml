@@ -1,0 +1,144 @@
+name: Stage production analytics configuration
+
+# Stage a private payload only. An administrator performs the separate append.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-ovh
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: production
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          submodules: false
+
+      - name: Test append contract with isolated fixtures
+        run: node --test deploy/ovh/__tests__/analytics-env-append.test.mjs
+
+      - name: Stage validated analytics configuration
+        env:
+          SSH_KEY: ${{ secrets.OVH_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.OVH_SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ vars.OVH_SSH_HOST }}
+          SSH_USER: ${{ vars.OVH_SSH_USER }}
+          ANALYTICS_POSTHOG_ENABLED: ${{ vars.ANALYTICS_POSTHOG_ENABLED }}
+          ANALYTICS_POSTHOG_HOST: https://eu.i.posthog.com
+          ANALYTICS_POSTHOG_TOKEN: ${{ vars.ANALYTICS_POSTHOG_TOKEN }}
+          ANALYTICS_POSTHOG_MANAGEMENT_HOST: https://eu.posthog.com
+          ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID: ${{ vars.ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID }}
+          ANALYTICS_POSTHOG_MANAGEMENT_TOKEN: ${{ secrets.ANALYTICS_POSTHOG_MANAGEMENT_TOKEN }}
+          ANALYTICS_NATIVE_RAW_REPORTS_ENABLED: ${{ vars.ANALYTICS_NATIVE_RAW_REPORTS_ENABLED }}
+        run: |
+          python3 -I -B - <<'PY'
+          import importlib.util
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import shlex
+          import subprocess
+          import sys
+          import tempfile
+
+          REMOTE_STAGE = r"""
+          import os
+          import re
+          import stat
+          import sys
+          run_id = sys.argv[1]
+          if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id):
+              raise ValueError('invalid run identifier')
+          payload = sys.stdin.buffer.read(16385)
+          if not payload or len(payload) > 16384:
+              raise ValueError('invalid payload size')
+          os.umask(0o077)
+          flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+          home = os.open('/home/deploy', flags)
+          try:
+              metadata = os.fstat(home)
+              if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o022:
+                  raise ValueError('unsafe deployment home')
+              try:
+                  os.mkdir('crystal-analytics-pending', 0o700, dir_fd=home)
+              except FileExistsError:
+                  pass
+              pending = os.open('crystal-analytics-pending', flags, dir_fd=home)
+              try:
+                  metadata = os.fstat(pending)
+                  if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o700:
+                      raise ValueError('unsafe pending directory')
+                  os.mkdir(run_id, 0o700, dir_fd=pending)
+                  run = os.open(run_id, flags, dir_fd=pending)
+                  try:
+                      descriptor = os.open('config.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=run)
+                      try:
+                          view = memoryview(payload)
+                          while view:
+                              written = os.write(descriptor, view)
+                              if written <= 0:
+                                  raise OSError('staging write failed')
+                              view = view[written:]
+                          os.fsync(descriptor)
+                      finally:
+                          os.close(descriptor)
+                  finally:
+                      os.close(run)
+              finally:
+                  os.close(pending)
+          finally:
+              os.close(home)
+          """
+
+          def stage():
+              source = Path('deploy/ovh/append-analytics-env.py')
+              spec = importlib.util.spec_from_file_location('analytics_append', source)
+              helper = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(helper)
+              payload = json.dumps({key: os.environ.get(key, '') for key in helper.KEYS}).encode()
+              helper.validate_config(payload)
+              host, user = os.environ.get('SSH_HOST', ''), os.environ.get('SSH_USER', '')
+              run_id = os.environ.get('GITHUB_RUN_ID', '')
+              if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id):
+                  raise ValueError('invalid run identifier')
+              if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', host) or user != 'deploy':
+                  raise ValueError('invalid SSH destination')
+              if not os.environ.get('SSH_KEY') or not os.environ.get('KNOWN_HOSTS'):
+                  raise ValueError('missing SSH configuration')
+              with tempfile.TemporaryDirectory(prefix='crystal-analytics-ssh-') as directory:
+                  files = {}
+                  for name, value in (('key', os.environ['SSH_KEY']), ('known_hosts', os.environ['KNOWN_HOSTS'])):
+                      path = Path(directory) / name
+                      descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                      with os.fdopen(descriptor, 'w') as output:
+                          output.write(value + '\n')
+                      files[name] = str(path)
+                  ssh = ['ssh', '-F', '/dev/null', '-i', files['key'],
+                         '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
+                         '-o', 'StrictHostKeyChecking=yes', '-o', 'ClearAllForwardings=yes',
+                         '-o', 'ConnectTimeout=15', '-o', 'UserKnownHostsFile=' + files['known_hosts'],
+                         '--', user + '@' + host]
+                  options = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=60)
+                  command = 'python3 -I -B -c ' + shlex.quote(REMOTE_STAGE) + ' ' + run_id
+                  subprocess.run(ssh + [command], input=payload, **options)
+              print('Analytics configuration staged at /home/deploy/crystal-analytics-pending/' + run_id + '/config.json; administrator append remains separate.')
+
+          try:
+              stage()
+          except (ValueError, OSError, subprocess.SubprocessError):
+              print('Analytics staging refused. Check production settings and staging directory permissions; no configuration values are logged.', file=sys.stderr)
+              sys.exit(1)
+          PY

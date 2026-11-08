@@ -37,6 +37,12 @@ import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import { inspectStream } from './eventStreamIteration';
+import {
+  observeAgentToolEnded,
+  observeAgentTurnEnded,
+  observeAgentTurnSent,
+} from '@/features/product-analytics/core/observe';
 import { activeAgentTurn } from '../domain/agentTimeline';
 import { uploadAgentAttachments } from './uploadAgentAttachments';
 import {
@@ -191,6 +197,15 @@ export interface AgentSessionServiceDependencies {
  * The product's one client of the `agent` contract. Sessions live in the server or helper
  * journal. This service keeps their request origins and owns the live event streams.
  */
+/**
+ * The helper's answer that it cannot pause this turn: no pause procedure (an older helper)
+ * or pause refused as unsupported. Anything else is an outage the Stop retries as itself.
+ */
+function pauseRefused(error: unknown): boolean {
+  const code = orpcErrorCode(error);
+  return code === 'NOT_FOUND' || code === 'AGENT_INPUT_INVALID';
+}
+
 export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
@@ -269,7 +284,15 @@ export function createAgentSessionService(
       request.signal?.throwIfAborted();
       if (disposed || stopRequests.get(turnId) !== stop)
         throw new Error('Agent stop request retired.');
-      const { result } = await request.api.agent[stop.action]({ turnId });
+      const { result } = await request.api.agent[stop.action]({ turnId }).catch(
+        (error: unknown) => {
+          // A helper that cannot pause still stops: the Stop becomes a cancel rather
+          // than an unconfirmed pause that leaves the agent running.
+          if (stop.action !== 'pauseTurn' || !pauseRefused(error)) throw error;
+          stop.action = 'cancelTurn';
+          return request.api.agent.cancelTurn({ turnId });
+        },
+      );
       request.signal?.throwIfAborted();
       if (stopRequests.get(turnId) === stop) {
         if (result === 'already-ended') retireStop(turnId);
@@ -734,47 +757,75 @@ export function createAgentSessionService(
           sinceSeq,
           signal,
         );
-        return (async function* () {
-          for await (const event of events) {
-            if (disposed || signal.aborted || request.signal?.aborted) return;
-            if (!sessionRequests.has(sessionId))
-              sessionRequests.set(sessionId, request);
-            // Recovered actions inherit this immutable reader, never a later URL/reader.
-            if ('turnId' in event && event.turnId)
-              rememberRecoveredTurn(sessionId, event.turnId, request, signal);
-            if (
-              !('kind' in event) &&
-              event.turnId &&
-              event.sessionPath.length === 0 &&
-              [
-                'turn.completed',
-                'turn.failed',
-                'turn.cancelled',
-                'turn.paused',
-              ].includes(event.payload.kind) &&
-              retireStop(event.turnId)
-            )
-              changedStatus();
-            if (
-              !('kind' in event) &&
-              event.payload.kind === 'tool.completed' &&
-              event.payload.name === 'code_project'
-            ) {
-              for (const entry of projectListeners) {
-                if (
-                  entry.request.workspaceDocumentId ===
-                    request.workspaceDocumentId &&
-                  entry.request.onDevice === request.onDevice &&
-                  requestLibraries.get(entry.request) ===
-                    requestLibraries.get(request) &&
-                  sameAgentEventSource(entry.request, request)
-                )
-                  entry.listener();
-              }
+        return inspectStream(events, (event) => {
+          if (disposed || signal.aborted || request.signal?.aborted)
+            return false;
+          if (!sessionRequests.has(sessionId))
+            sessionRequests.set(sessionId, request);
+          // Recovered actions inherit this immutable reader, never a later URL/reader.
+          if ('turnId' in event && event.turnId)
+            rememberRecoveredTurn(sessionId, event.turnId, request, signal);
+          if (
+            !('kind' in event) &&
+            event.turnId &&
+            event.sessionPath.length === 0 &&
+            (event.payload.kind === 'tool.completed' ||
+              event.payload.kind === 'tool.failed')
+          )
+            observeAgentToolEnded(
+              event.turnId,
+              event.payload.toolCallId,
+              event.payload.kind,
+              event.payload.name,
+              event.payload.kind === 'tool.failed'
+                ? event.payload.code
+                : undefined,
+            );
+          if (
+            !('kind' in event) &&
+            event.turnId &&
+            event.sessionPath.length === 0 &&
+            event.payload.kind.startsWith('turn.')
+          )
+            observeAgentTurnEnded(
+              event.turnId,
+              event.payload.kind,
+              event.payload.kind === 'turn.failed'
+                ? event.payload.code
+                : undefined,
+            );
+          if (
+            !('kind' in event) &&
+            event.turnId &&
+            event.sessionPath.length === 0 &&
+            [
+              'turn.completed',
+              'turn.failed',
+              'turn.cancelled',
+              'turn.paused',
+            ].includes(event.payload.kind) &&
+            retireStop(event.turnId)
+          )
+            changedStatus();
+          if (
+            !('kind' in event) &&
+            event.payload.kind === 'tool.completed' &&
+            event.payload.name === 'code_project'
+          ) {
+            for (const entry of projectListeners) {
+              if (
+                entry.request.workspaceDocumentId ===
+                  request.workspaceDocumentId &&
+                entry.request.onDevice === request.onDevice &&
+                requestLibraries.get(entry.request) ===
+                  requestLibraries.get(request) &&
+                sameAgentEventSource(entry.request, request)
+              )
+                entry.listener();
             }
-            yield event;
           }
-        })();
+          return true;
+        });
       };
     },
     ...(deps.graceMs === undefined ? {} : { graceMs: deps.graceMs }),
@@ -1036,6 +1087,11 @@ export function createAgentSessionService(
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
       turnSessions.set(turnId, sessionId);
       successful = true;
+      observeAgentTurnSent(
+        turnId,
+        model?.executionLocation ?? (request.onDevice ? 'device' : 'crystal'),
+        model?.id,
+      );
       // Steering returns the active turn. Its ordered message event owns the new
       // bubble; replaying optimistic turn setup would overwrite the active scope.
       if (!knownTurn) {

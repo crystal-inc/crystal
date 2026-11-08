@@ -86,6 +86,7 @@ import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarShare } from './TopBarShare';
 import {
+  TOP_BAR_ICON_BUTTON_CLASS_NAME,
   TOP_BAR_TEXT_BUTTON_CLASS_NAME,
   TOP_BAR_SEPARATOR_CLASS_NAME,
 } from './topBarStyles';
@@ -536,13 +537,15 @@ function PrimaryEditorBody({
                             ref={tokensTrigger}
                             type='button'
                             aria-pressed={workSpace.tokensOpen}
+                            aria-label='Tokens'
+                            title='Tokens'
                             data-editor-chrome-enter='top'
                             // The Agents button's twin, on the pages' side:
-                            // quiet like an inactive page tab, full ink on
-                            // hover or while the panel is open.
+                            // the icon alone, quiet like an inactive page tab,
+                            // full ink on hover or while the panel is open.
                             className={cn(
-                              TOP_BAR_TEXT_BUTTON_CLASS_NAME,
-                              'group/tokens pointer-events-auto ml-1.5 shrink-0 gap-1.5 pl-1.5 font-[420] text-app-label-muted aria-pressed:bg-app-control aria-pressed:text-foreground',
+                              TOP_BAR_ICON_BUTTON_CLASS_NAME,
+                              'group/tokens pointer-events-auto ml-1.5 shrink-0 items-center aria-pressed:bg-app-control',
                             )}
                             onClick={workSpace.showTokens}
                           >
@@ -552,7 +555,6 @@ function PrimaryEditorBody({
                               strokeWidth={1.5}
                               className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/tokens:text-foreground group-aria-pressed/tokens:text-foreground'
                             />
-                            Tokens
                           </button>
                         ) : null}
                         <div

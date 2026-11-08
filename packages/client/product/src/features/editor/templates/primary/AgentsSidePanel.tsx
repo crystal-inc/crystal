@@ -1,4 +1,5 @@
 import type { CSSProperties, RefObject } from 'react';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { Comment, Compose, PanelRight, X } from '@repo/ui-kit/icons';
 import {
   CONTROL_HEIGHT,
@@ -23,11 +24,8 @@ export const AGENTS_LIST_WIDTH = SIDEBAR_WIDTH;
 
 /** Both headers sit on the canvas controls' line: the pane inset, then the row's own inset. */
 const HEADER_TOP = WORK_SURFACE_PANE_INSET + CONTROL_ROW_INSET;
-/**
- * The New chat row's glyphs stand as far below the container's top edge as
- * the "Chats" caption's glyphs stand below them (measured on screen: equal to the device pixel).
- */
-const LIST_TOP = 24;
+/** The New chat row (32px) is centred on the chat header's controls (30px). */
+const LIST_TOP = HEADER_TOP - (32 - CONTROL_HEIGHT) / 2;
 
 /**
  * The chat column is white, so its greys come from the shell rather than the
@@ -73,6 +71,7 @@ function AgentsListContent() {
   return (
     <nav
       aria-label='Chats'
+      {...REPLAY_PRIVATE}
       className='dashboard-surface pointer-events-auto flex min-h-0 shrink-0 flex-col gap-1 bg-app-shell pr-3 pb-3 pl-1.5'
       style={{
         width: AGENTS_LIST_WIDTH,
@@ -95,7 +94,7 @@ function AgentsListContent() {
       </button>
       <SidebarGroup
         label='Chats'
-        className='min-h-0 flex-1 overflow-y-auto pt-3'
+        className='min-h-0 flex-1 overflow-y-auto pt-1'
       >
         {ordered.length > 0 ? (
           ordered.map((session) => (
@@ -181,8 +180,9 @@ function AgentsChat({
       <header
         className='flex shrink-0 items-center justify-between gap-3 px-2'
         style={{
-          paddingTop: HEADER_TOP,
-          height: HEADER_TOP + CONTROL_HEIGHT,
+          // The same inset below the controls as above them.
+          paddingBlock: HEADER_TOP,
+          height: HEADER_TOP * 2 + CONTROL_HEIGHT,
         }}
       >
         {/* -translate-y-px is optical: the lowercase that fills the line sits a

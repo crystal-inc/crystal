@@ -1,3 +1,4 @@
+import { createNativeDiagnosticsHost } from './nativeDiagnosticsHost';
 import {
   createNativeFileHost,
   localFileReference,
@@ -179,6 +180,7 @@ interface CreateNativeHostOptions {
   readonly enableColorSampling?: boolean;
   /** Force Touch trackpad feedback, played through AppKit. */
   readonly enableHaptics?: boolean;
+  readonly enableNativeDiagnostics?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -209,6 +211,13 @@ export function createNativeHost(
       )
     : undefined;
   return {
+    ...(options.enableNativeDiagnostics
+      ? {
+          nativeDiagnostics: createNativeDiagnosticsHost((command, args) =>
+            invoke(command, args),
+          ),
+        }
+      : {}),
     ...(options.enableLocalLibrary
       ? {
           registerCloseBarrier: (handlers) =>

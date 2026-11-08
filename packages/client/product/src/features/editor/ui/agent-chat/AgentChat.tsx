@@ -1,4 +1,5 @@
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
   createMarkdownReveal,
   type MarkdownReveal,
@@ -211,6 +212,7 @@ function Timeline() {
         ref={listRef}
         role='log'
         aria-label='Agent conversation'
+        {...REPLAY_PRIVATE}
         aria-live='polite'
         className='flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7'
       >

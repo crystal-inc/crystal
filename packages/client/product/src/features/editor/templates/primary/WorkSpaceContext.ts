@@ -1,4 +1,5 @@
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
+import { observeFeature } from '@/features/product-analytics/core/observe';
 import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
 import {
   createContext,
@@ -378,6 +379,7 @@ export function useWorkSpaceValue({
       },
       toggleAgents() {
         if (!service) return;
+        observeFeature('agent.panel');
         setPresentation((current) =>
           current.listOpen || current.chatOpen
             ? { ...current, listOpen: false, chatOpen: false }
@@ -436,6 +438,7 @@ export function useWorkSpaceValue({
       },
       showTokens() {
         if (!tokensAvailable) return;
+        observeFeature('tokens.panel');
         toggle();
       },
       reset() {

@@ -10,6 +10,17 @@
 //! scene behind the transparent canvas hole.
 
 mod browser;
+#[cfg(target_os = "macos")]
+mod native_crash;
+#[cfg(target_os = "macos")]
+mod native_crash_delivery;
+#[cfg(target_os = "macos")]
+mod native_crash_host;
+#[cfg(target_os = "macos")]
+pub fn initialize_native_crash() -> Option<impl std::any::Any> {
+    native_crash_host::initialize()
+}
+
 mod build_identity;
 mod canvas_activity;
 mod canvas_outputs;
@@ -729,6 +740,16 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
+            #[cfg(target_os = "macos")]
+            native_crash_host::native_crash_set_identity,
+            #[cfg(target_os = "macos")]
+            native_crash_host::native_crash_set_privacy_policy,
+            #[cfg(target_os = "macos")]
+            native_crash_host::native_crash_pending,
+            #[cfg(target_os = "macos")]
+            native_crash_host::native_crash_health,
+            #[cfg(target_os = "macos")]
+            native_crash_host::native_crash_upload,
             #[cfg(target_os = "macos")]
             platform::macos::color_sampler::sample_screen_color,
             #[cfg(target_os = "macos")]

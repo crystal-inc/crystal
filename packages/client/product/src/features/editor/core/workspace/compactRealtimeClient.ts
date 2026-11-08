@@ -1,3 +1,4 @@
+import { createReconnectBackoff, type ReconnectBackoff } from '@/shared/sync/retryBackoff';
 /**
  * The realtime client of a COMPACT document (protocol v4, `@repo/api-contracts`
  * `workspace-realtime/compact`). The v3 client (`workspaceRealtimeClient`) keeps
@@ -53,9 +54,7 @@ import {
   readCanonicalUpdates,
 } from './documentSync/readCanonicalUpdates';
 import {
-  createReconnectBackoff,
   WorkspaceRealtimeProtocolError,
-  type ReconnectBackoff,
   type WorkspaceRealtimeSocket,
 } from './workspaceRealtimeClient';
 import type { WorkspaceHeadController } from './workspaceHead';

@@ -12,6 +12,7 @@ import type { CaptureResult } from '@repo/api-contracts';
 import { apiClient } from '@/shared/api/client';
 import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
+import { NativeCaptureError } from './nativeCapture';
 
 /** The same format and display policy for scoped and default capture clients. */
 export function createWebLayersCaptureRequest(
@@ -56,6 +57,7 @@ const CAPTURE_ERROR_MESSAGES: Readonly<Record<string, string>> = {
  * retry hint).
  */
 export function captureErrorMessage(err: unknown): string {
+  if (err instanceof NativeCaptureError) return err.message;
   return resolveOrpcErrorMessage(
     err,
     CAPTURE_ERROR_MESSAGES,

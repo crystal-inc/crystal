@@ -1,4 +1,8 @@
 import {
+  bindProductTracker,
+  trackProduct,
+} from '@/features/product-analytics/core/productAnalytics';
+import {
   createContext,
   use,
   useMemo,
@@ -65,13 +69,22 @@ export function OnboardingSessionProvider({
 }: {
   readonly pending: PendingOnboarding | null;
   readonly connectAvailable: boolean;
-  readonly onComplete: (command: CompleteOnboarding) => Promise<OnboardingState>;
+  readonly onComplete: (
+    command: CompleteOnboarding,
+  ) => Promise<OnboardingState>;
   readonly draftStore?: OnboardingDraftStore;
   readonly children: ReactNode;
 }) {
-  const session = useSessionValue(pending, connectAvailable, onComplete, draftStore);
+  const session = useSessionValue(
+    pending,
+    connectAvailable,
+    onComplete,
+    draftStore,
+  );
   return (
-    <OnboardingSessionContext value={session}>{children}</OnboardingSessionContext>
+    <OnboardingSessionContext value={session}>
+      {children}
+    </OnboardingSessionContext>
   );
 }
 
@@ -87,7 +100,8 @@ function initialState(
   steps: readonly OnboardingFlowStep[],
   draftStore: OnboardingDraftStore | undefined,
 ): SessionState {
-  if (!pending) return { key: null, pending: null, current: steps[0]!, reached: 0 };
+  if (!pending)
+    return { key: null, pending: null, current: steps[0]!, reached: 0 };
   const resumed = resumablePending(draftStore?.load(pending) ?? pending);
   const current = resumed.currentStep as OnboardingFlowStep;
   return {
@@ -111,7 +125,9 @@ function useSessionValue(
   const [session, setSession] = useState(() =>
     initialState(incoming, steps, draftStore),
   );
-  const incomingKey = incoming ? `${incoming.version}:${incoming.revision}` : null;
+  const incomingKey = incoming
+    ? `${incoming.version}:${incoming.revision}`
+    : null;
   let live = session;
   if (session.key !== incomingKey) {
     // A different server state (another account, a completion): start from it.
@@ -127,7 +143,10 @@ function useSessionValue(
   const update = (patch: Partial<SessionState>) =>
     setSession((value) => ({ ...value, ...patch }));
 
-  const persist = (next: PendingOnboarding, patch: Partial<SessionState> = {}) => {
+  const persist = (
+    next: PendingOnboarding,
+    patch: Partial<SessionState> = {},
+  ) => {
     update({ ...patch, pending: next });
     draftStore?.save(next);
   };
@@ -136,6 +155,7 @@ function useSessionValue(
     lock.current = true;
     setSaving(true);
     setError(null);
+    const track = bindProductTracker();
     try {
       const result = await onComplete(
         CompleteOnboardingSchema.parse({
@@ -145,15 +165,35 @@ function useSessionValue(
       );
       if (result.status !== 'completed')
         throw new Error('onboarding completion was not acknowledged');
+      if (current === 'connect_ai')
+        track({
+          type: 'onboarding.step',
+          step: 'connect_ai',
+          status: 'succeeded',
+        });
+      track({ type: 'onboarding.step', step: 'complete', status: 'succeeded' });
       draftStore?.clear();
       // The query now reads completed; the provider above drops this session.
     } catch {
+      if (current === 'connect_ai')
+        track({
+          type: 'onboarding.step',
+          step: 'connect_ai',
+          status: 'failed',
+        });
+      track({ type: 'onboarding.step', step: 'complete', status: 'failed' });
       setError('Could not save your answers. Please try again.');
       lock.current = false;
       setSaving(false);
     }
   };
   const advance = (snapshot: PendingOnboarding) => {
+    if (isQuestionStep(current))
+      trackProduct({
+        type: 'onboarding.step',
+        step: current,
+        status: 'succeeded',
+      });
     const index = steps.indexOf(current);
     const following = steps[index + 1];
     if (!following) {
@@ -181,7 +221,10 @@ function useSessionValue(
     },
     next() {
       if (saving) return;
-      if (isQuestionStep(current) && onboardingAnswerOf(current, state.answers) === null)
+      if (
+        isQuestionStep(current) &&
+        onboardingAnswerOf(current, state.answers) === null
+      )
         return;
       advance(state);
     },

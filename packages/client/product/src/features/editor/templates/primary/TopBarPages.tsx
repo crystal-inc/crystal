@@ -1,4 +1,5 @@
 import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { projectTabStrip } from '@/features/editor/core/editor-tabs/tabStripProjection';
 import { useState } from 'react';
@@ -322,6 +323,7 @@ export function TopBarPages() {
       ref={stripRef}
       role='tablist'
       aria-label='Open views'
+      {...REPLAY_PRIVATE}
       // The tab fill covers the static tray shadow at their join.
       className='editor-tab-strip pointer-events-auto relative h-full w-full min-w-0'
       style={{ zIndex: APP_SHELL_FOREGROUND_Z_INDEX + 1 }}

@@ -14,6 +14,7 @@ import { Command, MoreHorizontal, X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
 import { ConnectedPageTabSurface } from './ConnectedPageTabSurface';
 import { PageTabLabel } from './PageTabLabel';
 import { usePageTabWorkSurfaceCandidate } from './PageTabWorkSurfaceBridge';
@@ -315,6 +316,9 @@ function PageTabMenu({
           placement='bottom-start'
           gap={6}
           surface='bare'
+          // The tab strip stacks above the shell's foreground (its tabs cover the tray's
+          // shadow), so the menu goes above the strip rather than under its own tab.
+          zIndex={APP_SHELL_FOREGROUND_Z_INDEX + 2}
         >
           <FloatingContainer
             role='menu'
