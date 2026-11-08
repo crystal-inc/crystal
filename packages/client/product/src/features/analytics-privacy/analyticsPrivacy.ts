@@ -10,6 +10,19 @@ import type { ProductAnalytics } from '../product-analytics/core/productAnalytic
 export type PrivacyChoices = AnalyticsPrivacyPolicy['purposes'] & {
   rawMemory: boolean;
 };
+/**
+ * Sharing is one choice: everything that improves Crystal, or nothing. Native crash memory is
+ * never part of it, because a memory report can hold the user's own documents.
+ */
+export function sharingChoices(share: boolean): PrivacyChoices {
+  return {
+    product: share,
+    replay: share,
+    diagnostics: share,
+    rawMemory: false,
+  };
+}
+
 const OFF: PrivacyChoices = {
   product: false,
   replay: false,
@@ -111,6 +124,12 @@ export function createAnalyticsPrivacy(input: {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
   changed(policy: AnalyticsPrivacyPolicy | null, purge?: boolean): void;
   now?: () => number;
+  /**
+   * Share by default: a device that has never decided is opted in through the ordinary
+   * consent path (the server records the grant) instead of being asked. A later choice in
+   * Settings stands.
+   */
+  shareByDefault?: boolean;
 }) {
   let state = EMPTY;
   let lifetime = 0;
@@ -470,6 +489,18 @@ export function createAnalyticsPrivacy(input: {
       error: null,
     });
     void input.collector.flush();
+    if (
+      input.shareByDefault &&
+      choice === null &&
+      next.deviceGeneration === 0 &&
+      deviceId &&
+      !invitationDismissed(next.accountId, deviceId)
+    ) {
+      // An undecided device shares by default; recording the dismissal first keeps a failed
+      // update from turning into a prompt.
+      controller.dismissInvitation(next.accountId);
+      void controller.update(sharingChoices(true));
+    }
   }
 
   async function refresh() {
@@ -554,7 +585,7 @@ export function createAnalyticsPrivacy(input: {
       });
     }
   }
-  return {
+  const controller = {
     collection: currentCollection,
     diagnosticCollection,
     allowsLocalCollection: localAllowed,
@@ -820,6 +851,7 @@ export function createAnalyticsPrivacy(input: {
       dismissedInvitations.clear();
     },
   };
+  return controller;
 }
 export type AnalyticsPrivacy = ReturnType<typeof createAnalyticsPrivacy>;
 let active: AnalyticsPrivacy | null = null;
