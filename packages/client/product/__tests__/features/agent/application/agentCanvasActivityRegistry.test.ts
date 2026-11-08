@@ -57,7 +57,10 @@ describe('canvas document activity ownership', () => {
     ]);
     const registry = createAgentCanvasActivityRegistry({
       timelines,
-      listSessions,
+      observeSessions: (_id, notify) => {
+        void listSessions().then(notify);
+        return () => {};
+      },
     });
     const a = registry.acquire(doc);
     const b = registry.acquire(doc);
@@ -87,10 +90,12 @@ describe('canvas document activity ownership', () => {
     const timelines = createAgentTimelineRegistry({ open });
     const registry = createAgentCanvasActivityRegistry({
       timelines,
-      listSessions: () =>
-        new Promise((r) => {
+      observeSessions: (_id, notify) => {
+        void new Promise<readonly AgentSessionSummary[]>((r) => {
           resolve = r;
-        }),
+        }).then(notify);
+        return () => {};
+      },
     });
     const lease = registry.acquire(doc);
     lease.release();
@@ -103,4 +108,57 @@ describe('canvas document activity ownership', () => {
     timelines.dispose();
     await doc.destroy();
   });
+});
+
+it('releases retired timeline readers and reattaches the same active chat after metadata reset', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'activity-registry-reset',
+  });
+  const opened: string[] = [];
+  const timelines = createAgentTimelineRegistry({
+    graceMs: 0,
+    open: (id) => async (_since, signal) =>
+      (async function* (): AsyncIterable<AgentSessionStreamItem> {
+        opened.push(id);
+        yield {
+          seq: 1,
+          turnId: 't-active',
+          sessionPath: [],
+          createdAt: '2026-11-05T00:00:00Z',
+          payload: { kind: 'turn.started', ordinal: 1 },
+        };
+        yield { kind: 'caught-up', seq: 1 };
+        await new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      })(),
+  });
+  let notify!: (sessions: readonly AgentSessionSummary[] | undefined) => void;
+  const registry = createAgentCanvasActivityRegistry({
+    timelines,
+    observeSessions: (_id, onChange) => {
+      notify = onChange;
+      return () => {};
+    },
+  });
+  const lease = registry.acquire(doc);
+  try {
+    notify([summary('active', 'running')]);
+    await vi.waitFor(() =>
+      expect(lease.store.getSnapshot().runs).toHaveLength(1),
+    );
+    timelines.dispose();
+    notify(undefined);
+    expect(lease.store.getSnapshot().runs).toEqual([]);
+    notify([summary('active', 'running')]);
+    await vi.waitFor(() => expect(opened).toEqual(['active', 'active']));
+    await vi.waitFor(() =>
+      expect(lease.store.getSnapshot().runs).toHaveLength(1),
+    );
+  } finally {
+    lease.release();
+    registry.dispose();
+    timelines.dispose();
+    await doc.destroy();
+  }
 });

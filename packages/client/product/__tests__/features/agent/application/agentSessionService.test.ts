@@ -62,6 +62,10 @@ function setup(
   connection: AiDeviceConnection = connected,
   discoverDeviceModels?: () => Promise<readonly []>,
   localFile?: import('@/platform').LocalAiHost['localFile'],
+  connectionEvents?: Pick<
+    import('@/features/agent/application/agentSessionService').AgentSessionServiceDependencies,
+    'connectDevice' | 'subscribeDeviceConnected'
+  >,
 ) {
   const events = vi.fn();
   const agent = {
@@ -101,6 +105,7 @@ function setup(
   const service = createAgentSessionService({
     api: { agent } as unknown as Pick<ApiClient, 'agent'>,
     connectDevice: async () => connection,
+    ...connectionEvents,
     localFiles: () => localFile,
     ...(discoverDeviceModels ? { discoverDeviceModels } : {}),
     uploadBaseUrl: 'https://api.crystal.design',
@@ -619,9 +624,13 @@ describe('agent session service', () => {
     expect(discoverDeviceModels.mock.invocationCallOrder[0]).toBeLessThan(
       agent.listModels.mock.invocationCallOrder[0]!,
     );
-    expect(agent.listModels).toHaveBeenCalledWith({
-      device: { deviceId: 'mac', connectionId: 'c1' },
-    });
+    expect(agent.listModels).toHaveBeenCalledWith(
+      {
+        device: { deviceId: 'mac', connectionId: 'c1' },
+      },
+      { signal: expect.any(AbortSignal) },
+    );
+    service.dispose();
   });
 
   it('says why device models are missing', async () => {
@@ -1021,6 +1030,40 @@ it('R172 real bound View document rejects launch and direct create/send with a f
   }
 });
 
+it('does not cancel its own first discovery or stale refresh when connecting publishes a device', async () => {
+  let notify:
+    | ((device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void)
+    | undefined;
+  let current = connected;
+  const { service, agent } = setup(connected, undefined, undefined, {
+    subscribeDeviceConnected(listener) {
+      notify = listener;
+      return () => {};
+    },
+    async connectDevice() {
+      notify?.(current);
+      return current;
+    },
+  });
+  try {
+    await expect(service.listModels()).resolves.toMatchObject({
+      models: [device, crystal],
+    });
+    current = { ...connected, connectionId: 'c2' };
+    await service.queries.invalidateModels();
+    await expect(service.listModels()).resolves.toMatchObject({
+      models: [device, crystal],
+    });
+    expect(agent.listModels).toHaveBeenCalledTimes(2);
+    expect(agent.listModels).toHaveBeenLastCalledWith(
+      { device: { deviceId: 'mac', connectionId: 'c2' } },
+      { signal: expect.any(AbortSignal) },
+    );
+  } finally {
+    service.dispose();
+  }
+});
+
 it('uploads picked local files through request transport and refuses oversized files before upload', async () => {
   const { agent, service: unused } = setup();
   unused.dispose();
@@ -1309,23 +1352,242 @@ it('does not resolve a helper-produced file without an installed native host', a
   }
 });
 
+it('shares imperative model reads while separating hosted and on-device catalogues', async () => {
+  const h = setup();
+  h.service.dispose();
+  const localModels = vi.fn(async () => ({ models: [device] }));
+  const hosted = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+  const local = {
+    agent: { ...h.agent, listModels: localModels },
+  } as unknown as Pick<ApiClient, 'agent'>;
+  const owner = new AbortController();
+  const connectDevice = vi.fn(async () => connected);
+  const service = createAgentSessionService({
+    api: hosted,
+    captureRequest: (documentId) => ({
+      api: documentId ? local : hosted,
+      ...(documentId ? { onDevice: true as const } : {}),
+      signal: owner.signal,
+      getAuthorization: vi.fn(),
+    }),
+    connectDevice,
+    getAuthorization: vi.fn(),
+    uploadBaseUrl: '',
+  });
+  try {
+    const hostedCatalog = await service.listModels();
+    const localCatalog = await service.listModels('local-document');
+    expect(hostedCatalog.models).toEqual([device, crystal]);
+    expect(localCatalog.models).toEqual([device]);
+    expect(await service.queries.models()).toBe(hostedCatalog);
+    expect(
+      await service.queries.models('local-document', undefined, true),
+    ).toBe(localCatalog);
+    expect(await service.listModels()).toBe(hostedCatalog);
+    expect(h.agent.listModels).toHaveBeenCalledOnce();
+    expect(localModels).toHaveBeenCalledOnce();
+    expect(connectDevice).toHaveBeenCalledOnce();
+    expect(service.queries.ownerRevision()).toBe(0);
+  } finally {
+    service.dispose();
+  }
+});
 
-it('publishes project changes from a background session to the document owner, not another document', async () => {
-  const {agent, service} = setup();
+it('acquires the current hosted owner before serving an otherwise fresh model cache hit', async () => {
+  const h = setup();
+  h.service.dispose();
+  const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+  let owner = new AbortController();
+  const service = createAgentSessionService({
+    api,
+    captureRequest: () => ({
+      api,
+      signal: owner.signal,
+      getAuthorization: vi.fn(),
+    }),
+    connectDevice: async () => connected,
+    getAuthorization: vi.fn(),
+    uploadBaseUrl: '',
+  });
+  try {
+    await service.listModels();
+    const draft = service.drafts.get('doc', null, 'Old owner');
+    owner = new AbortController();
+    h.agent.listModels.mockResolvedValueOnce({ models: [crystal] });
+    expect((await service.listModels()).models).toEqual([crystal]);
+    expect(h.agent.listModels).toHaveBeenCalledTimes(2);
+    expect(draft.store.getState().text).toBe('');
+    expect(service.queries.ownerRevision()).toBe(1);
+  } finally {
+    service.dispose();
+  }
+});
+
+it('routes cached sessions with the same raw document ID to their captured local libraries', async () => {
+  const h = setup();
+  h.service.dispose();
+  const firstSessions = vi.fn(async () => ({
+    sessions: [{ ...summary, sessionId: 'first-library-chat' }],
+  }));
+  const secondSessions = vi.fn(async () => ({
+    sessions: [{ ...summary, sessionId: 'second-library-chat' }],
+  }));
+  const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+  const capture = vi.fn((_documentId?: string, libraryId?: string) => ({
+    api: {
+      agent: {
+        ...h.agent,
+        listSessions: libraryId === 'first' ? firstSessions : secondSessions,
+      },
+    } as unknown as Pick<ApiClient, 'agent'>,
+    onDevice: true as const,
+    getAuthorization: vi.fn(),
+  }));
+  const waitForDocument = vi.fn(async () => {});
+  const service = createAgentSessionService({
+    api,
+    captureRequest: capture,
+    connectDevice: vi.fn(),
+    waitForDocument,
+    getAuthorization: vi.fn(),
+    uploadBaseUrl: '',
+  });
+  try {
+    const first = await service.listSessions('d1', 'first');
+    const second = await service.listSessions('d1', 'second');
+    expect(first[0]?.sessionId).toBe('first-library-chat');
+    expect(second[0]?.sessionId).toBe('second-library-chat');
+    expect(await service.queries.sessions('d1', 'first')).toBe(first);
+    expect(await service.queries.sessions('d1', 'second')).toBe(second);
+    expect(firstSessions).toHaveBeenCalledOnce();
+    expect(secondSessions).toHaveBeenCalledOnce();
+    expect(capture).toHaveBeenCalledWith('d1', 'first');
+    expect(capture).toHaveBeenCalledWith('d1', 'second');
+    expect(waitForDocument).toHaveBeenCalledTimes(2);
+  } finally {
+    service.dispose();
+  }
+});
+
+it('shares explicit hosted-document model reads with the hosted UI cache while retaining request routing', async () => {
+  const h = setup();
+  h.service.dispose();
+  const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+  const owner = new AbortController();
+  const captureRequest = vi.fn((_documentId?: string) => ({
+    api,
+    signal: owner.signal,
+    getAuthorization: vi.fn(),
+  }));
+  const service = createAgentSessionService({
+    api,
+    captureRequest,
+    connectDevice: async () => connected,
+    getAuthorization: vi.fn(),
+    uploadBaseUrl: '',
+  });
+  try {
+    const explicit = await service.listModels('hosted-document');
+    expect(captureRequest).toHaveBeenLastCalledWith(
+      'hosted-document',
+      undefined,
+    );
+    expect(await service.queries.models()).toBe(explicit);
+    expect(h.agent.listModels).toHaveBeenCalledOnce();
+    expect(service.queries.modelsOptions('hosted-document').queryKey).toEqual(
+      service.queries.modelsOptions().queryKey,
+    );
+  } finally {
+    service.dispose();
+  }
+});
+
+it('publishes background project changes to readers of the same captured document origin', async () => {
+  const h = setup();
+  h.service.dispose();
+  const { agent } = h;
+  const owner = new AbortController();
+  const service = createAgentSessionService({
+    api: { agent } as unknown as Pick<ApiClient, 'agent'>,
+    captureRequest: (documentId) => ({
+      api: { agent } as unknown as Pick<ApiClient, 'agent'>,
+      eventScope: `hosted:owner:${documentId}`,
+      signal: owner.signal,
+      getAuthorization: vi.fn(),
+    }),
+    connectDevice: async () => connected,
+    getAuthorization: vi.fn(),
+    uploadBaseUrl: '',
+  });
   const updated = vi.fn();
   const otherDocument = vi.fn();
   const releaseProjects = service.subscribeProjectChanges('d1', updated);
   const releaseOther = service.subscribeProjectChanges('d2', otherDocument);
-  await service.createSession({documentId:'d1',model:crystal});
-  agent.events.mockImplementation(async (_: unknown, {signal}: {signal: AbortSignal}) => (async function* () {
-    yield {seq:1,turnId:'t1',sessionPath:[],createdAt:'2026-11-04T12:00:00Z',payload:{kind:'tool.completed',toolCallId:'project-call',name:'code_project',subject:null,count:0,changedIds:[],lint:null}} satisfies AgentSessionEvent;
-    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), {once:true}));
-  })());
+  await service.createSession({ documentId: 'd1', model: crystal });
+  agent.events.mockImplementation(
+    async (_: unknown, { signal }: { signal: AbortSignal }) =>
+      (async function* () {
+        yield {
+          seq: 1,
+          turnId: 't1',
+          sessionPath: [],
+          createdAt: '2026-11-04T12:00:00Z',
+          payload: {
+            kind: 'tool.completed',
+            toolCallId: 'project-call',
+            name: 'code_project',
+            subject: null,
+            count: 0,
+            changedIds: [],
+            lint: null,
+          },
+        } satisfies AgentSessionEvent;
+        await new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      })(),
+  );
   const releaseBackground = service.timelines.subscribe('s1', () => {});
   try {
     await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce());
     expect(otherDocument).not.toHaveBeenCalled();
   } finally {
-    releaseProjects(); releaseOther(); releaseBackground(); service.dispose();
+    releaseProjects();
+    releaseOther();
+    releaseBackground();
+    service.dispose();
+  }
+});
+
+it('waits for the original document before reading its hosted chat catalogue', async () => {
+  const h = setup();
+  h.service.dispose();
+  let release!: () => void;
+  const waitForDocument = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  const service = createAgentSessionService({
+    api: { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>,
+    connectDevice: async () => connected,
+    waitForDocument,
+    getAuthorization: async () => ({
+      credential: 'c',
+      credentials: 'include',
+      headers: {},
+    }),
+    uploadBaseUrl: '',
+  });
+  try {
+    const pending = service.listSessions('d1');
+    await vi.waitFor(() => expect(waitForDocument).toHaveBeenCalledWith('d1'));
+    expect(h.agent.listSessions).not.toHaveBeenCalled();
+    release();
+    expect(await pending).toEqual([summary]);
+    expect(h.agent.listSessions).toHaveBeenCalledOnce();
+  } finally {
+    service.dispose();
   }
 });

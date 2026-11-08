@@ -62,6 +62,7 @@ interface Key {
   readonly componentRevision: number;
   readonly scale: number;
   readonly editing: string | null;
+  readonly editable: boolean;
   readonly soleHovered: string | null;
 }
 function same(a: Key, b: Key): boolean {
@@ -79,6 +80,7 @@ function same(a: Key, b: Key): boolean {
     a.componentRevision === b.componentRevision &&
     a.scale === b.scale &&
     a.editing === b.editing &&
+    a.editable === b.editable &&
     a.soleHovered === b.soleHovered
   );
 }
@@ -194,6 +196,7 @@ function canCarryGeometryPolicy(
     revision.nonPositionVersion === seed.nonPositionVersion &&
     key.graph === seed.key.graph &&
     key.targets === seed.key.targets &&
+    key.editable === seed.key.editable &&
     key.page === seed.key.page &&
     key.components === seed.key.components &&
     key.localScene === seed.key.localScene &&
@@ -263,6 +266,7 @@ export class SelectionChromePreparation {
       componentRevision: this.sources.componentRevision,
       scale: ctx.state.getViewport().scale,
       editing: ctx.state.getEditingState().nodeId,
+      editable: ctx.state.isEditable(),
       soleHovered:
         selection.targets.size === 1 && !hoverSuppressed
           ? hoveredNodeId(selection)
@@ -321,10 +325,18 @@ export class SelectionChromePreparation {
     const resolvedGraph = sceneRead.graph;
     const moveActive = presence?.kind === 'drag';
     const selectedIds = moveActive ? EMPTY_IDS : selectedNodeIds(selection);
-    const visibility =
+    const gestureVisibility =
       presence === null
         ? undefined
         : SELECTION_VISIBILITY_BY_GESTURE[presence.kind];
+    const visibility = key.editable
+      ? gestureVisibility
+      : {
+          ...gestureVisibility,
+          resize: false,
+          rotation: false,
+          cornerRadius: false,
+        };
     const projection = moveActive
       ? null
       : projectSelectedTargets(selection, sceneRead);

@@ -22,10 +22,15 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneGraph: () => null,
   useSelectionActions: () => ({ setSelection: vi.fn() }),
 }));
-vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  useWorkspaceDoc: () => ({ getPages: () => [] }),
-  useOptionalWorkspaceDocumentBinding: () => null,
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceDocContext',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
+    >()),
+    useWorkspaceDoc: () => ({ getPages: () => [] }),
+  }),
+);
 
 beforeAll(() => {
   if (!document.elementFromPoint) document.elementFromPoint = () => null;
@@ -193,22 +198,15 @@ it('a document too large for the helper says so', async () => {
 it('the composer offers no attachments on a local document', async () => {
   await renderPanel({ host: helper(), attachments: false });
   expect(await screen.findByRole('region', { name: 'AI prompt' })).toBeTruthy();
-  expect(
-    screen.queryByRole('button', {
-      name: /Add images or files|Add attachments/,
-    }),
-  ).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
   expect(screen.queryByText('Local AI is currently unavailable.')).toBeNull();
 });
 
 it('the composer keeps offering attachments where the agent takes them', async () => {
   await renderPanel({ host: helper(), attachments: true });
   expect(await screen.findByRole('region', { name: 'AI prompt' })).toBeTruthy();
-  expect(
-    screen.getAllByRole('button', {
-      name: /Add images or files|Add attachments/,
-    }).length,
-  ).toBeGreaterThan(0);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.getByRole('menuitem', { name: 'Add files' })).toBeTruthy();
 });
 
 it('reopening an interrupted turn shows its failure and Try again starts a new turn', async () => {
@@ -268,11 +266,8 @@ it('retained legacy history is explained without blocking new library chat', asy
   ).toBeTruthy();
   await expect(localAgentDocuments.whenReady(doc.id)).resolves.toBeUndefined();
   expect(screen.queryByText('Local AI is currently unavailable.')).toBeNull();
-  expect(
-    screen.getAllByRole('button', {
-      name: /Add images or files|Add attachments/,
-    }).length,
-  ).toBeGreaterThan(0);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.getByRole('menuitem', { name: 'Add files' })).toBeTruthy();
 });
 
 it('an older local turn without captured context asks for a new message instead of guessing the current page', async () => {

@@ -7,5 +7,6 @@ import {
 export const webProductComposition = {
   screens: {},
   auth: productAuth,
-  createServices: (context) => createProductServices({ context }),
+  createServices: (context, queryClient) =>
+    createProductServices({ context, queryClient }),
 } satisfies ProductComposition;

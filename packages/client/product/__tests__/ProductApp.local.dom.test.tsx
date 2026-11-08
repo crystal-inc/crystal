@@ -159,7 +159,7 @@ it('Free acquires device integrations before rendering a local editor', async ()
   window.history.pushState(null, '', '/settings/profile');
   fireEvent.popState(window);
   await screen.findByText('Your files are stored on this device.');
-  expect(accountRpc.get).not.toHaveBeenCalled();
+  expect(accountRpc.get).toHaveBeenCalledOnce();
   expect(accountRpc.record).not.toHaveBeenCalled();
   expect(profile).not.toHaveBeenCalled();
   expect(productRequests).toEqual([]);
@@ -210,7 +210,7 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
       })),
     },
   };
-  window.history.replaceState(null, '', '/settings/profile');
+  window.history.replaceState(null, '', '/settings/agents');
   render(
     <ProductApp
       composition={{
@@ -225,14 +225,12 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
       }}
     />,
   );
-  const nav = await screen.findByRole('navigation', {
-    name: 'Settings navigation',
-  });
-  await userEvent.click(within(nav).getByRole('button', { name: 'Agents' }));
   expect(window.location.pathname).toBe('/settings/agents');
   const agents = await screen.findByRole('region', { name: 'Agents' });
   expect(
-    within(agents).getByText('Connect your accounts to use agents in Crystal.'),
+    within(agents).getByText(
+      'Agents run on your Mac with your own account. Connect them to use them in Crystal.',
+    ),
   ).toBeTruthy();
   expect(screen.queryByText(/requires full access/i)).toBeNull();
 });

@@ -307,6 +307,42 @@ it('lays out a browser opened in the background without an animation frame', asy
   expect(frame).not.toHaveBeenCalled();
 });
 
+it('hides and restores the native guest when its surface is CSS-hidden', async () => {
+  const { session, container } = await renderBrowser({ url: 'https://ex.com' });
+  const surface = container.querySelector<HTMLElement>(
+    '.editor-browser > .relative',
+  );
+  expect(surface).not.toBeNull();
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: PANE.width }),
+      true,
+      [],
+    ),
+  );
+
+  await act(async () => {
+    surface!.style.visibility = 'hidden';
+  });
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: PANE.width }),
+      false,
+      [],
+    ),
+  );
+  await act(async () => {
+    surface!.style.visibility = '';
+  });
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: PANE.width }),
+      true,
+      [],
+    ),
+  );
+});
+
 it('publishes pending browser geometry when its window becomes hidden', async () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);

@@ -11,7 +11,13 @@ export function readCanvasReferenceLabel(
   reference: CanvasReference,
 ): string {
   const nodeId = reference.nodeIds[0];
-  if (!doc || !nodeId || reference.nodeIds.length !== 1) return reference.label;
+  if (
+    !doc ||
+    (reference.source && reference.source.documentId !== doc.id) ||
+    !nodeId ||
+    reference.nodeIds.length !== 1
+  )
+    return reference.label;
   const node = findGraph(doc, nodeId)?.getNode(nodeId);
   return node ? node.name.trim() || node.id : reference.label;
 }

@@ -539,8 +539,9 @@ export class ChromeProducer {
     // This is only the half that short-circuits. A resize / rotate / scale hides
     // the knobs too, further down the chain through `transformActive`, which the
     // concrete collector also reads for itself.
+    const readOnly = !ctx.state.isEditable();
     const cornerHandlesHiddenOutright =
-      focused || selectionVisibility?.cornerRadius === false;
+      readOnly || focused || selectionVisibility?.cornerRadius === false;
     const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&
@@ -563,14 +564,15 @@ export class ChromeProducer {
 
     // Focus mode hides the path-edit overlay with the rest of the editing
     // chrome, through the same `focused` gate.
-    const pathEditVertices = focused
-      ? []
-      : collectPathEditChrome({
-          editingPathId,
-          graph: resolvedGraph,
-          presence: EVALUATED_SCENE_PRESENCE,
-          worldTransformCache: wtc,
-        });
+    const pathEditVertices =
+      readOnly || focused
+        ? []
+        : collectPathEditChrome({
+            editingPathId,
+            graph: resolvedGraph,
+            presence: EVALUATED_SCENE_PRESENCE,
+            worldTransformCache: wtc,
+          });
 
     // Layout-grid overlay bands (L2b) — the SECOND O(scene) collector (#6). EVERY
     // frame-with-grids in the scene, not just the selection (the reference tool
@@ -717,6 +719,7 @@ export class ChromeProducer {
     const autoLayout = collectAutoLayoutCanvasChrome({
       context: ctx,
       sceneRead,
+      readOnly,
       activeHit: spacingPointer?.activeHit,
       hoverHit:
         visualTarget === undefined ? spacingPointer?.target : visualTarget,
