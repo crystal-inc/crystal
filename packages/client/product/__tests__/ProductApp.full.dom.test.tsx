@@ -165,9 +165,10 @@ it('returns from a native local library to the existing full catalog', async () 
       composition={{
         screens: {},
         auth,
-        createServices: (context) => {
+        createServices: (context, queryClient) => {
           const services = createProductServices({
             context,
+            queryClient,
             session: auth.session,
             localLibraryHost: lib.host,
           });

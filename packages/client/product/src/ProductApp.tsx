@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
@@ -834,6 +835,7 @@ function ProductServiceAcquisition({
   context: ProductRuntimeContext;
   publishRuntime: PublishProductRuntime;
 }) {
+  const queryClient = useQueryClient();
   const retireQueries = useRetireProductQueries();
   const transitions = useOptionalAuthTransitions();
   const full = context.kind === 'online' && context.access.edition === 'pro';
@@ -847,7 +849,7 @@ function ProductServiceAcquisition({
         let services: ProductServices;
         try {
           signal.throwIfAborted();
-          services = composition.createServices(context);
+          services = composition.createServices(context, queryClient);
         } catch (error) {
           stopDeviceServices?.();
           throw error;

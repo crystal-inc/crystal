@@ -55,9 +55,9 @@ export function useBrowserSurface(session: BrowserSession) {
         }
         // The surface's own rounding is the single statement of the pane's
         // shape; the native guest copies it rather than knowing about panes.
+        const style = getComputedStyle(element);
         const bottomCornerRadius =
-          Number.parseFloat(getComputedStyle(element).borderBottomLeftRadius) ||
-          0;
+          Number.parseFloat(style.borderBottomLeftRadius) || 0;
         const bounds = {
           x: rect.x,
           y: rect.y,
@@ -71,13 +71,18 @@ export function useBrowserSurface(session: BrowserSession) {
           !state.error &&
           rect.width > 0 &&
           rect.height > 0 &&
-          element.isConnected;
+          element.isConnected &&
+          style.visibility !== 'hidden';
         const key = `${rect.x}:${rect.y}:${rect.width}:${rect.height}:${bottomCornerRadius}:${visible}:${JSON.stringify(occlusions)}`;
         if (key !== previous) {
           previous = key;
           void session.updateView(bounds, visible, occlusions);
         }
-        const shown = element.isConnected && rect.width > 0 && rect.height > 0;
+        const shown =
+          element.isConnected &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style.visibility !== 'hidden';
         const pixelRatio = window.devicePixelRatio || 1;
         const viewKey = `${rect.width}:${rect.height}:${pixelRatio}:${shown}`;
         if (viewKey !== previousView) {
@@ -126,8 +131,22 @@ export function useBrowserSurface(session: BrowserSession) {
         attributes: true,
         attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'],
       });
+      mutation.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['style', 'class'],
+      });
+      const overlayAnimationChanged = (event: AnimationEvent) => {
+        if (event.target instanceof Element && overlays.has(event.target))
+          schedule();
+      };
       const unsubscribe = session.subscribe(schedule);
       document.addEventListener('visibilitychange', schedule);
+      document.addEventListener(
+        'animationstart',
+        overlayAnimationChanged,
+        true,
+      );
+      document.addEventListener('animationend', overlayAnimationChanged, true);
       window.addEventListener('resize', schedule);
       window.addEventListener('scroll', schedule, true);
       void session.readiness.then(schedule, schedule);
@@ -139,6 +158,16 @@ export function useBrowserSurface(session: BrowserSession) {
         mutation.disconnect();
         unsubscribe();
         document.removeEventListener('visibilitychange', schedule);
+        document.removeEventListener(
+          'animationstart',
+          overlayAnimationChanged,
+          true,
+        );
+        document.removeEventListener(
+          'animationend',
+          overlayAnimationChanged,
+          true,
+        );
         window.removeEventListener('resize', schedule);
         window.removeEventListener('scroll', schedule, true);
         density?.removeEventListener('change', densityChanged);

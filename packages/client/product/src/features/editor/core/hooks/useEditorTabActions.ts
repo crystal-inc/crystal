@@ -641,16 +641,6 @@ export function useEditorTabActions() {
       if (resource.kind === 'canvas') {
         const inDestination = focusSpacePage(destination, resource);
         if (inDestination) return inDestination;
-        const existing = findSpaceCanvasTab(
-          panes.flatMap((pane) => pane.tabs),
-          resource,
-        );
-        if (existing) {
-          return editor.dockSpaceTab(
-            existing.adapter.descriptor.viewId,
-            target,
-          );
-        }
         return openSpacePage(
           { paneId, anchor },
           resource.workspaceId,

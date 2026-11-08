@@ -1,3 +1,4 @@
+import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
 import { workspaceRefKey } from '@repo/workspace';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -13,6 +14,7 @@ export function useAgentQueryCache() {
   const key = binding ? workspaceRefKey(binding.ref) : undefined;
   const documentId = binding?.ref.workspaceId;
   const queryClient = useQueryClient();
+  const service = useOptionalAgentSessionService();
   return useMemo(() => {
     const scoped = (id: string) => (id === documentId && key ? key : id);
     return {
@@ -35,9 +37,16 @@ export function useAgentQueryCache() {
         );
       },
       refreshSessions(documentId: string): Promise<void> {
-        return queryClient.invalidateQueries({
-          queryKey: agentQueryKeys.sessions(scoped(documentId)),
-        });
+        const libraryId =
+          binding?.ref.workspaceId === documentId &&
+          binding.ref.origin.kind === 'local'
+            ? binding.ref.origin.libraryId
+            : undefined;
+        return service
+          ? service.queries.invalidateSessions(documentId, libraryId)
+          : queryClient.invalidateQueries({
+              queryKey: agentQueryKeys.sessions(scoped(documentId)),
+            });
       },
       removeUndoableTurn(sessionId: string, turnId: string): void {
         queryClient.setQueriesData<readonly string[]>(
@@ -51,5 +60,5 @@ export function useAgentQueryCache() {
         });
       },
     };
-  }, [queryClient, documentId, key]);
+  }, [queryClient, documentId, key, service, binding]);
 }
