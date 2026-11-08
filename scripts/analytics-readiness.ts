@@ -53,10 +53,6 @@ export function analyticsReadiness(env: Env, now = new Date()) {
     'posthog_period_not_current',
   );
   requireSetting(
-    enabled('AGENT_ACTIVITY_REPORTS_ENABLED'),
-    'agent_reports_disabled',
-  );
-  requireSetting(
     configured('VITE_SENTRY_DSN') && https('VITE_SENTRY_DSN'),
     'sentry_frontend_missing',
   );
@@ -102,7 +98,7 @@ export function analyticsReadiness(env: Env, now = new Date()) {
       'Supplier periods are explicit. Delivery stops outside them; renew only from verified supplier boundaries.',
       'Raw reports additionally require current explicit account/device permission; no byte allowance enables that permission.',
       'Sentry erasure may need operator review of exact event/issue targets; a shared issue must not be deleted blindly.',
-      'Verify the signed app, hidden same-agent reporting, offline resume, quotas, dashboard queries and all deletion phases before rollout.',
+      'Verify the signed app, offline resume, quotas, dashboard queries and all deletion phases before rollout.',
     ],
   };
 }

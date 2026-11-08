@@ -3,10 +3,7 @@ import {
   type CollectionAuthority,
   type CollectionReceipt,
 } from './collectionReceipt';
-import type {
-  AnalyticsPrivacyPolicy,
-  AnalyticsConsent,
-} from '@repo/api-contracts';
+import type { AnalyticsPrivacyPolicy } from '@repo/api-contracts';
 import type { AnalyticsOutbox } from '../product-analytics/core/analyticsOutbox';
 import type { ProductAnalytics } from '../product-analytics/core/productAnalytics';
 
@@ -15,7 +12,6 @@ export type PrivacyChoices = AnalyticsPrivacyPolicy['purposes'] & {
 };
 const OFF: PrivacyChoices = {
   product: false,
-  categories: false,
   replay: false,
   diagnostics: false,
   rawMemory: false,
@@ -177,7 +173,6 @@ export function createAnalyticsPrivacy(input: {
         epoch: value.epoch,
         choices: {
           product: Reflect.get(choices, 'product') === true,
-          categories: Reflect.get(choices, 'categories') === true,
           replay: Reflect.get(choices, 'replay') === true,
           diagnostics: Reflect.get(choices, 'diagnostics') === true,
           rawMemory: Reflect.get(choices, 'rawMemory') === true,
@@ -221,16 +216,9 @@ export function createAnalyticsPrivacy(input: {
       fenceEpoch: receipt.fenceEpoch,
     };
   };
-  const localAllowed = async (
-    purpose: 'product' | 'categories' | 'diagnostics',
-  ) => {
+  const localAllowed = async (purpose: 'product' | 'diagnostics') => {
     const current = currentCollection();
-    if (
-      !current ||
-      !current.purposes[purpose] ||
-      (purpose === 'categories' && !current.purposes.product)
-    )
-      return false;
+    if (!current || !current.purposes[purpose]) return false;
     const result = await input.store.collectionReceipt(
       input.collector.accountOwner(current.accountId),
       current.deviceChoiceEpoch,
@@ -388,7 +376,6 @@ export function createAnalyticsPrivacy(input: {
     ...server,
     purposes: {
       product: server.purposes.product && choices.product,
-      categories: server.purposes.categories && choices.categories,
       replay: server.purposes.replay && choices.replay,
       diagnostics: server.purposes.diagnostics && choices.diagnostics,
     },
@@ -568,23 +555,6 @@ export function createAnalyticsPrivacy(input: {
     }
   }
   return {
-    async verifyActivityAuthority(
-      expected: AnalyticsConsent,
-    ): Promise<boolean> {
-      const current = currentCollection();
-      if (
-        !current ||
-        !current.purposes.categories ||
-        !current.purposes.product ||
-        current.accountGeneration !== expected.accountGeneration ||
-        current.deviceGeneration !== expected.deviceGeneration ||
-        current.deviceId !== expected.deviceId
-      )
-        return false;
-      return (
-        (await localAllowed('categories')) && currentCollection() === current
-      );
-    },
     collection: currentCollection,
     diagnosticCollection,
     allowsLocalCollection: localAllowed,
@@ -676,12 +646,9 @@ export function createAnalyticsPrivacy(input: {
       read(state.accountId)?.epoch === choiceEpoch
         ? policy
         : null,
-    permits(categories = false) {
+    permits() {
       const current = currentCollection();
-      return (
-        !!current?.purposes.product &&
-        (!categories || current.purposes.categories)
-      );
+      return !!current?.purposes.product;
     },
     bind(
       accountId: string | null,
@@ -886,31 +853,3 @@ export const privacySettings = {
   erase: () => active?.erase(),
   refresh: () => active?.refresh(),
 };
-
-/** Snapshot at user submission, before asking the agent to derive optional labels. */
-export function captureActivityAuthority(): {
-  accountId: string;
-  consent: {
-    accountGeneration: number;
-    deviceGeneration: number;
-    deviceId: string;
-  };
-} | null {
-  const policy = active?.collection();
-  if (!policy || !active?.permits(true)) return null;
-  return {
-    accountId: policy.accountId,
-    consent: {
-      accountGeneration: policy.accountGeneration,
-      deviceGeneration: policy.deviceGeneration,
-      deviceId: policy.deviceId,
-    },
-  };
-}
-
-/** Local helper authority: check the original verified receipt/fence; hosted execution verifies online independently. */
-export async function verifyActivityAuthority(
-  expected: AnalyticsConsent,
-): Promise<boolean> {
-  return (await active?.verifyActivityAuthority(expected)) ?? false;
-}

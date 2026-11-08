@@ -68,116 +68,6 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
       documentId: id.optional(),
     })
     .strict(),
-  z
-    .object({
-      type: z.literal('agent.task'),
-      taskId: id,
-      status: z.enum(['started', 'completed', 'failed', 'cancelled']),
-      durationMs: duration.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('agent.tool'),
-      taskId: id,
-      toolCallId: id,
-      name: z
-        .string()
-        .regex(/^[a-zA-Z_][a-zA-Z0-9_.:-]{0,79}$/)
-        .optional(),
-      errorCode: z
-        .string()
-        .regex(/^[a-z][a-z0-9-]{1,63}$/)
-        .optional(),
-      category: z.enum(['read', 'edit', 'code', 'capture', 'browser', 'other']),
-      status,
-      durationMs: duration.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('agent.activity'),
-      taskId: id,
-      sessionId: id,
-      rootSessionId: id,
-      parentSessionId: id.nullable(),
-      sessionDepth: z.number().int().nonnegative().max(64),
-      checkpointId: id,
-      source: z.enum(['agent_reported', 'host_observed']),
-      unavailableReason: z
-        .enum(['missing', 'malformed', 'interrupted', 'overflow'])
-        .optional(),
-      inputRevision: z.number().int().nonnegative(),
-      coverage: z.enum(['complete', 'partial', 'unavailable']),
-      continuation: z.boolean(),
-      final: z.boolean(),
-      partIndex: z.number().int().min(0).max(31).optional(),
-      partCount: z.number().int().min(1).max(32).optional(),
-      // Optional semantic slugs require category consent; projection limits supplier fields.
-      items: z
-        .array(
-          z
-            .object({
-              goalId: id,
-              phaseId: id,
-              rootGoalId: id,
-              parentGoalId: id.nullable(),
-              labels: z
-                .array(
-                  z
-                    .string()
-                    .min(1)
-                    .max(64)
-                    .regex(/^[a-z][a-z0-9_:-]*$/),
-                )
-                .max(16),
-              requestedLabels: z
-                .array(
-                  z
-                    .string()
-                    .min(1)
-                    .max(64)
-                    .regex(/^[a-z][a-z0-9_:-]*$/),
-                )
-                .max(16),
-              missingCapabilities: z
-                .array(
-                  z
-                    .string()
-                    .min(1)
-                    .max(64)
-                    .regex(/^[a-z][a-z0-9_:-]*$/),
-                )
-                .max(16),
-              status: z.enum([
-                'completed',
-                'blocked',
-                'abandoned',
-                'in_progress',
-                'unknown',
-              ]),
-              revisionRefs: z.array(z.number().int().nonnegative()).max(128),
-              supersedes: id.optional(),
-            })
-            .strict(),
-        )
-        .max(32),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('agent.opportunity'),
-      taskId: id,
-      reason: z.enum([
-        'missing-tool',
-        'missing-context',
-        'access',
-        'fallback',
-        'tool-error',
-      ]),
-      evidence: z.enum(['observed', 'reported', 'inferred']),
-    })
-    .strict(),
 ]);
 export type AnalyticsData = z.infer<typeof AnalyticsDataSchema>;
 export const AnalyticsConsentSchema = z
@@ -191,7 +81,6 @@ export type AnalyticsConsent = z.infer<typeof AnalyticsConsentSchema>;
 export const AnalyticsPurposesSchema = z
   .object({
     product: z.boolean(),
-    categories: z.boolean(),
     replay: z.boolean(),
     diagnostics: z.boolean(),
   })

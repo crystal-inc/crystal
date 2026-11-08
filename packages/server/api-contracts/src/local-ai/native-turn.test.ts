@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LocalAiAssignmentSchema, LocalAiPublicationSchema } from './execution';
-import { NativeTurnEventSchema } from './native-turn';
 
 describe('hosted native agent turns', () => {
-  it('transports private final reports separately from text and rejects malformed reports', () => {
-    const report = { version: 1, batchKey: 'final', inputRevision: 15, coverage: 'partial', continuation: false, items: [] };
-    expect(NativeTurnEventSchema.parse({ kind: 'activity-report', report })).toEqual({ kind: 'activity-report', report });
-    expect(NativeTurnEventSchema.parse({ kind: 'activity-report-unavailable', reason: 'missing' })).toEqual({ kind: 'activity-report-unavailable', reason: 'missing' });
-    expect(NativeTurnEventSchema.safeParse({ kind: 'activity-report', report: { ...report, inputRevision: -1 } }).success).toBe(false);
-  });
-
   it('round trips an assignment and its native event without a bounded model step', () => {
     const fence = { assignmentId: 'a', connectionId: 'c', generation: 1 };
     const assignment = {
@@ -26,7 +18,6 @@ describe('hosted native agent turns', () => {
         conversation: 'native-thread',
         userContent: [{ kind: 'text', text: 'Draw a card' }],
         appendInstructions: 'Use Crystal tools.',
-        activityReports: { enabled: true },
         model: 'gpt-5',
         effort: 'high',
         toolSession: {

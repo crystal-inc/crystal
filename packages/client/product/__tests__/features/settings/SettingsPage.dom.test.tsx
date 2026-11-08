@@ -61,7 +61,7 @@ it.each(identities)(
         ?.getAttribute('data-settings-section'),
     ).toBe('profile');
     const choices = within(privacy).getAllByRole('checkbox');
-    expect(choices).toHaveLength(5);
+    expect(choices).toHaveLength(4);
     for (const choice of choices) {
       expect(choice).toHaveProperty('checked', false);
       expect(choice).toHaveProperty('disabled', true);

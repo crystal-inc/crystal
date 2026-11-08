@@ -14,7 +14,6 @@ async function approved(
     revision: 4,
     purposes: {
       product: true,
-      categories: true,
       replay: true,
       diagnostics: true,
     },

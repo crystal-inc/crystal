@@ -13,7 +13,6 @@ const consent = {
 };
 const purposes = {
   product: true,
-  categories: false,
   replay: false,
   diagnostics: false,
 };
@@ -87,7 +86,7 @@ it('a second tab durable withdrawal rejects stale capture and source receipt eve
     deviceGeneration: 3,
   });
   await client.capture(
-    { type: 'agent.task', taskId: 'task', status: 'completed' },
+    { type: 'app.ready' },
     { source: true, eventId: crypto.randomUUID() },
   );
   expect((await client.snapshot()).events).toEqual([]);
@@ -119,13 +118,13 @@ it('same-generation refresh preserves durable source receipts and pending offlin
   const eventId = crypto.randomUUID();
   const occurredAt = new Date(Date.now() + 1).toISOString();
   await client.capture(
-    { type: 'agent.task', taskId: 'task', status: 'completed' },
+    { type: 'app.ready' },
     { source: true, eventId, occurredAt },
   );
   client.pauseConsent();
   await client.setConsent({ ...consent, purposes });
   await client.capture(
-    { type: 'agent.task', taskId: 'task', status: 'completed' },
+    { type: 'app.ready' },
     { source: true, eventId, occurredAt },
   );
   expect((await client.snapshot()).events).toHaveLength(1);

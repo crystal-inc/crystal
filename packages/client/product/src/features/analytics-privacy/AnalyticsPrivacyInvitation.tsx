@@ -37,7 +37,6 @@ export function AnalyticsPrivacyInvitation({
 function DeviceInvitation({ accountId }: { accountId: string }) {
   const [choices, setChoices] = useState<PrivacyChoices>(() => ({
     product: false,
-    categories: false,
     replay: false,
     diagnostics: false,
     rawMemory: false,
@@ -86,7 +85,6 @@ function DeviceInvitation({ accountId }: { accountId: string }) {
         onClick={() =>
           continueWith({
             product: false,
-            categories: false,
             replay: false,
             diagnostics: false,
             rawMemory: false,

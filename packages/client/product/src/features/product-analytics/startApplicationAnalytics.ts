@@ -55,7 +55,7 @@ export function startApplicationAnalytics(
   const store = new AnalyticsOutbox({ name: config.databaseName });
   const analytics = createProductAnalytics({
     store,
-    permitted: (categories) => privacy?.permits(categories) ?? false,
+    permitted: () => privacy?.permits() ?? false,
     deliveryPermitted: () => !!privacy.current(),
     endpoint: env.VITE_API_URL,
     platform: config.platform,

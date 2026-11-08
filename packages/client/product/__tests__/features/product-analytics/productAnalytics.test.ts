@@ -67,7 +67,6 @@ it('preserves storage across auth reconciliation and binds late account cleanup 
     deviceId: crypto.randomUUID(),
     purposes: {
       product: true,
-      categories: false,
       replay: false,
       diagnostics: false,
     },
@@ -109,7 +108,6 @@ it('keeps the replay session from the beginning of an asynchronous operation', a
     deviceId: crypto.randomUUID(),
     purposes: {
       product: true,
-      categories: false,
       replay: true,
       diagnostics: false,
     },
@@ -123,77 +121,4 @@ it('keeps the replay session from the beginning of an asynchronous operation', a
   );
   uninstall();
   await collector.close();
-});
-
-it('projects an agent journal once across ACK and a new launch without sending source control fields', async () => {
-  const { projectAgentFact } =
-    await import('@/features/product-analytics/core/agentFacts');
-  const name = crypto.randomUUID();
-  let fact = projectAgentFact({
-    sessionId: 'session',
-    turnId: 'task',
-    seq: 1,
-    createdAt: new Date().toISOString(),
-    payload: { kind: 'turn.completed' },
-  })!;
-  const send = vi.fn(
-    async (_account: string, events: readonly { eventId: string }[]) => ({
-      acceptedEventIds: events.map((event) => event.eventId),
-      rejected: [],
-      serverTime: new Date().toISOString(),
-    }),
-  );
-  const options = {
-    endpoint: 'test',
-    platform: 'macos' as const,
-    build: 'one',
-    mode: 'remote' as const,
-    authorizedAccount: () => 'a',
-    online: () => true,
-    send,
-  };
-  const first = createProductAnalytics({
-    ...options,
-    store: new AnalyticsOutbox({ name }),
-  });
-  await first.bindAccount('a');
-  const policy = {
-    accountGeneration: 1,
-    deviceGeneration: 1,
-    deviceId: crypto.randomUUID(),
-    purposes: {
-      product: true,
-      categories: false,
-      replay: false,
-      diagnostics: false,
-    },
-  };
-  await first.setConsent(policy);
-  fact = { ...fact, occurredAt: new Date(Date.now() + 1).toISOString() };
-  await first.capture(fact.data, {
-    eventId: fact.eventId,
-    occurredAt: fact.occurredAt,
-    source: true,
-  });
-  await first.flush();
-  await first.close();
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(send.mock.calls)).not.toContain('"source"');
-  send.mockClear();
-  const next = createProductAnalytics({
-    ...options,
-    build: 'two',
-    store: new AnalyticsOutbox({ name }),
-  });
-  await next.bindAccount('a');
-  await next.setConsent(policy);
-  await next.capture(fact.data, {
-    eventId: fact.eventId,
-    occurredAt: fact.occurredAt,
-    source: true,
-  });
-  await next.flush();
-  expect(send).not.toHaveBeenCalled();
-  expect((await next.snapshot()).health.conflicts).toBe(0);
-  await next.close();
 });

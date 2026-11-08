@@ -48,7 +48,6 @@ it('denies the final interval from the retired A lifetime after B signs in', asy
     deviceId: crypto.randomUUID(),
     purposes: {
       product: true,
-      categories: false,
       replay: false,
       diagnostics: false,
     },

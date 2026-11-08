@@ -35,7 +35,7 @@ ssh crystal-ovh 'sudo -n /bin/sh -c '\''exec /usr/bin/python3 -I -B /root/crysta
 ```
 
 The helper has no command arguments for paths or owners. Its CLI always appends
-to `/etc/crystal/api.env`. It accepts only the 15 analytics keys in `KEYS`, as
+to `/etc/crystal/api.env`. It accepts only the 14 analytics keys in `KEYS`, as
 strings, with no unknown, duplicate or missing keys. Tokens need their expected
 `phc_` / `phx_` prefixes; hosts must be the fixed EU endpoints; both RFC3339
 periods must contain the current UTC time; attachment bytes must be an integer

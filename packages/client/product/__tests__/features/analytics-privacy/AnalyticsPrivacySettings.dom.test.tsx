@@ -26,7 +26,6 @@ it('exposes independent accessible choices and reports an accepted removal as pe
     deviceId: string,
     purposes = {
       product: false,
-      categories: false,
       replay: false,
       diagnostics: false,
     },
@@ -85,7 +84,6 @@ it('exposes independent accessible choices and reports an accepted removal as pe
       expect.objectContaining({
         purposes: {
           product: false,
-          categories: false,
           replay: true,
           diagnostics: false,
         },

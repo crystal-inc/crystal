@@ -17,12 +17,6 @@ const PURPOSES: readonly {
       'Share product actions and successful work to improve Crystal. Off until you choose to share.',
   },
   {
-    key: 'categories',
-    label: 'Agent activity categories',
-    description:
-      'Share short, general task and missing capability labels from your working agent. Requires product analytics. Never includes prompts or output; labels may still describe your activity.',
-  },
-  {
     key: 'replay',
     label: 'Session replay',
     description:

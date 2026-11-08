@@ -8,14 +8,12 @@ import { AnalyticsOutbox } from '@/features/product-analytics/core/analyticsOutb
 import { createProductAnalytics } from '@/features/product-analytics/core/productAnalytics';
 const ON = {
   product: true,
-  categories: true,
   replay: true,
   diagnostics: true,
   rawMemory: true,
 };
 const OFF = {
   product: false,
-  categories: false,
   replay: false,
   diagnostics: false,
   rawMemory: false,
@@ -63,7 +61,7 @@ function setup(
     mode: 'remote',
     online: () => connected,
     authorizedAccount: () => authenticated,
-    permitted: (categories) => privacy.permits(categories),
+    permitted: () => privacy.permits(),
     deliveryPermitted: () => !!privacy.current(),
     send,
   });
@@ -85,7 +83,6 @@ function setup(
         revision: generation,
         purposes: {
           product: permitted.product,
-          categories: permitted.categories,
           replay: permitted.replay,
           diagnostics: permitted.diagnostics,
         },
@@ -152,7 +149,7 @@ it('keeps prior local collection through a transient warm refresh while every de
   await h.privacy.refresh();
   expect(h.privacy.current()).toBeNull();
   expect(h.privacy.collection()?.source).toBe('cached');
-  expect(h.privacy.permits(true)).toBe(true);
+  expect(h.privacy.permits()).toBe(true);
   expect(await h.privacy.allowsLocalCollection('diagnostics')).toBe(true);
   await h.collector.capture({ type: 'app.ready' });
   const events = (await h.collector.snapshot()).events;

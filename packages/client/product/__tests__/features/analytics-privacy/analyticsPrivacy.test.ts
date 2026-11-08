@@ -8,7 +8,6 @@ import { createProductAnalytics } from '@/features/product-analytics/core/produc
 import type { AnalyticsPrivacyPolicy } from '@repo/api-contracts';
 const OFF = {
   product: false,
-  categories: false,
   replay: false,
   diagnostics: false,
   rawMemory: false,
@@ -104,7 +103,6 @@ it('local device choices restrict account permission and replay remains independ
   await h.privacy.update({ ...OFF, replay: true });
   expect(h.privacy.current()?.purposes).toEqual({
     product: false,
-    categories: false,
     replay: true,
     diagnostics: false,
   });
@@ -116,7 +114,6 @@ it('local device choices restrict account permission and replay remains independ
     expect.objectContaining({
       purposes: {
         product: false,
-        categories: false,
         replay: true,
         diagnostics: false,
       },
@@ -144,7 +141,7 @@ it('a delayed A response cannot reopen consent after A to B to A', async () => {
     h.policy(
       'a',
       oldDevice,
-      { product: true, categories: true, replay: true, diagnostics: true },
+      { product: true, replay: true, diagnostics: true },
       9,
     ),
   );
@@ -158,14 +155,14 @@ it('shared durable device OFF denies immediately before a storage event or delay
   await h.collector.bindAccount('a');
   h.privacy.bind('a');
   await vi.waitFor(() => expect(h.privacy.getSnapshot().busy).toBe(false));
-  await h.privacy.update({ ...OFF, product: true, categories: true });
-  expect(h.privacy.permits(true)).toBe(true);
+  await h.privacy.update({ ...OFF, product: true });
+  expect(h.privacy.permits()).toBe(true);
   h.storage.setItem(
     'crystal:analytics-privacy:["api","a"]',
     JSON.stringify({ epoch: 'other-tab', choices: OFF }),
   );
   expect(h.privacy.current()).toBeNull();
-  expect(h.privacy.permits(true)).toBe(false);
+  expect(h.privacy.permits()).toBe(false);
   h.privacy.storageChanged('crystal:analytics-privacy:["api","a"]');
   await vi.waitFor(() => expect(h.privacy.getSnapshot().busy).toBe(false));
   expect(h.privacy.permits()).toBe(false);
@@ -195,7 +192,7 @@ it('failed device persistence remains denied through automatic refresh until an 
     h.policy(
       account,
       device,
-      { product: true, categories: false, replay: false, diagnostics: false },
+      { product: true, replay: false, diagnostics: false },
       1,
     ),
   );
@@ -207,28 +204,6 @@ it('failed device persistence remains denied through automatic refresh until an 
   await h.privacy.refresh();
   expect(h.privacy.current()).toBeNull();
   expect(h.privacy.getSnapshot().error).toContain('Collection remains off');
-  await h.close();
-});
-
-it('checks local activity receipts without blocking capture on network and rejects them after withdrawal', async () => {
-  const h = setup();
-  await h.collector.bindAccount('a');
-  h.privacy.bind('a');
-  await vi.waitFor(() => expect(h.privacy.getSnapshot().busy).toBe(false));
-  await h.privacy.update({ ...OFF, product: true, categories: true });
-  const current = h.privacy.current()!;
-  const expected = {
-    accountGeneration: current.accountGeneration,
-    deviceGeneration: current.deviceGeneration,
-    deviceId: current.deviceId,
-  };
-  const reads = h.get.mock.calls.length;
-  h.get.mockRejectedValue(new TypeError('offline'));
-  h.privacy.suspendNetwork();
-  expect(await h.privacy.verifyActivityAuthority(expected)).toBe(true);
-  expect(h.get).toHaveBeenCalledTimes(reads);
-  await h.privacy.update(OFF);
-  expect(await h.privacy.verifyActivityAuthority(expected)).toBe(false);
   await h.close();
 });
 
@@ -251,7 +226,7 @@ it('starts the account journey at its first valid product grant before ready and
     h.policy(
       account,
       device,
-      { product: true, categories: false, replay: false, diagnostics: false },
+      { product: true, replay: false, diagnostics: false },
       1,
     ),
   );
@@ -294,7 +269,7 @@ it('separates an unavailable erasure status from freshly verified sharing permis
     h.policy(
       account,
       device,
-      { product: true, categories: false, replay: false, diagnostics: false },
+      { product: true, replay: false, diagnostics: false },
       1,
     ),
   );

@@ -29,7 +29,6 @@ vi.mock('@/shared/api/client', () => ({
           revision: 1,
           purposes: {
             product: false,
-            categories: false,
             replay: false,
             diagnostics: true,
           },
@@ -104,7 +103,6 @@ it.each([false, true])(
         epoch: crypto.randomUUID(),
         choices: {
           product: false,
-          categories: false,
           replay: false,
           diagnostics: true,
           rawMemory: false,
@@ -215,7 +213,6 @@ it('preserves offline diagnostics through indeterminate and HTTP503 sessions and
       epoch: 'approved',
       choices: {
         product: false,
-        categories: false,
         replay: false,
         diagnostics: true,
         rawMemory: false,

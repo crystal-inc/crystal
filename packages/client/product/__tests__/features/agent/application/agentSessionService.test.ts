@@ -1,4 +1,3 @@
-import * as activityAuthority from '@/features/analytics-privacy/analyticsPrivacy';
 import {
   agentFailureMessage,
   GENERIC_DELIVERY_FAILURE,
@@ -120,23 +119,6 @@ function setup(
 }
 
 describe('agent session service', () => {
-  it('captures only the current optional activity authority at actual turn submission', async () => {
-    const { agent, service } = setup();
-    const consent = { deviceId: '11111111-1111-4111-8111-111111111111', accountGeneration: 1, deviceGeneration: 2 };
-    const authority = vi.spyOn(activityAuthority, 'captureActivityAuthority');
-    try {
-      authority.mockReturnValue(null);
-      await service.sendMessage({ documentId: 'd1', sessionId: 's1', text: 'First', editorContext, attachments: [] });
-      expect(agent.sendMessage).toHaveBeenNthCalledWith(1, expect.not.objectContaining({ activityConsent: expect.anything() }));
-      authority.mockReturnValue({ accountId: 'user', consent });
-      await service.sendMessage({ documentId: 'd1', sessionId: 's1', text: 'Second', editorContext, attachments: [] });
-      expect(agent.sendMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({ activityConsent: consent }));
-      authority.mockReturnValue(null);
-      await service.sendMessage({ documentId: 'd1', sessionId: 's1', text: 'Third', editorContext, attachments: [] });
-      expect(agent.sendMessage).toHaveBeenNthCalledWith(3, expect.not.objectContaining({ activityConsent: expect.anything() }));
-    } finally { authority.mockRestore(); service.dispose(); }
-  });
-
   it('keeps drafts through initial request acquisition and retires them with the authenticated owner', async () => {
     const h = setup();
     let owner = new AbortController();

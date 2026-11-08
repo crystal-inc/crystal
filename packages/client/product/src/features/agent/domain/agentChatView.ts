@@ -37,7 +37,6 @@ import {
   type AgentStandaloneActivity,
 } from './agentStandaloneActivity';
 import { activityLabelForStatus } from '@/features/ai-agent/domain/activityLabels';
-import { isInternalAgentTool } from './agentInternalEvents';
 
 export type AgentChatItemView =
   | Readonly<
@@ -264,7 +263,6 @@ function itemViews(
           },
         ];
       case 'tool': {
-        if (isInternalAgentTool(item.name)) return [];
         const detailSeverity = agentToolCardDetailSeverity(item);
         return [
           {
@@ -321,29 +319,6 @@ function outcome(turn: AgentTimelineTurn): AiNotice | null {
   return null;
 }
 
-function publicActivity(
-  trace: AgentActivityTrace | undefined,
-  items: readonly AgentChatItemView[],
-): AgentActivityTrace | undefined {
-  if (!trace) return undefined;
-  const visible = new Set<string>();
-  const visit = (views: readonly AgentChatItemView[]) => {
-    for (const item of views) {
-      visible.add(item.key);
-      if (item.kind === 'child') visit(item.items);
-      if (item.kind === 'tool') visit(item.subagents);
-    }
-  };
-  visit(items);
-  const allowed = (entry: AgentActivityTrace['entries'][number]) =>
-    entry.kind === 'status' || visible.has(entry.key);
-  const entries = trace.entries.filter(allowed);
-  const current = trace.current && allowed(trace.current) ? trace.current : null;
-  return entries.length === trace.entries.length && current === trace.current
-    ? trace
-    : { entries, current };
-}
-
 // Each immutable timeline turn owns its cached view through a weak key. A new
 // turn object invalidates it; pending text is checked separately on every read.
 // Retired turns and their views are released together, without a process cache.
@@ -386,8 +361,6 @@ export function buildAgentChatView(
       cached.localFiles === localFiles
     )
       return cached;
-    const items = itemViews(turn.items, turn.turnId, '', turn.fileDeviceId);
-    const activity = publicActivity(turn.activity, items);
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
       userText,
@@ -402,11 +375,11 @@ export function buildAgentChatView(
         (turn.phase === 'running' || turn.endedAtMs !== null)
           ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
           : null,
-      items,
+      items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
       ...(turn.pendingMessages?.length
         ? { pendingMessages: itemViews(turn.pendingMessages, turn.turnId, '', turn.fileDeviceId) }
         : {}),
-      ...(activity ? { activity } : {}),
+      ...(turn.activity ? { activity: turn.activity } : {}),
       outcome: outcome(turn),
     };
     turnViews.set(turn, view);

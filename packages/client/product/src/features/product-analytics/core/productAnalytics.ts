@@ -25,7 +25,6 @@ function sameAuthority(
 export interface CollectionConsent extends ConsentAuthority {
   purposes: {
     product: boolean;
-    categories: boolean;
     replay: boolean;
     diagnostics: boolean;
   };
@@ -52,7 +51,7 @@ export function createProductAnalytics(input: {
   ): Promise<ProductAnalyticsAck>;
   online?: () => boolean;
   replaySessionId?: () => string | null;
-  permitted?: (categories?: boolean) => boolean;
+  permitted?: () => boolean;
   deliveryPermitted?: () => boolean;
 }) {
   const launchId = crypto.randomUUID();
@@ -291,10 +290,8 @@ export function createProductAnalytics(input: {
       }
     },
     generation: () => lifetime,
-    canCapture: (categories = false) =>
-      input.permitted?.(categories) !== false &&
-      !!consent?.purposes.product &&
-      (!categories || consent.purposes.categories),
+    canCapture: () =>
+      input.permitted?.() !== false && !!consent?.purposes.product,
     capture(
       data: AnalyticsData,
       context: Partial<Context> = {},
@@ -303,15 +300,13 @@ export function createProductAnalytics(input: {
     ) {
       if (
         closed ||
-        input.permitted?.(data.type === 'agent.activity') === false ||
+        input.permitted?.() === false ||
         !account ||
         !consent?.purposes.product ||
         !fence?.authority ||
         boundOwner !== owner ||
         boundLifetime !== lifetime
       )
-        return Promise.resolve();
-      if (data.type === 'agent.activity' && !consent.purposes.categories)
         return Promise.resolve();
       if (
         context.source &&
@@ -350,7 +345,7 @@ export function createProductAnalytics(input: {
           const installId = await input.store.installationId();
           if (
             closed ||
-            input.permitted?.(data.type === 'agent.activity') === false ||
+            input.permitted?.() === false ||
             capturedLifetime !== lifetime ||
             owner !== capturedOwner ||
             !consent?.purposes.product
@@ -470,6 +465,6 @@ export function bindAccountProductTracker(
   };
 }
 
-export function canCollectProduct(categories = false): boolean {
-  return installed?.canCapture(categories) ?? false;
+export function canCollectProduct(): boolean {
+  return installed?.canCapture() ?? false;
 }

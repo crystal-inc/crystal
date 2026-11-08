@@ -51,7 +51,6 @@ async function setup(
     deviceId: string,
     purposes = {
       product: false,
-      categories: false,
       replay: false,
       diagnostics: false,
     },
@@ -159,9 +158,6 @@ it('saves only explicitly selected choices after Continue', async () => {
     await userEvent.click(
       screen.getByRole('checkbox', { name: 'Product analytics' }),
     );
-    await userEvent.click(
-      screen.getByRole('checkbox', { name: 'Agent activity categories' }),
-    );
     expect(h.update).not.toHaveBeenCalled();
     await userEvent.click(
       screen.getByRole('button', { name: 'Save sharing choices' }),
@@ -172,7 +168,6 @@ it('saves only explicitly selected choices after Continue', async () => {
         expect.objectContaining({
           purposes: {
             product: true,
-            categories: true,
             replay: false,
             diagnostics: false,
           },

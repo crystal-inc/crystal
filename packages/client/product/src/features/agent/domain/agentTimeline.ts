@@ -11,7 +11,6 @@ import type {
 import type { AgentToolCardStatus } from '@/features/ai-agent/domain/aiNotices';
 import { projectAgentActivity, type AgentActivityTrace } from './agentActivity';
 import type { AgentStandaloneActivity } from './agentStandaloneActivity';
-import { isInternalAgentEvent } from './agentInternalEvents';
 
 /** A pure projection of the ordered session log. `lastSeq` makes replay after reconnect idempotent. */
 export type AgentTurnPhase =
@@ -166,31 +165,6 @@ function settleItems(
       return { ...item, items: settleItems(item.items) };
     return item;
   });
-}
-
-/** Enabled reporting commits the public answer with the terminal journal fact.
- * Legacy streams may already contain the same final step as message events. */
-function settleAnswerItems(
-  items: readonly AgentTimelineItem[],
-  answer?: string,
-  artifactSeq?: number,
-): readonly AgentTimelineItem[] {
-  const settled = settleItems(items);
-  if (!answer?.trim()) return settled;
-  const lastText = settled.findLast((item) => item.kind === 'text');
-  if (
-    lastText?.kind === 'text' &&
-    settled
-      .filter((item) => item.kind === 'text' && item.step === lastText.step)
-      .map((item) => item.kind === 'text' ? item.text : '')
-      .join('') === answer
-  ) return settled;
-  // Model step numbers are nonnegative; -1 belongs only to the terminal answer.
-  return [
-    ...settled.filter((item) => item.kind !== 'text' || item.step !== -1),
-    { kind: 'text', step: -1, attempt: 1, text: answer, final: true,
-      ...(artifactSeq === undefined ? {} : { artifactSeq }) },
-  ];
 }
 
 function hasMessageBoundary(
@@ -586,9 +560,7 @@ function applyToChild(
                     : 'cancelled'
                 : child.status,
             code: payload.kind === 'turn.failed' ? payload.code : child.code,
-            items: payload.kind === 'turn.completed'
-              ? settleAnswerItems(child.items, payload.answer, artifactSeq)
-              : settleItems(child.items),
+            items: settleItems(child.items),
           }
         : {
             ...child,
@@ -683,7 +655,7 @@ function applyToTurn(
         phase: 'completed',
         recovering: false,
         endedAtMs: eventTimeMs(createdAt),
-        items: settleAnswerItems(turn.items, payload.answer, artifactSeq),
+        items: settleItems(turn.items),
       };
     case 'turn.failed':
       return {
@@ -745,7 +717,6 @@ export function foldAgentEvent(
   event: AgentSessionEvent,
 ): AgentTimeline {
   if (event.seq <= timeline.lastSeq) return timeline;
-  if (isInternalAgentEvent(event.payload)) return { ...timeline, lastSeq: event.seq };
   if (event.turnId === null) return { ...timeline, lastSeq: event.seq };
   const artifacts =
     event.payload.kind === 'artifact.available'

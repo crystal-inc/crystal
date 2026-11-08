@@ -1,9 +1,3 @@
-import { captureActivityAuthority } from '@/features/analytics-privacy/analyticsPrivacy';
-import { projectAgentFacts } from '@/features/product-analytics/core/agentFacts';
-import {
-  bindProductTracker,
-  canCollectProduct,
-} from '@/features/product-analytics/core/productAnalytics';
 import type { QueryClient } from '@tanstack/react-query';
 import { createQueryClient } from '@/shared/api/queryClient';
 import { createAgentMetadataQueries } from '../queries/agentMetadataQueries';
@@ -738,7 +732,6 @@ export function createAgentSessionService(
     deps.subscribeDeviceConnectionStatus?.(changedStatus);
   const timelines = createAgentTimelineRegistry({
     open: (sessionId) => {
-      const track = bindProductTracker({ actor: 'agent' });
       const reader = readerRequests.get(sessionId);
       const pinned = reader ? undefined : forSession(sessionId);
       return async (sinceSeq, signal) => {
@@ -788,41 +781,6 @@ export function createAgentSessionService(
                 sameAgentEventSource(entry.request, request)
               )
                 entry.listener();
-            }
-          }
-          const activityAuthority =
-            !('kind' in event) && event.payload.kind === 'turn.activity'
-              ? captureActivityAuthority()
-              : null;
-          const activityConsentMatches =
-            !('kind' in event) && event.payload.kind === 'turn.activity'
-              ? activityAuthority !== null &&
-                event.payload.activityConsent?.deviceId ===
-                  activityAuthority.consent.deviceId &&
-                event.payload.activityConsent.accountGeneration ===
-                  activityAuthority.consent.accountGeneration &&
-                event.payload.activityConsent.deviceGeneration ===
-                  activityAuthority.consent.deviceGeneration
-              : true;
-          if (
-            !('kind' in event) &&
-            activityConsentMatches &&
-            canCollectProduct(event.payload.kind === 'turn.activity')
-          ) {
-            for (const fact of projectAgentFacts({ ...event, sessionId })) {
-              track(fact.data, {
-                eventId: fact.eventId,
-                occurredAt: fact.occurredAt,
-                actor: 'agent',
-                source: true,
-              });
-              if (fact.opportunity)
-                track(fact.opportunity.data, {
-                  eventId: fact.opportunity.eventId,
-                  occurredAt: fact.occurredAt,
-                  actor: 'agent',
-                  source: true,
-                });
             }
           }
           return true;
@@ -1056,12 +1014,8 @@ export function createAgentSessionService(
           : [...existingFileMentions];
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
-      const activityAuthority = captureActivityAuthority();
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
-        ...(activityAuthority
-          ? { activityConsent: activityAuthority.consent }
-          : {}),
         text,
         ...(choice ? { model: choice } : {}),
         attachmentIds: [...attachmentIds],

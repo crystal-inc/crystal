@@ -34,7 +34,6 @@ export function collectionOnlyPolicy(
     ...policy,
     purposes: {
       ...policy.purposes,
-      categories: policy.purposes.product && policy.purposes.categories,
       replay: false,
     },
     rawMemory: false,

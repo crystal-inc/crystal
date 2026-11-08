@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { AnalyticsConsentSchema } from '../product-analytics/contract';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
 import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedAgentDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
@@ -316,7 +315,6 @@ const RenderImagesSchema = z
 
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('activity-authority'), documentId: LocalAiIdSchema, libraryId: LocalAiIdSchema.optional(), accountId: z.string().min(1).max(512), consent: AnalyticsConsentSchema }).strict(),
   z.object({
     op: z.literal('hosted-snapshot'),
     documentId: LocalAiIdSchema,
@@ -569,7 +567,6 @@ export type LocalAgentImageSearchResult = z.infer<
 >;
 
 export const LocalAgentEditorResultSchema = z.union([
-  z.object({ op: z.literal('activity-authority'), allowed: z.boolean() }).strict(),
   z.object({
     op: z.literal('hosted-snapshot'),
     revision: z.string().max(128),

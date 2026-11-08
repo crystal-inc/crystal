@@ -13,7 +13,6 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 now = datetime.now(timezone.utc)
 config = {
- 'AGENT_ACTIVITY_REPORTS_ENABLED': 'true',
  'ANALYTICS_POSTHOG_ENABLED': 'true',
  'ANALYTICS_POSTHOG_ZERO_OVERAGE_VERIFIED': 'true',
  'ANALYTICS_POSTHOG_HOST': 'https://eu.i.posthog.com',
@@ -79,10 +78,10 @@ test('appends one complete block and preserves every original byte without readi
 test('invalid or incomplete payloads cannot open or change the target', () => {
   check(String.raw`
   invalid = [b'{}', b'[]', b'null', b'{broken', b'\xff', b'['*2000+b']'*2000, payload + b' '*16385,
-   payload[:-1] + b',"AGENT_ACTIVITY_REPORTS_ENABLED":"false"}',
+   payload[:-1] + b',"ANALYTICS_POSTHOG_ENABLED":"false"}',
    json.dumps({**config, 'DATABASE_URL':'forbidden'}).encode()]
   mutations = [
-   ('AGENT_ACTIVITY_REPORTS_ENABLED', True),
+   ('ANALYTICS_POSTHOG_ENABLED', True),
    ('ANALYTICS_POSTHOG_ENABLED', 'TRUE'),
    ('ANALYTICS_POSTHOG_TOKEN', 'phc_bad\nDATABASE_URL=bad'),
    ('ANALYTICS_POSTHOG_TOKEN', 'phc_bad\x00'),

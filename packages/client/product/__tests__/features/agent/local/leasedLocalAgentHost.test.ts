@@ -1,4 +1,3 @@
-import * as activityAuthority from '@/features/analytics-privacy/analyticsPrivacy';
 import { expect, it, vi } from 'vitest';
 import type { LocalAgentHost } from '@/platform';
 import { createHelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
@@ -202,28 +201,4 @@ it('rebinds and replays an unserved batch history read once after helper restart
   await expect(host.fetch(rpc('eventsMany'))).resolves.toBeInstanceOf(Response);
   expect(raw.bindPrincipal).toHaveBeenCalledTimes(2);
   expect(sent).toEqual(['listSessions', 'eventsMany', 'eventsMany']);
-});
-
-
-it('checks the live account and original consent generation before every helper category checkpoint', async () => {
-  const { leased: host, host: raw } = leased();
-  const consent = { deviceId: '11111111-1111-4111-8111-111111111111', accountGeneration: 1, deviceGeneration: 2 };
-  const authority = vi.spyOn(activityAuthority, 'captureActivityAuthority');
-  const verify = vi.spyOn(activityAuthority, 'verifyActivityAuthority').mockResolvedValue(true);
-  try {
-    host.handleEditorRequests(async () => { throw new Error('Authority requests must not reach the document renderer'); });
-    const handler = raw.handleEditorRequests.mock.calls[0]![0];
-    const request = { op: 'activity-authority' as const, documentId: 'doc', accountId: 'user', consent };
-    authority.mockReturnValue(null);
-    await expect(handler(request, new AbortController().signal)).resolves.toEqual({ op: 'activity-authority', allowed: false });
-    authority.mockReturnValue({ accountId: 'user', consent });
-    await expect(handler(request, new AbortController().signal)).resolves.toEqual({ op: 'activity-authority', allowed: true });
-    verify.mockResolvedValueOnce(false);
-    await expect(handler(request, new AbortController().signal)).resolves.toEqual({ op: 'activity-authority', allowed: false });
-    authority.mockReturnValue({ accountId: 'other-user', consent });
-    await expect(handler(request, new AbortController().signal)).resolves.toEqual({ op: 'activity-authority', allowed: false });
-    authority.mockReturnValue({ accountId: 'user', consent: { ...consent, accountGeneration: 3, deviceGeneration: 4 } });
-    await expect(handler(request, new AbortController().signal)).resolves.toEqual({ op: 'activity-authority', allowed: false });
-    await expect(handler({ ...request, accountId: 'other-user' }, new AbortController().signal)).resolves.toEqual({ op: 'activity-authority', allowed: false });
-  } finally { authority.mockRestore(); verify.mockRestore(); }
 });

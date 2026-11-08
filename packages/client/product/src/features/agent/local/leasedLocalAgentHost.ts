@@ -1,4 +1,3 @@
-import { captureActivityAuthority, verifyActivityAuthority } from '@/features/analytics-privacy/analyticsPrivacy';
 import type {
   LocalAgentEditorRequest,
   LocalAgentEditorResult,
@@ -114,19 +113,6 @@ export function createLeasedLocalAgentHost(input: {
           if (input.documentSignal)
             signal = AbortSignal.any([signal, input.documentSignal(request)]);
           signal.throwIfAborted();
-          if (request.op === 'activity-authority') {
-            const matches = () => {
-              const authority = captureActivityAuthority();
-              return authority !== null && authority.accountId === principalId && request.accountId === principalId && authority.consent.deviceId === request.consent.deviceId && authority.consent.accountGeneration === request.consent.accountGeneration && authority.consent.deviceGeneration === request.consent.deviceGeneration;
-            };
-            if (!matches()) return { op: 'activity-authority', allowed: false };
-            // Local persistence also checks fresh server authority: offline or a withdrawal
-            // from another device denies metadata while the design turn keeps running.
-            const verified = await verifyActivityAuthority(request.consent);
-            input.assertActive();
-            signal.throwIfAborted();
-            return { op: 'activity-authority', allowed: verified && matches() };
-          }
           if (request.op === 'image-search' && input.imageSearch)
             return input.imageSearch(request, signal);
           if (request.op === 'browser' && input.browser)
