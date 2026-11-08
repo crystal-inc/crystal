@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentActivityReportSchema } from '../agent/activity-report';
 import { LocalAiIdSchema } from './id';
 import { LocalAiNativeToolActivitySchema } from './native-tool-activity';
 
@@ -27,6 +28,9 @@ export const NativeUserContentPartSchema = z.discriminatedUnion('kind', [
 ]);
 export type NativeUserContentPart = z.infer<typeof NativeUserContentPartSchema>;
 export const NativeTurnEventSchema = z.union([
+  // Internal bridge facts, never chat messages or visible tool activity.
+  z.object({ kind: z.literal('activity-report'), report: AgentActivityReportSchema }).strict(),
+  z.object({ kind: z.literal('activity-report-unavailable'), reason: z.enum(['missing', 'malformed']) }).strict(),
   // Without a message ID this confirms the initial prompt in a relayed CLI turn.
   z.object({ kind: z.literal('input.delivered'), messageId: id.optional() }).strict(),
   z

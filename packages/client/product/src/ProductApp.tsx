@@ -1,3 +1,9 @@
+import { AnalyticsPrivacyInvitation } from '@/features/analytics-privacy/AnalyticsPrivacyInvitation';
+import {
+  ProductAnalyticsLifetime,
+  AnalyticsAccountPresence,
+  OfflineAnalyticsCollectionLifetime,
+} from '@/features/product-analytics/ProductAnalyticsLifetime';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
@@ -698,6 +704,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   return (
     <RouterProvider>
       <ApiProvider>
+        <ProductAnalyticsLifetime session={auth.session} />
         <AuthServicesProvider
           session={auth.session}
           api={auth.api}
@@ -889,10 +896,31 @@ function MountedProduct({
       </WorkspaceDocumentsProvider>
     </DocumentSyncProvider>
   );
-  return full ? (
-    <AuthenticatedOnboardingBoundary>{product}</AuthenticatedOnboardingBoundary>
-  ) : (
-    product
+  const accountId =
+    context.kind === 'online' ? context.access.userId : context.accountId;
+  return (
+    <>
+      {context.kind === 'local-library' ? (
+        <OfflineAnalyticsCollectionLifetime
+          key={accountId}
+          accountId={accountId}
+        />
+      ) : null}
+      <AnalyticsPrivacyInvitation accountId={accountId} />
+      <AnalyticsAccountPresence
+        key={`${accountId}:${full ? 'hosted' : 'local'}`}
+        accountId={accountId}
+        storage={full ? 'hosted' : 'local'}
+        onboarding={full}
+      />
+      {full ? (
+        <AuthenticatedOnboardingBoundary>
+          {product}
+        </AuthenticatedOnboardingBoundary>
+      ) : (
+        product
+      )}
+    </>
   );
 }
 

@@ -154,6 +154,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       handoffContext: z.string().max(32_000).optional(),
       userContent: z.array(NativeUserContentPartSchema).max(1024).readonly(),
       appendInstructions: z.string().max(LOCAL_AI_LIMITS.nativeInstructionsCharacters),
+      activityReports: z.object({ enabled: z.literal(true) }).strict().optional(),
       model: LocalAiIdSchema,
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
       toolSession: z

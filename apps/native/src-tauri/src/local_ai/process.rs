@@ -392,6 +392,8 @@ impl ProcessLaunch {
             .env("LANG", "en_US.UTF-8")
             .env("DISABLE_UPDATES", "1")
             .env("DISABLE_AUTOUPDATER", "1")
+            // A release-owned opt-in; never inherit arbitrary shell settings or credentials.
+            .env("AGENT_ACTIVITY_REPORTS_ENABLED", if option_env!("AGENT_ACTIVITY_REPORTS_ENABLED") == Some("true") { "true" } else { "false" })
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit())
             .process_group(0);
         // Preserve only the explicit debug opt-in, never the parent environment.

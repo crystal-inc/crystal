@@ -13,7 +13,8 @@
     "./platform": "./src/platform/index.ts",
     "./env": "./src/env.ts",
     "./styles.css": "./src/styles/index.css",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./observability": "./src/features/observability/public.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
@@ -56,6 +57,7 @@
     "@repo/ui-kit": "workspace:*",
     "@repo/web-capture": "workspace:*",
     "@repo/workspace": "workspace:*",
+    "@sentry/react": "11.11.0",
     "@streamdown/cjk": "1.0.4",
     "@t3-oss/env-core": "catalog:",
     "@tanstack/react-query": "catalog:react-19",
@@ -69,6 +71,7 @@
     "kiwi-schema": "^0.5.0",
     "pako": "^2.1.0",
     "parse5": "8.0.0",
+    "posthog-js": "1.447.3",
     "prosemirror-commands": "catalog:prosemirror",
     "prosemirror-history": "^1.5.1",
     "prosemirror-keymap": "catalog:prosemirror",

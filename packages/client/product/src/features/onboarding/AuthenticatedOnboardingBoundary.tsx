@@ -2,9 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { createOnboardingAccountApi } from './api/createOnboardingAccountApi';
 import { useSession } from '@/features/auth/core/hooks/useSession';
-import { AccountUsageReporter } from '@/features/app-usage/AccountUsageReporter';
 import { OnboardingBoundary } from './OnboardingBoundary';
-import { useOnboardingUsageSurface } from './queries/useOnboardingUsageSurface';
 
 export function AuthenticatedOnboardingBoundary({
   children,
@@ -15,8 +13,6 @@ export function AuthenticatedOnboardingBoundary({
   const auth = useAuthServices();
   const userId =
     session.status === 'authenticated' ? session.principal.userId : null;
-  const { getSurface, subscribeSurfaceChanges } =
-    useOnboardingUsageSurface(userId);
   const api = useMemo(
     () => (userId ? createOnboardingAccountApi(auth.session, userId) : null),
     [auth.session, userId],
@@ -30,13 +26,6 @@ export function AuthenticatedOnboardingBoundary({
   };
   return (
     <>
-      <AccountUsageReporter
-        key={`usage:${userId}`}
-        getSurface={getSurface}
-        isCurrentAccount={isCurrentAccount}
-        record={api.recordUsage}
-        subscribeSurfaceChanges={subscribeSurfaceChanges}
-      />
       <OnboardingBoundary
         key={`onboarding:${userId}`}
         userId={userId}

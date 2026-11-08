@@ -1,3 +1,5 @@
+import { AnalyticsConsentSchema } from '../product-analytics/contract';
+import { AgentActivityEventSchema } from './activity-report';
 import { AgentCanvasCommitReceiptSchema } from './canvas-commit';
 import { AgentFileMentionSchema } from './fileMentions';
 import { ContextCompactionActivitySchema } from './context-compaction';
@@ -279,6 +281,7 @@ export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>;
 export const AgentSendMessageInputSchema = z
   .object({
     sessionId: AgentSessionIdSchema,
+    activityConsent: AnalyticsConsentSchema.optional(),
     model: AgentSessionModelChoiceSchema.optional(),
     text: z.string().trim().min(1).max(AGENT_MESSAGE_MAX_CHARS),
     attachmentIds: z
@@ -355,6 +358,7 @@ export const AgentSessionEventPayloadSchema = z
     /** Transient stream replay boundary; never appended to the durable journal. */
     z.object({ kind: z.literal('stream.ready') }).strict(),
     AgentCanvasActivitySchema,
+    AgentActivityEventSchema,
     ContextCompactionActivitySchema,
     DeviceRecoveryActivitySchema,
     z
@@ -406,13 +410,15 @@ export const AgentSessionEventPayloadSchema = z
     z
       .object({
         kind: z.literal('turn.started'),
+        /** Retains the safe answer lane when optional collection is later withdrawn. */
+        activityProtocol: z.literal(true).optional(),
         fileDeviceId: LocalAiIdSchema.optional(),
         ordinal: z.number().int().min(1),
       })
       .strict(),
     z.object({ kind: z.literal('turn.paused') }).strict(),
     z.object({ kind: z.literal('turn.resumed') }).strict(),
-    z.object({ kind: z.literal('turn.completed') }).strict(),
+    z.object({ kind: z.literal('turn.completed'), answer: z.string().max(200_000).optional() }).strict(),
     z
       .object({
         kind: z.literal('turn.failed'),

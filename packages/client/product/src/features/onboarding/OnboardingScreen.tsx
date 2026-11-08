@@ -1,3 +1,7 @@
+import {
+  trackProduct,
+  bindProductTracker,
+} from '@/features/product-analytics/core/productAnalytics';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useRef, useState, type FormEvent } from 'react';
 import {
@@ -65,6 +69,7 @@ export function OnboardingScreen({
     if (submitLock.current || opening) return;
     submitLock.current = true;
     setSubmitting(skipped ? 'skip' : 'continue');
+    const track = bindProductTracker();
     try {
       const result = await onComplete(
         CompleteOnboardingSchema.parse({
@@ -74,9 +79,19 @@ export function OnboardingScreen({
       );
       if (result.status !== 'completed')
         throw new Error('onboarding completion was not acknowledged');
+      track({
+        type: 'onboarding.step',
+        step: 'complete',
+        status: 'succeeded',
+      });
       draftStore?.clear();
       setOpening(true);
     } catch {
+      track({
+        type: 'onboarding.step',
+        step: 'complete',
+        status: 'failed',
+      });
       setError('Could not save your answers. Please try again.');
     } finally {
       submitLock.current = false;
@@ -91,6 +106,11 @@ export function OnboardingScreen({
     if (inactive || submitLock.current) return;
     const result = navigateOnboardingDraft(state, navigation, skip, targetStep);
     if (result.kind === 'unchanged') return;
+    trackProduct({
+      type: 'onboarding.step',
+      step: state.currentStep,
+      status: 'succeeded',
+    });
     setError(null);
     setDirection(navigation === 'back' ? -1 : 1);
     setState(result.state);
@@ -186,7 +206,9 @@ export function OnboardingScreen({
               className='flex flex-col gap-4'
             >
               {error ? (
-                <InlineNotice appearance='surface' severity='error'>{error}</InlineNotice>
+                <InlineNotice appearance='surface' severity='error'>
+                  {error}
+                </InlineNotice>
               ) : null}
               <button
                 type='submit'

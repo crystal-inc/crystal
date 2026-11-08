@@ -98,6 +98,43 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('renders only the public answer when live and replayed history contain activity checkpoints and control tools', () => {
+    const base = value();
+    const payloads: AgentSessionEventPayload[] = [
+      { kind: 'turn.queued', ordinal: 1, text: 'Build a design', attachmentIds: [] },
+      { kind: 'turn.started', ordinal: 1 },
+      { kind: 'turn.activity', version: 1, checkpointId: 'private-checkpoint',
+        recordedAt: '2026-11-08T10:00:00Z', source: 'agent_reported', batchKey: 'batch',
+        inputRevision: 0, coverage: 'complete', continuation: false, final: true,
+        items: [{ goalKey: 'private_goal', phaseKey: 'private_phase', goalId: 'goal', phaseId: 'phase',
+          rootGoalId: 'goal', parentGoalId: null, labels: ['private_label'], requestedLabels: [],
+          missingCapabilities: [], status: 'completed', revisionRefs: [0] }] },
+      ...['record_activity', 'finish_turn', 'StructuredOutput'].map((name): AgentSessionEventPayload => ({
+        kind: 'tool.started', name, toolCallId: name, step: 1, subject: 'PRIVATE_TOOL_ARGUMENT', count: 0,
+      })),
+      { kind: 'turn.completed', answer: 'Your design is ready.' },
+    ];
+    const events = payloads.map((payload, index): AgentSessionEvent => ({
+      payload, seq: index + 1, turnId: 'turn', sessionPath: [], createdAt: '2026-11-08T10:00:00Z',
+    }));
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, events);
+    const content = (replay: boolean) => <AgentChat.Provider value={{ ...base,
+      state: { ...base.state, turns: buildAgentChatView({
+        timeline: replay ? foldAgentEvents(timeline, events) : timeline, pending: [],
+      }) },
+    }}><AgentChat.Timeline /></AgentChat.Provider>;
+    const view = render(content(false));
+    expect(screen.getByText('Your design is ready.')).toBeTruthy();
+    for (const sentinel of ['private_label', 'private_goal', 'private_phase', 'PRIVATE_TOOL_ARGUMENT',
+      'record_activity', 'finish_turn', 'StructuredOutput']) {
+      expect(view.container.innerHTML).not.toContain(sentinel);
+      expect(JSON.stringify(timeline)).not.toContain(sentinel);
+    }
+    expect(timeline.turns[0]?.items.map((item) => item.kind)).toEqual(['text']);
+    view.rerender(content(true));
+    expect(screen.getAllByText('Your design is ready.')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /show.*work|show.*history/i })).toBeNull();
+  });
   it('shows queued steering below live work and moves it above the next reply on delivery', () => {
     const base = value();
     const events: AgentSessionEventPayload[] = [

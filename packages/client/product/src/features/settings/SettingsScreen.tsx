@@ -1,3 +1,4 @@
+import { AnalyticsPrivacySettings } from './AnalyticsPrivacySettings';
 import { LocalAccountSettings } from './LocalAccountSettings';
 import {
   useDeviceAgentAvailable,
@@ -88,6 +89,7 @@ export function SettingsScreen({
                 )}
               </div>
               {cloud ? <AccountSettings /> : <LocalAccountSettings />}
+              <AnalyticsPrivacySettings />
             </div>
           ) : null}
           {section === 'appearance' ? <AppearanceSettings /> : null}

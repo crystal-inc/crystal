@@ -101,6 +101,7 @@ async function answer(
   deps: LocalAgentEditorRequestDeps,
 ): Promise<LocalAgentEditorResult> {
   if (
+    request.op === 'activity-authority' ||
     request.op === 'browser' ||
     request.op === 'project-preview' ||
     request.op === 'image-search'
