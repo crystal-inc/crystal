@@ -2,6 +2,7 @@ import { useEditorLinkNavigation } from '@/features/editor/core/hooks/useEditorL
 import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { useReducer, type CSSProperties } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
@@ -221,10 +222,12 @@ function PrimaryEditor({
   forward,
   returnToDashboard,
 }: NavigationActions & { conversationId?: string }) {
+  const { key: documentKey } = useWorkspaceViewIdentity();
   return (
-    <PrimaryNavProvider>
+    <PrimaryNavProvider key={documentKey}>
       <Editor.Provider>
         <PrimaryEditorBody
+          documentKey={documentKey}
           back={back}
           forward={forward}
           returnToDashboard={returnToDashboard}
@@ -237,11 +240,12 @@ function PrimaryEditor({
 
 /** The editor shell + canvas + chrome. */
 function PrimaryEditorBody({
+  documentKey,
   back,
   forward,
   returnToDashboard,
   initialSessionId,
-}: NavigationActions & { initialSessionId?: string }) {
+}: NavigationActions & { documentKey: string; initialSessionId?: string }) {
   const { pages, activePageId } = usePages();
   const editorSpace = useEditorSpace();
   const inSpace = editorSpace?.panelSpace != null;
@@ -316,6 +320,7 @@ function PrimaryEditorBody({
   const workSpacePanel = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
+      collapsedKey: `${EDITOR_STORAGE_KEYS.tokensPanelCollapsed}:${documentKey}`,
     }),
   });
   // The Agents panel's chat card, docked right of the canvas: its width is

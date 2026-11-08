@@ -31,6 +31,8 @@ export const EDITOR_STORAGE_KEYS = {
   inspectorWidth: 'panel:inspector:width',
   inspectorCollapsed: 'panel:inspector:collapsed',
   workSpaceWidth: 'panel:workSpace:width',
+  tokensPanelCollapsed: 'panel:tokens:collapsed',
+  workSpaceView: 'panel:workSpace:view',
   agentsPanelWidth: 'panel:agents:width',
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
@@ -103,7 +105,24 @@ function remove(key: string): void {
   }
 }
 
-export const editorStorage = { get, set, remove };
+/** Removes one preference family, including document-qualified entries. */
+function removePrefix(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const prefix = namespaced(key);
+    const keys = Array.from(
+      { length: window.localStorage.length },
+      (_, index) => window.localStorage.key(index),
+    );
+    for (const storedKey of keys)
+      if (storedKey === prefix || storedKey?.startsWith(`${prefix}:`))
+        window.localStorage.removeItem(storedKey);
+  } catch {
+    // Storage unavailable — nothing to clean up.
+  }
+}
+
+export const editorStorage = { get, set, remove, removePrefix };
 
 /**
  * Connects shared panel controllers to the editor-owned storage namespace.

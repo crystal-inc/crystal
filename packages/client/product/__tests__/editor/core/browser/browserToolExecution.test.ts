@@ -522,6 +522,51 @@ it('reports selected, visible and focused tabs from their live pane layout throu
   });
 });
 
+it('captures an existing hidden Space browser without revealing or focusing its tab', async () => {
+  const f = fixture({ managed: true });
+  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'hidden');
+  const pane = { ...f.panes[0]!, hidden: true, activeViewId: 'another-tab' };
+  f.panes[0] = pane;
+  f.focus('another-tab');
+  f.maximize('another-pane');
+
+  expect(
+    await f.execute({ action: 'screenshot', viewId: 'browser:hidden' }, 'shot'),
+  ).toMatchObject({
+    result: { selected: false, visible: false, focused: false },
+    image,
+  });
+  expect(f.panes[0]).toBe(pane);
+  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
+    result: { views: [{ selected: false, visible: false, focused: false }] },
+  });
+  expect(f.guests).toHaveLength(1);
+});
+
+it('rejects a completed capture after its tab leaves the workspace', async () => {
+  const f = fixture();
+  const tab = f.create('http://localhost:5173/', 'own')!;
+  f.open(tab);
+  const session = tab.adapter.browser!.getSession()!;
+  let finish!: (value: typeof image) => void;
+  const screenshot = vi
+    .fn(async () => image)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+  session.screenshot = screenshot;
+  const pending = f.execute({ action: 'screenshot', viewId: 'own' }, 'shot');
+  await vi.waitFor(() => expect(screenshot).toHaveBeenCalledOnce());
+  f.panes.splice(0);
+  finish(image);
+  await expect(pending).rejects.toThrow(
+    'unknown-view: browser tab no longer belongs to this workspace',
+  );
+});
+
 it('allows the current owned main browser while denying foreign, closed and revoked main browsers', async () => {
   const f = fixture();
   const content = f.create('http://localhost:5173/', 'own')!;

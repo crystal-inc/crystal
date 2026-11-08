@@ -1,3 +1,4 @@
+import { createFakeAgentSessionService } from './features/agent/_fakeAgentSessionService';
 import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { hostedCreatedWorkspaceFixture } from './features/workspace-catalog/_hostedCreatedWorkspace';
 import {
@@ -58,6 +59,7 @@ async function prepareEditor(id = 'workspace-1') {
 }
 
 const previousLocalAi = getClientHost().localAi;
+const discoveryServices: AgentSessionService[] = [];
 
 function renderProduct(
   path: string,
@@ -66,6 +68,13 @@ function renderProduct(
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
   const localServices = createTestProductServices();
+  const agent = discover
+    ? createFakeAgentSessionService().service
+    : localServices.agent;
+  if (discover) {
+    agent.listModels = discover;
+    discoveryServices.push(agent);
+  }
 
   const view = render(
     <ProductApp
@@ -73,9 +82,7 @@ function renderProduct(
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
-          agent: discover
-            ? { ...localServices.agent, listModels: discover }
-            : localServices.agent,
+          agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -90,6 +97,7 @@ function renderProduct(
 
 afterEach(() => {
   cleanup();
+  discoveryServices.splice(0).forEach((service) => service.dispose());
   hostedFixtures.splice(0).forEach((fixture) => fixture.destroy());
   vi.unstubAllGlobals();
   getClientHost().localAi = previousLocalAi;

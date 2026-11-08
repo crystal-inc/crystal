@@ -189,7 +189,9 @@ function provisionalReference(state: EditorState, position: number) {
   if (node?.type !== schema.nodes.canvasReference) return null;
   return {
     offsetFromEnd: state.doc.content.size - position,
-    baseText: draftText(state.tr.delete(position, position + node.nodeSize).doc),
+    baseText: draftText(
+      state.tr.delete(position, position + node.nodeSize).doc,
+    ),
   };
 }
 
@@ -212,22 +214,35 @@ function canvasReferenceAt(doc: ProseMirrorNode, position: number) {
   return reference;
 }
 
-function sameCanvasReference(a: CanvasReference, b: CanvasReference): boolean {
+function sameCanvasReference(
+  a: CanvasReference,
+  b: CanvasReference,
+  documentId?: string,
+): boolean {
   return (
+    (a.source?.documentId ?? documentId) ===
+      (b.source?.documentId ?? documentId) &&
     a.nodeIds.length === b.nodeIds.length &&
     a.nodeIds.every((id) => b.nodeIds.includes(id))
+  );
+}
+
+function canvasReferenceIds(reference: CanvasReference) {
+  return reference.nodeIds.map((id) =>
+    reference.source ? JSON.stringify([reference.source.documentId, id]) : id,
   );
 }
 
 function hasCanvasReference(
   doc: ProseMirrorNode,
   reference: CanvasReference,
+  documentId?: string,
 ): boolean {
   let found = false;
   doc.descendants((node) => {
     if (found) return false;
     if (node.type !== schema.nodes.canvasReference) return;
-    found = sameCanvasReference(node.attrs.reference, reference);
+    found = sameCanvasReference(node.attrs.reference, reference, documentId);
     return false;
   });
   return found;
@@ -326,7 +341,7 @@ export function AiPromptEditor(props: Props) {
     updateCanvasReference: (reference, restoring) => {
       const view = editor.current;
       if (!view || latest.current.disabled || view.composing) return;
-      activeCanvasIds.current = reference?.nodeIds ?? [];
+      activeCanvasIds.current = reference ? canvasReferenceIds(reference) : [];
       const state = canvasState();
       const existingPosition = state.provisional
         ? view.state.doc.content.size - state.provisional.offsetFromEnd
@@ -340,13 +355,27 @@ export function AiPromptEditor(props: Props) {
         const submitted = state.submittedIds;
         if (
           submitted?.size === reference.nodeIds.length &&
-          reference.nodeIds.every((id) => submitted.has(id))
+          canvasReferenceIds(reference).every((id) => submitted.has(id))
         )
           return;
         state.submittedIds = null;
-        if (existingReference && sameCanvasReference(existingReference, reference))
+        if (
+          existingReference &&
+          sameCanvasReference(
+            existingReference,
+            reference,
+            latest.current.workspace?.id,
+          )
+        )
           return;
-        if (restoring && hasCanvasReference(view.state.doc, reference))
+        if (
+          restoring &&
+          hasCanvasReference(
+            view.state.doc,
+            reference,
+            latest.current.workspace?.id,
+          )
+        )
           reference = null;
       }
       if (existing === null && !reference) {

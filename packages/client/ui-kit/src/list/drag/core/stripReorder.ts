@@ -72,7 +72,7 @@ export interface StripReorderSessionOptions {
   /** Pointer position at the gesture's start. */
   startX: number;
   startY: number;
-  /** The pointer this far below the strip's slots tears the slot off. */
+  /** The pointer this far past a horizontal end or below the slots tears off. */
   detachDistance?: number;
   /** A detached copy leaves its source slot in the strip. */
   keepSourceOnDetach?: boolean;
@@ -146,7 +146,7 @@ export class StripReorderSession {
   private readonly elements: Map<string, HTMLElement>;
   private readonly original: string[];
   private readonly gap: number;
-  private readonly bottom: number;
+  private readonly edges: { left: number; right: number; bottom: number };
   private readonly bounds: { min: number; max: number };
   private readonly duration: number;
   private readonly detachDistance: number;
@@ -176,11 +176,15 @@ export class StripReorderSession {
     const parent = options.items[0]?.element.parentElement;
     const parentStyle = parent ? getComputedStyle(parent) : null;
     this.gap = parseFloat(parentStyle?.columnGap ?? '') || 0;
-    this.bottom = Math.max(
-      ...options.items.map(
-        ({ element }) => element.getBoundingClientRect().bottom,
+    this.edges = {
+      left: Math.min(...this.slots.map((slot) => slot.left)),
+      right: Math.max(...this.slots.map((slot) => slot.left + slot.width)),
+      bottom: Math.max(
+        ...options.items.map(
+          ({ element }) => element.getBoundingClientRect().bottom,
+        ),
       ),
-    );
+    };
     const first = this.slots[0];
     const last = this.slots[this.slots.length - 1];
     const source = this.slot(options.sourceId);
@@ -225,7 +229,14 @@ export class StripReorderSession {
     const source = this.slot(sourceId);
     const sourceElement = this.elements.get(sourceId);
     if (!source || !sourceElement) return this.state;
-    const distance = Math.max(0, clientY - this.bottom);
+    // Use the whole measured list, including its internal gaps. The strip's
+    // container may continue through blank titlebar space after the last tab.
+    const distance = Math.max(
+      0,
+      this.edges.left - clientX,
+      clientX - this.edges.right,
+      clientY - this.edges.bottom,
+    );
     const pull = snapToSlot
       ? null
       : resolveStripPull({
@@ -260,7 +271,10 @@ export class StripReorderSession {
         : dx;
     sourceElement.style.transform = `translateX(${sourceOffset}px)${pull?.y ? ` translateY(${pull.y}px)` : ''}`;
     if (detached)
-      sourceElement.setAttribute('data-strip-detached', keepSourceOnDetach ? 'copy' : '');
+      sourceElement.setAttribute(
+        'data-strip-detached',
+        keepSourceOnDetach ? 'copy' : '',
+      );
     else sourceElement.removeAttribute('data-strip-detached');
     this.state = {
       index,
