@@ -312,6 +312,19 @@ fn main() {
     let responder = window.firstResponder().unwrap();
     let was_key = window.isKeyWindow();
     native::update_view("live", pane, false).unwrap();
+    let assert_tucked = || {
+        assert!(container.isHidden());
+        assert!(std::ptr::eq(
+            &*unsafe { guest.superview() }.unwrap(),
+            &*container
+        ));
+        assert!(std::ptr::eq(
+            &*window.firstResponder().unwrap(),
+            &*responder
+        ));
+        assert_eq!(window.isKeyWindow(), was_key);
+        assert_restored();
+    };
     evaluate("document.getElementById('unique').style.background='red';return true;");
     for (options, size) in [
         (BrowserScreenshotOptions::default(), CGSize::new(1440., 900.)),
@@ -330,18 +343,26 @@ fn main() {
             [1., 0., 0.],
             "a hidden pane captures fresh pixels from its scrolled live document"
         );
+        assert_tucked();
     }
+    assert!(capture_raw(options(serde_json::json!({"target":{"selector":".missing"}})))
+        .unwrap_err()
+        .contains("found 0"));
+    assert_tucked();
+    let hidden_cancelled = Arc::new(Mutex::new(None));
+    let output = hidden_cancelled.clone();
+    native::screenshot(
+        "live",
+        "cancel-hidden".into(),
+        BrowserScreenshotOptions::default(),
+        Box::new(move |value| *output.lock().unwrap() = Some(value)),
+    ).unwrap();
+    pump(&|| guest.frame().size.width == 1440.);
     assert!(container.isHidden());
-    assert!(std::ptr::eq(
-        &*unsafe { guest.superview() }.unwrap(),
-        &*container
-    ));
-    assert!(std::ptr::eq(
-        &*window.firstResponder().unwrap(),
-        &*responder
-    ));
-    assert_eq!(window.isKeyWindow(), was_key);
-    assert_restored();
+    native::cancel_screenshot("live", "cancel-hidden");
+    pump(&|| hidden_cancelled.lock().unwrap().is_some());
+    assert!(hidden_cancelled.lock().unwrap().take().unwrap().unwrap_err().contains("cancelled"));
+    assert_tucked();
     evaluate("document.getElementById('unique').style.background='';return true;");
     native::update_view("live", pane, true).unwrap();
     window.orderOut(None);

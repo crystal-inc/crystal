@@ -70,7 +70,10 @@ function agentApi(models: AgentSessionModelOption[]) {
   };
 }
 
-function setup(file?: import('@repo/api-contracts').AgentLocalFile, mixed = false) {
+function setup(
+  file?: import('@repo/api-contracts').AgentLocalFile,
+  mixed = false,
+) {
   const localFile = vi.fn(async () => file ?? null);
   const local = agentApi([deviceModel]);
   const hosted = agentApi([crystalModel]);
@@ -101,9 +104,7 @@ function setup(file?: import('@repo/api-contracts').AgentLocalFile, mixed = fals
         };
   const service = createAgentSessionService({
     captureRequest: capture,
-    ...(mixed
-      ? { captureOnDeviceRequest: () => capture('local-doc') }
-      : {}),
+    ...(mixed ? { captureOnDeviceRequest: () => capture('local-doc') } : {}),
     ...(file
       ? {
           localDevice: () => ({
@@ -444,16 +445,40 @@ it.each(['inode/directory', 'text/plain'])(
   },
 );
 
-it.each(['folder', 'file'] as const)('rejects a selected %s replaced by the other entry kind before sending', async kind => {
-  const file = { deviceId: 'mac', path: '/Users/test/context', name: 'context', mediaType: kind === 'folder' ? 'text/plain' : 'inode/directory', byteLength: 0, modifiedAt: 1000 };
-  const h = setup(file);
-  try {
-    await h.service.createSession({ documentId: 'local-doc', model: deviceModel });
-    await expect(h.service.sendMessage({ documentId: 'local-doc', sessionId: 'local-session', text: 'Use context', editorContext: { pageId: 'p1', selectedIds: [] }, attachments: [{ id: 'picked', kind, name: file.name, path: file.path }] })).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
-    expect(h.local.sendMessage).not.toHaveBeenCalled();
-  } finally { h.service.dispose(); }
-});
-
+it.each(['folder', 'file'] as const)(
+  'rejects a selected %s replaced by the other entry kind before sending',
+  async (kind) => {
+    const file = {
+      deviceId: 'mac',
+      path: '/Users/test/context',
+      name: 'context',
+      mediaType: kind === 'folder' ? 'text/plain' : 'inode/directory',
+      byteLength: 0,
+      modifiedAt: 1000,
+    };
+    const h = setup(file);
+    try {
+      await h.service.createSession({
+        documentId: 'local-doc',
+        model: deviceModel,
+      });
+      await expect(
+        h.service.sendMessage({
+          documentId: 'local-doc',
+          sessionId: 'local-session',
+          text: 'Use context',
+          editorContext: { pageId: 'p1', selectedIds: [] },
+          attachments: [
+            { id: 'picked', kind, name: file.name, path: file.path },
+          ],
+        }),
+      ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
+      expect(h.local.sendMessage).not.toHaveBeenCalled();
+    } finally {
+      h.service.dispose();
+    }
+  },
+);
 
 it('offers native CLIs and hosted models without contacting the server device bridge', async () => {
   const h = setup(undefined, true);

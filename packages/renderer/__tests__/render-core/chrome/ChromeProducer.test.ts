@@ -679,25 +679,40 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
         firstLine: { blockSize: 20, baselineFromTop: 15 },
       }),
     };
-    const context = makeContext({}, {
-      graph,
-      selectedIds: new Set([columnId!]),
-      componentIndex: createTestComponentIndex(graph, 'page'),
-    });
+    const context = makeContext(
+      {},
+      {
+        graph,
+        selectedIds: new Set([columnId!]),
+        componentIndex: createTestComponentIndex(graph, 'page'),
+      },
+    );
     context.getTextLayoutMetricsProvider = () => metrics;
     const store = autoLayoutCanvasPreviewStore(context);
     const version = graph.getVersion();
     try {
       store.setPreview({
         target: { kind: 'node', nodeId: columnId! },
-        kind: 'container-sizing', axis: 'horizontal', value: 'hug',
+        kind: 'container-sizing',
+        axis: 'horizontal',
+        value: 'hug',
       });
-      expect(store.resolve()).toEqual([{
-        axis: 'horizontal', label: '130',
-        points: [{ x: 0, y: 0 }, { x: 130, y: 0 }, { x: 130, y: 50 }, { x: 0, y: 50 }],
-      }]);
+      expect(store.resolve()).toEqual([
+        {
+          axis: 'horizontal',
+          label: '130',
+          points: [
+            { x: 0, y: 0 },
+            { x: 130, y: 0 },
+            { x: 130, y: 50 },
+            { x: 0, y: 50 },
+          ],
+        },
+      ]);
       expect(graph.getVersion()).toBe(version);
-      expect(graph.getNode(instanceIds[0]!)!.components.transform).toMatchObject({ width: 30, height: 20 });
+      expect(
+        graph.getNode(instanceIds[0]!)!.components.transform,
+      ).toMatchObject({ width: 30, height: 20 });
     } finally {
       store.clearPreview();
       graph.destroy();
@@ -711,25 +726,43 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
       ...DEFAULT_FLEX_ITEM_LAYOUT,
       bounds: { horizontal: { min: 70 }, vertical: {} },
     });
-    const context = makeContext({}, {
-      graph, selectedIds: new Set([instanceId]),
-      componentIndex: createTestComponentIndex(graph, 'page'),
-    });
+    const context = makeContext(
+      {},
+      {
+        graph,
+        selectedIds: new Set([instanceId]),
+        componentIndex: createTestComponentIndex(graph, 'page'),
+      },
+    );
     context.getTextLayoutMetricsProvider = () => ({
       internFont: () => 1,
       measureText: ({ revision }) => ({
-        revision, logicalSize: { width: 120, height: 40 },
+        revision,
+        logicalSize: { width: 120, height: 40 },
         firstLine: { blockSize: 20, baselineFromTop: 15 },
       }),
     });
     const store = autoLayoutCanvasPreviewStore(context);
     const version = graph.getVersion();
     try {
-      store.setPreview({ target: { kind: 'node', nodeId: instanceId }, kind: 'bound', axis: 'horizontal', bound: 'min' });
-      expect(store.resolve()).toEqual([{
-        axis: 'horizontal', label: 'Min 70',
-        points: [{ x: 0, y: 0 }, { x: 70, y: 0 }, { x: 70, y: 50 }, { x: 0, y: 50 }],
-      }]);
+      store.setPreview({
+        target: { kind: 'node', nodeId: instanceId },
+        kind: 'bound',
+        axis: 'horizontal',
+        bound: 'min',
+      });
+      expect(store.resolve()).toEqual([
+        {
+          axis: 'horizontal',
+          label: 'Min 70',
+          points: [
+            { x: 0, y: 0 },
+            { x: 70, y: 0 },
+            { x: 70, y: 50 },
+            { x: 0, y: 50 },
+          ],
+        },
+      ]);
       expect(graph.getVersion()).toBe(version);
     } finally {
       store.clearPreview();
@@ -738,16 +771,31 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
   });
 
   it('omits a sizing preview whose occurrence text cannot be measured within the batch', () => {
-    const { graph, columnId } = cardDesign(1, { inColumn: true, overrideFor: () => 'x'.repeat(5000) });
-    const context = makeContext({}, {
-      graph, selectedIds: new Set([columnId!]),
-      componentIndex: createTestComponentIndex(graph, 'page'),
+    const { graph, columnId } = cardDesign(1, {
+      inColumn: true,
+      overrideFor: () => 'x'.repeat(5000),
     });
+    const context = makeContext(
+      {},
+      {
+        graph,
+        selectedIds: new Set([columnId!]),
+        componentIndex: createTestComponentIndex(graph, 'page'),
+      },
+    );
     const measureText = vi.fn<TextLayoutMetricsProvider['measureText']>();
-    context.getTextLayoutMetricsProvider = () => ({ internFont: () => 1, measureText });
+    context.getTextLayoutMetricsProvider = () => ({
+      internFont: () => 1,
+      measureText,
+    });
     const store = autoLayoutCanvasPreviewStore(context);
     try {
-      store.setPreview({ target: { kind: 'node', nodeId: columnId! }, kind: 'container-sizing', axis: 'horizontal', value: 'hug' });
+      store.setPreview({
+        target: { kind: 'node', nodeId: columnId! },
+        kind: 'container-sizing',
+        axis: 'horizontal',
+        value: 'hug',
+      });
       expect(store.resolve()).toEqual([]);
       expect(measureText).not.toHaveBeenCalled();
     } finally {

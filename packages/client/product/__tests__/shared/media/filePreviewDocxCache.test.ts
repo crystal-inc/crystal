@@ -9,7 +9,7 @@ import {
   previewDocumentQueryOptions,
   PREVIEW_CACHE_BYTES,
 } from '@/shared/file-preview/filePreviewCache';
-import { docxWithEmbeddedFont } from './docxCacheFixtures';
+import { docxWithEmbeddedFont } from './_docxCacheFixtures';
 
 it('retains and reuses the actual WASM-parsed DOCX graph across fresh reads', async () => {
   const require = createRequire(import.meta.url);

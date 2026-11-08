@@ -15,7 +15,10 @@ interface EventRequest {
   readonly eventScope?: string;
   readonly signal?: AbortSignal;
 }
-export function sameAgentEventSource(first: EventRequest, second: EventRequest) {
+export function sameAgentEventSource(
+  first: EventRequest,
+  second: EventRequest,
+) {
   return (
     first.signal === second.signal &&
     (second.eventScope !== undefined
@@ -196,8 +199,8 @@ export function createAgentEventTransport<Request extends EventRequest>(input: {
       signal.throwIfAborted();
       if (readerCount >= MAX_AGENT_EVENT_READERS)
         return Promise.reject(new Error('Too many agent event readers.'));
-      let group = [...groups].find(
-        ({ request: existing }) => sameAgentEventSource(existing, request),
+      let group = [...groups].find(({ request: existing }) =>
+        sameAgentEventSource(existing, request),
       );
       if (!group) {
         const abort = () => closeGroup(created);

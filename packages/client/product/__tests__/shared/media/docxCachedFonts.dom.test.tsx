@@ -8,7 +8,7 @@ import {
   useDocxEditor,
 } from '@extend-ai/react-docx';
 import { expect, it, vi } from 'vitest';
-import { docxWithEmbeddedFont } from './docxCacheFixtures';
+import { docxWithEmbeddedFont } from './_docxCacheFixtures';
 
 it('loads embedded fonts in each mounted editor and releases them on close while the parsed snapshot remains reusable', async () => {
   const require = createRequire(import.meta.url);

@@ -225,7 +225,7 @@ function ownBrowserContent(
               };
               if (runtime.session) {
                 unsubscribe?.();
-                void runtime.session.close();
+                void runtime.session.close().catch(() => {});
                 createSession(null);
               } else notify();
             },

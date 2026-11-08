@@ -211,6 +211,7 @@ it('follows the same canvas node in the draft and sent message across pages', as
     initial: string;
   }) {
     const [value, setValue] = useState(initial);
+    // eslint-disable-next-line react/no-children-prop -- This provider requires children in createElement's typed props.
     return createElement(WorkspaceDocProvider, {
       value: workspace,
       children: [
@@ -382,6 +383,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
   }) {
     const editor = useRef<AiPromptEditorHandle>(null);
     useCanvasChatReferences(editor);
+    // eslint-disable-next-line react-hooks/refs -- Passes the ref as a prop without reading its current value.
     return createElement(AiChatInput, {
       id: 'reopened-chat',
       surface: 'work-surface',
