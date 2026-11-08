@@ -14,6 +14,11 @@ import { useMountEffect } from '@repo/shared/react';
 import { Check, ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
 import { FloatingContainer } from '../../containers/FloatingContainer';
+import { menuItemClassName } from '../../overlays/menuItemClassName';
+import {
+  MENU_SURFACE_PADDING_CLASS_NAME,
+  MENU_SURFACE_RADIUS,
+} from '../../overlays/menuSurfaceMetrics';
 import {
   useFloating,
   useInteractions,
@@ -41,8 +46,9 @@ interface SelectBaseProps extends Pick<
   className?: string;
   /** Visual treatment for the trigger. The menu surface stays unchanged. */
   appearance?: 'surface' | 'plain';
-  /** Use the same opaque inverted surface as editor floating menus. */
-  menuSurface?: 'panel' | 'floating';
+  /** The menu's surface: the panel's own, the editor's inverted floating card, or the light
+   *  chrome card `ContextMenu appearance='toolbar'` draws (the dashboard's menus). */
+  menuSurface?: 'panel' | 'floating' | 'toolbar';
   /** Menu width may exceed the trigger, while remaining inside the viewport. */
   menuMinWidth?: number;
   /** Optional icon before the current selection. */
@@ -181,7 +187,7 @@ export function Select(props: SelectProps): JSX.Element {
     placement: 'bottom-start',
     whileElementsMounted: autoUpdate,
     middleware: overlayMiddleware({
-      gap: menuSurface === 'floating' ? 6 : 4,
+      gap: menuSurface === 'panel' ? 4 : 6,
       applySize({ rects, availableHeight, availableWidth, elements }) {
         // Long option labels can have more room than the compact trigger.
         elements.floating.style.width = `${Math.min(Math.max(rects.reference.width, menuMinWidth), Math.max(0, availableWidth))}px`;
@@ -262,7 +268,9 @@ export function Select(props: SelectProps): JSX.Element {
                   'my-1 border-t',
                   menuSurface === 'floating'
                     ? 'border-app-inverted-foreground/15'
-                    : 'border-[var(--panel-border)]',
+                    : menuSurface === 'toolbar'
+                      ? 'mx-2 border-foreground/8'
+                      : 'border-[var(--panel-border)]',
                 )}
               />
             );
@@ -325,30 +333,49 @@ export function Select(props: SelectProps): JSX.Element {
                 onMouseLeave: () => props.onOptionActivity?.(null),
                 onFocus: () => props.onOptionActivity?.(item.value),
               })}
-              style={{
-                paddingLeft:
-                  (menuSurface === 'floating' ? 10 : INDENT_BASE) +
-                  item.depth * INDENT_STEP,
-              }}
-              className={cn(
-                'flex w-full items-center gap-1.5 pr-2 text-left outline-none transition-colors',
-                menuSurface === 'floating'
-                  ? 'min-h-8 rounded-lg py-1.5 text-section-label font-medium text-app-inverted-foreground hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30'
-                  : 'h-7 rounded-[5px] text-label',
-                menuSurface === 'floating'
-                  ? isSelected || active
-                    ? 'bg-app-inverted-foreground/10'
-                    : undefined
-                  : isSelected
-                    ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
-                    : active
-                      ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
-                      : 'text-foreground-secondary hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]',
-              )}
+              style={
+                menuSurface === 'toolbar' && item.depth === 0
+                  ? undefined
+                  : {
+                      paddingLeft:
+                        (menuSurface === 'panel' ? INDENT_BASE : 10) +
+                        item.depth * INDENT_STEP,
+                    }
+              }
+              className={
+                menuSurface === 'toolbar'
+                  ? cn(
+                      menuItemClassName('interactive', undefined, {
+                        density: 'comfortable',
+                        selectionSurface: 'toolbar',
+                      }),
+                      'outline-none',
+                      isSelected
+                        ? 'bg-[var(--app-toolbar-active-bg)] text-foreground'
+                        : active && 'bg-app-control-hover text-foreground',
+                    )
+                  : cn(
+                      'flex w-full items-center gap-1.5 pr-2 text-left outline-none transition-colors',
+                      menuSurface === 'floating'
+                        ? 'min-h-8 rounded-lg py-1.5 text-section-label font-medium text-app-inverted-foreground hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30'
+                        : 'h-7 rounded-[5px] text-label',
+                      menuSurface === 'floating'
+                        ? isSelected || active
+                          ? 'bg-app-inverted-foreground/10'
+                          : undefined
+                        : isSelected
+                          ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
+                          : active
+                            ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
+                            : 'text-foreground-secondary hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]',
+                    )
+              }
             >
-              <span className='w-3 shrink-0 flex items-center justify-center'>
-                {isSelected && <Check size={12} />}
-              </span>
+              {menuSurface === 'toolbar' ? null : (
+                <span className='w-3 shrink-0 flex items-center justify-center'>
+                  {isSelected && <Check size={12} />}
+                </span>
+              )}
               <span
                 className={
                   menuSurface === 'floating'
@@ -440,6 +467,18 @@ export function Select(props: SelectProps): JSX.Element {
                 <FloatingContainer
                   tone='inverted'
                   className='overflow-y-auto p-1.5'
+                  style={{ maxHeight: 'inherit' }}
+                >
+                  {menuItems}
+                </FloatingContainer>
+              ) : menuSurface === 'toolbar' ? (
+                <FloatingContainer
+                  tone='light'
+                  radius={MENU_SURFACE_RADIUS}
+                  className={cn(
+                    'flex flex-col gap-0.5 overflow-y-auto',
+                    MENU_SURFACE_PADDING_CLASS_NAME,
+                  )}
                   style={{ maxHeight: 'inherit' }}
                 >
                   {menuItems}

@@ -55,6 +55,9 @@ interface PopoverProps {
    * input itself don't tear the popover down).
    */
   focusTransparent?: boolean;
+  /** The overlay's stacking layer; defaults to 50. Raise it when the anchor sits in chrome that
+   *  itself stacks above 50, so the popover is not drawn beneath its own anchor. */
+  zIndex?: number;
   /**
    * `'surface'` (default): capped to the viewport, the surface itself scrolls.
    * `'none'`: the surface is never made a scroll container — for a short menu
@@ -87,6 +90,7 @@ export function Popover({
   surfaceStyle,
   surface = 'glass',
   focusTransparent,
+  zIndex,
   scroll = 'surface',
   'aria-label': ariaLabel,
 }: PopoverProps): JSX.Element {
@@ -111,7 +115,7 @@ export function Popover({
   const style: CSSProperties = {
     ...surfaceStyle,
     ...floatingStyles,
-    zIndex: 50,
+    zIndex: zIndex ?? 50,
     ...(focusTransparent ? { pointerEvents: 'none' } : null),
   };
 
