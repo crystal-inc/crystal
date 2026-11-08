@@ -1,8 +1,8 @@
 import { pathToFileURL } from 'node:url';
 
 type Env = Readonly<Record<string, string | undefined>>;
-/** Operator evidence only: no network, credential values, activation or guessed billing windows. */
-export function analyticsReadiness(env: Env, now = new Date()) {
+/** Operator evidence only: no network, credential values, activation or private configuration inspection. */
+export function analyticsReadiness(env: Env) {
   const blockers: string[] = [];
   const configured = (key: string) => !!env[key]?.trim();
   const enabled = (key: string) => env[key] === 'true';
@@ -18,16 +18,6 @@ export function analyticsReadiness(env: Env, now = new Date()) {
     } catch {
       return false;
     }
-  };
-  const currentPeriod = (prefix: string) => {
-    const start = Date.parse(env[`${prefix}_PERIOD_START`] ?? '');
-    const end = Date.parse(env[`${prefix}_PERIOD_END`] ?? '');
-    return (
-      Number.isFinite(start) &&
-      Number.isFinite(end) &&
-      start <= now.getTime() &&
-      now.getTime() < end
-    );
   };
   const mode = env.VITE_ANALYTICS_MODE ?? 'local';
   requireSetting(mode === 'remote', 'frontend_remote_disabled');
@@ -45,24 +35,8 @@ export function analyticsReadiness(env: Env, now = new Date()) {
     'posthog_server_missing',
   );
   requireSetting(
-    enabled('ANALYTICS_POSTHOG_ZERO_OVERAGE_VERIFIED'),
-    'posthog_zero_overage_unverified',
-  );
-  requireSetting(
-    currentPeriod('ANALYTICS_POSTHOG'),
-    'posthog_period_not_current',
-  );
-  requireSetting(
     configured('VITE_SENTRY_DSN') && https('VITE_SENTRY_DSN'),
     'sentry_frontend_missing',
-  );
-  requireSetting(
-    enabled('ANALYTICS_NATIVE_ZERO_OVERAGE_VERIFIED'),
-    'sentry_zero_overage_unverified',
-  );
-  requireSetting(
-    currentPeriod('ANALYTICS_NATIVE'),
-    'sentry_period_not_current',
   );
   const managementReady =
     configured('ANALYTICS_POSTHOG_MANAGEMENT_TOKEN') &&
@@ -71,9 +45,6 @@ export function analyticsReadiness(env: Env, now = new Date()) {
     /^[0-9]+$/.test(env.ANALYTICS_POSTHOG_MANAGEMENT_PROJECT_ID ?? '');
   requireSetting(managementReady, 'posthog_erasure_management_missing');
   const rawEnabled = enabled('ANALYTICS_NATIVE_RAW_REPORTS_ENABLED');
-  const bytes = Number(env.ANALYTICS_NATIVE_ATTACHMENT_MONTHLY_BYTES ?? 0);
-  const rawBudget = Number.isSafeInteger(bytes) && bytes > 0;
-  if (rawEnabled) requireSetting(rawBudget, 'native_attachment_budget_missing');
   const symbolsConfigured =
     configured('SENTRY_AUTH_TOKEN') &&
     configured('SENTRY_ORG') &&
@@ -87,18 +58,14 @@ export function analyticsReadiness(env: Env, now = new Date()) {
     symbolUploadConfigured: symbolsConfigured,
     nativeRaw: {
       enabled: rawEnabled,
-      ready:
-        rawEnabled &&
-        rawBudget &&
-        currentPeriod('ANALYTICS_NATIVE') &&
-        enabled('ANALYTICS_NATIVE_ZERO_OVERAGE_VERIFIED'),
+      ready: rawEnabled && mode === 'remote' && https('VITE_SENTRY_DSN'),
     },
     notes: [
       'Readiness is configuration evidence, not proof of supplier receipt, consent, erasure or symbolication.',
-      'Supplier periods are explicit. Delivery stops outside them; renew only from verified supplier boundaries.',
-      'Raw reports additionally require current explicit account/device permission; no byte allowance enables that permission.',
+      'Provider Free plans enforce their own quotas. No manual period or mirrored billing counter is required.',
+      'Raw reports additionally require current explicit account/device permission; the operator flag does not establish consent.',
       'Sentry erasure may need operator review of exact event/issue targets; a shared issue must not be deleted blindly.',
-      'Verify the signed app, offline resume, quotas, dashboard queries and all deletion phases before rollout.',
+      'Verify the signed app, offline resume, provider refusal handling, dashboard queries and all deletion phases before rollout.',
     ],
   };
 }
