@@ -59,26 +59,12 @@ afterEach(() => {
 });
 
 describe('editor sidebar', () => {
-  it('opens a new server chat draft from the workspace action', async () => {
-    const { user } = await renderView();
-    const button = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New chat',
-    });
-    await waitFor(() => expect(button.disabled).toBe(false));
-    await user.click(button);
-    expect(
-      screen.getByRole('status', { name: 'Workspace view' }).textContent,
-    ).toBe('new-chat');
-  });
-
-  it('disables new chat when no model is available', async () => {
-    await renderView({ models: [] });
-    await waitFor(() =>
-      expect(
-        screen.getByRole<HTMLButtonElement>('button', { name: 'New chat' })
-          .disabled,
-      ).toBe(true),
-    );
+  it('offers no New chat on the canvas: chats start from the Agents panel', async () => {
+    const { fake } = await renderView();
+    await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
+    // Tokens open from the titlebar now, not from a row on the canvas.
+    expect(screen.queryByRole('button', { name: 'Tokens' })).toBeNull();
   });
 
   it.each(['page', 'space'] as const)(
@@ -117,17 +103,5 @@ describe('editor sidebar', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Layers' })).toBeTruthy();
     useActivePageStore.setState({ activePageId: null });
-  });
-
-  it('toggles Tokens in the same workspace slot', async () => {
-    const { user } = await renderView();
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
-      'true',
-    );
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
-      'false',
-    );
   });
 });

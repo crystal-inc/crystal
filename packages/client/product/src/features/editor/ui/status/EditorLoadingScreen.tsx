@@ -1,5 +1,6 @@
-import { EditorStatusFrame } from './EditorStatusFrame';
+import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 
+/** Opening something under the editor's frame: the product's loading bar, the way back beside it. */
 export function EditorLoadingScreen({
   onBack,
   message = 'Opening file…',
@@ -7,13 +8,5 @@ export function EditorLoadingScreen({
   readonly onBack: () => void;
   readonly message?: string;
 }) {
-  return (
-    <EditorStatusFrame onBack={onBack}>
-      <div className='absolute inset-0 flex items-center justify-center px-6'>
-        <p role='status' className='text-title text-foreground-muted'>
-          {message}
-        </p>
-      </div>
-    </EditorStatusFrame>
-  );
+  return <LoadingScreen label={message} onBack={onBack} />;
 }

@@ -20,7 +20,16 @@ import { Avatar } from '@/features/profile/avatar/Avatar';
  * sign-in screen, at the address the visitor is already on; a navigation here as well would put
  * a second history entry on the stack for one click.
  */
-export function AccountMenu({ compact = false }: { compact?: boolean }) {
+/** `sidebar` is a dashboard sidebar's foot: a 24px avatar and the name, no disclosure glyph. */
+export type AccountMenuAppearance = 'menu' | 'sidebar';
+
+export function AccountMenu({
+  compact = false,
+  appearance = 'menu',
+}: {
+  compact?: boolean;
+  appearance?: AccountMenuAppearance;
+}) {
   const session = useSession();
   const cloud = useProductCapability('cloud-account');
   const identity = useOptionalProductRuntimeContext();
@@ -28,22 +37,37 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
     return <OfflineAccountMenu compact={compact} />;
   if (session.status !== 'authenticated') return null;
   return cloud ? (
-    <ProfileAccountMenu email={session.principal.email} compact={compact} />
+    <ProfileAccountMenu
+      email={session.principal.email}
+      compact={compact}
+      appearance={appearance}
+    />
   ) : (
-    <SignedInAccountMenu email={session.principal.email} compact={compact} />
+    <SignedInAccountMenu
+      email={session.principal.email}
+      compact={compact}
+      appearance={appearance}
+    />
   );
 }
 
 function ProfileAccountMenu({
   email,
   compact,
+  appearance,
 }: {
   email: string;
   compact: boolean;
+  appearance: AccountMenuAppearance;
 }) {
   const { data: profile } = useProfileData();
   return (
-    <SignedInAccountMenu email={email} compact={compact} profile={profile} />
+    <SignedInAccountMenu
+      email={email}
+      compact={compact}
+      profile={profile}
+      appearance={appearance}
+    />
   );
 }
 
@@ -51,11 +75,14 @@ function SignedInAccountMenu({
   email,
   compact,
   profile,
+  appearance = 'menu',
 }: {
   email: string;
   compact: boolean;
   profile?: Profile;
+  appearance?: AccountMenuAppearance;
 }) {
+  const sidebar = appearance === 'sidebar';
   const openSettings = useOpenSettings();
   const { signOut } = useAuthActions();
   const name = profile?.displayName || email;
@@ -64,14 +91,22 @@ function SignedInAccountMenu({
     <ContextMenu appearance='toolbar'>
       <ContextMenu.ButtonTrigger
         label='Account menu'
-        className={`flex items-center gap-2 rounded-lg text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${compact ? 'size-[30px] justify-center' : 'h-9 w-full px-2'}`}
+        className={
+          sidebar
+            ? 'flex h-10 w-full items-center gap-3 rounded-[6px] px-2 text-left transition-colors hover:bg-[var(--dashboard-hover,var(--app-control-bg))] aria-expanded:bg-[var(--dashboard-hover,var(--app-control-bg))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+            : `flex items-center gap-2 rounded-lg text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${compact ? 'size-[30px] justify-center' : 'h-9 w-full px-2'}`
+        }
       >
         <Avatar
           profile={profile ?? { email, displayName: name, avatarUrl: null }}
-          size={compact ? 22 : 26}
+          size={sidebar ? 24 : compact ? 22 : 26}
           alt='Account picture'
         />
-        {!compact ? (
+        {sidebar ? (
+          <span className='min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--dashboard-text-secondary,var(--foreground))]'>
+            {name}
+          </span>
+        ) : !compact ? (
           <>
             <span className='min-w-0 flex-1 truncate text-label font-medium text-foreground'>
               {name}

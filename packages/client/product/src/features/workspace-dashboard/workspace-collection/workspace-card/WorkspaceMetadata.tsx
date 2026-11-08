@@ -7,11 +7,11 @@ export function WorkspaceMetadata({
   workspace: WorkspaceSummary;
 }) {
   return (
-    <div className='mt-2 min-w-0 px-0.5'>
-      <p className='truncate text-section-label font-medium text-foreground'>
+    <div className='mt-2 flex min-w-0 flex-col gap-0.5 px-0.5'>
+      <p className='truncate text-[13px] font-medium leading-5 text-[var(--dashboard-text,var(--foreground))]'>
         {workspace.name}
       </p>
-      <p className='truncate text-label text-foreground-subtle'>
+      <p className='truncate text-[12px] leading-4 text-[var(--dashboard-text-tertiary,var(--foreground-subtle))]'>
         {workspaceLocationLabel(workspace)} · {workspaceDateLabel(workspace)}
       </p>
     </div>

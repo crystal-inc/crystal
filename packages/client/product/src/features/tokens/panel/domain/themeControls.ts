@@ -51,14 +51,19 @@ export function themeHeaderLayout(
       groupId: group.id,
       name: group.name,
       themes: members,
-      activeThemeId: members.find((member) => member.id === activeId)?.id ?? null,
+      activeThemeId:
+        members.find((member) => member.id === activeId)?.id ?? null,
       control: themeControlKind(members.length),
     });
   }
   if (rows.length === 0) return { kind: 'none' };
   if (rows.length < COLLAPSE_AT_GROUP_COUNT) return { kind: 'rows', rows };
   const summary = rows
-    .map((row) => row.themes.find((member) => member.id === row.activeThemeId)?.name ?? '—')
+    .map(
+      (row) =>
+        row.themes.find((member) => member.id === row.activeThemeId)?.name ??
+        '—',
+    )
     .join(' · ');
   return { kind: 'summary', rows, summary };
 }

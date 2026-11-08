@@ -31,6 +31,12 @@ use super::messages::{Msg, ReadDependency, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 use super::presentation::PresentationTracker;
 
+/// Quiet time (ms) after the last scale change before an autonomously driven loop
+/// treats a zoom as settled. Above the measured gap between viewport commits of a
+/// zoom on a loaded machine (p95 84–94 ms), so a slow input cadence does not re-tile
+/// mid-gesture; short enough that sharpening starts promptly after release.
+const AUTONOMOUS_ZOOM_SETTLE_QUIET_MS: f64 = 120.0;
+
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 const MAX_SAFE_FRAME_ID: u64 = 9_007_199_254_740_991;
@@ -812,6 +818,13 @@ pub(crate) fn run_thread(
     #[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>,
 ) {
     let clock = InstantClock::new();
+    if render_drive == RenderDrivePolicy::Autonomous {
+        // This loop renders on its own thread, back to back while tiles are owed,
+        // independently of when the next viewport commit arrives. Two stable render
+        // frames therefore do not mean the user paused a zoom — under main-thread
+        // load commits arrive 50–100 ms apart — so a pause is measured in time.
+        state.set_zoom_settle_quiet_ms(AUTONOMOUS_ZOOM_SETTLE_QUIET_MS);
+    }
     let mut present = PresentRecorder::new();
     let mut gpu = GpuRecorder::new();
     // Capability belongs to the target, even before its first render cycle.

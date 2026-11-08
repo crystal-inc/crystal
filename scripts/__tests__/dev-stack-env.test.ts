@@ -50,3 +50,19 @@ test('each stack scopes its agent worker to its own turns', () => {
     'dev-3211',
   ]);
 });
+
+test('each stack receives its own provider callbacks, on its own API port', () => {
+  for (const mode of ['native', 'web'] as const) {
+    const env = serverEnv(devStack(1), mode);
+    assert.equal(
+      env.AUTH_GOOGLE_REDIRECT_URI,
+      'http://localhost:3111/auth/oidc/google/callback',
+    );
+    assert.equal(
+      env.AUTH_GITHUB_REDIRECT_URI,
+      'http://localhost:3111/auth/oidc/github/callback',
+    );
+    // Apple refuses localhost callbacks, so a stack never claims one for it.
+    assert.equal(env.AUTH_APPLE_REDIRECT_URI, undefined);
+  }
+});

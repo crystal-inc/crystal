@@ -6,8 +6,15 @@ import { OnboardingBoundary } from './OnboardingBoundary';
 
 export function AuthenticatedOnboardingBoundary({
   children,
+  cloud,
 }: {
   children: ReactNode;
+  /**
+   * Pro: the product waits for the account's onboarding.
+   * Free works offline from its local library, so it never waits: the onboarding appears once
+   * the server confirms one is pending.
+   */
+  cloud: boolean;
 }) {
   const session = useSession();
   const auth = useAuthServices();
@@ -17,7 +24,7 @@ export function AuthenticatedOnboardingBoundary({
     () => (userId ? createOnboardingAccountApi(auth.session, userId) : null),
     [auth.session, userId],
   );
-  if (!userId || !api) return null;
+  if (!userId || !api) return cloud ? null : <>{children}</>;
   const isCurrentAccount = () => {
     const current = auth.session.getSnapshot();
     return (
@@ -31,6 +38,7 @@ export function AuthenticatedOnboardingBoundary({
         userId={userId}
         api={api}
         isCurrentAccount={isCurrentAccount}
+        blocking={cloud}
       >
         {children}
       </OnboardingBoundary>

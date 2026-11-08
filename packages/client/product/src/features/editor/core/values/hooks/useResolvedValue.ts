@@ -2,7 +2,10 @@ import { useMemo } from 'react';
 import type { TokenValue } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useTokenVersion } from '@/features/editor/core/tokens';
-import { resolveToDisplay, type ResolveResult } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
+import {
+  resolveToDisplay,
+  type ResolveResult,
+} from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 
 /**
  * Resolves an TokenValue against the current flat context. Returns `null` for

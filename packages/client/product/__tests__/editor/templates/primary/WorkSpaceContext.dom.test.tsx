@@ -87,18 +87,21 @@ async function render(
 }
 
 describe('work space value', () => {
-  it('opens a draft, Tokens and back in the same slot', async () => {
+  it('keeps the Agents panel on its chat while Tokens opens beside it', async () => {
     const { user } = await render();
-    expect(view()).toBe('tokens');
+    expect(view()).toBe('new-chat');
     await user.click(screen.getByRole('button', { name: 'Probe new chat' }));
     expect(view()).toBe('new-chat');
     expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
       'true',
     );
     await user.click(screen.getByRole('button', { name: 'Probe tokens' }));
-    expect(view()).toBe('tokens');
+    expect(view()).toBe('new-chat');
+    expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+      'true',
+    );
     await user.click(screen.getByRole('button', { name: 'Probe reset' }));
-    expect(view()).toBe('tokens');
+    expect(view()).toBe('new-chat');
   });
 
   it('starts a chat from a canvas prompt and switches to its session', async () => {
@@ -213,7 +216,7 @@ describe('work space value', () => {
     expect(view()).toBe('chat:s9');
   });
 
-  it('does not reopen a submitted canvas chat after the reader switches to Tokens', async () => {
+  it('opens a submitted canvas chat even when the reader opened Tokens meanwhile', async () => {
     const fake = createFakeAgentSessionService();
     const createSession = fake.service.createSession;
     let release!: () => void;
@@ -233,7 +236,7 @@ describe('work space value', () => {
     await user.click(screen.getByRole('button', { name: 'Probe tokens' }));
     await act(async () => release());
     await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalled());
-    expect(view()).toBe('tokens');
+    await waitFor(() => expect(view()).toBe('chat:s1'));
   });
 });
 
@@ -298,7 +301,6 @@ describe('first-message publication ownership', () => {
   it.each([
     ['Select existing chat', 'chat:existing', 'true'],
     ['Probe new chat', 'new-chat', 'true'],
-    ['Probe tokens', 'tokens', 'true'],
     ['Probe toggle panel', 'new-chat', 'false'],
     ['Close and reopen', 'new-chat', 'true'],
   ])(
@@ -552,5 +554,5 @@ it('resets the selected chat when a restored library retains the physical docume
   const { user } = await renderWithProductData(<ScopedPanel />, { agentService: fake.service });
   expect(view()).toBe('chat:original-session');
   await user.click(screen.getByRole('button', { name: 'Restore library' }));
-  expect(view()).toBe('tokens');
+  expect(view()).toBe('new-chat');
 });

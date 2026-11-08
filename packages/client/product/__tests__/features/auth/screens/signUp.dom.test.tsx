@@ -14,7 +14,7 @@ describe('SignUpScreen', () => {
     renderAuthScreen(<SignUpScreen />);
 
     expect(screen.getByLabelText('Email')).toBeTruthy();
-    expect(screen.getByLabelText('Name')).toBeTruthy();
+    expect(screen.getByLabelText('Full name')).toBeTruthy();
     expect(screen.queryByLabelText(/password/i)).toBeNull();
   });
 
@@ -22,7 +22,7 @@ describe('SignUpScreen', () => {
     const server = createFakeAuthServer();
     const { user } = renderAuthScreen(<SignUpScreen />, server);
 
-    await user.type(screen.getByLabelText('Name'), 'Ada');
+    await user.type(screen.getByLabelText('Full name'), 'Ada');
     await user.type(screen.getByLabelText('Email'), 'ada@crystal.test');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
@@ -45,7 +45,7 @@ describe('SignUpScreen', () => {
     server.addAccount('ada@crystal.test', 'correct horse battery');
     const { user } = renderAuthScreen(<SignUpScreen />, server);
 
-    await user.type(screen.getByLabelText('Name'), 'Ada');
+    await user.type(screen.getByLabelText('Full name'), 'Ada');
     await user.type(screen.getByLabelText('Email'), 'ada@crystal.test');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
@@ -62,7 +62,7 @@ describe('SignUpScreen', () => {
     const server = createFakeAuthServer();
     const { user } = renderAuthScreen(<SignUpScreen />, server);
 
-    await user.type(screen.getByLabelText('Name'), 'Ada');
+    await user.type(screen.getByLabelText('Full name'), 'Ada');
     // Valid to the browser's `type=email` check, refused by the server's stricter one.
     await user.type(screen.getByLabelText('Email'), 'ada@crystal');
     await user.click(screen.getByRole('button', { name: 'Create account' }));

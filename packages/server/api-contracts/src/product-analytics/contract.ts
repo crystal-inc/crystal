@@ -20,6 +20,7 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
         'company',
         'tools',
         'goals',
+        'connect_ai',
         'complete',
       ]),
       status,

@@ -59,11 +59,13 @@ pub(super) fn draw_labels(
 
         let font_px = label.font_size * dpr;
         let font = Font::from_typeface(typeface.clone(), font_px);
-        let (_, metrics) = font.metrics();
+        // Shaped once per (text, size): labels repaint every frame.
+        let glyphs = fonts.label_glyphs(&font, &label.text, font_px);
+        let metrics = glyphs.metrics;
         // Skia's ascent is NEGATIVE (up from the baseline) and its descent
         // positive, so the line's height is the difference.
         let text_h = metrics.descent - metrics.ascent;
-        let (advance, _) = font.measure_str(&label.text, None);
+        let advance = metrics.advance;
 
         // A plain label hugs its glyphs; a pill insets them by the producer's
         // padding, which is what its click quad was measured with.
@@ -131,8 +133,8 @@ pub(super) fn draw_labels(
         // `draw_text_blob` anchors at the alphabetic BASELINE, so lift off the
         // label's far side by the descent — without it every label sits roughly
         // one descent too low.
-        if let Some(blob) = TextBlob::from_str(&label.text, &font) {
-            canvas.draw_text_blob(&blob, (x0 + pad_x, y1 - pad_y - metrics.descent), &paint);
+        if let Some(blob) = &glyphs.blob {
+            canvas.draw_text_blob(blob, (x0 + pad_x, y1 - pad_y - metrics.descent), &paint);
         }
 
         canvas.restore();

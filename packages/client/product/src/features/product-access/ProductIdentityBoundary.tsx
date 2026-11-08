@@ -1,3 +1,4 @@
+import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { mayRecoverProductAccess } from './productAccessFailure';
 import { LocalLibraryFailureView } from '@/features/local-library/LocalLibraryFailure';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -38,7 +39,8 @@ export function ProductIdentityBoundary({
           recover={() => transitions.exportRecovery()}
         />
       );
-    if (current?.changing) return <p role='status'>Finishing local changes…</p>;
+    if (current?.changing)
+      return <LoadingScreen label='Finishing local changes…' />;
     if (
       !host.localLibraryIdentity ||
       current?.allowOffline === false ||
@@ -72,7 +74,7 @@ export function ProductIdentityBoundary({
           recover={() => transitions.exportRecovery()}
         />
       ) : current?.changing ? (
-        <p role='status'>Finishing local changes…</p>
+        <LoadingScreen label='Finishing local changes…' />
       ) : (
         <ProductAccessBoundary auth={auth} unavailable={failed}>
           {children}
@@ -110,7 +112,8 @@ function OfflineLibrary({
     );
     return () => controller.abort();
   });
-  if (identity === undefined) return <p role='status'>Opening local files…</p>;
+  if (identity === undefined)
+    return <LoadingScreen label='Opening local files…' />;
   if (identity === null) return fallback;
   const context: ProductRuntimeContext = {
     kind: 'local-library',

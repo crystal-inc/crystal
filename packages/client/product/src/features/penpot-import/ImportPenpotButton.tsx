@@ -81,7 +81,8 @@ export function ImportPenpotButton({
         />
       ) : null}
       {pending ? (
-        <div className='flex flex-col gap-2'>
+        // An import's outcome: keeps a closed import menu showing it.
+        <div data-import-outcome className='flex flex-col gap-2'>
           <ImportWarningsSummary
             warnings={pending.warnings.map((w) => w.reason)}
           />

@@ -7,6 +7,7 @@ import {
 import './features/onboarding/_existingAccountRpc';
 import {
   act,
+  within,
   cleanup,
   fireEvent,
   render,
@@ -167,8 +168,9 @@ describe('ProductApp dashboard routing', () => {
 
   it.each([
     // The titlebar carries no route title any more — the sidebar's brand says
-    // whose window this is, and each page names itself in its own content.
-    ['/', 'Recents'],
+    // whose window this is, and each page names itself in its own content: the
+    // dashboard by its prompt's question.
+    ['/', /^hi\b.*what are we designing today\?/i],
     ['/projects/project-1', 'Project not found'],
   ])(
     'renders %s through the workspace dashboard shell',
@@ -195,6 +197,34 @@ describe('ProductApp dashboard routing', () => {
       expect(editorScreen).not.toHaveBeenCalled();
     },
   );
+
+  it('keeps the dashboard window mounted while moving between its pages', async () => {
+    renderProduct('/');
+    const sidebar = await screen.findByRole('navigation', {
+      name: 'Dashboard navigation',
+    });
+    for (const name of ['Recents', 'Drafts', 'Home', 'Recents']) {
+      fireEvent.click(
+        within(sidebar).getByRole('button', { name: new RegExp(`^${name}`) }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole('navigation', { name: 'Dashboard navigation' }),
+        ).toBe(sidebar),
+      );
+      expect(sidebar.isConnected).toBe(true);
+      // The same controls on every page: nothing appears or vanishes, so
+      // nothing around them moves when the page changes.
+      expect(
+        within(sidebar).getByRole('button', { name: /^New file/ }),
+      ).toBeTruthy();
+      const bar = screen.getByRole('toolbar', { name: 'Workspace actions' });
+      expect(
+        within(bar).getByRole('button', { name: 'New file' }),
+      ).toBeTruthy();
+      expect(within(bar).getByRole('button', { name: /^Import/ })).toBeTruthy();
+    }
+  });
 
   it('uses the dashboard as the default route', async () => {
     renderProduct('/');
@@ -272,15 +302,15 @@ describe('ProductApp dashboard routing', () => {
     },
   );
 
-  it('keeps native dragging in the titlebar and out of the work surface', async () => {
+  it('has no title row and claims no drag region inside the work surface', async () => {
+    // The window's top strip is dragged by the native shell (its 42px drag
+    // band skips interactive controls); the dashboard draws no titlebar.
     renderProduct('/');
 
-    const titlebar = await screen.findByRole('banner', {
-      name: 'Workspace titlebar',
-    });
+    await screen.findByRole('toolbar', { name: 'Workspace actions' });
     const surface = document.querySelector('[data-work-surface]');
 
-    expect(titlebar.querySelector('[data-tauri-drag-region]')).not.toBeNull();
+    expect(screen.queryByRole('banner')).toBeNull();
     expect(surface?.querySelector('[data-tauri-drag-region]')).toBeNull();
   });
 });

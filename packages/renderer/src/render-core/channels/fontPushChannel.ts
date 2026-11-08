@@ -2,10 +2,9 @@
 //
 // The FONT registration push channel for `RenderCoreCanvasEngine`. Font bytes
 // travel on their OWN channel (not the scene delta), so every loaded face is
-// pushed into render-core under the LIVE serializer's wire fontId, then kept in
-// sync as more faces load. Closes over a LIVE serializer getter (not a snapshot)
-// so a page-switch that re-points the serializer keeps pushing under the current
-// interned-id space.
+// pushed into render-core under the binding's wire fontId (`WireFontIds`, shared
+// by every page's serializer), then kept in sync as more faces load. A face is
+// pushed once per render-core: a page switch finds every face already resident.
 //
 // This is also the only call site of `core.registerFont`.
 // — nothing else in the package pushes font bytes into render-core. That makes
@@ -45,11 +44,16 @@ export interface FontPushChannelDeps {
 }
 
 export interface FontPushChannel {
-  /** Push every currently-registered face under the live serializer's ids. */
+  /**
+   * Push every currently-registered face under the live serializer's ids,
+   * whether or not render-core already holds it — for a render-core whose font
+   * table was lost (context restore).
+   */
   pushAll(): void;
   /**
-   * Push every already-loaded face now, then keep pushing as more faces load.
-   * Returns a disposer detaching the `onFontRegistered` listener.
+   * Push every loaded face render-core does not already hold under the same id,
+   * then keep pushing as more faces load. Returns a disposer detaching the
+   * `onFontRegistered` listener.
    */
   install(): () => void;
 }
@@ -62,9 +66,19 @@ export interface FontPushChannel {
 export function createFontPushChannel(
   deps: FontPushChannelDeps,
 ): FontPushChannel {
+  /**
+   * The bytes each render-core holds per physical face id. Render-core keeps
+   * its font table for the life of its context, and the ids are the binding's
+   * (see `WireFontIds`), so re-binding a page must not push them again: every
+   * push invalidates every text measurement taken so far. Weakly keyed by the
+   * core it describes, so a replaced core starts with nothing resident.
+   */
+  const resident = new WeakMap<RenderCoreHost, Map<number, ArrayBuffer>>();
+
   /** Push one font face's bytes under `serializer`'s wire fontId. */
   const pushFont = (
-    serializer: DeltaSerializerV2,
+    serializer: Pick<DeltaSerializerV2, 'resolveFontId' | 'resolveFontFaceId'>,
+    force: boolean,
     entry: {
       family: string;
       weight: number;
@@ -87,6 +101,13 @@ export function createFontPushChannel(
       entry.italic,
       entry.subsetTag,
     );
+    let held = resident.get(core);
+    if (!held) {
+      held = new Map();
+      resident.set(core, held);
+    }
+    if (!force && held.get(faceId) === entry.buffer) return;
+    held.set(faceId, entry.buffer);
     core.registerFont(familyId, faceId, new Uint8Array(entry.buffer), {
       weight: entry.weight,
       italic: entry.italic,
@@ -96,25 +117,28 @@ export function createFontPushChannel(
   };
 
   /** Push every face currently in the font registry under `serializer`'s ids. */
-  const pushAllFonts = (serializer: DeltaSerializerV2): void => {
-    for (const entry of getAllRegistered()) pushFont(serializer, entry);
+  const pushAllFonts = (
+    serializer: DeltaSerializerV2,
+    force: boolean,
+  ): void => {
+    for (const entry of getAllRegistered()) pushFont(serializer, force, entry);
   };
 
   return {
     pushAll(): void {
       const serializer = deps.getSerializer();
       if (!serializer) return;
-      pushAllFonts(serializer);
+      pushAllFonts(serializer, true);
     },
     install(): () => void {
-      // Push EVERY already-loaded face now (factored so the GL-restore re-push
-      // can reuse it — the fresh RenderState has an empty font pool).
+      // Push every already-loaded face render-core does not hold yet. A page
+      // switch re-installs with every face already resident and pushes nothing.
       const serializer = deps.getSerializer();
-      if (serializer) pushAllFonts(serializer);
+      if (serializer) pushAllFonts(serializer, false);
       return onFontRegistered((entry) => {
         const live = deps.getSerializer();
         if (!live) return;
-        pushFont(live, entry);
+        pushFont(live, false, entry);
         // A scene delta may already have painted this span with the fallback
         // face. Font bytes arrive on a separate channel, so their registration
         // does not dirty any scene node by itself. Hand the exact ready tuple

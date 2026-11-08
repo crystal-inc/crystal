@@ -132,10 +132,6 @@ describe('onboarding draft store', () => {
       JSON.stringify(envelope({ ...partialDraft, currentStep: 'invalid' })),
     ],
     [
-      'inapplicable company step',
-      JSON.stringify(envelope({ ...partialDraft, currentStep: 'company' })),
-    ],
-    [
       'invalid answer',
       JSON.stringify(
         envelope({
@@ -214,15 +210,11 @@ describe('onboarding draft store', () => {
     expect(createStore(storage).load(initialState)).toEqual(partialDraft);
   });
 
-  it('restores the company step when the saved answers require it', () => {
+  it('keeps a draft parked on a step that is no longer asked, so its answers survive', () => {
     const storage = createStorage();
-    const companyDraft: PendingOnboarding = {
-      ...partialDraft,
-      currentStep: 'company',
-      answers: { ...partialDraft.answers, workContext: 'company_employee' },
-    };
-    createStore(storage).save(companyDraft);
-    expect(createStore(storage).load(initialState)).toEqual(companyDraft);
+    const retired: PendingOnboarding = { ...partialDraft, currentStep: 'company' };
+    createStore(storage).save(retired);
+    expect(createStore(storage).load(initialState)).toEqual(retired);
   });
 
   it('does not access storage when constructed', () => {

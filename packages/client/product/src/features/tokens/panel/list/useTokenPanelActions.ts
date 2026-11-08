@@ -37,7 +37,9 @@ export function useTokenPanelActions() {
 
   const handleDuplicateToken = useCallback(
     async (setId: string, path: string): Promise<void> => {
-      await runNotifiedAction('duplicate Token', () => duplicateToken(setId, path));
+      await runNotifiedAction('duplicate Token', () =>
+        duplicateToken(setId, path),
+      );
     },
     [duplicateToken],
   );

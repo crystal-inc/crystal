@@ -31,6 +31,7 @@ export const EDITOR_STORAGE_KEYS = {
   inspectorWidth: 'panel:inspector:width',
   inspectorCollapsed: 'panel:inspector:collapsed',
   workSpaceWidth: 'panel:workSpace:width',
+  agentsPanelWidth: 'panel:agents:width',
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
   canvasPreferences: 'canvasPreferences',

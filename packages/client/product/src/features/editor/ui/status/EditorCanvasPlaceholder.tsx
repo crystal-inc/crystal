@@ -17,6 +17,7 @@ import {
   resolveWorkSurfaceColor,
 } from '@/shared/work-surface';
 import { LOADING_PULSE_CLASS_NAME, useLoadingPulsePhase } from './LoadingBar';
+import { LoadingTrack } from '@/shared/components/LoadingTrack';
 
 /**
  * Where the loading bar centres: the canvas OPENING when the placeholder is
@@ -48,11 +49,17 @@ const OPENING_BOX_STYLE: CSSProperties = {
 export function EditorCanvasPlaceholder({
   lifted = false,
   workspaceId,
+  canvasColor,
   className,
   style,
   children,
 }: {
   readonly lifted?: boolean;
+  /**
+   * The colour the canvas will paint when the document shows: the page's own, when the caller
+   * knows it, else the theme's default canvas — so the field never changes colour as it lifts.
+   */
+  readonly canvasColor?: string;
   /** The file being opened: the loading bar shows how far its opening has come. */
   readonly workspaceId?: string;
   readonly className?: string;
@@ -64,6 +71,8 @@ export function EditorCanvasPlaceholder({
   const phase = useLoadingPulsePhase();
   const { theme } = useTheme();
   if (gone) return null;
+  const background =
+    canvasColor ?? resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme);
   return (
     <div
       role={lifted ? undefined : 'status'}
@@ -75,14 +84,7 @@ export function EditorCanvasPlaceholder({
         lifted && 'opacity-0',
         className,
       )}
-      style={{
-        ...phase,
-        backgroundColor: resolveWorkSurfaceColor(
-          DEFAULT_WORK_SURFACE_COLOR,
-          theme,
-        ),
-        ...style,
-      }}
+      style={{ ...phase, background, ...style }}
       onTransitionEnd={(event) => {
         if (lifted && event.target === event.currentTarget) setGone(true);
       }}
@@ -95,9 +97,11 @@ export function EditorCanvasPlaceholder({
         )}
       />
       {children}
+      {/* The bar always reads over the file's picture: `isolate` keeps whatever
+          stacking the picture brings inside it, and the bar's own layer sits above. */}
       <div
         aria-hidden='true'
-        className='absolute flex items-center justify-center'
+        className='absolute z-10 flex items-center justify-center'
         style={OPENING_BOX_STYLE}
       >
         <CanvasLoadingBar workspaceId={workspaceId} />
@@ -165,16 +169,12 @@ function CanvasLoadingBar({ workspaceId }: { readonly workspaceId?: string }) {
     [workspaceId],
   );
   return (
-    <span className='relative block h-1.5 w-44 overflow-hidden rounded-full bg-foreground/10'>
-      <span
-        data-opening-shimmer=''
-        className='editor-opening-shimmer absolute inset-y-0 left-0 w-1/2 bg-linear-to-r from-transparent via-foreground/20 to-transparent'
-      />
+    <LoadingTrack>
       <span
         ref={drive}
         className='relative block h-full w-full origin-left rounded-full bg-foreground'
         style={{ transform: 'scaleX(0)' }}
       />
-    </span>
+    </LoadingTrack>
   );
 }

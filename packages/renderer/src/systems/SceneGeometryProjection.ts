@@ -1,4 +1,8 @@
 import { generateId, createCacheScope, devTrace } from '@repo/shared';
+import {
+  getAllRegistered,
+  type RegisteredFont,
+} from '../shapes/text/harfbuzzjs/fontRegistry';
 import type {
   PresenceProvider,
   NodeComponentOverride,
@@ -103,6 +107,7 @@ import {
   planGeometryWorklist,
   stableCyclePath,
   touchesPreserveGeometryDependencies,
+  type GeometryDependencyEdge,
   type GeometryDependencyGraph,
   type GeometryDependencyIndex,
   type GeometryInvalidationFact,
@@ -461,6 +466,119 @@ export function geometryInvalidationsForDirty(
   );
 }
 
+/** Pages whose settled geometry {@link SceneGeometrySystem} keeps after leaving them. */
+const SETTLED_PAGE_CAPACITY = 8;
+
+/** The same registered faces, in the same order: the same text measurements. */
+/**
+ * The same faces registered, in any order. The registry is an LRU that moves a
+ * slot to its tail on every lookup, so its order changes with every text read
+ * and says nothing about which faces render-core holds.
+ */
+function sameFonts(
+  left: readonly RegisteredFont[],
+  right: readonly RegisteredFont[],
+): boolean {
+  if (left.length !== right.length) return false;
+  const current = new Set(right);
+  return left.every((font) => current.has(font));
+}
+
+interface SettledPage {
+  readonly version: number;
+  readonly components: ComponentIndexReader;
+  /** The faces text was measured with: render-core holds exactly these. */
+  readonly fonts: readonly RegisteredFont[];
+  readonly privatePatches: ReadonlyMap<string, LocalSceneComponentPatch>;
+  readonly privateSizing: ReadonlyMap<
+    string,
+    ReturnType<typeof privateSizingModes>
+  >;
+}
+
+/** Widenings after which an incremental projection simply opens every container. */
+const MAX_DESCENT_WIDENINGS = 16;
+
+/**
+ * Which containers an incremental projection may descend into.
+ *
+ * A container's children read only its size (their layout is in its local
+ * space), its own configuration and each other. So the closure of an edit
+ * needs a container's subtree only when the container is itself invalidated,
+ * sits above an invalidated node (its allocation among the changed node's
+ * siblings moves), or ends up a different size. The first two are known before
+ * projecting; the last is observed: {@link openResized} opens every container a
+ * converged pass resized, and the projection replans and continues.
+ */
+function openContainerDescent(
+  read: GeometryReadView,
+  invalidations: readonly GeometryInvalidationFact[],
+): {
+  readonly follows: (edge: GeometryDependencyEdge) => boolean;
+  readonly openResized: (
+    read: GeometryReadView,
+    affectedIds: ReadonlySet<string>,
+    patches: SceneGeometryPlan,
+    settled: GeometryProjectionOptions['settledPatches'],
+  ) => readonly string[];
+} {
+  const open = new Set<string>();
+  let everything = false;
+  let widenings = 0;
+  for (const { nodeId } of invalidations) {
+    let current: string | null | undefined = nodeId;
+    while (current != null && !open.has(current)) {
+      open.add(current);
+      current = read.getParentId(current);
+    }
+  }
+  return {
+    follows: (edge) =>
+      everything ||
+      open.has(edge.from.nodeId) ||
+      read.getParentId(edge.to.nodeId) !== edge.from.nodeId,
+    openResized(base, affectedIds, patches, settled) {
+      if (everything) return [];
+      const opened: string[] = [];
+      for (const id of affectedIds) {
+        if (open.has(id) || base.getChildIds(id).length === 0) continue;
+        const canonical = base.getNode(id)?.components.transform;
+        const previous = settled?.get(id)?.transform;
+        const next = patches.get(id)?.transform;
+        if (
+          (next?.width ?? canonical?.width) !==
+            (previous?.width ?? canonical?.width) ||
+          (next?.height ?? canonical?.height) !==
+            (previous?.height ?? canonical?.height)
+        )
+          opened.push(id);
+      }
+      if (opened.length === 0) return opened;
+      for (const id of opened) open.add(id);
+      widenings += 1;
+      if (widenings >= MAX_DESCENT_WIDENINGS) everything = true;
+      return opened;
+    },
+  };
+}
+
+/** `read`, except that nodes outside `affectedIds` read at their settled geometry. */
+function settledOutsideRead(
+  read: GeometryReadView,
+  settled: ReadonlyMap<string, LocalSceneComponentPatch>,
+  affectedIds: ReadonlySet<string>,
+): GeometryReadView {
+  const settledRead = patchedGeometryRead(read, settled);
+  return {
+    getNode: (id) =>
+      affectedIds.has(id) ? read.getNode(id) : settledRead.getNode(id),
+    getParentId: (id) => read.getParentId(id),
+    getChildIds: (parentId) => read.getChildIds(parentId),
+    getRootIds: () => read.getRootIds(),
+    ...(read.getRevision ? { getRevision: () => read.getRevision!() } : {}),
+  };
+}
+
 function geometryGraphScope(
   read: GeometryReadView,
   seedNodeIds?: readonly string[],
@@ -734,12 +852,26 @@ export class SceneGeometryProjection {
     const dependencyGraph =
       reusableGraph ??
       buildGeometryDependencyGraph(read, compareIds, scope?.rootIds);
-    const worklist =
+    // An incremental projection descends into a container's children only once
+    // the container can change what they read. A container's children lay out
+    // in its local space from its size, so a container that was merely placed
+    // somewhere else — a sibling grew, a gap changed — leaves its whole subtree
+    // exactly as it was. The static closure follows every parent→child edge and
+    // so re-solved the entire page root for one edit (2 290 of 6 879 nodes for
+    // a `gap` change). Open containers are the invalidated nodes and their
+    // ancestors; any other container joins the moment a pass changes its size,
+    // and the fixpoint continues over the grown scope.
+    const descent =
+      options.invalidations !== undefined
+        ? openContainerDescent(read, options.invalidations)
+        : null;
+    let worklist =
       options.invalidations !== undefined
         ? planGeometryWorklist(
             dependencyGraph,
             options.invalidations,
             compareIds,
+            descent!.follows,
           )
         : options.invalidatedIds === undefined ||
             options.invalidatedIds.length === 0
@@ -756,6 +888,14 @@ export class SceneGeometryProjection {
               compareIds,
             );
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
+    // What a node this projection does not re-solve reads as: the geometry it
+    // was last settled at. The whole closure re-solved every node an edit could
+    // reach, so it never looked; a narrowed one must not read a stale canonical
+    // box for a sibling or a child it left alone.
+    const outsideRead =
+      descent !== null && options.settledPatches !== undefined
+        ? settledOutsideRead(read, options.settledPatches, affectedIds)
+        : read;
     // How far an invalidation spread: the work every later stage scales with.
     devTrace('scene-geometry.worklist', () => ({
       invalidations: options.invalidations?.length ?? null,
@@ -868,7 +1008,9 @@ export class SceneGeometryProjection {
       },
     };
 
-    for (let pass = 1; pass <= this.maxPasses; pass += 1) {
+    // Passes spent widening the descent do not count against convergence.
+    let descentPasses = 0;
+    for (let pass = 1; pass <= this.maxPasses + descentPasses; pass += 1) {
       passes = pass;
       passDiagnostics = [];
       const beforePass = patches;
@@ -911,7 +1053,7 @@ export class SceneGeometryProjection {
                 }
               : {}),
             baseRead: read,
-            read: patchedGeometryRead(read, patches),
+            read: patchedGeometryRead(outsideRead, patches),
             affectedIds,
             orderedAffectedIds: orderedAffected,
             previousContainerSizes,
@@ -1042,11 +1184,36 @@ export class SceneGeometryProjection {
         });
       }
       if (geometryPlansEqual(beforePass, patches)) {
+        const opened =
+          descent?.openResized(
+            read,
+            affectedIds,
+            patches,
+            options.settledPatches,
+          ) ?? [];
+        if (opened.length > 0) {
+          worklist = planGeometryWorklist(
+            dependencyGraph,
+            options.invalidations!,
+            compareIds,
+            descent!.follows,
+          );
+          for (const { nodeId } of worklist) affectedIds.add(nodeId);
+          orders.clear();
+          descentPasses += 1;
+          continue;
+        }
+        devTrace('scene-geometry.converged', () => ({
+          passes,
+          widenings: descentPasses,
+          nodes: affectedIds.size,
+        }));
         return {
           patches: resizedGeometryPlan(read, patches),
           passes,
           diagnostics: Object.freeze(passDiagnostics),
           stageDurations: collectStageDurations(stageMs),
+          ...(outsideRead !== read ? { solvedIds: affectedIds } : {}),
         };
       }
       const fingerprint = geometryPlanFingerprint(patches, compareIds);
@@ -1473,6 +1640,21 @@ export class SceneGeometrySystem implements EngineSystem {
   private version = -1;
   private geometryDeferred = false;
   private readonly cacheScope = createCacheScope();
+  /**
+   * The settled private geometry of pages this system left, keyed by their
+   * graph, so returning to an unchanged page does not project it again.
+   * Owner: this system; capacity: the last {@link SETTLED_PAGE_CAPACITY}
+   * pages. Valid while the page's graph version, the text resources and the
+   * component index are unchanged (any component index change empties it);
+   * cleared with the cache scope.
+   */
+  private readonly settledPages = this.cacheScope.boundedMap<
+    SceneGraphLike,
+    SettledPage
+  >(SETTLED_PAGE_CAPACITY);
+  private settledPagesUnsubscribe: (() => void) | null = null;
+  /** The version a page was restored at by the last rebind, until its first update. */
+  private restoredVersion: number | null = null;
   /** System-owned evidence for private-axis sizing transitions; refreshed on
    * causal writes/settlement, bounded by private nodes, cleared on rebind/destroy. */
   private readonly privateSizing = this.cacheScope.map<
@@ -1635,6 +1817,9 @@ export class SceneGeometrySystem implements EngineSystem {
           change.owner === null &&
           (change.kind === 'release' || change.kind === 'rebind')
         ) {
+          // The overlay is rebound before this system sees the next page:
+          // keep the page being left while its settled geometry still exists.
+          if (change.kind === 'rebind') this.rememberSettledPage();
           this.background = null;
           this.privatePatches.clear();
           this.privateSizing.clear();
@@ -1650,10 +1835,25 @@ export class SceneGeometrySystem implements EngineSystem {
     // here. Reads use the filtered view; refeeds go to the frame's flags.
     const dirty = committedDirty(frameDirty);
     const graph = this.context.state.getGraph();
-    if (graph !== this.graph) this.rebind(graph);
+    if (graph !== this.graph) this.rebind(graph, dirty);
     // Only the first update after a rebind may read through its view.
     const rebindRead = this.rebindRead.current;
     this.releaseRebindRead();
+    // A page restored settled needs no whole-scene projection for the resync
+    // its binding asked for; anything else this frame still projects.
+    const restoredVersion = this.restoredVersion;
+    this.restoredVersion = null;
+    if (
+      restoredVersion !== null &&
+      restoredVersion === graph.getVersion() &&
+      frameDirty !== undefined &&
+      !frameDirty.tokens &&
+      !frameDirty.editing &&
+      [...frameDirty.nodes].every((id) => id === ALL_SENTINEL)
+    ) {
+      this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+      return;
+    }
     // Recorded before any early return: a frame that skips projection still
     // changed these sizes for the next frame that reads them.
     if (dirty?.nodes.has(ALL_SENTINEL)) this.containerSizes = null;
@@ -1885,6 +2085,7 @@ export class SceneGeometrySystem implements EngineSystem {
                 graphGeometryRead(readGraph),
                 this.privatePatches,
               ),
+          settledPatches: this.privatePatches,
           outputTracking: outputs,
           constraintBaselines: this.pendingConstraints.read(),
           measureStages: this.measureStages,
@@ -1908,6 +2109,11 @@ export class SceneGeometrySystem implements EngineSystem {
         outgoing: this.dependencyGraph.outgoing,
         depthByNodeId: this.dependencyGraph.depthByNodeId,
         documentOrderByNodeId: this.dependencyGraph.documentOrderByNodeId,
+        ...(this.dependencyGraph.edgeSignatureByNodeId
+          ? {
+              edgeSignatureByNodeId: this.dependencyGraph.edgeSignatureByNodeId,
+            }
+          : {}),
       };
     }
     this.diagnostics = result.diagnostics;
@@ -2119,6 +2325,8 @@ export class SceneGeometrySystem implements EngineSystem {
     for (const key of outputs.evaluatedFields()) {
       const [id, field] = key.split('\0') as [string, GeometryTransformField];
       examined.add(id);
+      // Read at its settled geometry, an unchanged field IS that geometry.
+      if (result.solvedIds !== undefined && !result.solvedIds.has(id)) continue;
       const previous = next.get(id);
       if (!previous?.transform) continue;
       const transform = { ...previous.transform };
@@ -2316,6 +2524,8 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   destroy(): void {
+    this.settledPagesUnsubscribe?.();
+    this.settledPagesUnsubscribe = null;
     this.localUnsubscribe?.();
     this.localUnsubscribe = null;
     this.causalUnsubscribe?.();
@@ -2336,7 +2546,9 @@ export class SceneGeometrySystem implements EngineSystem {
     this.geometryDeferred = false;
   }
 
-  private rebind(graph: SceneGraphLike): void {
+  private rebind(graph: SceneGraphLike, dirty?: DirtyFlags): void {
+    this.rememberSettledPage();
+    this.restoredVersion = null;
     this.causalUnsubscribe?.();
     this.inputLedger.clear();
     this.pendingConstraints.clear();
@@ -2399,6 +2611,79 @@ export class SceneGeometrySystem implements EngineSystem {
     this.constraintTokens.clear();
     this.version = -1;
     this.geometryDeferred = false;
+    this.restoreSettledPage(graph, dirty);
+  }
+
+  /**
+   * Keep the page being left when it is fully settled: no owed text, no
+   * deferral, no diagnostic, every revision projected.
+   */
+  private rememberSettledPage(): void {
+    const graph = this.graph;
+    if (
+      graph === null ||
+      this.version !== graph.getVersion() ||
+      this.geometryDeferred ||
+      this.deferredTextIds.size > 0 ||
+      this.diagnostics.length > 0 ||
+      this.cacheScope.disposed
+    )
+      return;
+    const components = this.context.state.getComponentIndex?.();
+    if (components === undefined || !isComponentIndexChangeSource(components))
+      return;
+    if (this.settledPagesUnsubscribe === null)
+      this.settledPagesUnsubscribe = components.subscribeComponentIndex(() =>
+        this.settledPages.clear(),
+      );
+    this.settledPages.set(graph, {
+      version: graph.getVersion(),
+      components,
+      fonts: getAllRegistered(),
+      privatePatches: new Map(this.privatePatches),
+      privateSizing: new Map(this.privateSizing),
+    });
+  }
+
+  /**
+   * Put back what {@link rememberSettledPage} kept for `graph`, if it still
+   * holds. The restored overrides are this system's own derived-background
+   * writes, handed to the frame's later consumers exactly as a projection's
+   * outputs are: refed into `dirty` (a no-op on the whole-scene frame a page
+   * switch is), never echoed back through the LocalScene listener — an echo
+   * re-encoded every restored node in the frame after the bulk that already
+   * carried it.
+   */
+  private restoreSettledPage(graph: SceneGraphLike, dirty?: DirtyFlags): void {
+    const settled = this.settledPages.get(graph);
+    if (settled === undefined) return;
+    this.settledPages.delete(graph);
+    if (
+      settled.version !== graph.getVersion() ||
+      settled.components !== this.context.state.getComponentIndex?.() ||
+      !sameFonts(settled.fonts, getAllRegistered())
+    )
+      return;
+    this.background ??=
+      this.context.localScene?.forOwner(this.backgroundOwner, {
+        role: 'derived-background',
+      }) ?? null;
+    this.refeedingBackground = dirty !== undefined;
+    try {
+      this.background?.batch(() => {
+        for (const [id, patch] of settled.privatePatches) {
+          this.privatePatches.set(id, patch);
+          this.background!.replaceOverride(id, patch);
+        }
+      });
+    } finally {
+      this.refeedingBackground = false;
+    }
+    this.refeed(dirty, settled.privatePatches);
+    for (const [id, sizing] of settled.privateSizing)
+      this.privateSizing.set(id, sizing);
+    this.version = graph.getVersion();
+    this.restoredVersion = this.version;
   }
 
   private releaseRebindRead(): void {

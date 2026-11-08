@@ -16,6 +16,7 @@ import { createFontPushChannel } from '../channels/fontPushChannel';
 import type { ContainerLabelSource } from '../../rendering/helpers/containerLabelPresentation';
 import { ChromeProducer } from '../chrome/ChromeProducer';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
+import { WireFontIds } from '../delta/wireFontIds';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
 import { DELTA_V2_VERSION, HEADER_SIZE } from '../generated/deltaLayoutV2';
@@ -70,6 +71,14 @@ export class RenderCoreGraphBinding {
   private graph: SceneGraph | null = null;
   private context: SharedEngineContext | null = null;
   private serializer: DeltaSerializerV2 | null = null;
+  /**
+   * The font numbering every page's serializer, the font push channel and the
+   * text-metrics provider share. It outlives a page switch because render-core
+   * keeps its font table for the life of its context (see `WireFontIds`).
+   */
+  private readonly fontIds = new WireFontIds();
+  /** The render-core the current `textLayoutMetrics` provider measures through. */
+  private textLayoutMetricsCore: RenderCoreHost | null = null;
   private chromeProducer: ChromeProducer | null = null;
   private reveals: readonly SceneReveal[] = [];
   readonly sceneReveal: SceneRevealPort = {
@@ -292,6 +301,8 @@ export class RenderCoreGraphBinding {
       },
       this.assetRegistry,
       () => this.textLayoutMetrics,
+      undefined,
+      this.fontIds,
     );
     serializer.setSceneStreamFocus(() => this.nodesNearView());
     this.serializer = serializer;
@@ -309,14 +320,23 @@ export class RenderCoreGraphBinding {
       serializer,
       this.host.publishLegacyTextSources?.() ?? true,
     );
-    // Scene Geometry's text authority. Rebuilt with the serializer because the
-    // font-id space is the serializer's; cleared in `destroy` beside the
-    // read-back source, so the two seams have one lifecycle between them.
-    this.textLayoutMetrics = installTextLayoutMetricsProvider(
-      this.host.getCore(),
-      serializer,
-      this.host.publishLegacyTextSources?.() ?? true,
-    );
+    // Scene Geometry's text authority. Built once per render-core over the
+    // binding's font ids, so the measurements cached against it survive a page
+    // switch; cleared in `destroy` beside the read-back source.
+    const metricsCore = this.host.getCore();
+    if (this.textLayoutMetrics === null || metricsCore !== this.textLayoutMetricsCore) {
+      this.textLayoutMetricsCore = metricsCore;
+      this.textLayoutMetrics = installTextLayoutMetricsProvider(
+        metricsCore,
+        {
+          resolveFontId: (family, weight, italic) =>
+            this.fontIds.fontIdFor(family, weight, italic),
+        },
+        this.host.publishLegacyTextSources?.() ?? true,
+      );
+    } else if (this.host.publishLegacyTextSources?.() ?? true) {
+      setActiveTextLayoutMetricsProvider(this.textLayoutMetrics);
+    }
 
     const core = this.host.getCore();
     const resolvers = createPresenceModifierResolvers(graph, localScene, (id) =>
@@ -568,6 +588,8 @@ export class RenderCoreGraphBinding {
     }
     this.textLayoutSource = null;
     this.textLayoutMetrics = null;
+    this.textLayoutMetricsCore = null;
+    this.fontIds.dispose();
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge?.dispose();

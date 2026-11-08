@@ -4,7 +4,7 @@ use std::hash::{Hash, Hasher};
 
 use super::providers::{DecodedAssets, TextLayouts};
 use super::tiles::update_subtree_tiles;
-use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME, SETTLE_FRAMES};
+use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME};
 use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
 use crate::render::effects::requires_live_backdrop;
 use crate::render::instances::{
@@ -362,7 +362,7 @@ pub(super) fn band_snapshot_step(state: &RenderState) -> f32 {
 /// stretched snapshots and re-bake once the zoom SETTLES. Render-driven, shared by
 /// the variant + effect-leaf pre-passes.
 pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
-    state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1
+    !state.zoom_settled && state.frame_counter > 1
 }
 
 #[derive(Default)]
