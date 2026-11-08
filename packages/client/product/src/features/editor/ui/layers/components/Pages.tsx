@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { usePages, usePageActions } from '@/features/editor/core/hooks';
 import { DraggablePageRow } from './DraggablePageRow';
@@ -32,7 +33,7 @@ export function LayersPages() {
   );
 
   return (
-    <div className='flex w-full flex-col gap-0.5'>
+    <div className='flex w-full flex-col gap-0.5' {...REPLAY_PRIVATE}>
       <DragProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         {pageList.map((page) => (
           <DraggablePageRow

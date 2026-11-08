@@ -1,5 +1,9 @@
 import { trackProduct } from '@/features/product-analytics/core/productAnalytics';
 import {
+  REPLAY_MASK_TEXT_SELECTOR,
+  replayAttributeValue,
+} from './replayMasking';
+import {
   createDiagnosticDelivery,
   type DiagnosticCollectionIdentity,
 } from './diagnosticDelivery';
@@ -45,6 +49,8 @@ export interface ObservabilityConfig {
   posthogHost?: string;
   sentryDsn?: string;
   release?: string;
+  /** The environment Sentry files errors and PostHog files replays under. */
+  environment?: string;
   appOrigin?: string;
   diagnosticDatabaseName?: string;
   /** Shared backend admission; no optional supplier delivery without a verified account. */
@@ -133,6 +139,7 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
     sentry.init({
       dsn: config.sentryDsn,
       release: config.release,
+      environment: config.environment,
       defaultIntegrations: false,
       integrations: [sentry.dedupeIntegration()],
       sendClientReports: false,
@@ -159,6 +166,7 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
               config.appOrigin ??
                 globalThis.location?.origin ??
                 'tauri://localhost',
+              config.environment,
             ),
             source,
           );
@@ -241,9 +249,13 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
           captureCanvas: { recordCanvas: false },
           // Inspect raw recorder data before transport compression.
           compress_events: false,
+          // The interface shows as itself; the user's own text, field values and
+          // text-bearing attributes stay masked (see replayMasking).
           maskAllInputs: true,
-          maskTextSelector: '*',
-          maskAllElementAttributes: true,
+          maskTextSelector: REPLAY_MASK_TEXT_SELECTOR,
+          maskAllElementAttributes: false,
+          maskAttributeFn: (name: string, value: string) =>
+            replayAttributeValue(name, value),
           recordHeaders: false,
           recordBody: false,
         },
@@ -271,6 +283,7 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
           // The SDK requires the public project token after before_send. Restore only
           // this configured ingestion credential, never arbitrary captured properties.
           properties.token = config.posthogKey;
+          if (config.environment) properties.environment = config.environment;
           if (!(properties.$snapshot_data as unknown[]).length) return null;
           const safeEvent = { ...event, properties };
           const bytes = new TextEncoder().encode(

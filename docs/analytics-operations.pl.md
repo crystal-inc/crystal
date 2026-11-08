@@ -10,7 +10,7 @@ Sentry: organizacja `crystal-wc`, projekt `crystal-desktop`. Issues pokazują b�
 
 ## Zbieranie, zgody i offline
 
-Osobne, domyślnie wyłączone wybory obejmują produkt, replay, diagnostykę i natywną pamięć crasha. Nieblokujące zaproszenie prowadzi do wyboru prywatności; późniejsze zmiany są w Profile/Privacy. Edytor działa bez udostępniania danych. Nieznana zgoda blokuje zapis opcjonalnych faktów, zanim powstanie kolejka. Nie przypisujemy starej anonimowej kolejki do nowego konta.
+Wczesny dostęp: build `remote` udostępnia domyślnie, bez pytania przy starcie. Urządzenie, które jeszcze nie decydowało, zapisuje zgodę na produkt, replay i diagnostykę zwykłą ścieżką zgody (serwer ją rejestruje). W Settings → Privacy jest jeden przełącznik „Share usage data” (wszystko albo nic) i usuwanie wysłanych danych; wyłączenie zostaje zapamiętane. Natywna pamięć crasha nigdy nie jest włączana domyślnie. Przed szerszym udostępnieniem trzeba wrócić do zgody zgodnej z RODO. Edytor działa bez udostępniania danych. Nieznana zgoda blokuje zapis opcjonalnych faktów, zanim powstanie kolejka. Nie przypisujemy starej anonimowej kolejki do nowego konta.
 
 Produkt i błędy używają trwałej lokalnej kolejki z pierwotnym czasem zdarzenia, ponowieniami i deduplikacją. Zwykłe zamknięcie i chwilowo nieznana sesja wstrzymują wysyłkę. Ważne potwierdzenie wcześniejszej zgody pozwala zbierać lokalnie przez siedem dni od weryfikacji online; użycie offline nie przedłuża terminu. Powrót online weryfikuje bieżące generacje zgody przed synchronizacją. HTTP401/403 i jawne wycofanie nie są traktowane jako brak internetu. Replay i pamięć crasha nie uruchamiają się z potwierdzenia offline.
 

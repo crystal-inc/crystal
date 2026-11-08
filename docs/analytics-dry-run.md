@@ -4,7 +4,7 @@ The first rollout includes PostHog product analytics/replay and Sentry diagnosti
 
 See the [operations guide](analytics-operations.pl.md) for consent, offline delivery, provider quota handling, append-only configuration and rollout verification; the [data catalog](analytics-data-catalog.pl.md) lists collected facts and access paths.
 
-`VITE_ANALYTICS_MODE=local` is the source default. Remote builds require complete SDK configuration and current server permissions. Product, replay, diagnostics and raw crash memory have separate default-off choices. Keys alone do not authorize collection.
+`VITE_ANALYTICS_MODE=local` is the source default. Remote builds require complete SDK configuration and current server permissions. For early access a remote build shares product, replay and diagnostics by default (one Settings switch turns all of it off); raw crash memory stays off. Local builds collect nothing.
 
 The backend must include migrations077–081 and the matching private-server revision. Provider Free plans enforce their own quota limits. No manual billing window or mirrored monthly quota is configured. Standard production deployment includes a backup and health check; the existing service env is only appended to, never inspected by the configuration operation.
 

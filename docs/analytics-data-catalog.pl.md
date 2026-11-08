@@ -1,16 +1,18 @@
 # Dane analityczne Crystal
 
-Pierwsze wdrożenie obejmuje produkt, replay i błędy. Nie zbieramy raportów agenta, jego celów, kategorii, tur, wywołań narzędzi, promptów ani odpowiedzi. Pełna poprzednia implementacja jest zachowana w Git, poza aktywnym kodem.
+Pierwsze wdrożenie obejmuje produkt, replay i błędy. Z agenta zbieramy tylko przebieg tury (start, wynik, silnik, model, zamknięty kod błędu, czas) wysłanej z bieżącej sesji aplikacji. Nie zbieramy raportów agenta, jego celów, kategorii, wywołań narzędzi, promptów ani odpowiedzi. Pełna poprzednia implementacja raportowania agenta jest zachowana w Git, poza aktywnym kodem.
 
 ## Fakty produktu
 
 | Fakt                       | Co zapisujemy                                                 | Znaczenie                                                                  |
 | -------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `app.started`, `app.ready` | typ zdarzenia i wspólne metadane                              | start i osiągnięcie gotowości po zgodzie                                   |
+| `app.started`, `app.ready` | typ zdarzenia, przy `app.ready` czas od startu strony         | start i osiągnięcie gotowości po zgodzie                                   |
+| `agent.turn`               | status, silnik (`crystal`/`device`), id modelu, kod błędu, czas | tury wysłane w tej sesji; odtwarzana historia się nie liczy               |
+| `feature.used`             | zamknięta nazwa funkcji                                       | pierwsze użycie narzędzia/panelu w sesji aplikacji (adopcja, nie aktywność) |
 | `onboarding.step`          | zamknięta nazwa kroku i status                                | lejek onboardingu; nawigacja/pominięcie nie dowodzi odpowiedzi             |
 | `document.open`            | lokalny identyfikator dokumentu, status, opcjonalny czas      | udane/nieudane wejście do dokumentu                                        |
 | `work.persisted`           | dokument, operacja, identyfikator sekwencji, wersja definicji | skutecznie zapisana zmiana; bez treści dokumentu                           |
-| `output`                   | zamknięty rodzaj i status                                     | aktualnie podpięty eksport; schema import/share nie oznacza jeszcze emisji |
+| `output`                   | zamknięty rodzaj i status                                     | eksport i import nowych plików; share nie jest jeszcze emitowany          |
 | `presence`                 | ograniczony sygnał aktywności i przyrost czasu                | przybliżone użycie aplikacji, nie ciągła praca                             |
 | `error`                    | zamknięty kod i opcjonalny dokument                           | wybrane granice błędów operacji; bez testowania każdego przycisku          |
 
@@ -20,7 +22,7 @@ Zapisana zmiana dokumentu może pochodzić od człowieka, normalnego działania 
 
 ## Co dostaje PostHog
 
-Serwer przepuszcza tylko wybrane metadane: platformę, storage, pochodzenie, status, rodzaj operacji, krok onboardingu i zamknięty kod błędu. Nie eksportuje treści dokumentu ani surowych identyfikatorów jego operacji. `presence` z rzeczywistą aktywnością staje się `activity.active_day`; zapis pracy staje się `activity.value_day`. Każdy sygnał najwyżej raz na konto/dzień UTC, także między urządzeniami i po ponowieniu offline.
+Serwer przepuszcza tylko wybrane metadane: platformę, storage, pochodzenie, środowisko (`environment`), status, rodzaj operacji, krok onboardingu, zamknięty kod błędu, silnik i model agenta, nazwę funkcji oraz czas (`duration_ms`). Nie eksportuje treści dokumentu ani surowych identyfikatorów jego operacji. `presence` z rzeczywistą aktywnością staje się `activity.active_day`; zapis pracy staje się `activity.value_day`. Każdy sygnał najwyżej raz na konto/dzień UTC, także między urządzeniami i po ponowieniu offline.
 
 Panel: [Crystal product analytics](https://eu.posthog.com/project/339913/dashboard/1094915). Events/Activity pokazują przyjęte zdarzenia; Insights/Dashboards pokazują retencję i lejki; Session replay pokazuje wyłącznie dopuszczone, maskowane sesje. Stare puste raporty agenta nie oznaczają aktywnej integracji.
 

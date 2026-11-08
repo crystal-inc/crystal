@@ -1,4 +1,5 @@
 import { observeMeaningfulWork } from '@/features/product-analytics/core/observeMeaningfulWork';
+import { observeDocumentSize } from '@/features/product-analytics/core/observe';
 import {
   trackProduct,
   bindProductTracker,
@@ -140,6 +141,7 @@ export function useBootstrapWorkspace(
           documentId: workspaceId,
           status: 'succeeded',
         });
+        observeDocumentSize(boot.doc);
         dispose = () => {
           workObserver.dispose();
           devTrace('bootstrap.winner-dispose.begin', () => ({
