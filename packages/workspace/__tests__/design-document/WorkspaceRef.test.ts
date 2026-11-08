@@ -3,7 +3,7 @@ import {
   parseWorkspaceRef,
   workspaceRefKey,
   type WorkspaceRef,
-} from '../../src/doc/WorkspaceRef';
+} from '../../src/design-document/WorkspaceRef';
 
 const local: WorkspaceRef = {
   workspaceId: 'same-id',

@@ -9,7 +9,7 @@ import {
   rootSiblings,
   type PageStripGroup,
   type PageStripPage,
-} from '../../src/doc/pageStripOrder';
+} from '../../src/design-document/pageStripOrder';
 
 const page = (id: string, index: string, groupId: string | null = null): PageStripPage => ({
   id,

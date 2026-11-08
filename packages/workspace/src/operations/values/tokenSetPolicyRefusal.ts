@@ -4,7 +4,7 @@ import {
   type PropertySourceError,
   type TokenSetStatus,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import { getNodeAwareResolutionSnapshot } from './effectiveTokenSnapshot';
 
 /** The Set whose status keeps a referenced Token off layer Properties. */

@@ -1,0 +1,1 @@
+../../.oneagent/rules/shipped-client-compatibility.md

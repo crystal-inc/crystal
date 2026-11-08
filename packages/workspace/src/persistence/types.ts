@@ -30,6 +30,13 @@ export interface WorkspaceJournal {
     operationId: string;
     update: Uint8Array;
   }): Promise<WorkspaceWriteReceipt>;
+  /** One durable migration update, conditional on the exact stream we read. */
+  publishMigration(input: {
+    streamId: string;
+    operationId: string;
+    expectedSequence: string;
+    update: Uint8Array;
+  }): Promise<WorkspaceWriteReceipt>;
   checkpoint(
     streamId: string,
     throughSequence: string,

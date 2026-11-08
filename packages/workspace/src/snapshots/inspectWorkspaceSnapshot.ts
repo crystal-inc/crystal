@@ -1,10 +1,10 @@
 import * as Y from 'yjs';
-import { assertHydratedWorkspaceSchema } from '../doc/hydratedWorkspaceSchema';
+import { assertHydratedWorkspaceSchema } from '../design-document/hydratedWorkspaceSchema';
 import {
   META,
   META_WORKSPACE_ID,
   inspectHydratedRootTypes,
-} from '../doc/workspaceRoots';
+} from '../design-document/workspaceRoots';
 import {
   inspectUpdateAgainstAuthority,
   type RawWorkspaceUpdateProtectionResultV1,

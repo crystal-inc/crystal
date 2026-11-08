@@ -14,7 +14,7 @@ import {
   type BindingTarget,
 } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
-import type { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
