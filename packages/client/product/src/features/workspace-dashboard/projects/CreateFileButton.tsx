@@ -1,4 +1,8 @@
 import {
+  DASHBOARD_PRIMARY_BUTTON_CLASS,
+  DASHBOARD_PRIMARY_BUTTON_STYLE,
+} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
+import {
   CommittedWorkspaceError,
   CommittedWorkspaceRecovery,
   type ResourceOrigin,
@@ -18,9 +22,6 @@ import { ActionTile } from '../shared/ActionTile';
  * action: the same action as the bar's button, in each place's own shape.
  */
 export type NewFileAppearance = 'button' | 'row' | 'tile';
-
-/** `radius.lg` — the design's buttons. */
-const NEW_FILE_RADIUS = 8;
 
 export function NewFileButton({
   disabled,
@@ -51,8 +52,8 @@ export function NewFileButton({
     <Button
       variant='primary'
       type={submit ? 'submit' : 'button'}
-      className='h-8 gap-2 px-3 text-[13px] dark:!bg-white dark:hover:!bg-white'
-      style={{ borderRadius: NEW_FILE_RADIUS }}
+      className={DASHBOARD_PRIMARY_BUTTON_CLASS}
+      style={DASHBOARD_PRIMARY_BUTTON_STYLE}
       icon={submit ? undefined : <Plus aria-hidden='true' size={16} />}
       disabled={disabled}
       onClick={onClick}
@@ -267,9 +268,20 @@ function CreateFileInProject({
 export function PersonalFileButton({
   userId,
   appearance,
+  label,
+  name,
+  submit,
+  disabled = false,
+  onBusyChange,
 }: {
   userId: UserId;
   appearance?: NewFileAppearance;
+  label?: string;
+  /** The new file's name; without one the catalog names it. */
+  name?: string;
+  submit?: boolean;
+  disabled?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { captureNavigation } = useCatalogNavigation();
   const create = useCreateWorkspaceMutation({ kind: 'draft', userId });
@@ -279,12 +291,16 @@ export function PersonalFileButton({
     <>
       <NewFileButton
         appearance={appearance}
-        disabled={create.isPending || !!incomplete}
+        label={label}
+        submit={submit}
+        disabled={disabled || create.isPending || !!incomplete}
         onClick={() => {
           const navigate = captureNavigation();
-          create.mutate(undefined, {
+          onBusyChange?.(true);
+          create.mutate(name ? { name } : undefined, {
             onSuccess: (file) =>
               navigate({ screen: 'editor', workspaceId: file.id }),
+            onSettled: () => onBusyChange?.(false),
           });
         }}
       />

@@ -159,7 +159,7 @@ it('Free acquires device integrations before rendering a local editor', async ()
   window.history.pushState(null, '', '/settings/profile');
   fireEvent.popState(window);
   await screen.findByText('Your files are stored on this device.');
-  expect(accountRpc.get).toHaveBeenCalledTimes(1);
+  expect(accountRpc.get).toHaveBeenCalledOnce();
   expect(
     screen.getByRole('region', { name: 'Analytics privacy' }),
   ).toBeTruthy();
@@ -213,7 +213,7 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
       })),
     },
   };
-  window.history.replaceState(null, '', '/settings/profile');
+  window.history.replaceState(null, '', '/settings/agents');
   render(
     <ProductApp
       composition={{
@@ -228,12 +228,6 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
       }}
     />,
   );
-  await screen.findByText('Your files are stored on this device.');
-  expect(
-    screen.getByRole('region', { name: 'Analytics privacy' }),
-  ).toBeTruthy();
-  window.history.pushState(null, '', '/settings/agents');
-  fireEvent.popState(window);
   expect(window.location.pathname).toBe('/settings/agents');
   const agents = await screen.findByRole('region', { name: 'Agents' });
   expect(

@@ -113,9 +113,14 @@ export function createBrowserToolExecution(deps: {
       AbortSignal.timeout(25_000),
       ...(signal ? [signal] : []),
     ]);
+    let target: EditorPaneContent | null = null;
     const guard = () => {
       bounded.throwIfAborted();
       deps.assertAccess();
+      if (target && !tabs().includes(target))
+        throw new Error(
+          'unknown-view: browser tab no longer belongs to this workspace; use list',
+        );
       const anchor = editor.getMainAnchor();
       const owned = editor.tabsOwned
         ? editor.getWorkspaceKey() === workspaceKey
@@ -167,6 +172,7 @@ export function createBrowserToolExecution(deps: {
         'unknown-view: browser tab does not exist in this workspace; use list',
       );
     const owned = tab;
+    target = owned;
     const browser = owned.adapter.browser!;
     const active = AbortSignal.any([bounded, owned.adapter.signal]);
     const until = <T>(work: Promise<T>) =>
@@ -209,7 +215,12 @@ export function createBrowserToolExecution(deps: {
           }, maxWaitMs);
         done();
       });
-    if (!editor.revealSpaceView(id)) {
+    const canCaptureInPlace =
+      input.action === 'screenshot' && browser.getSession() !== null;
+    const reveal =
+      (created && editor.tabsOwned) ||
+      (!canCaptureInPlace && !page(owned).visible);
+    if (reveal && !editor.revealSpaceView(id)) {
       const pane = paneFor(owned);
       if (!pane || !isCurrentPane(pane))
         throw new Error('browser-unavailable: could not show this browser tab');

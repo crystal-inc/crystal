@@ -225,7 +225,7 @@ function ownBrowserContent(
               };
               if (runtime.session) {
                 unsubscribe?.();
-                void runtime.session.close();
+                void runtime.session.close().catch(() => {});
                 createSession(null);
               } else notify();
             },
@@ -283,7 +283,8 @@ function ownBrowserContent(
         getSnapshot().errorUrl ?? getSnapshot().url ?? requestedUrl;
       if (creationFailed) {
         unsubscribe?.();
-        void runtime.session?.close();
+        // The session snapshot already reports terminal native close failures.
+        void runtime.session?.close().catch(() => {});
         createSession(target);
       } else if (target) await runtime.session?.navigate(target);
       else await runtime.session?.reload();
@@ -307,7 +308,8 @@ function ownBrowserContent(
       listeners.clear();
       metadataScope.dispose();
       addressListeners.clear();
-      void runtime.session?.close();
+      // The session snapshot already reports terminal native close failures.
+      void runtime.session?.close().catch(() => {});
     },
   };
 }

@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import type { ProductRuntimeContext } from './features/product-access/ProductAccessProvider';
 import type { ProductAccessApi } from './features/product-access/productAccessApi';
 import type { WorkspaceDocumentService } from './features/workspace-runtime/types';
@@ -92,5 +93,8 @@ export interface ProductServices {
 export interface ProductComposition {
   screens: ProductScreens;
   auth: ProductAuthService;
-  createServices(context: ProductRuntimeContext): ProductServices;
+  createServices(
+    context: ProductRuntimeContext,
+    queryClient: QueryClient,
+  ): ProductServices;
 }

@@ -29,12 +29,19 @@ import { ProviderSignIn } from '../sign-in/ProviderSignIn';
  * A provider account needs no separate sign-up: the provider row starts the same flow sign-in
  * does, and the server creates the account on first use.
  */
-export function SignUpScreen() {
+export function SignUpScreen({
+  name: initialName,
+  email: initialEmail,
+}: {
+  /** What the form held before, handed back by check-inbox's "Change it". */
+  readonly name?: string;
+  readonly email?: string;
+} = {}) {
   const { navigate } = useNavigation();
   const { register, signInWithProvider } = useAuthActions();
   const providers = useAuthProviders();
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
+  const [email, setEmail] = useState(initialEmail ?? '');
+  const [name, setName] = useState(initialName ?? '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<AuthErrorView | null>(null);
 
@@ -46,7 +53,7 @@ export function SignUpScreen() {
     const result = await register({ email, displayName: name });
     setPending(false);
     if (result.ok) {
-      navigate({ screen: 'check-inbox', email });
+      navigate({ screen: 'check-inbox', email, name });
       return;
     }
     setError(result.error);

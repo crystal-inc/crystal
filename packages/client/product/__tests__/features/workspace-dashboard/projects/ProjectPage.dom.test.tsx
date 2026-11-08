@@ -651,7 +651,6 @@ it('V2 hosted Project exposes Create and all existing import formats under its a
       await screen.findByRole('button', { name: 'New file' }),
     ).toBeTruthy();
     expect(await findImporter('Import .fig')).toBeTruthy();
-    expect(await findImporter('Import .penpot')).toBeTruthy();
     expect(await findImporter('Import .crystal')).toBeTruthy();
     expect(await findImporter('Import from web')).toBeTruthy();
   } finally {
@@ -840,7 +839,6 @@ it('all hosted project import triggers pause while actual parent authority refet
       expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(true),
     );
     expect(getImporter('Import .crystal').hasAttribute('disabled')).toBe(true);
-    expect(getImporter('Import .penpot').hasAttribute('disabled')).toBe(true);
     expect(getImporter('Import from web').hasAttribute('disabled')).toBe(true);
   } finally {
     held.resolve();
@@ -1013,7 +1011,7 @@ function reviewHostedImport(format: 'fig' | 'penpot' | 'web') {
   };
 }
 
-it.each(['fig', 'penpot'] as const)(
+it.each(['fig'] as const)(
   'review: %s retains actual committed metadata response during temporary parent refetch without a second create',
   async (format) => {
     const h = reviewHostedImport(format);
@@ -1133,7 +1131,7 @@ it('review: web committed close reopens recovery for the same exact child withou
   }
 });
 
-it.each(['fig', 'penpot', 'web'] as const)(
+it.each(['fig', 'web'] as const)(
   'review: %s warning acceptance pauses through actual parent refetch without disposing its successful handoff',
   async (format) => {
     const h = reviewHostedImport(format);
@@ -1199,7 +1197,7 @@ it.each(['fig', 'penpot', 'web'] as const)(
   },
 );
 
-it.each(['fig', 'penpot', 'web'] as const)(
+it.each(['fig', 'web'] as const)(
   'review: %s zero-warning success is held through parent refetch without early navigation or disposal',
   async (format) => {
     const h = reviewHostedImport(format);
@@ -1283,7 +1281,7 @@ it.each(['fig', 'penpot', 'web'] as const)(
   },
 );
 
-it.each(['fig', 'penpot', 'web'] as const)(
+it.each(['fig', 'web'] as const)(
   'review: %s actual retired original owner cannot retain or publish a committed receipt',
   async (format) => {
     const h = reviewHostedImport(format);

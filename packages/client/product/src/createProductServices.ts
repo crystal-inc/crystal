@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { agentTurnIdFromModelInputId } from '@repo/api-contracts';
 import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentBytes';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
@@ -93,6 +94,7 @@ export const productAuth: ProductAuthService = {
   api: passwordAuthApi,
 };
 export function createProductServices(options: {
+  queryClient?: QueryClient;
   context: ProductRuntimeContext;
   session?: BrowserAuthSession;
   localLibraryHost?: LocalLibraryHost;
@@ -560,6 +562,7 @@ export function createProductServices(options: {
     // Free: the agent exists only on this device, for local documents. Nothing here
     // reaches the hosted API; attachments use the helper transport.
     const agent = createAgentSessionService({
+      queryClient: options.queryClient,
       draftAccountId: accountId,
       captureRequest: (documentId, libraryId) => {
         assertActive();
@@ -582,7 +585,7 @@ export function createProductServices(options: {
       agent,
       async dispose() {
         lifetime.abort(new ProductCapabilityUnavailableError());
-        agent.dispose();
+        agent.dispose(lifetime.signal.reason);
         await releaseLocalAgent();
         await common.dispose?.();
       },
@@ -670,7 +673,12 @@ export function createProductServices(options: {
     principals,
   });
   const agent = createAgentSessionService({
+    queryClient: options.queryClient,
     draftAccountId: accountId,
+    waitForDocument: async (documentId) => {
+      if (getWorkspaceOriginKind(documentId) === 'hosted')
+        await currentDocumentSync?.waitForReady(documentId);
+    },
     captureRequest: captureAgentRequest,
     ...(localAgentRequest && {
       captureOnDeviceRequest(documentId) {
@@ -746,7 +754,7 @@ export function createProductServices(options: {
       lifetime.abort(new ProductCapabilityUnavailableError());
       stopDocumentSync?.();
       agentOrigin?.scope.destroy();
-      agent.dispose();
+      agent.dispose(lifetime.signal.reason);
       await releaseLocalAgent();
       await aiExecution.dispose();
       await drainLocal();

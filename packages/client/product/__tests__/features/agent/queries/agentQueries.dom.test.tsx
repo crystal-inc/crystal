@@ -169,7 +169,9 @@ it('refreshes the visible model catalogue after installation even during an olde
           finishOld = resolve;
         }),
     );
-    const old = client.refetchQueries({ queryKey: ['agent', 'models'] });
+    const old = fake.service.queries.client.refetchQueries({
+      queryKey: ['agent', 'models'],
+    });
     await waitFor(() => expect(finishOld).toBeDefined());
     const available = {
       executionLocation: 'device' as const,
