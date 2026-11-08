@@ -16,7 +16,6 @@ import {
 export function AccountSettings() {
   const { data: profile, isLoading, error, refetch } = useProfileData();
   const [changingEmail, setChangingEmail] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   return (
     <>
       {isLoading ? (
@@ -49,6 +48,25 @@ export function AccountSettings() {
           </SettingsGroup>
         </SettingsSection>
       ) : null}
+      {changingEmail && profile ? (
+        <ChangeEmailDialog
+          currentEmail={profile.email}
+          onClose={() => {
+            setChangingEmail(false);
+            void refetch();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The last block of Settings: deleting the cloud account. */
+export function AccountDangerZone() {
+  const { data: profile, isLoading, error } = useProfileData();
+  const [deleting, setDeleting] = useState(false);
+  return (
+    <>
       <SettingsSection title='Danger zone'>
         <SettingsGroup>
           <SettingsRow
@@ -67,15 +85,6 @@ export function AccountSettings() {
           </SettingsRow>
         </SettingsGroup>
       </SettingsSection>
-      {changingEmail && profile ? (
-        <ChangeEmailDialog
-          currentEmail={profile.email}
-          onClose={() => {
-            setChangingEmail(false);
-            void refetch();
-          }}
-        />
-      ) : null}
       {deleting ? (
         <DeleteAccountDialog onClose={() => setDeleting(false)} />
       ) : null}
