@@ -1,33 +1,34 @@
-import { useState, type CSSProperties, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { Project, ProjectId, TeamId } from '@repo/workspace';
-import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { Folder, X } from '@repo/ui-kit/icons';
-import { useProjects } from '@/features/workspace-catalog';
-import { useCatalogNavigation } from '@/features/workspace-catalog';
+import { Folder } from '@repo/ui-kit/icons';
+import {
+  useCatalogNavigation,
+  useProjects,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 import { useTeams } from '@/features/teams/queries/useTeams';
-import { NewFileButton, ProjectFileButton } from '../projects/CreateFileButton';
+import {
+  NewFileButton,
+  PersonalFileButton,
+  ProjectFileButton,
+} from '../projects/CreateFileButton';
 import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
+import {
+  DASHBOARD_FIELD_CLASS,
+  DASHBOARD_FIELD_LABEL_CLASS,
+  DASHBOARD_FIELD_SURFACE_CLASS,
+  DashboardDialog,
+} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 
 /** The file a new file is named until its author says otherwise. */
 const DEFAULT_FILE_NAME = 'Untitled';
 
-/**
- * The dialog's own palette: the dashboard's design tokens (it renders in a portal, outside the
- * dashboard's scope), the raised shadow, and the input fill the shared Select reads.
- */
-const DIALOG_STYLE: CSSProperties & Record<'--panel-input-bg', string> = {
-  background: 'var(--dashboard-raised)',
-  borderRadius: 16,
-  boxShadow: 'var(--dashboard-shadow-raised)',
-  '--panel-input-bg': 'var(--dashboard-bg-app)',
-};
-
-const FIELD_CLASS =
-  'h-9 w-full rounded-[8px] bg-[var(--dashboard-bg-app)] px-3 text-[13px] leading-5 text-[var(--dashboard-text)] outline-none transition-shadow focus:ring-2 focus:ring-[var(--dashboard-text)]/20';
+/** The location value that means the author's own Drafts rather than a project. */
+const DRAFTS = 'drafts';
 
 /**
  * The project a new file goes to when its author picks none: the team's first project — the one
@@ -56,8 +57,11 @@ export function TeamFileDialog({
   const teams = useTeams();
   const projects = useProjects(teamId);
   const { navigate } = useCatalogNavigation();
+  const { identity } = useWorkspaceCatalog();
   const [name, setName] = useState(DEFAULT_FILE_NAME);
-  const [chosen, setChosen] = useState<ProjectId | null>(null);
+  const [chosen, setChosen] = useState<ProjectId | typeof DRAFTS | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const team = teams.data?.find((value) => value.id === teamId);
   const hostedTeam = team !== undefined && team.authority === 'hosted';
@@ -65,45 +69,24 @@ export function TeamFileDialog({
   const choices = (projects.data ?? []).filter(
     (value) => value.teamId === teamId && value.trashedAt === null,
   );
-  const projectId =
-    choices.find((value) => value.id === chosen)?.id ??
-    defaultProjectId(choices);
+  const drafts = chosen === DRAFTS;
+  const projectId = drafts
+    ? null
+    : (choices.find((value) => value.id === chosen)?.id ??
+      defaultProjectId(choices));
   const ready =
     !projects.isPending && !projects.isFetching && !projects.isError;
   const close = () => {
     if (!busy) onClose();
   };
   return (
-    <Dialog
-      open
-      ariaLabel='New file'
-      onClose={close}
-      closeOnOutsideClick={!busy}
-      surface='bare'
-      className='dashboard-surface w-[400px] max-w-[calc(100vw-32px)] p-5'
-      style={DIALOG_STYLE}
-    >
+    <DashboardDialog title='New file' busy={busy} onClose={onClose}>
       <form
         className='flex flex-col gap-4'
         onSubmit={(event: FormEvent) => event.preventDefault()}
       >
-        <div className='flex h-7 items-center gap-2'>
-          <h2 className='min-w-0 flex-1 text-[14px] font-semibold leading-5 tracking-[-0.01em] text-[var(--dashboard-text)]'>
-            New file
-          </h2>
-          <button
-            type='button'
-            aria-label='Close'
-            disabled={busy}
-            onClick={close}
-            className='flex size-7 items-center justify-center rounded-[6px] text-[var(--dashboard-text-tertiary)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:opacity-50'
-          >
-            <X aria-hidden='true' size={16} strokeWidth={1.5} />
-          </button>
-        </div>
-
         <label className='flex flex-col gap-2'>
-          <span className='text-[12px] font-medium leading-4 text-[var(--dashboard-text-secondary)]'>
+          <span className={DASHBOARD_FIELD_LABEL_CLASS}>
             Name
           </span>
           <input
@@ -112,20 +95,21 @@ export function TeamFileDialog({
             disabled={busy}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => setName(event.target.value)}
-            className={FIELD_CLASS}
+            className={DASHBOARD_FIELD_CLASS}
           />
         </label>
 
         <div className='flex flex-col gap-2'>
           <span
             id='new-file-project-label'
-            className='text-[12px] font-medium leading-4 text-[var(--dashboard-text-secondary)]'
+            className={DASHBOARD_FIELD_LABEL_CLASS}
           >
             Project
           </span>
           <Select
             aria-label='Project'
-            className='h-9 w-full rounded-[8px] pl-3 pr-9 text-[13px] leading-5 text-[var(--dashboard-text)]'
+            menuSurface='toolbar'
+            className={`${DASHBOARD_FIELD_SURFACE_CLASS} pl-3 pr-9`}
             leadingIcon={
               <Folder
                 aria-hidden='true'
@@ -135,16 +119,22 @@ export function TeamFileDialog({
               />
             }
             chevronSize={16}
-            options={choices.map((value) => ({
-              value: value.id,
-              label: value.name,
-            }))}
-            value={projectId ?? ''}
+            options={[
+              { value: DRAFTS, label: 'Drafts' },
+              ...(choices.length > 0 ? [{ type: 'separator' as const }] : []),
+              ...choices.map((value) => ({
+                value: value.id,
+                label: value.name,
+              })),
+            ]}
+            value={drafts ? DRAFTS : (projectId ?? '')}
             placeholder={
               projects.isPending ? 'Loading projects…' : 'No projects yet'
             }
-            disabled={!ready || busy || choices.length === 0}
-            onChange={(value) => setChosen(value as ProjectId)}
+            disabled={!ready || busy}
+            onChange={(value) =>
+              setChosen(value === DRAFTS ? DRAFTS : (value as ProjectId))
+            }
           />
           {projects.isError ? (
             <p
@@ -160,7 +150,7 @@ export function TeamFileDialog({
                 Retry
               </button>
             </p>
-          ) : ready && choices.length === 0 ? (
+          ) : ready && choices.length === 0 && !drafts ? (
             <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
               {canCreateProject
                 ? 'Create a project first, then add files inside it. '
@@ -189,7 +179,16 @@ export function TeamFileDialog({
           >
             Cancel
           </button>
-          {projectId ? (
+          {drafts ? (
+            <PersonalFileButton
+              userId={identity.userId}
+              disabled={!ready}
+              label={busy ? 'Creating…' : 'Create file'}
+              onBusyChange={setBusy}
+              name={name}
+              submit
+            />
+          ) : projectId ? (
             <ProjectFileButton
               key={projectId}
               projectId={projectId}
@@ -206,6 +205,6 @@ export function TeamFileDialog({
           )}
         </div>
       </form>
-    </Dialog>
+    </DashboardDialog>
   );
 }

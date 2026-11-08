@@ -5,7 +5,6 @@ import {
   type CrystalImporter,
 } from '@/features/crystal-file';
 import { ImportFigButton } from '@/features/figma-import';
-import { ImportPenpotButton } from '@/features/penpot-import';
 import { ImportFromWebButton } from '@/features/web-import';
 
 interface WorkspaceImportActionsProps {
@@ -27,12 +26,6 @@ export function WorkspaceImportActions({
   return (
     <>
       <ImportFigButton
-        onImported={onImported}
-        location={location}
-        origin={origin}
-        disabled={disabled}
-      />
-      <ImportPenpotButton
         onImported={onImported}
         location={location}
         origin={origin}

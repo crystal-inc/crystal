@@ -25,7 +25,14 @@ const SENT_AGAIN =
  * for it: signing in cannot help here, because an unconfirmed account has no password yet.
  * Either way the address sits in the field, so "Send again" goes where the field says.
  */
-export function CheckInboxScreen({ email }: { readonly email?: string }) {
+export function CheckInboxScreen({
+  email,
+  name,
+}: {
+  readonly email?: string;
+  /** The name sign-up was given, handed back to the form by "Change it". */
+  readonly name?: string;
+}) {
   const { navigate } = useNavigation();
   const { resendVerification } = useAuthActions();
   const [address, setAddress] = useState(email ?? '');
@@ -58,7 +65,9 @@ export function CheckInboxScreen({ email }: { readonly email?: string }) {
           autoComplete='email'
           value={address}
           onChange={setAddress}
-          disabled={status === 'sending'}
+          // The address sign-up just used is fixed here; "Change it" is the way to another.
+          // Only a cold load, which arrives without one, asks for it.
+          disabled={!!email || status === 'sending'}
         />
         {status === 'sent' ? <AuthStatus>{SENT_AGAIN}</AuthStatus> : null}
         {status === 'failed' ? (
@@ -71,7 +80,13 @@ export function CheckInboxScreen({ email }: { readonly email?: string }) {
       <AuthAltLink
         text='Wrong email?'
         action='Change it'
-        onClick={() => navigate({ screen: 'sign-up' })}
+        onClick={() =>
+          navigate({
+            screen: 'sign-up',
+            ...(name ? { name } : {}),
+            ...(email ? { email } : {}),
+          })
+        }
       />
     </AuthScreenFrame>
   );

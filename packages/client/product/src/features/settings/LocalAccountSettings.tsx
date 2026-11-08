@@ -15,8 +15,7 @@ import {
 /** Auth controls read the verified session, independently of the cloud profile service. */
 export function LocalAccountSettings() {
   const session = useSession();
-  const [changing, setChanging] = useState(false),
-    [deleting, setDeleting] = useState(false);
+  const [changing, setChanging] = useState(false);
   if (session.status !== 'authenticated')
     return (
       <p className='text-[13px] text-[var(--dashboard-text-tertiary)]'>
@@ -45,6 +44,23 @@ export function LocalAccountSettings() {
           </SettingsRow>
         </SettingsGroup>
       </SettingsSection>
+      {changing ? (
+        <ChangeEmailDialog
+          currentEmail={session.principal.email}
+          onClose={() => setChanging(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The last block of Settings: deleting the account, whose files stay on this device. */
+export function LocalAccountDangerZone() {
+  const session = useSession();
+  const [deleting, setDeleting] = useState(false);
+  if (session.status !== 'authenticated') return null;
+  return (
+    <>
       <SettingsSection title='Danger zone'>
         <SettingsGroup>
           <SettingsRow
@@ -62,12 +78,6 @@ export function LocalAccountSettings() {
           </SettingsRow>
         </SettingsGroup>
       </SettingsSection>
-      {changing ? (
-        <ChangeEmailDialog
-          currentEmail={session.principal.email}
-          onClose={() => setChanging(false)}
-        />
-      ) : null}
       {deleting ? (
         <DeleteAccountDialog onClose={() => setDeleting(false)} />
       ) : null}
