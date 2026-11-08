@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { observeFeature } from '@/features/product-analytics/core/observe';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { ToolId } from '@/features/editor/core/types/tools';
 import { useEditingStore } from './editing';
@@ -53,7 +54,10 @@ export const useToolStore = create<ToolState>((set, get) => ({
     if (!toolChanged && state.pendingDrop === null) return;
     if (toolChanged) {
       exitActiveTextEditing();
-      if (tool !== 'move') useSelectionStore.getState().setHovered(null);
+      if (tool !== 'move') {
+        useSelectionStore.getState().setHovered(null);
+        observeFeature(`tool.${tool}`);
+      }
     }
     set({ activeTool: tool, pendingDrop: null });
   },
@@ -65,7 +69,10 @@ export const useToolStore = create<ToolState>((set, get) => ({
     if (!toolChanged && state.pendingDrop === null) return;
     if (toolChanged) {
       exitActiveTextEditing();
-      if (tool !== 'move') useSelectionStore.getState().setHovered(null);
+      if (tool !== 'move') {
+        useSelectionStore.getState().setHovered(null);
+        observeFeature(`tool.${tool}`);
+      }
     }
     set((state) => ({
       activeTool: tool,

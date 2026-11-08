@@ -6,6 +6,7 @@ export interface SafeDiagnostic {
   platform: 'javascript';
   level: 'error';
   release?: string;
+  environment?: string;
   user?: { id: string };
   exception?: {
     values: {
@@ -59,6 +60,7 @@ export function redactDiagnostic(
   input: unknown,
   release: string | undefined,
   appOrigin: string,
+  environment?: string,
 ): SafeDiagnostic {
   const event = record(input);
   const exception = record(event.exception);
@@ -88,6 +90,7 @@ export function redactDiagnostic(
     platform: 'javascript',
     level: 'error',
     ...(release ? { release: release.slice(0, 128) } : {}),
+    ...(environment ? { environment: environment.slice(0, 64) } : {}),
     ...(typeof user.id === 'string' && user.id.length <= 512
       ? { user: { id: user.id } }
       : {}),

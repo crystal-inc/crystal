@@ -1,15 +1,78 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
+import { AgentTurnFailureCodeSchema } from '../agent/contract';
 import { AppUsageEventSchema } from '../app-usage/contract';
 
 const id = z.string().min(1).max(512);
 const duration = z.number().int().min(0).max(86_400_000);
 const status = z.enum(['started', 'succeeded', 'failed', 'cancelled']);
+/** A model's catalog id: a short slug, never free text. */
+const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,79}$/);
+/** A tool's name or a failure code: a short slug, never free text. */
+const slug = z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/);
+const count = z.number().int().min(0).max(10_000_000);
+/** Features whose first use in an app session is counted (adoption, not activity). */
+export const ANALYTICS_FEATURES = [
+  'tool.frame',
+  'tool.shapes',
+  'tool.pen',
+  'tool.text',
+  'tool.comment',
+  'tool.components',
+  'agent.panel',
+  'tokens.panel',
+  'focus-mode',
+  'browser',
+] as const;
 export const AnalyticsDataSchema = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('presence'), usage: AppUsageEventSchema })
     .strict(),
-  z.object({ type: z.enum(['app.started', 'app.ready']) }).strict(),
+  z
+    .object({
+      type: z.enum(['app.started', 'app.ready']),
+      /** Since the page started loading. */
+      durationMs: duration.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('agent.turn'),
+      status: z.enum(['started', 'succeeded', 'failed', 'cancelled', 'paused']),
+      engine: z.enum(['crystal', 'device']),
+      model: modelId.optional(),
+      failure: AgentTurnFailureCodeSchema.optional(),
+      durationMs: duration.optional(),
+      /** Tool calls the turn finished, and how many of them failed (at its end). */
+      toolCalls: count.optional(),
+      toolFailures: count.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('agent.tool'),
+      status: z.literal('failed'),
+      engine: z.enum(['crystal', 'device']),
+      tool: slug,
+      code: slug,
+    })
+    .strict(),
+  z
+    .object({
+      /** A document's size once it is open: pages, and nodes on the pages loaded so far. */
+      type: z.literal('document.size'),
+      pages: count,
+      measuredPages: count,
+      nodes: count,
+      maxPageNodes: count,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('feature.used'),
+      feature: z.enum(ANALYTICS_FEATURES),
+    })
+    .strict(),
   z
     .object({
       type: z.literal('onboarding.step'),

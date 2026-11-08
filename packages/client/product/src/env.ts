@@ -24,6 +24,12 @@ export const env = createEnv({
   client: {
     // Local dry-run is the default. No telemetry network without an explicit opt-in.
     VITE_ANALYTICS_MODE: z.enum(['local', 'remote']).default('local'),
+    // The environment Sentry and PostHog file this build's data under. Unset, a dev server says
+    // `development` and a build `production` (see `analyticsEnvironment`).
+    VITE_ANALYTICS_ENVIRONMENT: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/)
+      .optional(),
     VITE_POSTHOG_KEY: z.string().optional(),
     VITE_POSTHOG_HOST: z.string().url().optional(),
     VITE_SENTRY_DSN: z.string().url().optional(),
@@ -45,3 +51,8 @@ export const env = createEnv({
 });
 
 export type Env = typeof env;
+
+/** Where this build's analytics are filed: explicit, else `development` under a dev server. */
+export const analyticsEnvironment: string =
+  env.VITE_ANALYTICS_ENVIRONMENT ??
+  (import.meta.env.DEV ? 'development' : 'production');

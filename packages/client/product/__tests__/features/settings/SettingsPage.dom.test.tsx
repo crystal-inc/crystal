@@ -60,14 +60,13 @@ it.each(identities)(
         .closest('[data-settings-section]')
         ?.getAttribute('data-settings-section'),
     ).toBe('profile');
-    const choices = within(privacy).getAllByRole('checkbox');
-    expect(choices).toHaveLength(4);
-    for (const choice of choices) {
-      expect(choice).toHaveProperty('checked', false);
-      expect(choice).toHaveProperty('disabled', true);
-    }
+    const share = within(privacy).getByRole('switch', {
+      name: 'Share usage data',
+    });
+    expect(share.getAttribute('aria-checked')).toBe('false');
+    expect(share).toHaveProperty('disabled', true);
     expect(
-      within(privacy).getByRole('button', { name: 'Request history removal' }),
+      within(privacy).getByRole('button', { name: 'Delete data' }),
     ).toBeTruthy();
   },
 );
