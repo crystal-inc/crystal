@@ -13,8 +13,9 @@ owners listed in [the compatibility guide](../../../../docs/compatibility/README
    when the new field itself looks additive. Complete the compatibility strategy
    before enabling a hosted upgrade.
 2. Add an immutable step under its format owner, for example
-   `yjs/006_add_canvas_unit.ts` or `compact/006_add_canvas_unit.ts`. Create that
-   directory with its first real step. Name the file after the **target** version;
+   `yjs/006_add_canvas_unit.ts` or `compact/006_add_canvas_unit.ts`. These format
+   directories are kept in Git with `.gitkeep` until their first real step.
+   Replace that placeholder when adding the step. Name the file after the **target** version;
    use a stable, descriptive ID. Keep historical types and literal defaults in
    that step, independent of current model factories.
 3. Export a `DocumentMigration` with adjacent `fromVersion`/`toVersion`. Append it
