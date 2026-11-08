@@ -1,4 +1,5 @@
 import { createCacheScope } from '@repo/shared';
+import { observeFeature } from '@/features/product-analytics/core/observe';
 import {
   requestTabShortcut,
   requestCloseTab,
@@ -325,6 +326,7 @@ export function createBrowserContent(
     codeProject?: { id: string; name: string };
   } = {},
 ): EditorPaneContent | null {
+  observeFeature('browser');
   const viewId = options.viewId ?? crypto.randomUUID();
   return restoreBrowserContent(
     {

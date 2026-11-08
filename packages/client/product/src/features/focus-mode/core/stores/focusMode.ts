@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { observeFeature } from '@/features/product-analytics/core/observe';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
   getCurrentDoc,
@@ -40,13 +41,15 @@ export function createFocusModeStore(getDocument: () => WorkspaceDoc | null) {
     device: 'full',
     customWidth: null,
     history: [],
-    enter: (frameId) =>
+    enter: (frameId) => {
+      observeFeature('focus-mode');
       set({
         frameId,
         history: [],
         device: preferredDevice(getDocument()),
         customWidth: null,
-      }),
+      });
+    },
     // The device stays: it is the reader's choice, not part of the session.
     exit: () => set({ frameId: null, history: [], customWidth: null }),
     navigate: (frameId) => {

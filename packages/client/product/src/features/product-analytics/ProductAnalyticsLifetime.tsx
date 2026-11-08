@@ -36,7 +36,10 @@ function ConsentedAccountPresence({
   const track = bindAccountProductTracker(accountId, { storage });
   useMountEffect(() => {
     bindAnalyticsAccount(accountId, storage);
-    track({ type: 'app.ready' });
+    track({
+      type: 'app.ready',
+      durationMs: Math.min(86_400_000, Math.round(performance.now())),
+    });
   });
   return (
     <AccountUsageReporter
