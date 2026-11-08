@@ -1,4 +1,5 @@
 import { useNavigation as useRootNavigation } from '@/navigation/RouterProvider';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { LocalLibraryEntry } from '@/features/product-access/LocalLibraryEntry';
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
@@ -338,19 +339,25 @@ function ProjectRows({
           No projects yet
         </p>
       ) : null}
-      {visible.map((project) => (
-        <SidebarNavRow
-          key={project.id}
-          icon={<Folder aria-hidden='true' size={16} strokeWidth={1.5} />}
-          label={project.name}
-          active={route.screen === 'project' && route.projectId === project.id}
-          onClick={() =>
-            local
-              ? selection.selectProject(teamId, project.id)
-              : navigate({ screen: 'project', projectId: project.id })
-          }
-        />
-      ))}
+      {visible.length > 0 ? (
+        <div className='contents' {...REPLAY_PRIVATE}>
+          {visible.map((project) => (
+            <SidebarNavRow
+              key={project.id}
+              icon={<Folder aria-hidden='true' size={16} strokeWidth={1.5} />}
+              label={project.name}
+              active={
+                route.screen === 'project' && route.projectId === project.id
+              }
+              onClick={() =>
+                local
+                  ? selection.selectProject(teamId, project.id)
+                  : navigate({ screen: 'project', projectId: project.id })
+              }
+            />
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }

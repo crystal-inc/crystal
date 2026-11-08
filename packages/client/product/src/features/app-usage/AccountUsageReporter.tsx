@@ -3,6 +3,7 @@ import type {
   AppUsageAcknowledgement,
   AppUsageRecord,
   UsageSurface,
+  AppUsageEvent,
 } from '@repo/api-contracts';
 import { ORPCError } from '@orpc/client';
 import { apiClient } from '@/shared/api/client';
@@ -12,12 +13,14 @@ import { createUsageTracker } from './core/usageTracker';
 /** Mount once per authenticated account, outside the onboarding gate. */
 export function AccountUsageReporter({
   getSurface,
+  emit,
   isCurrentAccount,
   record = apiClient.appUsage.record,
   subscribeSurfaceChanges,
 }: {
   /** Stable external-state readers for this account's mounted lifetime. */
   getSurface: () => UsageSurface;
+  emit?: (event: AppUsageEvent) => boolean;
   isCurrentAccount: () => boolean;
   record?: (input: AppUsageRecord) => Promise<AppUsageAcknowledgement>;
   subscribeSurfaceChanges?: (listener: () => void) => () => void;
@@ -37,7 +40,7 @@ export function AccountUsageReporter({
       occurredAt: () => new Date().toISOString(),
       uuid: () => crypto.randomUUID(),
       readSurface: getSurface,
-      emit: (event) => queue.push(event),
+      emit: emit ?? ((event) => queue.push(event)),
     });
     const foreground = () =>
       document.visibilityState === 'visible' && document.hasFocus();

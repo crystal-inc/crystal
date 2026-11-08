@@ -14,6 +14,7 @@ describe('public API contract', () => {
       'localAi',
       'notifications',
       'onboarding',
+      'productAnalytics',
       'profile',
       'sharing',
       'teams',

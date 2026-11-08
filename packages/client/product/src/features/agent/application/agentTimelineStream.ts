@@ -4,6 +4,7 @@ import type {
 } from '@repo/api-contracts';
 import { devTrace } from '@repo/shared';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import { consumeStream } from './eventStreamIteration';
 import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvent,
@@ -344,7 +345,7 @@ export function createAgentTimelineStream(input: {
           controller.signal,
         );
         setConnection('live');
-        for await (const event of events) {
+        await consumeStream(events, (event) => {
           if ('kind' in event) {
             // The `caught-up` control item; a `stream.ready` on this connection may already have certified it.
             if (!caughtUp) markCaughtUp(now());
@@ -354,7 +355,7 @@ export function createAgentTimelineStream(input: {
             // Replayed/control items only prove transport opened; new progress rearms retries.
             if (snapshot.timeline.lastSeq > previousSeq) failures = 0;
           }
-        }
+        });
       } catch (error) {
         if (controller.signal.aborted) return;
         const code = orpcErrorCode(error);

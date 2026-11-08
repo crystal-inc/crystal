@@ -1,3 +1,9 @@
+import { observeMeaningfulWork } from '@/features/product-analytics/core/observeMeaningfulWork';
+import { observeDocumentSize } from '@/features/product-analytics/core/observe';
+import {
+  trackProduct,
+  bindProductTracker,
+} from '@/features/product-analytics/core/productAnalytics';
 import { useOptionalWorkspaceDocumentBinding } from './WorkspaceDocContext';
 /**
  * Attach the editor runtime to a `WorkspaceDoc` for a given workspace id:
@@ -88,6 +94,11 @@ export function useBootstrapWorkspace(
 
   useMountEffect(() => {
     const bootAttemptId = devTraceId('bootstrap');
+    trackProduct({
+      type: 'document.open',
+      documentId: workspaceId,
+      status: 'started',
+    });
     let cancelled = false;
     let dispose: (() => void) | null = null;
     const bootstrapController = new AbortController();
@@ -119,7 +130,20 @@ export function useBootstrapWorkspace(
           boot.doc,
           boot.surface.signal,
         );
+        const recordWork = bindProductTracker({
+          storage: binding?.ref.origin.kind === 'local' ? 'local' : 'hosted',
+        });
+        const workObserver = observeMeaningfulWork(boot.doc, recordWork, {
+          accountId: binding?.ref.origin.accountId,
+        });
+        trackProduct({
+          type: 'document.open',
+          documentId: workspaceId,
+          status: 'succeeded',
+        });
+        observeDocumentSize(boot.doc);
         dispose = () => {
+          workObserver.dispose();
           devTrace('bootstrap.winner-dispose.begin', () => ({
             bootAttemptId,
             doc: devTraceObjectId(boot.doc, 'doc'),
@@ -157,6 +181,18 @@ export function useBootstrapWorkspace(
           error: err,
         }));
         console.error('[useBootstrapWorkspace] boot failed', err);
+        if (!cancelled) {
+          trackProduct({
+            type: 'document.open',
+            documentId: workspaceId,
+            status: 'failed',
+          });
+          trackProduct({
+            type: 'error',
+            code: 'document-open',
+            documentId: workspaceId,
+          });
+        }
         if (!cancelled) {
           setResult({
             state: 'error',

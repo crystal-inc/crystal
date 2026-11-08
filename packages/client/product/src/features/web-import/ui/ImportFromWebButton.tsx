@@ -1,4 +1,3 @@
-import { useProductCapability } from '@/features/product-access/useProductAccess';
 import {
   CommittedWorkspaceRecovery,
   type ResourceOrigin,
@@ -16,14 +15,27 @@ import {
  */
 import { useState, type ReactNode } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { Globe, Loader2, X } from '@repo/ui-kit/icons';
+import { Globe, Loader2 } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useMountEffect } from '@repo/shared/react';
-import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import {
+  SURFACE_BUTTON_CLASS,
+  SURFACE_BUTTON_STYLE,
+} from '@/shared/app-shell/controls/surfaceButton';
+import {
+  DASHBOARD_FIELD_CLASS,
+  DASHBOARD_FIELD_LABEL_CLASS,
+  DASHBOARD_PRIMARY_BUTTON_CLASS,
+  DASHBOARD_PRIMARY_BUTTON_STYLE,
+  DashboardDialog,
+} from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import type { WorkspaceLocation } from '@repo/workspace';
-import { useImportWebPageMutation } from '../mutations/useImportWebPageMutation';
+import {
+  useImportWebPageMutation,
+  useWebImportAvailable,
+} from '../mutations/useImportWebPageMutation';
 
 interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
@@ -57,7 +69,7 @@ function CaptureStatus() {
     return () => clearInterval(id);
   });
   return (
-    <div className='flex items-center gap-2 text-section-label text-[var(--foreground-muted)]'>
+    <div className='flex items-center gap-2 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
       <Loader2 size={13} className='animate-spin' />
       <span>{CAPTURE_STATUS_MESSAGES[index]}</span>
     </div>
@@ -65,7 +77,7 @@ function CaptureStatus() {
 }
 
 export function ImportFromWebButton(props: ImportFromWebButtonProps) {
-  return useProductCapability('server-capture') ? (
+  return useWebImportAvailable() ? (
     <AvailableImportFromWebButton {...props} />
   ) : null;
 }
@@ -119,111 +131,112 @@ function AvailableImportFromWebButton({
         {children}
       </Button>
 
-      <Dialog
-        open={open}
-        onClose={handleClose}
-        ariaLabel='Import from website'
-        closeOnOutsideClick
-        className='w-[440px] max-w-[calc(100vw-2rem)] p-0'
-      >
-        <div className='flex items-center justify-between px-5 py-4 border-b border-[var(--panel-separator)]'>
-          <div className='flex flex-col gap-0.5'>
-            <span className='text-title font-semibold text-[var(--foreground)]'>
-              Import from website
-            </span>
-            <span className='text-label text-[var(--foreground-muted)]'>
-              Turn any live page into an editable design.
-            </span>
-          </div>
-          <button
-            type='button'
-            onClick={handleClose}
-            disabled={importing}
-            aria-label='Close'
-            className='p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors disabled:opacity-40'
+      {open ? (
+        <DashboardDialog
+          title='Import from website'
+          description='Turn any live page into an editable design.'
+          busy={importing}
+          onClose={handleClose}
+        >
+          <form
+            className='flex flex-col gap-4'
+            onSubmit={(event) => event.preventDefault()}
           >
-            <X size={15} />
-          </button>
-        </div>
-
-        <div className='flex flex-col gap-3 px-5 py-4'>
-          {!pending && (
-            <div className='relative'>
-              <Globe
-                size={15}
-                className='absolute left-3 top-1/2 -translate-y-1/2 text-[var(--foreground-muted)] pointer-events-none'
-              />
-              <input
-                type='url'
-                autoFocus
-                value={url}
-                disabled={importing}
-                onChange={(e) => setUrl(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleImport();
-                }}
-                placeholder='stripe.com'
-                aria-label='Website URL'
-                className='h-10 w-full pl-9 pr-3 rounded-lg text-title bg-[var(--panel-input-bg)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] border border-transparent outline-none focus:border-foreground transition-colors disabled:opacity-50'
-              />
-            </div>
-          )}
-
-          {importing && <CaptureStatus />}
-
-          {incomplete ? (
-            <CommittedWorkspaceRecovery
-              error={incomplete}
-              anotherLabel='Import another file'
-              onAnother={another}
-            />
-          ) : null}
-          {error && !incomplete && (
-            <InlineNotice appearance='surface' severity='error'>
-              {error}
-            </InlineNotice>
-          )}
-
-          {pending && <ImportWarningsSummary warnings={pending.warnings} />}
-        </div>
-
-        <div className='flex items-center justify-end gap-2 px-5 py-4 border-t border-[var(--panel-separator)]'>
-          {/* The shared Button for all three, so the dialog's actions carry the
-              same black, radius and height as every other action in the product
-              instead of restating a taller, rounder, blue set of their own. */}
-          <Button variant='ghost' onClick={handleClose} disabled={importing}>
-            Cancel
-          </Button>
-          {pending ? (
-            <Button
-              variant='primary'
-              disabled={disabled}
-              onClick={openPendingImport}
-            >
-              Open file
-            </Button>
-          ) : (
-            <Button
-              variant='primary'
-              icon={
-                importing ? (
-                  <Loader2
+            {!pending ? (
+              <label className='flex flex-col gap-2'>
+                <span className={DASHBOARD_FIELD_LABEL_CLASS}>Website</span>
+                <span className='relative flex'>
+                  <Globe
                     aria-hidden='true'
-                    size={12}
-                    className='animate-spin'
+                    size={16}
+                    strokeWidth={1.5}
+                    className='pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dashboard-text-tertiary)]'
                   />
-                ) : undefined
-              }
-              onClick={() => void handleImport()}
-              disabled={
-                disabled || importing || !!incomplete || url.trim().length === 0
-              }
-            >
-              {importing ? 'Importing…' : 'Import'}
-            </Button>
-          )}
-        </div>
-      </Dialog>
+                  <input
+                    type='url'
+                    autoFocus
+                    value={url}
+                    disabled={importing}
+                    onChange={(event) => setUrl(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void handleImport();
+                    }}
+                    placeholder='stripe.com'
+                    aria-label='Website URL'
+                    className={`${DASHBOARD_FIELD_CLASS} pl-9`}
+                  />
+                </span>
+              </label>
+            ) : null}
+
+            {importing ? <CaptureStatus /> : null}
+
+            {incomplete ? (
+              <CommittedWorkspaceRecovery
+                error={incomplete}
+                anotherLabel='Import another file'
+                onAnother={another}
+              />
+            ) : null}
+            {error && !incomplete ? (
+              <InlineNotice appearance='surface' severity='error'>
+                {error}
+              </InlineNotice>
+            ) : null}
+
+            {pending ? (
+              <ImportWarningsSummary warnings={pending.warnings} />
+            ) : null}
+
+            <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
+              <button
+                type='button'
+                disabled={importing}
+                onClick={handleClose}
+                className={SURFACE_BUTTON_CLASS}
+                style={SURFACE_BUTTON_STYLE}
+              >
+                Cancel
+              </button>
+              {pending ? (
+                <Button
+                  variant='primary'
+                  className={DASHBOARD_PRIMARY_BUTTON_CLASS}
+                  style={DASHBOARD_PRIMARY_BUTTON_STYLE}
+                  disabled={disabled}
+                  onClick={openPendingImport}
+                >
+                  Open file
+                </Button>
+              ) : (
+                <Button
+                  variant='primary'
+                  className={DASHBOARD_PRIMARY_BUTTON_CLASS}
+                  style={DASHBOARD_PRIMARY_BUTTON_STYLE}
+                  onClick={() => void handleImport()}
+                  icon={
+                    importing ? (
+                      <Loader2
+                        aria-hidden='true'
+                        size={12}
+                        className='animate-spin'
+                      />
+                    ) : undefined
+                  }
+                  disabled={
+                    disabled ||
+                    importing ||
+                    !!incomplete ||
+                    url.trim().length === 0
+                  }
+                >
+                  {importing ? 'Importing…' : 'Import'}
+                </Button>
+              )}
+            </div>
+          </form>
+        </DashboardDialog>
+      ) : null}
     </>
   );
 }

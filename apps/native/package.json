@@ -10,7 +10,7 @@
     "dev:macos": "vite",
     "predev:ios": "pnpm prepare:wasm",
     "dev:ios": "vite",
-    "native": "node --import tsx scripts/build/native.ts",
+    "native": "node --env-file-if-exists=.env.local --import tsx scripts/build/native.ts",
     "prepare:local-ai": "node --import tsx scripts/build/localAi.ts",
     "dev:native": "pnpm native dev",
     "build:native": "pnpm build:macos",

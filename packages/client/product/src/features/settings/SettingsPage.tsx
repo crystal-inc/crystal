@@ -1,5 +1,9 @@
 import { useCallback, type ReactNode } from 'react';
-import { LocalAccountSettings } from './LocalAccountSettings';
+import { AnalyticsPrivacySettings } from './AnalyticsPrivacySettings';
+import {
+  LocalAccountDangerZone,
+  LocalAccountSettings,
+} from './LocalAccountSettings';
 import {
   useDeviceAgentAvailable,
   useProductCapability,
@@ -9,7 +13,7 @@ import { useNavigation } from '@/navigation/RouterProvider';
 import type { SettingsSection, SettingsReturnRoute } from '@/navigation/routes';
 import { DashboardBackButton } from '@/shared/app-shell/controls/DashboardBackButton';
 import { AppearanceSettings } from './AppearanceSettings';
-import { AccountSettings } from './AccountSettings';
+import { AccountDangerZone, AccountSettings } from './AccountSettings';
 import { AgentsSettings } from './AgentsSettings';
 
 /** The tray's bar in Settings: the way back, and the page's name. */
@@ -41,15 +45,17 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
       <div className='flex flex-col gap-8' data-settings-section='profile'>
         {cloud ? <ProfileScreen /> : null}
         {cloud ? <AccountSettings /> : <LocalAccountSettings />}
-      </div>
-      <div data-settings-section='appearance'>
-        <AppearanceSettings />
+        <AnalyticsPrivacySettings />
       </div>
       {agents ? (
         <div data-settings-section='agents'>
           <AgentsSettings />
         </div>
       ) : null}
+      <div data-settings-section='appearance'>
+        <AppearanceSettings />
+      </div>
+      <div>{cloud ? <AccountDangerZone /> : <LocalAccountDangerZone />}</div>
     </SettingsColumn>
   );
 }
