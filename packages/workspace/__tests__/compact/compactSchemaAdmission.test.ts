@@ -1,3 +1,4 @@
+import { writeHistoricalCompactSource } from '../persistence/_compactStoredSource';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CompactDocument } from '@repo/engine/compact';
 import {
@@ -42,8 +43,10 @@ it('rejects a future compact schema before transport and retains its persisted p
   ];
   const database = compactWorkspaceDbName(workspaceDbName(workspaceId));
   const source = await CompactPersistence.open(database);
-  source.persistence.seedCommitted(snapshot, state.headSeq, 'future-version');
-  source.persistence.recordPending(pending);
+  await writeHistoricalCompactSource(database, {
+    committed: { snapshot, headSeq: state.headSeq, revision: 'future-version' },
+    pending,
+  });
   await source.persistence.destroy();
 
   const destroy = vi.spyOn(CompactDocument.prototype, 'destroy');
