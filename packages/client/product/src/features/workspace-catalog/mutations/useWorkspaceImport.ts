@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { observeProduct } from '@/features/product-analytics/core/observe';
 import { useMutation } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceLocation } from '@repo/workspace';
@@ -288,6 +289,7 @@ export function useWorkspaceImport<Input, Imported extends Result>({
       attempt.assertOwned();
       if (owner.current.disabled) throw new ImportPausedError();
       const result = await mutation.mutateAsync({ attempt, input });
+      observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
       if (!owns(attempt)) {
         result.dispose();
         return;
@@ -297,6 +299,8 @@ export function useWorkspaceImport<Input, Imported extends Result>({
       if (result.warnings.length || owner.current.disabled) setPending(result);
       else accept();
     } catch (failure) {
+      if (!(failure instanceof ImportPausedError))
+        observeProduct({ type: 'output', kind: 'import', status: 'failed' });
       failed(attempt, failure);
     } finally {
       if (alive.current && attempt.token === generation.current) {

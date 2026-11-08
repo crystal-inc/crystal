@@ -1,4 +1,3 @@
-import { AnalyticsPrivacyInvitation } from '@/features/analytics-privacy/AnalyticsPrivacyInvitation';
 import {
   ProductAnalyticsLifetime,
   AnalyticsAccountPresence,
@@ -965,7 +964,6 @@ function MountedProduct({
           accountId={accountId}
         />
       ) : null}
-      <AnalyticsPrivacyInvitation accountId={accountId} />
       <AnalyticsAccountPresence
         key={`${accountId}:${full ? 'hosted' : 'local'}`}
         accountId={accountId}

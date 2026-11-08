@@ -1,4 +1,5 @@
 import type { CSSProperties, RefObject } from 'react';
+import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { Comment, Compose, PanelRight, X } from '@repo/ui-kit/icons';
 import {
   CONTROL_HEIGHT,
@@ -73,6 +74,7 @@ function AgentsListContent() {
   return (
     <nav
       aria-label='Chats'
+      {...REPLAY_PRIVATE}
       className='dashboard-surface pointer-events-auto flex min-h-0 shrink-0 flex-col gap-1 bg-app-shell pr-3 pb-3 pl-1.5'
       style={{
         width: AGENTS_LIST_WIDTH,
