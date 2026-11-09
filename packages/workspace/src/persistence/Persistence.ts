@@ -12,6 +12,9 @@ import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { CustomValueStore } from './CustomValueStore';
 import { holdWorkspaceDatabase } from './databaseLock';
+import { needsYjsWorkspaceUpgrade } from '../migrations/prepareYjsWorkspaceUpgrade';
+import { upgradeIndexeddbWorkspace } from './migrations/indexeddb/upgradeIndexeddbWorkspace';
+import { META, META_WORKSPACE_ID } from '../design-document/workspaceRoots';
 
 export class WorkspaceDatabaseAlreadyExistsError extends Error {
   readonly code = 'WorkspaceDatabaseAlreadyExists' as const;
@@ -93,16 +96,49 @@ export class Persistence {
 
   constructor(dbName: string, ydoc: Y.Doc) {
     this.releaseDatabase = holdWorkspaceDatabase(dbName);
-    const owner = registerBrowserPersistenceOwner(dbName);
-    this.releaseOwner = owner.release;
-    this.provider = owner.ready.then(() => {
+    let owner: ReturnType<typeof registerBrowserPersistenceOwner>;
+    try {
+      owner = registerBrowserPersistenceOwner(dbName);
+    } catch (error) {
+      this.releaseDatabase();
+      throw error;
+    }
+    this.releaseOwner = () => owner.release();
+    const createProvider = () => {
       const provider = new IndexeddbPersistence(dbName, ydoc);
       // Preserve main's hydration path: no update encoding for the provider's own load.
       ydoc.off('update', provider._storeUpdate);
-      provider.once('synced', () => {
-        if (!this.destroyed) ydoc.on('update', provider._storeUpdate);
-      });
       return provider;
+    };
+    this.provider = owner.ready.then(async () => {
+      let provider = createProvider();
+      try {
+        await provider.whenSynced;
+        if (needsYjsWorkspaceUpgrade(ydoc)) {
+          // Quarantine the old document: no editor runtime or persistence updater
+          // has observed it. Release our shared lease before taking admission.
+          await provider.destroy();
+          await owner.release();
+          const update = await upgradeIndexeddbWorkspace(
+            dbName,
+            ydoc.getMap(META).get(META_WORKSPACE_ID),
+          );
+          Y.applyUpdate(ydoc, update, 'workspace-schema-upgrade');
+          owner = registerBrowserPersistenceOwner(dbName);
+          await owner.ready;
+          provider = createProvider();
+          await provider.whenSynced;
+          if (needsYjsWorkspaceUpgrade(ydoc))
+            throw new Error(
+              'Workspace still requires an upgrade after publication',
+            );
+        }
+        if (!this.destroyed) ydoc.on('update', provider._storeUpdate);
+        return provider;
+      } catch (error) {
+        await provider.destroy().catch(() => undefined);
+        throw error;
+      }
     });
     void this.provider.catch(async () => {
       this.releaseDatabase();

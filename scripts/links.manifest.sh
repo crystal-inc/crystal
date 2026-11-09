@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Single source of truth for the working-tree symlinks + submodules that wire
-# external repos into crystal. Sourced by ensure-links.sh and setup-submodules.sh.
+# workspace dependencies and canonical agent instructions into crystal.
+# Sourced by ensure-links.sh and setup-submodules.sh.
 #
 # Adding a new submodule/symlink = add a data line here. No logic changes.
 #
@@ -8,6 +9,8 @@
 # SUBMODULES:    submodule paths (relative to repo root) that setup initializes.
 
 LINKS=(
+  # Codex reads the same canonical instructions as the other configured agents.
+  "AGENTS.md|.oneagent/instructions.md"
   # crystal's pnpm workspace sees the server through this link
   "apps/server|../.private/crystal-server/apps/server"
   # mirror root node_modules into the physical submodule path so pnpm's

@@ -9,8 +9,8 @@ import {
   type NativeSceneResourceBundleV2,
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
-import { WorkspaceDoc } from '../doc/WorkspaceDoc';
-import type { WorkspacePage } from '../doc/WorkspacePage';
+import { WorkspaceDoc } from '../design-document/WorkspaceDoc';
+import type { WorkspacePage } from '../design-document/WorkspacePage';
 import {
   findReferences,
   TokenDataValidationError,

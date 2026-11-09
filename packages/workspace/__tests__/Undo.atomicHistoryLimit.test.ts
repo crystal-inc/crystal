@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../src/design-document/WorkspaceDoc';
 
 async function fixture(workspaceId: string, historyLength = 100) {
   const doc = await WorkspaceDoc.createEphemeral({ workspaceId });

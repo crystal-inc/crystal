@@ -1,6 +1,6 @@
 import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
-import { buildPageStripEntries, flattenPageStrip } from '../../../src/doc/pageStripOrder';
+import { buildPageStripEntries, flattenPageStrip } from '../../../src/design-document/pageStripOrder';
 import { groupArb, pagesArb } from './_pageStripArbitraries';
 
 const scenarioArb = fc

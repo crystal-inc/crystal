@@ -64,6 +64,13 @@ export function durableStorageRig(libraryId: string) {
       receipts.set(input.operationId, receipt);
       return receipt;
     },
+    async publishMigration(input) {
+      const prior = receipts.get(input.operationId);
+      if (prior) return prior;
+      if (input.expectedSequence !== String(clock))
+        throw new Error('MIGRATION_CONFLICT');
+      return journal.append(input);
+    },
     async checkpoint() {
       throw new Error('Not used by this rig');
     },
