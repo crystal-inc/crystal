@@ -206,6 +206,28 @@ export function createHost({
           [...compose, 'exec', '-T', 'postgres', 'pg_restore', '--list'],
           { inputFile: dump, captureSignal: lease.signal },
         );
+        // pg_dump preserves grants but not the cluster roles they reference.
+        // Login credentials remain infrastructure configuration, never this export.
+        const roles = join(stage, 'postgres-roles.sql');
+        await checked(
+          'docker',
+          [
+            ...compose,
+            'exec',
+            '-T',
+            'postgres',
+            'pg_dumpall',
+            '-U',
+            'crystal',
+            '--database',
+            'crystal',
+            '--roles-only',
+            '--no-role-passwords',
+          ],
+          { outputFile: roles, diskGuard: true, captureSignal: lease.signal },
+        );
+        if (statSync(roles).size === 0)
+          throw Error('Empty PostgreSQL role export');
         await checked(
           'docker',
           [
@@ -225,11 +247,12 @@ export function createHost({
           { diskGuard: true, captureSignal: lease.signal },
         );
         writeJson(join(stage, 'manifest.json'), {
-          version: 1,
+          version: 2,
           capturedAt: run.at,
           kind: run.kind,
           release: releaseDir,
           consistency: 'online-storage-freeze-v1',
+          postgresRoles: { file: 'postgres-roles.sql', passwords: false },
         });
         await lease.release();
       } finally {
