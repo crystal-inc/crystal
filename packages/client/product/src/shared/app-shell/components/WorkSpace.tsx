@@ -1,5 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { Panel, usePanelContext } from '@/shared/panel';
+import {
+  Panel,
+  PanelReveal,
+  usePanelContext,
+  type PanelRevealMotion,
+} from '@/shared/panel';
 import {
   APP_SHELL_FOREGROUND_Z_INDEX,
   WORK_SURFACE_CORNER_RADIUS,
@@ -11,7 +16,8 @@ interface AppShellWorkSpaceProps {
   children: ReactNode;
   'aria-label': string;
   variant?: 'framed' | 'flush';
-  revealFromLeft?: boolean;
+  reveal?: PanelRevealMotion;
+  immediate?: boolean;
 }
 
 const WORK_SPACE_SURFACE_BOUNDS = {
@@ -51,7 +57,8 @@ export function AppShellWorkSpace({
   children,
   'aria-label': ariaLabel,
   variant = 'framed',
-  revealFromLeft = false,
+  reveal,
+  immediate = false,
 }: AppShellWorkSpaceProps) {
   const {
     state: { collapsed, size: width },
@@ -64,11 +71,14 @@ export function AppShellWorkSpace({
     variant === 'flush'
       ? width
       : width - WORK_SPACE_LEADING_INSET - WORK_SURFACE_GUTTER;
-  if (collapsed) return null;
-
   return (
-    <section
+    <PanelReveal
       aria-label={ariaLabel}
+      open={!collapsed}
+      size={width}
+      reveal={reveal}
+      immediate={immediate}
+      handle={<Panel.ResizeHandle indicatorOffset={WORK_SURFACE_GUTTER} />}
       // Content and resize affordances share a local stacking order, while
       // portaled menus remain above the entire slot.
       className='relative isolate min-h-0 shrink-0 overflow-visible pointer-events-auto'
@@ -77,18 +87,12 @@ export function AppShellWorkSpace({
       // framed gutter comes OUT of the panel's width rather than being added to
       // it, so the titlebar above — which is that same width — still ends where
       // the space does.
-      style={{ width }}
     >
-      {/* The slot stays overflow-visible so the resize target can straddle its
-       * canvas edge. This inner layer alone clips the fixed-width surface, and
-       * eases it in once the slot already has its width. */}
+      {/* The surface keeps its full width while the reveal reserves its space.
+          The resize target lives outside the clip so it can straddle the edge. */}
       <div
         data-app-shell-work-space-clip=''
-        className={`absolute inset-0 overflow-hidden ${
-          revealFromLeft
-            ? 'app-shell-panel-content-reveal'
-            : 'app-shell-panel-content-enter'
-        }`}
+        className='absolute inset-0 overflow-hidden'
       >
         <div
           className={`absolute flex min-h-0 min-w-0 flex-col overflow-hidden ${
@@ -114,7 +118,6 @@ export function AppShellWorkSpace({
           />
         ) : null}
       </div>
-      <Panel.ResizeHandle indicatorOffset={WORK_SURFACE_GUTTER} />
-    </section>
+    </PanelReveal>
   );
 }

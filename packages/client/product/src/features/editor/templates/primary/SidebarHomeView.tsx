@@ -168,6 +168,18 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
     canvasTokensRequested &&
     mainTokens.availableInSpace &&
     !workSpace.tokensOpen;
+  // A restored card starts in place; a later pin can reveal it, including
+  // when the surrounding editor intentionally skips its own entrance.
+  const [tokensEntrance, setTokensEntrance] = useState({
+    visible: canvasTokensShown,
+    animate: false,
+  });
+  if (tokensEntrance.visible !== canvasTokensShown) {
+    setTokensEntrance({
+      visible: canvasTokensShown,
+      animate: canvasTokensShown,
+    });
+  }
   const [layersOpen, setLayersOpen] = useState(true);
 
   // What the Tokens module has to show, asked here as well as inside the module
@@ -336,7 +348,6 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
     <Layers.Provider>
       <div
         className='pointer-events-none absolute z-40 flex flex-col'
-        data-editor-chrome-enter='left'
         style={{
           left: WORK_SURFACE_GUTTER,
           top: CONTROL_ROW_INSET,
@@ -447,7 +458,11 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
             pinnedClaim={tokensClaim}
             // Pinned from the panel on the left, it arrives from there: a short
             // slide and fade, not a pop. Less motion asked for: the fade alone.
-            className='transition-[opacity,translate] duration-200 ease-[var(--motion-ease-out)] starting:-translate-x-2 starting:opacity-0 motion-reduce:starting:translate-x-0'
+            className={
+              tokensEntrance.animate
+                ? 'transition-[opacity,translate] duration-[100ms] ease-[var(--motion-ease-out)] starting:-translate-x-2 starting:opacity-0 motion-reduce:transition-none motion-reduce:starting:translate-x-0'
+                : undefined
+            }
           >
             {/* The module owns its own box, so its height is set through the
              *  bounds it already takes: a pinned height is both, which is the
