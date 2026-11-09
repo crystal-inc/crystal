@@ -4,7 +4,7 @@ import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspac
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
-import type { HostedAgentDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
+import type { HostedDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
 import type { LocalAgentEditorWorkObservation, LocalAgentEditorResult } from '@repo/api-contracts/local-ai/helper';
 import { sha256 } from '@repo/shared';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
@@ -36,7 +36,7 @@ type Registered = {
   readonly accountId: string;
   readonly libraryId: string;
   readonly lifetime: AbortController;
-  readonly hosted?: HostedDocumentRequest;
+  readonly hosted?: HostedDocumentHandler;
   detach?: () => Promise<void>;
   closing?: Promise<void>;
   holds: number;
@@ -52,7 +52,7 @@ function encodeImage(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-type HostedDocumentRequest = (request: HostedAgentDocumentRequest, signal: AbortSignal) => Promise<HostedAgentDocumentResult>;
+type HostedDocumentHandler = (request: HostedDocumentRequest, signal: AbortSignal) => Promise<HostedAgentDocumentResult>;
 
 export function hostedAgentLibraryId(endpoint: string): string {
   return `hosted:${sha256(new URL(endpoint).href)}`;
@@ -282,7 +282,7 @@ export function createLocalAgentDocuments(
     },
 
     /** Register a resource; release waits for final helper delivery before local IO closes. */
-    register(doc: WorkspaceDoc, host: LocalAgentHost, hosted?: HostedDocumentRequest): () => Promise<void> {
+    register(doc: WorkspaceDoc, host: LocalAgentHost, hosted?: HostedDocumentHandler): () => Promise<void> {
       if (retiredHosts.has(host)) return () => Promise.resolve();
       const ref = getWorkspaceDocumentRef(doc);
       if (!ref || ref.workspaceId !== doc.id || (ref.origin.kind === 'hosted' && !hosted))

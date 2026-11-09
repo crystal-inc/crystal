@@ -368,3 +368,44 @@ it('shares the actor catalog feed with editor access while retaining the editor 
     vi.unstubAllGlobals();
   }
 });
+
+it('keeps agent commands on the shipped route and external ownership on its own route', async () => {
+  const { createEditorResourceOrigin } = await import('@/features/editor/core/workspace/createEditorResourceOrigin');
+  const requests: Request[] = [];
+  vi.stubGlobal('fetch', async (request: Request) => {
+    requests.push(request);
+    return Response.json({ json: { action: 'find-write', receipt: null } });
+  });
+  const origin = createEditorResourceOrigin(signedInProductAuth().session, 'file');
+  const command = { action: 'find-write' as const, documentId: 'file', commandId: 'command' };
+  const signal = new AbortController().signal;
+  try {
+    await origin.executeAgentDocument({ ...command, turnId: 'turn' }, signal);
+    await origin.executeAgentDocument({ ...command, externalOwner: { source: 'mcp', externalOwnerId: 'connection' } }, signal);
+    expect(requests.map(request => new URL(request.url).pathname)).toEqual([
+      '/rpc/agentDocument/execute', '/rpc/externalDocument/execute',
+    ]);
+    expect(requests.map(request => request.headers.get('x-crystal-csrf'))).toEqual(['test-csrf-proof', 'test-csrf-proof']);
+  } finally {
+    origin.releaseOrigin();
+  }
+});
+
+it('refuses a missing external endpoint without falling back to an agent mutation', async () => {
+  const { createEditorResourceOrigin } = await import('@/features/editor/core/workspace/createEditorResourceOrigin');
+  const requests: Request[] = [];
+  vi.stubGlobal('fetch', async (request: Request) => {
+    requests.push(request);
+    return new Response(null, { status: 404 });
+  });
+  const origin = createEditorResourceOrigin(signedInProductAuth().session, 'file');
+  try {
+    await expect(origin.executeAgentDocument({
+      action: 'find-write', documentId: 'file', commandId: 'command',
+      externalOwner: { source: 'mcp', externalOwnerId: 'connection' },
+    }, new AbortController().signal)).rejects.toMatchObject({ code: 'document-access-denied' });
+    expect(requests.map(request => new URL(request.url).pathname)).toEqual(['/rpc/externalDocument/execute']);
+  } finally {
+    origin.releaseOrigin();
+  }
+});
