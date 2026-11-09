@@ -275,3 +275,13 @@ test('symlink-invoked archive verifier refuses missing provenance rather than sk
   assert.equal(result.status, 1);
   assert.match(result.stderr, /verification refused/);
 });
+test('packaging consumes complete public and private archives without a short-read pipe failure', (t) => {
+  const f = fixture(t);
+  f.file('packages/archive-fixture/padding.bin', 'x'.repeat(1024 * 1024));
+  f.git(f.root, ['add', 'packages/archive-fixture/padding.bin']);
+  f.git(f.root, ['commit', '-qm', 'archive size fixture']);
+  assert.equal(f.build().status, 0);
+  const packed = f.pack();
+  assert.equal(packed.status, 0, packed.stderr);
+  assert.equal(run(f.root, 'tar', ['-tzf', packed.stdout.trim()]).status, 0);
+});

@@ -26,7 +26,6 @@ readonly PREVIOUS_FILE=$CRYSTAL_ROOT/previous-release
 readonly INCOMING=/var/lib/crystal-deploy/incoming
 readonly COMPOSE_ENV=/etc/crystal/compose.env
 readonly API_ENV=/etc/crystal/api.env
-readonly BACKUP_ENV=/etc/crystal/backup.env
 readonly SERVICE_USER=crystal
 readonly SERVICE_HOME=/var/lib/crystal
 readonly LOCK_FILE=/run/lock/crystal-deploy.lock
@@ -221,24 +220,20 @@ EOF
 }
 
 take_backup() {
-  log "backup: systemctl start crystal-backup.service"
-  if ! systemctl start crystal-backup.service; then
-    journalctl -u crystal-backup -n 40 --no-pager >&2 || true
-    die "backup failed; nothing was switched. Fix the backup or rerun with --skip-backup deliberately"
+  local kind=${1:-predeploy} source=${2:-$CURRENT} requested receipt snapshot
+  local backup_command=$kind
+  [ "$(/usr/local/sbin/crystal-backup --contract-version)" = 1 ] ||
+    die "install the current backup helper with deploy/ovh/install-backups.sh first"
+  [ "$kind" != daily ] || backup_command=bootstrap
+  requested=$(date -u +%s)
+  log "backup: fresh $kind snapshot"
+  if ! receipt=$(/usr/local/sbin/crystal-backup "$backup_command" --deploy-lock-held "$source"); then
+    die "backup failed; nothing was switched after this failure. Inspect crystal-backup status"
   fi
-  local snapshot
-  if snapshot=$(
-    set -a
-    # shellcheck disable=SC1090
-    . "$BACKUP_ENV"
-    set +a
-    restic snapshots --tag crystal --latest 1 --compact 2>/dev/null
-  ); then
-    log "backup finished; latest restic snapshot (note its ID):"
-    printf '%s\n' "$snapshot"
-  else
-    warn "backup finished but 'restic snapshots' could not list it; run it by hand to note the ID"
+  if ! snapshot=$(printf '%s' "$receipt" | node "$release_dir/deploy/ovh/backups/receipt.mjs" "$kind" "$requested"); then
+    die "fresh backup receipt is invalid; refusing deployment"
   fi
+  log "verified $kind restic snapshot: $snapshot"
 }
 
 prune_releases() {
@@ -383,7 +378,12 @@ warn_on_drift "$sha"
 if [ -z "$active" ]; then
   log "first deploy: starting postgres, redis and garage"
   compose "$sha" up -d --wait postgres redis garage
+  # A missing current symlink is not proof of an empty database/object store.
+  tables=$(compose "$sha" exec -T postgres psql -U crystal -d crystal -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")
+  [ "$tables" = 0 ] || die "first deploy found existing database tables; use an explicit recovery/adoption procedure"
   bash "$RELEASES/$sha/deploy/ovh/garage-init.sh" "$COMPOSE_ENV"
+  objects=$(compose "$sha" run --rm --no-deps object-backup lsf --max-depth 1 garage:crystal-data)
+  [ -z "$objects" ] || die "first deploy found existing objects; use an explicit recovery/adoption procedure"
 fi
 
 # f. Backup of the data the running release wrote.
@@ -392,7 +392,7 @@ if [ "$skip_backup" = 1 ]; then
 elif [ -z "$active" ]; then
   log "first deploy: no running release, skipping the backup"
 else
-  take_backup
+  take_backup predeploy "$CURRENT"
 fi
 
 # g. Switch.
@@ -425,6 +425,13 @@ if ! healthy; then
   fi
   migration_warning
   die "deploy of $sha FAILED its health check; the host runs $active again"
+fi
+
+# Backups are provisioned before the first deploy. Take the first coherent
+# daily snapshot after readiness, then activate the already-installed timer.
+if [ "$skip_backup" != 1 ]; then
+  if [ -z "$active" ]; then take_backup daily "$release_dir"; fi
+  systemctl enable --now crystal-backup.timer
 fi
 
 # i. Keep the active, the recorded previous and the most recent releases.

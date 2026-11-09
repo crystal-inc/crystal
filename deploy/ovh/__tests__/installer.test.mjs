@@ -33,6 +33,9 @@ function host(
     drift = false,
     missingSql = false,
     staleApi = false,
+    backupReceipt = 'valid',
+    firstDeploy = false,
+    preexistingData = false,
   } = {},
 ) {
   const f = fixture(t);
@@ -60,9 +63,12 @@ function host(
     mode: 0o755,
   });
   if (legacy) rmSync(join(oldDir, 'deploy/ovh/deployment-health.mjs'));
-  symlinkSync(oldDir, join(opt, 'current'));
+  if (!firstDeploy) symlinkSync(oldDir, join(opt, 'current'));
   writeFileSync(join(etc, 'api.env'), `TEAMS_CATALOG_V2=${mode}\n`);
-  writeFileSync(join(etc, 'compose.env'), 'fixture');
+  writeFileSync(
+    join(etc, 'compose.env'),
+    'S3_APP_ACCESS_KEY_ID=GKfixture\nS3_APP_SECRET_ACCESS_KEY=fixture-secret\n',
+  );
   const logfile = join(root, 'events');
   const tool = (name, body) =>
     writeFileSync(join(bin, name), `#!/bin/bash\nset -eu\n${body}\n`, {
@@ -73,7 +79,14 @@ function host(
   tool('flock', 'exit 0');
   tool('chown', 'exit 0');
   tool('journalctl', 'exit 0');
-  tool('docker', 'exit 0');
+  tool(
+    'docker',
+    `case "\$*" in
+ *'SELECT count('* ) echo ${preexistingData ? 5 : 0};;
+ *'/garage layout show') echo 'Current cluster layout version: 1';;
+ *'/garage key info --show-secret'*) echo 'Secret key: fixture-secret';;
+esac`,
+  );
   tool('sleep', 'exit 0');
   tool('pnpm', 'exit 0');
   tool('corepack', 'exit 0');
@@ -83,6 +96,19 @@ function host(
 ${backupFails ? 'if [ "$1 $2" = "start crystal-backup.service" ]; then exit 1; fi' : ''}`,
   );
   tool('restic', 'echo fixture-snapshot');
+  tool(
+    'crystal-backup',
+    `if [ "\$1" = --contract-version ]; then echo 1; exit 0; fi
+echo "backup $*" >> '${logfile}'
+${backupFails ? 'exit 1' : ''}
+${
+  backupReceipt === 'invalid'
+    ? 'echo invalid'
+    : `kind=predeploy; if [ \"\$1\" = bootstrap ]; then kind=daily; fi
+printf '{"kind":"%s","at":"%s","snapshotId":"${'a'.repeat(64)}"}\\n' \"\$kind\" \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"`
+}`,
+  );
+
   writeFileSync(join(etc, 'backup.env'), '# fixture');
   tool(
     'mv',
@@ -120,7 +146,8 @@ else exit 0; fi`,
     .replaceAll('/var/lib/crystal-deploy/incoming', incoming)
     .replaceAll('/etc/crystal', etc)
     .replaceAll('/run/lock/crystal-deploy.lock', join(root, 'lock'))
-    .replaceAll('/usr/local/sbin/crystal-deploy', join(root, 'installer'));
+    .replaceAll('/usr/local/sbin/crystal-deploy', join(root, 'installer'))
+    .replaceAll('/usr/local/sbin/crystal-backup', join(bin, 'crystal-backup'));
   writeFileSync(join(root, 'installer'), script);
   cpSync(join(root, 'installer'), join(oldDir, 'deploy/ovh/crystal-deploy.sh'));
   const unpack = join(root, 'unpack');
@@ -185,7 +212,7 @@ for (const mode of ['true', 'false'])
     );
     assert.equal(
       readFileSync(h.logfile, 'utf8').includes(
-        'systemctl start crystal-backup.service',
+        'backup predeploy --deploy-lock-held',
       ),
       true,
     );
@@ -229,9 +256,7 @@ test('different installed helper contract refuses archive before backup or switc
   const h = host(t, { drift: true });
   const result = h.execute();
   assert.notEqual(result.status, 0);
-  assert.ok(
-    !readFileSync(h.logfile, 'utf8').includes('start crystal-backup.service'),
-  );
+  assert.ok(!readFileSync(h.logfile, 'utf8').includes('backup predeploy'));
   assert.ok(!readFileSync(h.logfile, 'utf8').includes('restart crystal-api'));
 });
 test('manual rollback refuses legacy target without deployment contract', (t) => {
@@ -271,7 +296,7 @@ for (const damage of [{ missingSql: true }, { staleApi: true }])
     const result = h.execute();
     assert.notEqual(result.status, 0);
     const events = readFileSync(h.logfile, 'utf8');
-    assert.ok(!events.includes('start crystal-backup.service'));
+    assert.ok(!events.includes('backup predeploy'));
     assert.ok(!events.includes('restart crystal-api'));
   });
 test('workflow host-contract gate rejects an old helper before uploading', (t) => {
@@ -313,4 +338,31 @@ test('workflow host-contract gate rejects an old helper before uploading', (t) =
     });
     assert.equal(result.status === 0 ? 0 : 1, expected);
   }
+});
+
+test('invalid backup receipt prevents activation', (t) => {
+  const h = host(t, { backupReceipt: 'invalid' });
+  const result = h.execute();
+  assert.notEqual(result.status, 0);
+  assert.ok(!readFileSync(h.logfile, 'utf8').includes('restart crystal-api'));
+});
+
+test('first empty deployment takes bootstrap backup after readiness and enables the timer', (t) => {
+  const h = host(t, { firstDeploy: true });
+  const result = h.execute();
+  assert.equal(result.status, 0, result.stderr);
+  const events = readFileSync(h.logfile, 'utf8');
+  assert.ok(events.includes('backup bootstrap --deploy-lock-held'));
+  assert.ok(
+    events.indexOf('restart crystal-api') < events.indexOf('backup bootstrap'),
+  );
+  assert.ok(events.includes('systemctl enable --now crystal-backup.timer'));
+});
+test('missing active symlink cannot bypass backup protection for an existing database', (t) => {
+  const h = host(t, { firstDeploy: true, preexistingData: true });
+  const result = h.execute();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /existing database/);
+  assert.equal(existsSync(join(h.opt, 'current')), false);
+  assert.ok(!readFileSync(h.logfile, 'utf8').includes('restart crystal-api'));
 });

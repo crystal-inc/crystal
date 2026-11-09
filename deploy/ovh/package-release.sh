@@ -47,10 +47,16 @@ if tar --version 2>/dev/null | grep -q bsdtar; then
   tar_flags+=(--no-mac-metadata --no-xattrs)
 fi
 
-git archive --format=tar "$sha" | tar -xf - -C "$tree"
+# Materialize each archive before extraction. BSD tar can stop reading after
+# its end marker while git is still writing padding, causing SIGPIPE/exit 141.
+git archive --format=tar --output="$stage/public.tar" "$sha"
+tar -xf "$stage/public.tar" -C "$tree"
+rm "$stage/public.tar"
 rm -rf "$tree/apps/server" "$tree/.private"
 mkdir -p "$tree/apps/server"
-git -C "$server_repo" archive --format=tar "$server_sha:apps/server" | tar -xf - -C "$tree/apps/server"
+git -C "$server_repo" archive --format=tar --output="$stage/server.tar" "$server_sha:apps/server"
+tar -xf "$stage/server.tar" -C "$tree/apps/server"
+rm "$stage/server.tar"
 
 cp -R apps/server/dist "$tree/apps/server/dist"
 cp packages/render-core/dist/release-provenance.json "$tree/RELEASE_PROVENANCE.json"
