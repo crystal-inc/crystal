@@ -159,7 +159,8 @@ describe('ProductApp dashboard routing', () => {
         view.unmount();
         expect(stop).toHaveBeenCalledOnce();
       } else {
-        expect(discover).not.toHaveBeenCalled();
+        // The dashboard's model picker loads the catalog on web as well.
+        expect(discover).toHaveBeenCalledOnce();
         expect(prepared).toBeUndefined();
         finish();
       }
