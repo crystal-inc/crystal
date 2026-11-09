@@ -134,7 +134,13 @@ export function AiChatInput({
       focus: (position) => localEditorRef.current?.focus(position),
       updateCanvasReference: (reference, restoring) =>
         localEditorRef.current?.updateCanvasReference(reference, restoring),
-      commitCanvasReference: () => localEditorRef.current?.commitCanvasReference(),
+      commitCanvasReference: () =>
+        localEditorRef.current?.commitCanvasReference(),
+      pruneCanvasReferences: (documentId, readNodeLabel) =>
+        localEditorRef.current?.pruneCanvasReferences(
+          documentId,
+          readNodeLabel,
+        ),
       markSubmitted: () => localEditorRef.current?.markSubmitted(),
       insertAttachments: (files, position) =>
         localEditorRef.current?.insertAttachments(files, position),
@@ -197,42 +203,43 @@ export function AiChatInput({
     submit();
   };
 
-  const promptInput = onAttachFiles || editorRef ? (
-    <AiPromptEditor
-      value={value}
-      attachments={attachments}
-      resolvePreview={resolveAttachmentPreview}
-      onChange={onValueChange}
-      onAttachFiles={onAttachFiles}
-      onDraftAttachmentsChange={onDraftAttachmentsChange}
-      inputRef={localEditorRef}
-      canvasReferenceState={canvasReferenceState}
-      autoFocus={autoFocus}
-      disabled={inputDisabled}
-      placeholder={inputPlaceholder}
-      descriptionId={descriptionId}
-      onKeyDown={onKeyDown}
-      onBlur={() => {
-        lastEscapeAtRef.current = null;
-      }}
-    />
-  ) : (
-    <AiPromptTextarea
-      inputRef={inputRef}
-      autoFocus={autoFocus}
-      disabled={inputDisabled}
-      aria-label='Ask AI'
-      aria-describedby={descriptionId}
-      placeholder={inputPlaceholder}
-      value={value}
-      onChange={(event) => onValueChange(event.currentTarget.value)}
-      onBlur={() => {
-        lastEscapeAtRef.current = null;
-      }}
-      onKeyDown={onKeyDown}
-      className='ai-chat-input-text w-full resize-none bg-transparent text-title leading-6 text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
-    />
-  );
+  const promptInput =
+    onAttachFiles || editorRef ? (
+      <AiPromptEditor
+        value={value}
+        attachments={attachments}
+        resolvePreview={resolveAttachmentPreview}
+        onChange={onValueChange}
+        onAttachFiles={onAttachFiles}
+        onDraftAttachmentsChange={onDraftAttachmentsChange}
+        inputRef={localEditorRef}
+        canvasReferenceState={canvasReferenceState}
+        autoFocus={autoFocus}
+        disabled={inputDisabled}
+        placeholder={inputPlaceholder}
+        descriptionId={descriptionId}
+        onKeyDown={onKeyDown}
+        onBlur={() => {
+          lastEscapeAtRef.current = null;
+        }}
+      />
+    ) : (
+      <AiPromptTextarea
+        inputRef={inputRef}
+        autoFocus={autoFocus}
+        disabled={inputDisabled}
+        aria-label='Ask AI'
+        aria-describedby={descriptionId}
+        placeholder={inputPlaceholder}
+        value={value}
+        onChange={(event) => onValueChange(event.currentTarget.value)}
+        onBlur={() => {
+          lastEscapeAtRef.current = null;
+        }}
+        onKeyDown={onKeyDown}
+        className='ai-chat-input-text w-full resize-none bg-transparent text-title leading-6 text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
+      />
+    );
   const field = (
     <div className='flex min-h-0 flex-1 flex-col gap-2'>
       {surface === 'floating' && attachments.length > 0 ? (

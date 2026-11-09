@@ -109,6 +109,7 @@ export function createEditorSpace() {
     },
     focus,
     getView: (id: string) => views.get(id),
+    getViews: () => [...views.values()],
     getFocusedCanvasSession: () => {
       const view = views.get(focusedViewId ?? '');
       return !view || view.signal.aborted
