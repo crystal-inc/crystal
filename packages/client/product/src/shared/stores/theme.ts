@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Theme } from '@/shared/types/theme';
+import type { Theme, ThemePreference } from '@/shared/types/theme';
+import { decodeStoredThemePreference } from './compatibility/theme/index';
 
-export type ThemePreference = Theme | 'system';
+export type { ThemePreference } from '@/shared/types/theme';
 
 const systemTheme =
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -48,17 +49,10 @@ export const useAppThemeStore = create<AppThemeState>()(
       partialize: ({ preference, theme }) => ({ preference, theme }),
       merge: (persisted, current) => {
         if (typeof persisted !== 'object' || persisted === null) return current;
-        // Older installs persisted only the resolved theme.
-        const stored =
-          'preference' in persisted
-            ? persisted.preference
-            : 'theme' in persisted
-              ? persisted.theme
-              : current.preference;
-        const preference =
-          stored === 'light' || stored === 'dark' || stored === 'system'
-            ? stored
-            : current.preference;
+        const preference = decodeStoredThemePreference(
+          persisted,
+          current.preference,
+        );
         return { ...current, preference, theme: resolveTheme(preference) };
       },
     },

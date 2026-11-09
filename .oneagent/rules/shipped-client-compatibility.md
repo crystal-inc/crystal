@@ -17,6 +17,12 @@ applyTo: '**/*.{ts,tsx,js,rs,sql,json,yml,yaml}'
    extra field or enum member is compatible only if the shipped decoder accepts
    it. Keep validation and authorization at the boundary; adapt old contracts to
    the canonical internal model instead of weakening validators globally.
+   Keep version-specific read/request adapters and legacy behavior in the owning
+   module's `compatibility/`, behind its public `index.ts`. Normalize at ingress;
+   components and current domain logic consume the current model. New tool schemas
+   and prompts expose only the current contract; supported older inputs enter through
+   the compatibility entry. Follow `docs/compatibility/frontend.md` for layout,
+   import guards and executable examples.
 3. **Migrate at the data owner.** Add immutable server SQL migrations to the
    existing ordered registry. Local upgrades run offline before writers attach,
    retain documents/resources/unsent operations, commit data and version together,

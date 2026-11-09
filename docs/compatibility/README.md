@@ -8,6 +8,20 @@ Always assess compatibility; write migrations when the stored representation
 changes. An API adapter can be needed even without a database migration. A UI
 change with unchanged contracts/data can need neither.
 
+## Frontend and historical behavior
+
+Use the per-owner [`compatibility/` convention](frontend.md) for historical
+read/request schemas and executable legacy behavior. Storage/transport ingress
+presents the current model; UI and domain consumers do not branch on old formats.
+Shared ESLint enforces the import direction through explicit public `index`
+entries. Tests retain access to historical implementations and released fixtures.
+
+`@repo/shared/compatibility` provides pure version-path planning; it does not own
+data conversion or publication. Workspace uses it through its existing document
+error contract. Data upgrades chain every required step; historical commands
+select one admitted handler and retain their original effects/receipts. Keep
+existing SQL/document/storage migration registries at their current owners.
+
 ## Where changes belong
 
 | Boundary                                   | Existing owner and implementation                                                                      | How to evolve it                                                                                                                                                                                                            |
