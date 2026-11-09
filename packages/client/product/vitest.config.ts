@@ -128,6 +128,8 @@ export default defineConfig({
           // Pre-bundle the direct mount entry before test modules load,
           // avoiding late dependency discovery and mid-test page reloads.
           include: [
+            '@testing-library/react',
+            '@testing-library/user-event',
             'react-dom/client',
             'jszip',
             '@streamdown/cjk',
