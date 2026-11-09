@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { migrateDocument } from '../../src/migrations/migrateDocument';
 import { planMigration } from '../../src/migrations/planMigration';
+import { DocumentMigrationError } from '../../src/migrations/DocumentMigrationError';
 import type { DocumentMigrationRegistry } from '../../src/migrations/types';
 
 const encode = (value: unknown) =>
@@ -36,6 +37,37 @@ const registry: DocumentMigrationRegistry = {
 };
 
 describe('document migration chain', () => {
+  it.each([
+    [
+      4,
+      registry,
+      'UNSUPPORTED_DOCUMENT_VERSION',
+      'test-document: unsupported document version 4',
+    ],
+    [
+      5,
+      { ...registry, steps: [registry.steps[0]!] },
+      'MISSING_DOCUMENT_MIGRATION',
+      'test-document: no migration from version 6',
+    ],
+    [
+      7,
+      { ...registry, family: '' },
+      'INVALID_MIGRATION_REGISTRY',
+      ': invalid format/version range',
+    ],
+  ] as const)(
+    'retains the document error contract for version %i',
+    (version, selected, code, message) => {
+      expect(() => planMigration(version, selected)).toThrow(
+        DocumentMigrationError,
+      );
+      expect(() => planMigration(version, selected)).toThrow(
+        expect.objectContaining({ code, message }),
+      );
+    },
+  );
+
   it('upgrades across skipped releases, retaining unknown content and source bytes', () => {
     const source = encode({
       version: 5,
