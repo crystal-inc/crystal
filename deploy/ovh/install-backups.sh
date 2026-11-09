@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepare once before first deploy; --activate also takes a coherent first
-# backup of an existing healthy installation (brief API pause) and starts timer.
+# backup through an existing healthy API's private storage gate and starts timer.
 set -Eeuo pipefail
 umask 077
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

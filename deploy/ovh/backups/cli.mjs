@@ -23,6 +23,8 @@ try {
   host = createHost({
     signal: cancellation.signal,
     stateDir: process.env.BACKUP_STATE_DIR ?? '/var/lib/crystal-backup',
+    controlSocket:
+      process.env.BACKUP_CONTROL_SOCKET ?? '/var/lib/crystal/backup.sock',
     repository: process.env.RESTIC_REPOSITORY,
     releaseDir: ['status', 'recover', 'initialize', 'plan'].includes(mode)
       ? release

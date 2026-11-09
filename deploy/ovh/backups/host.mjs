@@ -8,8 +8,8 @@ import {
   statfsSync,
 } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { command as execute } from './command.mjs';
+import { acquireCaptureLease } from './capture-lease.mjs';
 import {
   readJson,
   writeJson,
@@ -22,27 +22,6 @@ import {
 import { MANAGED_TAG, managedSnapshots } from './retention.mjs';
 const contains = (parent, child) =>
   child === parent || child.startsWith(parent + '/');
-async function healthy() {
-  const deadline = Date.now() + 120000;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch('http://127.0.0.1:3001/health/deployment', {
-        signal: AbortSignal.timeout(3000),
-      });
-      const body = await response.json();
-      if (
-        response.ok &&
-        body.writeReady === true &&
-        typeof body.teamsCatalogV2 === 'boolean'
-      )
-        return;
-    } catch {
-      /* Wait only for the existing bounded readiness contract. */
-    }
-    await delay(1000);
-  }
-  throw Error('API did not recover readiness after backup export');
-}
 export function createHost({
   stateDir,
   repository,
@@ -53,7 +32,8 @@ export function createHost({
     return Number(fs.bavail) * Number(fs.bsize);
   },
   command = execute,
-  health = healthy,
+  acquireLease = acquireCaptureLease,
+  controlSocket = '/var/lib/crystal/backup.sock',
   signal,
   now = () => new Date(),
 }) {
@@ -101,7 +81,7 @@ export function createHost({
   };
   const stage = join(stateDir, 'staging'),
     journal = join(stateDir, 'journal.json'),
-    paused = join(stateDir, 'paused.json');
+    captureMarker = join(stateDir, 'capture.json');
   const compose = [
     'compose',
     '--env-file',
@@ -110,10 +90,17 @@ export function createHost({
     join(releaseDir, 'deploy/ovh/compose.yaml'),
   ];
   async function checked(program, args, options) {
-    const { recovery = false, diskGuard = false, ...settings } = options ?? {};
+    const {
+      recovery = false,
+      diskGuard = false,
+      captureSignal,
+      ...settings
+    } = options ?? {};
     const result = await command(program, args, {
       ...settings,
-      signal: recovery ? undefined : signal,
+      signal: recovery
+        ? undefined
+        : AbortSignal.any([signal, captureSignal].filter(Boolean)),
       guard: diskGuard ? guardDisk : undefined,
     });
     if (result.code !== 0)
@@ -159,13 +146,10 @@ export function createHost({
         );
     },
     async recover() {
-      const marker = readJson(paused);
+      const marker = readJson(captureMarker);
       if (!marker) return;
-      if (
-        typeof marker.resumeApi !== 'boolean' ||
-        !/^crystal-backup-[a-zA-Z0-9-]+$/.test(marker.container)
-      )
-        throw Error('Invalid API recovery marker; manual recovery required');
+      if (!/^crystal-backup-[a-zA-Z0-9-]+$/.test(marker.container))
+        throw Error('Invalid export recovery marker; manual recovery required');
       let cleanupError;
       try {
         const containers = await checked(
@@ -187,44 +171,18 @@ export function createHost({
       } catch (error) {
         cleanupError = error;
       }
-      // A Docker control-plane error must not skip restoring the API state.
-      if (marker.resumeApi) {
-        await checked('systemctl', ['start', 'crystal-api.service'], {
-          recovery: true,
-        });
-        await health();
-      }
       if (cleanupError) throw cleanupError;
-      removeState(paused);
+      removeState(captureMarker);
     },
     async capture(run) {
       rmSync(stage, { recursive: true, force: true });
       mkdirSync(join(stage, 'objects'), { recursive: true, mode: 0o700 });
-      const activity = await command('systemctl', [
-        'is-active',
-        '--quiet',
-        'crystal-api.service',
-      ]);
-      if (![0, 3].includes(activity.code))
-        throw Error('Cannot determine API running state');
+      const lease = await acquireLease(controlSocket, { signal });
       const marker = {
-        resumeApi: activity.code === 0,
         container: `crystal-backup-${run.run}`,
       };
-      writeJson(paused, marker);
       try {
-        if (marker.resumeApi) {
-          await checked('systemctl', ['stop', 'crystal-api.service']);
-          const stopped = await command('systemctl', [
-            'is-active',
-            '--quiet',
-            'crystal-api.service',
-          ]);
-          if (stopped.code !== 3)
-            throw Error(
-              'API was not fully stopped; refusing incoherent export',
-            );
-        }
+        writeJson(captureMarker, marker);
         const dump = join(stage, 'postgres.dump');
         await checked(
           'docker',
@@ -240,13 +198,13 @@ export function createHost({
             'crystal',
             '-Fc',
           ],
-          { outputFile: dump, diskGuard: true },
+          { outputFile: dump, diskGuard: true, captureSignal: lease.signal },
         );
         if (statSync(dump).size === 0) throw Error('Empty PostgreSQL dump');
         await checked(
           'docker',
           [...compose, 'exec', '-T', 'postgres', 'pg_restore', '--list'],
-          { inputFile: dump },
+          { inputFile: dump, captureSignal: lease.signal },
         );
         await checked(
           'docker',
@@ -264,16 +222,22 @@ export function createHost({
             'garage:crystal-data',
             '/export',
           ],
-          { diskGuard: true },
+          { diskGuard: true, captureSignal: lease.signal },
         );
         writeJson(join(stage, 'manifest.json'), {
           version: 1,
           capturedAt: run.at,
           kind: run.kind,
           release: releaseDir,
+          consistency: 'online-storage-freeze-v1',
         });
+        await lease.release();
       } finally {
-        await host.recover();
+        try {
+          await host.recover();
+        } finally {
+          lease.close();
+        }
       }
       return { bytes: treeBytes(stage) };
     },
@@ -352,7 +316,7 @@ export function createHost({
         lastSuccess: readJson(join(stateDir, 'last-success.json')),
         lastFailure: readJson(join(stateDir, 'last-failure.json')),
         pending: readJson(journal),
-        apiRecoveryPending: existsSync(paused),
+        exportCleanupPending: existsSync(captureMarker),
         repositoryBytes: treeBytes(repository),
       };
     },
