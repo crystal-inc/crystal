@@ -1,5 +1,6 @@
 import type { CSSProperties, RefObject } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import {
   Comment,
   Compose,
@@ -173,7 +174,11 @@ function AgentsListContent() {
             <SidebarNavRow
               key={session.id}
               icon={<Comment aria-hidden='true' size={16} strokeWidth={1.5} />}
-              label={session.title}
+              label={
+                <OverflowFadeText title={session.title}>
+                  {session.title}
+                </OverflowFadeText>
+              }
               active={
                 chatOpen &&
                 view.kind === 'chat' &&
@@ -266,8 +271,8 @@ function AgentsChat({
         </button>
         {/* -translate-y-px is optical: the lowercase that fills the line sits a
             pixel below the icons' centre without it. */}
-        <h2 className='min-w-0 max-w-[280px] -translate-y-px truncate text-label font-[420] text-app-label-muted'>
-          {title}
+        <h2 className='min-w-0 max-w-[280px] -translate-y-px text-label font-[420] text-app-label-muted'>
+          <OverflowFadeText title={title}>{title}</OverflowFadeText>
         </h2>
       </header>
       <AgentChatPanel

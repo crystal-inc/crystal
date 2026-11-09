@@ -4,7 +4,7 @@ import {
   parseWorkspaceRef,
   workspaceRefKey,
   type WorkspaceRef,
-} from '../../../src/doc/WorkspaceRef';
+} from '../../../src/design-document/WorkspaceRef';
 
 it.prop([fc.string({ maxLength: 40 }), fc.string({ maxLength: 40 })])(
   'tagged local identities cannot alias through delimiters',

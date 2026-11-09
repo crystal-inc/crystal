@@ -25,6 +25,11 @@ enum TransferKind {
         stream: String,
         operation: String,
     },
+    PublishMigration {
+        stream: String,
+        operation: String,
+        expected_sequence: String,
+    },
     Checkpoint {
         stream: String,
         through: String,
@@ -635,6 +640,7 @@ impl LibraryCommandState {
             "streamId",
             "operationId",
             "throughSequence",
+            "expectedSequence",
             "totalLength",
             "transferId",
             "offset",
@@ -655,7 +661,7 @@ impl LibraryCommandState {
         let lease = self.registry.lease(view, handle)?;
         if !matches!(
             operation,
-            "append" | "append_part" | "values_cas" | "values_get_start"
+            "append" | "publish_migration" | "append_part" | "values_cas" | "values_get_start"
         ) && !body.is_empty()
         {
             return Err(LocalLibraryError::FrameInvalid);
@@ -771,6 +777,32 @@ impl LibraryCommandState {
                 )?;
                 encode_frame(&json!({"kind":"receipt","receipt":receipt}), &[])
             }
+            "publish_migration" => {
+                let receipt = lease.writer.publish_migration(
+                    &lease.identity,
+                    wire::text(&header, "streamId", 128)?,
+                    wire::text(&header, "operationId", 256)?,
+                    wire::text(&header, "expectedSequence", 20)?,
+                    body,
+                )?;
+                encode_frame(&json!({"kind":"receipt","receipt":receipt}), &[])
+            }
+            "publish_migration_start" => {
+                let stream = wire::text(&header, "streamId", 128)?.to_owned();
+                super::types::validate_id(&stream)?;
+                let operation = wire::text(&header, "operationId", 256)?.to_owned();
+                super::types::validate_operation_id(&operation)?;
+                let expected_sequence = wire::text(&header, "expectedSequence", 20)?.to_owned();
+                self.start_transfer(
+                    &lease,
+                    &header,
+                    TransferKind::PublishMigration {
+                        stream,
+                        operation,
+                        expected_sequence,
+                    },
+                )
+            }
             "append_start" | "checkpoint_start" => {
                 let stream = wire::text(&header, "streamId", 128)?.to_owned();
                 super::types::validate_id(&stream)?;
@@ -866,6 +898,20 @@ impl LibraryCommandState {
                                 lease
                                     .writer
                                     .append(&lease.identity, stream, operation, bytes)?;
+                            encode_frame(&json!({"kind":"receipt","receipt":receipt}), &[])
+                        }
+                        TransferKind::PublishMigration {
+                            stream,
+                            operation,
+                            expected_sequence,
+                        } => {
+                            let receipt = lease.writer.publish_migration(
+                                &lease.identity,
+                                stream,
+                                operation,
+                                expected_sequence,
+                                bytes,
+                            )?;
                             encode_frame(&json!({"kind":"receipt","receipt":receipt}), &[])
                         }
                         TransferKind::Value { key, expected } => {

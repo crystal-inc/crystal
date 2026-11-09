@@ -56,7 +56,7 @@ export function SidebarNavRow({
   onClick,
 }: {
   icon: ReactNode;
-  label: string;
+  label: ReactNode;
   trailing?: ReactNode;
   active?: boolean;
   disabled?: boolean;

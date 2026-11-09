@@ -34,18 +34,18 @@ import {
   type SceneGraph,
 } from '@repo/engine/scene';
 import { createCacheScope } from '@repo/shared';
-import { WorkspacePage, type WorkspacePageRecord } from '../doc/WorkspacePage';
+import { WorkspacePage, type WorkspacePageRecord } from '../design-document/WorkspacePage';
 import {
   bindPageIndexes,
   type WorkspacePageRegistry,
   type WorkspacePagesHost,
-} from '../doc/WorkspacePages';
-import { GROUP_COLOR, type PageGroupStorage } from '../doc/WorkspacePageGroups';
+} from '../design-document/WorkspacePages';
+import { GROUP_COLOR, type PageGroupStorage } from '../design-document/WorkspacePageGroups';
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
-} from '../doc/pageKeys';
-import type { PageCanvasBackground } from '../doc/pageCanvasBackground';
+} from '../design-document/pageKeys';
+import type { PageCanvasBackground } from '../design-document/pageCanvasBackground';
 
 const SYS_TOMBSTONE = 'sys:tombstone';
 

@@ -6,7 +6,7 @@ import * as Y from 'yjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '../../src/testing';
-import type { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import { UNDO_STACK_LIMIT } from '../../src/undo/Undo';
 
 const docs: WorkspaceDoc[] = [];

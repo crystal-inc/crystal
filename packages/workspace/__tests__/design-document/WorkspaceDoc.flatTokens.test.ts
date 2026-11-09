@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { TokenId } from '@repo/engine/tokens';
 
-import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
-import { KNOWN_ROOTS, TOKENS } from '../../src/doc/workspaceRoots';
+import { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
+import { KNOWN_ROOTS, TOKENS } from '../../src/design-document/workspaceRoots';
 import { inspectRawWorkspaceUpdateProtection } from '../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../src/testing';
 
