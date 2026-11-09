@@ -95,10 +95,27 @@ function collectStrings(value: unknown, into: Set<string>): void {
     }
 }
 
+/** Component-property defaults can select a source even without an instance override. */
+function collectComponentReferences(attrs: CrystalNode['attrs'], into: Set<string>): void {
+  if (attrs.ofSet !== undefined || attrs.of !== undefined) {
+    collectStrings(attrs.ofSet, into);
+    collectStrings(attrs.of, into);
+    collectStrings(attrs.overrides, into);
+    collectStrings(attrs.props, into);
+  }
+  if (!Array.isArray(attrs.propDefs)) return;
+  for (const definition of attrs.propDefs) {
+    // Text/boolean defaults and preferred picker choices are not rendered dependencies.
+    if (definition !== null && typeof definition === 'object' && !Array.isArray(definition)
+      && definition.type === 'instanceSwap' && typeof definition.defaultValue === 'string')
+      into.add(definition.defaultValue);
+  }
+}
+
 /**
  * `pageIds` plus every page holding a component set or variant their instances render, through
- * `ofSet` / `of` and the ids in `overrides` / `props`, transitively — what drawing those pages
- * needs. In document page order.
+ * `ofSet` / `of`, the ids in `overrides` / `props`, and instance-swap defaults,
+ * transitively — what drawing those pages needs. In document page order.
  */
 export function pagesRendering(doc: CrystalDocument, pageIds: readonly string[]): string[] {
   const included = new Set(pageIds);
@@ -112,14 +129,7 @@ export function pagesRendering(doc: CrystalDocument, pageIds: readonly string[])
   while (queue.length) {
     const pageId = queue.pop()!;
     const referenced = new Set<string>();
-    for (const node of byPage.get(pageId) ?? []) {
-      const { attrs } = node;
-      if (attrs.ofSet === undefined && attrs.of === undefined) continue;
-      collectStrings(attrs.ofSet, referenced);
-      collectStrings(attrs.of, referenced);
-      collectStrings(attrs.overrides, referenced);
-      collectStrings(attrs.props, referenced);
-    }
+    for (const node of byPage.get(pageId) ?? []) collectComponentReferences(node.attrs, referenced);
     for (const id of referenced) {
       const target = doc.nodes.get(id)?.pageId;
       if (target !== undefined && !included.has(target)) {
@@ -184,13 +194,8 @@ export function restrictToRenderScope(
   const roots = input.rootIds.length ? input.rootIds : childrenOf(doc, `page:${pageId}`);
   for (const id of roots) if (doc.nodes.get(id)?.pageId === pageId) include(id);
   for (let index = 0; index < queue.length; index++) {
-    const { attrs } = queue[index]!;
-    if (attrs.ofSet === undefined && attrs.of === undefined) continue;
     const referenced = new Set<string>();
-    collectStrings(attrs.ofSet, referenced);
-    collectStrings(attrs.of, referenced);
-    collectStrings(attrs.overrides, referenced);
-    collectStrings(attrs.props, referenced);
+    collectComponentReferences(queue[index]!.attrs, referenced);
     for (const id of referenced) include(id);
   }
   const nodes = new Map(queue.map((node) => [node.id, node]));
