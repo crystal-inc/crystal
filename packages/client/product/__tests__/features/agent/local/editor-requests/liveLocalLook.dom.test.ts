@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { fromWorkspace, print, restrictToRenderScope } from '@repo/crystal-format';
+import { applyPatch, diff, fromWorkspace, parse, print, restrictToRenderScope } from '@repo/crystal-format';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
@@ -168,6 +168,34 @@ it('renders the requested snapshot when the live document has newer changes', as
     const result = await f.render();
     expect(result).toMatchObject({ ok: true, bounds: { x: 0 } });
     expect(f.graph.getNode('root')!.components.transform.x).toBe(50);
+    expect(f.exportSelection).not.toHaveBeenCalled();
+    expect(f.rasterize).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
+
+it('rejects live capture when a default component swap dependency differs from the requested snapshot', async () => {
+  const f = await fixture();
+  try {
+    const parsed = parse(`<Crystal><Page id="${f.request.pageId}" name="Home">
+      <Frame id="root" w={2} h={2}><Instance id="outer" of="variant" ofSet="set" w={2} h={2}/></Frame>
+      <ComponentSet id="set" axes={[]} defaultVariant="variant" propDefs={[{"id":"icon","name":"Icon","type":"instanceSwap","defaultValue":"alternate"}]}>
+        <Variant id="variant" variant={{}} w={2} h={2}><Instance id="nested" of="base-variant" ofSet="base" w={2} h={2} propRefs={{"mainComponent":"icon"}}/></Variant>
+      </ComponentSet>
+      <ComponentSet id="base" axes={[]} defaultVariant="base-variant"><Variant id="base-variant" variant={{}} w={2} h={2}/></ComponentSet>
+      <ComponentSet id="alternate" axes={[]} defaultVariant="alternate-variant"><Variant id="alternate-variant" variant={{}} w={2} h={2}/></ComponentSet>
+    </Page></Crystal>`, { mode: 'strict' });
+    expect(parsed.ok).toBe(true);
+    const applied = await applyPatch(f.doc, diff(fromWorkspace(f.doc), parsed.doc), { label: 'Swap fixture', authority: { kind: 'user' } });
+    expect(applied.rejected).toEqual([]);
+    f.request.crystal = print(fromWorkspace(f.doc));
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.exportSelection).toHaveBeenCalledOnce();
+    expect(f.rasterize).not.toHaveBeenCalled();
+    f.exportSelection.mockClear();
+    f.graph.updateComponent('alternate-variant', 'transform', { width: 3 });
+    expect(await f.render()).toMatchObject({ ok: true });
     expect(f.exportSelection).not.toHaveBeenCalled();
     expect(f.rasterize).toHaveBeenCalledOnce();
   } finally {

@@ -30,6 +30,31 @@ const request = (body: string, rootIds: string[], maxEdgePx = 500) => ({
 
 const RED = `fill="#ff0000"`;
 
+it.each(['default', 'override'])('preserves %s component swaps and transitive sources in the isolated raster snapshot', async (choice) => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const result = await renderLocalLook({
+    ...request('', ['hero']),
+    crystal: `<Crystal><Page id="p1">
+      <Frame id="hero" w={200} h={100}><Instance id="outer" of="va" ofSet="set-a" w={50} h={50} ${choice === 'override' ? 'props={{"icon":"set-b"}}' : ''}/></Frame>
+      <ComponentSet id="set-a" axes={[]} defaultVariant="va" propDefs={[{"id":"icon","name":"Icon","type":"instanceSwap","defaultValue":"${choice === 'default' ? 'set-b' : 'base'}"}]}>
+        <Variant id="va" variant={{}} w={50} h={50}><Instance id="nested-a" of="base-variant" ofSet="base" w={20} h={20} propRefs={{"mainComponent":"icon"}}/></Variant>
+      </ComponentSet>
+      <ComponentSet id="base" axes={[]} defaultVariant="base-variant"><Variant id="base-variant" variant={{}} w={20} h={20}/></ComponentSet>
+      <Frame id="unrelated" w={500} h={500}/>
+    </Page><Page id="components">
+      <ComponentSet id="set-b" axes={[]} defaultVariant="vb" propDefs={[{"id":"detail","name":"Detail","type":"instanceSwap","defaultValue":"set-c"}]}>
+        <Variant id="vb" variant={{}} w={20} h={20}><Instance id="nested-b" of="base-variant" ofSet="base" w={20} h={20} propRefs={{"mainComponent":"detail"}}/></Variant>
+      </ComponentSet>
+      <ComponentSet id="set-c" axes={[]} defaultVariant="vc"><Variant id="vc" variant={{}} w={20} h={20}><Rect id="painted" w={20} h={20} ${RED}/></Variant></ComponentSet>
+    </Page></Crystal>`,
+  }, { provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts });
+  if (!result.ok) throw new Error(result.detail);
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(sent.selection).toEqual({ rootIds: ['hero'] });
+  expect(sent.materialization.snapshot.nodes.map(node => node.id).sort()).toEqual(['base', 'base-variant', 'hero', 'nested-a', 'nested-b', 'outer', 'painted', 'set-a', 'set-b', 'set-c', 'va', 'vb', 'vc']);
+  expect(preflightSceneRasterizerRequest(sent).ok).toBe(true);
+});
+
 it('prepares fonts and images only for the selected frame and its layout dependencies', async () => {
   const { rasterizer } = fakeRasterizer();
   const faces = vi.fn(noFonts.faces);
