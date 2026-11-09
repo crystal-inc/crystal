@@ -147,9 +147,9 @@ describe('ProductApp dashboard routing', () => {
         return { models: [], diagnostics: [] };
       });
       const view = renderProduct('/', discover);
-      await screen.findByRole('region', { name: 'Recents' });
+      // Discovery starts before the catalog and preview storage finish opening.
+      await waitFor(() => expect(discover).toHaveBeenCalledOnce());
       if (desktop) {
-        await waitFor(() => expect(discover).toHaveBeenCalledOnce());
         act(() => prepared?.());
         expect(discover).toHaveBeenCalledOnce();
         await act(async () => {
