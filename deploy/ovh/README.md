@@ -179,14 +179,18 @@ systemctl status crystal-backup.service --no-pager
 journalctl -u crystal-backup.service --since yesterday --no-pager
 ```
 
-Status zawiera ostatnią poprawną kopię, ostatni błąd, niedokończony cykl, marker recovery API i rozmiar repozytorium. Nie ma skonfigurowanych zewnętrznych powiadomień e-mail/SMS — błędy są widoczne w systemd, statusie oraz w CI dla deployu. Stare ręczne katalogi `predeploy*` nie należą do nowej retencji: obejrzyj je osobno i usuń dopiero po potwierdzeniu nowej kopii oraz próbnym odtworzeniu. Instalator ich nie usuwa.
+Status zawiera ostatnią poprawną kopię, ostatni błąd, niedokończony cykl, marker sprzątania eksportu i rozmiar repozytorium. Nie ma skonfigurowanych zewnętrznych powiadomień e-mail/SMS — błędy są widoczne w systemd, statusie oraz w CI dla deployu. Stare ręczne katalogi `predeploy*` nie należą do nowej retencji: obejrzyj je osobno i usuń dopiero po potwierdzeniu nowej kopii oraz próbnym odtworzeniu. Instalator ich nie usuwa.
 
-Przed uznaniem backupu za gotowy przetestuj odtworzenie na **osobnym pustym środowisku**, bez kierowania komend do działającej produkcji. Z protected root config wczytanym bez drukowania wartości odtwórz wybrane ID (`restic restore SNAPSHOT_ID --target /var/backups/crystal/restore --verify`). Obecny format zawiera `var/lib/crystal-backup/staging/postgres.dump`, `objects/` i `manifest.json`; przy niestandardowym `BACKUP_STATE_DIR` ścieżka odpowiada tej konfiguracji. Stare kopie mogą mieć inną ścieżkę — sprawdź konkretny manifest, nie zakładaj `latest` ani losowego `snapshot.*`.
+Przed uznaniem backupu za gotowy przetestuj odtworzenie na **osobnym pustym środowisku**, bez kierowania komend do działającej produkcji. Z protected root config wczytanym bez drukowania wartości odtwórz wybrane ID (`restic restore SNAPSHOT_ID --target /var/backups/crystal/restore --verify`). Format manifestu 2 zawiera `var/lib/crystal-backup/staging/postgres.dump`, `postgres-roles.sql`, `objects/` i `manifest.json`; przy niestandardowym `BACKUP_STATE_DIR` ścieżka odpowiada tej konfiguracji. Stare kopie mogą mieć inną ścieżkę lub nie zawierać definicji ról — sprawdź konkretny manifest, nie zakładaj `latest` ani losowego `snapshot.*`.
 
-Na świeżej bazie odtwórz dump poleceniem `pg_restore` z zachowaniem wymagań sekcji „Aktualizacja i wycofanie”. Przygotuj świeży Garage/bucket przez `garage-init.sh` i odtwórz obiekty z zachowaniem metadanych:
+`pg_dump` zachowuje uprawnienia bazy, lecz nie definicje ról klastra. Każdy eksport dołącza więc `pg_dumpall --roles-only --no-role-passwords` do pliku `postgres-roles.sql`, jeszcze pod blokadą capture. Błąd lub pusty plik unieważnia kopię. Zmiany administracyjne ról, grantów i schematu serializuj z backupem przez `/run/lock/crystal-deploy.lock`; aplikacyjne role użytkowników są zwykłymi danymi bazy. Hasła kont PostgreSQL nie są eksportowane: loginy odtworzonych ról wymagają ustawienia haseł z konfiguracji infrastruktury. Nie dotyczy to haseł użytkowników aplikacji, których dane pozostają w dumpie bazy. [PostgreSQL 17](https://www.postgresql.org/docs/17/app-pg-dumpall.html)
+
+Świeży klaster uruchom pod osobnym, jednorazowym kontem superusera o nazwie nieobecnej w źródłowym klastrze. Najpierw zaimportuj `postgres-roles.sql` przez `psql -X -v ON_ERROR_STOP=1`, potem utwórz docelową bazę z właściwym właścicielem i odtwórz `postgres.dump` przez `pg_restore --exit-on-error`. Nie inicjalizuj nowego klastra od razu jako `crystal`: dump ról odtwarza także tę rolę, a zdublowany `CREATE ROLE` nie jest błędem do przemilczenia. W istniejącym klastrze potrzebny jest osobny plan pogodzenia istniejących ról; nie odtwarzaj SQL ról w działającej produkcji. Przy starszej kopii bez pliku ról operator musi odtworzyć wymagane role w infrastrukturze przed importem. Zachowaj wymagania sekcji „Aktualizacja i wycofanie”.
+
+Przygotuj świeży Garage/bucket oraz **osobny plik konfiguracji i projekt Compose środowiska odtwarzania**. Poniższe `RESTORE_COMPOSE_ENV` i `RESTORE_COMPOSE_FILE` muszą wskazywać to odizolowane środowisko, nigdy działającą produkcję. Odtwórz obiekty z metadanymi:
 
 ```sh
-docker compose --env-file /etc/crystal/compose.env -f compose.yaml run --rm --no-deps \
+docker compose --env-file "$RESTORE_COMPOSE_ENV" -f "$RESTORE_COMPOSE_FILE" run --rm --no-deps \
   -v /var/backups/crystal/restore/var/lib/crystal-backup/staging/objects:/restore:ro \
   object-backup copy --metadata /restore garage:crystal-data
 ```

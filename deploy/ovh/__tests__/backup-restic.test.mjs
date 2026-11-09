@@ -50,6 +50,10 @@ test(
         `synthetic database ${content}`,
       );
       writeFileSync(
+        join(stage, 'postgres-roles.sql'),
+        'CREATE ROLE crystal_read_only;\n',
+      );
+      writeFileSync(
         join(stage, 'objects/fixture'),
         `synthetic object ${content}`,
       );
@@ -88,6 +92,10 @@ test(
     assert.equal(
       readFileSync(join(target, stage.slice(1), 'objects/fixture'), 'utf8'),
       'synthetic object latest',
+    );
+    assert.equal(
+      readFileSync(join(target, stage.slice(1), 'postgres-roles.sql'), 'utf8'),
+      'CREATE ROLE crystal_read_only;\n',
     );
     assert.equal(host.readJournal(), null);
   },
