@@ -24,7 +24,6 @@ function captureExit(
   if (!origin.width || !origin.height) return null;
 
   const preview = panel.cloneNode(true) as HTMLElement;
-  preview.classList.remove('app-shell-panel-content-enter');
   preview.setAttribute('data-browser-animated-overlay', '');
   preview.inert = true;
   preview.setAttribute('aria-hidden', 'true');
@@ -70,7 +69,7 @@ function playExit(
         borderRadius: '18px',
       },
     ],
-    { duration: 400, easing: 'cubic-bezier(0.42, 0, 0.3, 1)' },
+    { duration: 100, easing: 'cubic-bezier(0.42, 0, 0.3, 1)' },
   );
   const remove = () => preview.remove();
   void animation.finished.then(remove, remove);
@@ -91,6 +90,7 @@ export function useWorkSpaceExitOnSpaceEntry(
     spaceAnchor,
     tokensAvailable,
     outgoingTokensAvailable: null as boolean | null,
+    closingForSpace: false,
   });
   if (presentation.spaceAnchor !== spaceAnchor) {
     setPresentation({
@@ -98,10 +98,14 @@ export function useWorkSpaceExitOnSpaceEntry(
       tokensAvailable,
       outgoingTokensAvailable:
         spaceAnchor !== null && open ? presentation.tokensAvailable : null,
+      closingForSpace: spaceAnchor !== null && open,
     });
   } else if (
     presentation.tokensAvailable !== tokensAvailable ||
-    (!open && presentation.outgoingTokensAvailable !== null)
+    (!open && presentation.outgoingTokensAvailable !== null) ||
+    (open &&
+      presentation.outgoingTokensAvailable === null &&
+      presentation.closingForSpace)
   ) {
     setPresentation({
       ...presentation,
@@ -109,6 +113,10 @@ export function useWorkSpaceExitOnSpaceEntry(
       outgoingTokensAvailable: open
         ? presentation.outgoingTokensAvailable
         : null,
+      closingForSpace:
+        open && presentation.outgoingTokensAvailable === null
+          ? false
+          : presentation.closingForSpace,
     });
   }
   const entering = presentation.outgoingTokensAvailable !== null;
@@ -145,6 +153,7 @@ export function useWorkSpaceExitOnSpaceEntry(
 
   return {
     entering,
+    closingForSpace: presentation.closingForSpace,
     tokensAvailable: presentation.outgoingTokensAvailable ?? tokensAvailable,
     panel,
     chatTrigger,
