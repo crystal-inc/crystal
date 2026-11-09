@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HostedAgentDocumentRequestSchema } from '../src/agent/hosted-document';
+import { HostedAgentDocumentRequestSchema, HostedDocumentRequestSchema, HostedExternalDocumentRequestSchema } from '../src/agent/hosted-document';
 
 const request = {
   action: 'prepare-write', documentId: 'document-1', turnId: 'turn-1', commandId: 'command-1',
@@ -54,18 +54,22 @@ describe('hosted document named token-set scope', () => {
 describe('hosted external MCP ownership', () => {
   const externalOwner = { source: 'mcp', externalOwnerId: 'connection-1' };
   const { turnId: _turn, ...external } = request;
+  it('keeps the shipped agent-only boundary separate from external ownership', () => {
+    expect(HostedAgentDocumentRequestSchema.safeParse({ ...external, externalOwner }).success).toBe(false);
+  });
   it.each(['prepare-write', 'write', 'find-write'])('accepts externally owned %s without an agent turn', action => {
     const input = action === 'find-write'
       ? { action, documentId: request.documentId, commandId: request.commandId, externalOwner }
       : { ...external, action, externalOwner };
-    expect(HostedAgentDocumentRequestSchema.parse(input)).toEqual(input);
-    expect(HostedAgentDocumentRequestSchema.safeParse({ ...input, turnId: 'invented-turn' }).success).toBe(false);
+    expect(HostedExternalDocumentRequestSchema.parse(input)).toEqual(input);
+    expect(HostedDocumentRequestSchema.parse(input)).toEqual(input);
+    expect(HostedExternalDocumentRequestSchema.safeParse({ ...input, turnId: 'invented-turn' }).success).toBe(false);
   });
   it.each([{}, { source: 'agent', externalOwnerId: 'x' }, { source: 'mcp', externalOwnerId: '' }, { source: 'mcp', externalOwnerId: 'x', turnId: 'x' }])('refuses malformed external ownership %#', externalOwner => {
-    expect(HostedAgentDocumentRequestSchema.safeParse({ ...external, externalOwner }).success).toBe(false);
+    expect(HostedExternalDocumentRequestSchema.safeParse({ ...external, externalOwner }).success).toBe(false);
   });
   it('does not admit external owners to agent Undo', () => {
-    expect(HostedAgentDocumentRequestSchema.safeParse({ action: 'undo', documentId: request.documentId, externalOwner }).success).toBe(false);
-    expect(HostedAgentDocumentRequestSchema.safeParse({ ...external }).success).toBe(false);
+    expect(HostedExternalDocumentRequestSchema.safeParse({ action: 'undo', documentId: request.documentId, externalOwner }).success).toBe(false);
+    expect(HostedExternalDocumentRequestSchema.safeParse({ ...external }).success).toBe(false);
   });
 });

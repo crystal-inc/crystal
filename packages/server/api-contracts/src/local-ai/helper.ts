@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
-import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedAgentDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
+import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
 import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
@@ -330,7 +330,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
     op: z.literal('hosted-document'),
     documentId: LocalAiIdSchema,
     libraryId: LocalAiIdSchema.optional(),
-    request: HostedAgentDocumentRequestSchema,
+    request: HostedDocumentRequestSchema,
   }).strict(),
   z.object({
     op: z.literal('hosted-access'),
