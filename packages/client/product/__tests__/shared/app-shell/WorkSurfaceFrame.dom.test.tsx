@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { motionValue } from 'framer-motion';
 import { AppShell, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 
 afterEach(() => {
@@ -27,6 +28,29 @@ function getFrameParts(container: HTMLElement) {
 }
 
 describe('AppShell.WorkSurfaceFrame', () => {
+  it('reconnects a changed canvas observer while the chat reservation stays mounted', () => {
+    const width = motionValue(0);
+    const releaseFirst = vi.fn();
+    const releaseSecond = vi.fn();
+    const firstRef = vi.fn(() => releaseFirst);
+    const secondRef = vi.fn(() => releaseSecond);
+    const frame = (surfaceRef: () => () => void) => (
+      <AppShell.WorkSurfaceFrame
+        leftInset={WORK_SURFACE_GUTTER}
+        surfaceRef={surfaceRef}
+        trailing={<span>Chat</span>}
+        trailingWidth={width}
+      />
+    );
+    const view = render(frame(firstRef));
+    expect(firstRef).toHaveBeenCalledOnce();
+    view.rerender(frame(secondRef));
+    expect(releaseFirst).toHaveBeenCalledOnce();
+    expect(secondRef).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(releaseSecond).toHaveBeenCalledOnce();
+  });
+
   it('forwards the frame root independently from the inner surface', () => {
     const frameRef = createRef<HTMLDivElement>();
     const surfaceRef = createRef<HTMLDivElement>();
@@ -159,9 +183,7 @@ describe('AppShell.WorkSurfaceFrame', () => {
         }}
       />,
     );
-    const outlines = Array.from(
-      container.querySelectorAll('svg > g'),
-    );
+    const outlines = Array.from(container.querySelectorAll('svg > g'));
 
     // The tab outline and the flat edge, each a soft stack of strokes, each
     // masked to its side of the strip window.

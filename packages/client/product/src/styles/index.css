@@ -114,11 +114,8 @@
 }
 
 /* Textual choices use the compact size; other fields retain text-control. */
-[data-properties-panel] :is(
-  [role='combobox'],
-  button[aria-haspopup='listbox'],
-  select
-) {
+[data-properties-panel]
+  :is([role='combobox'], button[aria-haspopup='listbox'], select) {
   font-size: var(--text-property-compact);
 }
 
@@ -243,48 +240,6 @@
   }
 }
 
-/* A side panel opens at its full width at once — animating the width would
-   resize the canvas beside it (and its native output) on every frame — and
-   only what it holds eases in from the edge it opens on. */
-@keyframes app-shell-panel-content-enter {
-  from {
-    opacity: 0;
-    transform: translateX(-8px);
-  }
-}
-
-@keyframes app-shell-panel-content-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-.app-shell-panel-content-enter {
-  animation: app-shell-panel-content-enter 160ms var(--motion-ease-out) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-shell-panel-content-enter {
-    animation-name: app-shell-panel-content-fade;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .app-shell-panel-content-reveal {
-    animation: app-shell-panel-content-reveal 320ms var(--motion-ease-out);
-  }
-
-  @keyframes app-shell-panel-content-reveal {
-    from {
-      clip-path: inset(0 100% 0 0);
-    }
-
-    to {
-      clip-path: inset(0);
-    }
-  }
-}
-
 [data-space-dock-hit] {
   border-color: var(--selection);
   background-color: color-mix(in srgb, var(--selection) 14%, white);
@@ -395,8 +350,7 @@
 }
 
 .editor-opening-shimmer {
-  animation: editor-opening-shimmer 1.4s cubic-bezier(0.45, 0, 0.55, 1)
-    infinite;
+  animation: editor-opening-shimmer 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -542,8 +496,10 @@
      only the outside half of each falls on the shell). */
   --app-contour-shadow:
     0 0 0 1px var(--app-work-surface-contour),
-    0 0 0 2px color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
-    0 0 0 3.5px color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
+    0 0 0 2px
+      color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
+    0 0 0 3.5px
+      color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   --app-toolbar-active-bg: #f1f1f1;
   --page-group-bg: var(--panel-input-bg);
   --workspace-tab-group-bg: var(--app-surface-bg);
@@ -640,8 +596,16 @@
   /* Scrollbar (light) — the label greys, so a thumb reads like the chrome's
      own secondary text rather than a system control. */
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 14%, transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 24%, transparent);
-  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --scrollbar-thumb-hover: color-mix(
+    in srgb,
+    var(--foreground) 24%,
+    transparent
+  );
+  --scrollbar-thumb-active: color-mix(
+    in srgb,
+    var(--foreground) 32%,
+    transparent
+  );
 
   /* Primary active */
   --primary-gradient: linear-gradient(
@@ -791,8 +755,10 @@
      only the outside half of each falls on the shell). */
   --app-contour-shadow:
     0 0 0 1px var(--app-work-surface-contour),
-    0 0 0 2px color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
-    0 0 0 3.5px color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
+    0 0 0 2px
+      color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
+    0 0 0 3.5px
+      color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   --app-toolbar-active-bg: #303030;
   --page-group-bg: var(--panel-input-bg);
   --workspace-tab-group-bg: var(--app-surface-bg);
@@ -969,7 +935,8 @@
   --onboarding-on-inverse: #111111;
   --onboarding-focus: #6b8aff;
   --onboarding-on-focus: #111111;
-  --onboarding-shadow: 0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
+  --onboarding-shadow:
+    0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
 /* The workspace dashboard, built to its design: the Crystal UI tokens it is drawn with (Light /
