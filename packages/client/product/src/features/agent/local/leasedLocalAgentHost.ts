@@ -108,7 +108,7 @@ export function createLeasedLocalAgentHost(input: {
         host.closeDocument(documentId, libraryId),
       subscribeAgentUpdates: (listener) => host.subscribeAgentUpdates(listener),
       handleEditorRequests: (handler) =>
-        host.handleEditorRequests(async (request, signal) => {
+        host.handleEditorRequests(async (request, signal, observe) => {
           input.assertActive();
           if (input.documentSignal)
             signal = AbortSignal.any([signal, input.documentSignal(request)]);
@@ -119,7 +119,7 @@ export function createLeasedLocalAgentHost(input: {
             return input.browser(request, signal);
           if (request.op === 'project-preview' && input.projectPreview)
             return input.projectPreview(request, signal);
-          return handler(request, signal);
+          return handler(request, signal, observe);
         }),
     },
     async release() {

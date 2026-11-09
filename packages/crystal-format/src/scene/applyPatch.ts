@@ -16,7 +16,7 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
-import { writeScopeAllows } from '../diff/writeScope';
+import { writeScopeAllows, type TokenSetWriteGrant, type TokenWriteScope } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
 import { sameCanonical as same } from '../model/canonical';
@@ -24,9 +24,15 @@ import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
 
 /**
- * An agent may change the whole document but may never remove a page.
+ * An agent may never remove a page. Frame or Token Set assignments restrict
+ * writes to those grants; omitting both leaves the agent unrestricted.
  */
-export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly scopeRootId?: string };
+export type ApplyAuthority = { readonly kind: 'user' } | {
+  readonly kind: 'agent';
+  readonly scopeRootId?: string;
+  readonly scopeRootIds?: readonly string[];
+  readonly scopeTokenSets?: readonly TokenSetWriteGrant[];
+};
 
 export interface ApplyRejection {
   readonly op: CrystalPatchOp;
@@ -161,14 +167,27 @@ class Writer {
 
   readonly parentOf = (id: string): string | null | undefined => this.locate(id)?.node.parentId;
 
-  private scopeRoot(): string | null {
-    return this.authority.kind === 'agent' && this.authority.scopeRootId !== undefined ? this.authority.scopeRootId : null;
+  private scopeRoot(): string | readonly string[] | null {
+    if (this.authority.kind !== 'agent') return null;
+    return this.authority.scopeRootIds ?? this.authority.scopeRootId ?? (this.authority.scopeTokenSets === undefined ? null : []);
+  }
+
+  private tokenWriteScope(): TokenWriteScope | undefined {
+    if (this.authority.kind !== 'agent' || this.authority.scopeTokenSets === undefined) return undefined;
+    const store = this.workspace.tokenStore;
+    return {
+      grants: this.authority.scopeTokenSets,
+      hasSet: id => store.getSet(id) !== undefined,
+      // Ambiguous paths are existing content too; an additive grant must never overwrite them.
+      hasToken: (setId, path) => store.getTokenAtPath(setId, path).kind !== 'Missing',
+    };
   }
 
   dispatch(op: CrystalPatchOp): void {
     const scopeRoot = this.scopeRoot();
-    if (scopeRoot !== null && !writeScopeAllows(op, scopeRoot, this.parentOf)) {
-      return this.reject(op, 'outside-scope', `outside the frame "${scopeRoot}" this agent may write in`, opSubjectId(op));
+    if (scopeRoot !== null && !writeScopeAllows(op, scopeRoot, this.parentOf, this.tokenWriteScope())) {
+      const target = typeof scopeRoot === 'string' ? `frame "${scopeRoot}"` : scopeRoot.length > 0 ? `frames ${scopeRoot.map(id => `"${id}"`).join(', ')}` : 'assigned frames';
+      return this.reject(op, 'outside-scope', `outside the ${target} and Token Set grants this agent may write in`, opSubjectId(op));
     }
     switch (op.op) {
       case 'baseFontSize':

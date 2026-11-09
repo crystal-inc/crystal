@@ -21,6 +21,7 @@ import type { RGBA } from '@repo/paint';
 import type {
   LocalAgentDocumentCommit,
   LocalAgentEditorRequest,
+  LocalAgentEditorWorkObserver,
   LocalAgentEditorResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
@@ -576,6 +577,7 @@ export interface LocalAgentHost {
     handler: (
       request: LocalAgentEditorRequest,
       signal: AbortSignal,
+      observe?: LocalAgentEditorWorkObserver,
     ) => Promise<LocalAgentEditorResult>,
   ): () => void;
 }

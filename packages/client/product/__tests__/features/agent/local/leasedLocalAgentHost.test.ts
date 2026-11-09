@@ -123,6 +123,22 @@ it('hands editor request handlers to the host without binding', () => {
   expect(stop).toEqual(expect.any(Function));
 });
 
+it('preserves editor work observations through the leased host', async () => {
+  const { leased: host, host: raw } = leased();
+  let registered!: Parameters<LocalAgentHost['handleEditorRequests']>[0];
+  raw.handleEditorRequests.mockImplementation(handler => {
+    registered = handler;
+    return () => {};
+  });
+  host.handleEditorRequests(async (_request, _signal, observe) => {
+    observe?.({ stage: 'snapshot', state: 'started', elapsedMs: 0 });
+    return { op: 'hosted-snapshot', revision: 'r', head: null, document: null };
+  });
+  const observe = vi.fn();
+  await registered({ op: 'hosted-snapshot', documentId: 'doc' }, new AbortController().signal, observe);
+  expect(observe).toHaveBeenCalledWith({ stage: 'snapshot', state: 'started', elapsedMs: 0 });
+});
+
 it('intercepts browser, project preview and image search requests and delegates geometry', async () => {
   const h = helper();
   let registered!: Parameters<LocalAgentHost['handleEditorRequests']>[0];

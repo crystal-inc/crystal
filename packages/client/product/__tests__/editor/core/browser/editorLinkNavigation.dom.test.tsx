@@ -34,6 +34,14 @@ it('opens an ordinary web link in Crystal even when Markdown requests a new wind
   );
   expect(navigation.openExternal).not.toHaveBeenCalled();
 });
+it('opens an explicitly external error link in the system browser', async () => {
+  const { anchor, event, navigation } = setup('https://claude.ai/settings/usage');
+  anchor.dataset.linkTarget = 'external';
+  await navigateEditorLink(event, navigation);
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(navigation.openExternal).toHaveBeenCalledExactlyOnceWith('https://claude.ai/settings/usage');
+  expect(navigation.openInternal).not.toHaveBeenCalled();
+});
 it.each(['metaKey', 'ctrlKey'] as const)(
   'opens modified %s clicks in the system browser',
   async (modifier) => {

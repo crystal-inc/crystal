@@ -1,6 +1,11 @@
 import * as hb from 'harfbuzzjs';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
-import { createCacheScope, sha256Async } from '@repo/shared';
+import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
+import {
+  createCacheScope,
+  createCanonicalByteArray,
+  sha256Async,
+} from '@repo/shared';
 import { loadHarfBuzz } from './loader';
 import { isCodepointCoveredByFont } from './coverageCheck';
 import { parseCssUnicodeRange } from './unicodeRange';
@@ -44,6 +49,8 @@ export interface RegisteredFont {
   font: hb.Font;
   fontFace: FontFace; // browser FontFace via document.fonts.add
   buffer: ArrayBuffer; // kept for re-registration on harfbuzzjs reload
+  /** Codec-owned immutable bytes of this registration, shared by render requests. */
+  readonly resourceBytes: readonly number[];
   /**
    * Stable identifier for the Unicode subset this binary covers (e.g.
    * `'latin'`, `'latin-ext'`, `'cyrillic'`). When omitted the entry is
@@ -325,6 +332,31 @@ function compatibleRegistration(
 
 const DEFAULT_WEIGHT = 400;
 const DEFAULT_ITALIC = false;
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(
+  ArrayBuffer.prototype,
+  'byteLength',
+)!.get!;
+
+/**
+ * One registered face owns one immutable leaf, valid for that admitted binary.
+ * Replacement/eviction/clear release registry ownership; consumers may retain
+ * the old leaf. No mutable buffer escapes, and conversion releases its raw copy.
+ */
+function resourceByteReader(
+  input: Uint8Array | undefined,
+): () => readonly number[] {
+  let value: readonly number[] | undefined;
+  return () => {
+    if (value === undefined) {
+      value = createCanonicalByteArray(
+        input!,
+        NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+      );
+      input = undefined;
+    }
+    return value;
+  };
+}
 
 /**
  * Register a font binary under `(family, weight, italic)`.
@@ -346,11 +378,15 @@ export async function registerFont(
   options: RegisterFontOptions = {},
 ): Promise<string> {
   const generation = fontCacheScope.capture();
+  // Capture before the first await. Neither the caller's buffer nor the public
+  // compatibility buffer on RegisteredFont can change this admitted binary.
+  const admitted = new Uint8Array(arrayBufferByteLength.call(buffer));
+  admitted.set(new Uint8Array(buffer));
   const weight = options.weight ?? DEFAULT_WEIGHT;
   const italic = options.italic ?? DEFAULT_ITALIC;
   const subsetTag = options.subsetTag;
   const unicodeRange = options.unicodeRange;
-  const hash = await sha256Async(buffer);
+  const hash = await sha256Async(admitted);
   // A workspace teardown while hashing retires this registration before it
   // owns browser/HarfBuzz resources.
   if (!fontCacheScope.isCurrent(generation)) return hash;
@@ -422,7 +458,8 @@ export async function registerFont(
     }
 
     await loadHarfBuzz();
-    const blob = new hb.Blob(buffer);
+    const registrationBuffer = admitted.slice().buffer;
+    const blob = new hb.Blob(registrationBuffer);
     const face = new hb.Face(blob, 0);
     const font = new hb.Font(face);
 
@@ -430,7 +467,7 @@ export async function registerFont(
     // FinalizationRegistry, so GC reclaims `face` / `font` / `blob`.
     const browser = await registerBrowserFontFace(
       family,
-      buffer,
+      registrationBuffer,
       weight,
       italic,
       unicodeRange,
@@ -441,6 +478,7 @@ export async function registerFont(
     const unicodeRanges = unicodeRange
       ? parseCssUnicodeRange(unicodeRange)
       : undefined;
+    const readResourceBytes = resourceByteReader(admitted);
     const entry: RegisteredFont = {
       family,
       weight,
@@ -449,7 +487,10 @@ export async function registerFont(
       face,
       font,
       fontFace,
-      buffer,
+      buffer: registrationBuffer,
+      get resourceBytes() {
+        return readResourceBytes();
+      },
       subsetTag,
       unicodeRanges,
       defaultAxes: options.axes,

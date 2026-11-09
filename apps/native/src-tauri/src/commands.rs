@@ -24,8 +24,8 @@
 //!   `rename_all = "camelCase"`), so `{ viewportX, backgroundRgb }` →
 //!   `viewport_x, background_rgb`. Single-word keys (`id`, `on`, `x`, `scale`…)
 //!   are unaffected.
-//! - Buffer read-backs (`text_layout_snapshot`, `read_frame_metrics`,
-//!   `sample_pixels`) reply with `tauri::ipc::Response::new(bytes)`;
+//! - Buffer replies (frame acknowledgements, raster/PDF exports, text layout,
+//!   metrics and pixel samples) use `tauri::ipc::Response::new(bytes)`.
 //!
 //! ## Liveness contract
 //! Every host-forwarding command maps a missing host (`None`) or a dead render
@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex};
 use render_core::export::pdf::PdfTerminalStatus;
 use render_core::native_api::{ExportTicket, HostDead, PdfExportOutcome, RenderHost};
 use render_core::render::engine::{
-    ExportOutcome, NodeExportRequest, RasterExportStatus, RegionExportFormat, RegionExportRequest,
+    ExportOutcome, NodeExportRequest, RegionExportFormat, RegionExportRequest,
     SelectionExportRequest,
 };
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -478,16 +478,17 @@ pub async fn read_presentation_state(
 pub async fn frame_commit(
     state: State<'_, AppState>,
     request: Request<'_>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Response, String> {
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_output_host(state.inner(), &request)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
         host.frame_commit_presented(bytes)
             .map_err(|_| "host dead".to_string())
     })
     .await
-    .map_err(|_| "host dead".to_string())?
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
 }
 
 /// `frame_presentation` — the presentation result of a `frame_commit` that
@@ -498,14 +499,15 @@ pub async fn frame_presentation(
     request: Request<'_>,
     state: State<'_, AppState>,
     ticket: u64,
-) -> Result<Vec<u8>, String> {
+) -> Result<Response, String> {
     let host = clone_output_host(state.inner(), &request)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
         host.frame_presentation(ticket)
             .map_err(|_| "host dead".to_string())
     })
     .await
-    .map_err(|_| "host dead".to_string())?
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
 }
 
 // ── scalar out-of-band commands (JSON args; camelCase→snake_case by macro default) ─
@@ -707,13 +709,12 @@ pub async fn sample_pixels(
 }
 
 trait StoredExportTicket {
-    fn await_outcome(self) -> Result<NativeExportOutcome, String>;
+    fn await_outcome(self) -> Result<ExportOutcome, String>;
 }
 
 impl StoredExportTicket for ExportTicket {
-    fn await_outcome(self) -> Result<NativeExportOutcome, String> {
+    fn await_outcome(self) -> Result<ExportOutcome, String> {
         self.wait()
-            .map(NativeExportOutcome::from)
             .map_err(|_| "host dead".to_string())
     }
 }
@@ -721,7 +722,7 @@ impl StoredExportTicket for ExportTicket {
 fn await_stored_export<T: StoredExportTicket>(
     tickets: &Mutex<std::collections::HashMap<u32, T>>,
     id: u32,
-) -> Result<NativeExportOutcome, String> {
+) -> Result<ExportOutcome, String> {
     let ticket = tickets
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -738,57 +739,6 @@ fn reclaim_stored_export<T>(tickets: &Mutex<std::collections::HashMap<u32, T>>, 
         .is_some()
 }
 
-#[derive(serde::Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum NativeExportOutcome {
-    Completed {
-        bytes: Vec<u8>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        geometry: Option<[i32; 4]>,
-    },
-    Rejected,
-    Cancelled,
-    Failed,
-    ResourceLimit {
-        limit: &'static str,
-        detail: &'static str,
-    },
-    SceneCycle {
-        detail: &'static str,
-    },
-}
-
-impl From<ExportOutcome> for NativeExportOutcome {
-    fn from(outcome: ExportOutcome) -> Self {
-        match RasterExportStatus::for_outcome(&outcome) {
-            RasterExportStatus::Completed => {
-                let ExportOutcome::Completed(artifact) = outcome else {
-                    unreachable!("completed raster status owns completed bytes")
-                };
-                Self::Completed { bytes: artifact.bytes, geometry: artifact.node_geometry }
-            }
-            RasterExportStatus::Rejected => Self::Rejected,
-            RasterExportStatus::Cancelled => Self::Cancelled,
-            RasterExportStatus::Failed => Self::Failed,
-            RasterExportStatus::SceneLimit => Self::ResourceLimit {
-                limit: "scene",
-                detail: "render-core scene walk exceeded its export limit",
-            },
-            RasterExportStatus::ByteLimit => Self::ResourceLimit {
-                limit: "bytes",
-                detail: "render-core raster export exceeded its byte budget",
-            },
-            RasterExportStatus::SceneCycle => Self::SceneCycle {
-                detail: "render-core export scene contains a cycle",
-            },
-            RasterExportStatus::Unknown
-            | RasterExportStatus::Queued
-            | RasterExportStatus::Active => {
-                unreachable!("an export outcome is always terminal")
-            }
-        }
-    }
-}
 
 /// The command resolves its output owner; this helper only records that owner's receipt.
 fn remember_export_ticket(
@@ -927,15 +877,16 @@ pub async fn await_export(
     request: Request<'_>,
     state: State<'_, AppState>,
     id: u32,
-) -> Result<NativeExportOutcome, String> {
+) -> Result<Response, String> {
     log_first_command("await_export");
     let tickets = crate::canvas_outputs::export_tickets(
         state.inner(),
         crate::canvas_outputs::output_id(&request)?,
     )?;
-    tauri::async_runtime::spawn_blocking(move || await_stored_export(&tickets, id))
+    let outcome = tauri::async_runtime::spawn_blocking(move || await_stored_export(&tickets, id))
         .await
-        .map_err(|_| "host dead".to_string())?
+        .map_err(|_| "host dead".to_string())??;
+    Ok(crate::raster_export_frame::raster_export_response(outcome))
 }
 
 #[tauri::command]
@@ -2087,41 +2038,6 @@ mod tests {
     }
 
     #[test]
-    fn native_export_outcome_preserves_scene_failures() {
-        let limited = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceLimit))
-            .expect("serialize resource limit");
-        assert_eq!(
-            limited,
-            serde_json::json!({
-                "kind": "resourceLimit",
-                "limit": "scene",
-                "detail": "render-core scene walk exceeded its export limit",
-            })
-        );
-
-        let bytes = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceBytes))
-            .expect("serialize raster byte limit");
-        assert_eq!(
-            bytes,
-            serde_json::json!({
-                "kind": "resourceLimit",
-                "limit": "bytes",
-                "detail": "render-core raster export exceeded its byte budget",
-            })
-        );
-
-        let cycle = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::SceneCycle))
-            .expect("serialize scene cycle");
-        assert_eq!(
-            cycle,
-            serde_json::json!({
-                "kind": "sceneCycle",
-                "detail": "render-core export scene contains a cycle",
-            })
-        );
-    }
-
-    #[test]
     fn native_pdf_frame_preserves_wasm_terminal_status_vocabulary() {
         use render_core::export::pdf::{PdfExportError, PdfExportFailure};
         use render_core::native_api::{PdfExport, PdfExportOutcome};
@@ -2171,10 +2087,10 @@ mod tests {
     }
 
     impl StoredExportTicket for BlockingTicket {
-        fn await_outcome(self) -> Result<NativeExportOutcome, String> {
+        fn await_outcome(self) -> Result<ExportOutcome, String> {
             self.started.send(()).expect("test observes wait start");
             self.release.recv().expect("test releases wait");
-            Ok(NativeExportOutcome::Cancelled)
+            Ok(ExportOutcome::Cancelled)
         }
     }
 

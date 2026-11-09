@@ -25,6 +25,7 @@ mod build_identity;
 mod canvas_activity;
 mod canvas_outputs;
 mod commands;
+mod raster_export_frame;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
@@ -785,6 +786,8 @@ pub fn run() {
             local_ai::local_agent_document_subscribe,
             #[cfg(target_os = "macos")]
             local_ai::local_agent_editor_response,
+            #[cfg(target_os = "macos")]
+            local_ai::local_agent_editor_diagnostic,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_browser_response,
             #[cfg(target_os = "macos")]

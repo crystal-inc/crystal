@@ -1,0 +1,23 @@
+import { expect, it } from 'vitest'
+import { parse } from '@repo/crystal-format'
+import { buildRasterScene, sceneImageKeys } from '../src/rasterScene'
+
+it('materializes only the selected frame instead of unrelated page roots and their resources', async () => {
+  const parsed = parse(`<Crystal><Page id="page">
+    <Frame id="hero" w={300} h={200}><Image id="photo" src="selected-image" w={100} h={100}/></Frame>
+    <Frame id="unrelated" w={300} h={200}>
+      <Image id="other-photo" src="unrelated-image" w={100} h={100}/>
+      <Text id="other-title">Other variant</Text>
+    </Frame>
+  </Page></Crystal>`, { mode: 'strict' })
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics))
+  const built = await buildRasterScene(parsed.doc, { pageId: 'page', rootIds: ['hero'], maxNodes: 2 })
+  expect(built.ok).toBe(true)
+  if (!built.ok) throw new Error(built.detail)
+  try {
+    expect([...built.scene.graph.getAllNodes().keys()].sort()).toEqual(['hero', 'photo'])
+    expect(sceneImageKeys(built.scene.graph)).toEqual(['selected-image'])
+  } finally {
+    await built.scene.dispose()
+  }
+})

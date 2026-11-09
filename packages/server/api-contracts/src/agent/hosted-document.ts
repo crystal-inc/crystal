@@ -51,6 +51,8 @@ const hostedAgentWrite = z
     expected: HostedAgentDocumentHeadSchema,
     patch: z.array(jsonRecord).min(1).max(10_000),
     label: z.string().min(1).max(80),
+    /** Opt in so older helpers keep receiving their existing strict response shape. */
+    includeResolvedNodes: z.literal(true).optional(),
     images: z
       .array(
         z
@@ -63,10 +65,23 @@ const hostedAgentWrite = z
       .max(MAX_IMAGES)
       .optional(),
     scopeRootId: z.string().min(1).max(512).optional(),
+    scopeRootIds: z.array(z.string().min(1).max(512))
+      .refine(ids => new Set(ids).size === ids.length, 'Frame scopes must be unique').optional(),
+    scopeTokenSets: z.array(z.object({
+      id: z.string().min(1).max(512),
+      allowChanges: z.boolean().optional(),
+    }).strict()).min(1).max(64)
+      .refine(grants => new Set(grants.map(grant => grant.id)).size === grants.length, 'Token-set grants must be unique').optional(),
   })
   .strict();
 
-export const HostedAgentDocumentRequestSchema = z.discriminatedUnion('action', [
+const externalOwner = z.object({
+  source: z.literal('mcp'),
+  externalOwnerId: z.string().min(1).max(512),
+}).strict();
+const hostedExternalWrite = hostedAgentWrite.omit({ turnId: true }).extend({ externalOwner });
+
+export const HostedAgentDocumentRequestSchema = z.union([z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('read'),
@@ -100,7 +115,20 @@ export const HostedAgentDocumentRequestSchema = z.discriminatedUnion('action', [
       turnId: AgentTurnIdSchema,
     })
     .strict(),
-]);
+]), z.discriminatedUnion('action', [
+  hostedExternalWrite.omit({ images: true }).extend({ action: z.literal('prepare-write') }),
+  hostedExternalWrite.extend({ action: z.literal('write') }),
+  z.object({ action: z.literal('find-write'), documentId, externalOwner, commandId }).strict(),
+])]).refine(input => !('scopeRootId' in input && input.scopeRootId !== undefined && 'scopeRootIds' in input && input.scopeRootIds !== undefined), {
+  message: 'Supply either scopeRootId or scopeRootIds',
+  path: ['scopeRootIds'],
+}).refine(input => !('scopeTokenSets' in input && input.scopeTokenSets !== undefined && input.scopeRootId === undefined && input.scopeRootIds === undefined), {
+  message: 'Token-set grants require an explicit frame scope',
+  path: ['scopeTokenSets'],
+}).refine(input => !('scopeRootIds' in input && input.scopeRootIds?.length === 0 && input.scopeTokenSets === undefined), {
+  message: 'Empty frame scope requires token-set grants',
+  path: ['scopeRootIds'],
+});
 
 export const HostedAgentDocumentWriteAcceptanceSchema = z
   .object({
@@ -126,6 +154,7 @@ export const HostedAgentDocumentWriteAcceptanceSchema = z
         .strict(),
     ),
     createdRootIds: ids,
+    resolvedNodes: z.array(jsonRecord).optional(),
     effects: z
       .object({
         pageId: z.string().nullable(),
