@@ -17,14 +17,21 @@ name: Bump crystal-server submodule
 # server gitlink before it may close anything.
 
 on:
+  workflow_dispatch:
+    inputs:
+      server_sha:
+        description: Reviewed crystal-server main commit to consume (full SHA)
+        required: true
+        type: string
   repository_dispatch:
     types: [crystal-server-updated]
 
 # Temporarily paused to conserve GitHub Actions minutes.
-# To resume this workflow, change false to true in each job's if condition below.
+# Automatic notifications remain paused; a maintainer can run a reviewed
+# pointer update explicitly. This job only opens a pointer PR, never builds/deploys.
 jobs:
   bump:
-    if: false
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # This job is the ONLY sanctioned submodule-pointer bumper — locally the
     # pre-commit guard drops the pointer from commits, so devs never bump by
@@ -37,7 +44,7 @@ jobs:
     steps:
       - name: Validate payload + compute short SHA
         env:
-          PAYLOAD_SHA: ${{ github.event.client_payload.sha }}
+          PAYLOAD_SHA: ${{ inputs.server_sha || github.event.client_payload.sha }}
         run: |
           if [[ ! "$PAYLOAD_SHA" =~ ^[a-f0-9]{40}$ ]]; then
             echo "✗ Invalid SHA in payload: $PAYLOAD_SHA"
@@ -50,6 +57,7 @@ jobs:
       - name: Checkout crystal
         uses: actions/checkout@v4
         with:
+          ref: main
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
@@ -86,6 +94,10 @@ jobs:
           cd .private/crystal-server
           git -c "url.https://x-access-token:${CRYSTAL_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
               fetch origin main
+          git merge-base --is-ancestor "$FULL_SHA" origin/main || {
+            echo "::error::Requested server revision is not on server main"
+            exit 1
+          }
           git checkout "$FULL_SHA"
 
       - name: Compose PR list between old and new SHA
