@@ -1,9 +1,9 @@
 import * as Y from 'yjs';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import {
   KNOWN_ROOTS,
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
-} from '../../doc/workspaceRoots';
+} from '../../design-document/workspaceRoots';
 
 const MAX_RAW_WORKSPACE_UPDATE_BYTES = 8 * 1024 * 1024;
 /** Struct inspections admitted per default byte budget; scales with the budget. */

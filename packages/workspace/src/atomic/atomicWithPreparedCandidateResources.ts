@@ -1,5 +1,5 @@
 import type { PreparedCandidateResourceBundleV1 } from '../operations/candidate/preparedCandidateResourceStore';
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 
 export class WorkspaceRevisionConflictError extends Error {
   readonly code = 'workspace-revision-conflict' as const;

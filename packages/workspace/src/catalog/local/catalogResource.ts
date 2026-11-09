@@ -1,4 +1,4 @@
-import type { WorkspaceOrigin } from '../../doc/WorkspaceRef';
+import type { WorkspaceOrigin } from '../../design-document/WorkspaceRef';
 import type { LocalWorkspaceCatalogBinding } from './catalogBinding';
 import type { WorkspaceStorageNamespace } from '../../persistence/WorkspaceStorageNamespace';
 import type { KeyedValueStore } from '../../persistence/KeyedValueStore';

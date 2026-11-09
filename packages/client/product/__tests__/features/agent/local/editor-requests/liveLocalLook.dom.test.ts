@@ -3,6 +3,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { fromWorkspace, print } from '@repo/crystal-format';
+import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
@@ -352,8 +353,14 @@ it('keeps the requested snapshot when the canvas closes during capture', async (
   }
 });
 
-it('uses settled derived canvas geometry while keeping the authored document unchanged', async () => {
+it('keeps settled preview geometry isolated from authored data, Undo and action events', async () => {
   const f = await fixture();
+  const before = f.doc.captureSnapshot().update;
+  const undoDepth = f.doc.undo.undoStackLength;
+  const updates = vi.fn();
+  f.doc.ydoc.on('update', updates);
+  const authoredActions = vi.fn();
+  const stopActions = observeWorkspaceActions(f.doc, authoredActions);
   const layout = f.local.forOwner(Symbol('layout'), {
     role: 'derived-background',
   });
@@ -374,9 +381,15 @@ it('uses settled derived canvas geometry while keeping the authored document unc
       x: 0,
       y: 0,
     });
+    expect(f.doc.captureSnapshot().update).toEqual(before);
+    expect(f.doc.undo.undoStackLength).toBe(undoDepth);
+    expect(updates).not.toHaveBeenCalled();
+    expect(authoredActions).not.toHaveBeenCalled();
     expect(f.exportSelection).toHaveBeenCalledOnce();
     expect(f.rasterize).not.toHaveBeenCalled();
   } finally {
+    stopActions();
+    f.doc.ydoc.off('update', updates);
     layout.clear();
     await f.close();
   }

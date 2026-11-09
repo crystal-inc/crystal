@@ -1,7 +1,7 @@
 import type {
   WorkspaceBinaryResourceBundle,
   WorkspaceDoc,
-} from '../doc/WorkspaceDoc';
+} from '../design-document/WorkspaceDoc';
 
 function copyResources(
   resources: WorkspaceBinaryResourceBundle,

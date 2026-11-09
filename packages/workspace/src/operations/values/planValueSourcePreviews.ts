@@ -25,7 +25,7 @@ import {
   type LocalSceneComponentPatch,
   type SceneGraphLike,
 } from '@repo/engine/scene';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import {
   consumerAddressKey,
   type ConsumerAddress,

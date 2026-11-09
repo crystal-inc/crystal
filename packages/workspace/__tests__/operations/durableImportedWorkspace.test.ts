@@ -4,7 +4,7 @@ import {
   createImportedWorkspace,
   flushPendingImports,
 } from '../../src/operations/createImportedWorkspace';
-import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import { durableStorageRig } from '../persistence/_durableStorageRig';
 it('retry_import_publishes_once and the populated document survives reopening', async () => {
   const rig = durableStorageRig('import');

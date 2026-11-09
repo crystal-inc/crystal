@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import { JournalPersistence } from '../../src/persistence/JournalPersistence';
 import {
   WorkspaceWriteError,
@@ -49,6 +49,13 @@ export function createDurabilityRig() {
       if (outcome === 'unknown')
         throw new WorkspaceWriteError(outcome, 'lost reply');
       return receipt;
+    },
+    async publishMigration(input) {
+      const prior = receipts.get(input.operationId);
+      if (prior) return prior;
+      if (input.expectedSequence !== String(updates.length))
+        throw new Error('MIGRATION_CONFLICT');
+      return journal.append(input);
     },
     async checkpoint() {
       throw new Error('Compaction is not part of this rig');

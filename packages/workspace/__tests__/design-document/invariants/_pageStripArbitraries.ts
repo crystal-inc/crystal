@@ -1,5 +1,5 @@
 import { fc } from '@fast-check/vitest';
-import type { PageStripGroup, PageStripPage } from '../../../src/doc/pageStripOrder';
+import type { PageStripGroup, PageStripPage } from '../../../src/design-document/pageStripOrder';
 
 const index = fc.stringMatching(/^[a-z]{1,4}$/);
 

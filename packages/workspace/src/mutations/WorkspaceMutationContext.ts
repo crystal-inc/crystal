@@ -1,6 +1,6 @@
 import type { SceneGraphLike, SceneGraphsByPage } from '@repo/engine/scene';
 import type { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 const INACTIVE_CONTEXT_ERROR = 'WorkspaceMutationContext is no longer active';

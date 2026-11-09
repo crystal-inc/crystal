@@ -8,9 +8,9 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import { parseTokenId } from '@repo/engine/tokens';
-import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../src/design-document/WorkspaceDoc';
 import { WorkspacePersistenceError } from '../src/persistence/types';
-import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
+import { WorkspaceSchemaVersionError } from '../src/design-document/workspaceSchema';
 import { WorkspaceTesting } from '../src/testing';
 
 function makeRect(

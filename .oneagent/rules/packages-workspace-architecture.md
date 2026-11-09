@@ -26,7 +26,7 @@ src/
 ├── testing.ts                — @repo/workspace/testing subpath export
 ├── types.ts                  — UserId
 │
-├── doc/                      — top-level document composition
+├── design-document/          — top-level design document composition
 │   ├── WorkspaceDoc.ts       — one open workspace (owns Y.Doc + everything below)
 │   └── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
 │
@@ -536,11 +536,12 @@ batch locally, holds no state), or a shared VALIDATING one (runs `applyOps`
 like the server) so tests can put several documents on one document.
 `compact.snapshot` + `compact.resources` open a CDS2 snapshot and its
 resource update, the shape the server hands out. With persistence they are used
-when the durable copy is empty (or `compact.replaceStored` empties it first),
-and the snapshot is then stored as the copy's committed state;
+when the durable copy is empty or `compact.replaceStored` requests a replacement.
+The source is validated before the snapshot, pending batches and recovery copy
+are published atomically; failure retains the previous durable copy;
 `compact.pending` holds batches over it (unanswered edits carried across a
-snapshot reload of the same generation). The realtime Yjs client refuses a compact
-document, and the product does not start document sync for it.
+snapshot reload of the same generation). The Yjs realtime client refuses compact
+state; hosted compact sessions use the separate v4 batch realtime client.
 
 Persistence (`persistence/CompactPersistence.ts`, `WorkspaceDoc.open` on this
 backend): a write-ahead log in `<db>:compact` — the CDS2 committed snapshot,
@@ -600,3 +601,58 @@ Native imports reserve a private stream, populate and flush it, publish catalog 
 exports use `captureEmbeddedSnapshot()` to resolve the captured immutable image
 keys into a detached snapshot without changing the live document. Missing
 resources reject the export. Neither operation runs on the per-edit path.
+
+## Document migrations
+
+Before adding a step or changing the persisted schema, read
+[`src/migrations/README.md`](src/migrations/README.md) for the local recipe,
+worked example, registration points and required owner-level tests.
+
+`design-document/` owns one open design document: its pages, shape graphs, Token
+stores, resources, history, hydration and teardown. It is executable product code.
+
+`@repo/workspace/migrations` owns format-specific registries and isolated
+transformations. `planMigration` validates the complete chain before any step;
+`migrateDocument` runs every required step in order and verifies each output
+version. Direct upgrades across skipped releases use exactly the same chain.
+Baseline schema 5 has no fabricated future steps.
+
+Opening stored data upgrades the complete source before admitting the runtime:
+
+- **Yjs/native:** `JournalPersistence` replays checkpoint plus trailing updates,
+  prepares a causal delta, then publishes through the library's stream-head CAS.
+  A lost reply is resolved by the exact operation receipt before admission.
+- **Yjs/browser:** `Persistence` quarantines its read provider and takes the
+  existing exclusive browser migration lock. Its storage adapter re-reads the
+  complete source and atomically stores the delta plus a recovery log, comparing
+  original keys and bytes. Unsupported browsers refuse upgrades safely; ordinary
+  current/fresh opens do not require that migration-only lock or extra encoding.
+- **Compact/browser:** the model replays committed rows and restores pending work
+  before isolated preparation. `CompactPersistence.publishUpgrade` compares all
+  original stored records and atomically publishes the new snapshot plus recovery
+  data under exclusive browser ownership, before transport or pending sends.
+  Incoming snapshot replacements use the same nondestructive admission boundary.
+  Current opens reuse
+  the same model without a second snapshot decode/replay.
+- **Isolated snapshots:** the same transformations run in memory before today's
+  root/schema validators. Server loaders supply all raw trailing rows before this
+  admission. A writable server load durably checkpoints schema changes under the
+  document generation/head fence before admitting commands. Isolated server
+  readers without that publisher refuse writes against an unpersisted conversion.
+
+Yjs steps consume/return complete Yjs updates and retain causal history. Compact
+steps consume/return CWS1 captures (committed state, pending batches, resources);
+its capture codecs are exported from `/migrations`. The current compact publisher
+requires unchanged workspace identity, head sequence, pending operation semantics
+and resource bytes. A change spanning the separate resource database or changing
+queued operations needs an explicit compatible transition; do not bypass guards.
+
+Future persistent representation changes append immutable real steps and register
+all affected formats, then test the actual open/publication path with historical
+bytes, skipped releases, failures and reopen. Do not rebuild an ad hoc runner in
+UI code. Schema-specific old-reader/old-writer semantics remain part of that
+change: automatic local conversion does not make mixed-version CRDT writes safe.
+Native SQLite history is separately owned by `local_library/schema_migrations/`
+and uses `rusqlite_migration` inside the existing backup/writer transaction owner.
+Released synthetic fixtures live in `testing/compatibility/releases/` and must
+not be regenerated from today's model when it changes.
