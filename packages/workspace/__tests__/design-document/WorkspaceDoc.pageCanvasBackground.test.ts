@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '../../src/testing';
-import { parsePageCanvasBackground } from '../../src/doc/pageCanvasBackground';
+import { parsePageCanvasBackground } from '../../src/design-document/pageCanvasBackground';
 
 describe('a page canvas background', () => {
   it('is absent until set, then read back from the document', async () => {

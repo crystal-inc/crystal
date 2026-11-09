@@ -58,7 +58,7 @@ import {
 import { insertNodeForest } from '../operations/insertNodeForest';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 
 /**
  * Thrown by {@link finalizeSourceImport} when the IR fails off-document

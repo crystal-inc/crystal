@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import {
   DESIGN_AGENT_COMMITS,
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
-} from '../../../src/doc/workspaceRoots';
+} from '../../../src/design-document/workspaceRoots';
 import { inspectRawWorkspaceUpdateProtection } from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../../src/testing';
 

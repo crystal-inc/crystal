@@ -1,6 +1,6 @@
 import type { PropertySourceResult } from '@repo/engine/tokens';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import { createWorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import {
   propagateValueSources,

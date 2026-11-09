@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "appVersion": "1.0.0",
+  "releaseTag": "stable-42517570009",
+  "buildId": "42517570009",
+  "publishedAt": "2026-11-08T20:51:44Z",
+  "releaseUrl": "https://github.com/crystal-inc/crystal-releases/releases/tag/stable-42517570009",
+  "buildManifestUrl": "https://github.com/crystal-inc/crystal-releases/releases/download/stable-42517570009/build.json",
+  "buildManifestSha256": "907f452276b5cd009e0e93a8d34133beed79b28732e62b26984edac564df3838",
+  "sourceCommit": "fb96bb468f46d715b8927ec60e8d1642c7b068a6",
+  "linkedServerCommit": "3496a6fb09a29946bdaaa25d3776892aa0638ddf",
+  "deployedServerCommit": null,
+  "verifiedOn": "2026-11-08",
+  "evidence": "Release metadata and build.json match this source commit. No old-binary compatibility suite or customer-data capture was run.",
+  "sourceTrees": {
+    "packages/server/api-contracts/src": "7d514eed96d68c10a01720a408c400efae307634",
+    "packages/workspace/src/doc": "521e0b788f685f6a0ae3099606c5584974aecad6",
+    "packages/document-ops/src": "9b4c4f481e1916acb63e9fb19f028a7fc3568a07",
+    "packages/crystal-format/src/container": "72a4a5fa65219cf574a7bc1907393134204a9785",
+    "apps/native/src-tauri/src/local_library": "71588871d73863fb225cf50496039959771bda2d",
+    "packages/client/product/src/features/editor/core/workspace/documentSync": "1cac90cdb97709075c3af480f8679cc15beb4ccd"
+  },
+  "formats": {
+    "workspaceStoreVersion": 5,
+    "nativeLibraryUserVersion": 3,
+    "nativeLibraryRegistryUserVersion": 1,
+    "documentUploadOutboxDatabaseVersion": 3,
+    "portableBundleFormatVersion": 1,
+    "compactSnapshotReadVersions": [1, 2],
+    "compactSnapshotWriteVersion": 2,
+    "workspaceSocketProtocolsAdmitted": [2, 3, 4],
+    "serverSnapshotDefaultEnvelope": {
+      "documentSchemaVersion": 1,
+      "protocolVersion": 1
+    }
+  },
+  "installerSha256": {
+    "Crystal_1.0.0_darwin-aarch64.dmg": "361e642cb2f245fcf734fcd4cb4d4d8d0e24b97a6af3ecafba2d54361c90bbe2",
+    "Crystal_1.0.0_darwin-x86_64.dmg": "9ec2537e26ad1cbfa428212e7664d8a90b180f35b4e71dba97f2ababa2933fd6"
+  }
+}

@@ -1,4 +1,4 @@
-import { bindWorkspaceRoots } from '../../src/doc/workspaceRoots';
+import { bindWorkspaceRoots } from '../../src/design-document/workspaceRoots';
 import * as Y from 'yjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDurabilityRig } from './_durabilityRig';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { DESIGN_AGENT_COMMITS } from '../../../src/doc/workspaceRoots';
+import { DESIGN_AGENT_COMMITS } from '../../../src/design-document/workspaceRoots';
 import { inspectLocalWorkspaceTransaction } from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../../src/testing';
 
