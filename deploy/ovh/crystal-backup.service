@@ -1,7 +1,8 @@
 [Unit]
 Description=Crystal daily local data backup
 After=docker.service
-StartLimitIntervalSec=0
+StartLimitIntervalSec=6h
+StartLimitBurst=2
 
 [Service]
 Type=oneshot

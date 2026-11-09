@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHost } from '../backups/host.mjs';
-function fixture(t, { active = true, failure } = {}) {
+function fixture(t, { failure } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'crystal-backup-host-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const stateDir = join(root, 'state'),
@@ -20,22 +20,36 @@ function fixture(t, { active = true, failure } = {}) {
     releaseDir = join(root, 'release');
   mkdirSync(releaseDir);
   const calls = [];
-  let running = active;
+  const cancellation = new AbortController();
+  const acquireLease = async () => {
+    calls.push('lease acquire');
+    if (failure === 'unavailable') throw Error('API capture not available');
+    return {
+      signal: cancellation.signal,
+      async release() {
+        calls.push('lease release');
+        cancellation.signal.throwIfAborted();
+      },
+      close() {
+        calls.push('lease close');
+      },
+    };
+  };
   const command = async (program, args, options = {}) => {
     calls.push([program, ...args].join(' '));
-    if (program === 'systemctl') {
-      if (args[0] === 'is-active') return { code: running ? 0 : 3, stdout: '' };
-      if (args[0] === 'stop') running = false;
-      if (args[0] === 'start') {
-        if (failure === 'restart') return { code: 1, stdout: '' };
-        running = true;
-      }
-    }
+    if (program === 'systemctl')
+      throw Error('Backup must not manage API service');
+    if (failure === 'cleanup' && args[0] === 'ps')
+      return { code: 1, stdout: '' };
     if (args.includes('pg_dump')) {
       if (failure === 'dump') return { code: 1, stdout: '' };
       writeFileSync(options.outputFile, 'synthetic dump');
     }
     if (args.includes('sync')) {
+      if (failure === 'lost') {
+        cancellation.abort();
+        options.signal.throwIfAborted();
+      }
       if (failure === 'objects') return { code: 1, stdout: '' };
       writeFileSync(
         join(stateDir, 'staging/objects/fixture'),
@@ -52,12 +66,12 @@ function fixture(t, { active = true, failure } = {}) {
     releaseDir,
     command,
     minFreeBytes: 0,
-    health: async () => {},
+    acquireLease,
   });
-  return { host, calls, root, stateDir, running: () => running };
+  return { host, calls, root, stateDir, acquireLease };
 }
 for (const failure of [undefined, 'dump', 'objects'])
-  test(`API is restored after coherent export (${failure ?? 'success'})`, async (t) => {
+  test(`API is never stopped during coherent export (${failure ?? 'success'})`, async (t) => {
     const h = fixture(t, { failure });
     if (failure)
       await assert.rejects(
@@ -77,25 +91,16 @@ for (const failure of [undefined, 'dump', 'objects'])
           })
         ).bytes > 0,
       );
-    assert.equal(h.running(), true);
-    const stop = h.calls.indexOf('systemctl stop crystal-api.service');
+    assert.ok(!h.calls.some((call) => call.startsWith('systemctl')));
+    const acquired = h.calls.indexOf('lease acquire');
     const dump = h.calls.findIndex((c) => c.includes('pg_dump'));
-    const resume = h.calls.indexOf('systemctl start crystal-api.service');
-    assert.ok(stop >= 0 && stop < dump && dump < resume);
-    assert.equal(existsSync(join(h.stateDir, 'paused.json')), false);
+    const closed = h.calls.indexOf('lease close');
+    assert.ok(acquired >= 0 && acquired < dump && dump < closed);
+    if (!failure) assert.ok(h.calls.indexOf('lease release') > dump);
+    assert.equal(existsSync(join(h.stateDir, 'capture.json')), false);
   });
-test('API already stopped is never started by the backup', async (t) => {
-  const h = fixture(t, { active: false });
-  await h.host.capture({
-    run: 'fixture',
-    at: new Date().toISOString(),
-    kind: 'daily',
-  });
-  assert.equal(h.running(), false);
-  assert.ok(!h.calls.some((c) => c.startsWith('systemctl start')));
-});
-test('failed restart retains durable recovery marker and reports failure', async (t) => {
-  const h = fixture(t, { failure: 'restart' });
+test('an unavailable or legacy API blocks capture without a stop/start fallback', async (t) => {
+  const h = fixture(t, { failure: 'unavailable' });
   await assert.rejects(
     h.host.capture({
       run: 'fixture',
@@ -103,20 +108,41 @@ test('failed restart retains durable recovery marker and reports failure', async
       kind: 'daily',
     }),
   );
-  assert.equal(
-    JSON.parse(readFileSync(join(h.stateDir, 'paused.json'))).resumeApi,
-    true,
-  );
+  assert.deepEqual(h.calls, ['lease acquire']);
 });
-test('recover restores interrupted pause before another job can start', async (t) => {
-  const h = fixture(t, { active: false });
+test('a lease lost during object copying invalidates export and still releases control', async (t) => {
+  const h = fixture(t, { failure: 'lost' });
+  await assert.rejects(
+    h.host.capture({
+      run: 'fixture',
+      at: new Date().toISOString(),
+      kind: 'daily',
+    }),
+  );
+  assert.ok(h.calls.includes('lease close'));
+  assert.ok(!h.calls.includes('lease release'));
+});
+test('container cleanup failure cannot leave the storage lease held', async (t) => {
+  const h = fixture(t, { failure: 'cleanup' });
+  await assert.rejects(
+    h.host.capture({
+      run: 'fixture',
+      at: new Date().toISOString(),
+      kind: 'daily',
+    }),
+  );
+  assert.ok(h.calls.includes('lease close'));
+  assert.equal(existsSync(join(h.stateDir, 'capture.json')), true);
+});
+test('recover removes an interrupted export container without touching API', async (t) => {
+  const h = fixture(t);
   writeFileSync(
-    join(h.stateDir, 'paused.json'),
-    JSON.stringify({ resumeApi: true, container: 'crystal-backup-fixture' }),
+    join(h.stateDir, 'capture.json'),
+    JSON.stringify({ container: 'crystal-backup-fixture' }),
   );
   await h.host.recover();
-  assert.equal(h.running(), true);
-  assert.equal(existsSync(join(h.stateDir, 'paused.json')), false);
+  assert.equal(existsSync(join(h.stateDir, 'capture.json')), false);
+  assert.ok(!h.calls.some((call) => call.startsWith('systemctl')));
 });
 test('local repository cannot overlap staging, state directory or root', (t) => {
   const h = fixture(t);
@@ -133,27 +159,6 @@ test('local repository cannot overlap staging, state directory or root', (t) => 
         releaseDir: join(h.root, 'release'),
       }),
     );
-});
-test('container cleanup failure still attempts to restart the previously running API', async (t) => {
-  const h = fixture(t, { active: false });
-  writeFileSync(
-    join(h.stateDir, 'paused.json'),
-    JSON.stringify({ resumeApi: true, container: 'crystal-backup-fixture' }),
-  );
-  const command = async (program, args) => {
-    h.calls.push([program, ...args].join(' '));
-    return { code: program === 'docker' ? 1 : 0, stdout: '' };
-  };
-  const recovery = createHost({
-    stateDir: h.stateDir,
-    repository: join(h.root, 'repo'),
-    releaseDir: join(h.root, 'release'),
-    command,
-    health: async () => {},
-  });
-  await assert.rejects(recovery.recover());
-  assert.ok(h.calls.includes('systemctl start crystal-api.service'));
-  assert.equal(existsSync(join(h.stateDir, 'paused.json')), true);
 });
 test('canonical aliases cannot place the repository inside staging or make state the filesystem root', (t) => {
   const h = fixture(t);
@@ -182,7 +187,7 @@ test('canonical aliases cannot place the repository inside staging or make state
   );
 });
 for (const writer of ['pg_dump', 'sync'])
-  test(`growing export (${writer}) is cancelled at the reserve and recovers API`, async (t) => {
+  test(`growing export (${writer}) is cancelled at the reserve and releases storage`, async (t) => {
     const h = fixture(t);
     let free = 1000;
     const calls = [];
@@ -192,7 +197,7 @@ for (const writer of ['pg_dump', 'sync'])
       releaseDir: join(h.root, 'release'),
       minFreeBytes: 100,
       freeBytes: () => free,
-      health: async () => {},
+      acquireLease: h.acquireLease,
       command: async (program, args, options = {}) => {
         calls.push([program, ...args].join(' '));
         if (args.includes('pg_dump'))
@@ -201,16 +206,7 @@ for (const writer of ['pg_dump', 'sync'])
           free = 20;
           options.guard?.();
         }
-        return {
-          code:
-            args[0] === 'is-active'
-              ? calls.filter((c) => c.startsWith('systemctl is-active'))
-                  .length === 1
-                ? 0
-                : 3
-              : 0,
-          stdout: '',
-        };
+        return { code: 0, stdout: '' };
       },
     });
     await assert.rejects(
@@ -220,5 +216,6 @@ for (const writer of ['pg_dump', 'sync'])
         kind: 'daily',
       }),
     );
-    assert.ok(calls.includes('systemctl start crystal-api.service'));
+    assert.ok(h.calls.includes('lease close'));
+    assert.ok(!calls.some((call) => call.startsWith('systemctl')));
   });

@@ -36,7 +36,7 @@ cleanup() {
   trap - EXIT INT TERM
   if [[ "$mode" = daily || "$mode" = bootstrap || "$mode" = predeploy ]]; then
     if ! node "$program" recover "$release"; then
-      echo 'CRITICAL: automatic API recovery failed; inspect crystal-api and backup status' >&2
+      echo 'CRITICAL: automatic export cleanup failed; inspect backup status' >&2
       result=1
     fi
   fi
