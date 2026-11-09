@@ -1,4 +1,4 @@
-import type { WorkspaceFontResource } from '../doc/WorkspaceDoc';
+import type { WorkspaceFontResource } from '../design-document/WorkspaceDoc';
 
 /** Keep every Unicode subset of the selected source face. Variable source weights remain reusable. */
 export function findDocumentFonts(

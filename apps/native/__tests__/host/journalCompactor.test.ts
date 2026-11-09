@@ -9,6 +9,12 @@ function fixture() {
       operationId: input.operationId,
       sequence: '2',
     })),
+    publishMigration: vi.fn(async (input) => ({
+      libraryId: 'lib',
+      workspaceId: input.streamId,
+      operationId: input.operationId,
+      sequence: '2',
+    })),
     load: vi.fn(async () => ({
       checkpoint: null,
       updates: [new Uint8Array([1])],
