@@ -45,6 +45,13 @@ function fixture(t, { failure } = {}) {
       if (failure === 'dump') return { code: 1, stdout: '' };
       writeFileSync(options.outputFile, 'synthetic dump');
     }
+    if (args.includes('pg_dumpall')) {
+      if (failure === 'roles') return { code: 1, stdout: '' };
+      writeFileSync(
+        options.outputFile,
+        failure === 'empty-roles' ? '' : 'CREATE ROLE crystal_read_only;\n',
+      );
+    }
     if (args.includes('sync')) {
       if (failure === 'lost') {
         cancellation.abort();
@@ -70,6 +77,39 @@ function fixture(t, { failure } = {}) {
   });
   return { host, calls, root, stateDir, acquireLease };
 }
+test('capture includes cluster role definitions needed to restore database grants', async (t) => {
+  const h = fixture(t);
+  await h.host.capture({
+    run: 'roles',
+    at: new Date().toISOString(),
+    kind: 'daily',
+  });
+  const path = join(h.stateDir, 'staging/postgres-roles.sql');
+  assert.ok(
+    existsSync(path),
+    'database dump alone cannot recreate referenced PostgreSQL roles',
+  );
+  const roles = h.calls.findIndex((call) => call.includes('pg_dumpall'));
+  const release = h.calls.indexOf('lease release');
+  assert.ok(roles >= 0 && roles < release);
+  assert.ok(h.calls[roles].includes('--roles-only'));
+  assert.ok(h.calls[roles].includes('--no-role-passwords'));
+});
+
+for (const failure of ['roles', 'empty-roles'])
+  test(`invalid role export invalidates capture and releases the storage lease (${failure})`, async (t) => {
+    const h = fixture(t, { failure });
+    await assert.rejects(
+      h.host.capture({
+        run: 'roles',
+        at: new Date().toISOString(),
+        kind: 'daily',
+      }),
+    );
+    assert.ok(h.calls.includes('lease close'));
+    assert.ok(!h.calls.includes('lease release'));
+  });
+
 for (const failure of [undefined, 'dump', 'objects'])
   test(`API is never stopped during coherent export (${failure ?? 'success'})`, async (t) => {
     const h = fixture(t, { failure });
@@ -186,7 +226,7 @@ test('canonical aliases cannot place the repository inside staging or make state
     }),
   );
 });
-for (const writer of ['pg_dump', 'sync'])
+for (const writer of ['pg_dump', 'pg_dumpall', 'sync'])
   test(`growing export (${writer}) is cancelled at the reserve and releases storage`, async (t) => {
     const h = fixture(t);
     let free = 1000;
@@ -200,7 +240,7 @@ for (const writer of ['pg_dump', 'sync'])
       acquireLease: h.acquireLease,
       command: async (program, args, options = {}) => {
         calls.push([program, ...args].join(' '));
-        if (args.includes('pg_dump'))
+        if (args.includes('pg_dump') || args.includes('pg_dumpall'))
           writeFileSync(options.outputFile, 'synthetic');
         if (args.includes(writer)) {
           free = 20;
