@@ -81,6 +81,16 @@ two-line `*.types.test.ts` per entry point, checked by the compiler.
 
 ## Conventions baked into `base`
 
+- **`compatibility/owner-ingress`** keeps historical code at its owner. UI,
+  domain and editor operations cannot import `compatibility/`; other production callers use the
+  public `compatibility/index` or `compatibility/<contract>/index`. Historical
+  handlers cannot import React/UI, including `@repo/ui-kit` and `@repo/shared/react`.
+  Tests can inspect old implementations. Literal imports, TypeScript import types,
+  re-exports, dynamic imports and `require` are checked; this is an import
+  guard, not a semantic compatibility or security proof. Authoring examples live
+  in [`docs/compatibility/frontend.md`](../../../docs/compatibility/frontend.md).
+  `pnpm --filter @repo/eslint-config test` exercises the guard through ESLint.
+
 - **`@typescript-eslint/no-unused-vars`** ignores `^_`-prefixed args / vars /
   caught errors. The `_inset` / `_event` / `_canvas` style is the project
   convention for intentionally-ignored parameters in abstract-method overrides.
