@@ -169,6 +169,111 @@ it('reopens the remembered library online so completed imports and recovered fil
   await catalog.destroy();
   await services.dispose?.();
 });
+it('opens the account primary when native ownership rejects a remembered library', async () => {
+  const lib = localLibraryFixture();
+  const auth = signedInProductAuth();
+  vi.spyOn(lib.host, 'open').mockRejectedValueOnce({ code: 'FOREIGN_LIBRARY' });
+  const remember = vi.fn(async () => {});
+  const services = createProductServices({
+    context: {
+      kind: 'online',
+      access: {
+        schemaVersion: 1,
+        userId: 'test-user',
+        edition: 'free',
+        revision: '1',
+      },
+    },
+    session: auth.session,
+    localLibraryHost: lib.host,
+    localLibraryIdentity: {
+      read: async () => ({
+        version: 1,
+        accountId: 'test-user',
+        libraryId: 'stale-remembered-library',
+        verifiedAt: 123,
+      }),
+      remember,
+      forget: vi.fn(async () => {}),
+    },
+  });
+  try {
+    const catalog = await services.workspaceCatalog.createWorkspaceCatalog();
+    try {
+      expect(await catalog.getLocalIdentity()).toEqual({ userId: 'test-user' });
+      expect(services.documents!.reference('same-id').origin).toEqual(
+        lib.ref.origin,
+      );
+      expect(lib.host.open).toHaveBeenNthCalledWith(
+        1,
+        'test-user',
+        'stale-remembered-library',
+      );
+      expect(lib.host.open).toHaveBeenNthCalledWith(2, 'test-user');
+      expect(remember).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accountId: 'test-user',
+          libraryId: lib.ref.origin.libraryId,
+        }),
+      );
+    } finally {
+      await catalog.destroy();
+    }
+  } finally {
+    await services.dispose?.();
+  }
+});
+it.each([
+  { explicit: true, code: 'FOREIGN_LIBRARY' },
+  { explicit: false, code: 'IO' },
+])(
+  'does not replace a selected library or hide a storage failure: %j',
+  async ({ explicit, code }) => {
+    const lib = localLibraryFixture();
+    const auth = signedInProductAuth();
+    vi.spyOn(lib.host, 'open').mockRejectedValueOnce({ code });
+    const remember = vi.fn(async () => {});
+    const forget = vi.fn(async () => {});
+    const services = createProductServices({
+      context: {
+        kind: 'online',
+        access: {
+          schemaVersion: 1,
+          userId: 'test-user',
+          edition: 'free',
+          revision: '1',
+        },
+      },
+      session: auth.session,
+      localLibraryHost: lib.host,
+      localLibraryIdentity: {
+        read: async () => ({
+          version: 1,
+          accountId: 'test-user',
+          libraryId: 'remembered-library',
+          verifiedAt: 123,
+        }),
+        remember,
+        forget,
+      },
+    });
+    try {
+      await expect(
+        services.workspaceCatalog.createWorkspaceCatalog(
+          undefined,
+          explicit
+            ? { kind: 'local', libraryId: 'selected-library' }
+            : undefined,
+        ),
+      ).rejects.toMatchObject({ cause: { code } });
+      expect(lib.host.open).toHaveBeenCalledTimes(1);
+      expect(remember).not.toHaveBeenCalled();
+      expect(forget).not.toHaveBeenCalled();
+    } finally {
+      await services.dispose?.();
+    }
+  },
+);
 it('keeps the catalog value-store lease until the last shared facade closes', async () => {
   const lib = localLibraryFixture();
   const originalOpen = lib.host.open;
