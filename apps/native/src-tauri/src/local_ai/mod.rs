@@ -4,6 +4,7 @@ mod video_poster;
 pub mod provider_tools;
 mod process;
 mod protocol;
+mod editor_diagnostics;
 
 pub use process::LocalAiProcessState;
 pub(crate) use process::{stop_child, verify_manifest};
@@ -133,8 +134,21 @@ fn editor_response_payload(request_token: String, result: Value, error: Value) -
 pub async fn local_agent_editor_response(webview: tauri::Webview, request_token: String, library_id: Option<String>, result: Value, error: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
     let mut payload = editor_response_payload(request_token, result, error)?;
+    state.editor_response_entered(payload["requestToken"].as_str().unwrap_or(""));
     if let Some(id) = library_id { payload["libraryId"] = json!(id); }
     expect_kind(&state, payload, "ok").await?;
+    Ok(())
+}
+
+/// Failure/slow-only observations; never starts or waits for the helper/provider.
+#[tauri::command]
+pub fn local_agent_editor_diagnostic(webview: tauri::Webview, diagnostic: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    crate::browser::trusted_caller(&webview)?;
+    let diagnostic = editor_diagnostics::validated(diagnostic)?;
+    state.editor_observation(&diagnostic);
+    if diagnostic["phase"] != "webview-received" && diagnostic["phase"] != "work-stage" {
+        eprintln!("{}", json!({"source":"crystal.editor-request-native","diagnostic":diagnostic}));
+    }
     Ok(())
 }
 

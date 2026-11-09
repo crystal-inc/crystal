@@ -226,6 +226,9 @@ export function replayStoredLog(
 
 export class CompactPersistence {
   private readonly db: IDBDatabase;
+  private admissionSource: StoredAdmissionSource | null;
+  private readonly name: string;
+  private browserOwner: ReturnType<typeof registerBrowserPersistenceOwner> | null;
   private releaseDatabase: (() => void) | null;
   private doc: CompactDocument | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -246,12 +249,15 @@ export class CompactPersistence {
     release: () => void,
     snapshotHead: number,
     log: readonly { readonly seq: number }[],
-    private admissionSource: StoredAdmissionSource | null,
-    private readonly name: string,
-    private browserOwner: ReturnType<
+    admissionSource: StoredAdmissionSource | null,
+    name: string,
+    browserOwner: ReturnType<
       typeof registerBrowserPersistenceOwner
     > | null,
   ) {
+    this.admissionSource = admissionSource;
+    this.name = name;
+    this.browserOwner = browserOwner;
     this.db = db;
     this.releaseDatabase = release;
     this.logEntries = log.length;

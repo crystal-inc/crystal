@@ -10,7 +10,7 @@ import {
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import { env } from '@/env';
-import type { HostedAgentDocumentRequest } from '@repo/api-contracts';
+import type { HostedDocumentRequest } from '@repo/api-contracts';
 import { LocalAgentEditorRequestError } from '@/platform';
 import { workspaceDbName } from '@repo/workspace';
 /** Capture one exact account/session/link origin before its canonical resource is acquired. */
@@ -103,11 +103,13 @@ export function createEditorResourceOrigin(
   };
   return {
     ...configuration,
-    async executeAgentDocument(request: HostedAgentDocumentRequest, signal: AbortSignal) {
+    async executeAgentDocument(request: HostedDocumentRequest, signal: AbortSignal) {
       if (request.documentId !== workspaceId)
         throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document has changed.');
       try {
-        return await api.agentDocument.execute(request, { signal });
+        return 'externalOwner' in request
+          ? await api.externalDocument.execute(request, { signal })
+          : await api.agentDocument.execute(request, { signal });
       } catch (error) {
         signal.throwIfAborted();
         const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;

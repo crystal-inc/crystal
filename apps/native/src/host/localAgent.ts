@@ -8,6 +8,8 @@ import {
   type LocalAgentEditorError,
   type LocalAgentEditorRequest,
   type LocalAgentEditorResult,
+  type LocalAgentEditorWorkObserver,
+  type LocalAgentEditorWorkObservation,
   type LocalAgentUpdatePart,
 } from '@repo/api-contracts/local-ai/helper';
 import { devTrace } from '@repo/shared';
@@ -20,11 +22,20 @@ import {
 type EditorRequestHandler = (
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
+  observe?: LocalAgentEditorWorkObserver,
 ) => Promise<LocalAgentEditorResult>;
 /** The helper's cap on an editor error's `detail`. */
 const MAX_EDITOR_ERROR_DETAIL = 2000;
 /** How much of a failed post's error a trace entry keeps. */
 const MAX_TRACED_ERROR = 200;
+/** Diagnostic threshold only; never changes request admission or deadlines. */
+const SLOW_EDITOR_RESPONSE_MS = 1000;
+const WORK_STAGES = new Set(['geometry', 'parse', 'build', 'fonts', 'images', 'snapshot', 'live-capture', 'resources', 'export', 'png', 'disposal', 'preflight', 'session', 'apply', 'settle']);
+const WORK_STATES = new Set(['started', 'progress', 'completed', 'failed', 'cancelled']);
+const WORK_METRICS = ['itemCount', 'itemIndex', 'byteCount', 'pixelCount', 'slowestItemMs', 'budgetMs', 'remainingMs', 'invocationMs', 'awaitedMs'] as const;
+const boundedMetric = (value: number) => Number.isFinite(value) ? Math.min(1_000_000_000_000, Math.max(0, Math.round(value))) : 0;
+type EditorFailureKind = 'handler-exception' | 'invalid-result' | 'empty-scope' | 'nothing-painted' | 'too-large' | 'renderer-unavailable' | 'render-failed' | 'timeout' | 'busy';
+type EditorDiagnosticPhase = 'webview-received' | 'work-stage' | 'handler-aborted' | 'handler-failed' | 'response-failed' | 'slow-response';
 
 type NativeInvoke = (
   command: string,
@@ -169,9 +180,12 @@ export function createNativeLocalAgentHost(
     {
       documentId: string;
       libraryId: string | undefined;
+      ownerKey: string;
       controller: AbortController;
     }
   >();
+  /** Admission follows each helper-assigned agent, independently in every library. */
+  const pendingEditorRequests = new Map<string, number>();
   const cancelEditorDocument = (documentId: string) => {
     for (const work of editorWork.values())
       if (work.documentId === documentId)
@@ -200,26 +214,44 @@ export function createNativeLocalAgentHost(
     answer:
       | { result: LocalAgentEditorResult }
       | { error: LocalAgentEditorError },
+    routing: { ownerId?: string; action?: string } = {},
+    onPosted?: (ok: boolean) => void,
   ) => {
+    const metadata = () => ({
+      requestToken,
+      ...(libraryId ? { libraryId } : {}),
+      op,
+      ...routing,
+      answer: 'result' in answer ? 'result' : answer.error.code,
+    });
+    devTrace('design-agent.local-editor-response-posting', metadata);
     void invoke('local_agent_editor_response', {
       requestToken,
       ...(libraryId ? { libraryId } : {}),
       result: 'result' in answer ? answer.result : null,
       error: 'error' in answer ? answer.error : null,
-    }).catch((error: unknown) =>
-      devTrace('design-agent.local-editor-response-failed', () => ({
-        requestToken,
-        op,
-        answer: 'result' in answer ? 'result' : answer.error.code,
-        error: errorDetail(error).slice(0, MAX_TRACED_ERROR),
-      })),
-    );
+    })
+      .then(() => {
+        devTrace('design-agent.local-editor-response-posted', metadata);
+        onPosted?.(true);
+      })
+      .catch((error: unknown) => {
+        devTrace('design-agent.local-editor-response-failed', () => ({
+          requestToken,
+          op,
+          ...routing,
+          answer: 'result' in answer ? 'result' : answer.error.code,
+          error: errorDetail(error).slice(0, MAX_TRACED_ERROR),
+        }));
+        onPosted?.(false);
+      });
   };
 
   const serveEditorRequest = (
     requestToken: string,
     raw: unknown,
     libraryId: string | undefined,
+    ownerId: string | undefined,
     signal: AbortSignal,
   ) => {
     const parsed = LocalAgentEditorRequestSchema.safeParse(
@@ -233,52 +265,143 @@ export function createNativeLocalAgentHost(
       });
     const handler = editorHandler;
     const op = parsed.data.op;
+    const routing = {
+      ...(ownerId === undefined ? {} : { ownerId }),
+      ...(parsed.data.op === 'hosted-document' ? { action: parsed.data.request.action } : {}),
+    };
+    const receivedAtMs = Date.now();
+    const received = performance.now();
+    let handlerAfterMs: number | undefined;
+    let postAfterMs: number | undefined;
+    let reported = false;
+    let observing = true;
+    const workStages = new Map<string, LocalAgentEditorWorkObservation>();
+    let lastStartedStage: string | undefined;
+    let stageObservationCount = 0;
+    let stageObservationOverflow = 0;
+    const elapsed = () => Math.max(0, Math.round(performance.now() - received));
+    const ownerKey = JSON.stringify([libraryId ?? null, ownerId ?? null]);
+    // One bounded failure/slow record; no successful-request history or raw payloads.
+    const report = (phase: EditorDiagnosticPhase, failureKind?: EditorFailureKind) => {
+      const summary = phase !== 'webview-received' && phase !== 'work-stage';
+      if (summary && reported) return;
+      if (summary) reported = true;
+      try {
+        void invoke('local_agent_editor_diagnostic', { diagnostic: {
+          phase, ...(failureKind ? { failureKind } : {}), requestToken, documentId: parsed.data.documentId,
+          ...(libraryId ? { libraryId } : {}), op, ...routing,
+          receivedAtMs, observedAtMs: Date.now(), elapsedMs: elapsed(),
+          ...(workStages.size ? { workStages: [...workStages.values()] } : {}),
+          ...(stageObservationCount ? { stageObservationCount } : {}),
+          ...(stageObservationCount === 32 ? { stageObservationCapacity: 32 } : {}),
+          ...(stageObservationOverflow ? { stageObservationOverflow } : {}),
+          ...(handlerAfterMs === undefined ? {} : { handlerAfterMs }),
+          ...(postAfterMs === undefined ? {} : { postAfterMs }),
+          pendingRequests: editorWork.size,
+          pendingForOwner: pendingEditorRequests.get(ownerKey) ?? 0,
+        } }).catch(() => {});
+      } catch { /* Diagnostics never hold or fail editor work. */ }
+    };
+    report('webview-received');
+    const observe: LocalAgentEditorWorkObserver = event => {
+      if (!observing || signal.aborted || !WORK_STAGES.has(event.stage) || !WORK_STATES.has(event.state)) return;
+      const safe: LocalAgentEditorWorkObservation = { stage: event.stage, state: event.state, elapsedMs: boundedMetric(event.elapsedMs) };
+      if (event.execution === 'sync' || event.execution === 'async') safe.execution = event.execution;
+      for (const key of WORK_METRICS) {
+        const value = event[key];
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) safe[key] = boundedMetric(value);
+      }
+      workStages.set(event.stage, safe);
+      if (event.state === 'started') {
+        if (lastStartedStage === event.stage) return;
+        lastStartedStage = event.stage;
+        if (stageObservationCount < 32) {
+          stageObservationCount += 1;
+          report('work-stage');
+        } else stageObservationOverflow = Math.min(1_000_000, stageObservationOverflow + 1);
+      } else lastStartedStage = undefined;
+    };
+    const answer = (result: Parameters<typeof answerEditorRequest>[3]) =>
+      answerEditorRequest(requestToken, libraryId, op, result, routing, ok => {
+        postAfterMs = elapsed();
+        if (!ok) report('response-failed');
+        else if (postAfterMs >= SLOW_EDITOR_RESPONSE_MS) report('slow-response');
+      });
+    devTrace('design-agent.local-editor-request-received', () => ({
+      requestToken,
+      ...(libraryId ? { libraryId } : {}),
+      op,
+      ...routing,
+      documentId: parsed.data.documentId,
+    }));
     if (!handler)
-      return answerEditorRequest(requestToken, libraryId, op, {
+      return answer({
         error: {
           code: 'unavailable',
           detail: 'the editor is not answering agent requests',
         },
       });
-    if (editorWork.has(requestToken) || editorWork.size >= 8)
-      return answerEditorRequest(requestToken, libraryId, op, {
+    if (editorWork.has(requestToken))
+      return answer({
         error: {
-          code: op === 'capture-page' ? 'capture-busy' : 'failed',
-          detail: 'too many editor requests or a duplicate token',
+          code: 'failed',
+          detail: 'duplicate editor request token',
         },
+      });
+    if ((pendingEditorRequests.get(ownerKey) ?? 0) >= 8)
+      return answer({
+        error: { code: 'busy', detail: 'too many editor requests for this agent' },
       });
     const work = {
       documentId: documentKey(parsed.data.documentId, libraryId),
       libraryId,
+      ownerKey,
       controller: new AbortController(),
     };
     editorWork.set(requestToken, work);
+    pendingEditorRequests.set(ownerKey, (pendingEditorRequests.get(ownerKey) ?? 0) + 1);
     const bounded = AbortSignal.any([signal, work.controller.signal]);
     const clean = () => {
-      if (editorWork.get(requestToken) === work)
+      observing = false;
+      if (editorWork.get(requestToken) === work) {
+        if (bounded.aborted) {
+          report('handler-aborted');
+          devTrace('design-agent.local-editor-request-aborted', () => ({
+            requestToken,
+            ...(libraryId ? { libraryId } : {}),
+            op,
+            documentId: parsed.data.documentId,
+          }));
+        }
         editorWork.delete(requestToken);
+        const remaining = pendingEditorRequests.get(work.ownerKey)! - 1;
+        if (remaining === 0) pendingEditorRequests.delete(work.ownerKey);
+        else pendingEditorRequests.set(work.ownerKey, remaining);
+      }
     };
     bounded.addEventListener('abort', clean, { once: true });
     void (async () => {
       try {
         bounded.throwIfAborted();
-        const result = await handler(parsed.data, bounded);
+        const result = await handler(parsed.data, bounded, observe);
+        handlerAfterMs = elapsed();
         if (bounded.aborted) return;
         // The helper refuses a malformed answer whole: say so here instead.
         const valid =
           result.op === parsed.data.op &&
           LocalAgentEditorResultSchema.safeParse(result).success;
-        answerEditorRequest(
-          requestToken,
-          libraryId,
-          op,
+        if (!valid) report('handler-failed', 'invalid-result');
+        else if (result.op === 'render' && !result.ok) report('handler-failed', result.reason);
+        answer(
           valid
             ? { result }
             : { error: { code: 'failed', detail: 'invalid editor result' } },
         );
       } catch (error) {
         if (bounded.aborted) return;
-        answerEditorRequest(requestToken, libraryId, op, {
+        handlerAfterMs = elapsed();
+        report('handler-failed', 'handler-exception');
+        answer({
           error: {
             // A handler refuses with a specific code through the typed error; anything else failed.
             code:
@@ -327,6 +450,10 @@ export function createNativeLocalAgentHost(
     agentParts.clear();
     const end = () => {
       if (subscription !== token) return;
+      devTrace('design-agent.local-editor-subscription-ended', () => ({
+        receivedFrames: expected,
+        pendingRequests: editorWork.size,
+      }));
       subscription = null;
       agentParts.clear();
       retireSubscriptionRequests();
@@ -422,6 +549,7 @@ export function createNativeLocalAgentHost(
             typeof payload.libraryId === 'string'
               ? payload.libraryId
               : undefined,
+            typeof payload.ownerId === 'string' ? payload.ownerId : undefined,
             requests.signal,
           );
         } else end();

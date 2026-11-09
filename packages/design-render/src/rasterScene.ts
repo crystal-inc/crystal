@@ -3,6 +3,7 @@ import {
   childrenOf,
   diff,
   fromWorkspace,
+  restrictToRenderScope,
   type CrystalDocument,
   type CrystalNode,
 } from '@repo/crystal-format'
@@ -14,10 +15,10 @@ import { WorkspaceDoc } from '@repo/workspace'
 /**
  * The page a raster draws, as a live scene graph in an ephemeral, unpersisted workspace.
  *
- * The WHOLE page is materialized, not just the requested roots: a root's painted result depends on
- * its ancestors (their transforms and clips) and on the component sets its instances render. Sets
- * living on another page are carried onto this one as extra roots, so an instance can resolve; they
- * are never exported. `maxNodes` bounds the scene.
+ * Only the selected layout islands and their instance dependencies are materialized.
+ * A nested selection retains its owning root's ancestors/siblings for layout and clips.
+ * Dependencies from other pages ride along as extra roots and are never exported.
+ * `maxNodes` bounds this required scene, rather than unrelated page content.
  */
 export interface RasterScene {
   readonly workspace: WorkspaceDoc
@@ -38,9 +39,10 @@ export type RasterSceneOutcome =
 let sequence = 0
 
 export async function buildRasterScene(
-  document: CrystalDocument,
+  source: CrystalDocument,
   input: { readonly pageId?: string; readonly rootIds: readonly string[]; readonly maxNodes: number },
 ): Promise<RasterSceneOutcome> {
+  const document = restrictToRenderScope(source, input)
   const pageId = input.pageId
     ?? input.rootIds.map((id) => document.nodes.get(id)?.pageId).find((id) => id !== undefined)
     ?? document.pages[0]?.id
@@ -70,16 +72,12 @@ export async function buildRasterScene(
     }
   }
   for (const id of pageRoots) include(id, false)
-  // Instances render their component set; carry sets that live elsewhere, transitively.
-  for (let changed = true; changed && !tooLarge;) {
-    changed = false
-    for (const node of [...nodes.values()]) {
-      const setId = node.attrs.ofSet
-      if (typeof setId === 'string' && document.nodes.has(setId) && !nodes.has(setId)) {
-        include(setId, true)
-        pageRoots.push(setId)
-        changed = true
-      }
+  // The shared scope already contains the transitive dependency closure.
+  for (const dependencyPage of document.pages) {
+    if (dependencyPage.id === pageId) continue
+    for (const id of childrenOf(document, `page:${dependencyPage.id}`)) {
+      include(id, true)
+      pageRoots.push(id)
     }
   }
   if (tooLarge) {

@@ -5,6 +5,7 @@ import {
   type MarkdownReveal,
 } from '@/shared/markdown/messageReveal';
 import { AgentUserMessageText } from './AgentUserMessageText';
+import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import type { ResolveAttachmentPreview } from '../ai/AiAttachmentTrigger';
 import type { AiPromptEditorHandle } from '../ai/composer/AiPromptEditor';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
@@ -349,7 +350,10 @@ function Turn({
               role={turn.outcome.severity === 'error' ? 'alert' : undefined}
               className='min-w-0 text-title leading-6 text-foreground'
             >
-              {turn.outcome.message}
+              <TextWithLinks
+                text={turn.outcome.message}
+                external={turn.outcome.severity === 'error'}
+              />
             </p>
           ) : null}
           {activity.finalMessage ? (
@@ -684,9 +688,15 @@ function ChildCard({
         />
       </summary>
       <div className='mt-2 rounded-[10px] border border-[var(--panel-separator)] px-3 py-2 text-label leading-5 text-foreground-secondary'>
-        {!timeline && item.status === 'failed' ? <p>{item.statusLabel}</p> : null}
+        {!timeline && item.status === 'failed' && item.statusLabel ? (
+          <p>
+            <TextWithLinks text={item.statusLabel} external />
+          </p>
+        ) : null}
         {item.brief ? (
-          <p className='text-label text-foreground-secondary'>{item.brief}</p>
+          <p className='text-label text-foreground-secondary'>
+            <TextWithLinks text={item.brief} />
+          </p>
         ) : null}
         {item.frameId ? (
           <button
@@ -764,7 +774,10 @@ function ToolCard({
       severity={item.detailSeverity ?? 'info'}
       appearance={item.detailSeverity ? 'surface' : 'plain'}
     >
-      {item.detail}
+      <TextWithLinks
+        text={item.detail}
+        external={item.detailSeverity === 'error' || item.status === 'failed'}
+      />
     </InlineNotice>
   ) : null;
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);

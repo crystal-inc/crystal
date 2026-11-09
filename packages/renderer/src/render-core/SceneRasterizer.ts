@@ -71,6 +71,31 @@ export interface SceneRasterizerSelectionFrameV1 {
   }[];
 }
 
+/** Request-scoped, numeric-only diagnostics. Never part of rendering authority. */
+export interface SceneRasterizerPhaseEventV1 {
+  readonly stage:
+    | 'preflight'
+    | 'snapshot'
+    | 'session'
+    | 'resources'
+    | 'geometry'
+    | 'apply'
+    | 'settle'
+    | 'export'
+    | 'png'
+    | 'disposal';
+  readonly state: 'started' | 'completed' | 'failed' | 'cancelled';
+  readonly elapsedMs: number;
+  readonly invocationMs?: number;
+  readonly awaitedMs?: number;
+  readonly execution?: 'sync' | 'async';
+  readonly itemCount?: number;
+  readonly byteCount?: number;
+  readonly pixelCount?: number;
+  readonly budgetMs?: number;
+  readonly remainingMs?: number;
+}
+
 export interface SceneRasterizerRequestV1 {
   readonly materialization: CanonicalMaterializationForRenderV1;
   readonly selection?: CandidateRenderRootSelectionV1;
@@ -83,6 +108,7 @@ export interface SceneRasterizerRequestV1 {
   readonly framing?: SceneRasterizerSelectionFitV1;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  readonly onPhase?: (event: SceneRasterizerPhaseEventV1) => void;
 }
 
 export type SceneRasterizerBoundaryFailureV1 =
@@ -109,6 +135,7 @@ export interface PreparedSceneRasterizerRequestV1 {
   readonly framing?: SceneRasterizerSelectionFitV1;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
+  readonly onPhase?: (event: SceneRasterizerPhaseEventV1) => void;
   readonly nodeIds: readonly string[];
   readonly requiredResources: readonly CandidateRenderRequiredResourceV1[];
   readonly collectionDiagnostics: readonly SceneResourceCollectionDiagnosticV1[];
@@ -147,6 +174,7 @@ const REQUEST_KEYS = new Set([
   'layoutContext',
   'timeoutMs',
   'signal',
+  'onPhase',
 ]);
 const MATERIALIZATION_KEYS = new Set(['snapshot', 'resources', 'snapshotHash']);
 const VIEWPORT_KEYS = new Set([
@@ -539,6 +567,12 @@ export function preflightSceneRasterizerRequest(
         'request.materialization.resources.activeThemes',
       ),
     };
+    const onPhase = request.onPhase;
+    if (onPhase !== undefined && typeof onPhase !== 'function')
+      throw new SceneRasterizerInputError(
+        'request.onPhase',
+        'onPhase must be a function',
+      );
     const signal = request.signal;
     if (signal !== undefined && !isGenuineAbortSignal(signal)) {
       throw new SceneRasterizerInputError(
@@ -948,6 +982,9 @@ export function preflightSceneRasterizerRequest(
       ...(framing ? { framing } : {}),
       timeoutMs,
       ...(signal ? { signal } : {}),
+      ...(onPhase
+        ? { onPhase: onPhase as (event: SceneRasterizerPhaseEventV1) => void }
+        : {}),
       nodeIds: collected.nodeIds,
       requiredResources: collected.requiredResources,
       collectionDiagnostics: collected.diagnostics,

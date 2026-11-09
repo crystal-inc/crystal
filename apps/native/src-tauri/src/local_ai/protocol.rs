@@ -33,6 +33,8 @@ impl FrameDecoder {
         Ok(frames)
     }
 
+    pub fn buffered_bytes(&self) -> usize { self.pending.len() }
+
     pub fn finish(&self) -> Result<(), String> {
         if self.pending.is_empty() { Ok(()) } else { Err("LOCAL_AI_INCOMPLETE_FRAME".into()) }
     }

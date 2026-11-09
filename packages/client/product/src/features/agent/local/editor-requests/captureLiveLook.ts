@@ -1,3 +1,5 @@
+import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
+import { localAgentEditorWork } from './localAgentEditorWork';
 import {
   capturePreparedScene,
   frameSceneSelection,
@@ -5,7 +7,7 @@ import {
 import {
   documentEquals,
   fromWorkspace,
-  restrictToPages,
+  restrictToRenderScope,
   type CrystalDocument,
 } from '@repo/crystal-format';
 import { devTrace } from '@repo/shared';
@@ -34,8 +36,12 @@ export async function captureLiveLook(
   source: CrystalDocument,
   canvas: CanvasSession,
   pngComposer?: DetachedPngComposer,
+  observer?: LocalAgentEditorWorkObserver,
 ): Promise<LocalLookCapture | null> {
+  const work = localAgentEditorWork(observer, request.signal);
+  work.start('live-capture', 'async');
   const miss = (reason: string): null => {
+    work.end();
     devTrace('design-agent.look-live-miss', { reason });
     return null;
   };
@@ -58,14 +64,13 @@ export async function captureLiveLook(
     canvas.presence
       .getRemoteCollaborators?.(page.id)
       .some((peer) => peer.gesture || peer.scenePreview) === true;
-  // The request carries only the pages it draws; the open document must match on exactly those.
+  const scope = { rootIds: selection.rootIds };
+  const requestedSource = restrictToRenderScope(source, scope);
+  // Certify the requested layout/dependency closure, not unrelated page roots.
   const matchesSource = () =>
     documentEquals(
-      source,
-      restrictToPages(
-        fromWorkspace(canvas.document),
-        source.pages.map((page) => page.id),
-      ),
+      requestedSource,
+      restrictToRenderScope(fromWorkspace(canvas.document), scope),
     );
   if (!engine || !exportSelection) return miss('renderer-unavailable');
   if (hasPreview()) return miss('active-preview');
@@ -172,6 +177,10 @@ export async function captureLiveLook(
       return miss('capture-changed');
     }
     if (!matchesSource()) return miss('source-changed');
+    work.end('completed', {
+      byteCount: result.bytes.length,
+      pixelCount: result.width * result.height,
+    });
     return {
       pngBytes: result.bytes,
       width: result.width,
@@ -186,6 +195,7 @@ export async function captureLiveLook(
     });
     return miss('capture-failed');
   } finally {
+    work.fail();
     canvas.document.ydoc.off('update', sourceChanged);
     unsubscribeLocal?.();
     unsubscribePresence();

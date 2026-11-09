@@ -410,6 +410,22 @@ export const AgentSessionEventPayloadSchema = z
         ordinal: z.number().int().min(1),
       })
       .strict(),
+    /** Bounded operational metadata; provider messages and error text never enter this event. */
+    z.object({
+      kind: z.literal('turn.retry'),
+      attempt: z.number().int().min(1),
+      phase: z.enum(['starting', 'access', 'document', 'execution']),
+      category: z.enum(['model', 'editor', 'infrastructure', 'unexpected']),
+      code: z.enum(['timeout', 'busy', 'unavailable', 'too-large', 'failed', 'cancelled']).optional(),
+    }).strict(),
+    z.object({
+      kind: z.literal('agent.interrupted'),
+      source: z.enum(['parent-abort', 'worker-error']),
+      attempt: z.number().int().min(1),
+      childTurnId: AgentTurnIdSchema.optional(),
+      category: z.enum(['lease-lost', 'model', 'editor', 'infrastructure', 'cancelled', 'unexpected']),
+      code: z.enum(['timeout', 'busy', 'unavailable', 'too-large', 'failed', 'cancelled']).optional(),
+    }).strict(),
     z.object({ kind: z.literal('turn.paused') }).strict(),
     z.object({ kind: z.literal('turn.resumed') }).strict(),
     z.object({ kind: z.literal('turn.completed') }).strict(),
@@ -417,6 +433,7 @@ export const AgentSessionEventPayloadSchema = z
       .object({
         kind: z.literal('turn.failed'),
         code: AgentTurnFailureCodeSchema,
+        failureMessage: z.string().trim().min(1).max(500).optional(),
         usageLimitResetsAt: UsageLimitResetsAtSchema.optional(),
       })
       .strict(),
@@ -529,6 +546,7 @@ export const AgentSessionEventPayloadSchema = z
         toolCallId: ToolCallId,
         index: z.number().int().min(0).max(63),
         frameId: NodeIdSchema.nullable(),
+        frameIds: NodeIdSchema.array().optional(),
         name: z.string().max(80).nullable(),
         brief: z.string().min(1).max(8_000),
         modelId: z.string().min(1).max(200),
@@ -540,6 +558,7 @@ export const AgentSessionEventPayloadSchema = z
         childSessionId: AgentSessionIdSchema,
         childTurnId: AgentTurnIdSchema,
         frameId: NodeIdSchema.nullable(),
+        frameIds: NodeIdSchema.array().optional(),
         status: z.enum(['completed', 'failed', 'cancelled']),
         code: AgentTurnFailureCodeSchema.nullable(),
       })

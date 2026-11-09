@@ -123,6 +123,7 @@ export async function prepareLocalAi(
     throw new Error('LOCAL_AI_NODE_RUNTIME_INCOMPATIBLE');
   if (
     !(await stat(join(input.artifactDirectory, 'executor.mjs'))).isFile() ||
+    !(await stat(join(input.artifactDirectory, 'mcp-shim.mjs'))).isFile() ||
     !(await stat(join(input.artifactDirectory, 'assets'))).isDirectory()
   )
     throw new Error('LOCAL_AI_ARTIFACT_INCOMPLETE');
@@ -145,6 +146,10 @@ export async function prepareLocalAi(
   await cp(
     join(input.artifactDirectory, 'executor.mjs'),
     join(destination, 'executor.mjs'),
+  );
+  await cp(
+    join(input.artifactDirectory, 'mcp-shim.mjs'),
+    join(destination, 'mcp-shim.mjs'),
   );
   await cp(
     join(input.artifactDirectory, 'assets'),

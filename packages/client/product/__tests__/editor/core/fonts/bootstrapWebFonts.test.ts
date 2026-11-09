@@ -16,7 +16,11 @@ const {
   scanDocFontsMock: vi.fn(
     () => [] as { family: string; weight: number; italic: boolean }[],
   ),
-  loadCachedFontsMock: vi.fn(async () => [] as unknown[]),
+  loadCachedFontsMock: vi.fn(
+    async (
+      _required?: readonly { family: string; weight: number; italic: boolean }[],
+    ) => [] as unknown[],
+  ),
   touchFontMock: vi.fn().mockResolvedValue(undefined),
   createFontLoaderMock: vi.fn(() => ({
     ensureFontLoaded: vi.fn().mockResolvedValue(undefined),
@@ -280,6 +284,70 @@ describe('loadDocumentFonts hybrid lazy load', () => {
       >[0]['sceneGraph'],
     };
   }
+
+  it('requests only document tuples not supplied by embedded fonts', async () => {
+    vi.resetModules();
+    const { loadDocumentFonts } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const missing = { family: 'Roboto', weight: 700, italic: true };
+    const page = makePageWithScannedFonts([
+      { family: 'Saved Font', weight: 400, italic: false },
+      missing,
+    ]);
+    const fallback = {
+      id: 'saved-fallback',
+      family: 'Saved fallback',
+      weight: 400,
+      italic: false,
+      bytes: new Uint8Array([3]),
+      isFallback: true,
+    };
+
+    await loadDocumentFonts(page, undefined, undefined, [
+      ...embeddedSubsets(),
+      fallback,
+    ]);
+
+    expect(loadCachedFontsMock).toHaveBeenCalledExactlyOnceWith([missing]);
+    expect(registerFontMock).toHaveBeenCalledTimes(3);
+    expect(
+      createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
+    ).toHaveBeenCalledExactlyOnceWith('Roboto', 700, true);
+  });
+
+  it('does not read the cache when embedded fonts satisfy every document tuple', async () => {
+    vi.resetModules();
+    const { loadDocumentFonts } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const page = makePageWithScannedFonts([
+      { family: 'Saved Font', weight: 400, italic: false },
+    ]);
+    await loadDocumentFonts(page, undefined, undefined, embeddedSubsets());
+    expect(loadCachedFontsMock).not.toHaveBeenCalled();
+    expectEmbeddedSubsets(400);
+  });
+
+  it('reports embedded registration failure without falling back to a different cached face', async () => {
+    vi.resetModules();
+    const { loadDocumentFonts } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const font = { family: 'Saved Font', weight: 400, italic: false };
+    const page = makePageWithScannedFonts([font]);
+    registerFontMock.mockRejectedValueOnce(new Error('corrupt saved binary'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(
+        (await loadDocumentFonts(page, undefined, undefined, embeddedSubsets()))
+          .failed,
+      ).toEqual([font]);
+      expect(loadCachedFontsMock).not.toHaveBeenCalled();
+      expect(
+        createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
+      ).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   it('restores every embedded subset and its metadata before the initial page renders', async () => {
     vi.resetModules();
@@ -595,6 +663,53 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     await loadDocumentFonts(page);
     expect(registerFontMock.mock.calls[0]?.[1]).toBe(latinBuffer);
   });
+
+  it.each([
+    { subsetTags: ['latin', 'latin'], winner: 'upload' },
+    { subsetTags: [undefined, undefined], winner: 'google' },
+    { subsetTags: ['latin', undefined], winner: 'google' },
+    { subsetTags: [undefined, 'latin'], winner: 'upload' },
+  ])(
+    'preserves source preference for $subsetTags ($winner wins)',
+    async ({ subsetTags, winner }) => {
+      vi.resetModules();
+      const { loadDocumentFonts } =
+        await import('@/features/editor/core/fonts/bootstrapWebFonts');
+      const tuple = { family: 'Roboto', weight: 400, italic: false };
+      const google = new Uint8Array([1]).buffer;
+      const upload = new Uint8Array([2]).buffer;
+      loadCachedFontsMock.mockResolvedValueOnce([
+        {
+          ...tuple,
+          source: 'google',
+          subsetTag: subsetTags[0],
+          ttf: google,
+          lastUsed: 1,
+        },
+        {
+          ...tuple,
+          source: 'upload',
+          subsetTag: subsetTags[1],
+          ttf: upload,
+          lastUsed: 1,
+        },
+      ]);
+
+      await loadDocumentFonts(makePageWithScannedFonts([tuple]));
+
+      expect(registerFontMock).toHaveBeenCalledTimes(1);
+      expect(registerFontMock.mock.calls[0]?.[1]).toBe(
+        winner === 'google' ? google : upload,
+      );
+      expect(touchFontMock).toHaveBeenCalledWith(
+        'Roboto',
+        400,
+        false,
+        winner,
+        subsetTags[winner === 'google' ? 0 : 1],
+      );
+    },
+  );
 });
 
 describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () => {

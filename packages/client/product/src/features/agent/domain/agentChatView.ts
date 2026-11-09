@@ -314,7 +314,7 @@ function itemViews(
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.undone) return agentServerUndoNotice(turn.undone);
   if (turn.phase === 'failed')
-    return agentTurnFailureNotice(turn.failureCode ?? 'internal', turn.usageLimitResetsAt);
+    return agentTurnFailureNotice(turn.failureCode ?? 'internal', turn.usageLimitResetsAt, turn.failureMessage);
   if (turn.phase === 'cancelled') return AGENT_TURN_CANCELLED_NOTICE;
   return null;
 }
