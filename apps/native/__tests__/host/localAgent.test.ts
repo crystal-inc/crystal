@@ -31,6 +31,54 @@ function frames(channel: Listener, requestId: string, payloads: unknown[]) {
   );
 }
 
+it('admits independent agent owners without sharing the editor request capacity', () => {
+  const { host, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => {});
+  const handler = vi.fn(() => new Promise<never>(() => {}));
+  host.handleEditorRequests(handler);
+  frames(channels[0]!, 'subscription', Array.from({ length: 10 }, (_, index) => ({
+    kind: 'editor-request', requestToken: `token-${index}`, ownerId: `turn-${index}`,
+    request: { op: 'hosted-access', documentId: index < 5 ? 'doc-1' : 'doc-2' },
+  })));
+  expect(handler).toHaveBeenCalledTimes(10);
+});
+
+it.each([undefined, 'turn-1'])('bounds owner %s within its library and releases cancelled and completed slots', async (ownerId) => {
+  const { host, invoke, channels } = nativeBridge();
+  host.subscribeAgentUpdates(() => {});
+  const pending = new Map<string, { signal: AbortSignal; finish(): void }>();
+  const handler = vi.fn((request: { documentId: string }, signal: AbortSignal) => new Promise<{ op: 'hosted-access'; role: 'editor' }>((resolve) => {
+    pending.set(request.documentId, { signal, finish: () => resolve({ op: 'hosted-access', role: 'editor' }) });
+  }));
+  host.handleEditorRequests(handler);
+  let sequence = 0;
+  const send = (payload: unknown) => channels[0]!.onmessage({ version: 1, requestId: 'subscription', sequence: sequence++, payload });
+  const request = (token: string, libraryId = 'library-a') => send({
+    kind: 'editor-request', requestToken: token, libraryId,
+    ...(ownerId === undefined ? {} : { ownerId }),
+    request: { op: 'hosted-access', documentId: token },
+  });
+  for (let index = 0; index < 8; index++) request(`token-${index}`);
+  request('ninth');
+  expect(handler).toHaveBeenCalledTimes(8);
+  expect(editorResponses(invoke)).toContainEqual({ requestToken: 'ninth', libraryId: 'library-a', result: null, error: { code: 'busy', detail: expect.any(String) } });
+  request('another-library', 'library-b');
+  expect(handler).toHaveBeenCalledTimes(9);
+  send({ kind: 'editor-request-cancel', requestToken: 'token-0', libraryId: 'library-a' });
+  expect(pending.get('token-0')!.signal.aborted).toBe(true);
+  request('after-cancel');
+  expect(handler).toHaveBeenCalledTimes(10);
+  pending.get('token-1')!.finish();
+  await vi.waitFor(() => expect(editorResponses(invoke)).toContainEqual({ requestToken: 'token-1', libraryId: 'library-a', result: { op: 'hosted-access', role: 'editor' }, error: null }));
+  request('after-complete');
+  expect(handler).toHaveBeenCalledTimes(11);
+  request('after-complete');
+  expect(editorResponses(invoke)).toContainEqual({ requestToken: 'after-complete', libraryId: 'library-a', result: null, error: { code: 'failed', detail: expect.stringContaining('duplicate') } });
+  pending.get('token-0')!.finish();
+  await Promise.resolve();
+  expect(editorResponses(invoke).some(response => response.requestToken === 'token-0')).toBe(false);
+});
+
 it('streams the agent RPC answer into a Response body, chunks in order', async () => {
   const { host, invoke, channels } = nativeBridge();
   const pending = host.fetch(
@@ -534,7 +582,7 @@ it('posts the handler result under the same request token', async () => {
       { requestToken: 't-7', result: GEOMETRY_RESULT, error: null },
     ]),
   );
-  expect(handler).toHaveBeenCalledWith(GEOMETRY_REQUEST, expect.any(AbortSignal));
+  expect(handler).toHaveBeenCalledWith(GEOMETRY_REQUEST, expect.any(AbortSignal), expect.any(Function));
 });
 
 it('a handler that throws posts failed', async () => {
@@ -757,6 +805,133 @@ it('an editor answer native could not post is traced, never thrown', async () =>
     process.off('unhandledRejection', unhandled);
     trace.dispose();
   }
+});
+
+it('traces editor request delivery and native answer acknowledgement without document payloads', async () => {
+  const trace = installDevTrace();
+  try {
+    const { host, channels } = nativeBridge();
+    host.subscribeAgentUpdates(() => {});
+    host.handleEditorRequests(async () => ({
+      op: 'hosted-access',
+      role: 'editor',
+    }));
+    frames(channels[0]!, 'native-1', [
+      {
+        kind: 'editor-request',
+        requestToken: 'access-token',
+        libraryId: 'library',
+        request: { op: 'hosted-access', documentId: 'doc-1' },
+      },
+    ]);
+    await vi.waitFor(() =>
+      expect(
+        trace.entries.filter(
+          (entry) =>
+            entry.event === 'design-agent.local-editor-response-posted',
+        ),
+      ).toHaveLength(1),
+    );
+    expect(
+      trace.entries
+        .filter((entry) => entry.event.startsWith('design-agent.local-editor-'))
+        .map((entry) => ({ event: entry.event, details: entry.details })),
+    ).toEqual([
+      {
+        event: 'design-agent.local-editor-request-received',
+        details: {
+          requestToken: 'access-token',
+          libraryId: 'library',
+          op: 'hosted-access',
+          documentId: 'doc-1',
+        },
+      },
+      {
+        event: 'design-agent.local-editor-response-posting',
+        details: {
+          requestToken: 'access-token',
+          libraryId: 'library',
+          op: 'hosted-access',
+          answer: 'result',
+        },
+      },
+      {
+        event: 'design-agent.local-editor-response-posted',
+        details: {
+          requestToken: 'access-token',
+          libraryId: 'library',
+          op: 'hosted-access',
+          answer: 'result',
+        },
+      },
+    ]);
+    host.handleEditorRequests(() => new Promise(() => {}));
+    channels[0]!.onmessage({
+      version: 1,
+      requestId: 'native-1',
+      sequence: 1,
+      payload: {
+        kind: 'editor-request',
+        requestToken: 'aborted-token',
+        libraryId: 'library',
+        request: { op: 'hosted-access', documentId: 'doc-1' },
+      },
+    });
+    channels[0]!.onmessage({
+      version: 1,
+      requestId: 'native-1',
+      sequence: 2,
+      payload: {
+        kind: 'editor-request-cancel',
+        requestToken: 'aborted-token',
+        libraryId: 'library',
+      },
+    });
+    expect(
+      trace.entries
+        .filter(
+          (entry) =>
+            entry.event === 'design-agent.local-editor-request-aborted',
+        )
+        .map((entry) => entry.details),
+    ).toEqual([
+      {
+        requestToken: 'aborted-token',
+        libraryId: 'library',
+        op: 'hosted-access',
+        documentId: 'doc-1',
+      },
+    ]);
+  } finally {
+    trace.dispose();
+  }
+});
+
+it('traces the agent owner and hosted action without retaining document content', async () => {
+  const trace = installDevTrace();
+  try {
+    const { host, channels } = nativeBridge(command => {
+      if (command === 'local_agent_editor_response') throw new Error('ipc closed');
+    });
+    host.subscribeAgentUpdates(() => {});
+    host.handleEditorRequests(async () => ({ op: 'hosted-document', result: { action: 'find-write', receipt: null } }));
+    frames(channels[0]!, 'subscription', [{
+      kind: 'editor-request', requestToken: 'receipt-token', ownerId: 'raw-turn-id',
+      request: { op: 'hosted-document', documentId: 'doc-1', request: {
+        action: 'find-write', documentId: 'doc-1', turnId: '2392bc23-ebc2-47a3-ab37-a4b090a55b1b', commandId: 'private-command',
+      } },
+    }]);
+    await vi.waitFor(() => expect(trace.entries.some(entry => entry.event === 'design-agent.local-editor-response-failed')).toBe(true));
+    const events = trace.entries.filter(entry => entry.event.startsWith('design-agent.local-editor-'));
+    expect(events.map(entry => entry.event)).toEqual([
+      'design-agent.local-editor-request-received', 'design-agent.local-editor-response-posting', 'design-agent.local-editor-response-failed',
+    ]);
+    for (const entry of events) {
+      expect(entry.details).toMatchObject({ ownerId: 'raw-turn-id', action: 'find-write' });
+      expect(entry.details).not.toHaveProperty('request');
+      expect(entry.details).not.toHaveProperty('commandId');
+    }
+  } finally { trace.dispose(); }
 });
 
 it('delivers a multipart update accepted before close until its ACK without ending the subscription', async () => {
@@ -1028,4 +1203,111 @@ it('carries captured library scope on session-only RPC and legacy-history diagno
     { kind: 'agent-rpc-end' },
   ]);
   expect((await pending).status).toBe(204);
+});
+
+it('persists bounded lifecycle diagnostics on cancelled editor work without retaining request contents', async () => {
+  const { host, channels, invoke } = nativeBridge();
+  host.subscribeAgentUpdates(() => {});
+  host.handleEditorRequests(() => new Promise(() => {}));
+  frames(channels[0]!, 'subscription', [
+    { kind: 'editor-request', requestToken: 'diagnostic-token', libraryId: 'library', ownerId: 'child-turn', request: { op: 'hosted-access', documentId: 'document' } },
+    { kind: 'editor-request-cancel', requestToken: 'diagnostic-token', libraryId: 'library' },
+  ]);
+  expect(invoke.mock.calls.find(([command, args]) => command === 'local_agent_editor_diagnostic' && !['webview-received', 'work-stage'].includes((args?.diagnostic as {phase:string})?.phase))?.[1]).toEqual({ diagnostic: {
+    phase: 'handler-aborted', requestToken: 'diagnostic-token', libraryId: 'library', ownerId: 'child-turn',
+    op: 'hosted-access', documentId: 'document', receivedAtMs: expect.any(Number), observedAtMs: expect.any(Number), elapsedMs: expect.any(Number),
+    pendingRequests: 1, pendingForOwner: 1,
+  } });
+});
+
+it('persists failed response posting without copying the native error', async () => {
+  const { host, channels, invoke } = nativeBridge(command => {
+    if (command === 'local_agent_editor_response') throw new Error('private native failure');
+  });
+  host.subscribeAgentUpdates(() => {});
+  host.handleEditorRequests(async () => ({ op: 'hosted-access', role: 'editor' }));
+  frames(channels[0]!, 'subscription', [{ kind: 'editor-request', requestToken: 'token', request: { op: 'hosted-access', documentId: 'document' } }]);
+  await vi.waitFor(() => expect(invoke.mock.calls.some(([command, args]) => command === 'local_agent_editor_diagnostic' && !['webview-received', 'work-stage'].includes((args?.diagnostic as {phase:string})?.phase))).toBe(true));
+  const diagnostic = invoke.mock.calls.find(([command, args]) => command === 'local_agent_editor_diagnostic' && !['webview-received', 'work-stage'].includes((args?.diagnostic as {phase:string})?.phase))![1]!.diagnostic;
+  expect(diagnostic).toMatchObject({ phase: 'response-failed', requestToken: 'token', handlerAfterMs: expect.any(Number), postAfterMs: expect.any(Number) });
+  expect(JSON.stringify(diagnostic)).not.toContain('private native failure');
+});
+
+it('records slow posting once and lets work finish when the diagnostic sink fails', async () => {
+  let now = 0;
+  const timing = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  let finishPost!: () => void;
+  const { host, channels, invoke } = nativeBridge(command => {
+    if (command === 'local_agent_editor_response') return new Promise<void>(resolve => { finishPost = resolve; });
+    if (command === 'local_agent_editor_diagnostic') throw new Error('diagnostic sink unavailable');
+  });
+  try {
+    host.subscribeAgentUpdates(() => {});
+    host.handleEditorRequests(async () => ({ op: 'hosted-access', role: 'editor' }));
+    frames(channels[0]!, 'subscription', [{ kind: 'editor-request', requestToken: 'token', request: { op: 'hosted-access', documentId: 'document' } }]);
+    await Promise.resolve();
+    expect(finishPost).toBeTypeOf('function');
+    now = 1250;
+    finishPost();
+    await vi.waitFor(() => expect(invoke.mock.calls.filter(([command, args]) => command === 'local_agent_editor_diagnostic' && !['webview-received', 'work-stage'].includes((args?.diagnostic as {phase:string})?.phase))).toHaveLength(1));
+    expect(invoke.mock.calls.find(([command, args]) => command === 'local_agent_editor_diagnostic' && !['webview-received', 'work-stage'].includes((args?.diagnostic as {phase:string})?.phase))![1]!.diagnostic).toMatchObject({
+      phase: 'slow-response', handlerAfterMs: 0, postAfterMs: 1250, elapsedMs: 1250,
+    });
+    expect(editorResponses(invoke)).toHaveLength(1);
+  } finally { timing.mockRestore(); }
+});
+
+it('acknowledges owner routing and records bounded stages before work can stall', async () => {
+  const { host, channels, invoke } = nativeBridge();
+  host.subscribeAgentUpdates(() => {});
+  let observe!: NonNullable<Parameters<Parameters<typeof host.handleEditorRequests>[0]>[2]>;
+  host.handleEditorRequests((_request, _signal, observer) => {
+    observe = observer!;
+    observer?.({ stage: 'geometry', state: 'started', execution: 'sync', elapsedMs: 0 });
+    return new Promise(() => {});
+  });
+  frames(channels[0]!, 'subscription', [{ kind: 'editor-request', requestToken: 'stage-token', ownerId: 'child', libraryId: 'library', request: { ...GEOMETRY_REQUEST, documentId: 'doc' } }]);
+  const observations = () => invoke.mock.calls.filter(([command]) => command === 'local_agent_editor_diagnostic').map(([, args]) => args!.diagnostic);
+  expect(observations()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ phase: 'webview-received', requestToken: 'stage-token', ownerId: 'child', libraryId: 'library' }),
+    expect.objectContaining({ phase: 'work-stage', workStages: [expect.objectContaining({ stage: 'geometry', execution: 'sync' })] }),
+  ]));
+  observe({ stage: 'geometry', state: 'started', elapsedMs: 1 });
+  expect(observations().filter(item => (item as { phase: string }).phase === 'work-stage')).toHaveLength(1);
+  channels[0]!.onmessage({ version: 1, requestId: 'subscription', sequence: 1, payload: { kind: 'editor-request-cancel', requestToken: 'stage-token', libraryId: 'library' } });
+  const count = observations().length;
+  observe({ stage: 'png', state: 'started', elapsedMs: 100 });
+  expect(observations()).toHaveLength(count);
+});
+
+it('logs fast typed renderer refusal with the safe reason and work stage, excluding detail', async () => {
+  const { host, channels, invoke } = nativeBridge();
+  host.subscribeAgentUpdates(() => {});
+  host.handleEditorRequests(async (_request, _signal, observe) => {
+    observe?.({ stage: 'export', state: 'started', execution: 'async', elapsedMs: 0 });
+    observe?.({ stage: 'export', state: 'failed', elapsedMs: 1 });
+    return { op: 'render', ok: false, reason: 'render-failed', detail: 'private renderer message' };
+  });
+  frames(channels[0]!, 'subscription', [{ kind: 'editor-request', requestToken: 'refusal', request: { op: 'render', documentId: 'doc', crystal: '<Page id="p"/>', rootIds: ['p'], maxEdgePx: 1024, maxScale: 1, background: null } }]);
+  await vi.waitFor(() => expect(editorResponses(invoke)).toHaveLength(1));
+  const diagnostic = invoke.mock.calls.find(([command, args]) => command === 'local_agent_editor_diagnostic' && (args?.diagnostic as {phase:string})?.phase === 'handler-failed')?.[1]?.diagnostic;
+  expect(diagnostic).toMatchObject({ failureKind: 'render-failed', workStages: [{ stage: 'export', state: 'failed' }] });
+  expect(JSON.stringify(diagnostic)).not.toContain('private renderer message');
+});
+
+it('observes repeated stage transitions with an explicit bounded observation capacity', () => {
+  const { host, channels, invoke } = nativeBridge();
+  host.subscribeAgentUpdates(() => {});
+  let observe!: NonNullable<Parameters<Parameters<typeof host.handleEditorRequests>[0]>[2]>;
+  host.handleEditorRequests((_request, _signal, observer) => { observe = observer!; return new Promise(() => {}); });
+  frames(channels[0]!, 'subscription', [{ kind: 'editor-request', requestToken: 'bounded-stages', request: GEOMETRY_REQUEST }]);
+  for (let index = 0; index < 40; index++) {
+    observe({ stage: 'geometry', state: 'started', elapsedMs: 0 });
+    observe({ stage: 'geometry', state: 'completed', elapsedMs: 1 });
+  }
+  const stages = invoke.mock.calls.filter(([command, args]) => command === 'local_agent_editor_diagnostic' && (args?.diagnostic as {phase:string})?.phase === 'work-stage');
+  expect(stages).toHaveLength(32);
+  expect(stages.at(-1)?.[1]?.diagnostic).toMatchObject({ stageObservationCount: 32, stageObservationCapacity: 32 });
+  channels[0]!.onmessage({ version: 1, requestId: 'subscription', sequence: 1, payload: { kind: 'editor-request-cancel', requestToken: 'bounded-stages' } });
+  expect(invoke.mock.calls.at(-1)?.[1]?.diagnostic).toMatchObject({ phase: 'handler-aborted', stageObservationOverflow: 8 });
 });

@@ -203,12 +203,12 @@ function fixture(
     root.remove();
   });
   let seq = 0;
-  const emit = (payload: AgentSessionEventPayload) =>
+  const emit = (payload: AgentSessionEventPayload, turnId = 't1') =>
     store.receive(
       's1',
       {
         seq: ++seq,
-        turnId: 't1',
+        turnId,
         payload,
         sessionPath: [],
         createdAt: '2026-10-14T00:00:00Z',
@@ -477,6 +477,248 @@ describe('live canvas chrome', () => {
     vi.advanceTimersByTime(300);
     expect(f.outline()).not.toBeNull();
     expect(loader.hidden).toBe(true);
+  });
+
+  it('shows each assigned worker frame on its own page and no work on unrelated pages', () => {
+    const f = fixture();
+    let pageId = 'p1';
+    f.source.getPageId = () => pageId;
+    f.source.getFrameIds = (ids) => ids.filter((id) => f.geometry.has(id));
+    f.source.getRootIds = () => [...f.geometry.keys()];
+    f.store.notePending('s1', 't1', [], 'p1');
+    f.emit({
+      kind: 'agent.spawned',
+      childSessionId: 'child',
+      childTurnId: 'child-turn',
+      toolCallId: 'spawn',
+      index: 0,
+      frameId: 'frame',
+      frameIds: ['frame', 'second'],
+      name: null,
+      brief: 'Design both variants.',
+      modelId: 'device-model',
+    });
+    const workingIds = () =>
+      f
+        .instances()
+        .filter((instance) => instance.id.startsWith('working:'))
+        .map((instance) => instance.id);
+    expect(workingIds()).toEqual(['working:frame']);
+    pageId = 'p2';
+    f.geometry.clear();
+    f.geometry.set('second', box(200));
+    f.changed();
+    expect(workingIds()).toEqual(['working:second']);
+    expect(f.loader.hidden).toBe(false);
+    pageId = 'p3';
+    f.geometry.clear();
+    f.geometry.set('unrelated', box(300));
+    f.changed();
+    expect(workingIds()).toEqual([]);
+    expect(f.loader.hidden).toBe(true);
+  });
+
+  it('publishes a separately anchored loader for all ten concurrent assigned children', () => {
+    const f = fixture(false, 'native-window');
+    f.geometry.clear();
+    f.source.getFrameIds = (ids) => ids.filter((id) => f.geometry.has(id));
+    f.store.notePending('s1', 't1', [], 'p1');
+    const loaders = () =>
+      f.instances().filter((item) => item.clipId === 'loader');
+    for (let index = 0; index < 10; index++) {
+      const id = `variant-${index}`;
+      f.geometry.set(id, [
+        { x: 10 + index * 200, y: 20 },
+        { x: 110 + index * 200, y: 20 },
+        { x: 110 + index * 200, y: 120 },
+        { x: 10 + index * 200, y: 120 },
+      ]);
+      f.emit({
+        kind: 'agent.spawned',
+        childSessionId: `child-${index}`,
+        childTurnId: `child-turn-${index}`,
+        toolCallId: 'spawn',
+        index,
+        frameId: id,
+        frameIds: [id],
+        name: null,
+        brief: 'Design the assigned variant.',
+        modelId: 'device-model',
+      });
+      expect(loaders()).toHaveLength(index + 1);
+      expect(loaders().at(-1)).toMatchObject({
+        elapsedMs: 0,
+        placement: {
+          kind: 'screen',
+          worldAnchor: [110 + index * 200, 20],
+          sizeCssPx: [8, 8],
+        },
+      });
+      vi.advanceTimersByTime(40);
+    }
+    expect(new Set(loaders().map((loader) => loader.id)).size).toBe(10);
+    f.setTints([0x123456ff]);
+    expect(loaders()[0]?.elapsedMs).toBe(400);
+    expect(loaders()[9]?.elapsedMs).toBe(40);
+    f.emit({
+      kind: 'agent.completed',
+      childSessionId: 'child-0',
+      childTurnId: 'child-turn-0',
+      frameId: 'variant-0',
+      status: 'completed',
+      code: null,
+    });
+    expect(loaders()).toHaveLength(9);
+    expect(loaders().map((loader) => loader.placement)).not.toContainEqual(
+      expect.objectContaining({ worldAnchor: [110, 20] }),
+    );
+    f.emit({ kind: 'turn.paused' }, 'child-turn-1');
+    expect(loaders()).toHaveLength(8);
+    expect(loaders().map((loader) => loader.placement)).not.toContainEqual(
+      expect.objectContaining({ worldAnchor: [310, 20] }),
+    );
+    f.store.disconnected('s1');
+    expect(loaders()).toEqual([]);
+    expect(f.instances()).toEqual([]);
+  });
+
+  it('releases delegated frames as children finish while their creating parent keeps running', () => {
+    const f = fixture(false, 'native-window');
+    const frameIds = Array.from(
+      { length: 10 },
+      (_, index) => `variant-${index}`,
+    );
+    f.geometry.clear();
+    f.source.getFrameIds = (ids) => ids.filter((id) => f.geometry.has(id));
+    for (const [index, id] of frameIds.entries())
+      f.geometry.set(id, [
+        { x: 10 + index * 200, y: 20 },
+        { x: 110 + index * 200, y: 20 },
+        { x: 110 + index * 200, y: 120 },
+        { x: 10 + index * 200, y: 120 },
+      ]);
+    f.emit({ kind: 'turn.started', ordinal: 1 });
+    f.applied();
+    f.emit({
+      ...f.activity('committed'),
+      activityId: 'create-variants',
+      nodeIds: frameIds,
+      createdIds: frameIds,
+    });
+    const loaders = () =>
+      f.instances().filter((item) => item.clipId === 'loader');
+    expect(loaders()).toHaveLength(10);
+    for (const [index, id] of frameIds.entries())
+      f.emit({
+        kind: 'agent.spawned',
+        childSessionId: `child-${index}`,
+        childTurnId: `child-turn-${index}`,
+        toolCallId: 'spawn',
+        index,
+        frameId: id,
+        frameIds: [id],
+        name: null,
+        brief: 'Design the assigned variant.',
+        modelId: 'device-model',
+      });
+    vi.advanceTimersByTime(1500);
+    expect(loaders()).toHaveLength(10);
+    for (const [index, id] of frameIds.entries()) {
+      f.emit({
+        kind: 'agent.completed',
+        childSessionId: `child-${index}`,
+        childTurnId: `child-turn-${index}`,
+        frameId: id,
+        status: 'completed',
+        code: null,
+      });
+      expect(loaders()).toHaveLength(9 - index);
+    }
+    expect(f.store.getSnapshot().runs.map((run) => run.turnId)).toEqual(['t1']);
+    f.emit({ ...f.activity('started', 'read'), nodeIds: [frameIds[0]!] });
+    expect(loaders()).toEqual([]);
+    f.emit({ ...f.activity('started'), nodeIds: [frameIds[0]!] });
+    expect(loaders()).toHaveLength(1);
+    expect(loaders()[0]?.placement).toMatchObject({ worldAnchor: [110, 20] });
+  });
+
+  it('shares one loader between overlapping owners and releases only the finished frames', () => {
+    const f = fixture();
+    f.source.getFrameIds = (ids) => ids.filter((id) => f.geometry.has(id));
+    f.geometry.set('second', [
+      { x: 210, y: 20 },
+      { x: 310, y: 20 },
+      { x: 310, y: 120 },
+      { x: 210, y: 120 },
+    ]);
+    for (const index of [0, 1])
+      f.emit({
+        kind: 'agent.spawned',
+        childSessionId: `child-${index}`,
+        childTurnId: `child-turn-${index}`,
+        toolCallId: 'spawn',
+        index,
+        frameId: 'frame',
+        frameIds: index === 0 ? ['frame', 'second'] : ['frame'],
+        name: null,
+        brief: 'Design the assigned variants.',
+        modelId: 'device-model',
+      });
+    const loaders = () =>
+      f.instances().filter((item) => item.clipId === 'loader');
+    expect(loaders()).toHaveLength(2);
+    const shared = loaders().find(
+      (loader) =>
+        loader.placement.kind === 'screen' &&
+        loader.placement.worldAnchor[0] === 110,
+    )!;
+    const readLabel = f.source.getFrameLabel;
+    f.source.getFrameLabel = (id) => (id === 'second' ? null : readLabel(id));
+    f.refreshLabels();
+    expect(loaders()).toEqual([shared]);
+    f.source.getFrameLabel = readLabel;
+    f.refreshLabels();
+    expect(loaders()).toHaveLength(2);
+    f.emit({ kind: 'turn.completed' }, 'child-turn-0');
+    expect(loaders()).toEqual([shared]);
+    f.emit({ kind: 'turn.paused' }, 'child-turn-1');
+    expect(loaders()).toEqual([]);
+    f.store.notePending('s1', 'next-turn', ['frame'], 'p1', {
+      frameWork: true,
+    });
+    expect(loaders()).toHaveLength(1);
+    expect(loaders()[0]?.generation).not.toBe(shared.generation);
+    expect(loaders()[0]?.elapsedMs).toBe(0);
+    f.dispose();
+    expect(f.instances()).toEqual([]);
+    f.refreshLabels();
+    expect(f.instances()).toEqual([]);
+  });
+
+  it('limits concurrent frame loaders to the current page and clears them on page rebind', () => {
+    const f = fixture();
+    let pageId = 'p1';
+    f.source.getPageId = () => pageId;
+    f.source.getFrameIds = (ids) => ids.filter((id) => f.geometry.has(id));
+    f.geometry.set('second', box(200));
+    f.store.notePending('s1', 'local', ['frame', 'second'], 'p1', {
+      frameWork: true,
+    });
+    f.store.notePending('s1', 'remote', ['frame'], 'p2', { frameWork: true });
+    const anchors = () =>
+      f
+        .instances()
+        .filter((item) => item.clipId === 'loader')
+        .map((item) => item.placement);
+    expect(anchors()).toHaveLength(2);
+    pageId = 'p2';
+    f.changed();
+    expect(anchors()).toEqual([
+      expect.objectContaining({ kind: 'screen', worldAnchor: [110, 20] }),
+    ]);
+    pageId = 'p3';
+    f.changed();
+    expect(anchors()).toEqual([]);
   });
 
   it('does not move established loading to a different page during a context read', () => {

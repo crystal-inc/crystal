@@ -6,7 +6,7 @@ import { sharingContract } from './sharing/contract';
 import { notificationsContract } from './notifications/contract';
 import { captureContract } from './capture/contract';
 import { agentContract } from './agent/contract';
-import { hostedAgentDocumentContract } from './agent/hosted-document';
+import { hostedAgentDocumentContract, hostedExternalDocumentContract } from './agent/hosted-document';
 import { localAiContract } from './local-ai/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
@@ -60,6 +60,7 @@ type ApiContract = {
   notifications: typeof notificationsContract;
   agent: typeof agentContract;
   agentDocument: typeof hostedAgentDocumentContract;
+  externalDocument: typeof hostedExternalDocumentContract;
   localAi: typeof localAiContract;
   capture: typeof captureContract;
   canvasAutocomplete: typeof canvasAutocompleteContract;
@@ -77,6 +78,7 @@ export const apiContract: ApiContract = {
   notifications: notificationsContract,
   agent: agentContract,
   agentDocument: hostedAgentDocumentContract,
+  externalDocument: hostedExternalDocumentContract,
   localAi: localAiContract,
   capture: captureContract,
   canvasAutocomplete: canvasAutocompleteContract,

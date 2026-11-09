@@ -98,6 +98,24 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('makes URLs clickable in terminal provider errors', () => {
+    const chat = value();
+    const payloads: AgentSessionEventPayload[] = [
+      { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] },
+      { kind: 'turn.started', ordinal: 1 },
+      { kind: 'turn.failed', code: 'model-failed', failureMessage: 'See https://example.com/account/limits.' },
+    ];
+    const turns = buildAgentChatView({
+      timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, payloads.map((payload, index) => ({
+        seq: index + 1, turnId: 'link-error', sessionPath: [], createdAt: '2026-11-08T10:00:00Z', payload,
+      }))),
+      pending: [],
+    });
+    render(<AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns } }}><AgentChat.Timeline /></AgentChat.Provider>);
+    expect(screen.getByRole('link', { name: 'https://example.com/account/limits' }).getAttribute('href')).toBe('https://example.com/account/limits');
+    expect(screen.getByRole('link', { name: 'https://example.com/account/limits' }).getAttribute('data-link-target')).toBe('external');
+  });
+
   it('shows queued steering below live work and moves it above the next reply on delivery', () => {
     const base = value();
     const events: AgentSessionEventPayload[] = [

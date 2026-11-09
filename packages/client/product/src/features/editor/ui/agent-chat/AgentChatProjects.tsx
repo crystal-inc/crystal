@@ -1,4 +1,5 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
+import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import { ChevronDown, Folder, X } from '@repo/ui-kit/icons';
 import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 
@@ -54,7 +55,7 @@ export function AgentChatProjects({
       ) : null}
       {error ? (
         <div role='alert' className='px-3 pb-2 text-label text-app-label-muted'>
-          {error}
+          <TextWithLinks text={error} external />
         </div>
       ) : null}
     </>

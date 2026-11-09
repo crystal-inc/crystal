@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fc, it as propertyIt } from '@fast-check/vitest';
 import type { ExportRequest } from '../../../../src/render-core/readback/export/ExportTransport';
 import { NativeExportTransport } from '../../../../src/render-core/readback/export/native/NativeExportTransport';
 
@@ -11,10 +12,70 @@ const NODE: ExportRequest = {
   contentsOnly: true,
 };
 
+it('receives request-owned raster bytes as a binary native response', async () => {
+  // v1, completed, no node geometry, unchanged image payload.
+  const response = Uint8Array.of(1, 3, 0, 3, 1, 4);
+  const transport = new NativeExportTransport({
+    orderedInvoke: vi.fn().mockResolvedValue(17),
+    invoke: vi.fn().mockResolvedValue(response.buffer),
+  });
+  const outcome = await transport.submit(NODE).result;
+  expect(outcome).toEqual({ kind: 'completed', bytes: Uint8Array.of(3, 1, 4) });
+  response.fill(0);
+  expect(outcome).toEqual({ kind: 'completed', bytes: Uint8Array.of(3, 1, 4) });
+});
+
+function rasterReply(bytes: number[], geometry?: number[]): Uint8Array {
+  const frame = new Uint8Array(3 + (geometry ? 16 : 0) + bytes.length);
+  frame.set([1, 3, geometry ? 1 : 0]);
+  if (geometry) geometry.forEach((value, index) => new DataView(frame.buffer).setInt32(3 + index * 4, value, true));
+  frame.set(bytes, geometry ? 19 : 3);
+  return frame;
+}
+
+propertyIt.prop([
+  fc.uint8Array({ minLength: 1, maxLength: 4096 }),
+  fc.tuple(fc.integer({ min: -2147483648, max: 2147483647 }), fc.integer({ min: -2147483648, max: 2147483647 }), fc.integer({ min: 1, max: 2147483647 }), fc.integer({ min: 1, max: 2147483647 })),
+  fc.integer({ min: 0, max: 16 }),
+])('preserves arbitrary image bytes and signed geometry from a bounded binary view', async (bytes, geometry, offset) => {
+  const frame = rasterReply([...bytes], geometry);
+  const padded = new Uint8Array(offset + frame.length + 7);
+  padded.set(frame, offset);
+  const transport = new NativeExportTransport({
+    orderedInvoke: vi.fn().mockResolvedValue(17),
+    invoke: vi.fn().mockResolvedValue(new DataView(padded.buffer, offset, frame.length)),
+  });
+  expect(await transport.submit(NODE).result).toEqual({
+    kind: 'completed', bytes,
+    geometry: { deviceLeft: geometry[0], deviceTop: geometry[1], deviceWidth: geometry[2], deviceHeight: geometry[3] },
+  });
+});
+
+it.each([
+  [], [1], [1, 3], [2, 3, 0, 7], [1, 3, 2, 7], [1, 0, 0],
+  [1, 1, 0], [1, 2, 0], [1, 3, 0], [1, 3, 1, 7], [1, 5, 0, 7], [1, 5, 1],
+])('rejects malformed or nonterminal native raster frame %j', async (...frame) => {
+  const transport = new NativeExportTransport({
+    orderedInvoke: vi.fn().mockResolvedValue(17),
+    invoke: vi.fn().mockResolvedValue(Uint8Array.from(frame)),
+  });
+  expect(await transport.submit(NODE).result).toMatchObject({ kind: 'failed' });
+});
+
+it.each([4, 5, 6])('keeps terminal native raster outcome %i', async (status) => {
+  const transport = new NativeExportTransport({
+    orderedInvoke: vi.fn().mockResolvedValue(17),
+    invoke: vi.fn().mockResolvedValue(Uint8Array.of(1, status, 0).buffer),
+  });
+  expect(await transport.submit(NODE).result).toMatchObject({
+    kind: status === 4 ? 'rejected' : status === 5 ? 'cancelled' : 'failed',
+  });
+});
+
 describe('NativeExportTransport', () => {
   it('begins an ordered selection job and returns its union geometry', async () => {
     const orderedInvoke = vi.fn().mockResolvedValue(17);
-    const invoke = vi.fn().mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4], geometry: [-1, 3, 21, 10] });
+    const invoke = vi.fn().mockResolvedValue(rasterReply([3, 1, 4], [-1, 3, 21, 10]));
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
     const ticket = transport.submit({ kind: 'selection', nodeIds: [11, 7], scale: 1.25, format: 0, quality: 90, contentsOnly: false });
     expect(await ticket.result).toEqual({ kind: 'completed', bytes: Uint8Array.from([3, 1, 4]), geometry: { deviceLeft: -1, deviceTop: 3, deviceWidth: 21, deviceHeight: 10 } });
@@ -26,7 +87,7 @@ describe('NativeExportTransport', () => {
     const orderedInvoke = vi.fn().mockResolvedValue(17);
     const invoke = vi
       .fn()
-      .mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4] });
+      .mockResolvedValue(rasterReply([3, 1, 4]));
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
 
     const ticket = transport.submit(NODE);
@@ -47,11 +108,7 @@ describe('NativeExportTransport', () => {
 
   it.each([
     [
-      {
-        kind: 'resourceLimit',
-        limit: 'scene',
-        detail: 'render-core scene walk exceeded its export limit',
-      },
+      Uint8Array.of(1, 7, 0),
       {
         kind: 'resource-limit',
         limit: 'scene',
@@ -59,11 +116,7 @@ describe('NativeExportTransport', () => {
       },
     ],
     [
-      {
-        kind: 'resourceLimit',
-        limit: 'bytes',
-        detail: 'render-core raster export exceeded its byte budget',
-      },
+      Uint8Array.of(1, 9, 0),
       {
         kind: 'resource-limit',
         limit: 'bytes',
@@ -71,10 +124,7 @@ describe('NativeExportTransport', () => {
       },
     ],
     [
-      {
-        kind: 'sceneCycle',
-        detail: 'render-core export scene contains a cycle',
-      },
+      Uint8Array.of(1, 8, 0),
       {
         kind: 'failed',
         detail: 'render-core export scene contains a cycle',
@@ -112,7 +162,7 @@ describe('NativeExportTransport', () => {
     expect(
       invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export'),
     ).toHaveLength(1);
-    resolveAwait({ kind: 'cancelled' });
+    resolveAwait(Uint8Array.of(1, 5, 0));
     await expect(ticket.result).resolves.toEqual({ kind: 'cancelled' });
   });
 
@@ -133,8 +183,8 @@ describe('NativeExportTransport', () => {
     const second = transport.submit(NODE);
     await Promise.resolve();
     await Promise.resolve();
-    waits.get(32)?.({ kind: 'completed', bytes: [2] });
-    waits.get(31)?.({ kind: 'completed', bytes: [1] });
+    waits.get(32)?.(rasterReply([2]));
+    waits.get(31)?.(rasterReply([1]));
 
     await expect(first.result).resolves.toEqual({
       kind: 'completed',
@@ -253,7 +303,7 @@ describe('NativeExportTransport', () => {
 
   it('does not cancel a request after its addressed result has settled', async () => {
     const orderedInvoke = vi.fn().mockResolvedValue(29);
-    const invoke = vi.fn().mockResolvedValue({ kind: 'completed', bytes: [1] });
+    const invoke = vi.fn().mockResolvedValue(rasterReply([1]));
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
     const ticket = transport.submit(NODE);
 
@@ -320,7 +370,7 @@ describe('NativeExportTransport', () => {
 it('preserves final signed device framing from the same native completed outcome', async () => {
   const transport = new NativeExportTransport({
     orderedInvoke: vi.fn().mockResolvedValue(17),
-    invoke: vi.fn().mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4], geometry: [-7, -9, 23, 11] }),
+    invoke: vi.fn().mockResolvedValue(rasterReply([3, 1, 4], [-7, -9, 23, 11])),
   });
   await expect(transport.submit(NODE).result).resolves.toEqual({
     kind: 'completed', bytes: Uint8Array.from([3, 1, 4]),
@@ -329,11 +379,11 @@ it('preserves final signed device framing from the same native completed outcome
 });
 
 
-it.each([{ geometry: [0, 0, 0, 1] }, { geometry: [0, 0, 1, -1] }, { geometry: [0.5, 0, 1, 1] }, { geometry: [2147483648, 0, 1, 1] }])(
+it.each([{ geometry: [0, 0, 0, 1] }, { geometry: [0, 0, 1, -1] }, { geometry: [0, 0, -1, 1] }, { geometry: [0, 0, 1, 0] }])(
   'rejects invalid native final geometry $geometry', async ({ geometry }) => {
     const transport = new NativeExportTransport({
       orderedInvoke: vi.fn().mockResolvedValue(17),
-      invoke: vi.fn().mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4], geometry }),
+      invoke: vi.fn().mockResolvedValue(rasterReply([3, 1, 4], geometry)),
     });
     await expect(transport.submit(NODE).result).resolves.toMatchObject({ kind: 'failed', detail: expect.stringContaining('Invalid raster export geometry') });
   },

@@ -11,7 +11,11 @@ import {
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { fakeLocalAgentHost } from '../agent/local/_fakeLocalAgentHost';
-import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import {
+  hostedAgentLibraryId,
+  localAgentDocuments,
+} from '@/features/agent/local/localAgentDocuments';
+import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { createAgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
 import { act, cleanup, render } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
@@ -371,6 +375,88 @@ it.each([free, pro])(
   },
 );
 
+it('routes a hosted native document through its canonical helper library and native authorization', async () => {
+  const { execution, fake, requests, doc, mount, authorize } = await attach({
+    origin: hosted,
+    helper: true,
+    authorizer: true,
+  });
+  bindWorkspaceDocumentRef(doc, { workspaceId: doc.id, origin: hosted });
+  const editor = new AbortController();
+  const unregister = localAgentDocuments.register(doc, fake.host, async () => {
+    throw new Error('No hosted document request expected');
+  });
+  localAgentDocuments.retainEditor(doc, editor.signal);
+  fake.host.fetch.mockResolvedValue(
+    Response.json({ content: [{ type: 'text', text: 'native hosted' }] }),
+  );
+  const result = await execution!.execute(
+    'look',
+    {},
+    {
+      connectionId: 'afab083b-a486-4691-b78a-91f145248f00',
+      signal: new AbortController().signal,
+    },
+  );
+  expect(result).toMatchObject({
+    content: [{ type: 'text', text: 'native hosted' }],
+  });
+  const libraryId = hostedAgentLibraryId(hosted.endpoint);
+  expect(fake.host.openDocument).toHaveBeenCalledWith(
+    doc.id,
+    expect.any(Uint8Array),
+    libraryId,
+    { hosted: true },
+  );
+  expect(fake.host.bindPrincipal).toHaveBeenCalledWith(hosted.accountId);
+  expect(
+    fake.host.fetch.mock.calls[0]![0].headers.get('x-crystal-local-library'),
+  ).toBe(libraryId);
+  expect(mocks.connect.mock.calls[0]![0].authorization).toEqual({
+    kind: 'local',
+    authorize,
+    scope: {
+      userId: hosted.accountId,
+      sessionId: 'test-session',
+      libraryId,
+      documentId: doc.id,
+    },
+  });
+  expect(requests).toEqual([]);
+  expect(mocks.waitForReady).not.toHaveBeenCalled();
+  mount.unmount();
+  editor.abort();
+  await unregister();
+});
+
+it.each([
+  { helper: false, authorizer: false },
+  { helper: true, authorizer: false },
+  { helper: false, authorizer: true },
+])(
+  'keeps hosted server execution without both native capabilities %#',
+  async (capabilities) => {
+    const { execution, requests, fake } = await attach({
+      origin: hosted,
+      ...capabilities,
+    });
+    const result = await execution!.execute(
+      'read',
+      {},
+      {
+        connectionId: 'connection',
+        signal: new AbortController().signal,
+      },
+    );
+    expect(result.isError).not.toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(fake.host.fetch).not.toHaveBeenCalled();
+    expect(mocks.connect.mock.calls[0]![0].authorization).toMatchObject({
+      kind: 'hosted',
+    });
+  },
+);
+
 it.each([
   { context: free, origin: hosted },
   { context: pro, origin: null },
@@ -382,122 +468,142 @@ it.each([
   expect(mocks.connect).not.toHaveBeenCalled();
 });
 
-it('local MCP never falls back to hosted execution after an uncertain write', async () => {
-  const { execution, fake, requests, doc, mount } = await attach({
-    context: pro,
-    origin: local,
-    helper: true,
-    authorizer: true,
-  });
-  const editor = new AbortController();
-  const unregister = localAgentDocuments.register(
-    bindLocalAgentTestDocument(doc),
-    fake.host,
-  );
-  localAgentDocuments.retainEditor(doc, editor.signal);
-  const replica = await WorkspaceDoc.createEphemeral({
-    workspaceId: doc.id,
-    clientId: 2,
-  });
-  releases.push(() => replica.destroy());
-  let emit:
-    | Parameters<platform.LocalAgentHost['subscribeAgentUpdates']>[0]
-    | undefined;
-  let opened = false;
-  const replicaHost: platform.LocalAgentHost = fake.host;
-  vi.spyOn(replicaHost, 'subscribeAgentUpdates').mockImplementation(
-    (listener) => {
-      emit = listener;
-      return () => {};
-    },
-  );
-  vi.spyOn(replicaHost, 'openDocument').mockImplementation(
-    async (_id, snapshot) => {
-      Y.applyUpdate(replica.ydoc, snapshot);
-      opened = true;
-    },
-  );
-  vi.spyOn(replicaHost, 'syncDocument').mockImplementation(
-    async (_id, stateVector) => {
-      if (!opened)
-        throw Object.assign(new Error('not open'), { code: 'NOT_OPEN' });
-      emit?.({
-        kind: 'update',
-        libraryId: 'library',
-        documentId: doc.id,
-        update: Y.encodeStateAsUpdate(replica.ydoc, stateVector),
-      });
-      return Y.encodeStateVector(replica.ydoc);
-    },
-  );
-  const localFetch = fake.host.fetch.mockImplementationOnce(async () => {
-    replica.addPage('landed', { id: 'landed' });
-    emit?.({ kind: 'resync', libraryId: 'library', documentId: doc.id });
-    throw new TypeError('native transport lost after write');
-  });
-  const networkFetch = vi.mocked(globalThis.fetch);
-  const result = await execution!.execute(
-    'write',
-    {},
-    {
-      connectionId: 'afab083b-a486-4691-b78a-91f145248f00',
-      signal: new AbortController().signal,
-    },
-  );
-  expect(localFetch).toHaveBeenCalledTimes(1);
-  expect(networkFetch).not.toHaveBeenCalled();
-  expect(result.isError).toBe(true);
-  expect(result.content[0]).toMatchObject({
-    type: 'text',
-    text: expect.stringContaining('Inspect the document'),
-  });
-  fake.host.fetch.mockImplementationOnce(async () =>
-    Response.json({
-      content: [
-        {
-          type: 'text',
-          text: replica.getPage('landed') ? 'landed' : 'missing',
-        },
-      ],
-    }),
-  );
-  expect(
-    await execution!.execute(
-      'read',
+it.each([local, hosted])(
+  '$kind native MCP never falls back to server execution after an uncertain write',
+  async (origin) => {
+    const { execution, fake, requests, doc, mount } = await attach({
+      context: pro,
+      origin,
+      helper: true,
+      authorizer: true,
+    });
+    const editor = new AbortController();
+    const libraryId =
+      origin.kind === 'local'
+        ? origin.libraryId
+        : hostedAgentLibraryId(origin.endpoint);
+    bindWorkspaceDocumentRef(doc, { workspaceId: doc.id, origin });
+    const unregister = localAgentDocuments.register(
+      doc,
+      fake.host,
+      origin.kind === 'hosted'
+        ? async () => {
+            throw new Error('No hosted document request expected');
+          }
+        : undefined,
+    );
+    localAgentDocuments.retainEditor(doc, editor.signal);
+    const replica = await WorkspaceDoc.createEphemeral({
+      workspaceId: doc.id,
+      clientId: 2,
+    });
+    releases.push(() => replica.destroy());
+    let emit:
+      | Parameters<platform.LocalAgentHost['subscribeAgentUpdates']>[0]
+      | undefined;
+    let opened = false;
+    const replicaHost: platform.LocalAgentHost = fake.host;
+    vi.spyOn(replicaHost, 'subscribeAgentUpdates').mockImplementation(
+      (listener) => {
+        emit = listener;
+        return () => {};
+      },
+    );
+    vi.spyOn(replicaHost, 'openDocument').mockImplementation(
+      async (_id, snapshot) => {
+        if (snapshot.length > 0) Y.applyUpdate(replica.ydoc, snapshot);
+        opened = true;
+      },
+    );
+    vi.spyOn(replicaHost, 'syncDocument').mockImplementation(
+      async (_id, stateVector) => {
+        if (!opened)
+          throw Object.assign(new Error('not open'), { code: 'NOT_OPEN' });
+        emit?.({
+          kind: 'update',
+          libraryId,
+          documentId: doc.id,
+          update: Y.encodeStateAsUpdate(replica.ydoc, stateVector),
+        });
+        return Y.encodeStateVector(replica.ydoc);
+      },
+    );
+    const localFetch = fake.host.fetch.mockImplementationOnce(async () => {
+      replica.addPage('landed', { id: 'landed' });
+      if (origin.kind === 'hosted') doc.addPage('landed', { id: 'landed' });
+      else emit?.({ kind: 'resync', libraryId, documentId: doc.id });
+      throw new TypeError('native transport lost after write');
+    });
+    const networkFetch = vi.mocked(globalThis.fetch);
+    const result = await execution!.execute(
+      'write',
       {},
       {
         connectionId: 'afab083b-a486-4691-b78a-91f145248f00',
         signal: new AbortController().signal,
       },
-    ),
-  ).toMatchObject({ content: [{ type: 'text', text: 'landed' }] });
-  expect(requests).toEqual([]);
-  expect(doc.getPage('landed')).toBeTruthy();
-  mount.unmount();
-  editor.abort();
-  await unregister();
-});
+    );
+    expect(localFetch).toHaveBeenCalledTimes(1);
+    expect(networkFetch).not.toHaveBeenCalled();
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({
+      type: 'text',
+      text: expect.stringContaining('Inspect the document'),
+    });
+    fake.host.fetch.mockImplementationOnce(async () =>
+      Response.json({
+        content: [
+          {
+            type: 'text',
+            text: replica.getPage('landed') ? 'landed' : 'missing',
+          },
+        ],
+      }),
+    );
+    expect(
+      await execution!.execute(
+        'read',
+        {},
+        {
+          connectionId: 'afab083b-a486-4691-b78a-91f145248f00',
+          signal: new AbortController().signal,
+        },
+      ),
+    ).toMatchObject({ content: [{ type: 'text', text: 'landed' }] });
+    expect(requests).toEqual([]);
+    expect(doc.getPage('landed')).toBeTruthy();
+    mount.unmount();
+    editor.abort();
+    await unregister();
+  },
+);
 
-it.each([
-  'library',
-  'document',
-  'reopened-document',
-  'relay',
-  'session',
-] as const)(
-  'retires local execution on %s lifetime changes and unmount',
-  async (change) => {
+it.each(
+  [local, hosted].flatMap((origin) =>
+    ['library', 'document', 'reopened-document', 'relay', 'session'].map(
+      (change) => ({ origin, change }),
+    ),
+  ),
+)(
+  'retires $origin.kind native execution on $change lifetime changes and unmount',
+  async ({ origin, change }) => {
     const { execution, fake, doc, mount, rerender, retireSession } =
       await attach({
         context: pro,
-        origin: local,
+        origin,
         helper: true,
         authorizer: true,
       });
     const editor = new AbortController();
+    bindWorkspaceDocumentRef(doc, { workspaceId: doc.id, origin });
     const unregister = localAgentDocuments.register(
-      bindLocalAgentTestDocument(doc),
+      doc,
       fake.host,
+      origin.kind === 'hosted'
+        ? async () => {
+            throw new Error('No hosted document request expected');
+          }
+        : undefined,
     );
     localAgentDocuments.retainEditor(doc, editor.signal);
     let nativeSignal: AbortSignal | undefined;
@@ -523,21 +629,26 @@ it.each([
     );
     await vi.waitFor(() => expect(nativeSignal).toBeDefined());
     if (change === 'library')
-      rerender({ ...local, libraryId: 'next-library' }, pro);
+      rerender(
+        origin.kind === 'local'
+          ? { ...origin, libraryId: 'next-library' }
+          : { ...origin, endpoint: 'https://next-api.crystal.test' },
+        pro,
+      );
     else if (change === 'document' || change === 'reopened-document') {
       const next = await WorkspaceDoc.createEphemeral({
         workspaceId: change === 'reopened-document' ? doc.id : 'next-document',
         clientId: 9,
       });
       releases.push(() => next.destroy());
-      rerender(local, pro, next);
+      rerender(origin, pro, next);
     } else if (change === 'relay') {
       const host = platform.getClientHost();
       vi.mocked(platform.getClientHost).mockReturnValue({
         ...host,
         mcp: { ...host.mcp, relayOrigin: 'http://next-relay.test' },
       });
-      rerender(local, pro);
+      rerender(origin, pro);
     } else retireSession();
     expect(nativeSignal?.aborted).toBe(true);
     expect((await pending).isError).toBe(true);

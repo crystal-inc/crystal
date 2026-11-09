@@ -123,6 +123,7 @@ export {
   type SceneRasterizerBackgroundV1,
   type SceneRasterizerBoundaryFailureV1,
   type SceneRasterizerRequestV1,
+  type SceneRasterizerPhaseEventV1,
   type SceneRasterizerResultV1,
   type SceneRasterizerViewportV1,
   type SceneRasterizerSelectionFitV1,

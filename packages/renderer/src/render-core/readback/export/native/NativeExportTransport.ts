@@ -5,7 +5,7 @@ import type {
   TransportOutcome,
 } from '../ExportTransport';
 import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
-import { parseRasterExportGeometry } from '../rasterExportGeometry';
+import { decodeNativeRasterExportFrame } from './nativeRasterExportFrame';
 
 export type NativeExportInvoke = (
   command: string,
@@ -36,9 +36,6 @@ function bytesFrom(value: unknown): Uint8Array | null {
   if (ArrayBuffer.isView(value)) {
     return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   }
-  if (Array.isArray(value) && value.every((item) => Number.isInteger(item))) {
-    return Uint8Array.from(value as number[]);
-  }
   return null;
 }
 
@@ -52,67 +49,10 @@ function isHostDeadError(error: unknown): boolean {
 }
 
 function remoteOutcome(value: unknown): TransportOutcome {
-  if (!value || typeof value !== 'object' || !('kind' in value)) {
-    return {
-      kind: 'failed',
-      detail: 'native host returned a malformed export outcome',
-    };
-  }
-  const outcome = value as {
-    kind: unknown;
-    bytes?: unknown;
-    geometry?: unknown;
-    limit?: unknown;
-    detail?: unknown;
-  };
-  switch (outcome.kind) {
-    case 'completed': {
-      const bytes = bytesFrom(outcome.bytes);
-      return bytes && bytes.length > 0
-        ? { kind: 'completed', bytes: bytes.slice(), ...(outcome.geometry === undefined ? {} : { geometry: parseRasterExportGeometry(outcome.geometry) }) }
-        : {
-            kind: 'failed',
-            detail: 'native host produced an empty export buffer',
-          };
-    }
-    case 'rejected':
-      return { kind: 'rejected' };
-    case 'cancelled':
-      return { kind: 'cancelled' };
-    case 'failed':
-      return {
-        kind: 'failed',
-        detail:
-          typeof outcome.detail === 'string'
-            ? outcome.detail
-            : 'native host failed the export request',
-      };
-    case 'resourceLimit':
-      return (outcome.limit === 'scene' || outcome.limit === 'bytes') &&
-        typeof outcome.detail === 'string'
-        ? {
-            kind: 'resource-limit',
-            limit: outcome.limit,
-            detail: outcome.detail,
-          }
-        : {
-            kind: 'failed',
-            detail: 'native host returned a malformed resource-limit outcome',
-          };
-    case 'sceneCycle':
-      return {
-        kind: 'failed',
-        detail:
-          typeof outcome.detail === 'string'
-            ? outcome.detail
-            : 'render-core export scene contains a cycle',
-      };
-    default:
-      return {
-        kind: 'failed',
-        detail: 'native host returned an unknown export outcome',
-      };
-  }
+  const bytes = bytesFrom(value);
+  return bytes
+    ? decodeNativeRasterExportFrame(bytes)
+    : { kind: 'failed', detail: 'native host returned a non-binary raster export response' };
 }
 
 /**

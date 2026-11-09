@@ -10,6 +10,7 @@ export {
   documentEquals,
   pagesRendering,
   restrictToPages,
+  restrictToRenderScope,
 } from './model/document';
 export { canonicalNumber, canonicalizeValue } from './model/numbers';
 export {
@@ -35,7 +36,7 @@ export { print, printSubtree, printOpenTag, type PrintOptions } from './text/pri
 export { bindKeyAttribute } from './text/inlineReferences';
 export { printRichText, parseRichText, canonicalizeTextDoc, emptyTextDoc } from './text/richText';
 export { type CrystalPatch, type CrystalPatchOp, opNodeId } from './diff/patch';
-export { isWithinScope, writeScopeAllows, type ParentLookup } from './diff/writeScope';
+export { isWithinScope, writeScopeAllows, type ParentLookup, type TokenSetWriteGrant, type TokenWriteScope } from './diff/writeScope';
 export { diff } from './diff/diff';
 export { applyPatchToModel } from './diff/applyToModel';
 export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';

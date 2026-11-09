@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import './OverflowFadeText.css';
 
 /** Measure the text and its viewport separately so only clipped text is faded. */
@@ -7,7 +7,7 @@ export function OverflowFadeText({
   className = '',
   title,
 }: {
-  children: string;
+  children: ReactNode;
   className?: string;
   title?: string;
 }) {
