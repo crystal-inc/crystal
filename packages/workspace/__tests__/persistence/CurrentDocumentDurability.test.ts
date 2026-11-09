@@ -4,11 +4,11 @@ import {
   hydrateTextFragment,
   readPlainText,
 } from '@repo/engine/nodes';
-import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import {
   configureWorkspaceBackend,
   defaultWorkspaceBackend,
-} from '../../src/doc/workspaceBackend';
+} from '../../src/design-document/workspaceBackend';
 import { createDurabilityRig } from './_durabilityRig';
 
 const rigs: ReturnType<typeof createDurabilityRig>[] = [];

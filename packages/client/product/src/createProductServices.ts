@@ -373,6 +373,7 @@ export function createProductServices(options: {
     signal?: AbortSignal,
     libraryId?: string,
   ) => {
+    const explicitlySelected = libraryId !== undefined;
     assertActive();
     if (!localLibraryHost)
       throw new Error('Local files require the macOS app.');
@@ -390,7 +391,19 @@ export function createProductServices(options: {
     }
     const library = await localLibraryHost
       .open(accountId, libraryId)
-      .catch((error) => {
+      .catch(async (error) => {
+        // A remembered identity is a hint, not an address the user selected.
+        // If native ownership rejects it, ask native for this account's primary.
+        if (
+          !explicitlySelected &&
+          libraryId &&
+          isForeignLibraryFailure(error)
+        ) {
+          signal?.throwIfAborted();
+          assertActive();
+          libraryId = undefined;
+          return localLibraryHost.open(accountId);
+        }
         if (isForeignLibraryFailure(error))
           throw new ForeignLocalLibraryError(error);
         if (libraryId)

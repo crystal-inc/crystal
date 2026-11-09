@@ -20,6 +20,11 @@ import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
+import { prepareYjsWorkspaceUpgrade } from '../migrations/prepareYjsWorkspaceUpgrade';
+import {
+  prepareCompactWorkspaceUpgrade,
+  type PreparedCompactWorkspaceUpgrade,
+} from '../migrations/prepareCompactWorkspaceUpgrade';
 import {
   workspaceDbName,
   WorkspacePersistenceError,
@@ -159,6 +164,7 @@ import { CURRENT_WORKSPACE_SCHEMA_VERSION } from './workspaceSchema';
 import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 import { initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { assertHydratedWorkspaceSchema } from './hydratedWorkspaceSchema';
+import { assertCompactSchema } from './open/assertCompactSchema';
 import { LocalEditingSession } from './editingSessions';
 import {
   buildPageStripEntries,
@@ -225,15 +231,15 @@ export interface CompactWorkspaceOptions {
   readonly transport?: CompactTransport;
   /**
    * A CDS2 snapshot to open (committed state). With persistence it is used
-   * only when the durable copy is empty (or `replaceStored` empties it), and
+   * only when the durable copy is empty (or `replaceStored` supersedes it), and
    * is then stored as the copy's committed state.
    */
   readonly snapshot?: Uint8Array;
   /** The resource roots as one Yjs update, opened with `snapshot`. */
   readonly resources?: Uint8Array;
   /**
-   * Persistence only: discard the durable copy (committed state, log, pending
-   * batches, resume cursor) and open from `snapshot` — a server snapshot that
+   * Persistence only: atomically supersede the durable copy after validation
+   * (retaining recovery data) and open from `snapshot` — a server snapshot that
    * supersedes it (a refused cursor, a new generation).
    */
   readonly replaceStored?: boolean;
@@ -277,6 +283,8 @@ export interface WorkspaceDocumentSnapshot {
   workspaceId: string;
   update: Uint8Array;
   revision: string;
+  /** Replay the complete source head before schema conversion or runtime setup. */
+  readonly updatesBeforeHydration?: readonly Uint8Array[];
 }
 
 /**
@@ -591,6 +599,11 @@ export class WorkspaceDoc {
   /** `true` when the shared document pool owns this instance's lifecycle. */
   private readonly pooled: boolean;
   private persistence?: WorkspacePersistenceProvider;
+  private snapshotSchemaUpgraded = false;
+  /** @internal Snapshot factories report conversion without decoding the source twice. */
+  get schemaUpgradedDuringHydration(): boolean {
+    return this.snapshotSchemaUpgraded;
+  }
   private readonly persistencePoolKey: string;
   private destroyed = false;
   private readonly authoredGeometryOrigins = new Map<
@@ -897,7 +910,10 @@ export class WorkspaceDoc {
       if (doc.backend === 'compact') {
         if (opts.compact?.resources)
           Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
-        doc.attachCompactDocument(opts.compact?.snapshot ?? null, null);
+        await doc.attachCompactDocument({
+          snapshot: opts.compact?.snapshot ?? null,
+          pending: opts.compact?.pending,
+        });
       }
       await doc.initializeAfterHydration();
       return doc;
@@ -918,6 +934,8 @@ export class WorkspaceDoc {
     options: Pick<WorkspaceDocOptions, 'imageStore'> = {},
   ): Promise<WorkspaceDoc> {
     if (isCompactWorkspaceCapture(snapshot.update)) {
+      if (snapshot.updatesBeforeHydration?.length)
+        throw new Error('Compact captures cannot hydrate Yjs trailing updates');
       const capture = decodeCompactWorkspaceCapture(snapshot.update);
       const doc = new WorkspaceDoc(
         {
@@ -929,11 +947,11 @@ export class WorkspaceDoc {
       );
       try {
         Y.applyUpdate(doc.ydoc, capture.resources.slice());
-        const compact = doc.attachCompactDocument(
-          capture.committed.byteLength > 0 ? capture.committed.slice() : null,
-          null,
-        );
-        compact.restorePending(capture.pending, { send: true });
+        await doc.attachCompactDocument({
+          snapshot:
+            capture.committed.byteLength > 0 ? capture.committed.slice() : null,
+          pending: capture.pending,
+        });
         await doc.initializeAfterHydration();
         return doc;
       } catch (error) {
@@ -951,6 +969,8 @@ export class WorkspaceDoc {
     );
     try {
       Y.applyUpdate(doc.ydoc, snapshot.update.slice());
+      for (const update of snapshot.updatesBeforeHydration ?? [])
+        Y.applyUpdate(doc.ydoc, update.slice());
       await doc.initializeAfterHydration();
       return doc;
     } catch (error) {
@@ -981,7 +1001,7 @@ export class WorkspaceDoc {
     );
     try {
       copyResourceRoots(source.ydoc, doc.ydoc);
-      doc.attachCompactDocument(encodeSnapshot(state), null);
+      await doc.attachCompactDocument(encodeSnapshot(state), null);
       await doc.initializeAfterHydration();
       return doc;
     } catch (error) {
@@ -1010,7 +1030,10 @@ export class WorkspaceDoc {
       if (doc.backend === 'compact') {
         if (opts.compact?.resources)
           Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
-        doc.attachCompactDocument(opts.compact?.snapshot ?? null, null);
+        await doc.attachCompactDocument({
+          snapshot: opts.compact?.snapshot ?? null,
+          pending: opts.compact?.pending,
+        });
       }
       await doc.initializeAfterHydration();
       return doc;
@@ -2187,6 +2210,15 @@ export class WorkspaceDoc {
    */
   private async initializeAfterHydration(): Promise<void> {
     if (this.destroyed) return;
+    // Historical shapes must be converted before today's root validators run.
+    // Durable providers have already published before resolving whenSynced.
+    if (!this.persistence && !this.compactDoc) {
+      const upgrade = prepareYjsWorkspaceUpgrade(this.ydoc);
+      if (upgrade) {
+        Y.applyUpdate(this.ydoc, upgrade.update);
+        this.snapshotSchemaUpgraded = true;
+      }
+    }
     const hydrationKind = this.hydrationKind();
     if (
       hydrationKind === 'fresh' &&
@@ -2219,7 +2251,9 @@ export class WorkspaceDoc {
       await this.initializeCompactHydrated(hydrationKind);
       return;
     }
-    if (hydrationKind === 'persisted') assertHydratedWorkspaceSchema(this.ydoc);
+    if (hydrationKind === 'persisted') {
+      assertHydratedWorkspaceSchema(this.ydoc);
+    }
     this.bindCanonicalRoots();
     if (hydrationKind === 'fresh') this.bootstrapFreshWorkspace();
     assertCurrentWorkspaceSchemaVersion(this.yMeta.get(META_STORE_VERSION));
@@ -2328,40 +2362,67 @@ export class WorkspaceDoc {
     const options = this.compactOptions;
     const { persistence, stored } = await CompactPersistence.open(
       compactWorkspaceDbName(dbName),
-      { replace: options.replaceStored === true && !!options.snapshot },
     );
     this.compactPersistence = persistence;
     this.compactStoredCursor = stored.cursor;
     if (this.destroyed) return;
     await this.attachPersistence(compactResourcesDbName(dbName));
     if (this.destroyed) return;
-    // An empty copy opens from the given snapshot, which then becomes the
-    // copy's committed state (its log continues from it).
+    const replacing = options.replaceStored === true && !!options.snapshot;
     const fromSnapshot =
-      !!options.snapshot && stored.snapshot === null && stored.log.length === 0;
-    if (fromSnapshot && options.resources && options.resources.byteLength > 0)
-      Y.applyUpdate(
-        this.ydoc,
-        options.resources.slice(),
-        COMPACT_BOOTSTRAP_ORIGIN,
+      !!options.snapshot &&
+      (replacing || (stored.snapshot === null && stored.log.length === 0));
+    // Incoming resources remain isolated until the document passes admission.
+    // The compact publisher never claims an atomic migration across databases.
+    const incomingResources = fromSnapshot ? options.resources : undefined;
+    const resourceSource = incomingResources?.byteLength
+      ? new Y.Doc()
+      : this.ydoc;
+    try {
+      if (resourceSource !== this.ydoc) {
+        Y.applyUpdate(resourceSource, Y.encodeStateAsUpdate(this.ydoc));
+        Y.applyUpdate(resourceSource, incomingResources!.slice());
+      }
+      inspectHydratedRootTypes(resourceSource);
+      if (resourceSource.share.has(PLUGIN_DATA))
+        assertPluginDataRoot(resourceSource.getMap(PLUGIN_DATA));
+      const compact = await this.attachCompactDocument(
+        fromSnapshot
+          ? {
+              snapshot: options.snapshot!,
+              pending: options.pending ?? (replacing ? [] : stored.pending),
+            }
+          : stored,
+        undefined,
+        async (prepared, candidate) => {
+          const published = fromSnapshot
+            ? await persistence.publishReplacement(
+                stored,
+                {
+                  snapshot: prepared?.snapshot ?? options.snapshot!,
+                  revision: prepared?.revision ?? candidate.committedRevision,
+                  headSeq: prepared?.headSeq ?? candidate.committed.headSeq,
+                  pending: prepared?.pending ?? candidate.pendingBatches,
+                },
+                prepared ?? undefined,
+              )
+            : prepared
+              ? await persistence.publishUpgrade(stored, prepared)
+              : null;
+          if (published) this.compactStoredCursor = published.cursor;
+          if (incomingResources?.byteLength)
+            Y.applyUpdate(
+              this.ydoc,
+              incomingResources.slice(),
+              COMPACT_BOOTSTRAP_ORIGIN,
+            );
+        },
+        () => Y.encodeStateAsUpdate(resourceSource),
       );
-    const compact = this.attachCompactDocument(
-      fromSnapshot
-        ? {
-            snapshot: options.snapshot!,
-            pending: options.pending ?? stored.pending,
-          }
-        : stored,
-    );
-    if (fromSnapshot)
-      persistence.seedCommitted(
-        options.snapshot!,
-        compact.committed.headSeq,
-        compact.committedRevision,
-      );
-    persistence.attach(compact);
-    if (fromSnapshot && compact.pendingBatches.length > 0)
-      persistence.recordPending(compact.pendingBatches);
+      persistence.attach(compact);
+    } finally {
+      if (resourceSource !== this.ydoc) resourceSource.destroy();
+    }
   }
 
   /**
@@ -2395,10 +2456,15 @@ export class WorkspaceDoc {
    * durable copy kept, connect it to its server and install the compact
    * page and page-group managers. Before any page graph exists.
    */
-  private attachCompactDocument(
+  private async attachCompactDocument(
     source: CompactSource | Uint8Array | null,
     revision?: string | null,
-  ): CompactDocument {
+    publishUpgrade?: (
+      prepared: PreparedCompactWorkspaceUpgrade | null,
+      candidate: CompactDocument,
+    ) => Promise<void>,
+    captureResources: () => Uint8Array = () => Y.encodeStateAsUpdate(this.ydoc),
+  ): Promise<CompactDocument> {
     const input: CompactSource =
       source instanceof Uint8Array || source === null
         ? { snapshot: source, revision }
@@ -2413,18 +2479,36 @@ export class WorkspaceDoc {
       revisionSeed: input.revision ?? undefined,
     };
     const snapshot = input.snapshot ?? this.compactOptions.snapshot ?? null;
-    const compact = snapshot
+    let compact = snapshot
       ? CompactDocument.fromSnapshot(snapshot, options)
       : new CompactDocument(new CompactDocumentState(), options);
+    // Teardown owns the allocated model even if replay or schema admission fails.
+    this.compactDoc = compact;
     compact.replayCommitted(input.log ?? []);
-    compact.restorePending(input.pending ?? []);
+    const prepared = prepareCompactWorkspaceUpgrade(
+      { ...input, snapshot },
+      this.workspaceId,
+      captureResources,
+      compact,
+    );
+    await publishUpgrade?.(prepared, compact);
+    if (prepared) {
+      this.snapshotSchemaUpgraded = true;
+      compact.destroy();
+      compact = CompactDocument.fromSnapshot(prepared.snapshot, {
+        ...options,
+        revisionSeed: prepared.revision,
+      });
+      this.compactDoc = compact;
+      compact.restorePending(prepared.pending);
+    }
+    assertCompactSchema(compact);
     const transport =
       this.compactOptions.transport ??
       new CompactLoopbackServer({ headSeq: compact.committed.headSeq });
     link = transport.link();
-    link.attach(compact);
     this.compactLink = link;
-    this.compactDoc = compact;
+    link.attach(compact);
     // Local writes consult the host's edit authority, installed on the
     // resource Y.Doc (whose rollback exemption covers atomic compensation).
     compact.setLocalWriteGuard(() => assertLocalMutationAllowed(this.ydoc));

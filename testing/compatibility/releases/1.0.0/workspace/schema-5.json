@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 5,
+  "workspaceId": "compatibility-baseline-1.0.0",
+  "sourceCommit": "fb96bb468f46d715b8927ec60e8d1642c7b068a6",
+  "sha256": "46f7493899a13069a204e3c57431bdf105ba52c894c6b50bd4ed50ef8925ff45",
+  "writer": "WorkspaceTesting.open, renamePage, addFont, captureSnapshot; released Yjs writer unchanged apart from source-path rename",
+  "synthetic": true
+}

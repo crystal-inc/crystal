@@ -211,7 +211,8 @@ describe('WorkspaceDoc on the compact store', () => {
   });
 
   it('opens an empty copy from a server snapshot, keeps it and its cursor across a reload, and replaces it on request', async () => {
-    const source = await WorkspaceTesting.openCompact({ workspaceId: 'server-copy' });
+    const workspaceId = `compact-from-snapshot-${crypto.randomUUID()}`;
+    const source = await WorkspaceTesting.openCompact({ workspaceId });
     const pageId = source.getPages()[0]!.id;
     await source.atomic('Add', () => source.getPage(pageId)!.sceneGraph.addNode(rect('from-server', 4)));
     source.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([1, 2, 3]) });
@@ -221,7 +222,6 @@ describe('WorkspaceDoc on the compact store', () => {
     const { committed, resources } = decodeCompactWorkspaceCapture(capture.update);
     await source.destroy();
 
-    const workspaceId = `compact-from-snapshot-${crypto.randomUUID()}`;
     expect(await WorkspaceDoc.readStoredCompactCursor(workspaceId)).toBeNull();
     const offline = new CompactLoopbackServer({ autoFlush: false });
     const pendingEdit = { opId: 'carried', baseSeq: 0, ops: [{ op: 'set' as const, kind: 'page' as const, id: pageId, key: 'sys:name', value: 'Carried' }] };
@@ -252,7 +252,7 @@ describe('WorkspaceDoc on the compact store', () => {
     await reopened.destroy();
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    const newer = await WorkspaceTesting.openCompact({ workspaceId: 'server-copy-2' });
+    const newer = await WorkspaceTesting.openCompact({ workspaceId });
     const newerPage = newer.getPages()[0]!.id;
     await flush();
     const newerCommitted = decodeCompactWorkspaceCapture(newer.captureSnapshot().update).committed;

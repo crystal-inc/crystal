@@ -13,7 +13,8 @@
     "./testing": "./src/testing.ts",
     "./web-import": "./src/web-import/index.ts",
     "./web-import/testing": "./src/web-import/testing.ts",
-    "./persistence": "./src/persistence/index.ts"
+    "./persistence": "./src/persistence/index.ts",
+    "./migrations": "./src/migrations/index.ts"
   },
   "scripts": {
     "test": "vitest run",

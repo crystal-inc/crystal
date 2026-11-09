@@ -33,7 +33,7 @@ import {
 import { compactPropsOfYNode, entryKey } from '@repo/engine/compact';
 import { NODES, readHierarchyIndex, SYS_ID, SYS_INDEX, SYS_PARENT_ID } from '@repo/engine/scene';
 import { SET_TOKENS, TOKEN_SET_ID, TOKENS_ROOT } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import {
   ACTIVE_MODES,
   COLLECTIONS,
@@ -43,7 +43,7 @@ import {
   PAGES,
   SET_STATUSES,
   SETS,
-} from '../doc/workspaceRoots';
+} from '../design-document/workspaceRoots';
 
 /** The one `meta` entity of a converted document. */
 export const COMPACT_META_ID = 'meta';

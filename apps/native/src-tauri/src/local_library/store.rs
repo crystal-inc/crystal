@@ -1,5 +1,5 @@
 use super::{
-    schema,
+    schema, schema_migrations,
     types::{validate_id, validate_operation_id},
     LibraryDiagnostics, LibraryIdentity, LoadedStream, LocalLibraryError, WorkspaceWriteReceipt,
 };
@@ -136,10 +136,10 @@ impl LibraryStore {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         schema::configure(&connection)?;
+        // The database stays private in staging until both schema and identity
+        // are durable. The same ordered history serves creation and upgrades.
+        schema_migrations::apply(&mut connection)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(schema::CREATE_SCHEMA)?;
-        transaction.execute_batch(schema::CREATE_AUX_SCHEMA)?;
-        transaction.pragma_update(None, "user_version", schema::SCHEMA_VERSION)?;
         transaction.execute(
             "INSERT INTO library_meta(singleton,library_id,account_id) VALUES(1,?1,?2)",
             params![identity.library_id, identity.account_id],
@@ -237,12 +237,39 @@ impl LibraryStore {
         }
         Ok(())
     }
+    pub fn publish_migration(
+        &mut self,
+        identity: &LibraryIdentity,
+        stream: &str,
+        operation: &str,
+        expected_sequence: &str,
+        update: &[u8],
+    ) -> Result<WorkspaceWriteReceipt, LocalLibraryError> {
+        self.require_binding(identity)?;
+        let expected: i64 = expected_sequence
+            .parse()
+            .map_err(|_| LocalLibraryError::MigrationConflict)?;
+        if expected < 0 || expected.to_string() != expected_sequence {
+            return Err(LocalLibraryError::MigrationConflict);
+        }
+        self.append_checked(identity, stream, operation, update, Some(expected))
+    }
     pub fn append(
         &mut self,
         identity: &LibraryIdentity,
         stream: &str,
         operation: &str,
         update: &[u8],
+    ) -> Result<WorkspaceWriteReceipt, LocalLibraryError> {
+        self.append_checked(identity, stream, operation, update, None)
+    }
+    fn append_checked(
+        &mut self,
+        identity: &LibraryIdentity,
+        stream: &str,
+        operation: &str,
+        update: &[u8],
+        expected_sequence: Option<i64>,
     ) -> Result<WorkspaceWriteReceipt, LocalLibraryError> {
         self.require_binding(identity)?;
         validate_id(stream)?;
@@ -285,6 +312,9 @@ impl LibraryStore {
             )
             .optional()?
             .ok_or(LocalLibraryError::MissingStream)?;
+        if expected_sequence.is_some_and(|expected| previous_sequence != expected) {
+            return Err(LocalLibraryError::MigrationConflict);
+        }
         let sequence: i64 = transaction.query_row("UPDATE library_meta SET head_sequence=head_sequence+1 WHERE singleton=1 AND head_sequence<9223372036854775807 RETURNING head_sequence", [], |row| row.get(0)).optional()?.ok_or(LocalLibraryError::SequenceExhausted)?;
         transaction.execute("INSERT INTO append_receipts(operation_id,stream_id,sequence,digest,previous_sequence) VALUES(?1,?2,?3,?4,?5)", params![operation, stream, sequence, digest, previous_sequence])?;
         transaction.execute(

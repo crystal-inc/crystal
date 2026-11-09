@@ -1,8 +1,8 @@
 import { it } from '@fast-check/vitest';
 import { afterAll, beforeAll, describe, expect } from 'vitest';
 import * as Y from 'yjs';
-import { DESIGN_AGENT_COMMITS } from '../../../../src/doc/workspaceRoots';
-import type { WorkspaceDoc } from '../../../../src/doc/WorkspaceDoc';
+import { DESIGN_AGENT_COMMITS } from '../../../../src/design-document/workspaceRoots';
+import type { WorkspaceDoc } from '../../../../src/design-document/WorkspaceDoc';
 import { inspectRawWorkspaceUpdateProtection } from '../../../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../../../src/testing';
 import { inspectWithClone } from './_cloneOracle';
