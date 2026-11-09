@@ -115,7 +115,7 @@ export async function rewriteBehaviorEntry(
     case 'failed':
       return {
         kind: 'failed',
-        message: agentTurnFailureNotice(end.turn.failureCode ?? 'internal')
+        message: agentTurnFailureNotice(end.turn.failureCode ?? 'internal', end.turn.usageLimitResetsAt, end.turn.failureMessage)
           .message,
       };
     case 'cancelled':

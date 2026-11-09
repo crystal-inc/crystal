@@ -37,6 +37,292 @@ const scope = (
 });
 
 describe('document agent canvas activity', () => {
+  it.each([
+    {
+      label: 'multiple frames',
+      frameId: 'a',
+      frameIds: ['a', 'b'],
+      expected: ['a', 'b'],
+    },
+    {
+      label: 'legacy frame',
+      frameId: 'a',
+      frameIds: undefined,
+      expected: ['a'],
+    },
+    {
+      label: 'explicit empty assignment',
+      frameId: 'a',
+      frameIds: [],
+      expected: [],
+    },
+    {
+      label: 'legacy no frame',
+      frameId: null,
+      frameIds: undefined,
+      expected: [],
+    },
+  ])(
+    'tracks $label from the spawned worker event',
+    ({ frameId, frameIds, expected }) => {
+      const store = createAgentCanvasActivityStore();
+      store.ready('s1');
+      store.receive(
+        's1',
+        event(1, {
+          kind: 'agent.spawned',
+          childSessionId: 'cs1',
+          childTurnId: 'ct1',
+          toolCallId: 'spawn-1',
+          index: 0,
+          frameId,
+          ...(frameIds === undefined ? {} : { frameIds }),
+          name: null,
+          brief: 'Design the assigned variants.',
+          modelId: 'device-model',
+        }),
+        'live',
+      );
+      expect(store.getSnapshot().runs[0]).toMatchObject({
+        frameIds: expected,
+        frameWork: expected.length > 0,
+      });
+      store.receive(
+        's1',
+        event(2, {
+          kind: 'agent.completed',
+          childSessionId: 'cs1',
+          childTurnId: 'ct1',
+          frameId,
+          ...(frameIds === undefined ? {} : { frameIds }),
+          status: 'completed',
+          code: null,
+        }),
+        'live',
+      );
+      expect(store.getSnapshot().runs).toEqual([]);
+      store.dispose();
+    },
+  );
+
+  it.each(['event-first', 'apply-first'])(
+    'keeps both assigned variants working while a child writes one frame (%s)',
+    (order) => {
+      const store = createAgentCanvasActivityStore();
+      store.notePending('s1', 't1', [], 'p1');
+      store.ready('s1');
+      store.receive(
+        's1',
+        event(1, {
+          kind: 'agent.spawned',
+          childSessionId: 'cs1',
+          childTurnId: 'ct1',
+          toolCallId: 'spawn-1',
+          index: 0,
+          frameId: 'a',
+          frameIds: ['a', 'b'],
+          name: null,
+          brief: 'Design both variants.',
+          modelId: 'device-model',
+        }),
+        'live',
+      );
+      store.receive(
+        's1',
+        event(2, { kind: 'turn.started', ordinal: 1 }, 'ct1'),
+        'live',
+      );
+      store.receive(
+        's1',
+        event(3, { ...scope('started'), nodeIds: ['a'] }, 'ct1'),
+        'live',
+      );
+      expect(
+        store.getSnapshot().runs.find((run) => run.turnId === 'ct1'),
+      ).toMatchObject({ frameIds: ['a', 'b'], frameWork: true });
+      const committed = event(
+        4,
+        { ...scope('committed'), nodeIds: ['a'] },
+        'ct1',
+      );
+      const applied = {
+        ...receipt,
+        nodeIds: ['a'],
+        targets: [{ pageId: 'p1', nodeId: 'a' }],
+      };
+      if (order === 'event-first') {
+        store.receive('s1', committed, 'live');
+        store.applied(applied);
+      } else {
+        store.applied(applied);
+        store.receive('s1', committed, 'live');
+      }
+      const child = store
+        .getSnapshot()
+        .runs.find((run) => run.turnId === 'ct1');
+      expect(child).toMatchObject({
+        frameIds: ['a', 'b'],
+        frameWork: true,
+        pageIds: ['p1'],
+      });
+      expect(child?.frameTargets).toBeUndefined();
+      store.dispose();
+    },
+  );
+
+  it.each(['live', 'history'] as const)(
+    'transfers only delegated frame ownership from a parent and preserves its other page targets (%s)',
+    (delivery) => {
+      const store = createAgentCanvasActivityStore();
+      store.receive(
+        's1',
+        event(1, { kind: 'turn.started', ordinal: 1 }),
+        delivery,
+      );
+      store.applied({
+        ...receipt,
+        nodeIds: ['a', 'b', 'other'],
+        targets: [
+          { pageId: 'p1', nodeId: 'a' },
+          { pageId: 'p1', nodeId: 'b' },
+          { pageId: 'p2', nodeId: 'other' },
+        ],
+      });
+      store.receive(
+        's1',
+        event(2, {
+          ...scope('started'),
+          pageId: 'p2',
+          nodeIds: ['a', 'b', 'other'],
+        }),
+        delivery,
+      );
+      store.receive(
+        's1',
+        event(3, {
+          ...scope('committed'),
+          pageId: 'p2',
+          nodeIds: ['a', 'b', 'other'],
+        }),
+        delivery,
+      );
+      store.receive(
+        's1',
+        event(4, {
+          kind: 'agent.spawned',
+          childSessionId: 'child',
+          childTurnId: 'child-turn',
+          toolCallId: 'spawn',
+          index: 0,
+          frameId: 'a',
+          frameIds: ['a', 'b'],
+          name: null,
+          brief: 'Design the assigned variants.',
+          modelId: 'device-model',
+        }),
+        delivery,
+      );
+      store.ready('s1');
+      expect(
+        store.getSnapshot().runs.find((run) => run.turnId === 't1'),
+      ).toMatchObject({
+        frameWork: true,
+        frameIds: ['other'],
+        frameTargets: [{ pageId: 'p2', nodeId: 'other' }],
+      });
+      expect(
+        store.getSnapshot().runs.find((run) => run.turnId === 'child-turn'),
+      ).toMatchObject({
+        frameIds: ['a', 'b'],
+        assignedFrameIds: ['a', 'b'],
+        frameWork: true,
+      });
+      store.disconnected('s1');
+      expect(store.getSnapshot().runs).toEqual([]);
+      store.dispose();
+    },
+  );
+
+  it.each(['before-handoff', 'after-handoff'] as const)(
+    'keeps delegated frames released when the parent scaffold receipt applies %s',
+    (order) => {
+      const store = createAgentCanvasActivityStore();
+      store.ready('s1');
+      store.receive(
+        's1',
+        event(1, { kind: 'turn.started', ordinal: 1 }),
+        'live',
+      );
+      store.receive(
+        's1',
+        event(2, { ...scope('committed'), nodeIds: ['a', 'b'] }),
+        'live',
+      );
+      if (order === 'before-handoff') store.applied(receipt);
+      store.receive(
+        's1',
+        event(3, {
+          kind: 'agent.spawned',
+          childSessionId: 'child',
+          childTurnId: 'child-turn',
+          toolCallId: 'spawn',
+          index: 0,
+          frameId: 'a',
+          frameIds: ['a', 'b'],
+          name: null,
+          brief: 'Design the assigned variants.',
+          modelId: 'device-model',
+        }),
+        'live',
+      );
+      if (order === 'after-handoff') store.applied(receipt);
+      const parent = () =>
+        store.getSnapshot().runs.find((run) => run.turnId === 't1');
+      expect(parent()).toMatchObject({ frameIds: [], frameWork: false });
+      store.disconnected('s1');
+      expect(store.getSnapshot().runs).toEqual([]);
+      store.ready('s1');
+      expect(parent()).toMatchObject({ frameIds: [], frameWork: false });
+      store.receive(
+        's1',
+        event(4, { ...scope('completed'), nodeIds: ['a', 'b'] }),
+        'live',
+      );
+      expect(parent()).toMatchObject({ frameIds: [], frameWork: false });
+      store.receive(
+        's1',
+        event(5, { ...scope('completed'), nodeIds: [] }),
+        'live',
+      );
+      expect(parent()).toMatchObject({ frameIds: [], frameWork: false });
+      for (const [index, operation] of (
+        ['read', 'look', 'review'] as const
+      ).entries()) {
+        store.receive(
+          's1',
+          event(6 + index, { ...scope('started'), operation, nodeIds: ['a'] }),
+          'live',
+        );
+        expect(parent()).toMatchObject({ frameIds: [], frameWork: false });
+      }
+      store.receive(
+        's1',
+        event(9, {
+          ...scope('started'),
+          activityId: 'new-edit',
+          nodeIds: ['a'],
+        }),
+        'live',
+      );
+      expect(parent()).toMatchObject({
+        frameIds: ['a'],
+        frameWork: true,
+        frameTargets: [{ pageId: 'p1', nodeId: 'a' }],
+      });
+      store.dispose();
+    },
+  );
+
   it('tracks a child without claiming a canvas frame when target is omitted', () => {
     const store = createAgentCanvasActivityStore();
     store.notePending('s1', 't1', ['selected'], 'p1');

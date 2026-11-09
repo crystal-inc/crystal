@@ -94,19 +94,21 @@ export function mountAgentCanvasPresentation(
     () => performance.now(),
     () => update(),
   );
-  let loaderStart: number | undefined;
   let loaderGeneration = 0;
   const workingFrames = new Map<
     string,
-    { quad: CanvasQuad; start: number; visible: boolean }
-  >();
-  let loader:
-    | {
-        placement: CanvasAnimationInstance['placement'];
+    {
+      quad: CanvasQuad;
+      start: number;
+      visible: boolean;
+      loader?: {
+        start: number;
+        generation: number;
+        placement: CanvasAnimationInstance['placement'] | undefined;
         opacity: number;
-        visibility: 'labels' | 'always';
-      }
-    | undefined;
+      };
+    }
+  >();
   const media =
     typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -160,8 +162,6 @@ export function mountAgentCanvasPresentation(
   const remove = (effect: Effect) => {
     effects.delete(effect.key);
   };
-  let workingTop: ({ id: string } & ReturnType<typeof bounds>) | undefined;
-  let hasVisibleWork = false;
   let attachedPageId = source.getPageId();
   const rebindPage = () => {
     const pageId = source.getPageId();
@@ -175,9 +175,6 @@ export function mountAgentCanvasPresentation(
     before.clear();
     runFrames.clear();
     workingFrames.clear();
-    workingTop = undefined;
-    hasVisibleWork = false;
-    loaderStart = undefined;
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
     return true;
@@ -196,22 +193,19 @@ export function mountAgentCanvasPresentation(
     const active = snapshot.runs.filter(
       (r) =>
         r.frameWork &&
-        (r.frameTargets?.length
-          ? r.frameTargets.some(
-              (target) => target.pageId === source.getPageId(),
-            )
-          : r.pageIds.length === 0 || r.pageIds.includes(source.getPageId())),
+        (r.assignedFrameIds?.length
+          ? source.getFrameIds(r.assignedFrameIds).length > 0
+          : r.frameTargets?.length
+            ? r.frameTargets.some(
+                (target) => target.pageId === source.getPageId(),
+              )
+            : r.pageIds.length === 0 || r.pageIds.includes(source.getPageId())),
     );
     if (active.length === 0 && settling.length === 0) {
       runFrames.clear();
-      hasVisibleWork = false;
-      loaderStart = undefined;
-      workingTop = undefined;
-      loader = undefined;
       workingFrames.clear();
       return;
     }
-    hasVisibleWork = true;
     const owners = new Set([
       ...active.map((r) => r.key),
       ...settling.map((effect) => effect.owner),
@@ -263,6 +257,7 @@ export function mountAgentCanvasPresentation(
       const quad = frame.quad;
       const previous = workingFrames.get(frame.id);
       workingFrames.set(frame.id, {
+        ...previous,
         quad,
         start: previous?.start ?? performance.now(),
         visible:
@@ -270,7 +265,6 @@ export function mountAgentCanvasPresentation(
           performance.now(),
       });
     }
-    workingTop = roots[0];
   };
   const publish = () => {
     const now = performance.now();
@@ -331,50 +325,54 @@ export function mountAgentCanvasPresentation(
             ),
           });
       }
-      const currentLoader = loader;
-      if (currentLoader)
-        values.push({
-          id: 'loader',
-          generation: loaderGeneration,
-          clipId: 'loader',
-          elapsedMs: now - (loaderStart ?? now),
-          placement: currentLoader.placement,
-          visibility: currentLoader.visibility,
-          tints: tints.map((tint) =>
-            agentCanvasTintAlpha(tint, currentLoader.opacity),
-          ),
-          reducedMotion: reduced(),
-        });
+      for (const [id, frame] of workingFrames) {
+        const loader = frame.loader;
+        if (loader?.placement)
+          values.push({
+            id: `loader:${id}`,
+            generation: loader.generation,
+            clipId: 'loader',
+            elapsedMs: now - loader.start,
+            placement: loader.placement,
+            visibility: 'labels',
+            tints: tints.map((tint) =>
+              agentCanvasTintAlpha(tint, loader.opacity),
+            ),
+            reducedMotion: reduced(),
+          });
+      }
     }
     animations.set(values);
   };
   const updateLoader = () => {
-    loader = undefined;
-    if (!hasVisibleWork || hidden) {
+    if (hidden) {
       publish();
       return;
     }
-    const label = workingTop && source.getFrameLabel(workingTop.id);
     // The renderer owns eligibility/collision and resolves this accessory in
     // the same chrome frame. Both anchors come from its original world placement.
-    if (label) {
-      if (loaderStart === undefined) {
-        loaderStart = performance.now();
-        loaderGeneration++;
+    for (const [id, frame] of workingFrames) {
+      const label = source.getFrameLabel(id);
+      if (!label) {
+        if (frame.loader) frame.loader.placement = undefined;
+        continue;
       }
+      const loader = (frame.loader ??= {
+        start: performance.now(),
+        generation: ++loaderGeneration,
+        placement: undefined,
+        opacity: label.opacity,
+      });
       const { worldAnchor, offsetCssPx, angleRad } =
         containerLabelAccessoryPlacement(label, 8);
-      loader = {
-        placement: {
-          kind: 'screen',
-          worldAnchor: [worldAnchor.x, worldAnchor.y],
-          offsetCssPx: [offsetCssPx.x, offsetCssPx.y],
-          sizeCssPx: [8, 8],
-          rotation: angleRad,
-        },
-        opacity: label.opacity,
-        visibility: 'labels',
+      loader.placement = {
+        kind: 'screen',
+        worldAnchor: [worldAnchor.x, worldAnchor.y],
+        offsetCssPx: [offsetCssPx.x, offsetCssPx.y],
+        sizeCssPx: [8, 8],
+        rotation: angleRad,
       };
+      loader.opacity = label.opacity;
     }
     publish();
   };

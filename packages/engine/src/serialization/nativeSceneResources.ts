@@ -462,12 +462,31 @@ function validateResourceEntryShape(
   }
 }
 
+// Owner: the codec-owned immutable byte leaf. Metadata changes replace the one
+// retained digest slot; weak keys release with the bytes, without global history.
+const binaryEntryHashes = new WeakMap<
+  object,
+  {
+    readonly metadata: string;
+    readonly hash: string;
+  }
+>();
+
 function computeNativeSceneResourceEntryHash(
   kind: NativeSceneResourceEntryKind,
   entry: Record<string, unknown>,
 ): string {
   const payload = normalizedResourcePayload(kind, entry);
-  return hashCanonicalJsonValue({ kind, payload });
+  const binary = payload.bytes;
+  if ((kind !== 'font' && kind !== 'image') || !isCanonicalByteArray(binary))
+    return hashCanonicalJsonValue({ kind, payload });
+  const { bytes: _bytes, ...metadataPayload } = payload;
+  const metadata = canonicalJsonStringify({ kind, payload: metadataPayload });
+  const previous = binaryEntryHashes.get(binary as object);
+  if (previous?.metadata === metadata) return previous.hash;
+  const hash = hashCanonicalJsonValue({ kind, payload });
+  binaryEntryHashes.set(binary as object, { metadata, hash });
+  return hash;
 }
 
 function validateResourceEntryHash(

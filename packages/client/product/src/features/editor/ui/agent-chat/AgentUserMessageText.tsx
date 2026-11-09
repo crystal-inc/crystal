@@ -1,4 +1,5 @@
 import type { AgentFileMention } from '@repo/api-contracts';
+import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import { AiInlineCanvasReference } from '../ai/inline/AiInlineCanvasReference';
 import { splitAgentMessageMentions } from '@/features/agent/domain/agentMessageMentions';
 import { useCallback, useId, useState, type ReactNode } from 'react';
@@ -42,7 +43,8 @@ export function AgentUserMessageText({
       >
         {splitAgentMessageMentions(text, renderMention ? mentions : []).map(
           (part, index) => {
-            if (typeof part === 'string') return part;
+            if (typeof part === 'string')
+              return <TextWithLinks key={index} text={part} />;
             return 'nodeIds' in part ? (
               <AiInlineCanvasReference key={index} reference={part} />
             ) : (

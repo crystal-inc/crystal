@@ -417,3 +417,18 @@ it('shows an exhausted usage limit with the reset supplied by the provider', () 
     message: `The AI usage limit was reached. Try again after ${reset}.`,
   });
 });
+
+it.each([
+  ['model-usage-limit', 'Fable 5.1 requires usage credits.'],
+  ['model-rate-limited', 'Too many requests.'],
+  ['model-failed', 'Connection to the provider was lost.'],
+] as const)('shows the provider message for %s after replaying the chat', (code, failureMessage) => {
+  const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+    at({ kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] }),
+    at({ kind: 'turn.failed', code, failureMessage, usageLimitResetsAt: 1793902200 }),
+  ]);
+  expect(buildAgentChatView({ timeline, pending: [] })[0]?.outcome).toMatchObject({
+    severity: 'error',
+    message: failureMessage,
+  });
+});

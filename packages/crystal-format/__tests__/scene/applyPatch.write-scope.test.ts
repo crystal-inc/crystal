@@ -27,6 +27,41 @@ async function seeded(name: string): Promise<string> {
 }
 
 describe('applyPatch agent write scope', () => {
+  it('authorizes cross-frame descendants and protects all assigned roots', async () => {
+    const page = await seeded('multi-scope');
+    const result = await applyPatch(doc, [
+      { op: 'set', id: 'variant-a', attrs: { name: 'Calm', w: 240 }, unset: [] },
+      { op: 'set', id: 'variant-b', attrs: { name: 'Bold', h: 300 }, unset: [] },
+      { op: 'move', id: 'card', pageId: page, parentId: 'variant-b', index: 0 },
+      { op: 'set', id: 'card', attrs: { x: 42 }, unset: [] },
+      { op: 'remove', id: 'variant-a' },
+      { op: 'set', id: 'variant-b', attrs: { x: 999 }, unset: [] },
+      { op: 'move', id: 'variant-b', pageId: page, parentId: 'variant-a', index: 0 },
+      { op: 'tokenSet', action: 'update', id: 'core', name: 'Unauthorized' },
+    ], { label: 'Agent', authority: { kind: 'agent', scopeRootIds: ['variant-a', 'variant-b'] } });
+    expect(result.applied).toBe(4);
+    expect(result.rejected.map(rejection => rejection.reason)).toEqual(Array(4).fill('outside-scope'));
+    const after = fromWorkspace(doc);
+    expect(after.nodes.get('variant-a')?.attrs).toMatchObject({ name: 'Calm', w: 240 });
+    expect(after.nodes.get('variant-b')?.attrs).toMatchObject({ name: 'Bold', h: 300, x: 0 });
+    expect(after.nodes.get('card')).toMatchObject({ parentId: 'variant-b', attrs: { x: 42 } });
+    expect(doc.tokenStore.getSet('core')?.name).toBe('Core');
+  });
+
+  it('keeps the target position parent-owned while allowing a resize and descendant movement', async () => {
+    await seeded('scope-position');
+    const result = await applyPatch(doc, [
+      { op: 'set', id: 'variant-a', attrs: { x: 600 }, unset: [] },
+      { op: 'set', id: 'variant-a', attrs: { w: 1200 }, unset: [] },
+      { op: 'set', id: 'card', attrs: { x: 40 }, unset: [] },
+    ], { label: 'Agent', authority: scoped });
+    expect(result.rejected.map(rejection => [rejection.reason, rejection.id])).toEqual([['outside-scope', 'variant-a']]);
+    const after = fromWorkspace(doc);
+    expect(after.nodes.get('variant-a')?.attrs.x).toBe(0);
+    expect(after.nodes.get('variant-a')?.attrs.w).toBe(1200);
+    expect(after.nodes.get('card')?.attrs.x).toBe(40);
+  });
+
   it('applies safe ops and refuses outside ops, including a token rename pre-pass', async () => {
     const page = await seeded('scope-1');
     const result = await applyPatch(doc, [
