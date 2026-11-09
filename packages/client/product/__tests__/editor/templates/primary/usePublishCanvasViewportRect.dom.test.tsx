@@ -7,6 +7,7 @@ import {
   type RefCallback,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { motionValue, type MotionValue } from 'framer-motion';
 import { createToolsContent } from '@/features/editor/core/editor-space/toolsContent';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
@@ -41,7 +42,7 @@ interface FixtureHandle {
 }
 
 interface FixtureProps {
-  dockedLeadingInset?: number;
+  dockedLeadingInset?: number | MotionValue<number>;
   ref?: Ref<FixtureHandle>;
 }
 
@@ -175,6 +176,34 @@ describe('usePublishCanvasViewportRect', () => {
       width: 208 + 420,
       height: 468,
     });
+  });
+
+  it('keeps the reserved camera rect stable while a docked panel animates', () => {
+    const leadingInset = motionValue(0);
+    const fixtureRef = createRef<FixtureHandle>();
+    render(<Fixture ref={fixtureRef} dockedLeadingInset={leadingInset} />);
+    const surfaceRef = fixtureRef.current?.surfaceRef;
+    const observer = FakeResizeObserver.instances[0];
+
+    for (const [inset, x, width] of [
+      [120, 132, 520],
+      [280, 292, 360],
+      [420, 432, 220],
+    ]) {
+      act(() => {
+        leadingInset.set(inset);
+        measuredRect = new DOMRect(x, 18, width, 480);
+        observer?.publish();
+      });
+      expect(useCanvasViewportSizeStore.getState().reserved).toEqual({
+        x: 18,
+        y: 24,
+        width: 628,
+        height: 468,
+      });
+    }
+    expect(FakeResizeObserver.instances).toHaveLength(1);
+    expect(fixtureRef.current?.surfaceRef).toBe(surfaceRef);
   });
 
   it('disconnects, removes the resize listener, and clears the rect on teardown', () => {

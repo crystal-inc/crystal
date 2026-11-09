@@ -285,24 +285,45 @@ describe('editor work space', () => {
     const chat = screen.getByRole('region', { name: 'Chat' });
     // The chat shares the canvas's container.
     expect(
-      document
-        .querySelector('[data-work-surface-frame]')
-        ?.contains(chat),
+      document.querySelector('[data-work-surface-frame]')?.contains(chat),
     ).toBe(true);
     expect(
       within(chat).getByRole('log', { name: 'Agent conversation' }),
     ).toBeTruthy();
     expect(row.getAttribute('aria-current')).toBe('page');
 
-    await user.click(within(chat).getByRole('button', { name: 'Hide chats' }));
+    const toggleHistory = screen.getByRole('button', { name: 'Hide chats' });
+    const controlRail = toggleHistory.parentElement;
+    const composer = within(chat).getByRole('textbox', { name: 'Ask AI' });
+    expect(chat.contains(toggleHistory)).toBe(false);
+    expect(controlRail?.parentElement).toBe(list.parentElement);
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('true');
+    expect(toggleHistory.getAttribute('aria-controls')).toBe(list.id);
+
+    await user.click(toggleHistory);
     expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show chats' })).toBe(
+      toggleHistory,
+    );
+    expect(toggleHistory.parentElement).toBe(controlRail);
+    expect(document.activeElement).toBe(toggleHistory);
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
+    expect(within(chat).getByRole('textbox', { name: 'Ask AI' })).toBe(
+      composer,
+    );
 
     spaceView.current = { anchor: 'space-1', panes: [] };
     rerender(<TestEditor />);
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Show chats' }));
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
+    expect(screen.getByRole('button', { name: 'Hide chats' })).toBe(
+      toggleHistory,
+    );
+    expect(toggleHistory.parentElement).toBe(controlRail);
+    expect(document.activeElement).toBe(toggleHistory);
     await user.click(screen.getByRole('button', { name: 'Close chat' }));
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
@@ -313,11 +334,21 @@ describe('editor work space', () => {
     await waitFor(() => expect(newChat.disabled).toBe(false));
     await user.click(newChat);
     expect(
-      within(screen.getByRole('region', { name: 'Chat' })).getByRole(
-        'log',
-        { name: 'Agent conversation' },
-      ),
+      within(screen.getByRole('region', { name: 'Chat' })).getByRole('log', {
+        name: 'Agent conversation',
+      }),
     ).toBeTruthy();
+  });
+
+  it('closes the list without opening a chat and returns focus to Agents', async () => {
+    const { user } = await renderEditor();
+    const agents = screen.getByRole('button', { name: 'Agents' });
+    await user.click(agents);
+    await user.click(screen.getByRole('button', { name: 'Hide chats' }));
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    expect(document.activeElement).toBe(agents);
+    expect(screen.queryByRole('button', { name: 'Show chats' })).toBeNull();
   });
 
   it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {
@@ -346,6 +377,7 @@ describe('editor work space', () => {
     // ⌘E is a toggle: from inside the chat's own prompt it closes the chat.
     expect(fireEvent.keyDown(input, { key: 'e', metaKey: true })).toBe(false);
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    expect(document.activeElement).not.toBe(input);
     // …and opens the same draft again, focused.
     expect(fireEvent.keyDown(canvas, { key: 'e', metaKey: true })).toBe(false);
     const reopened = await screen.findByRole('textbox', { name: 'Ask AI' });

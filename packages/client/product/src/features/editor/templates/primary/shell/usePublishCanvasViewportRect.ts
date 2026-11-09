@@ -1,6 +1,7 @@
 import { workSurfacePanes } from '@/features/editor/core/editor-space/workSurfacePanes';
 import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
 import { useCallback, type RefCallback } from 'react';
+import type { MotionValue } from 'framer-motion';
 import { useMountEffect } from '@repo/shared/react';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -9,7 +10,7 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
 const EMPTY_RECT = { x: 0, y: 0, width: 0, height: 0 };
 /** Observe the entire work area; camera opening and reserved geometry use its shared partition. */
 export function usePublishCanvasViewportRect(
-  dockedLeadingInset: number,
+  dockedLeadingInset: number | MotionValue<number>,
 ): RefCallback<HTMLDivElement> {
   const editor = useEditorSpace();
   const session = useOptionalCanvasSession();
@@ -50,12 +51,16 @@ export function usePublishCanvasViewportRect(
           : { left: 0, top: 0, width: 0, height };
         const mainX = x + pane.left;
         const mainY = y + pane.top;
+        const leadingInset =
+          typeof dockedLeadingInset === 'number'
+            ? dockedLeadingInset
+            : dockedLeadingInset.get();
         useCanvasViewportSizeStore.getState().setVisible(
           { x: mainX, y: mainY, width: pane.width, height: pane.height },
           {
-            x: maximized ? x : mainX - dockedLeadingInset,
+            x: maximized ? x : mainX - leadingInset,
             y: mainY,
-            width: maximized ? 0 : pane.width + dockedLeadingInset,
+            width: maximized ? 0 : pane.width + leadingInset,
             height: pane.height,
           },
         );
