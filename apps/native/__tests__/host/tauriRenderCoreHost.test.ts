@@ -1019,7 +1019,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
           return Promise.resolve(Uint8Array.from([3, 0, 0, 0, 0, 7]));
         if (command.startsWith('begin_export_')) return Promise.resolve(41);
         if (command === 'await_export')
-          return Promise.resolve({ kind: 'completed', bytes: [7] });
+          return Promise.resolve(Uint8Array.of(1, 3, 0, 7));
         return Promise.resolve(undefined);
       });
       const host = make(invoke);
@@ -1071,7 +1071,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
         reached.push(command);
         if (command === 'frame_commit') return frame;
         if (command === 'begin_export_node') return Promise.resolve(41);
-        return Promise.resolve({ kind: 'completed', bytes: [7] });
+        return Promise.resolve(Uint8Array.of(1, 3, 0, 7));
       });
       const host = make(invoke);
       host.applyDeltas(new Uint8Array([1]).buffer);
@@ -1098,7 +1098,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
       reached.push(command);
       if (command === 'frame_commit') return Promise.resolve(-2);
       if (command === 'begin_export_node') return Promise.resolve(41);
-      return Promise.resolve({ kind: 'completed', bytes: [7] });
+      return Promise.resolve(Uint8Array.of(1, 3, 0, 7));
     });
     const host = make(invoke);
     const applied = host.applyDeltas(new Uint8Array([1]).buffer);
@@ -1128,7 +1128,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
         return Promise.resolve(hasDelta && rejectDelta ? -2 : 0);
       }
       if (command === 'begin_export_node') return Promise.resolve(41);
-      return Promise.resolve({ kind: 'completed', bytes: [7] });
+      return Promise.resolve(Uint8Array.of(1, 3, 0, 7));
     });
     const host = make(invoke);
     const delta = host.applyDeltas(new Uint8Array([1]).buffer);
@@ -1320,7 +1320,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
     expect(reached).toContain('frame_commit');
     expect(reached).toContain('cancel_export');
 
-    resolveAwait({ kind: 'cancelled' });
+    resolveAwait(Uint8Array.of(1, 5, 0));
     await expect(ticket.result).resolves.toEqual({ kind: 'cancelled' });
   });
 });

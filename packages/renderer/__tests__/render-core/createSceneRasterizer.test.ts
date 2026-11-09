@@ -3429,3 +3429,96 @@ it('retains region capture semantics for a selection containing a Slice', async 
   expect(exportNode).toHaveBeenCalledTimes(2);
   expect(exportSelectionPng).not.toHaveBeenCalled();
 });
+
+describe('request phase diagnostics', () => {
+  it('records a resource stall before cancellation, then records cleanup without changing cancellation', async () => {
+    const events: import('../../src/render-core/SceneRasterizer').SceneRasterizerPhaseEventV1[] =
+      [];
+    const controller = new AbortController();
+    const dispose = vi.fn();
+    const register = vi.fn(
+      () => new Promise<readonly never[]>(() => undefined),
+    );
+    const rasterizer = createProductionSceneRasterizer({
+      createSession: () =>
+        concreteSession({ registerResources: register }, { dispose }),
+    });
+    const pending = rasterizer.rasterize({
+      ...request(),
+      signal: controller.signal,
+      onPhase: (event: (typeof events)[number]) => events.push(event),
+    });
+    await vi.waitFor(() => expect(register).toHaveBeenCalledOnce());
+    expect(events.at(-1)).toMatchObject({
+      stage: 'resources',
+      state: 'started',
+      itemCount: 0,
+      byteCount: 0,
+    });
+    controller.abort();
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    if (!result.ok)
+      expect(result.failures).toContainEqual(
+        expect.objectContaining({ kind: 'cancelled' }),
+      );
+    expect(events).toContainEqual(
+      expect.objectContaining({ stage: 'resources', state: 'cancelled', invocationMs: expect.any(Number), awaitedMs: expect.any(Number) }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      stage: 'disposal',
+      state: 'completed',
+    });
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(JSON.stringify(events)).not.toMatch(
+      /root|message|materialization|snapshotHash/,
+    );
+  });
+
+  it('records failed resource registration and disposal while swallowing observer errors', async () => {
+    const events: import('../../src/render-core/SceneRasterizer').SceneRasterizerPhaseEventV1[] =
+      [];
+    const dispose = vi.fn();
+    const rasterizer = createProductionSceneRasterizer({
+      createSession: () =>
+        concreteSession(
+          {
+            registerResources: () => {
+              throw new Error('private://resource');
+            },
+          },
+          { dispose },
+        ),
+    });
+    const result = await rasterizer.rasterize({
+      ...request(),
+      onPhase: (event: (typeof events)[number]) => {
+        events.push(event);
+        throw new Error('observer');
+      },
+    });
+    expect(result.ok).toBe(false);
+    expect(events).toContainEqual(
+      expect.objectContaining({ stage: 'resources', state: 'failed', invocationMs: expect.any(Number) }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      stage: 'disposal',
+      state: 'completed',
+    });
+    expect(JSON.stringify(events)).not.toMatch(/private|resource;/);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+});
+
+
+it('keeps a hanging cleanup visible until the existing lifecycle budget expires', async () => {
+  const events: import('../../src/render-core/SceneRasterizer').SceneRasterizerPhaseEventV1[] = [];
+  const dispose = vi.fn(() => new Promise<void>(() => undefined));
+  const rasterizer = createProductionSceneRasterizer({ createSession: () => concreteSession({}, { dispose }) });
+  const pending = rasterizer.rasterize({ ...request(), timeoutMs: 100, onPhase: (event: typeof events[number]) => events.push(event) });
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce(), { interval: 1 });
+  expect(events.at(-1)).toMatchObject({ stage: 'disposal', state: 'started' });
+  const result = await pending;
+  expect(result.ok).toBe(false);
+  expect(events.at(-1)).toMatchObject({ stage: 'disposal', state: 'failed', budgetMs: 100 });
+});

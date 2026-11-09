@@ -143,3 +143,64 @@ export function restrictToPages(doc: CrystalDocument, pageIds: Iterable<string>)
   }
   return { ...doc, pages: doc.pages.filter((page) => keep.has(page.id)), nodes, childOrder };
 }
+
+/**
+ * The requested roots' layout islands and transitive instance dependencies.
+ * Keep each owning page-root subtree: ancestors, siblings, clips and Flex/hug
+ * sizing can affect a nested selection. Independent page roots do not.
+ * Token/theme state is retained so aliases and active themes resolve unchanged.
+ */
+export function restrictToRenderScope(
+  doc: CrystalDocument,
+  input: { readonly rootIds: readonly string[]; readonly pageId?: string },
+): CrystalDocument {
+  const pageId = input.pageId
+    ?? input.rootIds.map((id) => doc.nodes.get(id)?.pageId).find((id) => id !== undefined)
+    ?? doc.pages[0]?.id;
+  const included = new Set<string>();
+  const queue: CrystalNode[] = [];
+  const include = (id: string): void => {
+    let root = doc.nodes.get(id);
+    const ancestors = new Set<string>();
+    while (root && root.parentId !== null) {
+      if (ancestors.has(root.id)) return;
+      ancestors.add(root.id);
+      const parent = doc.nodes.get(root.parentId);
+      if (!parent) return;
+      root = parent;
+    }
+    if (!root) return;
+    const pending = [root.id];
+    while (pending.length) {
+      const current = pending.pop()!;
+      if (included.has(current)) continue;
+      const node = doc.nodes.get(current);
+      if (!node) continue;
+      included.add(current);
+      queue.push(node);
+      for (const child of childrenOf(doc, `node:${current}`)) pending.push(child);
+    }
+  };
+  const roots = input.rootIds.length ? input.rootIds : childrenOf(doc, `page:${pageId}`);
+  for (const id of roots) if (doc.nodes.get(id)?.pageId === pageId) include(id);
+  for (let index = 0; index < queue.length; index++) {
+    const { attrs } = queue[index]!;
+    if (attrs.ofSet === undefined && attrs.of === undefined) continue;
+    const referenced = new Set<string>();
+    collectStrings(attrs.ofSet, referenced);
+    collectStrings(attrs.of, referenced);
+    collectStrings(attrs.overrides, referenced);
+    collectStrings(attrs.props, referenced);
+    for (const id of referenced) include(id);
+  }
+  const nodes = new Map(queue.map((node) => [node.id, node]));
+  const pages = new Set([pageId, ...queue.map((node) => node.pageId)]);
+  const childOrder = new Map<ParentKey, readonly string[]>();
+  const copyOrder = (key: ParentKey) => {
+    const ids = doc.childOrder.get(key);
+    if (ids) childOrder.set(key, ids.filter((id) => included.has(id)));
+  };
+  for (const page of doc.pages) if (pages.has(page.id)) copyOrder(`page:${page.id}`);
+  for (const node of queue) copyOrder(`node:${node.id}`);
+  return { ...doc, pages: doc.pages.filter((page) => pages.has(page.id)), nodes, childOrder };
+}

@@ -262,6 +262,11 @@ export type CrystalLocalBoxWire = z.infer<typeof CrystalLocalBoxWireSchema>;
  * editor's shared renderer.
  */
 export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
+  accessMs: 30_000,
+  snapshotMs: 30_000,
+  hostedImageMs: 60_000,
+  hostedDocumentMs: 60_000,
+  writeReceiptMs: 15_000,
   geometryMs: 20_000,
   renderMs: 60_000,
   captureMs: 120_000,
@@ -594,6 +599,7 @@ export const LocalAgentEditorErrorSchema = z
   .object({
     code: z.enum([
       'unavailable',
+      'busy',
       'failed',
       'too-large',
       'timeout',
@@ -601,6 +607,9 @@ export const LocalAgentEditorErrorSchema = z
       'capture-busy',
       'capture-failed',
       'capture-timeout',
+      'image-search-unavailable',
+      'image-search-rate-limited',
+      'image-search-failed',
       'document-conflict',
       'document-access-denied',
       'document-write-rejected',
@@ -816,7 +825,11 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('editor-request'),
+          /** Diagnostic metadata; helper admission/deadline remains authoritative. */
+          timeoutMs: z.number().int().min(0).max(2_147_483_647).optional(),
           libraryId: LocalAiIdSchema.optional(),
+          // Helper-assigned raw turn identity; models never supply admission ownership.
+          ownerId: LocalAiIdSchema.optional(),
           requestToken: LocalAiIdSchema,
           request: LocalAgentEditorRequestSchema,
         })
@@ -871,3 +884,25 @@ export const LocalAiHelperEnvelopeSchema = z.union([
   ProviderControlEnvelopeSchema,
 ]);
 export type LocalAiHelperEnvelope = z.infer<typeof LocalAiHelperEnvelopeSchema>;
+
+/** Payload-free observations scoped to one editor request; never change its lifetime. */
+export type LocalAgentEditorWorkStage =
+  | 'geometry' | 'parse' | 'build' | 'fonts' | 'images' | 'snapshot'
+  | 'live-capture' | 'resources' | 'export' | 'png' | 'disposal'
+  | 'preflight' | 'session' | 'apply' | 'settle';
+export type LocalAgentEditorWorkObservation = {
+  stage: LocalAgentEditorWorkStage;
+  state: 'started' | 'progress' | 'completed' | 'failed' | 'cancelled';
+  elapsedMs: number;
+  execution?: 'sync' | 'async';
+  itemCount?: number;
+  itemIndex?: number;
+  byteCount?: number;
+  pixelCount?: number;
+  slowestItemMs?: number;
+  budgetMs?: number;
+  remainingMs?: number;
+  invocationMs?: number;
+  awaitedMs?: number;
+};
+export type LocalAgentEditorWorkObserver = (event: LocalAgentEditorWorkObservation) => void;

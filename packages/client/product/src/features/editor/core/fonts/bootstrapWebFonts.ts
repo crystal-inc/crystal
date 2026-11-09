@@ -319,12 +319,14 @@ export async function ensureFontsResident(
   const required = documentFontRequirements(scanned, embedded);
   if (required.length === 0) return { scanned, failed: [] };
 
-  // Hybrid lazy load: pull every font the IndexedDB cache already has
-  // (across BOTH stores) and eagerly register the ones the open doc
-  // references. Non-doc cached fonts wait for the picker to ask for them.
-  // The big win: a session that re-opens an existing doc with non-bundled
-  // fonts hits zero fontsource CDN fetches for the doc-scanned tuples.
-  const cached = await loadCachedFonts();
+  // Embedded faces own their tuples, including saved fallbacks. Read only
+  // the remaining tuples' canonical binaries from both persistence stores;
+  // unrelated families and deferred subsets stay on disk.
+  const cacheRequired = required.filter(
+    (font) =>
+      !findDocumentFonts(embedded, font.family, font.weight, font.italic).length,
+  );
+  const cached = cacheRequired.length ? await loadCachedFonts(cacheRequired) : [];
   const cachedByTuple = new Map<string, CachedFontEntry>();
   // Two-pass deterministic preference, independent of IDB enumeration order:
   //   pass 1 — accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).

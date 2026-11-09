@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
 import { parse } from '@repo/crystal-format';
 import { buildRasterScene } from '@repo/design-render/rasterScene';
 import {
@@ -28,6 +29,28 @@ const request = (body: string, rootIds: string[], maxEdgePx = 500) => ({
 });
 
 const RED = `fill="#ff0000"`;
+
+it('prepares fonts and images only for the selected frame and its layout dependencies', async () => {
+  const { rasterizer } = fakeRasterizer();
+  const faces = vi.fn(noFonts.faces);
+  const preparedNodes: string[][] = [];
+  const ensureResident = vi.fn<typeof noFonts.ensureResident>(async (graph) => {
+    preparedNodes.push([...graph.getAllNodes().keys()].sort());
+  });
+  const images = vi.fn(async (_key: string) => undefined);
+  const result = await renderLocalLook({
+    ...request('', ['hero']),
+    crystal: `<Crystal><Tokens id="typefaces">fontFamily family { hero: "Hero Font"; other: "Unrelated Font"; }</Tokens><Page id="p1">
+      <Frame id="hero" w={200} h={100}><Text id="title" family="{family.hero}">Hero</Text></Frame>
+      <Frame id="unrelated" w={200} h={100}><Text id="other-title" family="{family.other}">Other</Text><Image id="other-photo" src="unused-image" w={100} h={100}/></Frame>
+    </Page></Crystal>`,
+  }, { provider: fixedGlyphProvider, rasterizer, images, fonts: { ...noFonts, faces, ensureResident } });
+  expect(result.ok).toBe(true);
+  expect(ensureResident).toHaveBeenCalledOnce();
+  expect(preparedNodes).toEqual([['hero', 'title']]);
+  expect(faces.mock.calls.map(([family]) => family)).toEqual(['Hero Font']);
+  expect(images).not.toHaveBeenCalled();
+});
 
 it('scales the picture down to fit maxEdgePx', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
@@ -615,3 +638,75 @@ it.each(['row', 'column'] as const)(
     expect(sent.materialization.snapshot.nodes.find(node => node.id === 'card')?.components.children?.flexLayout?.sizing.vertical).toBe('hug');
   },
 );
+
+it('records starts before a blocked image read and keeps resource payloads out of diagnostics', async () => {
+  const { rasterizer } = fakeRasterizer();
+  const events: Parameters<LocalAgentEditorWorkObserver>[0][] = [];
+  let release!: (bytes: Uint8Array) => void;
+  const image = new Promise<Uint8Array>((resolve) => {
+    release = resolve;
+  });
+  const read = vi.fn(() => image);
+  const pending = renderLocalLook(
+    request(`<Image id="image" w={20} h={20} src="private://secret" />`, [
+      'image',
+    ]),
+    {
+      provider: fixedGlyphProvider,
+      rasterizer,
+      images: read,
+      fonts: noFonts,
+      observer: (event) => events.push(event),
+    },
+  );
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  expect(events.at(-1)).toMatchObject({
+    stage: 'images',
+    state: 'progress',
+    itemIndex: 0,
+  });
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      stage: 'parse',
+      state: 'started',
+      execution: 'sync',
+    }),
+  );
+  expect(events).toContainEqual(
+    expect.objectContaining({ stage: 'build', state: 'completed' }),
+  );
+  expect(JSON.stringify(events)).not.toMatch(/private|secret|base64|image:/);
+  release(TWO_BY_TWO_PNG);
+  expect((await pending).ok).toBe(true);
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      stage: 'images',
+      state: 'completed',
+      byteCount: TWO_BY_TWO_PNG.length,
+    }),
+  );
+  expect(events.at(-1)).toMatchObject({
+    stage: 'disposal',
+    state: 'completed',
+  });
+});
+
+it('a throwing request observer cannot change rendering', async () => {
+  const { rasterizer } = fakeRasterizer();
+  expect(
+    (
+      await renderLocalLook(
+        request(`<Rect id="r" w={20} h={20} ${RED} />`, ['r']),
+        {
+          provider: fixedGlyphProvider,
+          rasterizer,
+          images: async () => undefined,
+          fonts: noFonts,
+          observer: () => {
+            throw new Error('observer');
+          },
+        },
+      )
+    ).ok,
+  ).toBe(true);
+});

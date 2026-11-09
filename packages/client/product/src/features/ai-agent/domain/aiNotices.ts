@@ -531,9 +531,11 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
 export function agentTurnFailureNotice(
   code: AgentTurnFailureCode,
   usageLimitResetsAt?: number,
+  failureMessage?: string,
 ): AiNotice {
-  let message = AGENT_TURN_FAILURE_MESSAGES[code];
-  if (code === 'model-usage-limit' && usageLimitResetsAt !== undefined) {
+  const detail = failureMessage?.trim();
+  let message = detail || AGENT_TURN_FAILURE_MESSAGES[code];
+  if (!detail && code === 'model-usage-limit' && usageLimitResetsAt !== undefined) {
     const reset = new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium',
       timeStyle: 'short',

@@ -5,6 +5,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
 import type { HostedAgentDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
+import type { LocalAgentEditorWorkObservation, LocalAgentEditorResult } from '@repo/api-contracts/local-ai/helper';
 import { sha256 } from '@repo/shared';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
@@ -98,11 +99,12 @@ export function createLocalAgentDocuments(
     else
       editorRequests.set(host, {
         documents: 1,
-        release: host.handleEditorRequests(async (request, signal) => {
+        release: host.handleEditorRequests(async (request, signal, observe) => {
           const entry = registered.get(request.documentId);
           if (!entry || entry.host !== host || !hasEditor(entry) || entry.libraryId !== request.libraryId)
             throw localAgentError('NOT_OPEN');
           const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
+          const note = (event: LocalAgentEditorWorkObservation) => { try { observe?.(event); } catch { /* Observations never fail document work. */ } };
           lifetime.throwIfAborted();
           if (request.op === 'hosted-snapshot') {
             if (!entry.hosted) throw localAgentError('NOT_OPEN');
@@ -121,8 +123,10 @@ export function createLocalAgentDocuments(
             const revision = entry.doc.getRevision();
             if (request.knownRevision === revision)
               return { op: request.op, head, revision, document: null };
+            const projectionStarted = performance.now();
+            note({ stage: 'snapshot', state: 'started', execution: 'sync', elapsedMs: 0 });
             const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder } = fromWorkspace(entry.doc);
-            return {
+            const snapshot: Extract<LocalAgentEditorResult, { op: 'hosted-snapshot' }> = {
               op: request.op,
               head,
               revision,
@@ -136,6 +140,8 @@ export function createLocalAgentDocuments(
                 childOrder: Array.from(childOrder, ([id, ids]) => [id, [...ids]]),
               },
             };
+            note({ stage: 'snapshot', state: 'completed', execution: 'sync', elapsedMs: performance.now() - projectionStarted, itemCount: nodes.size });
+            return snapshot;
           }
           if (request.op === 'hosted-document') {
             if (!entry.hosted || request.request.documentId !== request.documentId)
@@ -155,17 +161,26 @@ export function createLocalAgentDocuments(
                 throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not accessible.');
             };
             assertCanView();
-            const bytes = await entry.doc.loadImage(request.hash);
-            lifetime.throwIfAborted();
-            assertCanView();
-            return { op: request.op, bytesBase64: bytes ? encodeImage(bytes) : null };
+            const started = performance.now();
+            note({ stage: 'images', state: 'started', execution: 'async', elapsedMs: 0, itemCount: 1 });
+            try {
+              const bytes = await entry.doc.loadImage(request.hash);
+              lifetime.throwIfAborted();
+              assertCanView();
+              const result: Extract<LocalAgentEditorResult, { op: 'hosted-image' }> = { op: request.op, bytesBase64: bytes ? encodeImage(bytes) : null };
+              note({ stage: 'images', state: 'completed', execution: 'async', elapsedMs: performance.now() - started, byteCount: bytes?.byteLength ?? 0, itemCount: 1 });
+              return result;
+            } catch (error) {
+              note({ stage: 'images', state: lifetime.aborted ? 'cancelled' : 'failed', execution: 'async', elapsedMs: performance.now() - started, itemCount: 1 });
+              throw error;
+            }
           }
           return handler((documentId) => {
             const current = registered.get(documentId);
             return current?.host === host && hasEditor(current)
               ? current.doc
               : undefined;
-          })(request, lifetime);
+          })(request, lifetime, observe);
         }),
       });
     entry.releaseRequests = () => {

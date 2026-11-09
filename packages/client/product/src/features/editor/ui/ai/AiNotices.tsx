@@ -1,4 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import {
   AI_NOTICE_ACTION_LABELS,
   type AiNotice,
@@ -51,7 +52,10 @@ export function AiNotices({
                 : undefined
             }
           >
-            {notice.message}
+            <TextWithLinks
+              text={notice.message}
+              external={notice.severity === 'error'}
+            />
           </InlineNotice>
         );
       })}

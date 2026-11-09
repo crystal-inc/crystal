@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { fromWorkspace, print } from '@repo/crystal-format';
+import { fromWorkspace, print, restrictToRenderScope } from '@repo/crystal-format';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
@@ -122,6 +122,19 @@ it('uses the settled canvas export for the exact requested document and page', a
       ['root'],
       expect.objectContaining({ format: 'png' }),
     );
+    expect(f.rasterize).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+it('uses the live renderer for an exact scoped request even when the page has unrelated frames', async () => {
+  const f = await fixture();
+  try {
+    f.graph.addNode({ ...createNode('frame', { transform: { x: 100, y: 0, width: 2, height: 2 } }), id: 'other' });
+    f.request.crystal = print(restrictToRenderScope(fromWorkspace(f.doc), { rootIds: ['root'], pageId: f.request.pageId }));
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.exportSelection).toHaveBeenCalledOnce();
     expect(f.rasterize).not.toHaveBeenCalled();
   } finally {
     await f.close();
