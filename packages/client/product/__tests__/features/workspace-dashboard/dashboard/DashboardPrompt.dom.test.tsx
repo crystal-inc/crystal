@@ -19,6 +19,10 @@ import {
 import type { PickedFile } from '@/platform';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import {
+  createFakeAgentSessionService,
+  SCRIPTED_MODEL,
+} from '../../agent/_fakeAgentSessionService';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -36,7 +40,13 @@ vi.mock('@/features/agent/application/pickAgentAttachmentFiles', () => ({
   pickAgentAttachmentFiles: vi.fn(async () => picker.files),
 }));
 
-function renderDashboard(catalog: WorkspaceCatalog) {
+const agents: ReturnType<typeof createFakeAgentSessionService>[] = [];
+
+function renderDashboard(
+  catalog: WorkspaceCatalog,
+  agent = createFakeAgentSessionService(),
+) {
+  agents.push(agent);
   window.history.replaceState(null, '', '/');
   const localServices = createTestProductServices();
   return render(
@@ -45,7 +55,7 @@ function renderDashboard(catalog: WorkspaceCatalog) {
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
-          agent: localServices.agent,
+          agent: agent.service,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -60,16 +70,91 @@ function renderDashboard(catalog: WorkspaceCatalog) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  // ProseMirror scrolls the caret after real keystrokes; jsdom has no range layout.
+  Object.defineProperties(Range.prototype, {
+    getClientRects: { configurable: true, value: () => [] },
+    getBoundingClientRect: { configurable: true, value: () => new DOMRect() },
+  });
 });
 
 afterEach(() => {
   cleanup();
+  agents.splice(0).forEach((agent) => agent.service.dispose());
   picker.files = null;
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
+  Reflect.deleteProperty(Range.prototype, 'getClientRects');
+  Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });
 
 describe('Dashboard prompt', () => {
+  it('places the editor model picker beside Send and hands off the selected model', async () => {
+    const selected = {
+      ...SCRIPTED_MODEL,
+      id: 'crystal:selected',
+      displayName: 'Selected model',
+    };
+    const agent = createFakeAgentSessionService({
+      models: [SCRIPTED_MODEL, selected],
+    });
+    const fake = createFakeWorkspaceCatalog();
+    renderDashboard(fake.catalog, agent);
+    const user = userEvent.setup();
+
+    const modelPicker = await screen.findByRole('combobox', {
+      name: 'AI model',
+    });
+    await waitFor(() =>
+      expect(modelPicker.getAttribute('aria-disabled')).not.toBe('true'),
+    );
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send.parentElement?.contains(modelPicker)).toBe(true);
+    expect(
+      modelPicker.compareDocumentPosition(send) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await user.click(modelPicker);
+    await user.click(
+      screen.getByRole('option', { name: selected.displayName }),
+    );
+    screen.getByRole('textbox').focus();
+    await user.keyboard('Build a dashboard');
+    await user.click(send);
+
+    await waitFor(() =>
+      expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce(),
+    );
+    const created = await vi.mocked(fake.catalog.createWorkspace).mock
+      .results[0]!.value;
+    await waitFor(() => expect(hasPendingEditorPrompt(created.id)).toBe(true));
+    expect(takePendingEditorPrompt(created.id)).toMatchObject({
+      text: 'Build a dashboard',
+      modelId: selected.id,
+    });
+  });
+
+  it('keeps sending disabled when no model is available', async () => {
+    const agent = createFakeAgentSessionService({ models: [] });
+    const fake = createFakeWorkspaceCatalog();
+    renderDashboard(fake.catalog, agent);
+    const user = userEvent.setup();
+    const input = await screen.findByRole('textbox');
+    input.focus();
+    await user.keyboard('Build a dashboard');
+
+    expect(
+      screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled'),
+    ).toBe(true);
+    await waitFor(() => expect(agent.service.listModels).toHaveBeenCalled());
+    expect(
+      screen
+        .getByRole('combobox', { name: 'AI model' })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
+    await user.keyboard('{Enter}');
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
   it('hands the files added to the prompt to the new file it opens', async () => {
     const brief: PickedFile = {
       name: 'brief.png',
