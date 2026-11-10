@@ -7,7 +7,11 @@ import {
   useCreateWorkspaceMutation,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { AiChatInput } from '@/features/editor/ui/ai';
+import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
+import { AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai/AiNotices';
+import { composerNotices } from '@/features/ai-agent/domain/aiNotices';
+import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
+import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { PickedFile } from '@/platform';
@@ -32,9 +36,8 @@ import { useAppThemeStore } from '@/shared/stores/theme';
  * Sending creates a new file in Drafts and opens it with that message as its first chat, so
  * "what do you want to do?" is answered by doing it rather than by choosing a file first.
  *
- * It offers no model picker: listing models starts device discovery (the local CLIs), which the
- * dashboard must not do on its own. The new file's chat uses the default model, and the editor's
- * panel can switch it from there.
+ * The editor's model picker uses the same model catalog here; its selection travels with the
+ * prompt so the new file starts its first chat with the model the user chose.
  *
  * Files can be added as in the editor's composer. They travel with the prompt; whether the new
  * file's agent takes them is decided once the file exists (the editor's work space tells the user
@@ -145,6 +148,8 @@ function PromptInput() {
     kind: 'draft',
     userId: identity.userId,
   });
+  const modelsQuery = useAgentModels();
+  const [chosenModelId, setChosenModelId] = useState<string | null>(null);
   // A draft of this prompt alone: kept in memory, never in the account's saved drafts.
   const [draft] = useState(() => createAgentComposerDrafts().get('', null));
   const { text: value, attachments } = useStore(draft.store);
@@ -153,14 +158,32 @@ function PromptInput() {
   useMountEffect(() => () => draft.setAttachments([]));
   const blocked =
     create.isPending || create.error instanceof CommittedWorkspaceError;
+  const catalog = modelsQuery.data;
+  const models = catalog?.models ?? [];
+  const modelId =
+    models.find((model) => model.id === chosenModelId)?.id ??
+    models.find((model) => model.availability === 'available')?.id ??
+    '';
+  const selectedModel = models.find((model) => model.id === modelId);
+  const submitDisabled = blocked || selectedModel?.availability !== 'available';
+  const notices = composerNotices({
+    catalog: {
+      status: catalog ? 'ready' : modelsQuery.isError ? 'error' : 'loading',
+      models,
+      diagnostics: catalog?.diagnostics ?? [],
+    },
+    selectedModel: { models, id: modelId },
+  });
 
   const submit = (text: string) => {
     const files = draft.store.getState().attachments;
-    if (blocked || (text.trim().length === 0 && files.length === 0)) return;
+    if (submitDisabled || (text.trim().length === 0 && files.length === 0))
+      return;
     const navigate = captureNavigation();
     create.mutate(undefined, {
       onSuccess: (file) => {
         setPendingEditorPrompt(file.id, text, {
+          modelId,
           attachments: files.map(withoutDraftPreview),
         });
         draft.setText('');
@@ -181,7 +204,8 @@ function PromptInput() {
     return picked.map(
       (file) =>
         next.find(
-          (item) => item.id === file.id || (file.path && item.path === file.path),
+          (item) =>
+            item.id === file.id || (file.path && item.path === file.path),
         ) ?? file,
     );
   };
@@ -215,6 +239,11 @@ function PromptInput() {
 
   return (
     <div className='flex w-full max-w-[720px] flex-col gap-2'>
+      <AiNotices
+        scope='dashboard-ai-prompt-notice'
+        notices={notices}
+        handlers={{ 'reload-models': () => void modelsQuery.refetch() }}
+      />
       <AiChatInput
         id='dashboard-ai-prompt'
         surface='work-surface'
@@ -224,7 +253,25 @@ function PromptInput() {
         value={value}
         onValueChange={draft.setText}
         onSubmit={submit}
-        submitDisabled={blocked}
+        submitDisabled={submitDisabled}
+        descriptionId={
+          notices.length > 0
+            ? notices
+                .map((notice) =>
+                  aiNoticeDomId('dashboard-ai-prompt-notice', notice.id),
+                )
+                .join(' ')
+            : undefined
+        }
+        actionLeading={
+          <AiModelSelect
+            models={models}
+            value={modelId}
+            onChange={setChosenModelId}
+            diagnostics={catalog?.diagnostics}
+            disabled={blocked || modelsQuery.isPending}
+          />
+        }
         attachments={attachments}
         onAttachFiles={addPickedFiles}
         onDraftAttachmentsChange={syncDraftAttachments}

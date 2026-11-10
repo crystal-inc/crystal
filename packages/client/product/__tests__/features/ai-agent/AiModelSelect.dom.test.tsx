@@ -38,7 +38,7 @@ it('groups equal display names by execution location and never offers an unavail
   expect(screen.queryByRole('status')).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
   const list = screen.getByRole('listbox');
-  expect(within(list).getByText('On this device')).toBeTruthy();
+  expect(within(list).queryByText('On this device')).toBeNull();
   expect(within(list).getByText('AI Crystal')).toBeTruthy();
   expect(
     within(list).getAllByRole('option', { name: 'Same name' }),
@@ -67,7 +67,7 @@ it('explains a missing local executor only inside the empty local group', async 
   expect(screen.queryByText(/macOS/)).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
   const list = screen.getByRole('listbox');
-  expect(within(list).getByText('On this device')).toBeTruthy();
+  expect(within(list).queryByText('On this device')).toBeNull();
   expect(screen.queryByText('Connect Codex')).toBeNull();
   expect(
     within(list).getByText('Available in the Crystal macOS app.'),
