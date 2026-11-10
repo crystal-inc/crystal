@@ -12,7 +12,8 @@ export interface SelectOption {
 }
 
 export interface SelectGroup {
-  label: string;
+  /** Omit to group a note and options without a header or extra indentation. */
+  label?: string;
   options: SelectNode[];
   /** A non-selectable explanatory line under the header — e.g. why the group
    *  is empty here. Not navigable and not part of typeahead. */
@@ -39,7 +40,14 @@ export type SelectRenderItem =
   | { kind: 'separator'; depth: number; key: string }
   | { kind: 'group'; label: string; depth: number; key: string }
   | { kind: 'note'; text: string; depth: number; key: string }
-  | { kind: 'option'; value: string; label: string; depth: number; navIndex: number; key: string };
+  | {
+      kind: 'option';
+      value: string;
+      label: string;
+      depth: number;
+      navIndex: number;
+      key: string;
+    };
 
 /**
  * Flatten the (possibly nested) option tree into a depth-first render sequence
@@ -62,11 +70,26 @@ export function flattenSelect(nodes: SelectNode[]): {
       if (isSelectSeparator(node)) {
         items.push({ kind: 'separator', depth, key });
       } else if (isSelectGroup(node)) {
-        items.push({ kind: 'group', label: node.label, depth, key });
-        if (node.note) items.push({ kind: 'note', text: node.note, depth: depth + 1, key: `${key}.note` });
-        walk(node.options, depth + 1, key);
+        const childDepth = node.label === undefined ? depth : depth + 1;
+        if (node.label !== undefined)
+          items.push({ kind: 'group', label: node.label, depth, key });
+        if (node.note)
+          items.push({
+            kind: 'note',
+            text: node.note,
+            depth: childDepth,
+            key: `${key}.note`,
+          });
+        walk(node.options, childDepth, key);
       } else {
-        items.push({ kind: 'option', value: node.value, label: node.label, depth, navIndex: leafValues.length, key });
+        items.push({
+          kind: 'option',
+          value: node.value,
+          label: node.label,
+          depth,
+          navIndex: leafValues.length,
+          key,
+        });
         leafValues.push(node.value);
         leafLabels.push(node.label);
       }
@@ -83,12 +106,18 @@ export function flattenSelect(nodes: SelectNode[]): {
  * unambiguously on the closed trigger. Flat options → just the leaf label.
  * `undefined` when no leaf matches.
  */
-export function findSelectPath(nodes: SelectNode[], value: string): string | undefined {
+export function findSelectPath(
+  nodes: SelectNode[],
+  value: string,
+): string | undefined {
   const walk = (list: SelectNode[], trail: string[]): string | undefined => {
     for (const node of list) {
       if (isSelectSeparator(node)) continue;
       if (isSelectGroup(node)) {
-        const found = walk(node.options, [...trail, node.label]);
+        const found = walk(
+          node.options,
+          node.label === undefined ? trail : [...trail, node.label],
+        );
         if (found !== undefined) return found;
       } else if (node.value === value) {
         return [...trail, node.label].join('/');
