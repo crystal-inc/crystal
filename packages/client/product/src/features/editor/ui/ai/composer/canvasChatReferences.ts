@@ -1,9 +1,11 @@
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
+import type { WorkspaceDoc } from '@repo/workspace';
 import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
 import type { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import type { AiPromptEditorHandle } from './AiPromptEditor';
+import { connectCanvasReferencePruning } from './canvasReferencePruning';
 
 /** Follow command focus, including canvases registered after chat opens. */
 export function connectCanvasChatReferences(
@@ -11,7 +13,14 @@ export function connectCanvasChatReferences(
   main: CanvasViewStatePorts,
   space?: ReturnType<typeof createEditorSpace>,
   mainSession?: CanvasSession | null,
+  mainDocument?: WorkspaceDoc | null,
 ) {
+  const stopPruning = connectCanvasReferencePruning(
+    composer,
+    main,
+    space,
+    mainSession?.binding.document ?? mainDocument,
+  );
   let source: CanvasViewStatePorts | null = null;
   let active: CanvasViewStatePorts | null | undefined;
   let stopView = () => {};
@@ -95,6 +104,7 @@ export function connectCanvasChatReferences(
   const stopSpace = space?.subscribe(connect);
   connect();
   return () => {
+    stopPruning();
     stopSpace?.();
     stopView();
   };

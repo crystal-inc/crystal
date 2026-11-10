@@ -185,6 +185,71 @@ it('edits a canvas reference as one inline item without taking focus from the ca
   }
 });
 
+it.each([false, true])(
+  'removes deleted canvas context from the draft after typing: %s',
+  async (typed) => {
+    const host = document.createElement('div');
+    const canvas = document.createElement('button');
+    document.body.append(host, canvas);
+    const root = createRoot(host);
+    const editor = createRef<AiPromptEditorHandle>();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createTestNode('frame'), id: 'hero', name: 'Hero' });
+    graph.addNode({ ...createTestNode('frame'), id: 'footer', name: 'Footer' });
+    const detach = attachSceneGraph(graph);
+    const submitted = vi.fn();
+    function Harness() {
+      const [value, setValue] = useState('Help ');
+      useCanvasChatReferences(editor);
+      return createElement(AiChatInput, {
+        id: 'deleted-reference-input',
+        surface: 'work-surface',
+        value,
+        onValueChange: setValue,
+        editorRef: editor,
+        onSubmit: submitted,
+      });
+    }
+    try {
+      flushSync(() => root.render(createElement(Harness)));
+      const input = page.getByRole('textbox', { name: 'Ask AI' });
+      editor.current!.focus('end');
+      canvas.focus();
+      flushSync(() =>
+        useSelectionStore
+          .getState()
+          .setSelection(nodeSceneTargets(['hero', 'footer'])),
+      );
+      await expect.element(input).toHaveTextContent('Help 2 nodes');
+      if (typed) {
+        editor.current!.focus('end');
+        await userEvent.keyboard(' please');
+        canvas.focus();
+      }
+      flushSync(() => graph.removeNode('hero'));
+      await expect
+        .element(input)
+        .toHaveTextContent(typed ? 'Help Footer please' : 'Help Footer');
+      flushSync(() => graph.removeNode('footer'));
+      await expect
+        .element(input)
+        .toHaveTextContent(typed ? 'Help please' : 'Help');
+      expect(
+        input.element().querySelector('.chat-inline-canvas-reference'),
+      ).toBeNull();
+      expect(document.activeElement).toBe(canvas);
+      await page.getByRole('button', { name: 'Send' }).click();
+      expect(submitted.mock.lastCall?.[0]).not.toContain('crystal-node:');
+    } finally {
+      flushSync(() => root.unmount());
+      useSelectionStore.getState().clearSelection();
+      detach();
+      host.remove();
+      canvas.remove();
+    }
+  },
+);
+
 it('follows the same canvas node in the draft and sent message across pages', async () => {
   const host = document.createElement('div');
   document.body.append(host);

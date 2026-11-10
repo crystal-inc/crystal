@@ -49,6 +49,10 @@ export interface AiPromptEditorHandle {
     restoring?: boolean,
   ): void;
   commitCanvasReference(): void;
+  pruneCanvasReferences(
+    documentId: string | undefined,
+    readNodeLabel: (nodeId: string) => string | undefined,
+  ): void;
   markSubmitted(): void;
   removeAttachment(id: string): boolean;
   insertAttachments(
@@ -405,6 +409,63 @@ export function AiPromptEditor(props: Props) {
         transaction.delete(position, position + 1);
       }
       if (transaction.docChanged) view.dispatch(closeHistory(transaction));
+    },
+    pruneCanvasReferences: (documentId, readNodeLabel) => {
+      const view = editor.current;
+      if (!view) return;
+      const provisional = canvasState().provisional;
+      const provisionalPosition = provisional
+        ? view.state.doc.content.size - provisional.offsetFromEnd
+        : null;
+      let keepProvisional = false;
+      const transaction = view.state.tr;
+      view.state.doc.descendants((node, position) => {
+        if (node.type !== schema.nodes.canvasReference) return;
+        const reference: CanvasReference = node.attrs.reference;
+        if (
+          (reference.source?.documentId ?? latest.current.workspace?.id) !==
+          documentId
+        ) {
+          if (position === provisionalPosition) keepProvisional = true;
+          return;
+        }
+        const nodes = reference.nodeIds.flatMap((id) => {
+          const label = readNodeLabel(id);
+          return label === undefined ? [] : [{ id, label }];
+        });
+        if (position === provisionalPosition && nodes.length)
+          keepProvisional = true;
+        if (nodes.length === reference.nodeIds.length) return;
+        const mapped = transaction.mapping.map(position);
+        if (!nodes.length) transaction.delete(mapped, mapped + node.nodeSize);
+        else
+          transaction.setNodeMarkup(mapped, undefined, {
+            reference: {
+              ...reference,
+              nodeIds: nodes.map(({ id }) => id),
+              label:
+                nodes.length === 1 ? nodes[0].label : `${nodes.length} nodes`,
+            },
+          });
+      });
+      if (!transaction.docChanged) return;
+      if (keepProvisional && provisionalPosition !== null)
+        transaction.setMeta(
+          PROVISIONAL_CANVAS_REFERENCE,
+          transaction.mapping.map(provisionalPosition),
+        );
+      const remainingIds = new Set<string>();
+      transaction.doc.descendants((node) => {
+        if (node.type === schema.nodes.canvasReference)
+          canvasReferenceIds(node.attrs.reference).forEach((id) =>
+            remainingIds.add(id),
+          );
+      });
+      activeCanvasIds.current = activeCanvasIds.current.filter((id) =>
+        remainingIds.has(id),
+      );
+      // A document deletion is not an edit to undo in the chat composer.
+      view.dispatch(closeHistory(transaction.setMeta('addToHistory', false)));
     },
     removeAttachment: (id) => {
       const view = editor.current;
