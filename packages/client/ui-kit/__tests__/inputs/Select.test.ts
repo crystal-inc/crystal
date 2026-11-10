@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { flattenSelect, findSelectPath, type SelectNode } from '../../src/inputs/Select/types';
+import {
+  flattenSelect,
+  findSelectPath,
+  type SelectNode,
+} from '../../src/inputs/Select/types';
 
 const NESTED: SelectNode[] = [
   { value: 'g', label: 'global' },
@@ -16,8 +20,17 @@ describe('flattenSelect', () => {
   it('emits group headers inline (non-navigable) and numbers only leaves', () => {
     const { items, leafValues, leafLabels } = flattenSelect(NESTED);
     expect(
-      items.map((i) => `${i.kind}:${i.depth}:${i.kind === 'option' ? i.value : i.kind === 'group' ? i.label : i.kind === 'note' ? i.text : 'separator'}`),
-    ).toEqual(['option:0:g', 'group:0:primitives', 'option:1:d', 'group:1:deep', 'option:2:x']);
+      items.map(
+        (i) =>
+          `${i.kind}:${i.depth}:${i.kind === 'option' ? i.value : i.kind === 'group' ? i.label : i.kind === 'note' ? i.text : 'separator'}`,
+      ),
+    ).toEqual([
+      'option:0:g',
+      'group:0:primitives',
+      'option:1:d',
+      'group:1:deep',
+      'option:2:x',
+    ]);
     // navIndex ↔ leafValues/leafLabels round-trip
     expect(leafValues).toEqual(['g', 'd', 'x']);
     expect(leafLabels).toEqual(['global', 'dupa', 'leaf']);
@@ -37,14 +50,47 @@ describe('flattenSelect', () => {
       { label: 'Local', note: 'Needs the desktop app', options: [] },
       { label: 'Cloud', options: [{ value: 'c', label: 'C' }] },
     ]);
-    expect(items.map((i) => i.kind)).toEqual(['group', 'note', 'group', 'option']);
-    expect(items[1]).toMatchObject({ kind: 'note', text: 'Needs the desktop app', depth: 1 });
+    expect(items.map((i) => i.kind)).toEqual([
+      'group',
+      'note',
+      'group',
+      'option',
+    ]);
+    expect(items[1]).toMatchObject({
+      kind: 'note',
+      text: 'Needs the desktop app',
+      depth: 1,
+    });
     expect(leafValues).toEqual(['c']);
     expect(leafLabels).toEqual(['C']);
   });
 
   it('empty options → empty', () => {
-    expect(flattenSelect([])).toEqual({ items: [], leafValues: [], leafLabels: [] });
+    expect(flattenSelect([])).toEqual({
+      items: [],
+      leafValues: [],
+      leafLabels: [],
+    });
+  });
+
+  it('keeps unlabelled group notes out of navigation and nested selection labels', () => {
+    const options: SelectNode[] = [
+      {
+        note: 'Needs the desktop app',
+        options: [
+          { label: 'Claude', options: [{ value: 'c', label: 'Sonnet' }] },
+        ],
+      },
+    ];
+    const { items, leafValues, leafLabels } = flattenSelect(options);
+    expect(items.map((item) => [item.kind, item.depth])).toEqual([
+      ['note', 0],
+      ['group', 0],
+      ['option', 1],
+    ]);
+    expect(leafValues).toEqual(['c']);
+    expect(leafLabels).toEqual(['Sonnet']);
+    expect(findSelectPath(options, 'c')).toBe('Claude/Sonnet');
   });
 });
 

@@ -14,7 +14,7 @@ import {
  * The model picker. It only PICKS: whether the chosen model can run, and
  * anything else worth saying about availability, is a notice the composer
  * shows (`composerNotices`). The one diagnostic that lives here is the note
- * under an empty "on this device" group, because it only matters to someone
+ * in the empty local-model section, because it only matters to someone
  * looking for a local model.
  */
 export function AiModelSelect({
@@ -55,7 +55,6 @@ export function AiModelSelect({
     ...(localModelsExpected(models, diagnostics)
       ? [
           {
-            label: 'On this device',
             options: [
               ...(['claude-code-cli', 'codex-cli'] as const).flatMap(
                 (adapterId) => {
