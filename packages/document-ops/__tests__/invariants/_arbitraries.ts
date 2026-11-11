@@ -10,7 +10,8 @@ const PAGES = ['p0', 'p1'];
 const NODES = ['n0', 'n1', 'n2', 'n3', 'n4'];
 const SETS = ['s0', 's1'];
 const TOKENS = ['k0', 'k1'];
-const ALL = [...PAGES, ...NODES, ...SETS, ...TOKENS];
+const PROGRAMS = ['g0', 'g1'];
+const ALL = [...PAGES, ...NODES, ...SETS, ...TOKENS, ...PROGRAMS];
 
 const index = fc.constantFrom('a0', 'a1', 'b0', 'Zz');
 const value: fc.Arbitrary<JsonValue> = fc.oneof(
@@ -23,7 +24,7 @@ const value: fc.Arbitrary<JsonValue> = fc.oneof(
 const key = fc.constantFrom('transform:x', 'sys:name', 'fills:item:a', 'path');
 
 const kindOf = (id: string): EntityKind =>
-  id.startsWith('p') ? 'page' : id.startsWith('n') ? 'node' : id.startsWith('s') ? 'tokenSet' : 'token';
+  id.startsWith('p') ? 'page' : id.startsWith('n') ? 'node' : id.startsWith('s') ? 'tokenSet' : id.startsWith('g') ? 'program' : 'token';
 
 const nodePlacement = fc.oneof(
   fc.record({ parentId: fc.constantFrom(...NODES), index }),
@@ -31,7 +32,7 @@ const nodePlacement = fc.oneof(
 );
 const pagePlacement = fc.record({ parentId: fc.constant(null), index });
 
-const create: fc.Arbitrary<DocumentOp> = fc.constantFrom('n2', 'n3', 'n4', 'k1', 'p1').chain((id) => {
+const create: fc.Arbitrary<DocumentOp> = fc.constantFrom('n2', 'n3', 'n4', 'k1', 'p1', 'g1').chain((id) => {
   const kind = kindOf(id);
   const props: fc.Arbitrary<Record<string, JsonValue>> =
     kind === 'node'
@@ -40,7 +41,9 @@ const create: fc.Arbitrary<DocumentOp> = fc.constantFrom('n2', 'n3', 'n4', 'k1',
         ? fc.record({ 'sys:placement': pagePlacement, 'sys:name': fc.constantFrom('A', 'B') })
         : kind === 'token'
           ? fc.record({ setId: fc.constantFrom(...SETS), path: fc.constantFrom('a', 'b') })
-          : fc.record({ 'sys:name': fc.constantFrom('Base', 'Dark') });
+          : kind === 'program'
+            ? fc.record({ name: fc.constantFrom('Glow', 'Blur'), role: fc.constantFrom('effect', 'fill'), source: fc.constantFrom('a', 'b') })
+            : fc.record({ 'sys:name': fc.constantFrom('Base', 'Dark') });
   return props.map((p) => ({ op: 'create' as const, id, kind, props: p }));
 });
 
@@ -72,6 +75,7 @@ const PRELUDE: DocumentOp[] = [
   { op: 'create', id: 's1', kind: 'tokenSet', props: { 'sys:name': 'Dark' } },
   { op: 'create', id: 'n0', kind: 'node', props: { 'sys:type': 'frame', 'sys:placement': { parentId: 'p0', parentKind: 'page', index: 'a0' } } },
   { op: 'create', id: 'n1', kind: 'node', props: { 'sys:type': 'text', 'sys:placement': { parentId: 'n0', index: 'a0' } } },
+  { op: 'create', id: 'g0', kind: 'program', props: { name: 'Glow', role: 'effect', source: 'a' } },
   { op: 'create', id: 'k0', kind: 'token', props: { setId: 's0', path: 'a' } },
 ];
 
