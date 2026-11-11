@@ -15,7 +15,7 @@ import * as Y from 'yjs';
 import { hashCanonicalJsonValue, type CanonicalJsonValue } from '@repo/shared';
 import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
 import { transact } from '../crdt/transact';
-import { jsonEqual } from '../compact/CompactDocument';
+import { jsonEqual } from '../utils/equality';
 
 export interface ProgramRegistry {
   get(id: string): ProgramDefinition | undefined;

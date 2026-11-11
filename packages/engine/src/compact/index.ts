@@ -11,7 +11,6 @@
 export {
   CompactDocument,
   entityKey,
-  jsonEqual,
   TEXT_JOURNAL_KEY,
   type CompactDocumentOptions,
   type CompactLedgerEvent,
@@ -22,6 +21,7 @@ export {
   type EntityChange,
   type JournalEntry,
 } from './CompactDocument';
+export { jsonEqual } from '../utils/equality';
 export { CompactSceneGraph, type CompactSceneGraphOptions } from './CompactSceneGraph';
 export { CompactTextBodies, type CompactTextBodyHost } from './CompactTextBodies';
 export {
