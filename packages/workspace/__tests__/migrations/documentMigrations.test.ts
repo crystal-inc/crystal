@@ -4,6 +4,11 @@ import { migrateDocument } from '../../src/migrations/migrateDocument';
 import { planMigration } from '../../src/migrations/planMigration';
 import { DocumentMigrationError } from '../../src/migrations/DocumentMigrationError';
 import type { DocumentMigrationRegistry } from '../../src/migrations/types';
+import {
+  WORKSPACE_COMPACT_MIGRATIONS,
+  WORKSPACE_YJS_MIGRATIONS,
+} from '../../src/migrations/registry';
+import { CURRENT_WORKSPACE_SCHEMA_VERSION } from '../../src/design-document/workspaceSchema';
 
 const encode = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value));
@@ -223,5 +228,24 @@ describe('document migration chain', () => {
       check.destroy();
     }
     expect(readVersion(source)).toBe(5);
+  });
+});
+
+describe('registered workspace migrations', () => {
+  it('reach schema 6 from the shipped baseline in both formats', () => {
+    expect(CURRENT_WORKSPACE_SCHEMA_VERSION).toBe(6);
+    for (const [registry, id] of [
+      [WORKSPACE_YJS_MIGRATIONS, 'yjs-006-programs'],
+      [WORKSPACE_COMPACT_MIGRATIONS, 'compact-006-programs'],
+    ] as const) {
+      expect(registry.minimumVersion).toBe(5);
+      expect(registry.currentVersion).toBe(CURRENT_WORKSPACE_SCHEMA_VERSION);
+      expect(planMigration(5, registry).map((step) => step.id)).toEqual([id]);
+      expect(planMigration(6, registry)).toEqual([]);
+      for (const version of [4, 7])
+        expect(() => planMigration(version, registry)).toThrow(
+          expect.objectContaining({ code: 'UNSUPPORTED_DOCUMENT_VERSION' }),
+        );
+    }
   });
 });
