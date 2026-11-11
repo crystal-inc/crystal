@@ -29,6 +29,7 @@
  * cascade to the nodes under it), so it accepts writes into an orphan. A node
  * on a tombstoned page is not shown: no graph serves that page.
  */
+import { jsonEqual } from '../utils/equality';
 import {
   CompactDocumentState,
   decodeBase64,
@@ -1164,22 +1165,3 @@ function emptyOverlay(): Record<EntityKind, Map<string, OverlayEntity>> {
   };
 }
 
-export function jsonEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const other = b as unknown[];
-    if (a.length !== other.length) return false;
-    for (let index = 0; index < a.length; index += 1) if (!jsonEqual(a[index], other[index])) return false;
-    return true;
-  }
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  for (const key of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!jsonEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
-  }
-  return true;
-}

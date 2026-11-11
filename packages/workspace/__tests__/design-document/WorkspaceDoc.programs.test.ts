@@ -10,7 +10,7 @@ import {
 } from '../../src/design-document/workspaceRoots';
 import { inspectRawWorkspaceUpdateProtection } from '../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { inspectWorkspaceSnapshot } from '../../src/snapshots/inspectWorkspaceSnapshot';
-import { CompactLoopbackServer } from '../../src';
+import { CompactLoopbackServer, compactFromWorkspaceDoc } from '../../src';
 import { decodeSnapshot, encodeSnapshot } from '@repo/document-ops';
 import { WorkspaceTesting } from '../../src/testing';
 
@@ -269,5 +269,117 @@ describe('programs (compact)', () => {
     expect(compact.programs.get('grain')).toEqual(grain);
     await compact.destroy();
     await source.destroy();
+  });
+});
+
+/** A record a newer writer stored, which this client cannot read. */
+const FUTURE_ID = 'future';
+const futureRecord = {
+  name: 'Future',
+  role: 'future-role',
+  source: 'half4 main(float2 p) { return half4(1); }',
+  inputs: [],
+  futureKey: { nested: [1, 2] },
+};
+
+interface RawAccess {
+  write(doc: WorkspaceDoc): void;
+  /** Every stored property of the record plus what identifies its incarnation. */
+  read(doc: WorkspaceDoc): unknown;
+}
+const raw: Record<'yjs' | 'compact', RawAccess> = {
+  yjs: {
+    write: (doc) =>
+      doc.ydoc.transact(() => {
+        const record = new Y.Map<unknown>();
+        for (const [key, value] of Object.entries(futureRecord))
+          record.set(key, value);
+        doc.ydoc.getMap<Y.Map<unknown>>(PROGRAMS).set(FUTURE_ID, record);
+      }, 'peer'),
+    read: (doc) => {
+      const record = doc.ydoc.getMap<Y.Map<unknown>>(PROGRAMS).get(FUTURE_ID);
+      return record && { props: record.toJSON(), item: record._item?.id };
+    },
+  },
+  compact: {
+    write: (doc) =>
+      doc.compactDocument!.transact('peer', () =>
+        doc.compactDocument!.create(
+          'program',
+          FUTURE_ID,
+          futureRecord as never,
+        ),
+      ),
+    read: (doc) => {
+      const compact = doc.compactDocument!;
+      if (!compact.exists('program', FUTURE_ID)) return undefined;
+      const props: Record<string, unknown> = {};
+      compact.forEachProp(
+        'program',
+        FUTURE_ID,
+        (key, value) => (props[key] = value),
+      );
+      return {
+        props,
+        incarnation: compact.incarnationOf('program', FUTURE_ID),
+      };
+    },
+  },
+};
+
+describe.each(backends)(
+  'an unreadable stored program (%s)',
+  (backend, open) => {
+    const access = raw[backend as 'yjs' | 'compact'];
+
+    it('reads as absent and is left untouched by writes to other ids', async () => {
+      const doc = await open(`programs-future-${backend}`);
+      access.write(doc);
+      const before = access.read(doc);
+      expect(before).toMatchObject({ props: futureRecord });
+      expect(doc.programs.get(FUTURE_ID)).toBeUndefined();
+      expect(doc.programs.list()).toEqual([]);
+
+      await doc.atomic('Add', () => doc.programs.upsert(grain));
+      await doc.atomic('Edit', () =>
+        doc.programs.upsert({ ...grain, name: 'Noise' }),
+      );
+      await doc.atomic('Remove', () => doc.programs.remove('grain'));
+      doc.programs.remove('missing');
+      await flush();
+      expect(access.read(doc)).toEqual(before);
+      expect(doc.programs.list()).toEqual([]);
+      await doc.destroy();
+    });
+
+    it('survives a snapshot round trip', async () => {
+      const doc = await open(`programs-future-snapshot-${backend}`);
+      access.write(doc);
+      await doc.atomic('Add', () => doc.programs.upsert(glow));
+      await flush();
+      const clone = await WorkspaceDoc.createEphemeralFromSnapshot(
+        doc.captureSnapshot(),
+      );
+      expect(access.read(clone)).toMatchObject({ props: futureRecord });
+      expect(clone.programs.list()).toEqual([glow]);
+      await clone.destroy();
+      await doc.destroy();
+    });
+  },
+);
+
+describe('an unreadable stored program (yjs → compact)', () => {
+  it('is carried by the conversion unchanged', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'programs-future-convert',
+      backend: 'yjs',
+    });
+    raw.yjs.write(doc);
+    const { state } = compactFromWorkspaceDoc(doc);
+    const props: Record<string, unknown> = {};
+    for (const key of Object.keys(futureRecord))
+      props[key] = state.get('program', FUTURE_ID, key);
+    expect(props).toEqual(futureRecord);
+    await doc.destroy();
   });
 });
