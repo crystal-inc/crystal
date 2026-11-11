@@ -1,0 +1,96 @@
+import type { JsonValue } from '@repo/document-ops';
+import type { ProgramDefinition } from '@repo/paint';
+import {
+  jsonEqual,
+  type CompactDocument,
+  type DocumentChange,
+} from '../compact/CompactDocument';
+import {
+  PROGRAM_FIELDS,
+  programFields,
+  programFromFields,
+  programSourceHash,
+  type ProgramRegistry,
+} from './ProgramRegistry';
+
+const KIND = 'program';
+
+/**
+ * The registry over a compact document's `program` entities. Removing a
+ * definition tombstones it (undo clears the tombstone); upserting a removed id
+ * brings the record back as a new incarnation with the new fields.
+ */
+export class CompactProgramRegistry implements ProgramRegistry {
+  private readonly listeners = new Set<
+    (changedIds: readonly string[]) => void
+  >();
+  private readonly unsubscribe: () => void;
+
+  constructor(
+    private readonly compact: CompactDocument,
+    private readonly origin: unknown,
+  ) {
+    this.unsubscribe = compact.subscribe(this.onChange);
+  }
+
+  private readonly onChange = (change: DocumentChange): void => {
+    const ids: string[] = [];
+    for (const entity of change.entities.values())
+      if (entity.kind === KIND) ids.push(entity.id);
+    if (ids.length === 0) return;
+    for (const listener of [...this.listeners]) listener(ids);
+  };
+
+  get(id: string): ProgramDefinition | undefined {
+    if (!this.compact.isLive(KIND, id)) return undefined;
+    return programFromFields(id, (field) => this.compact.get(KIND, id, field));
+  }
+
+  list(): readonly ProgramDefinition[] {
+    const out: ProgramDefinition[] = [];
+    for (const id of [...this.compact.ids(KIND)].sort()) {
+      const def = this.get(id);
+      if (def) out.push(def);
+    }
+    return out;
+  }
+
+  upsert(def: ProgramDefinition): void {
+    const fields = programFields(def) as Record<string, JsonValue | undefined>;
+    this.compact.transact(this.origin, () => {
+      if (!this.compact.exists(KIND, def.id)) {
+        const props: Record<string, JsonValue> = {};
+        for (const field of PROGRAM_FIELDS)
+          if (fields[field] !== undefined) props[field] = fields[field]!;
+        this.compact.create(KIND, def.id, props);
+        return;
+      }
+      if (!this.compact.isLive(KIND, def.id))
+        this.compact.untombstone(KIND, def.id, true);
+      for (const field of PROGRAM_FIELDS) {
+        const next = fields[field];
+        if (!jsonEqual(this.compact.get(KIND, def.id, field), next))
+          this.compact.set(KIND, def.id, field, next);
+      }
+    });
+  }
+
+  remove(id: string): void {
+    if (!this.compact.isLive(KIND, id)) return;
+    this.compact.transact(this.origin, () => this.compact.tombstone(KIND, id));
+  }
+
+  findBySourceHash(hash: string): ProgramDefinition | undefined {
+    return this.list().find((def) => programSourceHash(def) === hash);
+  }
+
+  subscribe(listener: (changedIds: readonly string[]) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  destroy(): void {
+    this.unsubscribe();
+    this.listeners.clear();
+  }
+}

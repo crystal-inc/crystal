@@ -29,6 +29,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/history     — store-agnostic history steps (property / lifecycle / text) + the
                             HistoryTarget port, and the Yjs recorder / target implementing them
+@repo/engine/programs    — the file-level program definition registry (ProgramRegistry,
+                            YjsProgramRegistry over the `programs` root, CompactProgramRegistry
+                            over `program` entities, programSourceHash, ProgramDefinitionError)
 @repo/engine/compact     — the compact store's client core (S4, behind a flag): CompactDocument
                             (committed + pending), CompactSceneGraph, native history, token mirror
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
