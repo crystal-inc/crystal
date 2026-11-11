@@ -166,14 +166,22 @@ export interface AgentChatValue {
   readonly meta: AgentChatMeta;
 }
 
+const HIDDEN_AGENT_CHAT_TOOLS: ReadonlySet<string> = new Set([
+  'wait_agents',
+  'guide',
+]);
+
 function itemViews(
   items: readonly AgentTimelineItem[],
   turnId: string,
   prefix: string,
   fileDeviceId?: string,
 ): readonly AgentChatItemView[] {
+  const visibleItems = items.filter(
+    (item) => item.kind !== 'tool' || !HIDDEN_AGENT_CHAT_TOOLS.has(item.name),
+  );
   const childPositions = new Map(
-    items
+    visibleItems
       .filter((item) => item.kind === 'child')
       .map((item, index) => [item.childSessionId, index]),
   );
@@ -181,11 +189,11 @@ function itemViews(
     string,
     Extract<AgentTimelineItem, { kind: 'child' }>[]
   >();
-  for (const item of items) {
+  for (const item of visibleItems) {
     if (
       item.kind !== 'child' ||
       item.toolCallId === null ||
-      !items.some(
+      !visibleItems.some(
         (candidate) =>
           candidate.kind === 'tool' && candidate.toolCallId === item.toolCallId,
       )
@@ -221,7 +229,7 @@ function itemViews(
       fileDeviceId,
     ),
   });
-  return items.flatMap((item): AgentChatItemView[] => {
+  return visibleItems.flatMap((item): AgentChatItemView[] => {
     switch (item.kind) {
       case 'activity':
         return [
