@@ -14,7 +14,7 @@ import {
 } from '@repo/paint';
 import type {
   ColorStop,
-  Effect,
+  BuiltinEffect,
   Fill,
   GradientTransform,
   ImageAdjustments,
@@ -192,6 +192,11 @@ function measurePaint(paint: Paint): number {
   switch (paint.type) {
     case 'solid':
       return 1 + 4; // paintType + rgba
+    case 'program':
+      // Never reaches the wire: collectNodeSections filters program fills and
+      // strokes until the renderer supports them. Sized as the transparent
+      // solid writePaint emits, so a stray one cannot corrupt the layout.
+      return 1 + 4;
     case 'image':
       return 1 + measureImageRef(imagePaintWireInput(paint));
     case 'linear-gradient':
@@ -246,6 +251,12 @@ function writePaint(
     case 'solid':
       view.setUint8(off, PAINT_TYPES.solid);
       view.setUint32(off + 1, packRgbaStraight(paint.color), true);
+      return off + 5;
+    case 'program':
+      // See measurePaint: filtered upstream; a transparent solid keeps the
+      // wire valid if one ever slips through.
+      view.setUint8(off, PAINT_TYPES.solid);
+      view.setUint32(off + 1, 0, true);
       return off + 5;
     case 'image':
       view.setUint8(off, PAINT_TYPES.image);
@@ -403,14 +414,14 @@ export function encodeStroke(
 // EFFECT
 // ---------------------------------------------------------------------------
 
-export function measureEffect(_effect: Effect): number {
+export function measureEffect(_effect: BuiltinEffect): number {
   return EFFECT_SIZE;
 }
 
 export function encodeEffect(
   view: DataView,
   off: number,
-  effect: Effect,
+  effect: BuiltinEffect,
 ): number {
   view.setUint8(off, EFFECT_TYPES[effect.type]);
   view.setUint8(off + 1, effect.visible ? 1 : 0);

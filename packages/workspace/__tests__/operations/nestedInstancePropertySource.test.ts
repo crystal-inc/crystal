@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -175,16 +176,16 @@ it.each([false, true])(
         },
       ]);
       expect(
-        source.sceneGraph.getNode(original.variant.id)!.components.effects!
-          .effects[1]!.radius,
+        (source.sceneGraph.getNode(original.variant.id)!.components.effects!
+          .effects[1]! as BuiltinEffect).radius,
       ).toBe(2);
       expect(
-        source.sceneGraph.getNode(replacement.variant.id)!.components.effects!
-          .effects[1]!.radius,
+        (source.sceneGraph.getNode(replacement.variant.id)!.components.effects!
+          .effects[1]! as BuiltinEffect).radius,
       ).toBe(4);
       expect(
-        page.sceneGraph.getNode(collision.variant.id)!.components.effects!
-          .effects[1]!.radius,
+        (page.sceneGraph.getNode(collision.variant.id)!.components.effects!
+          .effects[1]! as BuiltinEffect).radius,
       ).toBe(99);
       expect(
         page.sceneGraph.getNode('peer')!.components.instanceOverrides

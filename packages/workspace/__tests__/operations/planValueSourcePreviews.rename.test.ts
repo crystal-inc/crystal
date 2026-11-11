@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
@@ -37,8 +38,7 @@ it('keeps live Effect parameters updating while its token path is being renamed'
     );
     expect(bound.ok && bound.value.ok).toBe(true);
     expect(
-      page.sceneGraph.getNode(rect.id)?.components.effects?.effects?.[0]
-        ?.radius,
+      (page.sceneGraph.getNode(rect.id)?.components.effects?.effects?.[0] as BuiltinEffect)?.radius,
     ).toBe(8);
     const before = Y.encodeStateAsUpdate(doc.ydoc);
     const history = doc.undo.undoStackLength;
@@ -59,10 +59,9 @@ it('keeps live Effect parameters updating while its token path is being renamed'
     const effects =
       plan?.get(page.id)?.get(rect.id)?.effects ??
       page.sceneGraph.getNode(rect.id)!.components.effects;
-    expect(effects?.effects?.[0]?.radius).toBe(20);
+    expect((effects?.effects?.[0] as BuiltinEffect | undefined)?.radius).toBe(20);
     expect(
-      page.sceneGraph.getNode(rect.id)?.components.effects?.effects?.[0]
-        ?.radius,
+      (page.sceneGraph.getNode(rect.id)?.components.effects?.effects?.[0] as BuiltinEffect)?.radius,
     ).toBe(8);
     expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
     expect(doc.undo.undoStackLength).toBe(history);

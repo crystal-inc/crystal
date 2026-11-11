@@ -16,6 +16,7 @@ import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
 import { Unavailable } from '../../errors';
 import { assertScalarValue } from '../scalarValue';
 import { crystalConverter } from '../../convert/crystal';
+import { convertEffectToNeutral } from '../../convert/crystal/effect';
 import type {
   CrystalCornerRadius,
   CrystalFill,
@@ -279,7 +280,7 @@ export const crystalRichNodeToNeutral = (
   fills: g.fills.map(toNeutralFill),
   strokes: g.strokes.map((s) => crystalConverter.strokeToNeutral(s)),
   cornerRadius: toNeutralCorner(g.cornerRadius),
-  effects: g.effects.map((e) => crystalConverter.effectToNeutral(e)),
+  effects: g.effects.map((e) => convertEffectToNeutral(e)),
   blendMode: g.blendMode as BlendMode,
   parentId: g.parentId === null ? null : nodeId(g.parentId),
   childrenIds: g.childrenIds.map((id) => nodeId(id)),

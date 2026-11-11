@@ -1,5 +1,5 @@
 import { createDefaultEndpoints } from '../shapeDefaults';
-import type { Effect, Fill, Stroke } from '@repo/paint';
+import type { BuiltinEffect, Fill, Stroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import type { FlexItemLayout } from '../../layout/types';
 import { DEFAULT_FLEX_ITEM_LAYOUT } from '../../layout/defaults';
@@ -156,12 +156,12 @@ export const NODE_PROPERTY_SCHEMA = {
     }),
   }),
   effects: fields<EffectsComponent>({ create: () => ({ effects: [] }) })({
-    effects: stableCollection<Effect>(STYLE)({
+    effects: stableCollection<BuiltinEffect>(STYLE)({
       referenceId: internal(),
       type: property(STYLE, true),
       visible: property(STYLE),
       color: property(STYLE, true),
-      offset: nested<NonNullable<Effect['offset']>>()({
+      offset: nested<NonNullable<BuiltinEffect['offset']>>()({
         x: property(STYLE, true),
         y: property(STYLE, true),
       }),

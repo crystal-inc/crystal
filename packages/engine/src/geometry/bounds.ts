@@ -5,6 +5,7 @@ import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
 import { getNodeWorldCornerBounds } from './worldCorners';
 import { strokeOutwardExtents } from './borderGeometry';
+import { isProgramEffect } from '@repo/paint';
 import { hasComponent, type BaseNode } from '../nodes';
 
 /**
@@ -224,7 +225,8 @@ export function getEffectPadding(node: BaseNode): number {
   if (!hasComponent(node, 'effects')) return 0;
   let max = 0;
   for (const effect of node.components.effects.effects) {
-    if (!effect.visible) continue;
+    // A program effect declares no built-in reach; it adds no padding yet.
+    if (!effect.visible || isProgramEffect(effect)) continue;
     const offset = effect.offset;
     const offsetReach = offset
       ? Math.max(Math.abs(offset.x), Math.abs(offset.y))
