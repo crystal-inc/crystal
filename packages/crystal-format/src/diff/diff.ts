@@ -55,6 +55,15 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   });
   if (!same(a.themeGroups, b.themeGroups)) ops.push({ op: 'themes', groups: b.themeGroups });
 
+  // ── programs (removes, then adds/updates, each in id order) ──
+  for (const id of [...a.programs.keys()].sort()) if (!b.programs.has(id)) ops.push({ op: 'program', action: 'remove', id });
+  for (const id of [...b.programs.keys()].sort()) {
+    const definition = b.programs.get(id)!;
+    const before = a.programs.get(id);
+    if (!before) ops.push({ op: 'program', action: 'add', id, definition });
+    else if (!same(before, definition)) ops.push({ op: 'program', action: 'update', id, definition });
+  }
+
   // ── pages (adds + renames now, removes last) ──
   const aPages = new Map(a.pages.map((p) => [p.id, p]));
   const bPages = new Map(b.pages.map((p) => [p.id, p]));

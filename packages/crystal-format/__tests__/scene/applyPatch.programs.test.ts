@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ProgramDefinition } from '@repo/paint';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { diff } from '../../src/diff/diff';
+import type { CrystalPatchOp } from '../../src/diff/patch';
+import { workspacePageFingerprint } from '../../src/fingerprint/pageFingerprint';
+import { applyPatch } from '../../src/scene/applyPatch';
+import { CrystalProjection } from '../../src/scene/CrystalProjection';
+import { fromWorkspace } from '../../src/scene/fromWorkspace';
+import { parse } from '../../src/text/parse';
+import { readWindow } from '../../src/window/window';
+
+const program = (id: string, name = id): ProgramDefinition => ({
+  id,
+  name,
+  role: 'fill',
+  source: 'uniform float speed;\nhalf4 main(float2 p) { return p.x < speed ? half4(1) : half4(0); }',
+  inputs: [{ name: 'speed', label: 'Speed', type: 'number', min: 0, max: 10, default: 1.5 }],
+});
+const add = (def: ProgramDefinition): CrystalPatchOp => ({ op: 'program', action: 'add', id: def.id, definition: def });
+
+let doc: WorkspaceDoc | undefined;
+let sequence = 0;
+afterEach(async () => {
+  await doc?.destroy();
+  doc = undefined;
+});
+
+for (const backend of ['yjs', 'compact'] as const) {
+  describe(`applyPatch programs (${backend})`, () => {
+    const open = async (): Promise<WorkspaceDoc> => {
+      doc = await WorkspaceTesting.open({ workspaceId: `programs-${backend}-${sequence++}`, backend });
+      return doc;
+    };
+
+    it('upserts and removes programs in one atomic step (one undo)', async () => {
+      const ws = await open();
+      expect((await applyPatch(ws, [add(program('a')), add(program('b'))], { label: 'Seed programs' })).rejected).toEqual([]);
+      const patch: CrystalPatchOp[] = [
+        { op: 'program', action: 'update', id: 'a', definition: program('a', 'A2') },
+        { op: 'program', action: 'remove', id: 'b' },
+        add(program('c')),
+      ];
+      const result = await applyPatch(ws, patch, { label: 'Edit programs', authority: { kind: 'agent' } });
+      expect(result.rejected).toEqual([]);
+      expect(result.applied).toBe(3);
+      expect(ws.programs.list().map((def) => [def.id, def.name])).toEqual([['a', 'A2'], ['c', 'c']]);
+      expect(ws.undo.peekUndoLabel()).toBe('Edit programs');
+      ws.undo.undo();
+      expect(ws.programs.list().map((def) => [def.id, def.name])).toEqual([['a', 'a'], ['b', 'b']]);
+      ws.undo.redo();
+      expect(ws.programs.list().map((def) => def.id)).toEqual(['a', 'c']);
+    });
+
+    it('rejects an invalid definition with invalid-attrs and still applies every other op', async () => {
+      const ws = await open();
+      const invalid = { ...program('bad'), source: '' };
+      const result = await applyPatch(ws, [add(invalid), add(program('good')), { op: 'page', action: 'rename', id: ws.getPages()[0]!.id, name: 'Renamed' }], { label: 'Mixed' });
+      expect(result.rejected.map((r) => [r.reason, r.id])).toEqual([['invalid-attrs', 'bad']]);
+      expect(ws.programs.list().map((def) => def.id)).toEqual(['good']);
+      expect(ws.getPages()[0]!.name).toBe('Renamed');
+    });
+
+    it('round-trips through fromWorkspace and diff, and the projection follows registry changes', async () => {
+      const ws = await open();
+      const projection = CrystalProjection.attach(ws);
+      try {
+        const parsed = parse(`<Crystal version="1"><Programs><Program id="p1" name="Field" role="fill" inputs={[{"default":1.5,"label":"Speed","max":10,"min":0,"name":"speed","type":"number"}]}><Source>half4 main(float2 p) { return half4(1); }</Source></Program></Programs><Page id="${ws.getPages()[0]!.id}" name="${ws.getPages()[0]!.name}" /></Crystal>`, { mode: 'strict' });
+        expect(parsed.diagnostics).toEqual([]);
+        expect((await applyPatch(ws, diff(fromWorkspace(ws), parsed.doc), { label: 'Import' })).rejected).toEqual([]);
+        expect(diff(fromWorkspace(ws), parsed.doc)).toEqual([]);
+        expect(projection.current().programs).toEqual(fromWorkspace(ws).programs);
+        const before = projection.current();
+        ws.programs.remove('p1');
+        expect(projection.current().programs.size).toBe(0);
+        // Only the program map moved: the node maps are untouched.
+        expect(projection.current().pages).toBe(before.pages);
+      } finally {
+        projection.destroy();
+      }
+    });
+  });
+}
+
+describe('programs and page fingerprints', () => {
+  it('a page fingerprint moves with a program its nodes use, and not with one they do not', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: `programs-fp-${sequence++}` });
+    const page = doc.getPages()[0]!;
+    const rect = parse(`<Crystal version="1"><Page id="${page.id}" name="${page.name}"><Rect id="r" x={0} y={0} w={10} h={10} fill={[{"paint":{"type":"program","programId":"used","inputs":{}},"opacity":1,"visible":true}]} /></Page></Crystal>`, { mode: 'strict' });
+    expect(rect.diagnostics).toEqual([]);
+    await applyPatch(doc, diff(fromWorkspace(doc), rect.doc), { label: 'Seed' });
+    const missing = workspacePageFingerprint(doc, page.id);
+    await applyPatch(doc, [add(program('used'))], { label: 'Define' });
+    const defined = workspacePageFingerprint(doc, page.id);
+    expect(defined).not.toBe(missing);
+    await applyPatch(doc, [add(program('unused'))], { label: 'Unused' });
+    expect(workspacePageFingerprint(doc, page.id)).toBe(defined);
+    await applyPatch(doc, [{ op: 'program', action: 'update', id: 'used', definition: { ...program('used'), source: 'half4 main(float2 p) { return half4(0); }' } }], { label: 'Edit' });
+    expect(workspacePageFingerprint(doc, page.id)).not.toBe(defined);
+  });
+
+  it('readWindow prints only the programs its printed nodes use', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: `programs-window-${sequence++}` });
+    const page = doc.getPages()[0]!;
+    const parsed = parse(`<Crystal version="1"><Page id="${page.id}" name="${page.name}"><Rect id="r" x={0} y={0} w={10} h={10} fill={[{"paint":{"type":"program","programId":"used","inputs":{}},"opacity":1,"visible":true}]} /></Page></Crystal>`, { mode: 'strict' });
+    await applyPatch(doc, [...diff(fromWorkspace(doc), parsed.doc), add(program('used')), add(program('unused'))], { label: 'Seed' });
+    const window = readWindow(fromWorkspace(doc), { pageId: page.id, focusIds: ['r'], maxChars: 100_000 });
+    expect(window.text).toContain('<Program id="used"');
+    expect(window.text).not.toContain('unused');
+  });
+});

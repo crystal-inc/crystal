@@ -97,6 +97,7 @@ export async function buildRasterScene(
     baseFontSize: document.baseFontSize,
     tokenSets: document.tokenSets,
     themeGroups: document.themeGroups,
+    programs: document.programs,
     pages: [page],
     nodes,
     childOrder,
