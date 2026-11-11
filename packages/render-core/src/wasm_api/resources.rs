@@ -71,3 +71,27 @@ pub extern "C" fn register_animation_clip(id: u32, ptr: *const u8, len: usize) {
         }
     });
 }
+
+/// Register one program definition (the shared contract's registration
+/// payload). Returns a `REGISTER_PROGRAM_*` status; `-1` when no renderer is
+/// initialized or no payload was passed.
+#[no_mangle]
+pub extern "C" fn register_program(ptr: *const u8, len: usize) -> i32 {
+    if ptr.is_null() || len == 0 {
+        return -1;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    with_state_mut(|state| match state {
+        Some(state) => state.register_program(bytes),
+        None => -1,
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn unregister_program(id: u32) {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.unregister_program(id);
+        }
+    });
+}

@@ -163,6 +163,57 @@ fn register_rejects_more_than_16_inputs() {
 }
 
 #[test]
+fn every_reserved_name_is_refused_as_a_knob_and_the_previous_definition_stays() {
+    const RESERVED: [&str; 12] = [
+        "time",
+        "size",
+        "pointer",
+        "prevPointer",
+        "pointerInside",
+        "pointerPressed",
+        "pixelScale",
+        "content",
+        "prev",
+        "state",
+        "bufSize",
+        "firstFrame",
+    ];
+    for name in RESERVED {
+        let mut store = ProgramStore::default();
+        store.register(1, fill(RED_FILL, vec![])).unwrap();
+        let err = store
+            .register(1, fill(RED_FILL, vec![(name, 1)]))
+            .unwrap_err();
+        assert!(err.contains(name), "{name}: {err}");
+        assert!(has_diagnostic(&store, 1, name), "{name}: no diagnostic");
+        assert!(
+            store.fill_shader(1, &[], &inputs(4.0, 4.0), None).is_some(),
+            "{name}: the previous definition was detached"
+        );
+    }
+}
+
+#[test]
+fn a_successful_register_clears_that_ids_stale_diagnostics() {
+    let mut store = ProgramStore::default();
+    let _ = store.register(1, fill("half4 main(float2 p) { return oops; }", vec![]));
+    let _ = store.register(2, fill("half4 main(float2 p) { return oops; }", vec![]));
+    store.register(1, fill(RED_FILL, vec![])).unwrap();
+    assert!(store.diagnostics().iter().all(|d| d.wire_id != 1));
+    assert!(store.diagnostics().iter().any(|d| d.wire_id == 2));
+}
+
+#[test]
+fn unregister_clears_that_ids_stale_diagnostics() {
+    let mut store = ProgramStore::default();
+    let _ = store.register(1, fill("half4 main(float2 p) { return oops; }", vec![]));
+    let _ = store.register(2, fill("half4 main(float2 p) { return oops; }", vec![]));
+    store.unregister(1);
+    assert!(store.diagnostics().iter().all(|d| d.wire_id != 1));
+    assert!(store.diagnostics().iter().any(|d| d.wire_id == 2));
+}
+
+#[test]
 fn register_rejects_bleed_over_512() {
     let mut store = ProgramStore::default();
     let def = ProgramDef {
