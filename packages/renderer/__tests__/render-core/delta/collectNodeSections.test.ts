@@ -4,8 +4,20 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
+import * as Y from 'yjs';
+import { PAINT_TYPES } from '../../../src/render-core/generated/deltaLayoutV2';
+import { makeFragmentFromPlainText } from '../../shapes/text/_fixtures';
 import { applyDeltaV2ToPool, DecodedPoolV2 } from './_deltaDecodeV2';
 
+const TEXT_CONTAINER = {
+  autoResize: 'auto-both' as const,
+  verticalAlign: 'top' as const,
+  textTruncation: 'none' as const,
+  maxLines: null,
+  leadingTrim: 'none' as const,
+  hangingPunctuation: false,
+  hangingList: false,
+};
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 
 describe('delta sections — program items', () => {
@@ -55,5 +67,43 @@ describe('delta sections — program items', () => {
     expect(shapes[0]!.fills).toHaveLength(1);
     expect(shapes[0]!.strokes).toHaveLength(0);
     expect(shapes[0]!.effects).toHaveLength(1);
+  });
+
+  it('program fills on a text node default and on a fills mark stay off the span wire', () => {
+    const graph = createStandaloneSceneGraph();
+    const program = { type: 'program' as const, programId: 'p', inputs: {} };
+    const doc = makeFragmentFromPlainText('AB');
+    const run = (doc.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+    run.format(1, 1, {
+      fills: {
+        value: [
+          { visible: true, opacity: 1, paint: program },
+          { visible: true, opacity: 1, paint: { type: 'solid', color: RED } },
+        ],
+      },
+    });
+    graph.addNode(
+      createNode('text', {
+        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+        fills: {
+          fills: [
+            { paint: program, opacity: 1, visible: true },
+            { paint: { type: 'solid', color: RED }, opacity: 1, visible: true },
+          ],
+        },
+        text: { ...TEXT_CONTAINER, doc },
+      }),
+    );
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const shape = pool.sortedIds().map((id) => pool.get(id)!)[0]!;
+    const spans = shape.text!.paragraphs.flatMap((p) => p.spans);
+    expect(spans.length).toBeGreaterThan(0);
+    for (const span of spans) {
+      expect(span.fills).toHaveLength(1);
+      expect(span.fills[0]!.paint).toMatchObject({ type: PAINT_TYPES.solid });
+    }
+    expect(shape.fills).toHaveLength(1);
   });
 });

@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { withoutProgramFills } from '../delta/withoutProgramItems';
 import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_STYLE,
@@ -394,7 +395,8 @@ function resolveMarks(
     span: {
       fontSize,
       fontWeight: weight,
-      fills: resolveTextRunFills(marks, defaultFills),
+      // Program fills (node default or a fills mark) have no wire encoding yet.
+      fills: withoutProgramFills(resolveTextRunFills(marks, defaultFills)),
       letterSpacing: letterSpacing.value,
       letterSpacingUnit: letterSpacing.unit,
       lineHeight: lineHeight.value,

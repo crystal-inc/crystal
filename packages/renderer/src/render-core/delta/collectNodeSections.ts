@@ -73,8 +73,8 @@ export function sectionsOf(
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
-  // Program paints and effects are not drawable yet: filter them here so the
-  // delta stays valid. A later change replaces this filter with real encoding.
+  // Program paints and effects are not drawable yet; see withoutProgramItems.
+  // (Text span fills are filtered in flattenTextDoc.)
   const fills = withoutProgramFills(node.components.fills?.fills ?? []);
   if (node.components.fills !== undefined && (isInstance || fills.length > 0)) {
     sections.fills = fills;
