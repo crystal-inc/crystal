@@ -7,13 +7,14 @@ import {
 import { Blend, Circle, ImageIcon } from '../icons';
 import type { ColorPickerCapabilities } from './types';
 
-export type PaintCategory = 'solid' | 'gradient' | 'image';
+export type PaintCategory = 'solid' | 'gradient' | 'image' | 'program';
 /** A paint category, or the caller's extra tab. */
 export type PaintCategoryValue = PaintCategory | 'extra';
 
 export function paintCategory(paint: Paint): PaintCategory {
   if (paint.type === 'solid') return 'solid';
   if (paint.type === 'image') return 'image';
+  if (paint.type === 'program') return 'program';
   return 'gradient';
 }
 
@@ -46,6 +47,7 @@ export function PaintCategoryControl({
 }: PaintCategoryControlProps) {
   const available = new Set<PaintCategory>();
   for (const type of capabilities.paintTypes) {
+    if (type === 'program') continue;
     available.add(
       type === 'solid' ? 'solid' : type === 'image' ? 'image' : 'gradient',
     );

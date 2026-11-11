@@ -176,7 +176,11 @@ describe('Selection colors inspector', () => {
       ).toBe('linear-gradient'),
     );
     const original = graph.getNode('second')!.components.fills!.fills[0]!.paint;
-    if (original.type === 'solid' || original.type === 'image')
+    if (
+      original.type === 'solid' ||
+      original.type === 'image' ||
+      original.type === 'program'
+    )
       throw new Error('Expected gradient');
     await user.click(screen.getByRole('slider', { name: 'Gradient stop 2' }));
     await user.click(screen.getByRole('button', { name: 'Tokens' }));

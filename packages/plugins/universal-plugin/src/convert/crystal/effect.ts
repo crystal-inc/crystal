@@ -1,5 +1,6 @@
 import type { Effect } from '../../ir/read';
-import type { CrystalEffect } from '../../backends/crystal/surface';
+import { Unavailable } from '../../errors';
+import type { CrystalEffect, CrystalProgramEffect } from '../../backends/crystal/surface';
 import { crystalRGBAToHex, hexToCrystalRGBA } from './color';
 
 /**
@@ -20,7 +21,11 @@ export function convertEffectToCrystal(e: Effect): CrystalEffect {
  * The READ path a rich snapshot uses — `CrystalRGBA` folds back into a `#rrggbbaa`
  * hex (alpha pair only when `a < 1`), matching the paint read path.
  */
-export function convertEffectToNeutral(e: CrystalEffect): Effect {
+export function convertEffectToNeutral(e: CrystalEffect | CrystalProgramEffect): Effect {
+  // The neutral SDK has no program effect; reading one is never silent.
+  if (e.type === 'program') {
+    throw new Unavailable('effect.toNeutral', 'crystal', 'neutral effect has no program representation');
+  }
   const out: Effect = { type: e.type, visible: e.visible, radius: e.radius };
   if (e.color !== undefined) out.color = crystalRGBAToHex(e.color);
   if (e.offset !== undefined) out.offset = { x: e.offset.x, y: e.offset.y };

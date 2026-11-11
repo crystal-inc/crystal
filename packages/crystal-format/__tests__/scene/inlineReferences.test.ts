@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { afterEach, expect, it } from 'vitest';
 import { readTextFillRuns } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -265,7 +266,7 @@ it('expands typography, border and effect references through the canonical compo
     kind: 'uniform',
     value: 2,
   });
-  expect(node.components.effects?.effects[0]?.radius).toBe(12);
+  expect((node.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(12);
   expect(
     JSON.stringify(fromWorkspace(workspace).nodes.get('label')?.text),
   ).toContain('20');

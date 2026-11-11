@@ -17,7 +17,7 @@ import {
 import { createNode } from '../../../src/nodes/factory';
 
 import { DEFAULT_FLEX_LAYOUT } from '../../../src/layout/defaults';
-import { type Fill, type Stroke, type Effect, type RGBA } from '@repo/paint';
+import { type BuiltinEffect, type Fill, type Stroke, type Effect, type RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/tokens/source/literalParsers';
 import { textSchema } from '../../../src/nodes/text/schema';
 import { parseTokenId } from '../../../src/tokens/identity';
@@ -358,7 +358,7 @@ describe('writeResolvedValue', () => {
         color(RED),
       );
 
-      expect(graph.getNode(id)?.components.effects?.effects[0]?.color).toEqual(
+      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.color).toEqual(
         RED,
       );
     });
@@ -378,7 +378,7 @@ describe('writeResolvedValue', () => {
         dim(12),
       );
 
-      expect(graph.getNode(id)?.components.effects?.effects[0]?.radius).toBe(
+      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(
         12,
       );
     });
@@ -404,7 +404,9 @@ describe('writeResolvedValue', () => {
         dim(10),
       );
 
-      const effect = graph.getNode(id)?.components.effects?.effects[0];
+      const effect = graph.getNode(id)?.components.effects?.effects[0] as
+        | BuiltinEffect
+        | undefined;
       expect(effect?.offset?.x).toBe(10);
       expect(effect?.offset?.y).toBe(4);
     });
@@ -424,7 +426,9 @@ describe('writeResolvedValue', () => {
         dim(8),
       );
 
-      const effect = graph.getNode(id)?.components.effects?.effects[0];
+      const effect = graph.getNode(id)?.components.effects?.effects[0] as
+        | BuiltinEffect
+        | undefined;
       expect(effect?.offset).toEqual({ x: 0, y: 8 });
     });
 
@@ -443,7 +447,7 @@ describe('writeResolvedValue', () => {
         dim(3),
       );
 
-      expect(graph.getNode(id)?.components.effects?.effects[0]?.spread).toBe(3);
+      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.spread).toBe(3);
     });
 
     it('does not change effects without matching referenceId', () => {
@@ -461,7 +465,7 @@ describe('writeResolvedValue', () => {
         dim(99),
       );
 
-      expect(graph.getNode(id)?.components.effects?.effects[0]?.radius).toBe(4);
+      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(4);
     });
   });
 
@@ -551,8 +555,8 @@ describe('writeResolvedValue', () => {
       );
 
       const effects = graph.getNode(id)!.components.effects!.effects;
-      expect(effects[1]?.radius).toBe(12);
-      expect(effects[0]?.radius).toBe(4);
+      expect((effects[1] as BuiltinEffect | undefined)?.radius).toBe(12);
+      expect((effects[0] as BuiltinEffect | undefined)?.radius).toBe(4);
       expect(effects[1]?.referenceId).toBe('eB');
       expect(effects[0]?.referenceId).toBeUndefined();
     });

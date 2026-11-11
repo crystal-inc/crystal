@@ -88,6 +88,9 @@ export function convertPaintToNeutral(gp: CrystalPaint): NeutralPaint {
         'crystal',
         `neutral paint has no ${gp.type} representation`,
       );
+    case 'program':
+      // The neutral SDK has no program paint; reading one is never silent.
+      throw new Unavailable('paint.toNeutral', 'crystal', 'neutral paint has no program representation');
     case 'image':
       return imageFill({
         imageHash: gp.imageHash,

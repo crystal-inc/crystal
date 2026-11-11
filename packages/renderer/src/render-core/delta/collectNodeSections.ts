@@ -8,7 +8,12 @@ import {
   type PointsComponent,
   type RadialShapeComponent,
 } from '@repo/engine/nodes';
-import type { Effect, Fill } from '@repo/paint';
+import type { BuiltinEffect, Fill } from '@repo/paint';
+import {
+  withoutProgramEffects,
+  withoutProgramFills,
+  withoutProgramStrokes,
+} from './withoutProgramItems';
 import { SECTION_BITS } from '../generated/deltaLayoutV2';
 import {
   type FlatComponentProps,
@@ -33,7 +38,7 @@ export interface NodeSections {
   mask: number;
   fills?: readonly Fill[];
   strokes?: readonly StrokeWireItem[];
-  effects?: readonly Effect[];
+  effects?: readonly BuiltinEffect[];
   points?: PointsComponent;
   endpoints?: EndpointComponent;
   path?: PathComponent;
@@ -68,21 +73,23 @@ export function sectionsOf(
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
-  const fills = node.components.fills?.fills;
-  if (fills !== undefined && (isInstance || fills.length > 0)) {
+  // Program paints and effects are not drawable yet: filter them here so the
+  // delta stays valid. A later change replaces this filter with real encoding.
+  const fills = withoutProgramFills(node.components.fills?.fills ?? []);
+  if (node.components.fills !== undefined && (isInstance || fills.length > 0)) {
     sections.fills = fills;
     sections.mask |= SECTION_BITS.fills;
   }
-  const strokes = node.components.strokes?.strokes;
-  if (strokes !== undefined && (isInstance || strokes.length > 0)) {
+  const strokes = withoutProgramStrokes(node.components.strokes?.strokes ?? []);
+  if (node.components.strokes !== undefined && (isInstance || strokes.length > 0)) {
     sections.strokes = strokes.map((stroke) => ({
       stroke,
       borderContour: borderContourFor(node, stroke),
     }));
     sections.mask |= SECTION_BITS.strokes;
   }
-  const effects = node.components.effects?.effects;
-  if (effects !== undefined && (isInstance || effects.length > 0)) {
+  const effects = withoutProgramEffects(node.components.effects?.effects ?? []);
+  if (node.components.effects !== undefined && (isInstance || effects.length > 0)) {
     sections.effects = effects;
     sections.mask |= SECTION_BITS.effects;
   }

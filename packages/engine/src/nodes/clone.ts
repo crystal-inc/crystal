@@ -1,5 +1,5 @@
 import type { BaseNode, NodeComponents } from './types';
-import type { Paint } from '@repo/paint';
+import { isProgramEffect, type Paint } from '@repo/paint';
 import {
   cloneCanonicalJson,
   cloneCornerValue,
@@ -27,6 +27,9 @@ export function clonePaint(paint: Paint): Paint {
         ? { cropTransform: [...paint.cropTransform] }
         : {}),
     };
+  }
+  if (paint.type === 'program') {
+    return { ...paint, inputs: cloneCanonicalJson(paint.inputs) };
   }
   return {
     ...paint,
@@ -161,15 +164,19 @@ function cloneNodeWithIdentity(
   }
   if (c.effects) {
     components.effects = {
-      effects: c.effects.effects.map((e) => ({
-        ...e,
-        color: e.color
-          ? typeof e.color === 'string'
-            ? e.color
-            : { ...e.color }
-          : undefined,
-        offset: e.offset ? { ...e.offset } : undefined,
-      })),
+      effects: c.effects.effects.map((e) =>
+        isProgramEffect(e)
+          ? { ...e, inputs: cloneCanonicalJson(e.inputs) }
+          : {
+              ...e,
+              color: e.color
+                ? typeof e.color === 'string'
+                  ? e.color
+                  : { ...e.color }
+                : undefined,
+              offset: e.offset ? { ...e.offset } : undefined,
+            },
+      ),
     };
   }
   if (c.radialShape) {

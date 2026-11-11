@@ -31,6 +31,8 @@ function finiteAggregate(...values: readonly number[]): number {
 function paintHasMaterial(paint: Paint): boolean {
   if (paint.type === 'solid') return paint.color.a > 0;
   if (paint.type === 'image') return true;
+  // A program paint has no stops to inspect; it always paints.
+  if (paint.type === 'program') return true;
   return paint.stops.some(({ color }) => color.a > 0);
 }
 

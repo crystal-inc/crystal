@@ -95,6 +95,9 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
     case 'diamond-gradient':
       ctx.addDegradation('diamond-gradient-flattened', 'diamond gradient dropped — no SVG vector equivalent');
       return null;
+    case 'program':
+      ctx.addDegradation('program-unsupported', 'program fill dropped — no SVG vector equivalent');
+      return null;
     case 'image': {
       const src = ctx.image?.(paint.imageHash) ?? (/^data:image\//i.test(paint.imageHash) ? paint.imageHash : null);
       if (!src) {

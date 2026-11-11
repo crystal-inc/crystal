@@ -29,6 +29,7 @@ export type {
   CrystalFill,
   CrystalStroke,
   CrystalEffect,
+  CrystalProgramEffect,
   CrystalCornerRadius,
   CrystalRGBA,
   CrystalColorStop,
