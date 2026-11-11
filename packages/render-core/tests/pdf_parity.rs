@@ -1454,7 +1454,7 @@ fn scene_effect(effect: Effect) -> Scene {
 }
 
 fn drop_shadow_effect() -> Effect {
-    Effect {
+    Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1466,7 +1466,7 @@ fn drop_shadow_effect() -> Effect {
 }
 
 fn inner_shadow_effect() -> Effect {
-    Effect {
+    Effect { program: None,
         kind: EffectKind::InnerShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1478,7 +1478,7 @@ fn inner_shadow_effect() -> Effect {
 }
 
 fn layer_blur_effect() -> Effect {
-    Effect {
+    Effect { program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1788,7 +1788,7 @@ fn layer_blur_effect_pdf_rasterizes_and_matches_raster() {
 /// the emit records the degradation and does not vector-emit the frost body.
 #[test]
 fn background_blur_node_reports_backdrop_unsupported() {
-    let effect = Effect {
+    let effect = Effect { program: None,
         kind: EffectKind::BackgroundBlur,
         visible: true,
         blend_mode: BlendMode::Normal,

@@ -1313,7 +1313,8 @@ pub(super) fn text_requires_raster(shape: &Shape) -> bool {
                 || match &fill.paint {
                     Paint::Solid { .. } => false,
                     Paint::Linear { transform, .. } | Paint::Radial { transform, .. } => transform.is_some(),
-                    Paint::Angular { .. } | Paint::Diamond { .. } | Paint::Image { .. } => true,
+                    // Program paints island-rasterize until a later P3 task (PDF emission).
+                    Paint::Angular { .. } | Paint::Diamond { .. } | Paint::Image { .. } | Paint::Program { .. } => true,
                 }
         })
     }))
@@ -2024,7 +2025,7 @@ mod bounded_walk_tests {
             visible: true,
             w: 20.0,
             h: 20.0,
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind: EffectKind::BackgroundBlur,
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -2233,7 +2234,7 @@ mod bounded_walk_tests {
                 visible: true,
                 w: 10.0,
                 h: 10.0,
-                effects: vec![Effect {
+                effects: vec![Effect { program: None,
                     kind: EffectKind::BackgroundBlur,
                     visible: true,
                     blend_mode: BlendMode::Normal,

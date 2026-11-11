@@ -40,7 +40,7 @@ use render_core::delta::generated_layout_v2::{
     KIND_TEXT, OFFSET_BLENDMODE, OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS,
     OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION,
     OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_REMOVE, OP_REORDER, OP_UPSERT,
-    PAINT_SOLID, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
+    EFFECT_PROGRAM, PAINT_PROGRAM, PAINT_SOLID, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
     SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
     STROKE_POSITION_INSIDE, UPSERT_CORE_SIZE, VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
@@ -339,6 +339,35 @@ fn buffer_line_all_paint_sections() -> Vec<u8> {
     buf
 }
 
+/// A single UPSERT with a program fill (3 knobs) and a program effect (2 knobs).
+fn buffer_program_fill_and_effect() -> Vec<u8> {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 1, true);
+    let mut spec = CoreSpec::new(1, 0, KIND_RECT);
+    spec.section_mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    let payload = |wire_id: u32, floats: &[f32]| {
+        let mut b = Vec::new();
+        b.extend_from_slice(&wire_id.to_le_bytes());
+        b.extend_from_slice(&(floats.len() as u16).to_le_bytes());
+        b.extend_from_slice(&[0u8; 2]);
+        for f in floats {
+            b.extend_from_slice(&f.to_le_bytes());
+        }
+        b
+    };
+    let mut fill = vec![1, BLEND_NORMAL, 0, 0];
+    fill.extend_from_slice(&1.0f32.to_le_bytes());
+    fill.push(PAINT_PROGRAM);
+    fill.extend_from_slice(&payload(3, &[0.5, 1.5, -2.0]));
+    let mut sections = fills_section(&[fill]);
+    sections.extend_from_slice(&1u16.to_le_bytes());
+    sections.extend_from_slice(&[EFFECT_PROGRAM, 1, BLEND_NORMAL, 0]);
+    sections.extend_from_slice(&[0u8; 20]);
+    sections.extend_from_slice(&payload(4, &[8.0, 0.25]));
+    write_upsert(&mut buf, &spec, &sections);
+    buf
+}
+
 /// A single UPSERT with a two-vertex PATH section (mixed handle flags).
 fn buffer_path_two_vertices() -> Vec<u8> {
     let mut buf = Vec::new();
@@ -513,6 +542,7 @@ fn base_buffers() -> Vec<Vec<u8>> {
         buffer_path_two_vertices(),
         buffer_image(),
         buffer_text_normal(),
+        buffer_program_fill_and_effect(),
     ]
 }
 
