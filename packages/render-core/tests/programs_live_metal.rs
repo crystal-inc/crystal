@@ -465,3 +465,30 @@ fn program_compiles_metric_reports_compiles_since_the_previous_frame() {
     run(&mut state, 1);
     assert_eq!(frame_metrics().program_compiles, 0);
 }
+
+#[test]
+fn a_nested_promoted_variant_inside_an_off_screen_outer_source_animates() {
+    // Inner variant 30 (off screen) paints the time program; it has three
+    // instances, so its group is promoted to a cached snapshot. One of them
+    // (40) is on screen but only 20 px tall — below the live threshold, so it
+    // does not itself invalidate the snapshot — and is what gets the group
+    // baked. Another (12) sits inside the OUTER variant 10's source, off
+    // screen. A single visible outer instance (20) draws variant 10 inline and
+    // reaches the inner snapshot through 12: that snapshot must follow `time`.
+    let state = scene(&[
+        frame(30, (6000.0, 6000.0, 100.0, 100.0)),
+        Node {
+            parent: 30,
+            ..node(31, (0.0, 0.0, 100.0, 100.0), LIVE)
+        },
+        frame(10, (5000.0, 5000.0, 100.0, 100.0)),
+        Node {
+            parent: 10,
+            ..instance(12, (0.0, 0.0, 100.0, 100.0), 30)
+        },
+        instance(40, (600.0, 100.0, 100.0, 20.0), 30),
+        instance(41, (3200.0, 3000.0, 100.0, 100.0), 30),
+        instance(20, (100.0, 100.0, 100.0, 100.0), 10),
+    ]);
+    assert_instance_animates(state, 150, 150);
+}
