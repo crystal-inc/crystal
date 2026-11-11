@@ -1,3 +1,4 @@
+import { collectLookPrograms } from './collectLookPrograms';
 import {
   LocalAgentEditorRequestSchema,
   type LocalAgentEditorWorkObserver,
@@ -229,6 +230,7 @@ export async function renderLocalLook(
           themes: [],
           themeGroups: [],
           activeThemes: [],
+          programs: collectLookPrograms(snapshot, scene.workspace.programs),
         }),
         snapshotHash: hashNativeSceneSnapshot(snapshot),
       };

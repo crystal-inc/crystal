@@ -354,3 +354,55 @@ describe('native scene snapshot — current paint model', () => {
     );
   });
 });
+
+describe('native scene snapshot — programs', () => {
+  const programFill = {
+    paint: {
+      type: 'program',
+      programId: 'prog-1',
+      inputs: { speed: 2, on: true, tint: [1, 0, 0, 1] },
+    },
+    opacity: 1,
+    visible: true,
+    referenceId: 'program-fill',
+  };
+
+  it('validates a program fill', () => {
+    const { graph, id } = rectWith({ fills: { fills: [programFill] } });
+    const snapshot = encodeNativeSceneSnapshot(graph, [id]);
+    const parsed = parseNativeSceneSnapshot(JSON.parse(JSON.stringify(snapshot)));
+    expect(parsed.nodes[0]!.components.fills?.fills[0]!.paint).toEqual(
+      programFill.paint,
+    );
+  });
+
+  it('rejects a program fill with extra keys', () => {
+    const { graph, id } = rectWith({ fills: { fills: [programFill] } });
+    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id])));
+    tampered.nodes[0].components.fills.fills[0].paint.extra = 1;
+    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/unknown|extra/i);
+  });
+
+  it('rejects program inputs that are not JSON knob values', () => {
+    const { graph, id } = rectWith({ fills: { fills: [programFill] } });
+    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id])));
+    tampered.nodes[0].components.fills.fills[0].paint.inputs = { a: 'x' };
+    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/inputs/);
+  });
+
+  it('validates a program effect without radius', () => {
+    const effect = { type: 'program', programId: 'prog-2', inputs: { amount: 3 }, visible: true, referenceId: 'program-effect' };
+    const { graph, id } = rectWith({ effects: { effects: [effect] } });
+    const snapshot = encodeNativeSceneSnapshot(graph, [id]);
+    const parsed = parseNativeSceneSnapshot(JSON.parse(JSON.stringify(snapshot)));
+    expect(parsed.nodes[0]!.components.effects?.effects[0]).toEqual(effect);
+  });
+
+  it('rejects a program effect carrying shadow fields', () => {
+    const effect = { type: 'program', programId: 'prog-2', inputs: {}, visible: true };
+    const { graph, id } = rectWith({ effects: { effects: [effect] } });
+    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id])));
+    tampered.nodes[0].components.effects.effects[0].radius = 4;
+    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/unknown|radius/i);
+  });
+});
