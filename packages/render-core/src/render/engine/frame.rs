@@ -193,6 +193,20 @@ impl RenderState {
     /// monotonic clock (which advances DURING this synchronous call, making the
     /// timeslice budget check live); a native driver passes an `Instant`-based one.
     pub fn render(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
+        // A logical frame begins when the previous one finished; a `Partial`
+        // render continues it.
+        if !self.program_frame_open {
+            self.program_frame_id = self.program_frame_id.wrapping_add(1);
+            self.program_frame_open = true;
+        }
+        let frame = self.render_pass(budget_ms, clock);
+        if frame == FrameType::Full {
+            self.program_frame_open = false;
+        }
+        frame
+    }
+
+    fn render_pass(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
         assert!(
             self.has_background(),
             "set_background must be called before RenderState::render"

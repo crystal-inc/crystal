@@ -43,7 +43,6 @@ struct Registered {
 }
 
 struct NodeState {
-    wire_id: u32,
     state_key: u64,
     buffers: [Surface; 2],
     front: usize,
@@ -61,7 +60,9 @@ pub struct ProgramStore {
     /// definition uses are kept.
     cache: HashMap<String, RuntimeEffect>,
     programs: HashMap<u32, Registered>,
-    states: HashMap<u32, NodeState>,
+    /// Keyed by (node id, program wire id): a node with two stateful program
+    /// fills keeps two independent states.
+    states: HashMap<(u32, u32), NodeState>,
     diagnostics: Vec<ProgramDiagnostic>,
     compiles: u64,
     state_steps: u64,
@@ -226,12 +227,11 @@ impl ProgramStore {
         };
         let dims = (side(inputs.size[0]), side(inputs.size[1]));
 
-        let reuse = self.states.get(&node_id).filter(|s| {
-            s.wire_id == wire_id
-                && s.state_key == state_key
-                && s.dims == dims
-                && s.layer_size == inputs.size
-        });
+        let key = (node_id, wire_id);
+        let reuse = self
+            .states
+            .get(&key)
+            .filter(|s| s.state_key == state_key && s.dims == dims && s.layer_size == inputs.size);
         if let Some(state) = reuse {
             if state.last_frame == frame {
                 return Some(state.current.clone());
@@ -239,16 +239,15 @@ impl ProgramStore {
         }
         let first = reuse.is_none();
         if first {
-            self.states.remove(&node_id);
+            self.states.remove(&key);
             let mut a = alloc(dims.0, dims.1)?;
             let mut b = alloc(dims.0, dims.1)?;
             a.canvas().clear(Color::TRANSPARENT);
             b.canvas().clear(Color::TRANSPARENT);
             let current = a.image_snapshot();
             self.states.insert(
-                node_id,
+                key,
                 NodeState {
-                    wire_id,
                     state_key,
                     buffers: [a, b],
                     front: 0,
@@ -265,7 +264,7 @@ impl ProgramStore {
         values.push(("firstFrame", vec![if first { 1.0 } else { 0.0 }]));
         let uniforms = pack_uniforms(&pass.effect, &values, &program.inputs, knobs);
 
-        let state = self.states.get_mut(&node_id).expect("allocated above");
+        let state = self.states.get_mut(&key).expect("allocated above");
         let prev = state.buffers[state.front].image_snapshot().to_shader(
             (TileMode::Clamp, TileMode::Clamp),
             SamplingOptions::default(),
@@ -290,8 +289,32 @@ impl ProgramStore {
         Some(state.current.clone())
     }
 
+    /// The state a stateful fill last produced, without stepping it: for a
+    /// canvas that may not allocate or advance state (a raster scratch, a
+    /// picture recording). `None` when there is none, or it no longer matches
+    /// the program or the layer size.
+    pub fn current_state(&self, node_id: u32, wire_id: u32, size: [f32; 2]) -> Option<Image> {
+        let program = self.programs.get(&wire_id)?;
+        self.states
+            .get(&(node_id, wire_id))
+            .filter(|s| s.state_key == program.state_key && s.layer_size == size)
+            .map(|s| s.current.clone())
+    }
+
+    /// Release every state of `node_id` (the node left the scene).
     pub fn drop_node_state(&mut self, node_id: u32) {
-        self.states.remove(&node_id);
+        self.states.retain(|&(node, _), _| node != node_id);
+    }
+
+    /// Keep only `node_id`'s states for programs it still paints with.
+    pub fn retain_node_states(&mut self, node_id: u32, programs: &[u32]) {
+        self.states
+            .retain(|&(node, wire), _| node != node_id || programs.contains(&wire));
+    }
+
+    /// Release every state (a new id space).
+    pub fn clear_states(&mut self) {
+        self.states.clear();
     }
 
     /// Whether the program changes without an edit because it reads the
@@ -316,8 +339,8 @@ impl ProgramStore {
         self.state_steps
     }
 
-    #[cfg(test)]
-    pub(crate) fn state_node_count(&self) -> usize {
+    /// How many (node, program) states are held.
+    pub fn state_count(&self) -> usize {
         self.states.len()
     }
 
@@ -431,7 +454,7 @@ impl ProgramStore {
     }
 
     fn drop_states_of(&mut self, wire_id: u32) {
-        self.states.retain(|_, s| s.wire_id != wire_id);
+        self.states.retain(|&(_, wire), _| wire != wire_id);
     }
 
     fn clear_diagnostics_of(&mut self, wire_id: u32) {

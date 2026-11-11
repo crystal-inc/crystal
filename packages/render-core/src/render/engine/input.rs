@@ -335,11 +335,12 @@ impl RenderState {
         super::resource_needs::invalidate_resource_roots(self, users);
     }
 
-    /// What programs read this frame. The frame number advances once per
-    /// `render()`, so a stateful fill steps once however many tiles draw it.
+    /// What programs read this frame. `frame` is the LOGICAL frame (see
+    /// `program_frame_id`), so a stateful fill steps once however many tiles,
+    /// and however many `Partial` renders, draw it.
     pub(crate) fn program_frame(&self) -> crate::render::programs::ProgramFrame {
         crate::render::programs::ProgramFrame {
-            frame: self.frame_counter,
+            frame: self.program_frame_id,
             ..Default::default()
         }
     }
