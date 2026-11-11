@@ -560,9 +560,9 @@ pub struct RenderState {
     program_frame_id: u64,
     /// Whether the logical frame `program_frame_id` is still being painted.
     program_frame_open: bool,
-    /// The program frame clock's zero: `time` is monotonic seconds since the
-    /// engine was created, sampled once per logical frame.
-    program_clock_epoch: std::time::Instant,
+    /// The program frame clock's zero, in the injected `Clock`'s milliseconds:
+    /// taken at the first logical frame, so `time` is seconds since then.
+    program_clock_epoch_ms: Option<f64>,
     /// `time` of the current logical frame (every tile of it reads this one).
     program_time_s: f32,
     /// Live program nodes on screen at the start of the current logical frame
@@ -732,7 +732,7 @@ impl RenderState {
             program_users: crate::render::programs::ProgramUsers::default(),
             program_frame_id: 0,
             program_frame_open: false,
-            program_clock_epoch: crate::metrics::now(),
+            program_clock_epoch_ms: None,
             program_time_s: 0.0,
             program_live_visible: 0,
             program_compiles_reported: 0,

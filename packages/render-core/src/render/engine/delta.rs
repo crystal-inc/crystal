@@ -46,7 +46,7 @@ pub(super) fn invalidate_variants_and_repaint_instances(
 /// Close changed subtrees over reverse instance uses. A retained fact root is
 /// still a dependency even after its last external instance has been detached.
 /// Delta and font invalidation share this traversal; only their seeds differ.
-fn dependent_variant_roots(
+pub(super) fn dependent_variant_roots(
     pool: &crate::scene::shapes_pool::ShapesPool,
     changed: impl IntoIterator<Item = u32>,
     known_roots: impl IntoIterator<Item = u32>,
