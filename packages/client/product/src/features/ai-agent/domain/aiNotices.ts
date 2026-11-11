@@ -394,6 +394,10 @@ const IMAGE_SEARCH_LABELS: ActivityLabels = {
   running: `Searching images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
   completed: `Searched images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
 };
+const WAIT_AGENTS_LABELS: ActivityLabels = {
+  running: 'Subagents working',
+  completed: 'Waited for subagents',
+};
 
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
 const COMMAND_LABELS: ActivityLabels = {
@@ -426,14 +430,39 @@ export function agentToolCardLabel(
     status: AgentToolCardStatus;
   }>,
 ): string {
+  if (input.name === 'manage_agents') return agentManagementLabel(input);
   return activityLabelForStatus(
-    (input.name === 'search_images'
-      ? IMAGE_SEARCH_LABELS
-      : NATIVE_TOOL_LABELS[input.name]) ?? {
+    (input.name === 'wait_agents'
+      ? WAIT_AGENTS_LABELS
+      : input.name === 'search_images'
+        ? IMAGE_SEARCH_LABELS
+        : NATIVE_TOOL_LABELS[input.name]) ?? {
       running: agentToolRunningLabel(input),
     },
     input.status,
   );
+}
+
+/** Management receipts do not prove that a subagent processed the request. */
+function agentManagementLabel({
+  subject,
+  count,
+}: Readonly<{ subject: string | null; count: number }>): string {
+  const agent = count > 1 ? 'subagents' : 'subagent';
+  switch (subject) {
+    case 'send':
+      return `Sending message to ${agent}`;
+    case 'list':
+      return 'Checking subagents';
+    case 'cancel':
+      return `Stopping ${agent}`;
+    case 'add_frames':
+      return count > 1
+        ? 'Updating subagent assignments'
+        : 'Updating subagent assignment';
+    default:
+      return 'Managing subagents';
+  }
 }
 
 /** Consecutive calls use neutral or plural copy; each call retains its own title. */
@@ -476,6 +505,8 @@ function agentToolRunningLabel({
       return 'Reading attachment';
     case 'spawn_agents':
       return 'Subagents';
+    case 'ask_parent':
+      return 'Asking for clarification';
     default:
       return subject ? `${name}: ${subject}` : name;
   }
@@ -535,7 +566,11 @@ export function agentTurnFailureNotice(
 ): AiNotice {
   const detail = failureMessage?.trim();
   let message = detail || AGENT_TURN_FAILURE_MESSAGES[code];
-  if (!detail && code === 'model-usage-limit' && usageLimitResetsAt !== undefined) {
+  if (
+    !detail &&
+    code === 'model-usage-limit' &&
+    usageLimitResetsAt !== undefined
+  ) {
     const reset = new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium',
       timeStyle: 'short',

@@ -340,8 +340,8 @@ describe('agent activity view', () => {
       event(5, {
         kind: 'tool.started',
         step: 2,
-        toolCallId: 'guide',
-        name: 'guide',
+        toolCallId: 'read-after-preview',
+        name: 'read',
         subject: null,
         count: 0,
       }),
@@ -351,7 +351,7 @@ describe('agent activity view', () => {
       'tool',
       'activity-group',
     ]);
-    expect(next.liveWorkKey).toBe('work:tool:guide');
+    expect(next.liveWorkKey).toBe('work:tool:read-after-preview');
   });
 
   it('advances current work from thinking to tools to writing without inventing persisted status rows', () => {
