@@ -210,13 +210,13 @@ pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
     Ok(strokes)
 }
 
+/// Fixed header of one effect; program effects only add to it.
+const MIN_EFFECT_BYTES: usize = 24;
+
 /// EFFECT (24 B): type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 +
 /// offsetX f32 + offsetY f32 + radius f32 + spread f32. A program effect
 /// (type 5) is followed by a variable payload: wireId u32 + floatCount u16 +
 /// pad u16 + floats f32[floatCount].
-/// Fixed header of one effect; program effects only add to it.
-const MIN_EFFECT_BYTES: usize = 24;
-
 pub(super) fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
     let count = c.u16()? as usize;
     let mut effects = Vec::with_capacity(count.min(c.remaining() / MIN_EFFECT_BYTES));
