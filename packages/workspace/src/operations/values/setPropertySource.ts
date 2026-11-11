@@ -15,7 +15,7 @@ import {
   textRangeReferenceForTarget,
 } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { applyEditIntents } from '../applyEditIntents';

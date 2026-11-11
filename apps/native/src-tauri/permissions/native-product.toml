@@ -82,6 +82,7 @@ commands.allow = [
   "local_agent_document",
   "local_agent_document_subscribe",
   "local_agent_editor_response",
+  "local_agent_editor_diagnostic",
   "local_ai_browser_response",
   "local_project_create",
   "local_code_project",

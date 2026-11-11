@@ -1,0 +1,1 @@
+../../.oneagent/rules/testing-compatibility-architecture.md

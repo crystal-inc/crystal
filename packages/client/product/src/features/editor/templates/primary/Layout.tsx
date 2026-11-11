@@ -5,6 +5,7 @@ import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { useReducer, type CSSProperties } from 'react';
+import { motion, useTransform } from 'framer-motion';
 import {
   CodeModeProvider,
   useCodeModeFrameRef,
@@ -16,7 +17,7 @@ import { EditorModeSwitch } from './EditorModeSwitch';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
-import { Panel } from '@/shared/panel';
+import { Panel, usePanelRevealMotion } from '@/shared/panel';
 import {
   AppShell,
   CONTROL_HEIGHT,
@@ -78,6 +79,7 @@ import {
   AGENTS_LIST_WIDTH,
   AgentsChatColumn,
   AgentsList,
+  AgentsListToggle,
 } from './AgentsSidePanel';
 import { Comment, SelectPoint3d } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -349,6 +351,7 @@ function PrimaryEditorBody({
   const mainTokens = useMainTokensEligibility();
   const {
     entering: workSpaceEntering,
+    closingForSpace,
     tokensAvailable,
     panel: workSpacePanelRef,
     chatTrigger,
@@ -370,15 +373,31 @@ function PrimaryEditorBody({
   const aiAvailable = useAgentPanelAvailable();
   // The chat is a column inside the canvas frame, the list sits beside it:
   // both take their width out of the canvases' work area.
-  const agentsChatWidth = workSpace.chatOpen ? agentsChatPanel.state.size : 0;
-  const agentsListWidth = workSpace.listOpen ? AGENTS_LIST_WIDTH : 0;
+  const agentsChatReveal = usePanelRevealMotion(
+    workSpace.chatOpen,
+    agentsChatPanel.state.size,
+  );
+  const tokensReveal = usePanelRevealMotion(
+    workSpace.tokensOpen,
+    workSpacePanel.state.size,
+  );
+  // The list and floating controls share one width throughout the reveal,
+  // including when a quick second click reverses it.
+  const agentsListReveal = usePanelRevealMotion(
+    workSpace.listOpen,
+    AGENTS_LIST_WIDTH,
+  );
+  const canvasControlsRight = useTransform(
+    () =>
+      canvasChromeRightInset +
+      agentsChatReveal.width.get() +
+      agentsListReveal.width.get(),
+  );
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
   // the canvas. Handing its share over is what lets the frame publish both
   // answers — see `usePublishCanvasViewportRect`.
-  const canvasViewportRef = usePublishCanvasViewportRect(
-    workSpace.tokensOpen ? workSpacePanel.state.size : 0,
-  );
+  const canvasViewportRef = usePublishCanvasViewportRect(tokensReveal.width);
   const chatComposer = useChatComposerShortcut(workSpace);
   const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
@@ -486,43 +505,43 @@ function PrimaryEditorBody({
                     contentRef={titlebarRef}
                     aria-label='Editor titlebar'
                   >
-                    {workSpace.tokensOpen ? (
+                    <motion.div
+                      aria-hidden={!workSpace.tokensOpen}
+                      inert={!workSpace.tokensOpen}
+                      className='pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
+                      data-editor-work-space-titlebar
+                      style={{ width: tokensReveal.width }}
+                    >
                       <div
-                        className='pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
-                        data-editor-work-space-titlebar
-                        style={{ width: workSpacePanel.state.size }}
+                        className='flex h-full min-w-0 items-center gap-1.5'
+                        style={{
+                          width: workSpacePanel.state.size,
+                          paddingLeft: TRAFFIC_LIGHT_RESERVE,
+                          paddingRight: WORK_SURFACE_GUTTER,
+                        }}
                       >
-                        <div
-                          className='app-shell-panel-content-enter flex h-full min-w-0 items-center gap-1.5'
-                          style={{
-                            width: workSpacePanel.state.size,
-                            paddingLeft: TRAFFIC_LIGHT_RESERVE,
-                            paddingRight: WORK_SURFACE_GUTTER,
-                          }}
-                        >
-                          <h2 className='truncate text-title font-medium text-foreground'>
-                            Tokens
-                          </h2>
-                          <div className='flex-1' />
-                          {/* Pinning the Tokens to the canvas closes this
-                           *  panel and records the ask — the only thing
-                           *  that puts the module on the canvas. */}
-                          {mainTokens.eligible ? (
-                            <TokensTitlebarActions
-                              onPinToCanvas={() => {
-                                revealCanvasTokens();
-                                workSpacePanel.actions.toggle();
-                              }}
-                            />
-                          ) : null}
-                          <AppShell.PanelToggle
-                            side='left'
-                            surface='raised'
-                            expandedLabel='Close Tokens'
+                        <h2 className='truncate text-title font-medium text-foreground'>
+                          Tokens
+                        </h2>
+                        <div className='flex-1' />
+                        {/* Pinning the Tokens to the canvas closes this
+                         *  panel and records the ask — the only thing
+                         *  that puts the module on the canvas. */}
+                        {mainTokens.eligible ? (
+                          <TokensTitlebarActions
+                            onPinToCanvas={() => {
+                              revealCanvasTokens();
+                              workSpacePanel.actions.toggle();
+                            }}
                           />
-                        </div>
+                        ) : null}
+                        <AppShell.PanelToggle
+                          side='left'
+                          surface='raised'
+                          expandedLabel='Close Tokens'
+                        />
                       </div>
-                    ) : null}
+                    </motion.div>
                     <div
                       className='pointer-events-none flex h-full min-w-0 flex-1 items-center'
                       data-editor-canvas-titlebar
@@ -626,7 +645,7 @@ function PrimaryEditorBody({
                   {/* The work row. The space and the canvas frame are flex
                       siblings, so opening the space narrows the canvas by
                       taking the width — the frame republishes its own rect. */}
-                  <div className='flex min-h-0 min-w-0 flex-1'>
+                  <div className='relative flex min-h-0 min-w-0 flex-1'>
                     <Panel.Provider
                       {...workSpacePanel}
                       state={{
@@ -634,11 +653,16 @@ function PrimaryEditorBody({
                         collapsed: !workSpace.tokensOpen,
                       }}
                     >
-                      <AppShell.WorkSpace aria-label='Tokens' variant='flush'>
+                      <AppShell.WorkSpace
+                        aria-label='Tokens'
+                        variant='flush'
+                        reveal={tokensReveal}
+                        immediate={closingForSpace}
+                      >
                         <div
                           ref={workSpacePanelRef}
                           data-workspace-panel='tokens'
-                          className='flex min-h-0 min-w-0 flex-1 flex-col transition-opacity duration-[120ms] ease-[var(--motion-ease-out)] starting:opacity-0'
+                          className='flex min-h-0 min-w-0 flex-1 flex-col'
                         >
                           <WorkSpaceTokens
                             keepContentForExit={workSpaceEntering}
@@ -656,9 +680,10 @@ function PrimaryEditorBody({
                           editorRef={chatComposer}
                           onOpenCodeMode={() => changeMode('code')}
                           onOpenDesignMode={() => changeMode('design')}
+                          reveal={agentsChatReveal}
                         />
                       }
-                      trailingWidth={agentsChatWidth}
+                      trailingWidth={agentsChatReveal.width}
                     >
                       <div
                         className='pointer-events-none absolute inset-0'
@@ -753,22 +778,22 @@ function PrimaryEditorBody({
                         </div>
                       </div>
                     </PageTabConnectedWorkSurfaceFrame>
-                    <AgentsList />
+                    <AgentsList reveal={agentsListReveal} />
+                    <AgentsListToggle agentsTrigger={chatTrigger} />
                   </div>
                 </div>
               </PageTabWorkSurfaceBridge>
             </Editor.Content>
           </AppShell.Main>
 
-          <div
+          <motion.div
             aria-hidden={canvasChromeHidden || undefined}
             inert={canvasChromeHidden}
             className='pointer-events-none absolute inset-y-0 left-0'
-            data-editor-chrome-enter='right'
             style={{
               ...canvasChromeBoundaryStyle,
               // The work area ends where the Agents chat and list begin.
-              right: canvasChromeRightInset + agentsChatWidth + agentsListWidth,
+              right: canvasControlsRight,
               // Split, the column also starts and ends with the panes, so the
               // inspector and its controls keep their margins from them.
               top: canvasChrome.top,
@@ -806,7 +831,7 @@ function PrimaryEditorBody({
                 />
               ) : null}
             </AppShell.RightPanel.Controls>
-          </div>
+          </motion.div>
 
           {/* Last, and in the shell rather than in the canvas layer: this is
                 the only surface that says the canvas is dead and how to get it

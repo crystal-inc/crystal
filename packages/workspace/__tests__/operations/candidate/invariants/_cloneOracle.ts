@@ -2,12 +2,12 @@
 // document. Kept verbatim so the clone-free guard can be held to the same answers.
 import { hashCanonicalJsonValue } from '@repo/shared';
 import * as Y from 'yjs';
-import type { WorkspaceDoc } from '../../../../src/doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../../../src/design-document/WorkspaceDoc';
 import {
   inspectHydratedRootTypes,
   KNOWN_ROOTS,
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
-} from '../../../../src/doc/workspaceRoots';
+} from '../../../../src/design-document/workspaceRoots';
 
 const MAX_RAW_WORKSPACE_UPDATE_BYTES = 8 * 1024 * 1024;
 /** Struct inspections admitted per default byte budget; scales with the budget. */

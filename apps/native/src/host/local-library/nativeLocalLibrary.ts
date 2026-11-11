@@ -127,7 +127,11 @@ export function createNativeLocalLibrary(
   /** One exact native handle owns staging, ordered chunks and final publication. */
   async function transfer(
     shared: SharedHandle,
-    operation: 'append_start' | 'checkpoint_start' | 'values_cas_start',
+    operation:
+      | 'append_start'
+      | 'publish_migration_start'
+      | 'checkpoint_start'
+      | 'values_cas_start',
     metadata: Record<string, unknown>,
     body: Uint8Array,
   ) {
@@ -262,33 +266,42 @@ export function createNativeLocalLibrary(
       shared.loadTail = loading;
       return loading;
     }
+    function writeUpdate(
+      input: Parameters<WorkspaceJournal['append']>[0],
+      expectedSequence?: string,
+    ): Promise<WorkspaceWriteReceipt> {
+      return run(async () => {
+        const metadata = {
+          streamId: input.streamId,
+          operationId: input.operationId,
+          ...(expectedSequence === undefined ? {} : { expectedSequence }),
+        };
+        const operation =
+          expectedSequence === undefined ? 'append' : 'publish_migration';
+        const response =
+          input.update.byteLength <= LIBRARY_FRAME_MAX_BODY
+            ? await io(shared, operation, metadata, input.update)
+            : await transfer(
+                shared,
+                expectedSequence === undefined
+                  ? 'append_start'
+                  : 'publish_migration_start',
+                metadata,
+                input.update,
+              );
+        const receipt = parseReceipt(
+          response.header.receipt,
+          shared,
+          input.operationId,
+          input.streamId,
+        );
+        shared.compactor?.appended(input);
+        return receipt;
+      });
+    }
     const journal: WorkspaceJournal = {
-      append: (input) =>
-        run(async () => {
-          let response;
-          if (input.update.byteLength <= LIBRARY_FRAME_MAX_BODY)
-            response = await io(
-              shared,
-              'append',
-              { streamId: input.streamId, operationId: input.operationId },
-              input.update,
-            );
-          else
-            response = await transfer(
-              shared,
-              'append_start',
-              { streamId: input.streamId, operationId: input.operationId },
-              input.update,
-            );
-          const receipt = parseReceipt(
-            response.header.receipt,
-            shared,
-            input.operationId,
-            input.streamId,
-          );
-          shared.compactor?.appended(input);
-          return receipt;
-        }),
+      append: (input) => writeUpdate(input),
+      publishMigration: (input) => writeUpdate(input, input.expectedSequence),
       resolveReceipt: (operationId) =>
         run(async () => {
           const reply = await io(shared, 'resolve_receipt', {
@@ -345,6 +358,8 @@ export function createNativeLocalLibrary(
         : action();
     const borrowedJournal: WorkspaceJournal = {
       append: (input) => borrowed(() => shared.journal!.append(input)),
+      publishMigration: (input) =>
+        borrowed(() => shared.journal!.publishMigration(input)),
       load: (stream) => borrowed(() => shared.journal!.load(stream)),
       checkpoint: (stream, sequence, snapshot) =>
         borrowed(() => shared.journal!.checkpoint(stream, sequence, snapshot)),

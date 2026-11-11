@@ -2,7 +2,10 @@ import { useSyncExternalStore } from 'react';
 import { useMcpToolsAvailable } from '@/features/product-access/useProductAccess';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createLocalMcpExecution } from '../application/localMcpExecution';
-import { localAgentDocuments } from '@/features/agent/local/localAgentDocuments';
+import {
+  hostedAgentLibraryId,
+  localAgentDocuments,
+} from '@/features/agent/local/localAgentDocuments';
 import { helperPrincipalLeaseFor } from '@/features/agent/local/helperPrincipalLease';
 import { useWorkspaceResourceTransport } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
@@ -136,12 +139,16 @@ function ConnectedWorkspace({
       )
         throw new Error('Crystal MCP account or document changed.');
     };
+    const native = host.localAgent && host.mcp?.authorizeLocalHost;
     const scope =
-      origin.kind === 'local'
+      origin.kind === 'local' || native
         ? {
             userId: origin.accountId,
             sessionId: initial.principal.sessionId,
-            libraryId: origin.libraryId,
+            libraryId:
+              origin.kind === 'local'
+                ? origin.libraryId
+                : hostedAgentLibraryId(origin.endpoint),
             documentId: document.id,
           }
         : undefined;

@@ -35,7 +35,7 @@ async function resourceSnapshot(root: string): Promise<Record<string, string>> {
   return files;
 }
 
-it('packages executor and MCP with one validated portable Node and hashes', async () => {
+it('packages executor, internal MCP shim and external MCP with one validated portable Node and hashes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-test-'));
   const artifactDirectory = join(root, 'source');
   const destination = join(root, 'bundle');
@@ -43,6 +43,10 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
   await writeFile(
     join(artifactDirectory, 'executor.mjs'),
     'process.stdout.write("ready")',
+  );
+  await writeFile(
+    join(artifactDirectory, 'mcp-shim.mjs'),
+    'process.stdout.write("shim ready")',
   );
   await writeFile(join(artifactDirectory, 'assets', 'prompt.txt'), 'prompt');
   await writeFile(join(artifactDirectory, 'metafile.json'), '{}');
@@ -95,6 +99,14 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
   expect(manifest.protocolVersion).toBe(1);
   expect(manifest.targetArch).toBe('arm64');
   expect(manifest.assets['executor.mjs']).toMatch(/^sha256:[a-f0-9]{64}$/u);
+  expect(await readFile(join(destination, 'mcp-shim.mjs'), 'utf8')).toBe(
+    'process.stdout.write("shim ready")',
+  );
+  expect(manifest.assets['mcp-shim.mjs']).toBe(
+    `sha256:${createHash('sha256')
+      .update('process.stdout.write("shim ready")')
+      .digest('hex')}`,
+  );
   expect(manifest.assets['mcp.mjs']).toBe(
     `sha256:${createHash('sha256')
       .update(await readFile(mcpArtifact))
@@ -144,6 +156,47 @@ it('rejects architecture mismatch and dynamically linked runtimes before packagi
   ).rejects.toThrow();
 });
 
+it('rejects an artifact without its internal MCP shim before replacing packaged resources', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-shim-'));
+  try {
+    const artifactDirectory = join(root, 'source');
+    const destination = join(root, 'bundle');
+    const npmDirectory = join(root, 'npm');
+    const nodeBinary = join(root, 'node');
+    await mkdir(join(artifactDirectory, 'assets'), { recursive: true });
+    await writeFile(join(artifactDirectory, 'executor.mjs'), 'executor');
+    await mkdir(join(npmDirectory, 'bin'), { recursive: true });
+    await writeFile(join(npmDirectory, 'bin', 'npm-cli.js'), 'npm');
+    await writeFile(nodeBinary, 'node');
+    await mkdir(destination);
+    await writeFile(join(destination, 'existing-resource'), 'preserve');
+
+    await expect(
+      prepareLocalAi(
+        {
+          artifactDirectory,
+          nodeBinary,
+          npmDirectory,
+          targetArch: 'arm64',
+          destination,
+        },
+        {
+          inspectNode: async () => ({
+            version: 'v22.13.0',
+            arch: 'arm64',
+            portable: true,
+          }),
+        },
+      ),
+    ).rejects.toThrow();
+    expect(await readFile(join(destination, 'existing-resource'), 'utf8')).toBe(
+      'preserve',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('refreshes the Node hash after nested signing changes its bytes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-sign-'));
   const resources = join(
@@ -155,9 +208,13 @@ it('refreshes the Node hash after nested signing changes its bytes', async () =>
   );
   await mkdir(join(resources, 'bin'), { recursive: true });
   await writeFile(join(resources, 'bin', 'node'), 'signed-node');
+  await writeFile(join(resources, 'mcp-shim.mjs'), 'shim');
+  const shimHash = `sha256:${createHash('sha256').update('shim').digest('hex')}`;
   await writeFile(
     join(resources, 'manifest.json'),
-    JSON.stringify({ assets: { 'bin/node': 'sha256:old' } }),
+    JSON.stringify({
+      assets: { 'bin/node': 'sha256:old', 'mcp-shim.mjs': shimHash },
+    }),
   );
   await refreshLocalAiManifest(join(root, 'Crystal.app'));
   const manifest = JSON.parse(
@@ -166,6 +223,8 @@ it('refreshes the Node hash after nested signing changes its bytes', async () =>
   expect(manifest.assets['bin/node']).toBe(
     `sha256:${createHash('sha256').update('signed-node').digest('hex')}`,
   );
+  expect(manifest.assets['mcp-shim.mjs']).toBe(shimHash);
+  expect(await readFile(join(resources, 'mcp-shim.mjs'), 'utf8')).toBe('shim');
 });
 
 it('keeps global npm installs and configuration outside the signed resources while respecting user configuration', async () => {
@@ -179,6 +238,7 @@ it('keeps global npm installs and configuration outside the signed resources whi
     await mkdir(home);
     await mkdir(project);
     await writeFile(join(source, 'executor.mjs'), '');
+    await writeFile(join(source, 'mcp-shim.mjs'), '');
     await writeFile(
       join(project, 'package.json'),
       JSON.stringify({ name: 'crystal-offline-fixture', version: '1.0.0' }),
@@ -251,6 +311,7 @@ it('keeps global npm installs and configuration outside the signed resources whi
       'bin',
       'executor.mjs',
       'manifest.json',
+      'mcp-shim.mjs',
       'npm',
     ]);
   } finally {

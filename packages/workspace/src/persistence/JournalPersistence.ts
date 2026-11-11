@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { upgradeJournalWorkspace } from './migrations/journal/upgradeJournalWorkspace';
 import {
   installLocalMutationGuard,
   LocalMutationDeniedError,
@@ -55,6 +56,13 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
     if (this.destroyed) return;
     if (loaded.checkpoint) Y.applyUpdate(this.doc, loaded.checkpoint, this);
     for (const update of loaded.updates) Y.applyUpdate(this.doc, update, this);
+    await upgradeJournalWorkspace(
+      this.journal,
+      this.streamId,
+      loaded.sequence,
+      this.doc,
+    );
+    if (this.destroyed) return;
     this.releaseGuard = installLocalMutationGuard(
       this.doc,
       () => {

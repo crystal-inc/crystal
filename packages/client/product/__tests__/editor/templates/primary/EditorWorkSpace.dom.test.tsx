@@ -267,7 +267,7 @@ async function openNewChat(
 ) {
   const chat = screen.queryByRole('region', { name: 'Chat' });
   if (chat && !screen.queryByRole('navigation', { name: 'Chats' }))
-    await user.click(within(chat).getByRole('button', { name: 'Show chats' }));
+    await user.click(screen.getByRole('button', { name: 'Show chats' }));
   if (!screen.queryByRole('navigation', { name: 'Chats' }))
     await user.click(screen.getByRole('button', { name: 'Agents' }));
   await user.click(
@@ -360,11 +360,7 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Code' }));
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
-    await user.click(
-      within(screen.getByRole('region', { name: 'Chat' })).getByRole('button', {
-        name: 'Show chats',
-      }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Show chats' }));
     const newChat = within(
       screen.getByRole('navigation', { name: 'Chats' }),
     ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
@@ -384,18 +380,30 @@ describe('editor work space', () => {
     await waitFor(() =>
       expect(fake.service.createSession).toHaveBeenCalledOnce(),
     );
-    await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalled());
-    const submittedSession = vi.mocked(fake.service.sendMessage).mock
-      .calls[0]![0].sessionId;
-    const subscriptions = vi.spyOn(fake.service.timelines, 'subscribe');
+    const send = vi.mocked(fake.service.sendMessage);
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const [{ sessionId, text }] = send.mock.lastCall!;
+    const { turnId } = await send.mock.results[0]!.value;
     await user.click(screen.getByRole('button', { name: 'Close chat' }));
-    subscriptions.mockClear();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
-    expect(subscriptions).toHaveBeenCalledWith(
-      submittedSession,
-      expect.any(Function),
+    const chat = screen.getByRole('region', { name: 'Chat' });
+    act(() =>
+      fake.emit(
+        sessionId,
+        turnId,
+        { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+        {
+          kind: 'message.completed',
+          step: 0,
+          text: 'The original task is complete.',
+        },
+        { kind: 'turn.completed' },
+      ),
     );
+    expect(
+      await within(chat).findByText('The original task is complete.'),
+    ).toBeTruthy();
     expect(fake.service.createSession).toHaveBeenCalledOnce();
   });
 
@@ -1133,15 +1141,38 @@ describe('editor work space', () => {
     ).toBeTruthy();
     expect(row.getAttribute('aria-current')).toBe('page');
 
-    await user.click(within(chat).getByRole('button', { name: 'Hide chats' }));
+    const toggleHistory = screen.getByRole('button', { name: 'Hide chats' });
+    const controlRail = toggleHistory.parentElement;
+    const composer = within(chat).getByRole('textbox', { name: 'Ask AI' });
+    expect(chat.contains(toggleHistory)).toBe(false);
+    expect(controlRail?.parentElement).toBe(list.parentElement);
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('true');
+    expect(toggleHistory.getAttribute('aria-controls')).toBe(list.id);
+
+    await user.click(toggleHistory);
     expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show chats' })).toBe(
+      toggleHistory,
+    );
+    expect(toggleHistory.parentElement).toBe(controlRail);
+    expect(document.activeElement).toBe(toggleHistory);
+    expect(toggleHistory.getAttribute('aria-expanded')).toBe('false');
+    expect(within(chat).getByRole('textbox', { name: 'Ask AI' })).toBe(
+      composer,
+    );
 
     spaceView.current = { anchor: 'space-1', panes: [] };
     rerender(<TestEditor />);
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Show chats' }));
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
+    expect(screen.getByRole('button', { name: 'Hide chats' })).toBe(
+      toggleHistory,
+    );
+    expect(toggleHistory.parentElement).toBe(controlRail);
+    expect(document.activeElement).toBe(toggleHistory);
     await user.click(screen.getByRole('button', { name: 'Close chat' }));
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
@@ -1156,6 +1187,17 @@ describe('editor work space', () => {
         name: 'Agent conversation',
       }),
     ).toBeTruthy();
+  });
+
+  it('closes the list without opening a chat and returns focus to Agents', async () => {
+    const { user } = await renderEditor();
+    const agents = screen.getByRole('button', { name: 'Agents' });
+    await user.click(agents);
+    await user.click(screen.getByRole('button', { name: 'Hide chats' }));
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    expect(document.activeElement).toBe(agents);
+    expect(screen.queryByRole('button', { name: 'Show chats' })).toBeNull();
   });
 
   it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {
@@ -1184,6 +1226,7 @@ describe('editor work space', () => {
     // ⌘E is a toggle: from inside the chat's own prompt it closes the chat.
     expect(fireEvent.keyDown(input, { key: 'e', metaKey: true })).toBe(false);
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    expect(document.activeElement).not.toBe(input);
     // …and opens the same draft again, focused.
     expect(fireEvent.keyDown(canvas, { key: 'e', metaKey: true })).toBe(false);
     const reopened = await screen.findByRole('textbox', { name: 'Ask AI' });

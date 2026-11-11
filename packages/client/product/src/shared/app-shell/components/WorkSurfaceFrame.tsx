@@ -1,4 +1,5 @@
 import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
+import { motion, type MotionValue } from 'framer-motion';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { WORK_SURFACE_CORNER_RADIUS } from '../metrics';
 import { WorkSurfaceDecorations } from './work-surface-frame/Decorations';
@@ -52,7 +53,7 @@ interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
    * — stops where the column begins.
    */
   trailing?: ReactNode;
-  trailingWidth?: number;
+  trailingWidth?: number | MotionValue<number>;
 }
 
 export function AppShellWorkSurfaceFrame({
@@ -89,7 +90,10 @@ export function AppShellWorkSurfaceFrame({
   ) : (
     children
   );
-  const split = trailing != null && trailingWidth > 0;
+  // Keep the measured canvas element stable throughout an animated reveal.
+  const split =
+    trailing != null &&
+    (typeof trailingWidth !== 'number' || trailingWidth > 0);
   return (
     <div
       ref={frameRef}
@@ -124,8 +128,7 @@ export function AppShellWorkSurfaceFrame({
       >
         {split ? (
           <>
-            <div
-              ref={surfaceRef}
+            <motion.div
               data-work-surface-work-area=''
               style={{
                 position: 'absolute',
@@ -136,15 +139,19 @@ export function AppShellWorkSurfaceFrame({
                 pointerEvents: 'none',
               }}
             >
-              {content}
-            </div>
-            <div
+              {/* A DOM ref must reconnect when its observer's ownership changes;
+                  Motion intentionally keeps its own ref callback stable. */}
+              <div ref={surfaceRef} className='absolute inset-0'>
+                {content}
+              </div>
+            </motion.div>
+            <motion.div
               data-work-surface-trailing=''
               className='pointer-events-auto absolute inset-y-0 right-0 flex min-h-0'
               style={{ width: trailingWidth }}
             >
               {trailing}
-            </div>
+            </motion.div>
           </>
         ) : (
           content

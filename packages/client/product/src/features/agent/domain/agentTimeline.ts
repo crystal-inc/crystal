@@ -111,6 +111,7 @@ export interface AgentTimelineTurn {
   readonly startedAtMs: number | null;
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
+  readonly failureMessage?: string;
   readonly usageLimitResetsAt?: number;
   readonly items: readonly AgentTimelineItem[];
   readonly pendingMessages?: readonly AgentUserMessageItem[];
@@ -668,6 +669,7 @@ function applyToTurn(
         recovering: false,
         endedAtMs: eventTimeMs(createdAt),
         failureCode: payload.code,
+        ...(payload.failureMessage === undefined ? {} : { failureMessage: payload.failureMessage }),
         ...(payload.usageLimitResetsAt === undefined
           ? {}
           : { usageLimitResetsAt: payload.usageLimitResetsAt }),

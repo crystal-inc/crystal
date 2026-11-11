@@ -17,6 +17,44 @@ const node = (id: string, parentId: string | null): CrystalNode => ({
 });
 
 describe('write scope', () => {
+  it('requires a named grant and checks live existence for additive token writes', () => {
+    const tokenScope = {
+      grants: [{ id: 'brand' }],
+      hasSet: (id: string) => id === 'brand',
+      hasToken: (id: string, path: string) => id === 'brand' && path === 'existing',
+    };
+    const token = (setId: string, path: string): CrystalPatchOp => ({ op: 'token', action: 'set', setId, token: { path, type: 'spacing', value: { type: 'spacing', source: '8' } } });
+    expect(writeScopeAllows(token('brand', 'new'), [], parentOf, tokenScope)).toBe(true);
+    expect(writeScopeAllows(token('brand', 'existing'), [], parentOf, tokenScope)).toBe(false);
+    expect(writeScopeAllows(token('other', 'new'), [], parentOf, tokenScope)).toBe(false);
+    expect(writeScopeAllows(token('brand', 'new'), [], parentOf)).toBe(false);
+    const changes = { ...tokenScope, grants: [{ id: 'brand', allowChanges: true }] };
+    expect(writeScopeAllows(token('brand', 'existing'), [], parentOf, changes)).toBe(true);
+    expect(writeScopeAllows({ op: 'token', action: 'remove', setId: 'brand', path: 'existing' }, [], parentOf, changes)).toBe(true);
+    expect(writeScopeAllows({ op: 'tokenSet', action: 'update', id: 'brand', name: 'Renamed' }, [], parentOf, changes)).toBe(true);
+    expect(writeScopeAllows({ op: 'themes', groups: [] }, [], parentOf, changes)).toBe(false);
+    expect(writeScopeAllows({ op: 'baseFontSize', value: 32 }, [], parentOf, changes)).toBe(false);
+    expect(writeScopeAllows({ op: 'tokenSet', action: 'reorder', order: ['brand'] }, [], parentOf, changes)).toBe(false);
+    expect(writeScopeAllows({ op: 'tokenSet', action: 'add', set: { id: 'brand', name: 'Brand', status: 'enabled', tokens: [] }, index: 0 }, [], parentOf, changes)).toBe(false);
+    expect(writeScopeAllows({ op: 'tokenSet', action: 'add', set: { id: 'new', name: 'New', status: 'enabled', tokens: [] }, index: 0 }, [], parentOf, { ...tokenScope, grants: [{ id: 'new' }] })).toBe(true);
+  });
+
+  it('unites frame scopes while protecting every assigned root, including nested roots', () => {
+    const roots = ['frame', 'card', 'sibling'];
+    expect(writeScopeAllows({ op: 'move', id: 'title', pageId: 'p', parentId: 'sibling', index: 0 }, roots, parentOf)).toBe(true);
+    expect(writeScopeAllows({ op: 'set', id: 'sibling', attrs: { name: 'New', w: 200 }, unset: [] }, roots, parentOf)).toBe(true);
+    for (const id of roots) {
+      expect(writeScopeAllows({ op: 'remove', id }, roots, parentOf)).toBe(false);
+      expect(writeScopeAllows({ op: 'move', id, pageId: 'p', parentId: 'frame', index: 0 }, roots, parentOf)).toBe(false);
+      expect(writeScopeAllows({ op: 'set', id, attrs: { x: 12 }, unset: [] }, roots, parentOf)).toBe(false);
+    }
+    // Removing or moving a root's ancestor would also remove or move that assigned root.
+    expect(writeScopeAllows({ op: 'remove', id: 'frame' }, ['screen', 'card'], parentOf)).toBe(false);
+    expect(writeScopeAllows({ op: 'move', id: 'frame', pageId: 'p', parentId: 'sibling', index: 0 }, ['screen', 'card'], parentOf)).toBe(false);
+    expect(writeScopeAllows({ op: 'set', id: 'screen', attrs: { w: 200 }, unset: [] }, roots, parentOf)).toBe(false);
+    expect(writeScopeAllows({ op: 'set', id: 'frame', attrs: { w: 200 }, unset: [] }, [], parentOf)).toBe(false);
+  });
+
   it('recognizes the root and descendants, including unknown and cyclic chains', () => {
     expect(isWithinScope('frame', 'frame', parentOf)).toBe(true);
     expect(isWithinScope('title', 'frame', parentOf)).toBe(true);
@@ -31,6 +69,9 @@ describe('write scope', () => {
     ['add beside the frame', { op: 'add', node: node('n', 'screen'), index: 0 }, false],
     ['add a page root', { op: 'add', node: node('n', null), index: 0 }, false],
     ['set the frame', { op: 'set', id: 'frame', attrs: { h: 900 }, unset: [] }, true],
+    ['move the frame horizontally', { op: 'set', id: 'frame', attrs: { x: 0 }, unset: [] }, false],
+    ['move the frame vertically', { op: 'set', id: 'frame', attrs: { y: 0 }, unset: [] }, false],
+    ['unset the frame position', { op: 'set', id: 'frame', attrs: {}, unset: ['x'] }, false],
     ['set inside', { op: 'set', id: 'card', attrs: { x: 4 }, unset: [] }, true],
     ['set outside', { op: 'set', id: 'sibling', attrs: { x: 4 }, unset: [] }, false],
     ['text inside', { op: 'text', id: 'title', doc: emptyTextDoc() }, true],

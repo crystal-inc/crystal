@@ -31,7 +31,7 @@ import type { WorkspaceStorageBinding } from '../persistence/types';
  * database; an existing or concurrent owner is rejected without population.
  * Cleanup therefore deletes only storage this import demonstrably created.
  */
-import { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import { reserveNewWorkspaceDatabase } from '../persistence/Persistence';
 import { workspaceDbName } from '../persistence/types';
 

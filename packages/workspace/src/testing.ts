@@ -16,9 +16,9 @@ import {
   WorkspaceDoc,
   type WorkspaceDocOptions,
   type WorkspaceUndoFactory,
-} from './doc/WorkspaceDoc';
+} from './design-document/WorkspaceDoc';
 import type { WorkspacePersistenceFactory } from './persistence/types';
-import { configureWorkspaceBackend } from './doc/workspaceBackend';
+import { configureWorkspaceBackend } from './design-document/workspaceBackend';
 
 /**
  * `CRYSTAL_WORKSPACE_BACKEND=compact` runs a test process on the compact

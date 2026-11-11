@@ -3,7 +3,7 @@ import {
   META,
   META_WORKSPACE_ID,
   META_WORKSPACE_NAME,
-} from '../doc/workspaceRoots';
+} from '../design-document/workspaceRoots';
 
 /**
  * Re-address a complete document state to another workspace identity.

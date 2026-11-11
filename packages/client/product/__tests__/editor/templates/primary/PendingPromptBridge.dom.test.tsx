@@ -40,6 +40,7 @@ const view = () =>
 async function openFileWithPendingPrompt(
   fake: ReturnType<typeof createFakeAgentSessionService>,
   text: string,
+  modelId?: string,
 ) {
   return renderWithProductData(
     <WorkSpaceHarness>
@@ -49,13 +50,37 @@ async function openFileWithPendingPrompt(
     {
       agentService: fake.service,
       setup: (doc) => {
-        setPendingEditorPrompt(doc.id, text, { attachments: [brief] });
+        setPendingEditorPrompt(doc.id, text, { modelId, attachments: [brief] });
       },
     },
   );
 }
 
 describe('pending prompt bridge', () => {
+  it('creates the first session with the model selected on the dashboard', async () => {
+    const selected = {
+      ...SCRIPTED_MODEL,
+      id: 'crystal:selected',
+      displayName: 'Selected model',
+    };
+    const fake = createFakeAgentSessionService({
+      models: [SCRIPTED_MODEL, selected],
+    });
+    const { doc } = await openFileWithPendingPrompt(
+      fake,
+      'Build a dashboard',
+      selected.id,
+    );
+
+    await waitFor(() => expect(view()).toBe('chat:s1'));
+    expect(fake.service.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ documentId: doc.id, model: selected }),
+    );
+    expect(fake.service.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 's1', text: 'Build a dashboard' }),
+    );
+  });
+
   it('starts the new file’s chat with the files picked for the prompt', async () => {
     const fake = createFakeAgentSessionService();
     const { doc } = await openFileWithPendingPrompt(

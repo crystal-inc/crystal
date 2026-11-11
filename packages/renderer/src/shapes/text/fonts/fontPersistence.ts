@@ -174,18 +174,20 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 /**
- * Load every cached font entry across BOTH stores. Called once at app boot
- * to enumerate what's available without paying a per-font fetch up front.
+ * Load cached font entries across BOTH stores. Without a selection, enumerate
+ * the whole catalog, including deferred subsets. With requested tuples, read
+ * only their canonical `latin` and single-binary entries by primary key; other
+ * subsets stay on disk until the lazy subset loader needs them.
  *
- * Order: cache entries first (in insertion order), userAssets second. The
- * caller doesn't depend on order — the hybrid bootstrap builds a tuple-keyed
- * Map for lookups — but the implementation is stable so test assertions
- * stay deterministic.
+ * Order: cache entries first, userAssets second. Preserve this ordering for
+ * the bootstrap's existing same-tuple source preference.
  *
- * IDB unavailable → returns `[]`. A partial read failure (one store opens
- * but the other throws on getAll) returns whatever was successfully read.
+ * IDB unavailable or a read failure → returns `[]`.
  */
-export async function loadCachedFonts(): Promise<readonly CachedFontEntry[]> {
+export async function loadCachedFonts(
+  required?: readonly Pick<CachedFontEntry, 'family' | 'weight' | 'italic'>[],
+): Promise<readonly CachedFontEntry[]> {
+  if (required?.length === 0) return [];
   let db: IDBDatabase;
   try {
     db = await openDb();
@@ -195,6 +197,29 @@ export async function loadCachedFonts(): Promise<readonly CachedFontEntry[]> {
   }
   try {
     const tx = db.transaction([STORE_CACHE, STORE_USER_ASSETS], 'readonly');
+    if (required !== undefined) {
+      const reads: Promise<StoredFontRecord | undefined>[] = [];
+      for (const source of ['google', 'upload'] as const) {
+        const store = tx.objectStore(storeNameFor(source));
+        const keys = new Set<string>();
+        for (const font of required) {
+          for (const subsetTag of ['latin', undefined]) {
+            keys.add(
+              keyOf(source, font.family, font.weight, font.italic, subsetTag),
+            );
+          }
+        }
+        // Queue every read before awaiting: an IDB transaction may close
+        // once its current requests drain and control returns to the browser.
+        for (const key of keys) {
+          reads.push(
+            awaitRequest(store.get(key) as IDBRequest<StoredFontRecord | undefined>),
+          );
+        }
+      }
+      const records = await Promise.all(reads);
+      return records.flatMap((record) => (record ? [recordToEntry(record)] : []));
+    }
     const cacheReq = tx.objectStore(STORE_CACHE).getAll() as IDBRequest<StoredFontRecord[]>;
     const userReq = tx.objectStore(STORE_USER_ASSETS).getAll() as IDBRequest<StoredFontRecord[]>;
     const [cache, user] = await Promise.all([awaitRequest(cacheReq), awaitRequest(userReq)]);

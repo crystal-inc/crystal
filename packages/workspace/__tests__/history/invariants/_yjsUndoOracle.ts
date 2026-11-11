@@ -25,7 +25,7 @@ import {
   type UndoHistoryAction,
   type UndoStackItem,
 } from '../../../src/undo/Undo';
-import type { WorkspaceUndoFactory } from '../../../src/doc/WorkspaceDoc';
+import type { WorkspaceUndoFactory } from '../../../src/design-document/WorkspaceDoc';
 import { installTextBodyUndo, popTextOnlyItem } from './_yjsOracleTextBodies';
 
 type NativeItem = Y.UndoManager['redoStack'][number];

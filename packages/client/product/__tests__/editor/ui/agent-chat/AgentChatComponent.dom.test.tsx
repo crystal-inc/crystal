@@ -110,6 +110,32 @@ it('keeps an older card without a project target readable and inactive', () => {
   ).toBe(true);
 });
 
+it('keeps links in shared component errors clickable in the external browser', async () => {
+  const user = userEvent.setup();
+  render(
+    <AgentChatComponent
+      artifact={{
+        kind: 'ui',
+        component: 'action-card',
+        id: 'ui:error-link',
+        title: 'Open preview',
+        action: { type: 'open-focus', pageId: 'page', nodeId: 'hero' },
+        references: [],
+      }}
+      onAction={async () => {
+        throw new Error('See https://example.com/help to continue.');
+      }}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Open' }));
+  const link = await screen.findByRole('link', {
+    name: 'https://example.com/help',
+  });
+  expect(link.getAttribute('href')).toBe('https://example.com/help');
+  expect(link.getAttribute('data-link-target')).toBe('external');
+});
+
 it.each(['future-component', '__proto__', 'toString'])(
   'shows a safe fallback for an unrecognized runtime component %s',
   (component) => {

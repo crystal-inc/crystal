@@ -1,6 +1,7 @@
 import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
 import type { ExternalBrowserHost } from '@/platform';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
+import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import { ACTION_PRESENTATION, actionDestination } from './actionPresentation';
 import { AgentChatBrowserMenu } from './AgentChatBrowserMenu';
 
@@ -54,7 +55,7 @@ export function AgentChatActionCard({
             className='text-app-label-muted'
             title={description}
           >
-            {description}
+            <TextWithLinks text={description} />
           </OverflowFadeText>
         ) : null}
       </div>
