@@ -1160,6 +1160,7 @@ function emptyOverlay(): Record<EntityKind, Map<string, OverlayEntity>> {
     theme: new Map(),
     themeGroup: new Map(),
     meta: new Map(),
+    program: new Map(),
   };
 }
 
