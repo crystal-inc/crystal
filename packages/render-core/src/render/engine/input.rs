@@ -294,6 +294,52 @@ impl RenderState {
         true
     }
 
+    /// Register one program definition from its registration payload (the
+    /// shared contract's byte layout) and repaint every node already using its
+    /// wire id — a definition may arrive after its usages, or replace one they
+    /// paint with. Returns a `REGISTER_PROGRAM_*` status; a refusal is also a
+    /// diagnostic on the program store.
+    pub fn register_program(&mut self, bytes: &[u8]) -> i32 {
+        use crate::render::programs::{
+            decode_program_definition, program_definition_wire_id, REGISTER_PROGRAM_MALFORMED,
+            REGISTER_PROGRAM_OK, REGISTER_PROGRAM_REFUSED,
+        };
+        let (wire_id, def) = match decode_program_definition(bytes) {
+            Ok(decoded) => decoded,
+            Err(reason) => {
+                if let Some(wire_id) = program_definition_wire_id(bytes) {
+                    self.programs
+                        .report(wire_id, format!("malformed definition: {reason}"));
+                }
+                return REGISTER_PROGRAM_MALFORMED;
+            }
+        };
+        let status = match self.programs.register(wire_id, def) {
+            Ok(()) => REGISTER_PROGRAM_OK,
+            Err(_) => REGISTER_PROGRAM_REFUSED,
+        };
+        // A refusal may have detached the previous definition, so its users
+        // repaint either way.
+        self.repaint_program_users(wire_id);
+        status
+    }
+
+    /// Drop the definition behind `wire_id`; its users repaint without it.
+    pub fn unregister_program(&mut self, wire_id: u32) {
+        self.programs.unregister(wire_id);
+        self.repaint_program_users(wire_id);
+    }
+
+    fn repaint_program_users(&mut self, wire_id: u32) {
+        let users = self.program_users.users_of(wire_id);
+        super::resource_needs::invalidate_resource_roots(self, users);
+    }
+
+    /// TEST PROBE: the nodes indexed as using program `wire_id`.
+    pub fn program_users_of(&self, wire_id: u32) -> Vec<u32> {
+        self.program_users.users_of(wire_id)
+    }
+
     /// PRODUCTION chrome channel (7a.2): decode a per-frame chrome buffer and store
     /// it on `self.chrome` for the 7a.3 chrome pass to draw. The buffer is the
     /// dedicated chrome wire (NOT a scene delta), so this performs NO tile re-bake

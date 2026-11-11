@@ -116,6 +116,14 @@ pub(crate) enum Msg {
     UnregisterAsset {
         id: u32,
     },
+    /// Replies with a `REGISTER_PROGRAM_*` status.
+    RegisterProgram {
+        bytes: Vec<u8>,
+        reply: Reply<i32>,
+    },
+    UnregisterProgram {
+        id: u32,
+    },
     RegisterFont {
         family_id: u32,
         face_id: u32,

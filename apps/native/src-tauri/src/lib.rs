@@ -728,6 +728,8 @@ pub fn run() {
             commands::register_asset,
             commands::register_animation_clip,
             commands::register_asset_rgba,
+            commands::register_program,
+            commands::unregister_program,
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,

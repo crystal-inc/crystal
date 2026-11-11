@@ -46,6 +46,8 @@ commands.allow = [
   "register_asset",
   "register_animation_clip",
   "register_asset_rgba",
+  "register_program",
+  "unregister_program",
   "text_layout_snapshot",
   "read_frame_metrics",
   "sample_pixels",

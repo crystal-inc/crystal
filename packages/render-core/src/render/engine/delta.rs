@@ -261,7 +261,15 @@ impl RenderState {
             let _scope = crate::diagnostics::functions::Scope::enter(
                 crate::diagnostics::functions::Function::DeltaModel,
             );
-            apply_delta_v2(&mut self.pool, buf)?
+            match apply_delta_v2(&mut self.pool, buf) {
+                Ok(applied) => applied,
+                Err(error) => {
+                    // A body-level failure can leave earlier records written
+                    // with no list of which; re-read the program usages whole.
+                    self.program_users.rebuild(&self.pool);
+                    return Err(error);
+                }
+            }
         };
 
         if applied.bulk {
@@ -310,6 +318,7 @@ impl RenderState {
             self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
             reindex_grid(self);
             self.baked_step = self.zoom_step;
+            self.program_users.rebuild(&self.pool);
             return Ok(true);
         }
 
@@ -337,6 +346,14 @@ impl RenderState {
             for id in &applied.removed {
                 self.grid.remove(*id);
                 self.tracked_ids.remove(id);
+            }
+        }
+        for &id in &applied.removed {
+            self.program_users.remove_node(id);
+        }
+        for &id in &applied.upserted {
+            if let Some(shape) = self.pool.get(id) {
+                self.program_users.index_node(shape);
             }
         }
         // One paint projection supplies both canonical membership and

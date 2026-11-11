@@ -550,6 +550,16 @@ impl RenderHost {
         self.send(Msg::UnregisterAsset { id })
     }
 
+    /// Register one program definition (the shared contract's registration
+    /// payload); answers with a `REGISTER_PROGRAM_*` status.
+    pub fn register_program(&self, bytes: Vec<u8>) -> Result<i32, HostDead> {
+        self.request(|reply| Msg::RegisterProgram { bytes, reply })
+    }
+
+    pub fn unregister_program(&self, id: u32) -> Result<(), HostDead> {
+        self.send(Msg::UnregisterProgram { id })
+    }
+
     pub fn register_font(
         &self,
         family_id: u32,

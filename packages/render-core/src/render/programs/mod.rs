@@ -12,9 +12,22 @@
 //! that cannot be built, a knob of the wrong size — is a [`ProgramDiagnostic`]
 //! and draws nothing; the canvas never stops.
 
+mod codec;
 mod store;
+mod users;
 
+pub use codec::{decode_program_definition, program_definition_wire_id};
 pub use store::ProgramStore;
+pub use users::ProgramUsers;
+
+/// `register_program` statuses, shared by the wasm export and the native reply.
+/// The payload was decoded and the definition registered.
+pub const REGISTER_PROGRAM_OK: i32 = 0;
+/// The payload is not a definition (truncated, trailing bytes, unknown role
+/// or flags, invalid UTF-8). Nothing changed.
+pub const REGISTER_PROGRAM_MALFORMED: i32 = 1;
+/// The definition decoded but the store refused it (see its diagnostics).
+pub const REGISTER_PROGRAM_REFUSED: i32 = 2;
 
 /// Longest UTF-8 source (main or pass) a definition may carry.
 pub const MAX_SOURCE_BYTES: usize = 16_384;
