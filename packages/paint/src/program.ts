@@ -13,6 +13,8 @@ const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 const INPUT_TYPES = ['number', 'color', 'toggle', 'choice', 'point'];
 const UNITS = ['px', '%', 'deg', 's', 'ms', ''];
 const encoder = new TextEncoder();
+/** Closing tags that would end a source's raw body in the `.crystal` `<Programs>` section. */
+const RESERVED_SOURCE_TAGS = ['</Source>', '</Pass>'];
 
 export function isProgramPaint(p: Paint): p is ProgramPaint {
   return p.type === 'program';
@@ -131,6 +133,10 @@ export function validateProgramDefinition(
       errors.push(`${path} must be a non-empty string`);
     } else if (encoder.encode(src).length > PROGRAM_LIMITS.sourceBytes) {
       errors.push(`${path} exceeds ${PROGRAM_LIMITS.sourceBytes} bytes`);
+    } else {
+      // A source is carried verbatim in the `.crystal` text, read up to its closing tag.
+      for (const tag of RESERVED_SOURCE_TAGS)
+        if (src.includes(tag)) errors.push(`${path} must not contain "${tag}"`);
     }
   };
   checkSource('source', value.source);
