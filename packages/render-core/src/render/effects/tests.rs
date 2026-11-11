@@ -147,6 +147,7 @@ use std::path::PathBuf;
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             // Seed from the test scale (no hysteresis) — matches the old raw
             // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
             crate::render::lod::lod_flags_for(vp.scale),
@@ -1232,6 +1233,7 @@ use std::path::PathBuf;
                 &crate::render::EmptyImageProvider,
                 &crate::render::instances::EmptyInstanceProvider,
                 &crate::render::text::EmptyTextLayoutProvider,
+                &crate::render::programs::NoPrograms,
                 &roots,
                 base,
                 factor,
@@ -1375,6 +1377,7 @@ fn layer_blur_filters_the_fill_composite_before_painting_the_parent() {
                         &crate::render::EmptyImageProvider,
                         &crate::render::EmptyInstanceProvider,
                         &crate::render::EmptyTextLayoutProvider,
+                        &crate::render::programs::NoPrograms,
                         &[1],
                         &skia_safe::Matrix::new_identity(),
                         1.0,
@@ -1452,6 +1455,7 @@ fn an_ancestor_clip_crops_the_filter_result_without_removing_its_input_halo() {
         &crate::render::EmptyImageProvider,
         &crate::render::EmptyInstanceProvider,
         &crate::render::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         &[1],
         &skia_safe::Matrix::new_identity(),
         1.0,
@@ -1771,6 +1775,7 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             1.0,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
         read_px(&mut surface, 50, 50)
     }
@@ -1786,6 +1791,7 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             &crate::render::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             &[node.id],
             &skia_safe::Matrix::new_identity(),
             1.0,

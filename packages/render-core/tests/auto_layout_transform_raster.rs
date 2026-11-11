@@ -49,6 +49,7 @@ fn transformed_auto_layout_bulk_raster_touches_each_reserved_edge_once() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::new_identity(),
         1.0,

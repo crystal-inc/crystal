@@ -64,6 +64,7 @@ pub struct ProgramStore {
     states: HashMap<u32, NodeState>,
     diagnostics: Vec<ProgramDiagnostic>,
     compiles: u64,
+    state_steps: u64,
 }
 
 impl ProgramStore {
@@ -111,6 +112,38 @@ impl ProgramStore {
     /// never decoded into a definition).
     pub(crate) fn report(&mut self, wire_id: u32, message: String) {
         self.record(wire_id, message);
+    }
+
+    /// Whether a usage of `wire_id` in `role` with `knob_len` floats can draw.
+    /// An unregistered id cannot (silently: its definition may still arrive);
+    /// a definition of the other role or a knob count that does not match it
+    /// cannot either, and that is recorded as a diagnostic — once while it
+    /// stands, never as a wrong-sized uniform block.
+    pub fn check_usage(&mut self, wire_id: u32, role: Role, knob_len: usize) -> bool {
+        let Some(program) = self.programs.get(&wire_id) else {
+            return false;
+        };
+        let message = if program.role != role {
+            let (is, used) = match role {
+                Role::Fill => ("an effect", "a fill"),
+                Role::Effect => ("a fill", "an effect"),
+            };
+            format!("program is {is} but is used as {used}")
+        } else if knob_len != program.knob_len {
+            format!("expected {} knob floats, got {knob_len}", program.knob_len)
+        } else {
+            return true;
+        };
+        self.record(wire_id, message);
+        false
+    }
+
+    /// Whether `wire_id` is a fill with a state pass (it must be stepped
+    /// before its shader can be built).
+    pub fn has_state_pass(&self, wire_id: u32) -> bool {
+        self.programs
+            .get(&wire_id)
+            .is_some_and(|p| p.pass.is_some())
     }
 
     /// The fill program's shader in node-local units, or `None` when there is
@@ -250,6 +283,7 @@ impl ProgramStore {
         paint.set_shader(shader);
         paint.set_blend_mode(BlendMode::Src);
         state.buffers[back].canvas().draw_paint(&paint);
+        self.state_steps += 1;
         state.front = back;
         state.current = state.buffers[back].image_snapshot();
         state.last_frame = frame;
@@ -274,6 +308,12 @@ impl ProgramStore {
     /// How many sources have been compiled (cache misses) over the store's life.
     pub fn compile_count(&self) -> u64 {
         self.compiles
+    }
+
+    /// How many state passes have run over the store's life (one per stateful
+    /// node per frame, however many tiles draw it).
+    pub fn state_step_count(&self) -> u64 {
+        self.state_steps
     }
 
     #[cfg(test)]

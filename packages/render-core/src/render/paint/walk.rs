@@ -846,6 +846,11 @@ pub(super) fn paint_body(
             !pass.fast_mode,
             pass.path_simplify_area,
             fused_blur,
+            super::fills::ProgramScope {
+                provider: pass.programs,
+                world: &world_matrix,
+                factor: pass.factor,
+            },
         );
         // TEXT (B.1): blit the node's already-laid-out paragraphs. The
         // EXPENSIVE layout ran ONCE in the render pre-pass and is cached by
@@ -857,6 +862,21 @@ pub(super) fn paint_body(
         // (B.7 fills it). Painted AFTER fills so a text node's fill (e.g. a
         // highlight) sits under the glyphs.
         if matches!(s.kind, Kind::Text) {
+            // A program paints a node-local box; glyph runs have no such box.
+            // The text foreground draws a program fill as nothing (its paint
+            // is transparent), and the refusal is reported once per program.
+            let span_fills = s
+                .text
+                .iter()
+                .flat_map(|text| &text.paragraphs)
+                .flat_map(|paragraph| &paragraph.spans)
+                .flat_map(|span| &span.fills);
+            for fill in s.fills.iter().chain(span_fills).filter(|f| f.visible) {
+                if let crate::scene::paint_data::Paint::Program { wire_id, .. } = fill.paint {
+                    pass.programs
+                        .refuse(wire_id, "a program fill on text draws nothing");
+                }
+            }
             // Text always renders real glyphs at every zoom — there is NO
             // greek-bar fallback (it read as an ugly solid box; reference
             // renderers keep real text instead) and NO sub-pixel LOD cull. At

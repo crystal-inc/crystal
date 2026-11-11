@@ -13,10 +13,12 @@
 //! and draws nothing; the canvas never stops.
 
 mod codec;
+mod provider;
 mod store;
 mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
+pub use provider::{LivePrograms, NoPrograms, ProgramFillUse, ProgramFrame, ProgramProvider};
 pub use store::ProgramStore;
 pub use users::ProgramUsers;
 

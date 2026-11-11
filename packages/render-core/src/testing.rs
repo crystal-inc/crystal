@@ -2502,6 +2502,69 @@ pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     paint_pixel_grid_overlay(canvas, &bg, &viewport);
 }
 
+/// P3 Task 4: a program fill golden. One rounded rect whose only fill is a
+/// registered program returning opaque red, painted through the ordinary walk
+/// on white. EXPECT: a red rounded rect — the program's pixels are clipped by
+/// the node's silhouette, so the four corners stay white.
+pub fn draw_program_fill_solid(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    use crate::render::instances::EmptyInstanceProvider;
+    use crate::render::paint::paint_export_roots;
+    use crate::render::programs::{LivePrograms, ProgramDef, ProgramFrame, ProgramStore, Role};
+    use crate::render::{EmptyImageProvider, EmptyTextLayoutProvider};
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+
+    let mut store = ProgramStore::default();
+    store
+        .register(
+            1,
+            ProgramDef {
+                role: Role::Fill,
+                source: "half4 main(float2 p) { return half4(1, 0, 0, 1); }".into(),
+                inputs: Vec::new(),
+                pass: None,
+                bleed: 0.0,
+            },
+        )
+        .expect("the red program compiles");
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Rect,
+        x: w * 0.2,
+        y: h * 0.2,
+        w: w * 0.6,
+        h: h * 0.6,
+        corner_radius: [w * 0.15; 4],
+        fills: vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: PaintData::Program {
+                wire_id: 1,
+                knobs: Vec::new(),
+            },
+        }],
+        ..Shape::default()
+    });
+    let programs = LivePrograms::new(&mut store, ProgramFrame::default());
+    paint_export_roots(
+        canvas,
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
+        &programs,
+        &[1],
+        &skia_safe::Matrix::new_identity(),
+        1.0,
+        skia_safe::Color::WHITE,
+    );
+}
+
 /// C.6: the backgroundBlur (frosted glass) golden. The whole scene — a SHARP
 /// two-color backdrop (left half deep blue, right half orange) plus a single
 /// translucent frosted panel straddling the seam — goes through the ordinary
@@ -2568,6 +2631,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         &[1, 2, 3],
         &skia_safe::Matrix::new_identity(),
         1.0,

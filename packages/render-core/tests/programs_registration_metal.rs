@@ -3,11 +3,10 @@
 //! already paint with. Either way the nodes using the wire id — and only them —
 //! must repaint, without a bulk delta (plan Review Focus 1).
 //!
-//! Program fills are not drawn yet (the paint walk learns them in a later
-//! task), so what is pinned here is the invalidation: which tiles a
-//! registration re-rasterizes, through fills and effects, across incremental
-//! and bulk deltas, and that an unregistered program leaves the node's ordinary
-//! fills painting.
+//! What is pinned here is the invalidation: which tiles a registration
+//! re-rasterizes, through fills and effects, across incremental and bulk
+//! deltas, that an unregistered program leaves the node's ordinary fills
+//! painting, and that the registered program then shows.
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
@@ -74,7 +73,7 @@ fn rect(id: u32, x: f32, rgba: u32, usage: Use) -> Vec<u8> {
     sections.extend_from_slice(&fill_count.to_le_bytes());
     solid_fill(&mut sections, rgba);
     if let Use::Fill(wire_id) = usage {
-        // Above the solid: until programs paint, the solid shows through.
+        // Above the solid: until the program is registered, the solid shows.
         sections.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
         sections.extend_from_slice(&1.0f32.to_le_bytes());
         sections.push(PAINT_PROGRAM);
@@ -194,6 +193,9 @@ fn registering_after_usage_repaints_the_node() {
         1,
         "exactly the user's tile repaints, the other node's does not"
     );
+    // Registered: the program fill, above the ordinary one, now shows.
+    assert_eq!(pixel(&mut state, 50, 70), [0, 255, 0, 255]);
+    assert_eq!(pixel(&mut state, 650, 70), [0, 0, 255, 255]);
 }
 
 #[test]

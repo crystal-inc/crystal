@@ -3425,3 +3425,35 @@ fn image_glyph_fill_reuses_fit_crop_tile_and_tone_in_node_space() {
         assert!(compared>100);
     }
 }
+
+/// A program paints a node-local box, which a glyph run does not have: a
+/// program fill on text draws nothing, while the same text with a solid fill
+/// draws glyphs (the control).
+#[test]
+fn program_fill_on_text_draws_nothing() {
+    let fonts = FontStore::with_bundled();
+    let ink = |paint: Paint| {
+        let mut s = span("Program text", "inter-400-normal", 32.0, 0);
+        s.fills[0].paint = paint;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
+        let mut surface = skia_safe::surfaces::raster_n32_premul((400, 80)).unwrap();
+        surface.canvas().clear(skia_safe::Color::WHITE);
+        paint_text(surface.canvas(), &cached, 0.0, 0.0, 0.0, 1.0);
+        let info = skia_safe::ImageInfo::new_n32_premul((400, 80), None);
+        let mut px = vec![0u8; 400 * 80 * 4];
+        assert!(surface.read_pixels(&info, &mut px, 400 * 4, (0, 0)));
+        px.iter().filter(|&&b| b != 255).count()
+    };
+    assert!(ink(Paint::Solid { rgba: 0x000000FF }) > 0, "control draws glyphs");
+    assert_eq!(
+        ink(Paint::Program {
+            wire_id: 9,
+            knobs: Vec::new()
+        }),
+        0
+    );
+}

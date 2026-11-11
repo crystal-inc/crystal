@@ -70,6 +70,7 @@ fn pixels_with(
         images,
         &EmptyInstanceProvider,
         text,
+        &crate::render::programs::NoPrograms,
         LodFlags::default(),
         false,
         plan,

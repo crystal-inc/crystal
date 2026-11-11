@@ -404,6 +404,14 @@ impl Program {
         if !s.effects.is_empty() {
             return Some(Body::Live);
         }
+        // A program fill's pixels are the program's, evaluated now (its clock,
+        // pointer and state move without an edit): never record it.
+        if s.fills
+            .iter()
+            .any(|f| f.visible && matches!(f.paint, UserPaint::Program { .. }))
+        {
+            return Some(Body::Live);
+        }
         let simple = s.strokes.is_empty()
             && !matches!(
                 s.kind,
@@ -756,6 +764,7 @@ mod tests {
             instances: &crate::render::instances::EmptyInstanceProvider,
             relevant: None,
             text_layout: &crate::render::text::EmptyTextLayoutProvider,
+            programs: &crate::render::programs::NoPrograms,
             path_simplify_area: 0.0,
             fast_mode: false,
             overrides: None,
