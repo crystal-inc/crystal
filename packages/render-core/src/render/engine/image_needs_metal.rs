@@ -111,7 +111,7 @@ fn fixture_unprepared_with_budget(budget: crate::budget::VramBudget) -> RenderSt
         180.,
         0xffffff60,
     );
-    glass.effects = vec![Effect {
+    glass.effects = vec![Effect { program: None,
         kind: EffectKind::BackgroundBlur,
         visible: true,
         blend_mode: ShapeBlend::Normal,
@@ -122,7 +122,7 @@ fn fixture_unprepared_with_budget(budget: crate::budget::VramBudget) -> RenderSt
     }];
     state.pool.upsert(glass);
     let mut edge = shape(6, ROOT_PARENT, Kind::Rect, 496., 40., 48., 300., 0x20d080ff);
-    edge.effects = vec![Effect {
+    edge.effects = vec![Effect { program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: ShapeBlend::Normal,

@@ -90,7 +90,7 @@ fn scene(blurred: bool, rotation: f32) -> ShapesPool {
     });
     for index in 0..20 {
         let effects = if blurred {
-            vec![Effect {
+            vec![Effect { program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 radius: 14.0,
@@ -288,7 +288,7 @@ fn native_layer_blur_keeps_its_authored_radius_at_high_zoom() {
         w: 128.0,
         h: 128.0,
         fills: vec![fill(0xec256aff), fill(0x6a9dd5ff)],
-        effects: vec![Effect {
+        effects: vec![Effect { program: None,
             kind: EffectKind::Blur,
             visible: true,
             radius: 128.0,
@@ -395,7 +395,7 @@ fn large_layer_blur_scene(rotation: f32) -> ShapesPool {
         h: 128.0,
         rotation,
         fills: vec![fill(0xec256aff), fill(0x6a9dd5ff)],
-        effects: vec![Effect {
+        effects: vec![Effect { program: None,
             kind: EffectKind::Blur,
             visible: true,
             radius: 400.0,

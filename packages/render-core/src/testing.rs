@@ -1052,7 +1052,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let cached = layout_text(&fonts, &text, 320.0, f32::MAX, 1, Some(stroke));
 
     // A node-level drop shadow on the text node — soft, offset down-right.
-    let shadow = Effect {
+    let shadow = Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -2550,7 +2550,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     let mut panel = solid(3, w * 0.2, h * 0.25, w * 0.6, h * 0.5, 0xFFFFFFFF);
     panel.corner_radius = [w * 0.06; 4];
     panel.fills[0].opacity = 0.35; // translucent — required for the frost to show
-    panel.effects = vec![Effect {
+    panel.effects = vec![Effect { program: None,
         kind: EffectKind::BackgroundBlur,
         blend_mode: BlendMode::Normal,
         visible: true,

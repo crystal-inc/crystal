@@ -365,7 +365,7 @@ mod tests {
     /// A variant frame with one visible drop shadow pushed down-right.
     fn variant_with_drop_shadow() -> Shape {
         let mut s = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
-        s.effects = vec![crate::scene::paint_data::Effect {
+        s.effects = vec![crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -402,7 +402,7 @@ mod tests {
         // not just the margin, and only on displays where the fraction does not
         // land on a whole device pixel.
         let mut variant = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
-        variant.effects = vec![crate::scene::paint_data::Effect {
+        variant.effects = vec![crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -720,7 +720,7 @@ mod tests {
     /// A visible `backgroundBlur` effect — the one kind that reads the content
     /// already painted beneath the node rather than the node's own paint.
     fn background_blur(radius: f32) -> crate::scene::paint_data::Effect {
-        crate::scene::paint_data::Effect {
+        crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -837,7 +837,7 @@ mod tests {
         let mut pool = ShapesPool::new();
         let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
         variant.fills = solid_fill(0x33CC66FF);
-        variant.effects = vec![crate::scene::paint_data::Effect {
+        variant.effects = vec![crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,

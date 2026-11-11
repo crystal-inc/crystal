@@ -7,12 +7,12 @@ use super::error::DeltaError;
 use super::reader::{blend_mode, f32_at, u16_at, Cursor};
 use crate::delta::generated_layout_v2::{
     HANDLE_FLAG_IN, HANDLE_FLAG_OUT, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR,
-    PAINT_RADIAL, PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO,
+    PAINT_PROGRAM, PAINT_RADIAL, PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO,
     RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
 };
 use crate::scene::paint_data::{
     EndpointKind, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
-    PathData, PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
+    PathData, PathVertex, PointsData, ProgramUse, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
 };
 use crate::scene::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
 use crate::scene::shape::RadialShapeData;
@@ -36,6 +36,20 @@ pub(super) fn parse_gradient_transform(c: &mut Cursor) -> Result<Option<[f32; 6]
     ]))
 }
 
+/// Program payload (paint, and the effect's trailing section):
+/// wireId u32 + floatCount u16 + pad u16 + floats f32[floatCount].
+fn parse_program_payload(c: &mut Cursor) -> Result<(u32, Box<[f32]>), DeltaError> {
+    let wire_id = c.u32()?;
+    let float_count = c.u16()? as usize;
+    c.skip(2)?; // pad
+    // floatCount is attacker-controlled: never reserve more than the bytes left.
+    let mut knobs = Vec::with_capacity(float_count.min(c.remaining() / 4));
+    for _ in 0..float_count {
+        knobs.push(c.f32()?);
+    }
+    Ok((wire_id, knobs.into_boxed_slice()))
+}
+
 /// Parse one PAINT block (shared by fills + strokes).
 pub(super) fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
     let paint_type = c.u8()?;
@@ -45,6 +59,13 @@ pub(super) fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
     if paint_type == PAINT_IMAGE {
         return Ok(Paint::Image {
             image: parse_image(c)?,
+        });
+    }
+    if paint_type == PAINT_PROGRAM {
+        let (wire_id, knobs) = parse_program_payload(c)?;
+        return Ok(Paint::Program {
+            wire_id,
+            knobs: knobs.into_vec(),
         });
     }
     // Reject an unknown type byte BEFORE consuming the stop list — otherwise
@@ -190,24 +211,40 @@ pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
 }
 
 /// EFFECT (24 B): type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 +
-/// offsetX f32 + offsetY f32 + radius f32 + spread f32.
+/// offsetX f32 + offsetY f32 + radius f32 + spread f32. A program effect
+/// (type 5) is followed by a variable payload: wireId u32 + floatCount u16 +
+/// pad u16 + floats f32[floatCount].
+/// Fixed header of one effect; program effects only add to it.
+const MIN_EFFECT_BYTES: usize = 24;
+
 pub(super) fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
     let count = c.u16()? as usize;
-    let mut effects = Vec::with_capacity(count.min(c.remaining() / 24));
+    let mut effects = Vec::with_capacity(count.min(c.remaining() / MIN_EFFECT_BYTES));
     for _ in 0..count {
         let kind_byte = c.u8()?;
         let kind = EffectKind::from_byte(kind_byte).ok_or(DeltaError::UnknownKind(kind_byte))?;
         let visible = c.u8()? != 0;
         let blend = blend_mode(c.u8()?)?;
         c.skip(1)?; // pad
+        let rgba = c.u32()?;
+        let offset = (c.f32()?, c.f32()?);
+        let radius = c.f32()?;
+        let spread = c.f32()?;
+        let program = if kind == EffectKind::Program {
+            let (wire_id, knobs) = parse_program_payload(c)?;
+            Some(ProgramUse { wire_id, knobs })
+        } else {
+            None
+        };
         effects.push(Effect {
             kind,
             visible,
             blend_mode: blend,
-            rgba: c.u32()?,
-            offset: (c.f32()?, c.f32()?),
-            radius: c.f32()?,
-            spread: c.f32()?,
+            rgba,
+            offset,
+            radius,
+            spread,
+            program,
         });
     }
     Ok(effects)

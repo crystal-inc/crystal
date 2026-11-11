@@ -14,7 +14,7 @@
 //   * `kind` is the lowercase string; enum bytes dump as their wire values.
 
 use crate::delta::generated_layout_v2::{
-    PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR, PAINT_RADIAL, PAINT_SOLID,
+    PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR, PAINT_PROGRAM, PAINT_RADIAL, PAINT_SOLID,
 };
 
 use super::paint_data::{
@@ -120,6 +120,11 @@ fn write_paint(out: &mut String, paint: &Paint) {
             push_u32(out, PAINT_IMAGE as u32);
             out.push_str(",\"image\":");
             write_image(out, image);
+        }
+        Paint::Program { wire_id, knobs } => {
+            push_u32(out, PAINT_PROGRAM as u32);
+            out.push_str(",\"program\":");
+            write_program(out, *wire_id, knobs);
         }
         Paint::Linear {
             stops,
@@ -236,7 +241,25 @@ fn write_effect(out: &mut String, effect: &Effect) {
     push_bits(out, effect.radius);
     out.push_str(",\"spread_bits\":");
     push_bits(out, effect.spread);
+    if let Some(program) = &effect.program {
+        out.push_str(",\"program\":");
+        write_program(out, program.wire_id, &program.knobs);
+    }
     out.push('}');
+}
+
+/// A program use: its interned wire id and the knob floats (as bits).
+fn write_program(out: &mut String, wire_id: u32, knobs: &[f32]) {
+    out.push_str("{\"wire_id\":");
+    push_u32(out, wire_id);
+    out.push_str(",\"knob_bits\":[");
+    for (i, knob) in knobs.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        push_bits(out, *knob);
+    }
+    out.push_str("]}");
 }
 
 fn write_points(out: &mut String, points: &PointsData) {

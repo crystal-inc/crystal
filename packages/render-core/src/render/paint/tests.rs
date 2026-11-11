@@ -495,7 +495,7 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
     // world px → 200.6 × 0.05 ≈ 10 device px ≫ 1 → must NOT be skipped: the
     // shadow is visible even when the body is sub-pixel.
     let mut s = rect(1, 0, 10.0, 10.0, 0.6, 0.6, 0xFF0000FF);
-    s.effects = vec![Effect {
+    s.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -1095,7 +1095,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
     // fusion gate declines it (a fused solid leaf pushes NO layer by design;
     // the layered route remains for stroked/gradient/shadowed casters).
     let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
-    blurred.effects = vec![Effect {
+    blurred.effects = vec![Effect { program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -1120,7 +1120,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
     // (d) FUSED blur: a solid stroke-less leaf — the mask-filter fusion
     // handles it with ZERO save_layers (backlog 19).
     let mut fused = rect(7, 0, 450.0, 0.0, 80.0, 80.0, 0x00FF00FF);
-    fused.effects = vec![Effect {
+    fused.effects = vec![Effect { program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -2851,7 +2851,7 @@ fn build_composite_scene() -> ShapesPool {
         border_contour: None,
     }];
     f.effects = vec![
-        Effect {
+        Effect { program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -2860,7 +2860,7 @@ fn build_composite_scene() -> ShapesPool {
             radius: 0.0,
             spread: 0.0,
         },
-        Effect {
+        Effect { program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -2869,7 +2869,7 @@ fn build_composite_scene() -> ShapesPool {
             radius: 8.0,
             spread: 0.0,
         },
-        Effect {
+        Effect { program: None,
             kind: EffectKind::Blur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -3030,7 +3030,7 @@ fn fast_mode_bake_keeps_drop_shadow() {
     let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
     // Shadow offset (-20, 0), radius 0 (crisp): the shadow is a black band at
     // x ∈ [80, 100], outside the body's left edge (x = 100).
-    r.effects = vec![Effect {
+    r.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -3062,7 +3062,7 @@ fn fast_mode_bake_keeps_drop_shadow() {
 fn fast_mode_bake_keeps_layer_blur() {
     let mut pool = ShapesPool::new();
     let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
-    r.effects = vec![Effect {
+    r.effects = vec![Effect { program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -3237,7 +3237,7 @@ fn variant_snapshot_cancels_root_rotation_at_scaled_padded_bake_origin() {
     let mut variant = frame(10, ROOT_PARENT, 31.0, 27.0, 100.0, 80.0, 0);
     variant.rotation = 37.0;
     variant.fills = solid_fills(0x0000FFFF);
-    variant.effects = vec![Effect {
+    variant.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -4219,7 +4219,7 @@ fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mut
         assert!(surface.read_pixels(&info, &mut bytes, 256 * 4, (0, 0)));
         bytes
     }
-    let effect = |kind, radius| Effect {kind, radius, visible: true,
+    let effect = |kind, radius| Effect { program: None,kind, radius, visible: true,
         blend_mode: BlendMode::Normal, rgba: 0x112233A0, offset: (2.0, 3.0),
         spread: 0.0};
     for (children, leaf) in [(1, false), (2, false), (10000, false), (0, true)] {
@@ -4292,7 +4292,7 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
             pool.upsert(rect(4, 3, 50.0, 32.0, 24.0, 64.0, 0xFF0000FF));
         }
         let mut pane = rect(5, 3, 40.0, 32.0, 48.0, 64.0, 0xFFFFFF33);
-        pane.effects.push(Effect {
+        pane.effects.push(Effect { program: None,
             kind: EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
