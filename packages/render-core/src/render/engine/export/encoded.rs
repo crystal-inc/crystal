@@ -1333,6 +1333,7 @@ impl RenderState {
                     &images,
                     &instances,
                     &text,
+                    &crate::render::programs::NoPrograms,
                     &roots[*painted_roots..end],
                     root_base,
                     *paint_scale,

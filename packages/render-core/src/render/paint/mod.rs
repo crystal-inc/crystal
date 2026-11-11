@@ -1025,6 +1025,9 @@ struct PaintPass<'a> {
     /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER
     /// lays out, it only blits the cached paragraphs (the speed mechanism).
     text_layout: &'a dyn TextLayoutProvider,
+    /// Agent-written program fills (P3): a fill whose paint is a program asks
+    /// this for its node-local shader. `NoPrograms` draws none.
+    programs: &'a dyn crate::render::programs::ProgramProvider,
     /// PATH GEOMETRY LOD (8c.3): the held zoom-band doubled-area threshold for
     /// Visvalingam-Whyatt path simplification. A `Kind::Path` node's FILL
     /// silhouette drops every precomputed-weight vertex below this cutoff (pure

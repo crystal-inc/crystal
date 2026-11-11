@@ -632,6 +632,7 @@ mod tests {
             factor,
             None, // no per-instance overrides
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
         let snap_image = snap_surface.image_snapshot();
         let mut map = std::collections::HashMap::new();
@@ -662,6 +663,7 @@ mod tests {
             &EmptyImageProvider,
             &instances,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
             crate::render::lod::lod_flags_for(vp.scale),
             false, // fast_mode off — full fidelity
@@ -701,6 +703,7 @@ mod tests {
             factor,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
 
         assert_close(
@@ -759,6 +762,7 @@ mod tests {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             crate::render::lod::lod_flags_for(vp.scale),
             false,
             None,
@@ -948,6 +952,7 @@ mod tests {
             factor,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
 
         // Just past the box's right edge, vertically centred — inside the padded
@@ -993,6 +998,7 @@ mod tests {
             factor,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
 
         assert_close(
@@ -1035,6 +1041,7 @@ mod tests {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
             crate::render::lod::lod_flags_for(vp.scale),
             false, // fast_mode off — full fidelity
@@ -1079,6 +1086,7 @@ mod tests {
             factor,
             None, // no per-instance overrides
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
         surf.image_snapshot()
     }

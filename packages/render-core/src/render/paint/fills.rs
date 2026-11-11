@@ -2,13 +2,24 @@
 //! top), geometry from the shared `silhouette`, plus the full-detail body bake
 //! helper for the effect-leaf snapshot cache.
 
-use skia_safe::Canvas;
+use skia_safe::{Canvas, Matrix};
 
 use crate::render::geometry::{body_is_stroke_only, silhouette_lod};
 use crate::render::images::{draw_image_fill, ImageDraw, ImageProvider};
 use crate::render::paints::{apply_user_blend, skia_paint};
+use crate::render::programs::{ProgramFillUse, ProgramProvider};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::shape::Shape;
+
+/// Where a program fill gets its shader: the frame's provider, plus the node's
+/// local → world matrix (the pointer is mapped through its inverse) and the
+/// live world → device factor (`pixelScale` is that times the matrix's scale).
+#[derive(Clone, Copy)]
+pub(super) struct ProgramScope<'a> {
+    pub(super) provider: &'a dyn ProgramProvider,
+    pub(super) world: &'a Matrix,
+    pub(super) factor: f32,
+}
 
 /// Draw every VISIBLE fill of one shape into `canvas` (whose matrix already
 /// carries the tile transform AND the shape's world matrix) in LOCAL space.
@@ -59,6 +70,7 @@ pub(super) fn draw_shape_fills(
     // per-shape save_layer; the effect helper chooses the mask filter while
     // Skia can represent its sigma and an image filter for wider blurs.
     body_fused_blur_sigma: Option<f32>,
+    programs: ProgramScope,
 ) {
     if body_is_stroke_only(&s.kind) {
         return; // stroke-only kinds — see the doc note above
@@ -88,6 +100,32 @@ pub(super) fn draw_shape_fills(
                 fill.blend_mode,
             );
             crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
+            continue;
+        }
+        if let crate::scene::paint_data::Paint::Program { wire_id, knobs } = &fill.paint {
+            // PROGRAM FILL: the node-local shader the program store builds, in
+            // this fill's stack slot. Anything that keeps it from drawing — no
+            // definition yet, a compile failure, a knob count that does not
+            // match — draws nothing here; the fills below still show.
+            let shader = programs.provider.fill_shader(
+                &ProgramFillUse {
+                    node_id: s.id,
+                    wire_id: *wire_id,
+                    knobs,
+                    size: [eff.w, eff.h],
+                    world: programs.world,
+                    factor: programs.factor,
+                },
+                canvas,
+            );
+            if let Some(shader) = shader {
+                let mut paint = skia_safe::Paint::default();
+                paint.set_anti_alias(anti_alias);
+                paint.set_shader(shader);
+                paint.set_alpha_f(fill.opacity.clamp(0.0, 1.0) * world_opacity);
+                apply_user_blend(&mut paint, fill.blend_mode);
+                canvas.draw_path(&path, &paint);
+            }
             continue;
         }
         let mut paint = fill_paint(fill, eff, world_opacity, flatten_gradients, anti_alias);
@@ -225,6 +263,11 @@ mod tests {
             false,
             0.0,
             None,
+            ProgramScope {
+                provider: &crate::render::programs::NoPrograms,
+                world: &Matrix::new_identity(),
+                factor: 1.0,
+            },
         );
 
         // The blender reads dst from the 8-bit framebuffer → quantize it.

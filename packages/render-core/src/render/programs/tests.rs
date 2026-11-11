@@ -474,3 +474,69 @@ fn stateful_fill_samples_the_state_buffer() {
         .unwrap();
     assert!(pixel(&paint_shader(shader, 8, 8), 4, 4).r() > 0);
 }
+
+#[test]
+fn frame_builtins_map_the_pointer_into_node_space_and_scale_pixels() {
+    use super::ProgramFrame;
+    use skia_safe::Matrix;
+    let frame = ProgramFrame {
+        time_s: 1.5,
+        pointer_world: Some([130.0, 70.0]),
+        prev_pointer_world: None,
+        pressed: true,
+        frame: 7,
+    };
+    // A node at (100, 50), drawn at twice its size by its ancestors.
+    let world = Matrix::translate((100.0, 50.0)) * Matrix::scale((2.0, 2.0));
+    let inputs = frame.builtins(&world, [40.0, 20.0], 1.5);
+    assert_eq!(inputs.pointer, Some([15.0, 10.0]));
+    assert_eq!(inputs.prev_pointer, None);
+    assert_eq!(inputs.size, [40.0, 20.0]);
+    assert_eq!(inputs.time_s, 1.5);
+    assert!(inputs.pressed);
+    assert_eq!(inputs.pixel_scale, 3.0, "live factor × ancestor scale");
+
+    // A turn keeps the pixel density.
+    let turned = Matrix::rotate_deg(30.0);
+    assert!((frame.builtins(&turned, [1.0, 1.0], 2.0).pixel_scale - 2.0).abs() < 1e-5);
+}
+
+#[test]
+fn check_usage_refuses_and_reports_once_a_wrong_role_or_knob_count() {
+    let mut store = ProgramStore::default();
+    assert!(
+        !store.check_usage(1, Role::Fill, 0),
+        "unregistered: no draw"
+    );
+    assert!(
+        store.diagnostics().is_empty(),
+        "…and no report: it may still arrive"
+    );
+
+    store
+        .register(
+            1,
+            fill(
+                "uniform float a; half4 main(float2 p) { return half4(a); }",
+                vec![("a", 1)],
+            ),
+        )
+        .unwrap();
+    assert!(store.check_usage(1, Role::Fill, 1));
+    for _ in 0..3 {
+        assert!(!store.check_usage(1, Role::Fill, 2));
+        assert!(!store.check_usage(1, Role::Effect, 1));
+    }
+    let messages: Vec<_> = store
+        .diagnostics()
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        vec![
+            "expected 1 knob floats, got 2",
+            "program is a fill but is used as an effect"
+        ]
+    );
+}
