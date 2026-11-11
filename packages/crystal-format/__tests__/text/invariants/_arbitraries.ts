@@ -1,7 +1,7 @@
 import { fc } from '@fast-check/vitest';
 import { BEHAVIOR_KINDS, createNode, normalizeTransformForWrite, type BehaviorEntry, type BehaviorParam, type BehaviorParamUnit, type NodeComponents, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { createDefaultStroke, solidFill, hexToRgba, type Effect, type RGBA } from '@repo/paint';
+import { createDefaultStroke, solidFill, hexToRgba, type Effect, type Fill, type ProgramInputValue, type RGBA } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { applyPatchToModel } from '../../../src/diff/applyToModel';
 import type { CrystalPatchOp } from '../../../src/diff/patch';
@@ -70,9 +70,22 @@ function isContainer(node: CrystalNode): boolean {
 }
 
 const strokeArb = fc.record({ color: rgba, weight: finite(0, 12), position: fc.constantFrom('inside', 'outside', 'center') as fc.Arbitrary<'inside' | 'outside' | 'center'> });
-const effectArb: fc.Arbitrary<Effect> = fc
+const programInputsArb: fc.Arbitrary<Record<string, ProgramInputValue>> = fc.dictionary(
+  fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_]{0,7}$/),
+  fc.oneof(finite(-100, 100), fc.boolean(), fc.array(finite(0, 1), { minLength: 2, maxLength: 4 })),
+  { maxKeys: 3 },
+);
+const programFillArb: fc.Arbitrary<Fill> = fc
+  .record({ programId: idArb, inputs: programInputsArb, opacity: fc.constantFrom(1, 0.5) })
+  .map(({ programId, inputs, opacity }) => ({ paint: { type: 'program' as const, programId, inputs }, opacity, visible: true }));
+const fillItemArb: fc.Arbitrary<Fill> = fc.oneof({ weight: 4, arbitrary: rgba.map((c) => solidFill(c)) }, { weight: 1, arbitrary: programFillArb });
+const programEffectArb: fc.Arbitrary<Effect> = fc
+  .record({ programId: idArb, inputs: programInputsArb, visible: fc.boolean() })
+  .map(({ programId, inputs, visible }) => ({ type: 'program' as const, programId, inputs, visible }));
+const shadowEffectArb: fc.Arbitrary<Effect> = fc
   .record({ color: rgba, x: finite(-20, 20), y: finite(-20, 20), radius: finite(0, 30), spread: finite(0, 10), type: fc.constantFrom('dropShadow', 'innerShadow') as fc.Arbitrary<'dropShadow' | 'innerShadow'> })
   .map(({ color, x, y, radius, spread, type }) => ({ type, visible: true, color: color as RGBA, offset: { x, y }, radius, spread }));
+const effectArb: fc.Arbitrary<Effect> = fc.oneof({ weight: 4, arbitrary: shadowEffectArb }, { weight: 1, arbitrary: programEffectArb });
 const layoutChildArb = fc.record({
   horizontal: fc.constantFrom('fixed', 'hug', 'fill') as fc.Arbitrary<'fixed' | 'hug' | 'fill'>,
   vertical: fc.constantFrom('fixed', 'hug', 'fill') as fc.Arbitrary<'fixed' | 'hug' | 'fill'>,
@@ -179,7 +192,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
       height: finite(0, 1e4),
       rotation: finite(-360, 360),
       opacity: finite(0, 1),
-      fills: fc.option(fc.array(rgba, { maxLength: 2 }), { nil: undefined }),
+      fills: fc.option(fc.array(fillItemArb, { maxLength: 2 }), { nil: undefined }),
       strokes: fc.option(fc.array(strokeArb, { maxLength: 2 }), { nil: undefined }),
       effects: fc.option(fc.array(effectArb, { minLength: 1, maxLength: 2 }), { nil: undefined }),
       radius: fc.option(fc.oneof(finite(0, 50), fc.tuple(finite(0, 50), finite(0, 50), finite(0, 50), finite(0, 50))), { nil: undefined }),
@@ -195,7 +208,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
     })
     .map(({ x, y, width, height, rotation, opacity, fills, strokes, effects, radius, layoutChild, flexLayout, fit, subPaths, fillRule, ref, behavior }) => {
       const extra: Partial<NodeComponents> = {};
-      if (fills !== undefined) extra.fills = { fills: fills.map((c) => solidFill(c)) };
+      if (fills !== undefined) extra.fills = { fills };
       if (strokes !== undefined) {
         extra.strokes = {
           strokes: strokes.map((s) => ({ ...createDefaultStroke(), paint: { type: 'solid' as const, color: s.color }, weight: uniformValue(s.weight), position: s.position })),
