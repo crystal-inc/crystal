@@ -15,7 +15,7 @@ use skia_safe::{AlphaType, ColorType, ImageInfo};
 /// both sides — the TS parser throws on a buffer shorter than this, and the
 /// round-trip test pins the layout. Fields are ADDED at the END; existing
 /// offsets never move.
-pub const FRAME_METRICS_BYTES: usize = 328;
+pub const FRAME_METRICS_BYTES: usize = 340;
 
 /// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed
 /// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
@@ -135,6 +135,10 @@ pub fn pack_frame_metrics(
     put_u32(out, o, m.housekeeping_us);
     put_u32(out, o, m.staleness_us);
     put_u32(out, o, m.unattributed_frame_us);
+    // AGENT-WRITTEN PROGRAMS, appended at END.
+    put_u32(out, o, m.program_live_visible);
+    put_u32(out, o, m.program_compiles);
+    put_u32(out, o, m.program_effect_bakes);
     debug_assert_eq!(*o, FRAME_METRICS_BYTES);
 }
 
@@ -373,6 +377,9 @@ mod tests {
             housekeeping_us: 44,       // off 316
             staleness_us: 55,          // off 320
             unattributed_frame_us: 66, // off 324
+            program_live_visible: 3,   // off 328
+            program_compiles: 4,       // off 332
+            program_effect_bakes: 5,   // off 336
             ..Default::default()
         };
         let v = VramReport {
@@ -404,5 +411,8 @@ mod tests {
         assert_eq!(u32_at(316), 44, "housekeeping_us @316");
         assert_eq!(u32_at(320), 55, "staleness_us @320");
         assert_eq!(u32_at(324), 66, "unattributed_frame_us @324");
+        assert_eq!(u32_at(328), 3, "program_live_visible @328");
+        assert_eq!(u32_at(332), 4, "program_compiles @332");
+        assert_eq!(u32_at(336), 5, "program_effect_bakes @336");
     }
 }

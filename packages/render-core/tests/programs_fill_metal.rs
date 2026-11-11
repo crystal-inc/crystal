@@ -367,7 +367,10 @@ fn a_bulk_reusing_an_id_starts_its_state_from_the_first_frame() {
         0,
         "a bulk releases every state"
     );
-    settle(&mut state);
+    // One frame: a state pass is live, so every later frame steps it again
+    // (past its first frame); the first frame after the bulk must show
+    // `firstFrame`.
+    assert_eq!(state.render(1000.0, &InstantClock::new()), FrameType::Full);
     assert_eq!(
         pixel(&mut state, 230, 70),
         [255, 0, 0, 255],
