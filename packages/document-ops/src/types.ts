@@ -28,7 +28,8 @@ export type JsonValue =
 /**
  * Entity kinds. A node lives under a node or a page; a page under a page group
  * (or the root); a token in a token set; a theme in a theme group. `meta` holds
- * document-level settings (one entity, id `meta`, in converted documents).
+ * document-level settings (one entity, id `meta`, in converted documents); a
+ * program is a file-level program definition (name, role, source, inputs).
  *
  * Every kind is its own id space — an entity is addressed by `(kind, id)`, as
  * the Yjs document already does (a Token Set and a Token Theme routinely share
@@ -43,6 +44,9 @@ export const ENTITY_KINDS = [
   'theme',
   'themeGroup',
   'meta',
+  // Appended last: a snapshot encodes a kind as its index here, so existing
+  // kinds must keep theirs.
+  'program',
 ] as const;
 
 export type EntityKind = (typeof ENTITY_KINDS)[number];

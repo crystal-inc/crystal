@@ -54,6 +54,7 @@ export const OWNER_RULES: { readonly [K in EntityKind]: OwnerRule | null } = {
   tokenSet: null,
   themeGroup: null,
   meta: null,
+  program: null,
 };
 
 /** Properties `create` must supply beyond the owner reference, with their JSON type. */
@@ -66,4 +67,9 @@ export const REQUIRED_PROPS: { readonly [K in EntityKind]: readonly (readonly [s
   tokenSet: [],
   themeGroup: [],
   meta: [],
+  program: [
+    ['name', 'string'],
+    ['role', 'string'],
+    ['source', 'string'],
+  ],
 };
