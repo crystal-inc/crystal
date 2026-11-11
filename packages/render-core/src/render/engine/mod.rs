@@ -543,6 +543,12 @@ pub struct RenderState {
     export_queue: export::queue::ExportQueue<export::ExportJob>,
     /// Persistent vector-PDF work, driven by the same host pump as raster export.
     pdf_export_queue: export::PdfExportQueue,
+    /// Agent-written SkSL programs: compiled definitions, per-node state
+    /// buffers and diagnostics. Its GPU-backed state belongs to this context,
+    /// so it is dropped and rebuilt with the state on a context restore
+    /// (`reinit_gl` replaces the whole `RenderState`), after which the host
+    /// re-registers every definition.
+    programs: crate::render::programs::ProgramStore,
 }
 
 /// Add every active translated subtree to an indexed candidate set. Gesture
@@ -699,6 +705,7 @@ impl RenderState {
             variant_refs_dirty: true,
             export_queue: export::queue::ExportQueue::new(),
             pdf_export_queue: export::PdfExportQueue::new(),
+            programs: crate::render::programs::ProgramStore::default(),
         }
     }
 }
@@ -831,6 +838,15 @@ impl RenderState {
     #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub(crate) fn effect_budget(&self) -> VramBudget {
         self.budget
+    }
+
+    /// The renderer's program store (definitions, state, diagnostics).
+    pub fn programs(&self) -> &crate::render::programs::ProgramStore {
+        &self.programs
+    }
+
+    pub fn programs_mut(&mut self) -> &mut crate::render::programs::ProgramStore {
+        &mut self.programs
     }
 
     /// Renderer-owned external GPU textures, including submitted uses that have

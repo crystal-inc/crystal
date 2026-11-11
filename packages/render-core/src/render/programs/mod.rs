@@ -1,0 +1,147 @@
+//! Agent-written SkSL programs painted as node fills and effects.
+//!
+//! A program DEFINITION arrives once per document id (the wire id) and is
+//! compiled once per distinct source; a node USES it with a flat list of knob
+//! floats that become uniforms, so moving a knob never recompiles. A fill may
+//! carry one state pass: a ping-pong buffer per node that the pass advances
+//! once per frame and the fill samples as `state`.
+//!
+//! The engine declares the built-in uniforms and children (the shared contract,
+//! `docs/superpowers/plans/2026-11-12-programs-contract.md`); authors never
+//! declare them. Everything a program does wrong — a compile error, a shader
+//! that cannot be built, a knob of the wrong size — is a [`ProgramDiagnostic`]
+//! and draws nothing; the canvas never stops.
+
+mod store;
+
+pub use store::ProgramStore;
+
+/// Longest UTF-8 source (main or pass) a definition may carry.
+pub const MAX_SOURCE_BYTES: usize = 16_384;
+/// Most knobs a definition may declare.
+pub const MAX_INPUTS: usize = 16;
+/// Furthest an effect may paint outside its box, in layer units.
+pub const MAX_BLEED: f32 = 512.0;
+/// Longest side of a state buffer, in pixels.
+pub const MAX_STATE_SIDE: i32 = 2048;
+/// How many diagnostics the store keeps (the newest win).
+pub const MAX_DIAGNOSTICS: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Fill,
+    Effect,
+}
+
+/// A fill's state pass: it reads its own previous output (`prev`) each frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PassDef {
+    pub source: String,
+    /// Buffer pixels per layer unit, in (0, 1].
+    pub resolution_scale: f32,
+}
+
+/// One registered program, as decoded from the registration channel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramDef {
+    pub role: Role,
+    pub source: String,
+    /// The knobs in wire order: uniform name and how many floats it takes.
+    pub inputs: Vec<(String, u8)>,
+    /// Fill only.
+    pub pass: Option<PassDef>,
+    /// Effect only: layer units the output may reach outside the box.
+    pub bleed: f32,
+}
+
+/// What the engine hands every program, in the node's local space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BuiltinInputs {
+    pub time_s: f32,
+    pub size: [f32; 2],
+    pub pointer: Option<[f32; 2]>,
+    pub prev_pointer: Option<[f32; 2]>,
+    pub pressed: bool,
+    pub pixel_scale: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramDiagnostic {
+    pub wire_id: u32,
+    pub message: String,
+}
+
+/// Uniform names the engine declares in every program.
+pub(crate) const BUILTIN_NAMES: [&str; 7] = [
+    "time",
+    "size",
+    "pointer",
+    "prevPointer",
+    "pointerInside",
+    "pointerPressed",
+    "pixelScale",
+];
+
+/// Built-ins that make a program change without any edit.
+const LIVE_NAMES: [&str; 5] = [
+    "time",
+    "pointer",
+    "prevPointer",
+    "pointerInside",
+    "pointerPressed",
+];
+
+// Each skeleton is ONE line with no trailing newline, so the author's first
+// line shares its line and compile errors report the author's own line numbers.
+const BUILTINS: &str = "uniform float time; uniform float2 size; uniform float2 pointer; uniform float2 prevPointer; uniform float pointerInside; uniform float pointerPressed; uniform float pixelScale; ";
+const EFFECT_CHILD: &str = "uniform shader content; ";
+const STATE_CHILD: &str = "uniform shader state; uniform float2 bufSize; ";
+const PASS_CHILD: &str = "uniform shader prev; uniform float2 bufSize; uniform float firstFrame; ";
+
+/// What a compiled source is: which declarations the engine prepends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Skeleton {
+    Fill,
+    StatefulFill,
+    Effect,
+    Pass,
+}
+
+impl Skeleton {
+    /// Engine-owned names besides [`BUILTIN_NAMES`] this skeleton declares.
+    pub(crate) fn extra_names(self) -> &'static [&'static str] {
+        match self {
+            Skeleton::Fill => &[],
+            Skeleton::StatefulFill => &["state", "bufSize"],
+            Skeleton::Effect => &["content"],
+            Skeleton::Pass => &["prev", "bufSize", "firstFrame"],
+        }
+    }
+
+    /// The source the engine compiles: built-ins, its children, then the author's.
+    pub(crate) fn wrap(self, source: &str) -> String {
+        let extra = match self {
+            Skeleton::Fill => "",
+            Skeleton::StatefulFill => STATE_CHILD,
+            Skeleton::Effect => EFFECT_CHILD,
+            Skeleton::Pass => PASS_CHILD,
+        };
+        format!("{BUILTINS}{extra}{source}")
+    }
+}
+
+/// Whether `source` names any built-in that changes without an edit.
+pub(crate) fn reads_live_builtin(source: &str) -> bool {
+    LIVE_NAMES.iter().any(|name| reads_identifier(source, name))
+}
+
+fn reads_identifier(source: &str, ident: &str) -> bool {
+    let boundary = |c: Option<char>| c.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+    source.match_indices(ident).any(|(i, _)| {
+        boundary(source[..i].chars().next_back())
+            && boundary(source[i + ident.len()..].chars().next())
+    })
+}
+
+#[cfg(test)]
+mod tests;
