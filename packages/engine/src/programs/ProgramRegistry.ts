@@ -106,11 +106,18 @@ export class YjsProgramRegistry implements ProgramRegistry {
     (changedIds: readonly string[]) => void
   >();
 
+  private readonly ydoc: Y.Doc;
+  private readonly root: Y.Map<Y.Map<unknown>>;
+  private readonly origin: unknown;
+
   constructor(
-    private readonly ydoc: Y.Doc,
-    private readonly root: Y.Map<Y.Map<unknown>>,
-    private readonly origin: unknown,
+    ydoc: Y.Doc,
+    root: Y.Map<Y.Map<unknown>>,
+    origin: unknown,
   ) {
+    this.ydoc = ydoc;
+    this.root = root;
+    this.origin = origin;
     root.observeDeep(this.observe);
   }
 

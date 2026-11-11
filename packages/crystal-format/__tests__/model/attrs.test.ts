@@ -526,7 +526,7 @@ describe('componentsFromAttrs', () => {
 
   it('rejects a program fill with a bad input value or an extra key', () => {
     const attempt = (paint: unknown) =>
-      componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, fill: [{ paint, opacity: 1, visible: true }] }, null).diagnostics.length;
+      componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, fill: [{ paint, opacity: 1, visible: true }] as never }, null).diagnostics.length;
     expect(attempt({ type: 'program', programId: 'p', inputs: { a: 'x' } })).toBe(1);
     expect(attempt({ type: 'program', programId: 'p', inputs: { a: [1] } })).toBe(1);
     expect(attempt({ type: 'program', programId: 'p', inputs: { a: [1, 2, 3, 4, 5] } })).toBe(1);
