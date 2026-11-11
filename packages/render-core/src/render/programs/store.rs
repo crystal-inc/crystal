@@ -1,0 +1,496 @@
+//! [`ProgramStore`]: the registered program definitions, their compiled
+//! effects (cached by source), the per-node state buffers and the diagnostics.
+//! A plain struct owned by `RenderState`; nothing here is thread-local.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+
+use skia_safe::runtime_effect::ChildPtr;
+use skia_safe::{
+    shaders, BlendMode, Color, Data, FilterMode, Image, MipmapMode, Paint, RuntimeEffect,
+    SamplingOptions, Shader, Surface, TileMode,
+};
+
+use super::{
+    reads_live_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role, Skeleton,
+    BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_INPUTS, MAX_SOURCE_BYTES, MAX_STATE_SIDE,
+};
+
+/// Where `pointer` / `prevPointer` read when there is no pointer: far outside
+/// any layer, so a distance test never fires.
+const NO_POINTER: [f32; 2] = [-1.0e6, -1.0e6];
+
+/// One compiled source and the skeleton it was compiled under.
+struct Compiled {
+    effect: RuntimeEffect,
+    /// The wrapped source; the compile cache key, kept so unreferenced
+    /// entries can be pruned.
+    full: String,
+}
+
+struct Registered {
+    role: Role,
+    main: Compiled,
+    pass: Option<(Compiled, f32)>,
+    inputs: Vec<(String, u8)>,
+    /// Total knob floats a usage must supply (the sum of `inputs` counts).
+    knob_len: usize,
+    live: bool,
+    /// Identity of what the state buffers hold: a change of either source
+    /// restarts every node's state.
+    state_key: u64,
+}
+
+struct NodeState {
+    wire_id: u32,
+    state_key: u64,
+    buffers: [Surface; 2],
+    front: usize,
+    dims: (i32, i32),
+    /// The layer size the buffers were allocated for (a resize restarts the
+    /// state even when the capped buffer dims do not change).
+    layer_size: [f32; 2],
+    last_frame: u64,
+    current: Image,
+}
+
+#[derive(Default)]
+pub struct ProgramStore {
+    /// Compiled effects by wrapped source; only sources some registered
+    /// definition uses are kept.
+    cache: HashMap<String, RuntimeEffect>,
+    programs: HashMap<u32, Registered>,
+    states: HashMap<u32, NodeState>,
+    diagnostics: Vec<ProgramDiagnostic>,
+    compiles: u64,
+}
+
+impl ProgramStore {
+    /// Register (or replace) the definition behind `wire_id`. A definition that
+    /// breaks a limit, fails to compile or cannot build a shader is refused:
+    /// the reason is returned and recorded as a diagnostic, and nothing stays
+    /// attached to `wire_id`.
+    pub fn register(&mut self, wire_id: u32, def: ProgramDef) -> Result<(), String> {
+        self.programs.remove(&wire_id);
+        let result = self.prepare(&def);
+        let outcome = match result {
+            Ok(registered) => {
+                self.programs.insert(wire_id, registered);
+                Ok(())
+            }
+            Err(message) => {
+                self.drop_states_of(wire_id);
+                self.record(wire_id, message.clone());
+                Err(message)
+            }
+        };
+        self.prune_cache();
+        outcome
+    }
+
+    pub fn unregister(&mut self, wire_id: u32) {
+        self.programs.remove(&wire_id);
+        self.drop_states_of(wire_id);
+        self.prune_cache();
+    }
+
+    /// The fill program's shader in node-local units, or `None` when there is
+    /// nothing to draw (unknown id, not a fill, wrong knob count, or a stateful
+    /// fill without its `state`).
+    pub fn fill_shader(
+        &self,
+        wire_id: u32,
+        knobs: &[f32],
+        inputs: &BuiltinInputs,
+        state: Option<&Image>,
+    ) -> Option<Shader> {
+        let program = self.usable(wire_id, Role::Fill, knobs)?;
+        let mut values = builtin_values(inputs);
+        let mut children = Vec::new();
+        if program.pass.is_some() {
+            let state = state?;
+            values.push(("bufSize", vec![state.width() as f32, state.height() as f32]));
+            let sampling = SamplingOptions::new(FilterMode::Linear, MipmapMode::None);
+            children.push(ChildPtr::Shader(state.to_shader(
+                (TileMode::Clamp, TileMode::Clamp),
+                sampling,
+                None,
+            )?));
+        }
+        let uniforms = pack_uniforms(&program.main.effect, &values, &program.inputs, knobs);
+        program.main.effect.make_shader(uniforms, &children, None)
+    }
+
+    /// The effect program's shader in node-local units, sampling `content`
+    /// (the node's rendered subtree) through its `content` child.
+    pub fn effect_shader(
+        &self,
+        wire_id: u32,
+        knobs: &[f32],
+        inputs: &BuiltinInputs,
+        content: Shader,
+    ) -> Option<Shader> {
+        let program = self.usable(wire_id, Role::Effect, knobs)?;
+        let values = builtin_values(inputs);
+        let uniforms = pack_uniforms(&program.main.effect, &values, &program.inputs, knobs);
+        program
+            .main
+            .effect
+            .make_shader(uniforms, &[ChildPtr::Shader(content)], None)
+    }
+
+    /// Advance `node_id`'s state for `frame` and return it — once per frame,
+    /// however many tiles ask. The buffers are (re)allocated through `alloc`,
+    /// and the state restarts, when the source, the layer size or the buffer
+    /// dims change.
+    pub fn step_state(
+        &mut self,
+        node_id: u32,
+        wire_id: u32,
+        knobs: &[f32],
+        inputs: &BuiltinInputs,
+        frame: u64,
+        alloc: &mut dyn FnMut(i32, i32) -> Option<Surface>,
+    ) -> Option<Image> {
+        let program = self.programs.get(&wire_id)?;
+        let (pass, scale) = program.pass.as_ref()?;
+        if knobs.len() != program.knob_len {
+            let message = format!(
+                "expected {} knob floats, got {}",
+                program.knob_len,
+                knobs.len()
+            );
+            self.record(wire_id, message);
+            return None;
+        }
+        let state_key = program.state_key;
+        let side = |v: f32| {
+            let px = (v * scale).round();
+            if px.is_finite() {
+                (px as i32).clamp(1, MAX_STATE_SIDE)
+            } else {
+                1
+            }
+        };
+        let dims = (side(inputs.size[0]), side(inputs.size[1]));
+
+        let reuse = self.states.get(&node_id).filter(|s| {
+            s.wire_id == wire_id
+                && s.state_key == state_key
+                && s.dims == dims
+                && s.layer_size == inputs.size
+        });
+        if let Some(state) = reuse {
+            if state.last_frame == frame {
+                return Some(state.current.clone());
+            }
+        }
+        let first = reuse.is_none();
+        if first {
+            self.states.remove(&node_id);
+            let mut a = alloc(dims.0, dims.1)?;
+            let mut b = alloc(dims.0, dims.1)?;
+            a.canvas().clear(Color::TRANSPARENT);
+            b.canvas().clear(Color::TRANSPARENT);
+            let current = a.image_snapshot();
+            self.states.insert(
+                node_id,
+                NodeState {
+                    wire_id,
+                    state_key,
+                    buffers: [a, b],
+                    front: 0,
+                    dims,
+                    layer_size: inputs.size,
+                    last_frame: frame,
+                    current,
+                },
+            );
+        }
+
+        let mut values = builtin_values(inputs);
+        values.push(("bufSize", vec![dims.0 as f32, dims.1 as f32]));
+        values.push(("firstFrame", vec![if first { 1.0 } else { 0.0 }]));
+        let uniforms = pack_uniforms(&pass.effect, &values, &program.inputs, knobs);
+
+        let state = self.states.get_mut(&node_id).expect("allocated above");
+        let prev = state.buffers[state.front].image_snapshot().to_shader(
+            (TileMode::Clamp, TileMode::Clamp),
+            SamplingOptions::default(),
+            None,
+        )?;
+        let Some(shader) = pass
+            .effect
+            .make_shader(uniforms, &[ChildPtr::Shader(prev)], None)
+        else {
+            self.record(wire_id, "state pass: shader build failed".into());
+            return None;
+        };
+        let back = 1 - state.front;
+        let mut paint = Paint::default();
+        paint.set_shader(shader);
+        paint.set_blend_mode(BlendMode::Src);
+        state.buffers[back].canvas().draw_paint(&paint);
+        state.front = back;
+        state.current = state.buffers[back].image_snapshot();
+        state.last_frame = frame;
+        Some(state.current.clone())
+    }
+
+    pub fn drop_node_state(&mut self, node_id: u32) {
+        self.states.remove(&node_id);
+    }
+
+    /// Whether the program changes without an edit because it reads the
+    /// clock or the pointer.
+    pub fn reads_time_or_pointer(&self, wire_id: u32) -> bool {
+        self.programs.get(&wire_id).is_some_and(|p| p.live)
+    }
+
+    /// What went wrong, oldest first; at most [`MAX_DIAGNOSTICS`], the newest win.
+    pub fn diagnostics(&self) -> &[ProgramDiagnostic] {
+        &self.diagnostics
+    }
+
+    /// How many sources have been compiled (cache misses) over the store's life.
+    pub fn compile_count(&self) -> u64 {
+        self.compiles
+    }
+
+    #[cfg(test)]
+    pub(crate) fn state_node_count(&self) -> usize {
+        self.states.len()
+    }
+
+    fn usable(&self, wire_id: u32, role: Role, knobs: &[f32]) -> Option<&Registered> {
+        self.programs
+            .get(&wire_id)
+            .filter(|p| p.role == role && knobs.len() == p.knob_len)
+    }
+
+    fn prepare(&mut self, def: &ProgramDef) -> Result<Registered, String> {
+        validate_limits(def)?;
+        let main_skeleton = match (def.role, &def.pass) {
+            (Role::Effect, _) => Skeleton::Effect,
+            (Role::Fill, Some(_)) => Skeleton::StatefulFill,
+            (Role::Fill, None) => Skeleton::Fill,
+        };
+        let main = self
+            .compile(main_skeleton, &def.source)
+            .map_err(|e| format!("compile error: {e}"))?;
+        let pass = match &def.pass {
+            Some(pass) => Some((
+                self.compile(Skeleton::Pass, &pass.source)
+                    .map_err(|e| format!("state pass compile error: {e}"))?,
+                pass.resolution_scale,
+            )),
+            None => None,
+        };
+
+        let mut effects: Vec<(&str, Skeleton, &RuntimeEffect)> =
+            vec![("", main_skeleton, &main.effect)];
+        if let Some((pass, _)) = &pass {
+            effects.push(("state pass: ", Skeleton::Pass, &pass.effect));
+        }
+        for (name, count) in &def.inputs {
+            let mut found = false;
+            for (_, _, effect) in &effects {
+                if let Some(uniform) = effect.uniforms().iter().find(|u| u.name() == name) {
+                    found = true;
+                    let floats = uniform.size_in_bytes() / 4;
+                    if floats != *count as usize {
+                        return Err(format!(
+                            "knob \"{name}\" has {count} floats but its uniform takes {floats}"
+                        ));
+                    }
+                }
+            }
+            if !found {
+                return Err(format!("knob \"{name}\" has no matching uniform"));
+            }
+        }
+        for (label, skeleton, effect) in &effects {
+            let children: Vec<ChildPtr> = (0..skeleton
+                .extra_names()
+                .iter()
+                .filter(|n| is_child(n))
+                .count())
+                .map(|_| ChildPtr::Shader(shaders::empty()))
+                .collect();
+            let zeros = Data::new_copy(&vec![0u8; effect.uniform_size()]);
+            if effect.make_shader(zeros, &children, None).is_none() {
+                return Err(format!(
+                    "{label}shader build failed (a program may not declare its own children)"
+                ));
+            }
+        }
+
+        let live = reads_live_builtin(&def.source)
+            || def
+                .pass
+                .as_ref()
+                .is_some_and(|p| reads_live_builtin(&p.source));
+        let mut hasher = DefaultHasher::new();
+        main.full.hash(&mut hasher);
+        if let Some((pass, _)) = &pass {
+            pass.full.hash(&mut hasher);
+        }
+        Ok(Registered {
+            role: def.role,
+            main,
+            pass,
+            knob_len: def.inputs.iter().map(|(_, c)| *c as usize).sum(),
+            inputs: def.inputs.clone(),
+            live,
+            state_key: hasher.finish(),
+        })
+    }
+
+    fn compile(&mut self, skeleton: Skeleton, source: &str) -> Result<Compiled, String> {
+        let full = skeleton.wrap(source);
+        if let Some(effect) = self.cache.get(&full) {
+            return Ok(Compiled {
+                effect: effect.clone(),
+                full,
+            });
+        }
+        let effect = RuntimeEffect::make_for_shader(&full, None)?;
+        self.compiles += 1;
+        self.cache.insert(full.clone(), effect.clone());
+        Ok(Compiled { effect, full })
+    }
+
+    /// Drop compiled effects no registered definition uses.
+    fn prune_cache(&mut self) {
+        let used: HashSet<&str> = self
+            .programs
+            .values()
+            .flat_map(|p| std::iter::once(&p.main).chain(p.pass.as_ref().map(|(c, _)| c)))
+            .map(|c| c.full.as_str())
+            .collect();
+        self.cache.retain(|full, _| used.contains(full.as_str()));
+    }
+
+    fn drop_states_of(&mut self, wire_id: u32) {
+        self.states.retain(|_, s| s.wire_id != wire_id);
+    }
+
+    fn record(&mut self, wire_id: u32, message: String) {
+        let diagnostic = ProgramDiagnostic { wire_id, message };
+        // A failure that repeats every frame is reported once while it stands.
+        if self.diagnostics.contains(&diagnostic) {
+            return;
+        }
+        if self.diagnostics.len() >= MAX_DIAGNOSTICS {
+            self.diagnostics.remove(0);
+        }
+        self.diagnostics.push(diagnostic);
+    }
+}
+
+fn is_child(name: &str) -> bool {
+    matches!(name, "content" | "state" | "prev")
+}
+
+fn validate_limits(def: &ProgramDef) -> Result<(), String> {
+    if def.source.len() > MAX_SOURCE_BYTES {
+        return Err(format!(
+            "source is {} bytes (max {MAX_SOURCE_BYTES})",
+            def.source.len()
+        ));
+    }
+    if def.inputs.len() > MAX_INPUTS {
+        return Err(format!("{} knobs (max {MAX_INPUTS})", def.inputs.len()));
+    }
+    if !(def.bleed.is_finite() && (0.0..=MAX_BLEED).contains(&def.bleed)) {
+        return Err(format!("bleed {} is outside 0..={MAX_BLEED}", def.bleed));
+    }
+    if let Some(pass) = &def.pass {
+        if def.role != Role::Fill {
+            return Err("only a fill may carry a state pass".into());
+        }
+        if pass.source.len() > MAX_SOURCE_BYTES {
+            return Err(format!(
+                "state pass source is {} bytes (max {MAX_SOURCE_BYTES})",
+                pass.source.len()
+            ));
+        }
+        let scale = pass.resolution_scale;
+        if !(scale.is_finite() && scale > 0.0 && scale <= 1.0) {
+            return Err(format!(
+                "state pass resolution scale {scale} is outside (0, 1]"
+            ));
+        }
+    }
+    let mut seen = HashSet::new();
+    for (name, count) in &def.inputs {
+        if !(1..=4).contains(count) {
+            return Err(format!("knob \"{name}\" has {count} floats (1..=4)"));
+        }
+        if BUILTIN_NAMES.contains(&name.as_str())
+            || [Skeleton::StatefulFill, Skeleton::Effect, Skeleton::Pass]
+                .iter()
+                .any(|s| s.extra_names().contains(&name.as_str()))
+        {
+            return Err(format!("knob \"{name}\" shadows an engine built-in"));
+        }
+        if !seen.insert(name.as_str()) {
+            return Err(format!("knob \"{name}\" is declared twice"));
+        }
+    }
+    Ok(())
+}
+
+fn builtin_values(inputs: &BuiltinInputs) -> Vec<(&'static str, Vec<f32>)> {
+    let inside = inputs
+        .pointer
+        .is_some_and(|[x, y]| x >= 0.0 && y >= 0.0 && x <= inputs.size[0] && y <= inputs.size[1]);
+    vec![
+        ("time", vec![inputs.time_s]),
+        ("size", inputs.size.to_vec()),
+        ("pointer", inputs.pointer.unwrap_or(NO_POINTER).to_vec()),
+        (
+            "prevPointer",
+            inputs.prev_pointer.unwrap_or(NO_POINTER).to_vec(),
+        ),
+        ("pointerInside", vec![if inside { 1.0 } else { 0.0 }]),
+        (
+            "pointerPressed",
+            vec![if inputs.pressed { 1.0 } else { 0.0 }],
+        ),
+        ("pixelScale", vec![inputs.pixel_scale]),
+    ]
+}
+
+/// Pack the effect's uniform block: engine values by name, then the knob
+/// floats mapped onto `inputs` in order. A name the effect does not declare is
+/// skipped; anything left unwritten is zero. Sizes were checked at
+/// registration, so a value never spills past its uniform.
+fn pack_uniforms(
+    effect: &RuntimeEffect,
+    engine: &[(&str, Vec<f32>)],
+    inputs: &[(String, u8)],
+    knobs: &[f32],
+) -> Data {
+    let mut bytes = vec![0u8; effect.uniform_size()];
+    let mut write = |name: &str, values: &[f32]| {
+        if let Some(uniform) = effect.uniforms().iter().find(|u| u.name() == name) {
+            let floats = uniform.size_in_bytes() / 4;
+            for (i, f) in values.iter().take(floats).enumerate() {
+                let at = uniform.offset() + i * 4;
+                bytes[at..at + 4].copy_from_slice(&f.to_le_bytes());
+            }
+        }
+    };
+    for (name, values) in engine {
+        write(name, values);
+    }
+    let mut at = 0;
+    for (name, count) in inputs {
+        let end = (at + *count as usize).min(knobs.len());
+        write(name, &knobs[at.min(end)..end]);
+        at = end;
+    }
+    Data::new_copy(&bytes)
+}
