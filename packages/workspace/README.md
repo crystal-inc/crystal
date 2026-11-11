@@ -159,7 +159,8 @@ ydoc
 ├── themes             Y.Map<themeId, Y.Map>    — Token Themes with `tokenSetStatuses`
 ├── themeGroups        Y.Map<themeGroupId, Y.Map> — Token Theme Groups with `themeIds`
 ├── activeThemes       Y.Map<themeGroupId, themeId> — shared Token Theme context
-└── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
+├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
+└── programs           Y.Map<programId, Y.Map> — program definitions (name, role, source, inputs, pass?, bleed?), `doc.programs`
 ```
 
 This view's text-editing target is NOT in the Y.Doc. `doc.setLocalEditingNodeId(...)` inside `doc.atomic('Enter editing' / 'Exit editing', …)` records it as a local history effect (`Undo.recordLocalEffect`) on that action's undo entry — minting the entry when the action writes nothing else — so undo/redo restore it while the document stays untouched. Older documents may still carry a legacy `editingSessions` root; it stays in `KNOWN_ROOTS` (hydration and raw-update protection accept it) and is otherwise ignored.
