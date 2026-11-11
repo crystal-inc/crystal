@@ -313,6 +313,7 @@ fn assert_required_paint_keys(state: &RenderState) {
             &providers::DecodedAssets(&state.assets),
             &crate::render::instances::EmptyInstanceProvider,
             &layouts,
+            &crate::render::programs::NoPrograms,
             &[*root],
             &skia_safe::Matrix::translate((-shape.x, -shape.y)),
             1.0,

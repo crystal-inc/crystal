@@ -1427,6 +1427,7 @@ fn bake_effect_island_target(
             &images,
             &instances,
             projection,
+            &crate::render::programs::NoPrograms,
             projected_id,
             &geo.base,
             EFFECT_ISLAND_SCALE,

@@ -10,6 +10,7 @@ use skia_safe::{Canvas, Color, Matrix, Rect};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::lod::{path_simplify_threshold, LodFlags};
+use crate::render::programs::ProgramProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::render::viewport::Viewport;
 use crate::scene::modifiers::Modifiers;
@@ -165,6 +166,7 @@ pub fn paint_tile(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     relevant: Option<&HashSet<u32>>,
@@ -181,6 +183,7 @@ pub fn paint_tile(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         relevant,
@@ -207,6 +210,7 @@ pub(crate) fn paint_region(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     relevant: Option<&HashSet<u32>>,
@@ -224,6 +228,7 @@ pub(crate) fn paint_region(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         plan.as_ref(),
@@ -252,6 +257,7 @@ pub(crate) fn paint_region_root_slice(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     plan: Option<&RegionPaintPlan>,
@@ -271,6 +277,7 @@ pub(crate) fn paint_region_root_slice(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         plan,
@@ -294,6 +301,7 @@ pub(crate) fn paint_region_root_slice_with_effects(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     plan: Option<&RegionPaintPlan>,
@@ -315,6 +323,7 @@ pub(crate) fn paint_region_root_slice_with_effects(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         plan,
@@ -338,6 +347,7 @@ fn paint_region_root_slice_inner(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     plan: Option<&RegionPaintPlan>,
@@ -411,6 +421,7 @@ fn paint_region_root_slice_inner(
         instances,
         relevant: plan.map(|plan| &plan.tree),
         text_layout,
+        programs,
         // PATH GEOMETRY LOD (8c.3): derive the world-space doubled-area threshold
         // from the held `simplify_paths` flag + this frame's device factor. 0.0
         // when the flag is off (normal/golden zoom) → the fill silhouette draws
@@ -514,6 +525,7 @@ pub(crate) fn paint_viewport<const CANONICAL: bool>(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
@@ -526,6 +538,7 @@ pub(crate) fn paint_viewport<const CANONICAL: bool>(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         plan,
@@ -544,6 +557,7 @@ pub(crate) fn paint_viewport_revealed(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
@@ -557,6 +571,7 @@ pub(crate) fn paint_viewport_revealed(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         plan,
@@ -566,6 +581,7 @@ pub(crate) fn paint_viewport_revealed(
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_viewport_oracle(
     canvas: &Canvas,
     pool: &ShapesPool,
@@ -574,6 +590,7 @@ pub(crate) fn paint_viewport_oracle(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
@@ -586,6 +603,7 @@ pub(crate) fn paint_viewport_oracle(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         plan,
@@ -603,6 +621,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
@@ -643,6 +662,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
         instances,
         relevant: Some(&plan.tree),
         text_layout,
+        programs,
         path_simplify_area: path_simplify_threshold(lod, factor),
         fast_mode,
         overrides: None,
@@ -708,6 +728,7 @@ pub fn snapshot_variant(
     // (the zero-override / shared-per-variant snapshot, today's behavior).
     overrides: Option<&super::OverrideContext>,
     text_layout: &dyn crate::render::text::TextLayoutProvider,
+    programs: &dyn ProgramProvider,
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
@@ -740,6 +761,7 @@ pub fn snapshot_variant(
         // decides whether a label exists — which is not a decision a cache is
         // allowed to make. The caller lays text out first and passes it here.
         text_layout,
+        programs,
         // A snapshot bakes the variant's full path detail (no geometry LOD) —
         // 0.0 is the identity threshold (8c.3).
         path_simplify_area: 0.0,
@@ -796,6 +818,7 @@ pub fn paint_export_subtree(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     id: u32,
     base: &Matrix,
     factor: f32,
@@ -808,6 +831,7 @@ pub fn paint_export_subtree(
         images,
         instances,
         text_layout,
+        programs,
         id,
         base,
         factor,
@@ -823,6 +847,7 @@ pub fn try_paint_export_subtree(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     id: u32,
     base: &Matrix,
     factor: f32,
@@ -835,6 +860,7 @@ pub fn try_paint_export_subtree(
         images,
         instances,
         text_layout,
+        programs,
         &[id],
         base,
         factor,
@@ -851,6 +877,7 @@ pub fn paint_export_roots(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     roots: &[u32],
     base: &Matrix,
     factor: f32,
@@ -863,6 +890,7 @@ pub fn paint_export_roots(
         images,
         instances,
         text_layout,
+        programs,
         roots,
         base,
         factor,
@@ -878,6 +906,7 @@ pub fn try_paint_export_roots(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     roots: &[u32],
     base: &Matrix,
     factor: f32,
@@ -891,6 +920,7 @@ pub fn try_paint_export_roots(
         images,
         instances,
         text_layout,
+        programs,
         roots,
         base,
         factor,
@@ -918,6 +948,7 @@ pub fn paint_export_root_slice(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     roots: &[u32],
     base: &Matrix,
     factor: f32,
@@ -929,6 +960,7 @@ pub fn paint_export_root_slice(
         images,
         instances,
         text_layout,
+        programs,
         roots,
         base,
         factor,
@@ -943,6 +975,7 @@ pub fn try_paint_export_root_slice(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     roots: &[u32],
     base: &Matrix,
     factor: f32,
@@ -954,6 +987,7 @@ pub fn try_paint_export_root_slice(
         images,
         instances,
         text_layout,
+        programs,
         roots,
         base,
         factor,
@@ -971,6 +1005,7 @@ pub(crate) fn try_paint_layer_blur_source(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     root: u32,
     base: &Matrix,
     factor: f32,
@@ -982,6 +1017,7 @@ pub(crate) fn try_paint_layer_blur_source(
         images,
         instances,
         text_layout,
+        programs,
         &[root],
         base,
         factor,
@@ -997,6 +1033,7 @@ fn try_paint_root_slice_scope(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     roots: &[u32],
     base: &Matrix,
     factor: f32,
@@ -1028,6 +1065,7 @@ fn try_paint_root_slice_scope(
         // LIVE laid-out text (unlike a variant snapshot, which defers text) — an
         // exported subtree's text paints from the warm layout cache.
         text_layout,
+        programs,
         // Full path detail — 0.0 is the identity threshold (no geometry LOD).
         path_simplify_area: 0.0,
         // Always full fidelity — an export is the crisp result, never the fast path.

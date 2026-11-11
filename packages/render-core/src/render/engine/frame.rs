@@ -20,6 +20,7 @@ use super::{
     SETTLE_FRAMES,
 };
 use crate::render::paint::reset_save_layer_count;
+use crate::render::programs::LivePrograms;
 use crate::render::{next_lod_flags, run_frame, Clock, FrameType, Viewport};
 use crate::tiles::grid::Tile;
 use crate::tiles::pending::{PendingTiles, TileBatch};
@@ -692,6 +693,7 @@ impl RenderState {
             && state.resource_needs.complete
             && !state.resource_needs.uploads_pending
             && !state.resource_needs.text.pending();
+        let program_frame = state.program_frame();
         let frame_type = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
@@ -726,6 +728,9 @@ impl RenderState {
             // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
             // text node just above; paint only blits the cached paragraphs).
             let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
+            // The frame's programs: fills read their shaders (and step their
+            // state, once per frame) through this.
+            let programs = LivePrograms::new(&mut state.programs, program_frame);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;
@@ -761,6 +766,7 @@ impl RenderState {
                         &images,
                         &instances,
                         &text_layouts,
+                        &programs,
                         bleed_scratches,
                         lod,
                         fast_mode,
@@ -828,6 +834,7 @@ impl RenderState {
                             &images,
                             &instances,
                             &text_layouts,
+                            &programs,
                             bleed_scratches,
                             lod,
                             fast_mode,
@@ -901,6 +908,7 @@ impl RenderState {
                     &images,
                     &instances,
                     &text_layouts,
+                    &programs,
                     lod,
                 );
                 crate::metrics::with_metrics(|m| {

@@ -335,6 +335,15 @@ impl RenderState {
         super::resource_needs::invalidate_resource_roots(self, users);
     }
 
+    /// What programs read this frame. The frame number advances once per
+    /// `render()`, so a stateful fill steps once however many tiles draw it.
+    pub(crate) fn program_frame(&self) -> crate::render::programs::ProgramFrame {
+        crate::render::programs::ProgramFrame {
+            frame: self.frame_counter,
+            ..Default::default()
+        }
+    }
+
     /// TEST PROBE: the nodes indexed as using program `wire_id`.
     pub fn program_users_of(&self, wire_id: u32) -> Vec<u32> {
         self.program_users.users_of(wire_id)

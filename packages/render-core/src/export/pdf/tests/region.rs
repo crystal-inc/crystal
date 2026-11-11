@@ -173,6 +173,7 @@ fn projected_region_keeps_instance_descendant_blends_at_authored_boundaries() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,

@@ -664,6 +664,7 @@ pub(super) fn snapshot_referenced_variants(
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
         // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`.
+        let program_frame = state.program_frame();
         let RenderState {
             ctx,
             snapshot_pool,
@@ -672,8 +673,12 @@ pub(super) fn snapshot_referenced_variants(
             modifiers,
             text_layout,
             text_override_layout,
+            programs,
             ..
         } = state;
+        // Program fills inside the variant draw as they do on the canvas
+        // (frozen at the bake; live snapshots are a later task).
+        let programs = crate::render::programs::LivePrograms::new(programs, program_frame);
         // The layouts this frame's text pre-pass produced — the same ones a tile
         // paint reads. The pre-pass runs FIRST for exactly this reason.
         let text = TextLayouts(text_layout, text_override_layout);
@@ -706,6 +711,7 @@ pub(super) fn snapshot_referenced_variants(
                     factor,
                     overrides.as_ref(),
                     &text,
+                    &programs,
                 );
                 let snapshot = surface.image_snapshot();
                 crate::metrics::bump_instance_rebakes();

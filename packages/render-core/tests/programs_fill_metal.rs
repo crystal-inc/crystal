@@ -1,0 +1,303 @@
+//! Program fills draw in the tile paint walk: in their fill's stack slot,
+//! through the node's silhouette, with their knobs as uniforms. Anything that
+//! keeps a program from drawing — no definition yet, a compile failure, a knob
+//! count that does not match the definition — draws nothing for that fill and
+//! leaves the other fills painting. A stateful fill steps once per frame
+//! however many tiles draw it.
+#![cfg(all(target_os = "macos", feature = "metal"))]
+
+use render_core::delta::generated_layout_v2::{
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID,
+    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+};
+use render_core::metrics::frame_metrics;
+use render_core::render::programs::{REGISTER_PROGRAM_OK, REGISTER_PROGRAM_REFUSED};
+use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+
+/// Four 512-px tiles in a square.
+const SIZE: i32 = 1024;
+const RED: u32 = 0xFF0000FF;
+const BLUE: u32 = 0x0000FFFF;
+const PROGRAM: u32 = 9;
+
+const GREEN_FILL: &str = "half4 main(float2 p) { return half4(0, 1, 0, 1); }";
+const KNOB_FILL: &str = "uniform half4 color; half4 main(float2 p) { return color; }";
+
+fn make_state() -> RenderState {
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)
+        .expect("real Metal device required");
+    let mut state = RenderState::new(
+        ctx,
+        screen,
+        Viewport {
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        },
+    );
+    render_core::testing::configure_test_background(&mut state);
+    state.set_fast_mode(false);
+    state
+}
+
+enum Fill<'a> {
+    Solid(u32),
+    Program(u32, &'a [f32]),
+}
+
+/// A visible rect at (`x`, `y`) of `w`×`h` with `fills`, bottom to top.
+fn rect(id: u32, (x, y, w, h): (f32, f32, f32, f32), fills: &[Fill]) -> Vec<u8> {
+    let mut sections = Vec::new();
+    sections.extend_from_slice(&(fills.len() as u16).to_le_bytes());
+    for fill in fills {
+        sections.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
+        sections.extend_from_slice(&1.0f32.to_le_bytes());
+        match fill {
+            Fill::Solid(rgba) => {
+                sections.push(PAINT_SOLID);
+                sections.extend_from_slice(&rgba.to_le_bytes());
+            }
+            Fill::Program(wire_id, knobs) => {
+                sections.push(PAINT_PROGRAM);
+                sections.extend_from_slice(&wire_id.to_le_bytes());
+                sections.extend_from_slice(&(knobs.len() as u16).to_le_bytes());
+                sections.extend_from_slice(&0u16.to_le_bytes());
+                for knob in *knobs {
+                    sections.extend_from_slice(&knob.to_le_bytes());
+                }
+            }
+        }
+    }
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+    core[OFFSET_KIND] = KIND_RECT;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
+    let mut record = vec![OP_UPSERT, 0, 0, 0];
+    record.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
+    record.extend_from_slice(&core);
+    record.extend_from_slice(&sections);
+    record
+}
+
+fn delta(bulk: bool, records: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
+    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
+    for record in records {
+        bytes.extend_from_slice(record);
+    }
+    bytes
+}
+
+/// A registration payload (the shared contract's layout) for a fill.
+fn definition(wire_id: u32, source: &str, inputs: &[(&str, u8)], pass: Option<&str>) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&wire_id.to_le_bytes());
+    b.extend_from_slice(&[0, u8::from(pass.is_some()), 0, 0]);
+    b.extend_from_slice(&0.0f32.to_le_bytes());
+    b.extend_from_slice(&(source.len() as u32).to_le_bytes());
+    b.extend_from_slice(source.as_bytes());
+    b.extend_from_slice(&(inputs.len() as u16).to_le_bytes());
+    for (name, floats) in inputs {
+        b.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        b.extend_from_slice(name.as_bytes());
+        b.push(*floats);
+    }
+    if let Some(pass) = pass {
+        b.extend_from_slice(&(pass.len() as u32).to_le_bytes());
+        b.extend_from_slice(pass.as_bytes());
+        b.extend_from_slice(&0.5f32.to_le_bytes());
+    }
+    b
+}
+
+/// Render until nothing is pending; the tiles painted along the way.
+fn settle(state: &mut RenderState) -> u32 {
+    let mut painted = 0;
+    let mut quiet = 0;
+    for _ in 0..80 {
+        let kind = state.render(1000.0, &InstantClock::new());
+        let m = frame_metrics();
+        painted += m.tiles_painted;
+        if kind == FrameType::Full && m.tiles_pending_remaining == 0 && m.blank_visible_tiles == 0 {
+            quiet += 1;
+        } else {
+            quiet = 0;
+        }
+        if quiet == 4 {
+            return painted;
+        }
+    }
+    panic!("scene did not settle");
+}
+
+fn pixel(state: &mut RenderState, x: i32, y: i32) -> [u8; 4] {
+    let px = state.sample_pixels(x, y, 1, 1);
+    [px[0], px[1], px[2], px[3]]
+}
+
+const LEFT: (f32, f32, f32, f32) = (20.0, 40.0, 60.0, 60.0);
+const RIGHT: (f32, f32, f32, f32) = (620.0, 40.0, 60.0, 60.0);
+
+#[test]
+fn program_fill_paints_over_lower_fills_in_stack_order_and_under_higher_ones() {
+    let mut state = make_state();
+    assert_eq!(
+        state.register_program(&definition(PROGRAM, GREEN_FILL, &[], None)),
+        REGISTER_PROGRAM_OK
+    );
+    let records = [
+        // Program above a solid: the program shows.
+        rect(1, LEFT, &[Fill::Solid(RED), Fill::Program(PROGRAM, &[])]),
+        // A solid above the program: the solid shows.
+        rect(2, RIGHT, &[Fill::Program(PROGRAM, &[]), Fill::Solid(BLUE)]),
+    ];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+    settle(&mut state);
+    assert_eq!(pixel(&mut state, 50, 70), [0, 255, 0, 255]);
+    assert_eq!(pixel(&mut state, 650, 70), [0, 0, 255, 255]);
+}
+
+#[test]
+fn an_unregistered_or_failed_program_fill_draws_nothing() {
+    let mut state = make_state();
+    let records = [rect(
+        1,
+        LEFT,
+        &[Fill::Solid(RED), Fill::Program(PROGRAM, &[])],
+    )];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+    settle(&mut state);
+    assert_eq!(pixel(&mut state, 50, 70), [255, 0, 0, 255], "unregistered");
+
+    assert_eq!(
+        state.register_program(&definition(
+            PROGRAM,
+            "half4 main(float2 p) { oops }",
+            &[],
+            None
+        )),
+        REGISTER_PROGRAM_REFUSED
+    );
+    settle(&mut state);
+    assert_eq!(
+        pixel(&mut state, 50, 70),
+        [255, 0, 0, 255],
+        "failed to compile"
+    );
+}
+
+#[test]
+fn knobs_are_uniforms_and_a_knob_count_mismatch_draws_nothing_reported_once() {
+    let mut state = make_state();
+    assert_eq!(
+        state.register_program(&definition(PROGRAM, KNOB_FILL, &[("color", 4)], None)),
+        REGISTER_PROGRAM_OK
+    );
+    let records = |generation: f32| {
+        [
+            // One float short of `color`.
+            rect(
+                1,
+                LEFT,
+                &[
+                    Fill::Solid(RED),
+                    Fill::Program(PROGRAM, &[0.0, 0.0, generation]),
+                ],
+            ),
+            rect(
+                2,
+                RIGHT,
+                &[
+                    Fill::Solid(RED),
+                    Fill::Program(PROGRAM, &[0.0, 0.0, 1.0, 1.0]),
+                ],
+            ),
+        ]
+    };
+    assert_eq!(state.apply_deltas(&delta(true, &records(1.0))), 0);
+    settle(&mut state);
+    assert_eq!(
+        pixel(&mut state, 50, 70),
+        [255, 0, 0, 255],
+        "the short usage draws nothing"
+    );
+    assert_eq!(
+        pixel(&mut state, 650, 70),
+        [0, 0, 255, 255],
+        "the knobs are the colour"
+    );
+
+    // Repaint the faulty node twice more: still one diagnostic.
+    for generation in [0.5, 0.25] {
+        assert_eq!(state.apply_deltas(&delta(false, &records(generation))), 0);
+        assert!(settle(&mut state) >= 1, "the edit repaints");
+    }
+    let reports: Vec<_> = state
+        .programs()
+        .diagnostics()
+        .iter()
+        .filter(|d| d.wire_id == PROGRAM)
+        .map(|d| d.message.clone())
+        .collect();
+    assert_eq!(reports, vec!["expected 4 knob floats, got 3".to_owned()]);
+}
+
+#[test]
+fn stateful_fill_steps_once_per_frame_across_tiles() {
+    let mut state = make_state();
+    assert_eq!(
+        state.register_program(&definition(
+            PROGRAM,
+            "half4 main(float2 p) { return state.eval(p * bufSize / size); }",
+            &[],
+            Some("half4 main(float2 p) { return half4(0, 1, 0, 1); }"),
+        )),
+        REGISTER_PROGRAM_OK
+    );
+    // Straddles the corner shared by all four 512-px tiles.
+    let records = [rect(
+        1,
+        (412.0, 412.0, 200.0, 200.0),
+        &[Fill::Program(PROGRAM, &[])],
+    )];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+
+    let mut frame_with_all_tiles = None;
+    for _ in 0..20 {
+        let before = state.programs().state_step_count();
+        state.render(1000.0, &InstantClock::new());
+        let painted = frame_metrics().tiles_painted;
+        let steps = state.programs().state_step_count() - before;
+        if painted >= 4 {
+            frame_with_all_tiles = Some(steps);
+            break;
+        }
+        assert!(painted == 0 || steps <= 1, "{steps} steps in one frame");
+    }
+    assert_eq!(
+        frame_with_all_tiles,
+        Some(1),
+        "four tiles drew the node in one frame from one state step"
+    );
+    settle(&mut state);
+    for (x, y) in [(450, 450), (570, 450), (450, 570), (570, 570)] {
+        assert_eq!(
+            pixel(&mut state, x, y),
+            [0, 255, 0, 255],
+            "quadrant at {x},{y}"
+        );
+    }
+}
