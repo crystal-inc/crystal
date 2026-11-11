@@ -3,6 +3,7 @@ import { createBackend } from '../engine';
 import { crystalAdapter } from './adapter';
 export { crystalRichNodeToNeutral } from './adapter';
 import type { CrystalSurface } from './surface';
+import type { DegradeSink } from '../../degrade';
 
 /**
  * A {@link HostBackend} that applies the neutral operation stream to crystal's
@@ -13,7 +14,8 @@ import type { CrystalSurface } from './surface';
  * pre-hydration, commit) lives in the shared engine; crystal is exactly ONE
  * adapter module (`./adapter`).
  */
-export const createCrystalBackend = (surface: CrystalSurface): HostBackend => createBackend(crystalAdapter(surface));
+export const createCrystalBackend = (surface: CrystalSurface, onDegrade?: DegradeSink): HostBackend =>
+  createBackend(crystalAdapter(surface, onDegrade));
 export { createCrystalRpcBackend } from './rpc';
 export type { CrystalRpc } from './rpc';
 
