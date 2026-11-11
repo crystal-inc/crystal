@@ -193,9 +193,10 @@ function measurePaint(paint: Paint): number {
     case 'solid':
       return 1 + 4; // paintType + rgba
     case 'program':
-      // Never reaches the wire: collectNodeSections filters program fills and
-      // strokes until the renderer supports them. Sized as the transparent
-      // solid writePaint emits, so a stray one cannot corrupt the layout.
+      // Program paints are filtered where fills/strokes become sections
+      // (withoutProgramItems: node sections, instance overrides, text spans).
+      // A paint that still arrives is sized as the transparent solid
+      // writePaint emits, so it cannot corrupt the layout.
       return 1 + 4;
     case 'image':
       return 1 + measureImageRef(imagePaintWireInput(paint));
@@ -253,8 +254,8 @@ function writePaint(
       view.setUint32(off + 1, packRgbaStraight(paint.color), true);
       return off + 5;
     case 'program':
-      // See measurePaint: filtered upstream; a transparent solid keeps the
-      // wire valid if one ever slips through.
+      // See measurePaint: defensive only; a transparent solid keeps the wire
+      // valid for a program paint no producer filtered.
       view.setUint8(off, PAINT_TYPES.solid);
       view.setUint32(off + 1, 0, true);
       return off + 5;

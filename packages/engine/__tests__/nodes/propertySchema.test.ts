@@ -66,6 +66,31 @@ const fillPaint = {
   itemId: 'fill-1',
   field: 'paint',
 } as const;
+describe('program effect items', () => {
+  const programEffectNode = () =>
+    node({
+      effects: {
+        effects: [
+          { type: 'program', programId: 'p', inputs: {}, visible: true, referenceId: 'fx' },
+        ],
+      },
+    });
+  const field = (name: string) =>
+    ({
+      kind: 'collection-item-field',
+      component: 'effects',
+      itemId: 'fx',
+      field: name,
+    }) as unknown as PropertyTarget;
+
+  it('supports only visible on a program effect, not built-in fields', () => {
+    const targets = [{ target: realTarget, node: programEffectNode() }];
+    expect(resolvePropertyAvailability({ property: field('radius'), targets }).supported).toBe(false);
+    expect(resolvePropertyAvailability({ property: field('color'), targets }).supported).toBe(false);
+    expect(resolvePropertyAvailability({ property: field('visible'), targets }).supported).toBe(true);
+  });
+});
+
 const FLEX_LAYOUT_INSTANCE_AUTHORITY = [
   {
     property: componentFieldTarget('children', ['flexLayout', 'direction']),
