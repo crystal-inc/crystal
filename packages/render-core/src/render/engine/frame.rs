@@ -189,7 +189,7 @@ fn repaint_live_programs(
         |_| false,
     );
     let mut drawers = users;
-    for root in roots {
+    for &root in &roots {
         drawers.extend(state.pool.instances_of(root));
     }
     drawers.sort_unstable();
@@ -244,13 +244,54 @@ fn repaint_live_programs(
         shown += 1;
         tiles.extend(range.tiles());
     }
-    for variant in variants {
+    // A visible drawer renders its variant AND every variant nested in it: an
+    // inline-drawn variant reaches a nested instance's own cached snapshot, so
+    // that one must follow `time` too, even when no instance of it is itself a
+    // visible drawer.
+    for variant in live_variant_closure(&state.pool, variants, &roots) {
         state.snapshot_pool.invalidate_variant(variant);
     }
     for tile in tiles {
         mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
     }
     shown.min(u32::MAX as usize) as u32
+}
+
+/// `seeds` (always kept: an instance may draw a live program through its own
+/// override record whatever its variant holds) and every variant reachable from
+/// them through nested instances that draws a live program (`live_roots`).
+/// Bounded by a
+/// hop cap and a visited set, like every other variant-subtree walk.
+fn live_variant_closure(
+    pool: &crate::scene::shapes_pool::ShapesPool,
+    seeds: std::collections::HashSet<u32>,
+    live_roots: &std::collections::HashSet<u32>,
+) -> std::collections::HashSet<u32> {
+    const MAX_HOPS: usize = 10_000;
+    let mut stack: Vec<u32> = seeds.iter().copied().collect();
+    let mut out = seeds;
+    let mut visited = std::collections::HashSet::new();
+    let mut hops = 0usize;
+    while let Some(id) = stack.pop() {
+        hops += 1;
+        if hops > MAX_HOPS {
+            break;
+        }
+        if !visited.insert(id) {
+            continue;
+        }
+        let Some(shape) = pool.get(id) else {
+            continue;
+        };
+        if live_roots.contains(&id) {
+            out.insert(id);
+        }
+        if let Some(nested) = shape.instance_variant {
+            stack.push(nested);
+        }
+        stack.extend(pool.children_of(id).iter().copied());
+    }
+    out
 }
 
 /// Whether `id` and every ancestor are visible.
