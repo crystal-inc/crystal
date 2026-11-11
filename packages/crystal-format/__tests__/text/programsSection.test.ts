@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgramDefinition } from '@repo/paint';
-import { documentEquals, emptyDocument } from '../../src/model/document';
+import { documentEquals, documentPrograms, emptyDocument } from '../../src/model/document';
 import { programsById } from '../../src/model/programs';
 import type { CrystalDocument } from '../../src/model/types';
 import { parse } from '../../src/text/parse';
@@ -46,7 +46,7 @@ describe('<Programs>', () => {
     expect(parsed.diagnostics).toEqual([]);
     expect(documentEquals(parsed.doc, doc)).toBe(true);
     expect(print(parsed.doc)).toBe(text);
-    expect([...parsed.doc.programs.keys()]).toEqual(['glow', 'line-field']);
+    expect([...documentPrograms(parsed.doc).keys()]).toEqual(['glow', 'line-field']);
   });
 
   it('prints nothing for a document without programs', () => {
@@ -71,7 +71,7 @@ describe('<Programs>', () => {
     const parsed = parse(text, { mode: 'strict' });
     expect(parsed.ok).toBe(false);
     expect(parsed.diagnostics.some((d) => d.code === 'program' && d.nodeId === 'bad' && /min/.test(d.message))).toBe(true);
-    expect(parsed.doc.programs.size).toBe(0);
+    expect(documentPrograms(parsed.doc).size).toBe(0);
   });
 
   it('lenient drops an invalid program with a diagnostic and keeps the valid one', () => {
@@ -86,7 +86,7 @@ describe('<Programs>', () => {
 </Crystal>`;
     const parsed = parse(text, { mode: 'lenient' });
     expect(parsed.ok).toBe(true);
-    expect([...parsed.doc.programs.keys()]).toEqual(['glow']);
+    expect([...documentPrograms(parsed.doc).keys()]).toEqual(['glow']);
     expect(parsed.diagnostics.some((d) => d.code === 'program' && d.nodeId === 'no-source')).toBe(true);
   });
 
@@ -94,21 +94,35 @@ describe('<Programs>', () => {
     const body = '<Source>half4 main(float2 p) { return half4(1); }</Source></Program>';
     const outside = parse(`<Crystal version="1"><Program id="x" name="X" role="fill">${body}<Page id="p" name="P" /></Crystal>`, { mode: 'strict' });
     expect(outside.diagnostics.some((d) => d.code === 'structure')).toBe(true);
-    expect(outside.doc.programs.size).toBe(0);
+    expect(documentPrograms(outside.doc).size).toBe(0);
     const twice = parse(`<Crystal version="1"><Programs><Program id="x" name="X" role="fill">${body}<Program id="x" name="Y" role="fill">${body}</Programs><Page id="p" name="P" /></Crystal>`, { mode: 'lenient' });
     expect(twice.diagnostics.some((d) => d.code === 'duplicate-id')).toBe(true);
-    expect(twice.doc.programs.get('x')?.name).toBe('X');
+    expect(documentPrograms(twice.doc).get('x')?.name).toBe('X');
   });
 
   it('closes a truncated program in lenient mode without throwing', () => {
     const parsed = parse('<Crystal version="1"><Programs><Program id="x" name="X" role="fill"><Source>half4 main(', { mode: 'lenient' });
-    expect(parsed.doc.programs.size).toBe(0);
+    expect(documentPrograms(parsed.doc).size).toBe(0);
     expect(parsed.diagnostics.some((d) => d.code === 'truncated')).toBe(true);
   });
 
   it('accepts a numeric string for bleed and resolutionScale', () => {
     const parsed = parse(`<Crystal version="1"><Programs><Program id="g" name="G" role="effect" bleed="0"><Source>half4 main(float2 p) { return half4(1); }</Source></Program></Programs></Crystal>`, { mode: 'strict' });
     expect(parsed.diagnostics).toEqual([]);
-    expect(parsed.doc.programs.get('g')?.bleed).toBe(0);
+    expect(documentPrograms(parsed.doc).get('g')?.bleed).toBe(0);
+  });
+
+  it('strict rejects unknown attributes on <Program>, <Source> and <Pass>; lenient drops them and keeps the program', () => {
+    const text = `<Crystal version="1"><Programs><Program id="p" name="P" role="fill" color="red"><Source lang="sksl">half4 main(float2 p) { return half4(1); }</Source><Pass resolutionScale={0.5} filter="linear">half4 main(float2 p) { return half4(0); }</Pass></Program></Programs></Crystal>`;
+    const strict = parse(text, { mode: 'strict' });
+    expect(strict.ok).toBe(false);
+    const unknown = (result: typeof strict) => result.diagnostics.filter((d) => d.code === 'unknown-attr').map((d) => [d.nodeId, d.attr]);
+    expect(unknown(strict)).toEqual([['p', 'color'], ['p', 'lang'], ['p', 'filter']]);
+    const lenient = parse(text, { mode: 'lenient' });
+    expect(unknown(lenient)).toEqual([['p', 'color'], ['p', 'lang'], ['p', 'filter']]);
+    expect(documentPrograms(lenient.doc).get('p')).toEqual({
+      id: 'p', name: 'P', role: 'fill', source: 'half4 main(float2 p) { return half4(1); }', inputs: [],
+      pass: { source: 'half4 main(float2 p) { return half4(0); }', resolutionScale: 0.5 },
+    });
   });
 });

@@ -1,3 +1,4 @@
+import type { ProgramDefinition } from '@repo/paint';
 import { canonicalString } from './canonical';
 import type { CrystalDocument, CrystalNode, ParentKey } from './types';
 
@@ -11,6 +12,13 @@ export function nodeParentKey(node: CrystalNode): ParentKey {
 
 export function childrenOf(doc: CrystalDocument, key: ParentKey): readonly string[] {
   return doc.childOrder.get(key) ?? [];
+}
+
+const NO_PROGRAMS: ReadonlyMap<string, ProgramDefinition> = new Map();
+
+/** A document's program definitions; an empty map for a document that carries none. */
+export function documentPrograms(doc: CrystalDocument): ReadonlyMap<string, ProgramDefinition> {
+  return doc.programs ?? NO_PROGRAMS;
 }
 
 export function emptyDocument(): CrystalDocument {
@@ -76,7 +84,7 @@ export function documentFingerprint(doc: CrystalDocument): string {
     baseFontSize: doc.baseFontSize,
     tokenSets: doc.tokenSets,
     themeGroups: doc.themeGroups,
-    programs: [...doc.programs.keys()].sort().map((id) => doc.programs.get(id)!),
+    programs: [...documentPrograms(doc).values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     pages: doc.pages,
     nodes,
     childOrder,

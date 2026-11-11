@@ -176,10 +176,13 @@ class Writer {
   }
 
   private tokenWriteScope(): TokenWriteScope | undefined {
-    if (this.authority.kind !== 'agent' || this.authority.scopeTokenSets === undefined) return undefined;
+    if (this.authority.kind !== 'agent') return undefined;
     const store = this.workspace.tokenStore;
+    const programs = this.workspace.programs;
     return {
-      grants: this.authority.scopeTokenSets,
+      // No Token Set grants means no token write is allowed; the scope still answers for programs.
+      grants: this.authority.scopeTokenSets ?? [],
+      hasProgram: id => programs.get(id) !== undefined,
       hasSet: id => store.getSet(id) !== undefined,
       // Ambiguous paths are existing content too; an additive grant must never overwrite them.
       hasToken: (setId, path) => store.getTokenAtPath(setId, path).kind !== 'Missing',

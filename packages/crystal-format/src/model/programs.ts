@@ -1,6 +1,6 @@
 import type { ProgramDefinition } from '@repo/paint';
 import { canonicalizeValue } from './numbers';
-import type { CrystalAttrValue, CrystalDocument, CrystalNode } from './types';
+import type { CrystalAttrValue, CrystalNode } from './types';
 
 /**
  * A definition as the format holds it: every number at the format's 4 decimals,
@@ -45,14 +45,4 @@ export function nodeProgramIds(node: CrystalNode, into: Set<string> = new Set())
   collectProgramIds(node.attrs, into);
   if (node.text !== null) collectProgramIds(node.text, into);
   return into;
-}
-
-/** The ids, among `doc.programs`, that the given nodes use, in id order. */
-export function programsUsedBy(doc: CrystalDocument, nodeIds: Iterable<string>): string[] {
-  const used = new Set<string>();
-  for (const id of nodeIds) {
-    const node = doc.nodes.get(id);
-    if (node) nodeProgramIds(node, used);
-  }
-  return [...doc.programs.keys()].filter((id) => used.has(id));
 }

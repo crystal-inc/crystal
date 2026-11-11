@@ -77,8 +77,11 @@ export interface CrystalDocument {
   /**
    * The file's program definitions (agent-authored shaders that program fills and
    * effects name by id), in id order, each canonical (`canonicalProgramDefinition`).
+   * Optional so a document built before programs existed (or by a caller that has
+   * none) is still a document; every producer in this package sets it, and every
+   * reader goes through `documentPrograms`.
    */
-  readonly programs: ReadonlyMap<string, ProgramDefinition>;
+  readonly programs?: ReadonlyMap<string, ProgramDefinition>;
   /** In visible page order. */
   readonly pages: readonly CrystalPage[];
   readonly nodes: ReadonlyMap<string, CrystalNode>;

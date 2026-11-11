@@ -91,4 +91,17 @@ describe('write scope', () => {
   ])('%s', (_label, op, allowed) => {
     expect(writeScopeAllows(op, 'frame', parentOf)).toBe(allowed);
   });
+
+  it('allows a scoped writer to add a new program only, and only when it can ask what exists', () => {
+    const definition = { id: 'p', name: 'P', role: 'fill' as const, source: 'half4 main(float2 p) { return half4(1); }', inputs: [] };
+    const scope = { grants: [], hasSet: () => false, hasToken: () => false, hasProgram: (id: string) => id === 'existing' };
+    const program = (action: 'add' | 'update', id: string): CrystalPatchOp => ({ op: 'program', action, id, definition: { ...definition, id } });
+    expect(writeScopeAllows(program('add', 'p'), ['frame'], parentOf, scope)).toBe(true);
+    expect(writeScopeAllows(program('add', 'existing'), ['frame'], parentOf, scope)).toBe(false);
+    expect(writeScopeAllows(program('update', 'existing'), ['frame'], parentOf, scope)).toBe(false);
+    expect(writeScopeAllows({ op: 'program', action: 'remove', id: 'existing' }, ['frame'], parentOf, scope)).toBe(false);
+    // A scope that cannot answer whether a program exists refuses every program op.
+    expect(writeScopeAllows(program('add', 'p'), ['frame'], parentOf, { grants: [], hasSet: () => false, hasToken: () => false })).toBe(false);
+    expect(writeScopeAllows(program('add', 'p'), ['frame'], parentOf)).toBe(false);
+  });
 });

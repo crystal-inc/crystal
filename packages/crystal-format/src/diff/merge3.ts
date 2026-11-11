@@ -1,5 +1,5 @@
 import { sameCanonical as same } from '../model/canonical';
-import { parentKey } from '../model/document';
+import { documentPrograms, parentKey } from '../model/document';
 import type { CrystalAttrs, CrystalDocument } from '../model/types';
 import { diff } from './diff';
 import type { CrystalPatch, CrystalPatchOp } from './patch';
@@ -560,7 +560,7 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
       case 'program': {
         // A definition is one value: both sides changing the same program is a same-attribute edit.
         if (t.programs.has(op.id)) {
-          const theirsDefinition = theirs.programs.get(op.id);
+          const theirsDefinition = documentPrograms(theirs).get(op.id);
           const identical = op.action === 'remove' ? theirsDefinition === undefined : same(theirsDefinition, op.definition);
           if (identical) break; // Minor 6
           conflicts.push({ kind: 'program', id: op.id, resolvedWith: oursWins ? 'ours' : 'theirs' });
