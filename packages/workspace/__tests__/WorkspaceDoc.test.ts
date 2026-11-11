@@ -70,12 +70,12 @@ const unusedPersistenceLifecycle = {
 };
 
 describe('WorkspaceDoc', () => {
-  it('writes exactly schema version 5 for a fresh workspace', async () => {
+  it('writes exactly schema version 6 for a fresh workspace', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'fresh-schema-version',
     });
 
-    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(5);
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(6);
     await doc.destroy();
   });
 
@@ -183,7 +183,7 @@ describe('WorkspaceDoc', () => {
 
   it('rejects legacy Token roots even when they forge the current version', async () => {
     const source = new Y.Doc();
-    source.getMap<unknown>('meta').set('storeVersion', 5);
+    source.getMap<unknown>('meta').set('storeVersion', 6);
     source.getMap<unknown>('pluginData').set('schemaVersion', 1);
     source.getMap<unknown>('sets').set('legacy', true);
     const diagnostic = await WorkspaceTesting.inspectUpdateGate(
