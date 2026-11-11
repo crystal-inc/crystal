@@ -90,6 +90,11 @@ import {
 } from '@repo/engine/history';
 import { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
+  CompactProgramRegistry,
+  YjsProgramRegistry,
+  type ProgramRegistry,
+} from '@repo/engine/programs';
+import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
 } from './WorkspacePage';
@@ -146,6 +151,7 @@ import {
   PLUGIN_DATA,
   SETS,
   SET_STATUSES,
+  PROGRAMS,
   TOKENS,
   META_BASE_FONT_SIZE,
   META_CREATED_AT,
@@ -415,6 +421,7 @@ export class WorkspaceDoc {
   private _tokenStore: TokenStore | null = null;
   private _tokenThemeStore: TokenThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
+  private _programs: (ProgramRegistry & { destroy(): void }) | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
   get tokenStore(): TokenStore {
     if (!this._tokenStore) {
@@ -423,6 +430,15 @@ export class WorkspaceDoc {
       );
     }
     return this._tokenStore;
+  }
+  /** The file-level program definitions program fills and effects name. */
+  get programs(): ProgramRegistry {
+    if (!this._programs) {
+      throw new Error(
+        'WorkspaceDoc programs are unavailable before schema initialization',
+      );
+    }
+    return this._programs;
   }
   get tokenThemeStore(): TokenThemeStore {
     if (!this._tokenThemeStore) {
@@ -565,6 +581,9 @@ export class WorkspaceDoc {
   }
   private get ySetStatuses(): Y.Map<string> {
     return this.requireRoots().setStatuses;
+  }
+  private get yPrograms(): Y.Map<Y.Map<unknown>> {
+    return this.requireRoots().programs;
   }
   /**
    * This view's text-editing target. Per-view UI state, deliberately NOT in
@@ -2146,6 +2165,8 @@ export class WorkspaceDoc {
     } else await attempt(() => this._tokenStore?.destroy());
     this._tokenStore = null;
     this._tokenThemeStore = null;
+    await attempt(() => this._programs?.destroy());
+    this._programs = null;
     this._pluginData = null;
     this.preparedCandidateResources = null;
     for (const cleanup of this.compactCleanups.reverse())
@@ -2298,6 +2319,7 @@ export class WorkspaceDoc {
       [COLLECTIONS, this.yTokenThemeGroups],
       [ACTIVE_MODES, this.yActiveTokenThemes],
       [SET_STATUSES, this.ySetStatuses],
+      [PROGRAMS, this.yPrograms],
       [META, this.yMeta],
       [PLUGIN_DATA, this.yPluginData],
     ]);
@@ -2344,6 +2366,7 @@ export class WorkspaceDoc {
       { tokensRoot: this.yTokens },
     );
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
+    this._programs = new YjsProgramRegistry(this.ydoc, this.yPrograms, this);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
     });
@@ -2649,6 +2672,7 @@ export class WorkspaceDoc {
     this.tokenMirror = new CompactTokenMirror(compact, { origin: this });
     this._tokenStore = this.tokenMirror.tokenStore;
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
+    this._programs = new CompactProgramRegistry(compact, this);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
     });
