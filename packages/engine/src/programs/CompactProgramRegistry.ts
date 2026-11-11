@@ -26,10 +26,12 @@ export class CompactProgramRegistry implements ProgramRegistry {
   >();
   private readonly unsubscribe: () => void;
 
-  constructor(
-    private readonly compact: CompactDocument,
-    private readonly origin: unknown,
-  ) {
+  private readonly compact: CompactDocument;
+  private readonly origin: unknown;
+
+  constructor(compact: CompactDocument, origin: unknown) {
+    this.compact = compact;
+    this.origin = origin;
     this.unsubscribe = compact.subscribe(this.onChange);
   }
 
