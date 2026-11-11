@@ -70,8 +70,10 @@ run destructive down migrations to make old code start.
 Audit baseline: public `fb96bb468f46d715b8927ec60e8d1642c7b068a6`, private
 `3496a6fb09a29946bdaaa25d3776892aa0638ddf` (2026-11-08).
 
-- Workspace `storeVersion` is **5**. The shared registry contains no fabricated
-  future steps. Actual open paths now prepare and publish registered upgrades
+- Workspace `storeVersion` was **5** at this audit and is now **6**: the first
+  real step (`yjs-006-programs` / `compact-006-programs`, document programs)
+  only raises the version, so the released 1.0.0 client refuses schema-6
+  documents (owner decision: forced update). Actual open paths now prepare and publish registered upgrades
   before editing: native journal source-head CAS with receipt recovery, browser
   Yjs exclusive admission plus exact source-log CAS, compact exact-record atomic
   publication, and memory-only snapshot conversion. Both backends test real
