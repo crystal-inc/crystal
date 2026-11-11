@@ -232,7 +232,7 @@ fn project_subtrees_tiles(
 /// The index and invalidation use this exact projection, including cached text
 /// ink and rotation of displaced shadows. Ancestor clips are not subtracted:
 /// the spatial index is a conservative superset of the final painted output.
-fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
+pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
     let shape = state
         .pool
         .get(node.id)
