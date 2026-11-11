@@ -57,6 +57,9 @@ pub fn draw_effects_at(
             // application axis — but the arm is spelled out so a kind that
             // changes axis cannot slip through silently.
             EffectKind::Blur | EffectKind::BackgroundBlur => {}
+            // Program effects are drawn by the program store (filled in by a
+            // later P3 task); until then they paint nothing.
+            EffectKind::Program => {}
         }
     }
 }
@@ -82,7 +85,7 @@ pub fn push_effect_layers_at(
         pushed += match kind {
             EffectKind::Blur => push_layer_blurs(canvas, shape, sigma_cap, bounds),
             EffectKind::BackgroundBlur => push_background_blur(canvas, shape, eff, sigma_cap),
-            EffectKind::DropShadow | EffectKind::InnerShadow => 0,
+            EffectKind::DropShadow | EffectKind::InnerShadow | EffectKind::Program => 0,
         };
     }
     pushed

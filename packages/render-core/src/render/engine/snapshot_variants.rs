@@ -756,7 +756,7 @@ mod tests {
     fn visible_effect(
         kind: crate::scene::paint_data::EffectKind,
     ) -> crate::scene::paint_data::Effect {
-        crate::scene::paint_data::Effect {
+        crate::scene::paint_data::Effect { program: None,
             kind,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,

@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 15;
+export const DELTA_V2_VERSION = 16;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -100,6 +100,7 @@ export const PAINT_TYPES = {
   angular: 4,
   diamond: 5,
   image: 6,
+  program: 7,
 } as const;
 
 export const EFFECT_TYPES = {
@@ -107,6 +108,7 @@ export const EFFECT_TYPES = {
   innerShadow: 2,
   blur: 3,
   backgroundBlur: 4,
+  program: 5,
 } as const;
 
 export const BLEND_MODES = {

@@ -34,7 +34,7 @@ fn effect_shape(id: u32, parent: u32, visible: bool) -> Shape {
     Shape {
         id,
         parent,
-        effects: vec![Effect {
+        effects: vec![Effect { program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible,

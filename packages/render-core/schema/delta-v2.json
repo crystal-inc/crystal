@@ -1,6 +1,6 @@
 {
-  "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
-  "magic": "GLZD", "version": 15,
+  "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. v16 adds program paints (type 7) and program effects (type 5, with a trailing payload). Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
+  "magic": "GLZD", "version": 16,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -74,8 +74,8 @@
     "path": 6, "slice": 7, "section": 8, "image": 9, "text": 10,
     "instance": 11, "group": 12, "polygon": 13, "star": 14
   },
-  "paintTypes": { "solid": 1, "linear": 2, "radial": 3, "angular": 4, "diamond": 5, "image": 6 },
-  "effectTypes": { "dropShadow": 1, "innerShadow": 2, "blur": 3, "backgroundBlur": 4 },
+  "paintTypes": { "solid": 1, "linear": 2, "radial": 3, "angular": 4, "diamond": 5, "image": 6, "program": 7 },
+  "effectTypes": { "dropShadow": 1, "innerShadow": 2, "blur": 3, "backgroundBlur": 4, "program": 5 },
   "blendModes": {
     "pass-through": 0, "normal": 1, "multiply": 2, "screen": 3, "overlay": 4,
     "darken": 5, "lighten": 6, "color-dodge": 7, "color-burn": 8,
