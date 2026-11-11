@@ -3,6 +3,7 @@ import type { ProgramDefinition } from '@repo/paint';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { diff } from '../../src/diff/diff';
+import { documentPrograms } from '../../src/model/document';
 import type { CrystalPatchOp } from '../../src/diff/patch';
 import { workspacePageFingerprint } from '../../src/fingerprint/pageFingerprint';
 import { applyPatch } from '../../src/scene/applyPatch';
@@ -62,6 +63,31 @@ for (const backend of ['yjs', 'compact'] as const) {
       expect(ws.getPages()[0]!.name).toBe('Renamed');
     });
 
+    it('lets a scoped agent add a NEW program but not update or remove one', async () => {
+      const ws = await open();
+      const page = ws.getPages()[0]!;
+      const frame = parse(`<Crystal version="1"><Page id="${page.id}" name="${page.name}"><Frame id="mine" x={0} y={0} w={100} h={100} /></Page></Crystal>`, { mode: 'strict' });
+      await applyPatch(ws, diff(fromWorkspace(ws), frame.doc), { label: 'Frame' });
+      expect((await applyPatch(ws, [add(program('shared'))], { label: 'Seed' })).rejected).toEqual([]);
+      for (const authority of [
+        { kind: 'agent' as const, scopeRootIds: ['mine'] },
+        { kind: 'agent' as const, scopeTokenSets: [] },
+      ]) {
+        const result = await applyPatch(ws, [
+          add(program(`new-${authority.scopeRootIds ? 'frame' : 'tokens'}`)),
+          add(program('shared', 'Re-added over an existing one')),
+          { op: 'program', action: 'update', id: 'shared', definition: program('shared', 'Changed') },
+          { op: 'program', action: 'remove', id: 'shared' },
+        ], { label: 'Scoped', authority });
+        expect(result.rejected.map((r) => [r.op.op, 'action' in r.op ? r.op.action : null, r.reason, r.id])).toEqual([
+          ['program', 'add', 'outside-scope', 'shared'],
+          ['program', 'update', 'outside-scope', 'shared'],
+          ['program', 'remove', 'outside-scope', 'shared'],
+        ]);
+      }
+      expect(ws.programs.list().map((def) => [def.id, def.name])).toEqual([['new-frame', 'new-frame'], ['new-tokens', 'new-tokens'], ['shared', 'shared']]);
+    });
+
     it('round-trips through fromWorkspace and diff, and the projection follows registry changes', async () => {
       const ws = await open();
       const projection = CrystalProjection.attach(ws);
@@ -73,7 +99,7 @@ for (const backend of ['yjs', 'compact'] as const) {
         expect(projection.current().programs).toEqual(fromWorkspace(ws).programs);
         const before = projection.current();
         ws.programs.remove('p1');
-        expect(projection.current().programs.size).toBe(0);
+        expect(documentPrograms(projection.current()).size).toBe(0);
         // Only the program map moved: the node maps are untouched.
         expect(projection.current().pages).toBe(before.pages);
       } finally {

@@ -14,8 +14,13 @@ import { crystalNodeFromBaseNode } from '../scene/nodeConversion';
  */
 export const PAGE_PREVIEW_VERSION = 1;
 
-/** The workspace surface a fingerprint reads — nothing that a view or a peer owns. */
-export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts' | 'programs'>;
+/**
+ * The workspace surface a fingerprint reads — nothing that a view or a peer owns.
+ * `programs` is optional for callers that predate program definitions: without it a
+ * used program reads as undefined (`null` digest), so its edits do not move the value.
+ */
+export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts'> &
+  Partial<Pick<WorkspaceDoc, 'programs'>>;
 
 /** What one node contributes to a fingerprint. */
 interface NodeReading {
@@ -273,7 +278,7 @@ class FingerprintRun {
     return [...ids].sort().map((id) => {
       let digest = this.programDigests.get(id);
       if (digest === undefined) {
-        const def = this.workspace.programs.get(id);
+        const def = this.workspace.programs?.get(id);
         digest = def ? sha256(canonicalString(canonicalProgramDefinition(def))) : null;
         this.programDigests.set(id, digest);
       }

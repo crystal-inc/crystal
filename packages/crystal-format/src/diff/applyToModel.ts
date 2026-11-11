@@ -1,5 +1,5 @@
 import type { ProgramDefinition } from '@repo/paint';
-import { parentKey } from '../model/document';
+import { documentPrograms, parentKey } from '../model/document';
 import { programsById } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage, CrystalTokenSet, ParentKey } from '../model/types';
 import type { CrystalPatch } from './patch';
@@ -21,7 +21,7 @@ class Draft {
     this.pages = [...doc.pages];
     this.tokenSets = doc.tokenSets.map((set) => ({ ...set, tokens: [...set.tokens] }));
     this.themeGroups = doc.themeGroups;
-    this.programs = new Map(doc.programs);
+    this.programs = new Map(documentPrograms(doc));
     this.baseFontSize = doc.baseFontSize;
   }
 

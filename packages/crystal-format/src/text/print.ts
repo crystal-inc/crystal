@@ -1,6 +1,6 @@
 import { createAgentReferenceView, type AgentReferenceView } from './agentReferenceView';
 import { ATTR_BY_NAME, ATTR_SPECS } from '../model/attrs';
-import { childrenOf, parentKey } from '../model/document';
+import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { printRichText } from './richText';
@@ -115,7 +115,7 @@ function printWithReferences(doc: CrystalDocument, options: PrintOptions): strin
   }
   const programIds = options.programIds === undefined ? null : new Set(options.programIds);
   out += printPrograms(
-    [...doc.programs.values()].filter((def) => programIds === null || programIds.has(def.id)),
+    [...documentPrograms(doc).values()].filter((def) => programIds === null || programIds.has(def.id)),
     '  ',
   );
   const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;

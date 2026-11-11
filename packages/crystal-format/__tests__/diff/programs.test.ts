@@ -3,9 +3,10 @@ import type { ProgramDefinition } from '@repo/paint';
 import { applyPatchToModel } from '../../src/diff/applyToModel';
 import { diff } from '../../src/diff/diff';
 import { merge3 } from '../../src/diff/merge3';
-import { documentEquals, emptyDocument } from '../../src/model/document';
+import { documentEquals, documentPrograms, emptyDocument } from '../../src/model/document';
 import { programsById } from '../../src/model/programs';
 import type { CrystalDocument } from '../../src/model/types';
+import { print } from '../../src/text/print';
 
 const program = (id: string, name = id, source = 'half4 main(float2 p) { return half4(1); }'): ProgramDefinition =>
   ({ id, name, role: 'fill', source, inputs: [] });
@@ -48,10 +49,10 @@ describe('merge3 of programs', () => {
     const theirs = docWith(program('a', 'Theirs'));
     const oursWin = merge3(base, ours, theirs, { sameAttr: 'ours' });
     expect(oursWin.conflicts).toEqual([{ kind: 'program', id: 'a', resolvedWith: 'ours' }]);
-    expect(applyPatchToModel(theirs, oursWin.patch).programs.get('a')?.name).toBe('Ours');
+    expect(documentPrograms(applyPatchToModel(theirs, oursWin.patch)).get('a')?.name).toBe('Ours');
     const theirsWin = merge3(base, ours, theirs, { sameAttr: 'theirs' });
     expect(theirsWin.conflicts).toEqual([{ kind: 'program', id: 'a', resolvedWith: 'theirs' }]);
-    expect(applyPatchToModel(theirs, theirsWin.patch).programs.get('a')?.name).toBe('Theirs');
+    expect(documentPrograms(applyPatchToModel(theirs, theirsWin.patch)).get('a')?.name).toBe('Theirs');
   });
 
   it('is silent when both sides made the identical change, and resolves remove against edit', () => {
@@ -61,5 +62,22 @@ describe('merge3 of programs', () => {
     const removed = merge3(base, docWith(), docWith(program('a', 'Edited')), { sameAttr: 'theirs' });
     expect(removed.conflicts).toEqual([{ kind: 'program', id: 'a', resolvedWith: 'theirs' }]);
     expect(removed.patch).toEqual([]);
+  });
+});
+
+describe('a document without a programs field', () => {
+  // A document built before programs existed (or outside this package) may leave it out.
+  const { programs: _omitted, ...rest } = docWith();
+  const bare: CrystalDocument = rest;
+
+  it('prints, diffs against a document with programs and merges without throwing', () => {
+    expect('programs' in bare).toBe(false);
+    expect(print(bare)).not.toContain('Programs');
+    const withPrograms = docWith(program('a'), program('b'));
+    expect(diff(bare, withPrograms).map((op) => [op.op, 'action' in op ? op.action : null])).toEqual([['program', 'add'], ['program', 'add']]);
+    expect(diff(withPrograms, bare).map((op) => [op.op, 'action' in op ? op.action : null])).toEqual([['program', 'remove'], ['program', 'remove']]);
+    expect(documentEquals(applyPatchToModel(bare, diff(bare, withPrograms)), withPrograms)).toBe(true);
+    expect(merge3(bare, withPrograms, bare, { sameAttr: 'ours' }).conflicts).toEqual([]);
+    expect(merge3(bare, bare, withPrograms, { sameAttr: 'ours' })).toEqual({ patch: [], conflicts: [] });
   });
 });

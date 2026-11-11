@@ -1,5 +1,5 @@
 import { createAgentReferenceView, type AgentReferenceView } from '../text/agentReferenceView';
-import { childrenOf, parentKey } from '../model/document';
+import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { elideDocumentInlineData } from '../model/inlineData';
 import { nodeProgramIds } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
@@ -229,7 +229,7 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
       const node = doc.nodes.get(id);
       if (node) nodeProgramIds(node, used);
     }
-    for (const id of [...used]) if (printedPrograms.has(id) || !doc.programs.has(id)) used.delete(id);
+    for (const id of [...used]) if (printedPrograms.has(id) || !documentPrograms(doc).has(id)) used.delete(id);
     return used;
   };
   for (const id of usedPrograms(printedNodeIds(doc, pages, expanded))) printedPrograms.add(id);
@@ -237,7 +237,7 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   const PROGRAMS_WRAPPER = '  <Programs>\n'.length + '  </Programs>\n'.length;
   const programCost = (ids: ReadonlySet<string>): number => {
     let cost = ids.size > 0 && printedPrograms.size === 0 ? PROGRAMS_WRAPPER : 0;
-    for (const id of ids) cost += printProgram(doc.programs.get(id)!, '    ').length;
+    for (const id of ids) cost += printProgram(documentPrograms(doc).get(id)!, '    ').length;
     return cost;
   };
 
