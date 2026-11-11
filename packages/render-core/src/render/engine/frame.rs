@@ -4,6 +4,7 @@ use super::compose::{
     MetatilePaintKey, TileBatchPaint,
 };
 use super::evict::run_priority_eviction_if_over_target;
+use super::paint_bounds::{ContextMemo, ProjectedNode};
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::resource_needs::layout_resource_text;
 use super::snapshot_variants::snapshot_referenced_variants;
@@ -14,7 +15,7 @@ use super::tile_space::{
     retile_needed,
     screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile, visible_interest_rects,
 };
-use super::tiles::{drop_tile, start_settle_retile};
+use super::tiles::{drop_tile, projected_paint_bounds, start_settle_retile};
 use super::{
     RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
     SETTLE_FRAMES,
@@ -142,6 +143,101 @@ fn update_lod_flags(state: &mut RenderState) {
     // over-eviction — an extra re-bake storm on the next far-zoom frame).
 }
 
+/// The smallest a live program node may be drawn — its short side, in device
+/// pixels — and still be repainted every frame. Below it the node keeps the
+/// pixels its last repaint left and asks for no frames.
+const PROGRAM_LIVE_MIN_DEVICE_PX: f32 = 48.0;
+
+/// Mark for an in-place re-bake the VISIBLE bake tiles of every live program
+/// node (one whose program reads the clock or the pointer, or steps a state
+/// pass) drawn at least [`PROGRAM_LIVE_MIN_DEVICE_PX`] on its short side, and
+/// return how many such nodes there are. Only `visible` tiles are marked, so an
+/// off-screen node costs nothing; the grid and its ownership are untouched, so
+/// nothing is re-indexed. Hidden nodes (or nodes under a hidden ancestor) do
+/// not count.
+fn mark_live_program_tiles(
+    state: &mut RenderState,
+    visible: &crate::tiles::grid::TileRange,
+    bake_vp: &Viewport,
+) -> u32 {
+    let live: Vec<u32> = state
+        .program_users
+        .nodes()
+        .filter(|(_, programs)| programs.iter().any(|&w| state.programs.is_live(w)))
+        .map(|(id, _)| id)
+        .collect();
+    if live.is_empty() {
+        return 0;
+    }
+    // The geometry the tiles were baked from: a composited translation is
+    // applied on top of canonical tiles, as in `project_subtrees_tiles`.
+    let committed = crate::scene::modifiers::Modifiers::default();
+    let modifiers = if state.compositor_translation.is_some() {
+        &committed
+    } else {
+        &state.modifiers
+    };
+    let device_factor = state.viewport.factor();
+    let bake_factor = bake_vp.factor();
+    let mut memo = ContextMemo::new(&state.pool, modifiers);
+    let mut tiles = Vec::new();
+    let mut count = 0u32;
+    for id in live {
+        if !shown_with_ancestors(&state.pool, id) {
+            continue;
+        }
+        let Some(shape) = state.pool.get(id) else {
+            continue;
+        };
+        let Some(context) = memo.context(id) else {
+            continue;
+        };
+        let local = modifiers.effective_local(shape);
+        let (xx, xy) = context.world.map_vector(1.0, 0.0);
+        let (yx, yy) = context.world.map_vector(0.0, 1.0);
+        let world_scale = (xx * yy - xy * yx).abs().sqrt();
+        let short_side_px = local.w.min(local.h) * world_scale * device_factor;
+        if short_side_px.is_nan() || short_side_px < PROGRAM_LIVE_MIN_DEVICE_PX {
+            continue;
+        }
+        let node = ProjectedNode {
+            id,
+            local,
+            world: context.world,
+            ancestor_filter_support: context.parent_filter_support,
+        };
+        let bounds = projected_paint_bounds(state, &node);
+        let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr)
+            .intersection(visible);
+        if range.is_empty() {
+            continue;
+        }
+        count += 1;
+        tiles.extend(range.tiles());
+    }
+    for tile in tiles {
+        mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
+    }
+    count
+}
+
+/// Whether `id` and every ancestor are visible.
+fn shown_with_ancestors(pool: &crate::scene::shapes_pool::ShapesPool, mut id: u32) -> bool {
+    for _ in 0..10_000 {
+        let Some(shape) = pool.get(id) else {
+            return true;
+        };
+        if !shape.visible {
+            return false;
+        }
+        if shape.parent == crate::scene::shapes_pool::ROOT_PARENT {
+            return true;
+        }
+        id = shape.parent;
+    }
+    false
+}
+
 /// Cancelling private metatile pixels must return its consumed tile work to
 /// the canonical dirty grid, even when old current-factor textures still exist.
 pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
@@ -195,18 +291,27 @@ impl RenderState {
     pub fn render(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
         // A logical frame begins when the previous one finished; a `Partial`
         // render continues it.
-        if !self.program_frame_open {
+        let opens_program_frame = !self.program_frame_open;
+        if opens_program_frame {
             self.program_frame_id = self.program_frame_id.wrapping_add(1);
             self.program_frame_open = true;
+            // Sampled once per logical frame: every tile of it, across its
+            // `Partial` renders, draws the same instant.
+            self.program_time_s = self.program_clock_epoch.elapsed().as_secs_f32();
         }
-        let frame = self.render_pass(budget_ms, clock);
+        let frame = self.render_pass(budget_ms, clock, opens_program_frame);
         if frame == FrameType::Full {
             self.program_frame_open = false;
         }
         frame
     }
 
-    fn render_pass(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
+    fn render_pass(
+        &mut self,
+        budget_ms: f64,
+        clock: &impl Clock,
+        opens_program_frame: bool,
+    ) -> FrameType {
         assert!(
             self.has_background(),
             "set_background must be called before RenderState::render"
@@ -315,6 +420,12 @@ impl RenderState {
         // exactly this frame's work. `delta_apply_us` is reset here too (its
         // accumulation is attributed to the frame that consumes the delta).
         crate::metrics::reset_frame_metrics();
+        let compiles = state.programs.compile_count();
+        let new_compiles = compiles.saturating_sub(state.program_compiles_reported);
+        state.program_compiles_reported = compiles;
+        crate::metrics::with_metrics(|m| {
+            m.program_compiles = new_compiles.min(u32::MAX as u64) as u32
+        });
 
         // PER-FRAME LOD UPDATE (8c.1). Recompute the held LOD flags from the live
         // scale WITH hysteresis; if a content-affecting flag flipped, drop the
@@ -460,6 +571,13 @@ impl RenderState {
         let bake_vp = state.bake_viewport();
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
+        // A new logical frame repaints every live program on screen at its new
+        // `time`; the `Partial` renders that continue it reuse that decision.
+        if opens_program_frame {
+            state.program_live_visible = mark_live_program_tiles(state, &visible, &bake_vp);
+        }
+        let live_programs = state.program_live_visible;
+        crate::metrics::with_metrics(|m| m.program_live_visible = live_programs);
         let raster_modifier_revision = if state.compositor_translation.is_some() {
             0
         } else {

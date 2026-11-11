@@ -90,10 +90,13 @@ const MAX_SANE_DPR: f32 = 32.0;
 
 impl RenderState {
     /// Composition demand is independent of tile completion/explicit settles.
+    /// A live program on screen (see `program_live_visible`) asks for a frame
+    /// every frame: its next logical frame repaints it at the next `time`.
     pub fn needs_animation_frame(&self, now_ms: f64) -> bool {
         self.animation_instances_pending
             || self.animation_player.needs_frame(now_ms)
             || self.resource_needs.animation_uploads_pending
+            || self.program_live_visible > 0
     }
 
     /// Recreate the ON-SCREEN surface at a new framebuffer size, reusing the live
@@ -341,6 +344,7 @@ impl RenderState {
     pub(crate) fn program_frame(&self) -> crate::render::programs::ProgramFrame {
         crate::render::programs::ProgramFrame {
             frame: self.program_frame_id,
+            time_s: self.program_time_s,
             ..Default::default()
         }
     }

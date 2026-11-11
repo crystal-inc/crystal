@@ -323,6 +323,15 @@ impl ProgramStore {
         self.programs.get(&wire_id).is_some_and(|p| p.live)
     }
 
+    /// Whether a node painting with `wire_id` changes without an edit: the
+    /// program reads the clock or the pointer, or steps a state pass. Decided
+    /// once, at registration.
+    pub fn is_live(&self, wire_id: u32) -> bool {
+        self.programs
+            .get(&wire_id)
+            .is_some_and(|p| p.live || p.pass.is_some())
+    }
+
     /// What went wrong, oldest first; at most [`MAX_DIAGNOSTICS`], the newest win.
     pub fn diagnostics(&self) -> &[ProgramDiagnostic] {
         &self.diagnostics

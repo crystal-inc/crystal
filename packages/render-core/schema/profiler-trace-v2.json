@@ -1103,6 +1103,21 @@
         "unit": "us"
       },
       {
+        "id": 312,
+        "name": "program_live_visible",
+        "unit": "count"
+      },
+      {
+        "id": 313,
+        "name": "program_compiles",
+        "unit": "count"
+      },
+      {
+        "id": 314,
+        "name": "program_effect_bakes",
+        "unit": "count"
+      },
+      {
         "id": 115,
         "name": "function.resource_prepare.calls",
         "unit": "count"

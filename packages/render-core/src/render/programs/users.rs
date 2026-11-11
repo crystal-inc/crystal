@@ -94,6 +94,14 @@ impl ProgramUsers {
         self.by_node.get(&id).map_or(&[], Vec::as_slice)
     }
 
+    /// Every indexed node with the programs it paints with (sorted), in no
+    /// particular order.
+    pub fn nodes(&self) -> impl Iterator<Item = (u32, &[u32])> + '_ {
+        self.by_node
+            .iter()
+            .map(|(&id, programs)| (id, programs.as_slice()))
+    }
+
     /// The nodes using program `wire_id`, in ascending id order.
     pub fn users_of(&self, wire_id: u32) -> Vec<u32> {
         let mut users: Vec<u32> = self

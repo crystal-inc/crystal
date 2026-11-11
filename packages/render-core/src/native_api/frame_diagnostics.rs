@@ -7,7 +7,7 @@ use crate::trace::NumericSample;
 
 pub const SITE_ID: u16 = 19;
 pub const SCOPE_ID: u16 = 20;
-const BASE_METRIC_COUNT: usize = 94;
+const BASE_METRIC_COUNT: usize = 97;
 // Wire IDs are stable identities, independent of compact sample positions.
 const FIRST_FUNCTION_METRIC_ID: u64 = 115;
 // Published ID 179 remains dropped_scopes; new function metrics append after it.
@@ -118,6 +118,9 @@ pub fn frame_diagnostic_samples(
         sample(112, present.presented_frames as u64), // native.presented_frames (count)
         sample(113, present.missed_drawables as u64), // native.missed_drawables (count)
         sample(114, duration_us as u64),         // native.cycle_us (us)
+        sample(312, metrics.program_live_visible as u64), // program_live_visible (count)
+        sample(313, metrics.program_compiles as u64), // program_compiles (count)
+        sample(314, metrics.program_effect_bakes as u64), // program_effect_bakes (count)
     ];
     let mut out = [sample(0, 0); METRIC_COUNT];
     out[..BASE_METRIC_COUNT].copy_from_slice(&base);

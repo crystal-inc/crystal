@@ -275,6 +275,21 @@ pub struct FrameMetrics {
     pub direct_tree_us: u32,
     pub direct_draw_us: u32,
     pub direct_plan_builds: u32,
+    // ── AGENT-WRITTEN PROGRAMS ───────────────────────────────────────────────
+    /// Live program nodes on screen this logical frame: nodes whose program reads
+    /// the clock or the pointer, or steps a state pass, with a visible tile and a
+    /// short side of at least `PROGRAM_LIVE_MIN_DEVICE_PX` device pixels. Each one
+    /// keeps the loop awake and repaints its visible tiles every logical frame; 0
+    /// means programs ask for no frames. Carried over the `Partial` renders that
+    /// continue one logical frame.
+    pub program_live_visible: u32,
+    /// Program sources compiled since the previous frame (compile-cache misses at
+    /// registration). Registration happens between renders, so the frame that
+    /// first draws a definition reports its compiles.
+    pub program_compiles: u32,
+    /// Program EFFECT shaders built into tiles this frame (the effect equivalent of
+    /// `effect_rebakes`). Bumped by the program effect paint path.
+    pub program_effect_bakes: u32,
 }
 
 impl FrameMetrics {
@@ -443,6 +458,9 @@ thread_local! {
         direct_tree_us: 0,
         direct_draw_us: 0,
         direct_plan_builds: 0,
+        program_live_visible: 0,
+        program_compiles: 0,
+        program_effect_bakes: 0,
     }) };
 }
 
@@ -654,6 +672,11 @@ pub fn bump_effect_rebakes(n: u32) {
 /// reach the bake closure, so it isn't counted).
 pub fn bump_instance_rebakes() {
     with_metrics(|m| m.instance_rebakes = m.instance_rebakes.saturating_add(1));
+}
+
+/// Add one program effect shader built into a tile to `program_effect_bakes`.
+pub fn bump_program_effect_bakes() {
+    with_metrics(|m| m.program_effect_bakes = m.program_effect_bakes.saturating_add(1));
 }
 
 /// Add one eviction to `evictions` (called from `TexturePool::evict_farthest`).
