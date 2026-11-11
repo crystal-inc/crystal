@@ -186,7 +186,7 @@ fn retained_program_keeps_live_effects_and_unclipped_overflow_children() {
         let mut node = rect(2, 0, 36.375, 38.625, 83., 62., 0xeeaa7770);
         node.rotation = 13.;
         node.skew = -7.;
-        node.effects = vec![Effect {
+        node.effects = vec![Effect { program: None,
             kind,
             visible: true,
             blend_mode: BlendMode::Normal,

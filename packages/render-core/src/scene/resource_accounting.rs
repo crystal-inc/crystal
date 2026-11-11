@@ -10,12 +10,15 @@ fn vec_storage<T>(len: usize) -> Option<usize> {
 
 fn paint_payload_bytes(paint: &super::paint_data::Paint) -> Option<usize> {
     use super::paint_data::Paint;
+    if let Paint::Program { knobs, .. } = paint {
+        return vec_storage::<f32>(knobs.len());
+    }
     let stops = match paint {
         Paint::Linear { stops, .. }
         | Paint::Radial { stops, .. }
         | Paint::Angular { stops, .. }
         | Paint::Diamond { stops, .. } => stops.len(),
-        Paint::Solid { .. } | Paint::Image { .. } => 0,
+        Paint::Solid { .. } | Paint::Image { .. } | Paint::Program { .. } => 0,
     };
     vec_storage::<super::paint_data::GradientStop>(stops)
 }
@@ -520,7 +523,7 @@ mod tests {
                 },
                 border_contour: Some(path()),
             }],
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 blend_mode: BlendMode::Normal,

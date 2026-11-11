@@ -79,6 +79,20 @@ const BACKGROUND_BLUR: EffectDefinition = EffectDefinition {
     pdf: PdfEmission::VectorWithoutEffect,
 };
 
+/// A user-authored program effect. INERT until the program store lands (a later
+/// P3 task sets real values): no reach, no bleed, nothing painted.
+const PROGRAM: EffectDefinition = EffectDefinition {
+    application: EffectApplication::Draw,
+    scope: EffectScope::OverSubtree,
+    reach: ReachContribution::None,
+    bleed: BleedContribution::None,
+    lod: LodGate::Always,
+    blocks_blur_fusion: false,
+    shadows_text_glyphs: false,
+    snapshot: SnapshotFidelity::Bakeable,
+    pdf: PdfEmission::VectorWithoutEffect,
+};
+
 /// The registry. Exhaustive by construction — a new `EffectKind` variant does
 /// not compile until it is given a row.
 pub const fn definition_of(kind: EffectKind) -> &'static EffectDefinition {
@@ -87,5 +101,6 @@ pub const fn definition_of(kind: EffectKind) -> &'static EffectDefinition {
         EffectKind::InnerShadow => &INNER_SHADOW,
         EffectKind::Blur => &LAYER_BLUR,
         EffectKind::BackgroundBlur => &BACKGROUND_BLUR,
+        EffectKind::Program => &PROGRAM,
     }
 }
