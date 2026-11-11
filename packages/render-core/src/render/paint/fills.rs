@@ -13,7 +13,8 @@ use crate::scene::shape::Shape;
 
 /// Where a program fill gets its shader: the frame's provider, plus the node's
 /// local → world matrix (the pointer is mapped through its inverse) and the
-/// live world → device factor (`pixelScale` is that times the matrix's scale).
+/// world → device factor of the surface being drawn (`pixelScale` is that
+/// times the matrix's scale: the raster density the fill lands at).
 #[derive(Clone, Copy)]
 pub(super) struct ProgramScope<'a> {
     pub(super) provider: &'a dyn ProgramProvider,

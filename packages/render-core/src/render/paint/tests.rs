@@ -4642,3 +4642,70 @@ fn program_fill_on_text_is_reported_once() {
         .collect();
     assert_eq!(reports, vec![(3, "a program fill on text draws nothing")]);
 }
+
+/// Program state lives on the GPU the live tiles draw with: a canvas without a
+/// GPU context (a raster scratch, the phantom probe, a picture recording)
+/// never allocates or advances it, so its buffers can never be a raster
+/// allocation a GPU tile later reuses.
+#[test]
+fn a_raster_canvas_never_allocates_or_steps_program_state() {
+    use crate::render::programs::{
+        LivePrograms, PassDef, ProgramDef, ProgramFrame, ProgramStore, Role,
+    };
+    let mut store = ProgramStore::default();
+    store
+        .register(
+            3,
+            ProgramDef {
+                role: Role::Fill,
+                source: "half4 main(float2 p) { return state.eval(p * bufSize / size); }".into(),
+                inputs: Vec::new(),
+                pass: Some(PassDef {
+                    source: "half4 main(float2 p) { return half4(1, 0, 0, 1); }".into(),
+                    resolution_scale: 1.0,
+                }),
+                bleed: 0.0,
+            },
+        )
+        .unwrap();
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Rect,
+        x: 10.0,
+        y: 10.0,
+        w: 100.0,
+        h: 40.0,
+        fills: vec![Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Program {
+                wire_id: 3,
+                knobs: Vec::new(),
+            },
+        }],
+        ..Shape::default()
+    });
+    let vp = test_viewport();
+    let programs = LivePrograms::new(&mut store, ProgramFrame::default());
+    let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
+    paint_tile(
+        surface.canvas(),
+        (0, 0),
+        0,
+        &pool,
+        &Modifiers::new(),
+        &vp,
+        &crate::render::images::EmptyImageProvider,
+        &crate::render::instances::EmptyInstanceProvider,
+        &crate::render::text::EmptyTextLayoutProvider,
+        &programs,
+        crate::render::lod::lod_flags_for(vp.scale),
+        false,
+        None,
+    );
+    assert_eq!(read_px(&mut surface, 50, 30)[3], 0, "no state, nothing drawn");
+    assert_eq!(store.state_count(), 0);
+    assert_eq!(store.state_step_count(), 0);
+}

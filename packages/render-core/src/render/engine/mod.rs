@@ -553,6 +553,13 @@ pub struct RenderState {
     /// mirror, so a definition registered or replaced after its usages
     /// repaints exactly those nodes.
     program_users: crate::render::programs::ProgramUsers,
+    /// The LOGICAL frame programs see: it advances when a `render()` begins
+    /// after the previous one finished `Full`, and holds across `Partial`
+    /// continuations, so every tile of a node in one logical frame samples one
+    /// state generation (a stateful fill steps once per logical frame).
+    program_frame_id: u64,
+    /// Whether the logical frame `program_frame_id` is still being painted.
+    program_frame_open: bool,
 }
 
 /// Add every active translated subtree to an indexed candidate set. Gesture
@@ -711,6 +718,8 @@ impl RenderState {
             pdf_export_queue: export::PdfExportQueue::new(),
             programs: crate::render::programs::ProgramStore::default(),
             program_users: crate::render::programs::ProgramUsers::default(),
+            program_frame_id: 0,
+            program_frame_open: false,
         }
     }
 }
