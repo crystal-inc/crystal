@@ -21,16 +21,22 @@ import { inertJson, printAttrValue } from './values';
  * ```
  */
 
-const SOURCE_OPEN = '<Source>';
 const SOURCE_CLOSE = '</Source>';
 const PASS_CLOSE = '</Pass>';
 const PROGRAM_CLOSE = '</Program>';
+
+/** The attributes each tag of the section knows; any other is reported and dropped. */
+export const PROGRAM_ATTRS: readonly string[] = ['id', 'name', 'role', 'inputs', 'bleed'];
+const PROGRAM_BODY_ATTRS: Readonly<Record<'Source' | 'Pass', readonly string[]>> = {
+  Source: [],
+  Pass: ['resolutionScale'],
+};
 
 export function printProgram(def: ProgramDefinition, indent: string): string {
   let head = `${indent}<Program id=${printAttrValue(def.id)} name=${printAttrValue(def.name)} role=${printAttrValue(def.role)}`;
   if (def.inputs.length > 0) head += ` inputs=${inertJson(printAttrValue(def.inputs as unknown as CrystalAttrValue))}`;
   if (def.bleed !== undefined) head += ` bleed=${printAttrValue(def.bleed)}`;
-  let out = `${head}>\n${indent}  ${SOURCE_OPEN}${def.source}${SOURCE_CLOSE}\n`;
+  let out = `${head}>\n${indent}  <Source>${def.source}${SOURCE_CLOSE}\n`;
   if (def.pass !== undefined) {
     out += `${indent}  <Pass resolutionScale=${printAttrValue(def.pass.resolutionScale)}>${def.pass.source}${PASS_CLOSE}\n`;
   }
@@ -50,6 +56,8 @@ export interface ProgramBodyResult {
   /** Index just past `</Program>` (or the end of the text when it never closes). */
   readonly end: number;
   readonly errors: readonly { readonly offset: number; readonly message: string }[];
+  /** Attributes `<Source>` / `<Pass>` carried that neither knows (already left out of `pass.attrs`). */
+  readonly unknownAttrs: readonly { readonly offset: number; readonly tag: string; readonly attr: string }[];
   /** The text ended before `</Program>`. */
   readonly truncated: boolean;
 }
@@ -57,6 +65,7 @@ export interface ProgramBodyResult {
 /** Reads a `<Program>`'s body, starting just past its open tag. */
 export function parseProgramBody(text: string, start: number, lenient: boolean): ProgramBodyResult {
   const errors: { offset: number; message: string }[] = [];
+  const unknownAttrs: { offset: number; tag: string; attr: string }[] = [];
   let source: string | undefined;
   let pass: ProgramBodyResult['pass'];
   let pos = start;
@@ -74,37 +83,37 @@ export function parseProgramBody(text: string, start: number, lenient: boolean):
     }
     if (pos >= text.length) {
       errors.push({ offset: pos, message: 'input ends inside <Program>' });
-      return { source, pass, end: text.length, errors, truncated: true };
+      return { source, pass, end: text.length, errors, unknownAttrs, truncated: true };
     }
-    if (text.startsWith(PROGRAM_CLOSE, pos)) return { source, pass, end: pos + PROGRAM_CLOSE.length, errors, truncated: false };
-    if (text.startsWith(SOURCE_OPEN, pos)) {
-      const raw = readRaw(pos + SOURCE_OPEN.length, SOURCE_CLOSE);
-      if (!raw) {
-        errors.push({ offset: pos, message: 'input ends inside <Source>' });
-        return { source, pass, end: text.length, errors, truncated: true };
+    if (text.startsWith(PROGRAM_CLOSE, pos)) return { source, pass, end: pos + PROGRAM_CLOSE.length, errors, unknownAttrs, truncated: false };
+    const tag = text.startsWith('<Source', pos) || text.startsWith('<Pass', pos) ? readTag(text, pos, lenient) : null;
+    if (tag && (tag.name === 'Source' || tag.name === 'Pass') && tag.kind !== 'close' && !tag.truncated) {
+      const close = tag.name === 'Source' ? SOURCE_CLOSE : PASS_CLOSE;
+      for (const error of tag.errors) errors.push({ offset: pos, message: `<${tag.name}> ${error}` });
+      const known = PROGRAM_BODY_ATTRS[tag.name];
+      const attrs: Record<string, CrystalAttrValue> = {};
+      for (const [key, value] of Object.entries(tag.attrs)) {
+        if (known.includes(key)) attrs[key] = value;
+        else unknownAttrs.push({ offset: pos, tag: tag.name, attr: key });
       }
-      if (source !== undefined) errors.push({ offset: pos, message: 'a <Program> has one <Source>' });
-      else source = raw.body;
-      pos = raw.end;
-      continue;
-    }
-    const tag = text.startsWith('<Pass', pos) ? readTag(text, pos, lenient) : null;
-    if (tag && tag.name === 'Pass' && tag.kind === 'open' && !tag.truncated) {
-      for (const error of tag.errors) errors.push({ offset: pos, message: `<Pass> ${error}` });
-      const raw = readRaw(tag.end, PASS_CLOSE);
+      // A self-closing body tag has an empty body.
+      const raw = tag.kind === 'selfClose' ? { body: '', end: tag.end } : readRaw(tag.end, close);
       if (!raw) {
-        errors.push({ offset: pos, message: 'input ends inside <Pass>' });
-        return { source, pass, end: text.length, errors, truncated: true };
+        errors.push({ offset: pos, message: `input ends inside <${tag.name}>` });
+        return { source, pass, end: text.length, errors, unknownAttrs, truncated: true };
       }
-      if (pass !== undefined) errors.push({ offset: pos, message: 'a <Program> has at most one <Pass>' });
-      else pass = { source: raw.body, attrs: tag.attrs };
+      if (tag.name === 'Source') {
+        if (source !== undefined) errors.push({ offset: pos, message: 'a <Program> has one <Source>' });
+        else source = raw.body;
+      } else if (pass !== undefined) errors.push({ offset: pos, message: 'a <Program> has at most one <Pass>' });
+      else pass = { source: raw.body, attrs };
       pos = raw.end;
       continue;
     }
     // Anything else: report it and resume at the program's own close.
     errors.push({ offset: pos, message: 'expected <Source>, <Pass> or </Program>' });
     const close = text.indexOf(PROGRAM_CLOSE, pos);
-    if (close === -1) return { source, pass, end: text.length, errors, truncated: true };
+    if (close === -1) return { source, pass, end: text.length, errors, unknownAttrs, truncated: true };
     pos = close;
   }
 }
@@ -116,14 +125,13 @@ function numberAttr(value: CrystalAttrValue | undefined): unknown {
 }
 
 /**
- * The definition a `<Program>` tag and its body describe, validated by the engine-wide
+ * The definition a `<Program>` tag's known attributes (`PROGRAM_ATTRS`) and its body describe, validated by the engine-wide
  * `validateProgramDefinition` and canonical, or the validator's reasons.
  */
 export function programFromParts(
   attrs: Readonly<Record<string, CrystalAttrValue>>,
   body: ProgramBodyResult,
 ): { ok: true; definition: ProgramDefinition } | { ok: false; errors: readonly string[] } {
-  const unknown = Object.keys(attrs).filter((key) => !['id', 'name', 'role', 'inputs', 'bleed'].includes(key));
   const candidate: Record<string, unknown> = {
     id: attrs.id,
     name: attrs.name,
@@ -136,10 +144,6 @@ export function programFromParts(
     candidate.pass = { source: body.pass.source, resolutionScale: numberAttr(body.pass.attrs.resolutionScale) };
   }
   const result = validateProgramDefinition(candidate);
-  const errors = [
-    ...unknown.map((key) => `unknown attribute "${key}"`),
-    ...(result.ok ? [] : result.errors),
-  ];
-  if (errors.length > 0 || !result.ok) return { ok: false, errors };
+  if (!result.ok) return { ok: false, errors: result.errors };
   return { ok: true, definition: canonicalProgramDefinition(result.value) };
 }

@@ -11,7 +11,7 @@ import { nodeTypeForTag } from '../model/tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
-import { parseProgramBody, programFromParts, type ProgramBodyResult } from './programsSection';
+import { PROGRAM_ATTRS, parseProgramBody, programFromParts, type ProgramBodyResult } from './programsSection';
 import { parseTokenBody } from './tokensSection';
 import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
 import { lowerCompositeReferences } from './compositeReferences';
@@ -441,7 +441,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (!top || top.kind !== 'programs') report('structure', '<Program> outside of <Programs>', tag.start);
         const body: ProgramBodyResult = tag.kind === 'open'
           ? parseProgramBody(text, pos, lenient)
-          : { end: pos, errors: [], truncated: false };
+          : { end: pos, errors: [], unknownAttrs: [], truncated: false };
         pos = body.end;
         // A truncated body ends with its truncation error; every other body error is the program's.
         body.errors.forEach((error, index) =>
@@ -456,7 +456,15 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           report('duplicate-id', `duplicate program id "${id}"`, tag.start, { nodeId: id });
           break;
         }
-        const built = programFromParts(tag.attrs, body);
+        // An attribute no program tag knows is reported and dropped, as on a node.
+        const known: Record<string, CrystalAttrValue> = {};
+        for (const [key, value] of Object.entries(tag.attrs)) {
+          if (PROGRAM_ATTRS.includes(key)) known[key] = value;
+          else report('unknown-attr', `unknown attribute "${key}" on <Program>`, tag.start, { nodeId: id, attr: key });
+        }
+        for (const unknown of body.unknownAttrs)
+          report('unknown-attr', `unknown attribute "${unknown.attr}" on <${unknown.tag}>`, unknown.offset, { nodeId: id, attr: unknown.attr });
+        const built = programFromParts(known, body);
         if (!built.ok) {
           for (const error of built.errors) report('program', `program "${id}": ${error}`, tag.start, { nodeId: id });
           break;

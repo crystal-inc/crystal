@@ -1,5 +1,5 @@
 import { sameCanonical as same } from '../model/canonical';
-import { childrenOf, parentKey } from '../model/document';
+import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode } from '../model/types';
 import { applyPatchToModel } from './applyToModel';
 import type { CrystalPatch, CrystalPatchOp } from './patch';
@@ -56,10 +56,12 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   if (!same(a.themeGroups, b.themeGroups)) ops.push({ op: 'themes', groups: b.themeGroups });
 
   // ── programs (removes, then adds/updates, each in id order) ──
-  for (const id of [...a.programs.keys()].sort()) if (!b.programs.has(id)) ops.push({ op: 'program', action: 'remove', id });
-  for (const id of [...b.programs.keys()].sort()) {
-    const definition = b.programs.get(id)!;
-    const before = a.programs.get(id);
+  const aPrograms = documentPrograms(a);
+  const bPrograms = documentPrograms(b);
+  for (const id of [...aPrograms.keys()].sort()) if (!bPrograms.has(id)) ops.push({ op: 'program', action: 'remove', id });
+  for (const id of [...bPrograms.keys()].sort()) {
+    const definition = bPrograms.get(id)!;
+    const before = aPrograms.get(id);
     if (!before) ops.push({ op: 'program', action: 'add', id, definition });
     else if (!same(before, definition)) ops.push({ op: 'program', action: 'update', id, definition });
   }

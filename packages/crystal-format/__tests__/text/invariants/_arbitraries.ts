@@ -7,7 +7,7 @@ import { applyPatchToModel } from '../../../src/diff/applyToModel';
 import type { CrystalPatchOp } from '../../../src/diff/patch';
 import { attrsFromComponents, componentsFromAttrs } from '../../../src/model/attrs';
 import { canonicalProgramDefinition, programsById } from '../../../src/model/programs';
-import { childrenOf, emptyDocument, parentKey, withNode } from '../../../src/model/document';
+import { childrenOf, documentPrograms, emptyDocument, parentKey, withNode } from '../../../src/model/document';
 import type { CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../../../src/model/types';
 import { canonicalizeTextDoc } from '../../../src/text/richText';
 
@@ -652,13 +652,13 @@ function applyEdit(doc: CrystalDocument, edit: Edit, options: MutationOptions, s
     case 'programSet': {
       if (scope) return doc;
       // Rewrite an existing program (keeping its id) or add a new one.
-      const existing = at([...doc.programs.keys(), newId], edit.pick);
+      const existing = at([...documentPrograms(doc).keys(), newId], edit.pick);
       const id = existing ?? newId;
       const definition = { ...edit.program, id };
-      return patch({ op: 'program', action: doc.programs.has(id) ? 'update' : 'add', id, definition });
+      return patch({ op: 'program', action: documentPrograms(doc).has(id) ? 'update' : 'add', id, definition });
     }
     case 'programRemove': {
-      const id = scope ? undefined : at([...doc.programs.keys()], edit.pick);
+      const id = scope ? undefined : at([...documentPrograms(doc).keys()], edit.pick);
       return id === undefined ? doc : patch({ op: 'program', action: 'remove', id });
     }
     case 'pageAdd':
