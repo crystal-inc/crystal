@@ -1,21 +1,24 @@
 import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
+import type { ProgramDefinition } from '@repo/paint';
 import { asPureReference, type TokenSetStatus } from '@repo/engine/tokens';
 import { ABSENT_WHEN_SPECS, ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, fillsFromAttrValue, type AttrDiagnostic } from '../model/attrs';
 import { nodeParentKey } from '../model/document';
 import { sameCanonical } from '../model/canonical';
 import { canonicalizeValue } from '../model/numbers';
+import { programsById } from '../model/programs';
 import { nodeTypeForTag } from '../model/tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
+import { parseProgramBody, programFromParts, type ProgramBodyResult } from './programsSection';
 import { parseTokenBody } from './tokensSection';
 import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
 import { lowerCompositeReferences } from './compositeReferences';
 import { createTextTokenContext } from './tokenContext';
 
 export interface ParseDiagnostic {
-  readonly code: 'syntax' | 'unknown-tag' | 'unknown-attr' | 'invalid-attr' | 'missing-id' | 'duplicate-id' | 'truncated' | 'structure' | 'token';
+  readonly code: 'syntax' | 'unknown-tag' | 'unknown-attr' | 'invalid-attr' | 'missing-id' | 'duplicate-id' | 'truncated' | 'structure' | 'token' | 'program';
   readonly message: string;
   readonly nodeId?: string;
   readonly attr?: string;
@@ -45,6 +48,7 @@ export interface ParseResult {
 type Frame =
   | { kind: 'crystal' }
   | { kind: 'themes' }
+  | { kind: 'programs' }
   | { kind: 'themeGroup'; group: { id: string; name: string; activeThemeId: string | null; themes: CrystalTheme[] } }
   | { kind: 'page'; pageId: string }
   /** A node whose own id was rejected (missing/duplicate in strict mode) or whose anchor
@@ -66,6 +70,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   let baseFontSize = 16;
   const tokenSets: CrystalTokenSet[] = [];
   const themeGroups: CrystalThemeGroup[] = [];
+  const programs: ProgramDefinition[] = [];
+  const seenProgramIds = new Set<string>();
   const pages: { id: string; name: string }[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
@@ -298,6 +304,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         return 'Crystal';
       case 'themes':
         return 'Themes';
+      case 'programs':
+        return 'Programs';
       case 'themeGroup':
         return 'ThemeGroup';
       case 'page':
@@ -370,6 +378,9 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         case 'Themes':
           closeTo((f) => f.kind === 'themes', tag);
           break;
+        case 'Programs':
+          closeTo((f) => f.kind === 'programs', tag);
+          break;
         case 'ThemeGroup':
           closeTo((f) => f.kind === 'themeGroup', tag);
           break;
@@ -420,6 +431,41 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         else if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<Themes> must not be inside a <Page> or node', tag.start);
         if (tag.kind === 'open') stack.push({ kind: 'themes' });
         break;
+      case 'Programs':
+        if (inFragment) report('structure', '<Programs> inside a fragment', tag.start);
+        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<Programs> must not be inside a <Page> or node', tag.start);
+        if (tag.kind === 'open') stack.push({ kind: 'programs' });
+        break;
+      case 'Program': {
+        const top = stack[stack.length - 1];
+        if (!top || top.kind !== 'programs') report('structure', '<Program> outside of <Programs>', tag.start);
+        const body: ProgramBodyResult = tag.kind === 'open'
+          ? parseProgramBody(text, pos, lenient)
+          : { end: pos, errors: [], truncated: false };
+        pos = body.end;
+        // A truncated body ends with its truncation error; every other body error is the program's.
+        body.errors.forEach((error, index) =>
+          report(body.truncated && index === body.errors.length - 1 ? 'truncated' : 'program', error.message, error.offset));
+        if (!top || top.kind !== 'programs') break;
+        const id = str(tag, 'id');
+        if (id === undefined || id === '') {
+          report('missing-id', '<Program> has no id', tag.start);
+          break;
+        }
+        if (seenProgramIds.has(id)) {
+          report('duplicate-id', `duplicate program id "${id}"`, tag.start, { nodeId: id });
+          break;
+        }
+        const built = programFromParts(tag.attrs, body);
+        if (!built.ok) {
+          for (const error of built.errors) report('program', `program "${id}": ${error}`, tag.start, { nodeId: id });
+          break;
+        }
+        seenProgramIds.add(id);
+        programs.push(built.definition);
+        produced += 1;
+        break;
+      }
       case 'ThemeGroup': {
         if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<ThemeGroup> must not be inside a <Page> or node', tag.start);
         const group = { id: str(tag, 'id') ?? generateId(), name: str(tag, 'name') ?? '', activeThemeId: str(tag, 'active') ?? null, themes: [] as CrystalTheme[] };
@@ -527,6 +573,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     childOrder,
     tokenSets: options.fragment ? [] : tokenSets,
     themeGroups: options.fragment ? [] : themeGroups,
+    programs: options.fragment ? new Map() : programsById(programs),
     pages: options.fragment ? [] : pages,
   };
   if (compositeNodes.size > 0) {

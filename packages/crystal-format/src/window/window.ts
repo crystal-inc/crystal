@@ -1,8 +1,10 @@
 import { createAgentReferenceView, type AgentReferenceView } from '../text/agentReferenceView';
 import { childrenOf, parentKey } from '../model/document';
 import { elideDocumentInlineData } from '../model/inlineData';
+import { nodeProgramIds } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { print, printSubtree } from '../text/print';
+import { printProgram } from '../text/programsSection';
 import { printAttrValue } from '../text/values';
 
 export interface WindowOptions {
@@ -95,6 +97,22 @@ function ancestorIds(doc: CrystalDocument, id: string): string[] {
     cursor = doc.nodes.get(cursor)?.parentId ?? null;
   }
   return out;
+}
+
+/**
+ * Every node that prints a line of its own: the roots of each printed page, and the
+ * children of every expanded node — the expanded ones in full, the rest collapsed.
+ */
+function printedNodeIds(doc: CrystalDocument, pageIds: readonly string[], expanded: ReadonlySet<string>): Set<string> {
+  const printed = new Set<string>();
+  const visit = (key: string): void => {
+    for (const id of childrenOf(doc, key)) {
+      printed.add(id);
+      if (expanded.has(id)) visit(`node:${id}`);
+    }
+  };
+  for (const pageId of pageIds) visit(parentKey(pageId, null));
+  return printed;
 }
 
 export function readWindow(source: CrystalDocument, options: WindowOptions): WindowResult {
@@ -202,10 +220,31 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
     return cost;
   };
 
+  // Program definitions print only for the programs printed nodes use — each one once,
+  // charged the moment a node using it is first admitted.
+  const printedPrograms = new Set<string>();
+  const usedPrograms = (ids: Iterable<string>): Set<string> => {
+    const used = new Set<string>();
+    for (const id of ids) {
+      const node = doc.nodes.get(id);
+      if (node) nodeProgramIds(node, used);
+    }
+    for (const id of [...used]) if (printedPrograms.has(id) || !doc.programs.has(id)) used.delete(id);
+    return used;
+  };
+  for (const id of usedPrograms(printedNodeIds(doc, pages, expanded))) printedPrograms.add(id);
+  // `<Programs>` and `</Programs>` themselves, once any program is printed.
+  const PROGRAMS_WRAPPER = '  <Programs>\n'.length + '  </Programs>\n'.length;
+  const programCost = (ids: ReadonlySet<string>): number => {
+    let cost = ids.size > 0 && printedPrograms.size === 0 ? PROGRAMS_WRAPPER : 0;
+    for (const id of ids) cost += printProgram(doc.programs.get(id)!, '    ').length;
+    return cost;
+  };
+
   // The mandatory render is the only render before the loop, and it seeds `used` — every
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
-  let used = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens }).length;
+  let used = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds: [...printedPrograms] }).length;
 
   // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
   // stop condition — so a farther, cheaper candidate still gets its chance. A candidate is
@@ -218,13 +257,17 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
       const setId = ofSetOf(doc, memberId);
       if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId) && !added.has(setId)) setExpansion(setId, added);
     }
-    const marginal = marginalCost(added);
+    const newPrograms = usedPrograms(added);
+    const marginal = marginalCost(added) + programCost(newPrograms);
     if (used + marginal > options.maxChars) continue;
     commit(added);
+    for (const id of newPrograms) printedPrograms.add(id);
     used += marginal;
   }
 
-  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens });
+  // Every printed line's programs: the charged ones, plus any on a newly pulled page's
+  // collapsed roots (uncharged, like those roots themselves — see the README).
+  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds: [...printedPrograms, ...usedPrograms(printedNodeIds(doc, pages, expanded))] });
 
   const collapsedIds = new Set<string>();
   for (const pageId of pages) {

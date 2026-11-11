@@ -4,6 +4,7 @@ import { canonicalJsonStringify, sha256 } from '@repo/shared';
 import { PAGE_PREVIEW_PRESET, pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
 import { canonicalString } from '../model/canonical';
 import type { CrystalAttrValue, CrystalNode } from '../model/types';
+import { canonicalProgramDefinition, nodeProgramIds } from '../model/programs';
 import { crystalNodeFromBaseNode } from '../scene/nodeConversion';
 
 /**
@@ -14,7 +15,7 @@ import { crystalNodeFromBaseNode } from '../scene/nodeConversion';
 export const PAGE_PREVIEW_VERSION = 1;
 
 /** The workspace surface a fingerprint reads — nothing that a view or a peer owns. */
-export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts'>;
+export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts' | 'programs'>;
 
 /** What one node contributes to a fingerprint. */
 interface NodeReading {
@@ -23,6 +24,8 @@ interface NodeReading {
   readonly candidates: readonly string[];
   readonly usesTokens: boolean;
   readonly fontKeys: readonly string[];
+  /** The programs its fills, strokes, effects and text paints use. */
+  readonly programIds: readonly string[];
 }
 
 type FingerprintGraph = NonNullable<ReturnType<PageFingerprintWorkspace['getPage']>>['sceneGraph'];
@@ -65,6 +68,7 @@ function readNode(graph: FingerprintGraph, base: BaseNode): NodeReading {
       node.text === null
         ? []
         : scanTextNodeFonts(base).map((font) => fontTupleKey(font.family, font.weight, font.italic)),
+    programIds: [...nodeProgramIds(node)],
   };
   nodeReadings.set(base, { textRevision, reading });
   return reading;
@@ -85,6 +89,8 @@ interface SubtreeReading {
   readonly usesTokens: boolean;
   /** The `(family, weight, italic)` keys its text uses. */
   readonly fontKeys: ReadonlySet<string>;
+  /** The programs its nodes use. */
+  readonly programIds: ReadonlySet<string>;
 }
 
 /** A component set a page renders, addressed by the page that holds it. */
@@ -140,6 +146,8 @@ function textBindsToken(value: unknown): boolean {
 class FingerprintRun {
   private readonly setReadings = new Map<string, SubtreeReading | null>();
   private tokenDigest: string | undefined;
+  /** Per program id, read once per run (a call-local memo; nothing outlives the run). */
+  private readonly programDigests = new Map<string, string | null>();
   private fonts: readonly { readonly key: string; readonly digest: string }[] | undefined;
   private pageOrder: readonly string[] | undefined;
 
@@ -157,6 +165,7 @@ class FingerprintRun {
 
     let usesTokens = own.usesTokens;
     const fontKeys = new Set(own.fontKeys);
+    const programIds = new Set(own.programIds);
     const sets = new Map<string, string>();
     const queue: { readonly id: string; readonly pageId: string }[] = own.candidates.map((id) => ({ id, pageId }));
     for (let i = 0; i < queue.length; i++) {
@@ -170,10 +179,11 @@ class FingerprintRun {
       sets.set(key, sha256(canonicalJsonStringify(reading.digests)));
       usesTokens ||= reading.usesTokens;
       for (const fontKey of reading.fontKeys) fontKeys.add(fontKey);
+      for (const programId of reading.programIds) programIds.add(programId);
       for (const candidate of reading.candidates) queue.push({ id: candidate, pageId: address.pageId });
     }
 
-    const payload = [
+    const payload: unknown[] = [
       PAGE_PREVIEW_VERSION,
       PAGE_PREVIEW_PRESET,
       pagePreviewBackground(page),
@@ -182,6 +192,9 @@ class FingerprintRun {
       usesTokens ? this.readTokenDigest() : null,
       fontKeys.size === 0 ? [] : this.readFonts().filter((font) => fontKeys.has(font.key)).map((font) => font.digest),
     ];
+    // Only a page that uses a program carries this entry, so every other page keeps the
+    // fingerprint (and the stored preview) it had before programs existed.
+    if (programIds.size > 0) payload.push(this.readPrograms(programIds));
     return `pf1:${sha256(canonicalJsonStringify(payload))}`;
   }
 
@@ -192,6 +205,7 @@ class FingerprintRun {
     const digests: string[] = [];
     const candidates: string[] = [];
     const fontKeys = new Set<string>();
+    const programIds = new Set<string>();
     let usesTokens = false;
     const visit = (node: BaseNode): void => {
       const reading = readNode(graph, node);
@@ -199,6 +213,7 @@ class FingerprintRun {
       usesTokens ||= reading.usesTokens;
       for (const candidate of reading.candidates) candidates.push(candidate);
       for (const fontKey of reading.fontKeys) fontKeys.add(fontKey);
+      for (const programId of reading.programIds) programIds.add(programId);
       for (const childId of graph.getChildIds(node.id)) {
         const child = graph.getNode(childId);
         if (child) visit(child);
@@ -214,7 +229,7 @@ class FingerprintRun {
       if (!root) return null;
       visit(root);
     }
-    return { digests, candidates, usesTokens, fontKeys };
+    return { digests, candidates, usesTokens, fontKeys, programIds };
   }
 
   private readSet(address: SetAddress): SubtreeReading | null {
@@ -246,6 +261,24 @@ class FingerprintRun {
       if (parent && hasComponent(parent, 'componentSet')) return { pageId, setId: parent.id };
     }
     return null;
+  }
+
+  /**
+   * `[id, digest]` per used program in id order, the digest of its canonical definition
+   * (name included: a program is drawn the same whatever it is called, but hashing the
+   * whole definition keeps this one rule rather than a list of fields), or `null` for an
+   * id the registry does not hold — a reference that draws nothing until it does.
+   */
+  private readPrograms(ids: ReadonlySet<string>): [string, string | null][] {
+    return [...ids].sort().map((id) => {
+      let digest = this.programDigests.get(id);
+      if (digest === undefined) {
+        const def = this.workspace.programs.get(id);
+        digest = def ? sha256(canonicalString(canonicalProgramDefinition(def))) : null;
+        this.programDigests.set(id, digest);
+      }
+      return [id, digest];
+    });
   }
 
   private readTokenDigest(): string {
