@@ -23,7 +23,12 @@ import {
   repairBehaviorEntry,
   type BehaviorEntry,
 } from '../nodes/behavior';
-import { BLEND_MODES, EFFECT_TYPES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
+import {
+  BLEND_MODES,
+  EFFECT_TYPES,
+  IMAGE_ADJUSTMENT_ORDER,
+  PROGRAM_LIMITS,
+} from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
@@ -355,12 +360,54 @@ function validateImageRasterOptions(
   }
 }
 
+const PROGRAM_INPUT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+
+/**
+ * The knob values a program usage carries: JSON, bounded by the program input
+ * limit. Which names exist and what they mean belongs to the definition, which
+ * travels in the resource bundle; an unknown name here is simply ignored at
+ * resolution, so only the SHAPE of each value is checked.
+ */
+function validateProgramUsage(
+  value: Record<string, unknown>,
+  label: string,
+): void {
+  assertNonEmptyString(value.programId, `${label}.programId`);
+  assertPlainObject(value.inputs, `${label}.inputs`);
+  const names = Object.keys(value.inputs);
+  if (names.length > PROGRAM_LIMITS.inputs)
+    throw new Error(
+      `${label}.inputs must hold at most ${PROGRAM_LIMITS.inputs} entries`,
+    );
+  for (const name of names) {
+    if (!PROGRAM_INPUT_NAME_PATTERN.test(name))
+      throw new Error(`${label}.inputs has an invalid input name`);
+    const item = value.inputs[name];
+    const itemLabel = `${label}.inputs.${name}`;
+    if (typeof item === 'boolean') continue;
+    if (Array.isArray(item)) {
+      if (item.length < 2 || item.length > 4)
+        throw new Error(`${itemLabel} must contain 2 to 4 numbers`);
+      item.forEach((entry, index) =>
+        assertNumber(entry, `${itemLabel}[${index}]`),
+      );
+      continue;
+    }
+    assertNumber(item, itemLabel);
+  }
+}
+
 function validatePaint(value: unknown, label: string): void {
   assertPlainObject(value, label);
   assertString(value.type, `${label}.type`);
   if (value.type === 'solid') {
     assertExactKeys(value, new Set(['type', 'color']), label);
     validateRgba(value.color, `${label}.color`);
+    return;
+  }
+  if (value.type === 'program') {
+    assertExactKeys(value, new Set(['type', 'programId', 'inputs']), label);
+    validateProgramUsage(value, label);
     return;
   }
   if (value.type === 'image') {
@@ -658,6 +705,19 @@ function validateStroke(value: unknown, label: string): void {
 
 function validateEffect(value: unknown, label: string): void {
   assertPlainObject(value, label);
+  if (value.type === 'program') {
+    assertExactKeys(
+      value,
+      new Set(['referenceId', 'type', 'programId', 'inputs', 'visible']),
+      label,
+    );
+    assertRequiredKeys(value, ['type', 'programId', 'inputs', 'visible'], label);
+    validateProgramUsage(value, label);
+    assertBoolean(value.visible, `${label}.visible`);
+    if (value.referenceId !== undefined)
+      assertNonEmptyString(value.referenceId, `${label}.referenceId`);
+    return;
+  }
   assertExactKeys(
     value,
     new Set([
