@@ -401,9 +401,11 @@ describe('editor work space', () => {
         { kind: 'turn.completed' },
       ),
     );
-    expect(
-      await within(chat).findByText('The original task is complete.'),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(within(chat).getByRole('log').textContent).toContain(
+        'The original task is complete.',
+      ),
+    );
     expect(fake.service.createSession).toHaveBeenCalledOnce();
   });
 
