@@ -4,7 +4,7 @@ import {
   SegmentedControl,
   type SegmentedControlOption,
 } from '../inputs/SegmentedControl';
-import { Blend, Circle, ImageIcon } from '../icons';
+import { Blend, Circle, Code, ImageIcon } from '../icons';
 import type { ColorPickerCapabilities } from './types';
 
 export type PaintCategory = 'solid' | 'gradient' | 'image' | 'program';
@@ -18,11 +18,15 @@ export function paintCategory(paint: Paint): PaintCategory {
   return 'gradient';
 }
 
+const CATEGORY_PRESENTATION = {
+  solid: { Icon: Circle, label: 'Solid' },
+  gradient: { Icon: Blend, label: 'Gradient' },
+  image: { Icon: ImageIcon, label: 'Image' },
+  program: { Icon: Code, label: 'Program' },
+} as const satisfies Record<PaintCategory, { Icon: unknown; label: string }>;
+
 function categoryIcon(category: PaintCategory) {
-  const Icon =
-    category === 'solid' ? Circle : category === 'gradient' ? Blend : ImageIcon;
-  const label =
-    category === 'solid' ? 'Solid' : category === 'gradient' ? 'Gradient' : 'Image';
+  const { Icon, label } = CATEGORY_PRESENTATION[category];
   return (
     <>
       <Icon aria-hidden size={16} />
@@ -58,12 +62,7 @@ export function PaintCategoryControl({
     .filter((category) => available.has(category))
     .map((category) => ({
       value: category,
-      title:
-        category === 'solid'
-          ? 'Solid'
-          : category === 'gradient'
-            ? 'Gradient'
-            : 'Image',
+      title: CATEGORY_PRESENTATION[category].label,
       content: categoryIcon(category),
     }));
   if (extra) {

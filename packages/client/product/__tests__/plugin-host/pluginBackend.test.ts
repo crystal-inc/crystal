@@ -14,6 +14,7 @@ import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
 import {
+  baseNodeToCrystalRich,
   createPluginBackend,
   normalizeCrystalInsertNode,
 } from '@/features/plugin-host/core/pluginBackend';
@@ -537,6 +538,29 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const observedStop: unknown = (pluginNode.fills[0] as { stops: unknown[] })
       .stops[0];
     expect(observedStop).not.toHaveProperty('id');
+  });
+
+  it('does not share program paint inputs with the plugin snapshot', () => {
+    const rect = createTestNode('rect');
+    rect.components.fills = {
+      fills: [
+        {
+          paint: { type: 'program', programId: 'p', inputs: { origin: [1, 2] } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+
+    const rich = baseNodeToCrystalRich(rect, []);
+    const exposed = (
+      rich.fills[0]!.paint as unknown as { inputs: { origin: number[] } }
+    ).inputs.origin;
+    exposed[0] = 99;
+
+    expect(rect.components.fills!.fills[0]!.paint).toMatchObject({
+      inputs: { origin: [1, 2] },
+    });
   });
 
   it('creates plugin variables with workspace-owned identities inside one undoable action', async () => {

@@ -12,6 +12,7 @@ import type {
 import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createTokenId } from '@repo/engine/tokens';
 import {
+  cloneCanonicalJson,
   createCacheScope,
   generateId,
   isUniformValue,
@@ -133,7 +134,7 @@ function toCrystalPaint(paint: Paint): CrystalPaint {
     return {
       type: 'program',
       programId: paint.programId,
-      inputs: { ...paint.inputs },
+      inputs: cloneCanonicalJson(paint.inputs),
     };
   }
   const stops = paint.stops.map(({ position, color }) => ({
@@ -192,7 +193,7 @@ function fromCrystalPaint(paint: CrystalPaint): Paint {
     return {
       type: 'program',
       programId: paint.programId,
-      inputs: { ...paint.inputs },
+      inputs: cloneCanonicalJson(paint.inputs),
     };
   }
   const stops = paint.stops.map((stop) =>
@@ -319,7 +320,7 @@ export function normalizeCrystalInsertNode(
   };
 }
 
-function baseNodeToCrystalRich(
+export function baseNodeToCrystalRich(
   node: BaseNode,
   childrenIds: readonly string[],
 ): CrystalRichNode {
