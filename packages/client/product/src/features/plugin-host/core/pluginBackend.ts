@@ -603,7 +603,7 @@ function createCrystalSurface(
       surface.reads.getSelection(),
     ]);
     const tree = treeFromSnapshot(snapshot, cacheScope.isCurrent(generation));
-    const all = [...tree.values()].map(crystalRichNodeToNeutral);
+    const all = [...tree.values()].map((node) => crystalRichNodeToNeutral(node));
     const byId = new Map(all.map((node) => [String(node.id), node]));
     const selectionIds = selected.map((id) => nodeId(String(id)));
     const selection = selectionIds.flatMap((id) => {
