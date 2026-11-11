@@ -4,7 +4,6 @@ import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { migrateDocument } from '../../src/migrations/migrateDocument';
 import { WORKSPACE_YJS_MIGRATIONS } from '../../src/migrations/registry';
-import type { DocumentMigrationRegistry } from '../../src/migrations/types';
 import { WorkspaceDoc } from '../../src';
 
 const fixture = new Uint8Array(
@@ -34,65 +33,60 @@ const readVersion = (bytes: Uint8Array): number => {
   }
 };
 
-it('opens frozen released data without silently rewriting its schema', async () => {
+it('upgrades the frozen released document to schema 6 without changing anything else', () => {
   expect(createHash('sha256').update(fixture).digest('hex')).toBe(
     provenance.sha256,
   );
+  const before = fixture.slice();
   const result = migrateDocument(fixture, WORKSPACE_YJS_MIGRATIONS, {
     readVersion,
   });
-  expect(result.bytes).toBe(fixture);
-  expect(result.appliedMigrationIds).toEqual([]);
+  expect(result).toMatchObject({ fromVersion: 5, toVersion: 6 });
+  expect(result.appliedMigrationIds).toEqual(['yjs-006-programs']);
+  expect(fixture).toEqual(before);
+  const source = new Y.Doc();
+  const upgraded = new Y.Doc();
+  try {
+    Y.applyUpdate(source, fixture);
+    Y.applyUpdate(upgraded, result.bytes);
+    const sourceRoots = [...source.share.keys()];
+    expect([...upgraded.share.keys()].sort()).toEqual([...sourceRoots].sort());
+    for (const root of sourceRoots) {
+      const original = source.getMap(root).toJSON();
+      const migrated = upgraded.getMap(root).toJSON();
+      if (root === 'meta')
+        expect(migrated).toEqual({ ...original, storeVersion: 6 });
+      else expect(migrated).toEqual(original);
+    }
+    expect(upgraded.getMap('programs').size).toBe(0);
+    // Causal history: every item the released writer made is still known.
+    const targetVector = Y.decodeStateVector(Y.encodeStateVector(upgraded));
+    for (const [client, clock] of Y.decodeStateVector(
+      Y.encodeStateVector(source),
+    ))
+      expect(targetVector.get(client) ?? 0).toBeGreaterThanOrEqual(clock);
+  } finally {
+    source.destroy();
+    upgraded.destroy();
+  }
+  expect(
+    migrateDocument(result.bytes, WORKSPACE_YJS_MIGRATIONS, { readVersion })
+      .appliedMigrationIds,
+  ).toEqual([]);
+});
+
+it('opens the frozen released document through the in-memory snapshot path', async () => {
   const doc = await WorkspaceDoc.createEphemeralFromSnapshot({
     workspaceId: provenance.workspaceId,
     update: fixture,
     revision: 'released-schema-5-fixture',
   });
   try {
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
     expect(doc.getPages()[0]!.name).toBe('Retained page');
     expect(doc.getFonts()[0]!.id).toBe('synthetic-font');
+    expect(doc.ydoc.getMap('programs').size).toBe(0);
   } finally {
     await doc.destroy();
-  }
-});
-
-it('upgrades the released document through two steps without losing pages or font bytes', () => {
-  const registry: DocumentMigrationRegistry = {
-    ...WORKSPACE_YJS_MIGRATIONS,
-    currentVersion: 7,
-    steps: [5, 6].map((fromVersion) => ({
-      id: `fixture-only-to-${fromVersion + 1}`,
-      fromVersion,
-      toVersion: fromVersion + 1,
-      migrate(bytes) {
-        const doc = new Y.Doc();
-        try {
-          Y.applyUpdate(doc, bytes);
-          doc.getMap('meta').set('storeVersion', fromVersion + 1);
-          return Y.encodeStateAsUpdate(doc);
-        } finally {
-          doc.destroy();
-        }
-      },
-    })),
-  };
-  const result = migrateDocument(fixture, registry, { readVersion });
-  expect(result.appliedMigrationIds).toHaveLength(2);
-  const before = new Y.Doc();
-  const after = new Y.Doc();
-  try {
-    Y.applyUpdate(before, fixture);
-    Y.applyUpdate(after, result.bytes);
-    for (const root of before.share.keys()) {
-      const source = before.getMap(root).toJSON();
-      const upgraded = after.getMap(root).toJSON();
-      if (root === 'meta')
-        expect(upgraded).toEqual({ ...source, storeVersion: 7 });
-      else expect(upgraded).toEqual(source);
-    }
-    expect(readVersion(fixture)).toBe(5);
-  } finally {
-    before.destroy();
-    after.destroy();
   }
 });
