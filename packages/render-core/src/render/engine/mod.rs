@@ -549,6 +549,10 @@ pub struct RenderState {
     /// (`reinit_gl` replaces the whole `RenderState`), after which the host
     /// re-registers every definition.
     programs: crate::render::programs::ProgramStore,
+    /// Program wire id → the nodes painting with it, following the scene
+    /// mirror, so a definition registered or replaced after its usages
+    /// repaints exactly those nodes.
+    program_users: crate::render::programs::ProgramUsers,
 }
 
 /// Add every active translated subtree to an indexed candidate set. Gesture
@@ -706,6 +710,7 @@ impl RenderState {
             export_queue: export::queue::ExportQueue::new(),
             pdf_export_queue: export::PdfExportQueue::new(),
             programs: crate::render::programs::ProgramStore::default(),
+            program_users: crate::render::programs::ProgramUsers::default(),
         }
     }
 }

@@ -591,9 +591,10 @@ pub(super) fn release_text_image_paints(state: &mut RenderState, asset: u32) {
 }
 
 /// Both new dependency publication and texture replacement refresh through the
-/// same root/variant ownership path. Batch roots so discovery does not rescan
-/// every asset user once per newly observed edge.
-fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
+/// same root/variant ownership path, as do program definition changes. Batch
+/// roots so discovery does not rescan every asset user once per newly observed
+/// edge.
+pub(super) fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
     if !roots.is_empty() {
         state.invalidate_paint_commands();
     }

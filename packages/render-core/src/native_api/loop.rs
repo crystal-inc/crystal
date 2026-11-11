@@ -1334,6 +1334,15 @@ fn handle(
             state.unregister_asset(id);
             true
         }
+        Msg::RegisterProgram { bytes, reply } => {
+            let status = state.register_program(&bytes);
+            let _ = reply.send(status);
+            status != crate::render::programs::REGISTER_PROGRAM_MALFORMED
+        }
+        Msg::UnregisterProgram { id } => {
+            state.unregister_program(id);
+            true
+        }
         Msg::RegisterFont {
             family_id,
             face_id,

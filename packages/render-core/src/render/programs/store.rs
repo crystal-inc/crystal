@@ -70,13 +70,22 @@ impl ProgramStore {
     /// Register (or replace) the definition behind `wire_id`. A definition that
     /// breaks a limit, fails to compile or cannot build a shader is refused:
     /// the reason is returned and recorded as a diagnostic, and nothing stays
-    /// attached to `wire_id`.
+    /// attached to `wire_id`. The one exception is a knob named like an
+    /// engine built-in: that definition can never be valid, whatever its
+    /// source, so it is refused BEFORE the previous definition is touched and
+    /// the id keeps drawing what it drew. A successful registration clears the
+    /// id's earlier diagnostics.
     pub fn register(&mut self, wire_id: u32, def: ProgramDef) -> Result<(), String> {
+        if let Some(message) = reserved_knob(&def) {
+            self.record(wire_id, message.clone());
+            return Err(message);
+        }
         self.programs.remove(&wire_id);
         let result = self.prepare(&def);
         let outcome = match result {
             Ok(registered) => {
                 self.programs.insert(wire_id, registered);
+                self.clear_diagnostics_of(wire_id);
                 Ok(())
             }
             Err(message) => {
@@ -89,10 +98,19 @@ impl ProgramStore {
         outcome
     }
 
+    /// Detach `wire_id` and forget its diagnostics: nothing is registered under
+    /// it any more, so nothing about it can still be wrong.
     pub fn unregister(&mut self, wire_id: u32) {
         self.programs.remove(&wire_id);
         self.drop_states_of(wire_id);
+        self.clear_diagnostics_of(wire_id);
         self.prune_cache();
+    }
+
+    /// Record a diagnostic for `wire_id` from outside the store (a payload that
+    /// never decoded into a definition).
+    pub(crate) fn report(&mut self, wire_id: u32, message: String) {
+        self.record(wire_id, message);
     }
 
     /// The fill program's shader in node-local units, or `None` when there is
@@ -376,6 +394,10 @@ impl ProgramStore {
         self.states.retain(|_, s| s.wire_id != wire_id);
     }
 
+    fn clear_diagnostics_of(&mut self, wire_id: u32) {
+        self.diagnostics.retain(|d| d.wire_id != wire_id);
+    }
+
     fn record(&mut self, wire_id: u32, message: String) {
         let diagnostic = ProgramDiagnostic { wire_id, message };
         // A failure that repeats every frame is reported once while it stands.
@@ -391,6 +413,18 @@ impl ProgramStore {
 
 fn is_child(name: &str) -> bool {
     matches!(name, "content" | "state" | "prev")
+}
+
+/// A knob named like anything the engine declares in some skeleton (the
+/// built-in uniforms and children of the shared contract).
+fn reserved_knob(def: &ProgramDef) -> Option<String> {
+    def.inputs.iter().find_map(|(name, _)| {
+        let reserved = BUILTIN_NAMES.contains(&name.as_str())
+            || [Skeleton::StatefulFill, Skeleton::Effect, Skeleton::Pass]
+                .iter()
+                .any(|s| s.extra_names().contains(&name.as_str()));
+        reserved.then(|| format!("knob \"{name}\" shadows an engine built-in"))
+    })
 }
 
 fn validate_limits(def: &ProgramDef) -> Result<(), String> {
@@ -427,13 +461,6 @@ fn validate_limits(def: &ProgramDef) -> Result<(), String> {
     for (name, count) in &def.inputs {
         if !(1..=4).contains(count) {
             return Err(format!("knob \"{name}\" has {count} floats (1..=4)"));
-        }
-        if BUILTIN_NAMES.contains(&name.as_str())
-            || [Skeleton::StatefulFill, Skeleton::Effect, Skeleton::Pass]
-                .iter()
-                .any(|s| s.extra_names().contains(&name.as_str()))
-        {
-            return Err(format!("knob \"{name}\" shadows an engine built-in"));
         }
         if !seen.insert(name.as_str()) {
             return Err(format!("knob \"{name}\" is declared twice"));
