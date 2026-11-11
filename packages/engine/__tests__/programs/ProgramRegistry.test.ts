@@ -41,6 +41,9 @@ const effect: ProgramDefinition = {
 
 interface Harness {
   readonly registry: ProgramRegistry;
+  /** Store a record as a peer would, bypassing the registry. */
+  writeRaw(id: string, props: Record<string, unknown>): void;
+  readRaw(id: string, key: string): unknown;
   destroy(): void;
 }
 
@@ -49,12 +52,20 @@ const backends: readonly [string, () => Harness][] = [
     'yjs',
     () => {
       const ydoc = new Y.Doc();
-      const registry = new YjsProgramRegistry(
-        ydoc,
-        ydoc.getMap('programs'),
-        'origin',
-      );
-      return { registry, destroy: () => (registry.destroy(), ydoc.destroy()) };
+      const root = ydoc.getMap<Y.Map<unknown>>('programs');
+      const registry = new YjsProgramRegistry(ydoc, root, 'origin');
+      return {
+        registry,
+        writeRaw: (id, props) =>
+          ydoc.transact(() => {
+            const record = new Y.Map<unknown>();
+            for (const [key, value] of Object.entries(props))
+              record.set(key, value);
+            root.set(id, record);
+          }, 'peer'),
+        readRaw: (id, key) => root.get(id)?.get(key),
+        destroy: () => (registry.destroy(), ydoc.destroy()),
+      };
     },
   ],
   [
@@ -64,6 +75,11 @@ const backends: readonly [string, () => Harness][] = [
       const registry = new CompactProgramRegistry(compact, 'origin');
       return {
         registry,
+        writeRaw: (id, props) =>
+          compact.transact('peer', () =>
+            compact.create('program', id, props as never),
+          ),
+        readRaw: (id, key) => compact.get('program', id, key),
         destroy: () => (registry.destroy(), compact.destroy()),
       };
     },
@@ -96,6 +112,19 @@ describe.each(backends)('%s program registry', (_name, open) => {
 
     registry.upsert(fill);
     expect(registry.get('p1')).toEqual(fill);
+    destroy();
+  });
+
+  it('a re-upsert after remove holds only the new definition', () => {
+    const { registry, writeRaw, readRaw, destroy } = open();
+    const { id: _id, ...stored } = fill;
+    writeRaw('p1', { ...stored, futureKey: 'kept by a newer writer' });
+    expect(readRaw('p1', 'futureKey')).toBe('kept by a newer writer');
+    registry.remove('p1');
+    registry.upsert({ ...effect, id: 'p1' });
+    expect(readRaw('p1', 'futureKey')).toBeUndefined();
+    expect(readRaw('p1', 'pass')).toBeUndefined();
+    expect(registry.get('p1')).toEqual({ ...effect, id: 'p1' });
     destroy();
   });
 

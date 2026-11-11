@@ -1,10 +1,10 @@
 import type { JsonValue } from '@repo/document-ops';
 import type { ProgramDefinition } from '@repo/paint';
-import {
-  jsonEqual,
-  type CompactDocument,
-  type DocumentChange,
+import type {
+  CompactDocument,
+  DocumentChange,
 } from '../compact/CompactDocument';
+import { jsonEqual } from '../utils/equality';
 import {
   PROGRAM_FIELDS,
   programFields,
@@ -18,7 +18,7 @@ const KIND = 'program';
 /**
  * The registry over a compact document's `program` entities. Removing a
  * definition tombstones it (undo clears the tombstone); upserting a removed id
- * brings the record back as a new incarnation with the new fields.
+ * brings the record back as a new incarnation holding only the new fields.
  */
 export class CompactProgramRegistry implements ProgramRegistry {
   private readonly listeners = new Set<
@@ -65,8 +65,20 @@ export class CompactProgramRegistry implements ProgramRegistry {
         this.compact.create(KIND, def.id, props);
         return;
       }
-      if (!this.compact.isLive(KIND, def.id))
+      if (!this.compact.isLive(KIND, def.id)) {
+        // A new incarnation starts clean, as a re-created Yjs record does:
+        // nothing the removed one held outside the definition carries over.
         this.compact.untombstone(KIND, def.id, true);
+        const stale: string[] = [];
+        this.compact.forEachProp(KIND, def.id, (key) => {
+          if (
+            !key.startsWith('sys:') &&
+            !(PROGRAM_FIELDS as readonly string[]).includes(key)
+          )
+            stale.push(key);
+        });
+        for (const key of stale) this.compact.set(KIND, def.id, key, undefined);
+      }
       for (const field of PROGRAM_FIELDS) {
         const next = fields[field];
         if (!jsonEqual(this.compact.get(KIND, def.id, field), next))
