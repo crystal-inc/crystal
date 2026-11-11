@@ -6,7 +6,7 @@ import type { CrystalPatch, CrystalPatchOp } from './patch';
 
 export interface MergePolicy { readonly sameAttr: 'ours' | 'theirs' }
 export interface MergeConflict {
-  readonly kind: 'attr' | 'text' | 'move' | 'cycle' | 'reorder' | 'removed' | 'id-collision' | 'token' | 'themes' | 'page' | 'baseFontSize';
+  readonly kind: 'attr' | 'text' | 'move' | 'cycle' | 'reorder' | 'removed' | 'id-collision' | 'token' | 'themes' | 'program' | 'page' | 'baseFontSize';
   readonly id?: string;
   readonly attr?: string;
   readonly resolvedWith: 'ours' | 'theirs';
@@ -31,6 +31,7 @@ function indexTheirs(base: CrystalDocument, theirs: CrystalDocument, ops: Crysta
   const tokenSetsRemoved = new Set<string>();
   const pages = new Set<string>();
   const pagesRemoved = new Set<string>();
+  const programs = new Set<string>();
   let themes = false;
   let baseFontSize = false;
   for (const op of ops) {
@@ -48,11 +49,12 @@ function indexTheirs(base: CrystalDocument, theirs: CrystalDocument, ops: Crysta
         break;
       case 'page': (op.action === 'remove' ? pagesRemoved : pages).add(op.id); break;
       case 'themes': themes = true; break;
+      case 'program': programs.add(op.id); break;
       case 'baseFontSize': baseFontSize = true; break;
       default: break;
     }
   }
-  return { removed, setAttrs, text, moved, reordered, tokens, tokenSets, tokenSetsRemoved, pages, pagesRemoved, themes, baseFontSize };
+  return { removed, setAttrs, text, moved, reordered, tokens, tokenSets, tokenSetsRemoved, pages, pagesRemoved, programs, themes, baseFontSize };
 }
 
 /**
@@ -550,6 +552,18 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
         if (t.themes) {
           if (same(theirs.themeGroups, op.groups)) break; // Minor 6
           conflicts.push({ kind: 'themes', resolvedWith: oursWins ? 'ours' : 'theirs' });
+          if (!oursWins) break;
+        }
+        patch.push(op);
+        break;
+      }
+      case 'program': {
+        // A definition is one value: both sides changing the same program is a same-attribute edit.
+        if (t.programs.has(op.id)) {
+          const theirsDefinition = theirs.programs.get(op.id);
+          const identical = op.action === 'remove' ? theirsDefinition === undefined : same(theirsDefinition, op.definition);
+          if (identical) break; // Minor 6
+          conflicts.push({ kind: 'program', id: op.id, resolvedWith: oursWins ? 'ours' : 'theirs' });
           if (!oursWins) break;
         }
         patch.push(op);
