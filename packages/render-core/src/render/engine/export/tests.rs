@@ -581,7 +581,7 @@ fn decoded_slice_png_resolves_instances_inline_in_the_region() {
 fn decoded_slice_png_keeps_an_outside_sources_shadow_then_crops_its_exit() {
     let mut pool = ShapesPool::new();
     let mut outside = solid_rect(1, -20.0, 4.0, 10.0, 12.0, 0xFF0000FF);
-    outside.effects = vec![Effect {
+    outside.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -688,7 +688,7 @@ fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
 fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
     let mut pool = ShapesPool::new();
     let mut rect = solid_rect(1, 100.0, 100.0, 40.0, 40.0, 0xFF0000FF);
-    rect.effects = vec![Effect {
+    rect.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -872,7 +872,7 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
         y: 40.0,
         w: 20.0,
         h: 20.0,
-        effects: vec![Effect {
+        effects: vec![Effect { program: None,
             kind: EffectKind::DropShadow,
             visible: true,
             blend_mode: BlendMode::Normal,

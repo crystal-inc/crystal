@@ -10,12 +10,15 @@ fn vec_storage<T>(len: usize) -> Option<usize> {
 
 fn paint_payload_bytes(paint: &super::paint_data::Paint) -> Option<usize> {
     use super::paint_data::Paint;
+    if let Paint::Program { knobs, .. } = paint {
+        return vec_storage::<f32>(knobs.len());
+    }
     let stops = match paint {
         Paint::Linear { stops, .. }
         | Paint::Radial { stops, .. }
         | Paint::Angular { stops, .. }
         | Paint::Diamond { stops, .. } => stops.len(),
-        Paint::Solid { .. } | Paint::Image { .. } => 0,
+        Paint::Solid { .. } | Paint::Image { .. } | Paint::Program { .. } => 0,
     };
     vec_storage::<super::paint_data::GradientStop>(stops)
 }
@@ -105,7 +108,7 @@ pub(crate) struct PayloadMeasureCursor {
 struct PayloadFields<'a> {
     fills: &'a [super::paint_data::Fill],
     strokes: &'a [super::paint_data::Stroke],
-    effects_len: usize,
+    effects: &'a [super::paint_data::Effect],
     points_len: Option<usize>,
     path: Option<&'a super::paint_data::PathData>,
     text: Option<&'a crate::text::doc::TextData>,
@@ -138,8 +141,13 @@ impl PayloadFieldsCursor {
                     fields.strokes.len(),
                 )?)?
                 .checked_add(vec_storage::<super::paint_data::Effect>(
-                    fields.effects_len,
+                    fields.effects.len(),
                 )?)?;
+            for effect in fields.effects {
+                if let Some(program) = &effect.program {
+                    bytes = bytes.checked_add(vec_storage::<f32>(program.knobs.len())?)?;
+                }
+            }
             if let Some(points_len) = fields.points_len {
                 bytes = bytes.checked_add(vec_storage::<(f32, f32)>(points_len)?)?;
             }
@@ -259,7 +267,7 @@ impl<'a> PayloadSubject<'a> {
                 Some(PayloadFields {
                     fills,
                     strokes,
-                    effects_len: effects.len(),
+                    effects,
                     points_len: points.as_ref().map(|points| points.points.len()),
                     path: path.as_ref(),
                     text: text.as_ref(),
@@ -305,7 +313,7 @@ impl<'a> PayloadSubject<'a> {
                 Some(PayloadFields {
                     fills,
                     strokes,
-                    effects_len: effects.len(),
+                    effects,
                     points_len: points.as_ref().map(|points| points.points.len()),
                     path: path.as_ref(),
                     text: text.as_ref(),
@@ -520,7 +528,7 @@ mod tests {
                 },
                 border_contour: Some(path()),
             }],
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -587,5 +595,29 @@ mod tests {
         };
         assert!(inspected > 1, "the rich payload must remain resumable");
         assert_eq!(resumed, shape_expected);
+    }
+
+    #[test]
+    fn program_effect_knobs_are_accounted() {
+        use crate::scene::paint_data::ProgramUse;
+        let with_knobs = |n: usize| Shape {
+            effects: vec![Effect {
+                kind: EffectKind::Program,
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                rgba: 0,
+                offset: (0.0, 0.0),
+                radius: 0.0,
+                spread: 0.0,
+                program: Some(ProgramUse {
+                    wire_id: 1,
+                    knobs: vec![0.0; n].into_boxed_slice(),
+                }),
+            }],
+            ..Shape::default()
+        };
+        let bare = shape_payload_bytes(&with_knobs(0)).unwrap();
+        let heavy = shape_payload_bytes(&with_knobs(16)).unwrap();
+        assert!(heavy >= bare + 16 * std::mem::size_of::<f32>());
     }
 }

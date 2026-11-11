@@ -47,7 +47,7 @@ use std::path::PathBuf;
     }
 
     fn drop_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -59,7 +59,7 @@ use std::path::PathBuf;
     }
 
     fn layer_blur(radius: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::Blur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -71,7 +71,7 @@ use std::path::PathBuf;
     }
 
     fn inner_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -1175,7 +1175,7 @@ use std::path::PathBuf;
     // ── backgroundBlur: a backdrop filter over the tile content beneath it ───
 
     fn background_blur(radius: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -1596,11 +1596,12 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
         VectorWithoutEffect,
     }
 
-    const ALL_EFFECT_KINDS: [EffectKind; 4] = [
+    const ALL_EFFECT_KINDS: [EffectKind; 5] = [
         EffectKind::DropShadow,
         EffectKind::InnerShadow,
         EffectKind::Blur,
         EffectKind::BackgroundBlur,
+        EffectKind::Program,
     ];
 
     fn expected_policy(kind: EffectKind) -> EffectPolicy {
@@ -1641,6 +1642,15 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
                 survives_isolation: false,
                 pdf: PdfOutcome::VectorWithoutEffect,
             },
+            // Inert until the program store lands (a later P3 task): it
+            // reaches nowhere, claims nothing and paints nothing.
+            EffectKind::Program => EffectPolicy {
+                widens_painted_bounds: false,
+                claims_tile_bleed: false,
+                blocks_blur_fusion: false,
+                survives_isolation: true,
+                pdf: PdfOutcome::VectorWithoutEffect,
+            },
         }
     }
 
@@ -1650,6 +1660,15 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             EffectKind::InnerShadow => inner_shadow(0x000000FF, (0.0, 0.0), radius, 0.0),
             EffectKind::Blur => layer_blur(radius),
             EffectKind::BackgroundBlur => background_blur(radius),
+            EffectKind::Program => Effect {
+                kind: EffectKind::Program,
+                radius: 0.0,
+                program: Some(crate::scene::paint_data::ProgramUse {
+                    wire_id: 1,
+                    knobs: Box::new([]),
+                }),
+                ..layer_blur(radius)
+            },
         }
     }
 

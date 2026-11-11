@@ -265,7 +265,7 @@ pub(crate) fn warm_inner_shadow_shaders(canvas: &Canvas) -> bool {
         flip_horizontal: false,
         corner_radius: [0.0; 4],
     };
-    let effect = crate::scene::paint_data::Effect {
+    let effect = crate::scene::paint_data::Effect { program: None,
         kind: EffectKind::InnerShadow,
         blend_mode: crate::scene::paint_data::BlendMode::Normal,
         visible: true,

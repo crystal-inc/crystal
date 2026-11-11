@@ -73,7 +73,7 @@ fn reports_effect_discovery_cost_across_scene_structures() {
                         blend_mode: BlendMode::Normal,
                         paint: Paint::Solid { rgba: 0xEF1F49C0 },
                     }],
-                    effects: vec![Effect {
+                    effects: vec![Effect { program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         radius: 8.0,
@@ -115,7 +115,7 @@ fn reports_effect_discovery_cost_across_scene_structures() {
                         blend_mode: BlendMode::Normal,
                         paint: Paint::Solid { rgba: 0xF1356F80 },
                     }],
-                    effects: vec![Effect {
+                    effects: vec![Effect { program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         radius: 8.0,
@@ -199,7 +199,7 @@ fn overflowing_child_is_indexed_for_the_complete_ancestor_filter_chain() {
     let (ctx, screen) = crate::platform::metal::offscreen_pair(512, 512)
         .expect("Metal device required for the native renderer regression");
     let mut state = RenderState::new(ctx, screen, Viewport::default());
-    let blur = Effect {
+    let blur = Effect { program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -295,7 +295,7 @@ fn scene(shape_count: u32, with_blur: bool) -> (ShapesPool, HashSet<u32>) {
             corner_radius: [18.0 + (i % 5) as f32 * 4.0; 4],
             fills: vec![gradient_fill(i)],
             effects: with_blur
-                .then_some(Effect {
+                .then_some(Effect { program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -337,7 +337,7 @@ fn disjoint_gradient_blur_scene() -> (ShapesPool, HashSet<u32>) {
             w: 24.0,
             h: 24.0,
             fills: vec![gradient_fill(i)],
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -2041,7 +2041,7 @@ fn geometric_leaf_blur_keeps_its_authored_radius_across_zoom_and_dpr() {
                     blend_mode: BlendMode::Normal,
                     paint: Paint::Solid { rgba: 0xEF1F49FF },
                 }],
-                effects: vec![Effect {
+                effects: vec![Effect { program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -2153,7 +2153,7 @@ fn large_solid_leaf_blur_keeps_center_coverage_across_zoom() {
                     w: 100.0,
                     h: 100.0,
                     fills,
-                    effects: vec![Effect {
+                    effects: vec![Effect { program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         blend_mode: BlendMode::Normal,
@@ -2214,7 +2214,7 @@ fn large_solid_leaf_blur_has_no_tile_seam() {
             blend_mode: BlendMode::Normal,
             paint: Paint::Solid { rgba: 0xE86B19FF },
         }],
-        effects: vec![Effect {
+        effects: vec![Effect { program: None,
             kind: EffectKind::Blur,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -2324,7 +2324,7 @@ fn background_blur_tile_matches_uncapped_export_across_zoom() {
                     blend_mode: BlendMode::Normal,
                     paint: Paint::Solid { rgba: 0xFFFFFF80 },
                 }],
-                effects: vec![Effect {
+                effects: vec![Effect { program: None,
                     kind: EffectKind::BackgroundBlur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -2444,7 +2444,7 @@ fn nested_background_blur_tile_matches_ordered_export() {
         w: 80.0,
         h: 80.0,
         fills: fill(0xFFFFFF33),
-        effects: vec![Effect {
+        effects: vec![Effect { program: None,
             kind: EffectKind::BackgroundBlur,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -2538,7 +2538,7 @@ fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
                 paint: Paint::Solid { rgba: 0x2244EEFF },
             }],
             effects: (0..2)
-                .map(|_| Effect {
+                .map(|_| Effect { program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -2607,7 +2607,7 @@ fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
 #[test]
 fn geometric_blur_does_not_remove_sampling_support_of_other_filters() {
     use crate::scene::shape::Kind;
-    let blur = Effect {
+    let blur = Effect { program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -2698,7 +2698,7 @@ fn reports_geometric_blur_scratch_removal_cost() {
                     blend_mode: BlendMode::Normal,
                     paint: Paint::Solid { rgba: 0xEF1F49C0 },
                 }],
-                effects: vec![Effect {
+                effects: vec![Effect { program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -2801,7 +2801,7 @@ fn writes_geometric_blur_zoom_comparison() {
                 blend_mode: BlendMode::Normal,
                 paint: Paint::Solid { rgba: 0xEF1F49FF },
             }],
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 blend_mode: BlendMode::Normal,
