@@ -47,7 +47,7 @@ mod support_tests {
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
 
     fn effect(kind: EffectKind, radius: f32, offset: (f32, f32)) -> Effect {
-        Effect {
+        Effect { program: None,
             kind,
             visible: true,
             blend_mode: BlendMode::Normal,

@@ -1421,7 +1421,7 @@ mod bleed_equivalence_tests {
     }
 
     fn effect(kind: EffectKind, radius: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind,
             visible: true,
             radius,
@@ -1509,7 +1509,7 @@ mod tests {
             kind: Kind::Rect,
             w: 100.0,
             h: 100.0,
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind,
                 blend_mode: BlendMode::Normal,
                 visible: true,

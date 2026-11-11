@@ -2798,7 +2798,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
             )
         })
         .collect();
-    let shadow = Effect {
+    let shadow = Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -2808,7 +2808,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
         spread: 0.0,
     };
     let actual = fractional_raster(|canvas| {
-        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, &[shadow], 0.7)
+        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, &[shadow.clone()], 0.7)
     });
     let expected = fractional_raster(|canvas| {
         for (index, line) in lines.iter().enumerate() {
@@ -2818,7 +2818,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
                 4.0,
                 8.0 + index as f32 * height,
                 0.0,
-                &[shadow],
+                &[shadow.clone()],
                 0.7,
             );
         }

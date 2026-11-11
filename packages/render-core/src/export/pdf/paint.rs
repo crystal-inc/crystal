@@ -37,6 +37,12 @@ pub(super) fn build_fill(
             opacity: norm(opacity * alpha_of(*rgba)),
             rule,
         }),
+        // Neutral placeholder until a later P3 task (PDF emission) handles programs.
+        ScenePaint::Program { .. } => Some(KFill {
+            paint: rgb_of(0xE8E8E8FF).into(),
+            opacity: norm(opacity),
+            rule,
+        }),
         ScenePaint::Image { .. } => Some(KFill {
             paint: rgb_of(0xE8E8E8FF).into(),
             opacity: norm(opacity),
@@ -130,6 +136,8 @@ pub(super) fn build_stroke(
     }
     let (paint, extra_alpha) = match &stroke.paint {
         ScenePaint::Solid { rgba } => (rgb_of(*rgba).into(), alpha_of(*rgba)),
+        // Placeholder until a later P3 task (PDF emission) handles programs.
+        ScenePaint::Program { .. } => (rgb_of(0xE8E8E8FF).into(), 1.0),
         ScenePaint::Image { .. } => (rgb_of(0xE8E8E8FF).into(), 1.0),
         ScenePaint::Linear { stops, .. }
         | ScenePaint::Radial { stops, .. }

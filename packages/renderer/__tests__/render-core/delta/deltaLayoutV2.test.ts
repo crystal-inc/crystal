@@ -90,7 +90,7 @@ import {
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(15);
+    expect(DELTA_V2_VERSION).toBe(16);
     expect(OPS.POSITION).toBe(4);
     expect(POSITION_RECORD_SIZE).toBe(12);
     expect(POSITION_OFFSETS).toEqual({ id: 0, x: 4, y: 8 });

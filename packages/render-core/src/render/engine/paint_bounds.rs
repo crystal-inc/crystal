@@ -280,7 +280,7 @@ mod tests {
                 h: 128.0,
                 rotation: if index % 7 == 0 { 13.0 } else { 0.0 },
                 effects: if index % 3 == 0 {
-                    vec![Effect {
+                    vec![Effect { program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         radius: 12.0,
