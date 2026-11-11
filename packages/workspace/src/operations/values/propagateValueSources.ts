@@ -36,7 +36,7 @@ import {
   type TokenStore,
   type TokenValue,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import {
   consumerAddressKey,
   type ConsumerAddress,

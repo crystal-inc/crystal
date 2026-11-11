@@ -400,6 +400,10 @@ it('accepts editor requests and responses on the helper transport', () => {
     }).success,
   ).toBe(true);
   expect(frame({ kind: 'editor-request', requestToken: editorToken, request: renderRequest }).success).toBe(true);
+  expect(frame({ kind: 'editor-request', requestToken: editorToken, ownerId: 'raw-turn-id', request: renderRequest }).success).toBe(true);
+  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: { code: 'busy', detail: 'too many requests for this agent' } }).success).toBe(true);
+  for (const code of ['image-search-unavailable', 'image-search-rate-limited', 'image-search-failed'])
+    expect(frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: { code, detail: 'Photo search is unavailable.' } }).success).toBe(true);
   expect(
     frame({
       kind: 'editor-response',

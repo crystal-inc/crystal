@@ -10,6 +10,8 @@ export interface LocalEditorFontFace {
   readonly weight: number;
   readonly italic: boolean;
   readonly bytes: Uint8Array;
+  /** Immutable render bytes when the source owns a registered physical face. */
+  readonly resourceBytes?: readonly number[];
   /** Hex SHA-256 of `bytes`. */
   readonly hash: string;
   readonly subsetTag?: string;
@@ -35,6 +37,9 @@ const asFace = (font: ReturnType<typeof getAllRegistered>[number]): LocalEditorF
   italic: font.italic,
   // A view over the registry's own buffer; consumers copy what they keep.
   bytes: new Uint8Array(font.buffer),
+  get resourceBytes() {
+    return font.resourceBytes;
+  },
   hash: font.hash,
   ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
   ...(font.isFallback ? { isFallback: true } : {}),
@@ -97,7 +102,20 @@ export async function collectSceneFonts(
   for (const fallback of source.fallbacks()) {
     const key = faceKey(fallback);
     const present = byFace.get(key);
-    byFace.set(key, present ? { ...present, isFallback: true } : fallback);
+    // Preserve the lazy resource leaf: collecting fonts for measurement must
+    // not expand their binary into JSON through an object spread.
+    byFace.set(key, present ? {
+      family: present.family,
+      weight: present.weight,
+      italic: present.italic,
+      bytes: present.bytes,
+      hash: present.hash,
+      get resourceBytes() {
+        return present.resourceBytes;
+      },
+      ...(present.subsetTag === undefined ? {} : { subsetTag: present.subsetTag }),
+      isFallback: true,
+    } : fallback);
   }
   return { faces: [...byFace.values()], missing };
 }

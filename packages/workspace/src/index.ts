@@ -91,7 +91,7 @@ export {
   type WorkspaceFontMetadata,
   type WorkspaceStoredFontResource,
   type WorkspaceImageResource,
-} from './doc/WorkspaceDoc';
+} from './design-document/WorkspaceDoc';
 export {
   parseAcquisitionDbName,
   workspaceDbName,
@@ -102,13 +102,13 @@ export {
 export {
   CURRENT_WORKSPACE_SCHEMA_VERSION,
   WorkspaceSchemaVersionError,
-} from './doc/workspaceSchema';
-export { WorkspacePage } from './doc/WorkspacePage';
+} from './design-document/workspaceSchema';
+export { WorkspacePage } from './design-document/WorkspacePage';
 export {
   configureWorkspaceBackend,
   defaultWorkspaceBackend,
   type WorkspaceBackend,
-} from './doc/workspaceBackend';
+} from './design-document/workspaceBackend';
 export {
   CompactLoopbackServer,
   type CompactLoopbackServerOptions,
@@ -126,14 +126,14 @@ export {
   loadWorkspaceImage,
   type WorkspaceImageStore,
   type WorkspaceImageStoreProvider,
-} from './doc/workspaceImageStore';
+} from './design-document/workspaceImageStore';
 export {
   DEFAULT_PAGE_CANVAS_COLOR,
   pagePreviewBackground,
   parsePageCanvasBackground,
   type PageCanvasBackground,
   type PageCanvasBackgroundPattern,
-} from './doc/pageCanvasBackground';
+} from './design-document/pageCanvasBackground';
 export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
@@ -148,7 +148,7 @@ export {
   type PageStripGroup,
   type PageStripPage,
   type PageStripSibling,
-} from './doc/pageStripOrder';
+} from './design-document/pageStripOrder';
 export {
   consumerAddressKey,
   ValueSourceIndex,
@@ -262,6 +262,6 @@ export {
   workspaceRefKey,
   type WorkspaceRef,
   type WorkspaceOrigin,
-} from './doc/WorkspaceRef';
+} from './design-document/WorkspaceRef';
 
-export { mergeHooks } from './doc/WorkspacePages';
+export { mergeHooks } from './design-document/WorkspacePages';

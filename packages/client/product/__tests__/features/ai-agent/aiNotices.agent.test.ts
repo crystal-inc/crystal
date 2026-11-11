@@ -12,6 +12,7 @@ import {
   agentSessionNotice,
   agentToolCardDetail,
   agentToolCardLabel,
+  agentToolGroupLabel,
   agentTurnFailureNotice,
   agentUndoNotice,
   agentServerUndoNotice,
@@ -99,6 +100,52 @@ describe('agent copy', () => {
       }
     },
   );
+
+  it.each([
+    ['running', 'Subagents working'],
+    ['completed', 'Waited for subagents'],
+    ['failed', 'Subagents working'],
+  ] as const)('describes subagent waits when %s', (status, expected) => {
+    expect(
+      agentToolCardLabel({
+        name: 'wait_agents',
+        subject: null,
+        count: 0,
+        status,
+      }),
+    ).toBe(expected);
+    expect(agentToolGroupLabel({ name: 'wait_agents', status })).toBe(expected);
+  });
+
+  it.each([
+    ['send', 0, 'Sending message to subagent'],
+    ['send', 1, 'Sending message to subagent'],
+    ['send', 2, 'Sending message to subagents'],
+    ['list', 0, 'Checking subagents'],
+    ['cancel', 1, 'Stopping subagent'],
+    ['cancel', 3, 'Stopping subagents'],
+    ['add_frames', 1, 'Updating subagent assignment'],
+    ['add_frames', 2, 'Updating subagent assignments'],
+    [null, 0, 'Managing subagents'],
+    ['unknown-action', 2, 'Managing subagents'],
+  ] as const)(
+    'describes subagent management action %s for %s agents',
+    (subject, count, expected) => {
+      for (const status of ['running', 'completed', 'failed'] as const) {
+        expect(
+          agentToolCardLabel({ name: 'manage_agents', subject, count, status }),
+        ).toBe(expected);
+      }
+    },
+  );
+
+  it('keeps groups of subagent management calls neutral across mixed actions', () => {
+    for (const status of ['running', 'completed', 'failed'] as const) {
+      expect(agentToolGroupLabel({ name: 'manage_agents', status })).toBe(
+        'Managing subagents',
+      );
+    }
+  });
 
   it.each([
     ['native:claude:Bash', 'Running command', 'Ran command'],

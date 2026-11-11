@@ -1,12 +1,26 @@
 import type { CSSProperties, RefObject } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
-import { Comment, Compose, PanelRight, X } from '@repo/ui-kit/icons';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import {
+  Comment,
+  Compose,
+  PanelRightClose,
+  PanelRightOpen,
+  X,
+} from '@repo/ui-kit/icons';
+import {
+  APP_SHELL_FOREGROUND_Z_INDEX,
   CONTROL_HEIGHT,
   CONTROL_ROW_INSET,
+  WORK_SURFACE_GUTTER,
   WORK_SURFACE_PANE_INSET,
 } from '@/shared/app-shell';
-import { Panel, type PanelContextValue } from '@/shared/panel';
+import {
+  Panel,
+  PanelReveal,
+  type PanelContextValue,
+  type PanelRevealMotion,
+} from '@/shared/panel';
 import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import {
   SIDEBAR_WIDTH,
@@ -26,6 +40,10 @@ export const AGENTS_LIST_WIDTH = SIDEBAR_WIDTH;
 const HEADER_TOP = WORK_SURFACE_PANE_INSET + CONTROL_ROW_INSET;
 /** The New chat row (32px) is centred on the chat header's controls (30px). */
 const LIST_TOP = HEADER_TOP - (32 - CONTROL_HEIGHT) / 2;
+const AGENTS_LIST_ID = 'editor-agent-chats';
+const HEADER_SIDE_INSET = 8;
+const HEADER_CONTROL_GAP = 12;
+const HISTORY_CONTROL_SPACE = CONTROL_HEIGHT + HEADER_CONTROL_GAP;
 
 /**
  * The chat column is white, so its greys come from the shell rather than the
@@ -42,6 +60,43 @@ const CHAT_COLUMN_STYLE = {
 const HEADER_BUTTON_CLASS =
   'flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted transition-colors hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
+/** The work row owns this control so hiding its list never moves the button. */
+export function AgentsListToggle({
+  agentsTrigger,
+}: {
+  agentsTrigger: RefObject<HTMLButtonElement | null>;
+}) {
+  const { agentsOpen, listOpen, chatOpen, toggleList } = useWorkSpace();
+  if (!agentsOpen) return null;
+  const Icon = listOpen ? PanelRightClose : PanelRightOpen;
+  const label = listOpen ? 'Hide chats' : 'Show chats';
+  return (
+    <div
+      className='pointer-events-auto absolute'
+      style={{
+        top: HEADER_TOP,
+        right: WORK_SURFACE_GUTTER + HEADER_SIDE_INSET,
+        zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
+      }}
+    >
+      <button
+        type='button'
+        aria-label={label}
+        title={label}
+        aria-expanded={listOpen}
+        aria-controls={AGENTS_LIST_ID}
+        className={HEADER_BUTTON_CLASS}
+        onClick={() => {
+          toggleList();
+          if (!chatOpen) agentsTrigger.current?.focus();
+        }}
+      >
+        <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
+      </button>
+    </div>
+  );
+}
+
 /**
  * The Agents panel, opened from the titlebar's Agents button, is two independent parts:
  *
@@ -55,10 +110,22 @@ const HEADER_BUTTON_CLASS =
  * The Agents button opens the list alone; picking a chat brings the column in; either can then
  * be put away while the other stays.
  */
-export function AgentsList() {
+export function AgentsList({ reveal }: { reveal: PanelRevealMotion }) {
   const { listOpen } = useWorkSpace();
-  if (!listOpen) return null;
-  return <AgentsListContent />;
+  return (
+    <PanelReveal
+      as='nav'
+      id={AGENTS_LIST_ID}
+      aria-label='Chats'
+      open={listOpen}
+      size={AGENTS_LIST_WIDTH}
+      reveal={reveal}
+      {...REPLAY_PRIVATE}
+      className='pointer-events-auto'
+    >
+      <AgentsListContent />
+    </PanelReveal>
+  );
 }
 
 function AgentsListContent() {
@@ -69,10 +136,8 @@ function AgentsListContent() {
     (a, b) => Number(b.running) - Number(a.running),
   );
   return (
-    <nav
-      aria-label='Chats'
-      {...REPLAY_PRIVATE}
-      className='dashboard-surface pointer-events-auto flex min-h-0 shrink-0 flex-col gap-1 bg-app-shell pr-3 pb-3 pl-1.5'
+    <div
+      className='dashboard-surface pointer-events-auto flex min-h-0 flex-1 flex-col gap-1 bg-app-shell pr-3 pb-3 pl-1.5'
       style={{
         width: AGENTS_LIST_WIDTH,
         paddingTop: LIST_TOP,
@@ -83,15 +148,20 @@ function AgentsListContent() {
           caption. */}
       {/* The one action here: the list's own row, set apart only by its
           primary ink and its glyph. */}
-      <button
-        type='button'
-        disabled={!canCreateChat}
-        onClick={() => newChat()}
-        className='flex h-8 w-full shrink-0 items-center gap-2 rounded-[8px] px-2 text-left text-[13px] leading-5 text-[var(--dashboard-text)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-40'
+      <div
+        className='shrink-0'
+        style={{ paddingRight: CONTROL_HEIGHT + HEADER_CONTROL_GAP }}
       >
-        <Compose aria-hidden='true' size={16} strokeWidth={1.5} />
-        <span className='min-w-0 flex-1 truncate'>New chat</span>
-      </button>
+        <button
+          type='button'
+          disabled={!canCreateChat}
+          onClick={() => newChat()}
+          className='flex h-8 w-full shrink-0 items-center gap-2 rounded-[8px] px-2 text-left text-[13px] leading-5 text-[var(--dashboard-text)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-40'
+        >
+          <Compose aria-hidden='true' size={16} strokeWidth={1.5} />
+          <span className='min-w-0 flex-1 truncate'>New chat</span>
+        </button>
+      </div>
       <SidebarGroup
         label='Chats'
         className='min-h-0 flex-1 overflow-y-auto pt-1'
@@ -101,7 +171,11 @@ function AgentsListContent() {
             <SidebarNavRow
               key={session.id}
               icon={<Comment aria-hidden='true' size={16} strokeWidth={1.5} />}
-              label={session.title}
+              label={
+                <OverflowFadeText title={session.title}>
+                  {session.title}
+                </OverflowFadeText>
+              }
               active={
                 chatOpen &&
                 view.kind === 'chat' &&
@@ -123,7 +197,7 @@ function AgentsListContent() {
           </p>
         )}
       </SidebarGroup>
-    </nav>
+    </div>
   );
 }
 
@@ -133,21 +207,30 @@ export function AgentsChatColumn({
   editorRef,
   onOpenCodeMode,
   onOpenDesignMode,
+  reveal,
 }: {
   onOpenCodeMode(): void;
   onOpenDesignMode(): void;
   chatPanel: PanelContextValue;
   editorRef: RefObject<AiPromptEditorHandle | null>;
+  reveal: PanelRevealMotion;
 }) {
   const { chatOpen } = useWorkSpace();
-  if (!chatOpen) return null;
   return (
     <Panel.Provider {...chatPanel}>
-      <AgentsChat
-        editorRef={editorRef}
-        onOpenCodeMode={onOpenCodeMode}
-        onOpenDesignMode={onOpenDesignMode}
-      />
+      <PanelReveal
+        aria-label='Chat'
+        open={chatOpen}
+        size={chatPanel.state.size}
+        reveal={reveal}
+        handle={<Panel.ResizeHandle />}
+      >
+        <AgentsChat
+          editorRef={editorRef}
+          onOpenCodeMode={onOpenCodeMode}
+          onOpenDesignMode={onOpenDesignMode}
+        />
+      </PanelReveal>
     </Panel.Provider>
   );
 }
@@ -170,47 +253,36 @@ function AgentsChat({
       : 'New chat';
   return (
     <section
-      aria-label='Chat'
       {...{ [AGENTS_CHAT_ATTRIBUTE]: '' }}
-      className='app-shell-panel-content-enter relative flex min-h-0 min-w-0 flex-1 flex-col'
+      className='relative flex min-h-0 min-w-0 flex-1 flex-col'
       style={CHAT_COLUMN_STYLE}
     >
-      {/* On the canvas controls' line: the chat's name, quiet and short — the
-          page tabs' muted ink, cut well before it reaches the controls. */}
+      {/* Closing belongs to the chat; history stays at the work row's right edge. */}
       <header
-        className='flex shrink-0 items-center justify-between gap-3 px-2'
+        className='flex shrink-0 items-center gap-2.5 px-2'
         style={{
           // The same inset below the controls as above them.
           paddingBlock: HEADER_TOP,
+          paddingRight: listOpen
+            ? HEADER_SIDE_INSET
+            : HEADER_SIDE_INSET + HISTORY_CONTROL_SPACE,
           height: HEADER_TOP * 2 + CONTROL_HEIGHT,
         }}
       >
+        <button
+          type='button'
+          aria-label='Close chat'
+          title='Close chat'
+          className={HEADER_BUTTON_CLASS}
+          onClick={workSpace.toggleChat}
+        >
+          <X aria-hidden='true' size={16} strokeWidth={1.5} />
+        </button>
         {/* -translate-y-px is optical: the lowercase that fills the line sits a
             pixel below the icons' centre without it. */}
-        <h2 className='min-w-0 max-w-[280px] -translate-y-px truncate pl-1 text-label font-[420] text-app-label-muted'>
-          {title}
+        <h2 className='min-w-0 max-w-[280px] -translate-y-px text-label font-[420] text-app-label-muted'>
+          <OverflowFadeText title={title}>{title}</OverflowFadeText>
         </h2>
-        <div className='flex shrink-0 items-center gap-0.5'>
-          <button
-            type='button'
-            aria-label={listOpen ? 'Hide chats' : 'Show chats'}
-            title={listOpen ? 'Hide chats' : 'Show chats'}
-            aria-pressed={listOpen}
-            className={HEADER_BUTTON_CLASS}
-            onClick={workSpace.toggleList}
-          >
-            <PanelRight aria-hidden='true' size={16} strokeWidth={1.5} />
-          </button>
-          <button
-            type='button'
-            aria-label='Close chat'
-            title='Close chat'
-            className={HEADER_BUTTON_CLASS}
-            onClick={workSpace.toggleChat}
-          >
-            <X aria-hidden='true' size={16} strokeWidth={1.5} />
-          </button>
-        </div>
       </header>
       <AgentChatPanel
         key={
@@ -231,7 +303,6 @@ function AgentsChat({
         onOpenCodeMode={onOpenCodeMode}
         onOpenDesignMode={onOpenDesignMode}
       />
-      <Panel.ResizeHandle />
     </section>
   );
 }

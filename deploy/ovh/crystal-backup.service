@@ -1,7 +1,15 @@
 [Unit]
-Description=Crystal off-host backup
-After=docker.service crystal-api.service
+Description=Crystal daily local data backup
+After=docker.service
+StartLimitIntervalSec=6h
+StartLimitBurst=2
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash /opt/crystal/current/deploy/ovh/backup.sh
+UMask=0077
+ExecStart=/usr/local/sbin/crystal-backup daily
+ExecStopPost=/usr/local/sbin/crystal-backup recover
+TimeoutStartSec=30min
+TimeoutStopSec=3min
+Restart=on-failure
+RestartSec=15min

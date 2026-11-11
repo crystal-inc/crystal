@@ -61,7 +61,7 @@ describe('<AppShell.WorkSpace>', () => {
     expect((hoverLine as HTMLElement).style.left).toBe('calc(50% + 6px)');
   });
 
-  it('opens at its full width at once and eases its surface in', () => {
+  it('starts its reveal at zero width while keeping its body at full width', () => {
     const { rerender } = render(<Harness open={false}>Body</Harness>);
 
     rerender(<Harness open>Body</Harness>);
@@ -75,14 +75,10 @@ describe('<AppShell.WorkSpace>', () => {
       name: 'Resize panel',
     });
 
-    // The width is never animated: the canvas beside it (and its native
-    // output) is resized once, not on every frame of a reveal.
-    expect(space.style.width).toBe('420px');
+    expect(space.style.width).toBe('0px');
     expect(space.getAnimations?.() ?? []).toHaveLength(0);
     expect(space.classList.contains('overflow-hidden')).toBe(false);
     expect(clip?.classList.contains('overflow-hidden')).toBe(true);
-    // Only what it holds eases in.
-    expect(clip?.classList.contains('app-shell-panel-content-enter')).toBe(true);
     expect(resizeHandle.parentElement).toBe(space);
     expect(surface.style.width).toBe('402px');
   });

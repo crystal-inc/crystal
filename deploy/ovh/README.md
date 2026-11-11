@@ -4,7 +4,7 @@ Ten zestaw uruchamia wyłącznie serwer API: jeden proces API, PostgreSQL, Redis
 
 ## Przed zakupem / przekazaniem serwera
 
-Potrzebne są: dostęp do repo i prywatnego submodułu, jedna domena/subdomena w Cloudflare (host API), adresy e-mail osób dopuszczonych do rejestracji, działający SMTP do potwierdzenia kont, projekt Google Cloud z dostępem do Vertex AI oraz odrębny magazyn S3 na kopie zapasowe. Bez tych danych nie da się wykonać prawdziwego uruchomienia ani próbnego odtworzenia. Na dysku VPS trzeba zostawić zapas na bazę, obiekty, logi i tymczasowy backup; 75 GB to pojemność współdzielona przez cały system.
+Potrzebne są: dostęp do repo i prywatnego submodułu, jedna domena/subdomena w Cloudflare (host API), adresy e-mail osób dopuszczonych do rejestracji, działający SMTP do potwierdzenia kont, projekt Google Cloud z dostępem do Vertex AI oraz miejsce na lokalne repozytorium kopii zapasowych (bez dodatkowej płatnej usługi). Bez tych danych nie da się wykonać prawdziwego uruchomienia ani próbnego odtworzenia. Na dysku VPS trzeba zostawić zapas na bazę, obiekty, logi i tymczasowy backup; 75 GB to pojemność współdzielona przez cały system.
 
 ## Budowa artefaktów
 
@@ -65,6 +65,7 @@ Wymagania hosta:
    ```
 
    i wczytaj go: `apparmor_parser -r /etc/apparmor.d/crystal-chromium`. Ścieżka musi odpowiadać miejscu instalacji z punktu 3.
+
 3. Przeglądarka Playwright w wersji zgodnej z zależnością `playwright` serwera. `crystal-deploy` robi to przy każdym wdrożeniu dokładnie tak jak poniżej. Ręcznie: po `pnpm install` przejdź do `apps/server` tego wydania (`/opt/crystal/current/apps/server` przy pierwszym uruchomieniu; przy aktualizacji — w nowym katalogu z `/opt/crystal/releases`, zanim przełączysz dowiązanie) i jako root zainstaluj biblioteki systemowe: `node_modules/.bin/playwright install-deps chromium`, a następnie samą przeglądarkę jako użytkownik usługi (trafi do `/var/lib/crystal/.cache/ms-playwright`, bo usługa ma `HOME=/var/lib/crystal`): `sudo -u crystal env HOME=/var/lib/crystal node_modules/.bin/playwright install --only-shell chromium`. Powtórz to po każdej aktualizacji wydania.
 
 Sprawdzenie sandboxu z tymi samymi ograniczeniami co usługa (powinno wypisać `sandbox OK`):
@@ -84,7 +85,7 @@ Błąd `No usable sandbox!` oznacza brak przestrzeni nazw użytkownika (punkt 1)
 
 Workflow `.github/workflows/deploy-ovh.yml` („Deploy OVH”, uruchamiany ręcznie) buduje w CI WASM renderera i serwer, sprawdza typy serwera, pakuje jedno wydanie `<sha>.tar.gz` (`package-release.sh`), zapisuje je jako artefakt przebiegu (7 dni), wysyła przez SSH do `/var/lib/crystal-deploy/incoming/` i uruchamia na VPS `sudo /usr/local/sbin/crystal-deploy <sha>`. Log skryptu jest widoczny w przebiegu, a błąd skryptu kończy workflow błędem. Na VPS nic się nie kompiluje. Dwa wdrożenia nie mogą się nałożyć (`concurrency` w workflow i blokada `flock` w skrypcie).
 
-`crystal-deploy <sha>` kolejno: rozpakowuje wydanie jako `crystal` do `/opt/crystal/releases/<sha>` (odmawia, jeśli to aktywne wydanie; niedokończony katalog zastępuje), instaluje zależności serwera (`pnpm install --frozen-lockfile --filter server...` jako `crystal`), biblioteki systemowe i przeglądarkę Chromium, oddaje kod na własność `root` (tylko do odczytu dla `crystal`), sprawdza konfigurację, wykonuje kopię `crystal-backup.service` i wypisuje identyfikator migawki restic (błąd kopii przerywa wdrożenie przed przełączeniem), przełącza atomowo `/opt/crystal/current`, restartuje `crystal-api` i do 120 s sprawdza `/health/deployment` (writeReady=true i jawny Teams mode zgodny z `api.env`). Jeśli kontrola się nie powiedzie, sam przełącza **kod** z powrotem na poprzednie wydanie, restartuje API, sprawdza je ponownie i kończy się błędem. Po sukcesie usuwa paczkę i stare wydania — zostają aktywne, poprzednie i trzy najnowsze. Ostrzega, gdy wdrożona kopia `crystal-api.service`, `crystal-backup.*` lub reguły sudo różni się od tej w wydaniu; te pliki instaluje się ręcznie. Różnica samego helpera crystal-deploy blokuje deployment przed przełączeniem, a contract2 jest sprawdzany w CI przed uploadem.
+`crystal-deploy <sha>` kolejno: rozpakowuje wydanie jako `crystal` do `/opt/crystal/releases/<sha>` (odmawia, jeśli to aktywne wydanie; niedokończony katalog zastępuje), instaluje zależności serwera (`pnpm install --frozen-lockfile --filter server...` jako `crystal`), biblioteki systemowe i przeglądarkę Chromium, oddaje kod na własność `root` (tylko do odczytu dla `crystal`), sprawdza konfigurację, wykonuje świeżą kopię przez zainstalowany `crystal-backup predeploy` i sprawdza potwierdzenie konkretnej migawki restic (błąd kopii przerywa wdrożenie przed przełączeniem), przełącza atomowo `/opt/crystal/current`, restartuje `crystal-api` i do 120 s sprawdza `/health/deployment` (writeReady=true i jawny Teams mode zgodny z `api.env`). Jeśli kontrola się nie powiedzie, sam przełącza **kod** z powrotem na poprzednie wydanie, restartuje API, sprawdza je ponownie i kończy się błędem. Po sukcesie usuwa paczkę i stare wydania — zostają aktywne, poprzednie i trzy najnowsze. Ostrzega, gdy wdrożona kopia `crystal-api.service`, `crystal-backup.*` lub reguły sudo różni się od tej w wydaniu; te pliki instaluje się ręcznie. Różnica samego helpera crystal-deploy blokuje deployment przed przełączeniem, a contract2 jest sprawdzany w CI przed uploadem.
 
 ### Jednorazowo na VPS
 
@@ -99,6 +100,7 @@ install -d -m 750 -o deploy -g deploy /var/lib/crystal-deploy/incoming
 install -m 755 -o root -g root crystal-deploy.sh /usr/local/sbin/crystal-deploy
 install -m 440 -o root -g root crystal-deploy.sudoers /etc/sudoers.d/crystal-deploy
 visudo -cf /etc/sudoers.d/crystal-deploy
+bash install-backups.sh
 ```
 
 Klucz utwórz na zaufanym komputerze: `ssh-keygen -t ed25519 -N '' -C crystal-deploy -f crystal-deploy`; zawartość `crystal-deploy.pub` wpisz do `authorized_keys`, a `crystal-deploy` (prywatny) do sekretu `OVH_SSH_KEY` i usuń z dysku. Użytkownik `deploy` loguje się tylko kluczem (hasło zablokowane) i przez sudo może uruchomić wyłącznie `crystal-deploy`. Mimo to jest to uprawnienie równoważne rootowi: skrypt wykonuje jako root `docker compose` z plikiem z wgranego wydania. Chroń klucz jak hasło roota.
@@ -133,23 +135,71 @@ Migracje bazy działają tylko do przodu i wykonują się przy starcie API. Każ
 
 ## Backup i kontrola po wdrożeniu
 
-Standardowy backup OVH przechowuje jedną kopię przez 24 godziny ([OVH](https://www.ovhcloud.com/pl/vps/options/)). Potrzebna jest dłuższa kopia poza VPS. Skopiuj `backup.env.example` do `/etc/crystal/backup.env` (`root:root`, `0600`), ustaw repozytorium S3 poza VPS i poświadczenia. Zapisz silne hasło repozytorium w `/etc/crystal/restic-password` (`root:root`, `0600`). Jako root wykonaj `set -a; source /etc/crystal/backup.env; set +a; restic init`. Skopiuj `crystal-backup.service` i `crystal-backup.timer` do systemd, `systemctl daemon-reload`, `systemctl enable --now crystal-backup.timer`. Wykonaj ręcznie `systemctl start crystal-backup.service` i `restic snapshots` w powłoce z wczytanym `backup.env`. Skrypt kopiuje logiczny dump PostgreSQL i wszystkie obiekty bucketa `crystal-data` (usługa `object-backup`: `rclone sync --metadata` z Garage do katalogu tymczasowego); zapewnij wolne miejsce na kopię obiektów podczas wykonywania backupu. Odtworzenie przetestuj na osobnej instancji przed uznaniem danych za bezpieczne.
+Backupy działają na tym VPS bez nowego abonamentu. Standard OVH nadal zapewnia osobną dzienną kopię całej maszyny przechowywaną przez 24 godziny ([OVH](https://www.ovhcloud.com/pl/vps/options/)). Lokalne repozytorium restic daje historię błędów logicznych i wdrożeń, ale nie chroni samodzielnie przed utratą dysku/VPS. Nie włączamy Premium ani płatnego Object Storage.
 
-Próbne odtworzenie na **osobnym, pustym** VPS: skonfiguruj tę samą rewizję aplikacji i świeży stack Compose, uruchom `restic restore latest --target /var/backups/crystal/restore`, znajdź `postgres.dump` i katalog `objects` w odtworzonym `snapshot.*`, a następnie wgraj bazę przez `docker compose --env-file /etc/crystal/compose.env -f compose.yaml exec -T postgres pg_restore -U crystal -d crystal --clean --if-exists < postgres.dump`. Obiekty wgraj do bucketa przygotowanego przez `garage-init.sh` (świeży stack: `… up -d --wait garage`, potem `bash garage-init.sh`), z katalogu `deploy/ovh`, podając ścieżkę odtworzonego `objects`:
+### Instalacja i pierwszy backup
+
+Jako root z `deploy/ovh` zatwierdzonej rewizji uruchom `bash install-backups.sh`. Wymaga istniejących Node.js 22+, restic 0.16.4+, Docker Compose, openssl i flock. Instaluje program niezależnie od katalogów wydań: `/usr/local/sbin/crystal-backup` oraz moduły `/usr/local/lib/crystal-backup/`. Nie nadpisuje istniejącego `backup.env` ani hasła i nie zmienia uprawnień istniejącego `/etc/crystal`. Nowa konfiguracja wskazuje lokalne `/var/backups/crystal/restic`, stan `/var/lib/crystal-backup` i rezerwę 5 GiB wolnego miejsca dla produkcji. Klucz powstaje na serwerze w `/etc/crystal/restic-password`, `root:root 0600`; nie jest potrzebny sekret GitHub ani klucz w aplikacji desktopowej. Nie drukuj ani nie commituj wartości tych plików.
+
+Inicjalizowany jest tylko pusty katalog repozytorium. Istniejące repozytorium wymaga poprawnego dotychczasowego hasła; błąd dostępu nie powoduje `init`. Stara konfiguracja zdalna nie zostaje po cichu zastąpiona — ten wariant wymaga lokalnej ścieżki. Właściciel repozytorium musi zachować możliwość odzyskania klucza poza samym działającym dyskiem; bez niego szyfrowanych kopii nie odczytamy.
+
+Domyślna instalacja przygotowuje usługi bez zatrzymywania API i bez aktywacji harmonogramu. Na **nowym pustym serwerze** pierwszy normalny `crystal-deploy` po readiness wykonuje pierwszą świeżą kopię `daily` i włącza timer. Brak `/opt/crystal/current` przy istniejących tabelach lub obiektach blokuje standardową ścieżkę pierwszego wdrożenia: wymagany jest jawny plan adopcji/odtworzenia. Nie używaj `--skip-backup`, by ominąć tę ochronę.
+
+Na **już działającym serwerze** najpierw musi działać backend obsługujący prywatną blokadę storage (patrz przejście poniżej). Następnie `bash install-backups.sh --activate` wykonuje świeży backup bez zatrzymywania API i aktywuje harmonogram. Przy zmianie helpera wdrożeniowego zainstaluj również zatwierdzony `crystal-deploy.sh` jako `/usr/local/sbin/crystal-deploy`, zgodnie z wcześniejszym runbookiem. Niezgodny kontrakt helpera backupowego blokuje wdrożenie. Po zmianach programu backupowego ponownie uruchom instalator zatwierdzonej rewizji; uruchomienia są serializowane z deployem i timerem.
+
+### Harmonogram, spójność i limity
+
+Timer uruchamia kopię codziennie o 03:30 UTC z opóźnieniem do 15 minut (04:30 zimą / 05:30 latem w Warszawie). `Persistent=true` nadrabia jedno wywołanie po wyłączeniu serwera, nie tworzy historycznych stanów za opuszczone dni. Po błędzie dzienna usługa ponawia próbę po 15 minutach, najwyżej raz w sześciogodzinnym oknie. Potem wymaga ręcznego ponowienia albo kolejnego dziennego wywołania timera; nie wywołuje pauzy co 15 minut bez końca. Restart samego API nie tworzy dodatkowych kopii.
+
+Dwa rodzaje kopii: `daily` i `predeploy`. Zachowujemy **dzisiaj oraz sześć poprzednich dat UTC**, najwyżej ostatnią zdrową kopię każdego rodzaju na datę: do 7 dziennych i 7 przeddeployowych, **maksymalnie 14 po udanej rotacji**. To siedem dat, nie pełne 168 godzin. Każdy deploy wykonuje nową kopię, a kolejne wdrożenie tego samego dnia zastępuje poprzedni `predeploy` dopiero po sprawdzeniu nowej. Dzienny ponowny run jest idempotentny; bootstrap jawnie tworzy świeżą kopię. Wybór retencji jest po ID i datach, niezależnie od ścieżek stagingu oraz nazwy hosta. Domyślne restic `host,paths` z losowymi katalogami nie jest używane do rotacji.
+
+**Eksport nie zatrzymuje ani nie restartuje `crystal-api.service`.** Backend udostępnia prywatny Unix socket `BACKUP_CONTROL_SOCKET=/var/lib/crystal/backup.sock`, z prawami 0600 w katalogu użytkownika `crystal` o prawach 0700. Dostęp ma konto usługi i root; nie ma endpointu HTTP dostępnego przez Tunnel. Ta sama blokada obejmuje głównego klienta S3 oraz osobnego klienta biblioteki tus. Kończy już rozpoczęte komendy zmieniające obiekty, a następne czekają na zwolnienie blokady. Odczyty S3 oraz operacje bazy niewymagające zmiany obiektów mogą działać dalej; uploady, publikacje wymagające PUT i fizyczne kasowanie mogą się opóźnić. Zapis migawki może przy tym trzymać blokadę wiersza PostgreSQL lub połączenie ze wspólnej puli, więc także inne zapisy i odczyty API mogą czekać. Limit 30 sekund dotyczy samej blokady magazynu, nie pełnego czasu każdego żądania. To wariant z dopuszczoną krótką przerwą części operacji, bez wyłączania procesu API.
+
+Przy zamrożonym magazynie kopiowany jest logiczny dump online `pg_dump -Fc` oraz cały bucket `crystal-data` przez `rclone sync --metadata`. PostgreSQL może nadal przyjmować zwykłe zapisy; publikacja referencji do nowego obiektu musi następować dopiero po ukończonym PUT, a wszystkie zmiany obiektów muszą przechodzić przez chronionych klientów. Nie uruchamiaj równolegle skryptów operatora zmieniających S3 i nie włączaj niezależnego bucket lifecycle usuwającego obiekty. Nadal obowiązuje kontrakt jednego API przyjmującego uploady; ten wariant nie obsługuje wielu replik. Zachowujemy Content-Type i metadane S3 jako atrybuty rozszerzone; staging i restore wymagają systemu plików z `user.*` (ext4/xfs na serwerze). Odtwarzaj bezpośrednio na Linuxie z obsługą tych atrybutów. Katalog współdzielony Docker–macOS nie zachował metadanych w teście; nie używaj go jako pośredniego stagingu do odtworzenia.
+
+Backend zamyka blokadę najpóźniej po **30 sekundach**, liczonych od otrzymania polecenia, łącznie z opróżnianiem aktywnych komend. To limit pauzy, nie zmierzony czas wykonania kopii. Jeśli eksport się nie zmieści, połączenie zostaje zerwane, zmiany plików ruszają dalej, a niepełna kopia nie jest promowana. Zerwanie połączenia, restart API, anulowanie, brak socketu lub niezgodny protokół także unieważniają eksport — nie ma fallbacku do wyłączenia API. Potwierdzenie zwolnienia jest wymagane przed sukcesem eksportu. `restic check --read-data`, promocja i rotacja odbywają się już po zwolnieniu blokady. Trwały `capture.json` służy wyłącznie sprzątaniu własnego kontenera kopiującego po awarii; recovery nigdy nie uruchamia ani nie zatrzymuje API.
+
+Kopia obejmuje opublikowane trwałe dane i pliki. Nie obiecuje wznowienia niezakończonych transferów tus z dokładnego offsetu: rclone nie kopiuje niezatwierdzonych części multipart Garage. Przy izolowanym odtwarzaniu wygaszaj niezużyte bilety uploadu (`staged_uploads`: `consumed_at IS NULL`) i pozwól klientom rozpocząć transfer ponownie z lokalnych danych; nie kasuj plików ani biletów już opublikowanych. Taki reset jest operacją odtwarzania, nie codziennego backupu; produkcyjne odtworzenie nadal wymaga osobnego planu i zgody opisanych wyżej.
+
+### Pierwsze przejście ze starego backendu
+
+Dodaj `BACKUP_CONTROL_SOCKET=/var/lib/crystal/backup.sock` do serwerowego `api.env` bez wypisywania jego zawartości; katalog `/var/lib/crystal` pozostaje `crystal:crystal` 0700. Najpierw wdróż zatwierdzony backend z obsługą socketu, potem instaluj/aktywuj nowy helper backupowy. Nie kopiuj nowego helpera przed tym wdrożeniem: predeploy backup starego API odmówi pracy bez socketu. Stary helper może zatrzymywać API i również nie jest sposobem przejścia bez pauzy backupowej.
+
+Jeżeli stare API nie potrafi jeszcze wykonać kopii online, pierwsze wdrożenie wymaga jawnego wyboru właściciela: istniejąca zweryfikowana metoda kopii albo świadome jednorazowe wdrożenie bez nowej kopii aplikacyjnej. Dostępny `--skip-backup` nie jest automatycznym fallbackiem ani zgodą na tę decyzję. Sam restart API podczas wdrożenia pozostaje dotychczasowy; ta zmiana usuwa wyłącznie zatrzymanie API na potrzeby backupu. Merge nie wykonuje deployu ani nie włącza harmonogramu.
+
+Repozytorium i staging muszą być na tym samym systemie plików. Rezerwa miejsca jest sprawdzana przed eksportem oraz po zmierzeniu stagingu, z zapasem na nową kopię i pracę prune. Podczas zapisu kontrola wolnego miejsca co 250 ms przerywa proces przy osiągnięciu progu; to monitorowanie z ograniczonym opóźnieniem reakcji, nie kwota narzucona przez system plików. Liczba punktów nie stanowi limitu GB; dane użytkowników mogą rosnąć. Chwilowo potrzebujemy dodatkowego snapshotu, stagingu i miejsca roboczego. Przy nieudanym backupie nie usuwamy zdrowej historii tylko dlatego, że przekroczyła siedem dni. Niepełny snapshot nie jest uznawany za zdrowy. Dziennik niedokończonego cyklu wymusza jego rozliczenie przed kolejnym zapisem — awaria czyszczenia nie może mnożyć kolejnych snapshotów. Brak miejsca lub błąd backupu kończy deploy błędem. Nie następuje zakup ani automatyczne powiększenie dysku.
+
+### Sprawdzanie i odtwarzanie
 
 ```sh
-docker compose --env-file /etc/crystal/compose.env -f compose.yaml run --rm --no-deps \
-  -v /var/backups/crystal/restore/var/backups/crystal/snapshot.XXXXXXXX/objects:/restore:ro \
+sudo crystal-backup status
+sudo crystal-backup plan        # tylko wybór ID do zachowania/usunięcia; nic nie usuwa
+systemctl list-timers crystal-backup.timer --no-pager
+systemctl status crystal-backup.service --no-pager
+journalctl -u crystal-backup.service --since yesterday --no-pager
+```
+
+Status zawiera ostatnią poprawną kopię, ostatni błąd, niedokończony cykl, marker sprzątania eksportu i rozmiar repozytorium. Nie ma skonfigurowanych zewnętrznych powiadomień e-mail/SMS — błędy są widoczne w systemd, statusie oraz w CI dla deployu. Stare ręczne katalogi `predeploy*` nie należą do nowej retencji: obejrzyj je osobno i usuń dopiero po potwierdzeniu nowej kopii oraz próbnym odtworzeniu. Instalator ich nie usuwa.
+
+Przed uznaniem backupu za gotowy przetestuj odtworzenie na **osobnym pustym środowisku**, bez kierowania komend do działającej produkcji. Z protected root config wczytanym bez drukowania wartości odtwórz wybrane ID (`restic restore SNAPSHOT_ID --target /var/backups/crystal/restore --verify`). Format manifestu 2 zawiera `var/lib/crystal-backup/staging/postgres.dump`, `postgres-roles.sql`, `objects/` i `manifest.json`; przy niestandardowym `BACKUP_STATE_DIR` ścieżka odpowiada tej konfiguracji. Stare kopie mogą mieć inną ścieżkę lub nie zawierać definicji ról — sprawdź konkretny manifest, nie zakładaj `latest` ani losowego `snapshot.*`.
+
+`pg_dump` zachowuje uprawnienia bazy, lecz nie definicje ról klastra. Każdy eksport dołącza więc `pg_dumpall --roles-only --no-role-passwords` do pliku `postgres-roles.sql`, jeszcze pod blokadą capture. Błąd lub pusty plik unieważnia kopię. Zmiany administracyjne ról, grantów i schematu serializuj z backupem przez `/run/lock/crystal-deploy.lock`; aplikacyjne role użytkowników są zwykłymi danymi bazy. Hasła kont PostgreSQL nie są eksportowane: loginy odtworzonych ról wymagają ustawienia haseł z konfiguracji infrastruktury. Nie dotyczy to haseł użytkowników aplikacji, których dane pozostają w dumpie bazy. [PostgreSQL 17](https://www.postgresql.org/docs/17/app-pg-dumpall.html)
+
+Świeży klaster uruchom pod osobnym, jednorazowym kontem superusera o nazwie nieobecnej w źródłowym klastrze. Najpierw zaimportuj `postgres-roles.sql` przez `psql -X -v ON_ERROR_STOP=1`, potem utwórz docelową bazę z właściwym właścicielem i odtwórz `postgres.dump` przez `pg_restore --exit-on-error`. Nie inicjalizuj nowego klastra od razu jako `crystal`: dump ról odtwarza także tę rolę, a zdublowany `CREATE ROLE` nie jest błędem do przemilczenia. W istniejącym klastrze potrzebny jest osobny plan pogodzenia istniejących ról; nie odtwarzaj SQL ról w działającej produkcji. Przy starszej kopii bez pliku ról operator musi odtworzyć wymagane role w infrastrukturze przed importem. Zachowaj wymagania sekcji „Aktualizacja i wycofanie”.
+
+Przygotuj świeży Garage/bucket oraz **osobny plik konfiguracji i projekt Compose środowiska odtwarzania**. Poniższe `RESTORE_COMPOSE_ENV` i `RESTORE_COMPOSE_FILE` muszą wskazywać to odizolowane środowisko, nigdy działającą produkcję. Odtwórz obiekty z metadanymi:
+
+```sh
+docker compose --env-file "$RESTORE_COMPOSE_ENV" -f "$RESTORE_COMPOSE_FILE" run --rm --no-deps \
+  -v /var/backups/crystal/restore/var/lib/crystal-backup/staging/objects:/restore:ro \
   object-backup copy --metadata /restore garage:crystal-data
 ```
 
-`--metadata` jest konieczne w obu kierunkach: `Content-Type` i metadane `x-amz-meta-*` obiektu (serwer sprawdza je przy odczycie artefaktów) leżą w kopii jako atrybuty rozszerzone plików (`user.*`), które `restic` zapisuje i odtwarza. Katalog odtworzenia musi więc leżeć na systemie plików z atrybutami `user.*` (ext4, xfs). Odtworzone obiekty dostają dodatkowo metadane pliku lokalnego (`mtime`, `mode`, `uid` …); serwer ich nie czyta. Uruchom API dopiero po odtworzeniu obu magazynów i ponownie wykonaj test logowania oraz odczytu dokumentu. Nie odtwarzaj testowo do działającej produkcji.
+Uruchom dopasowane API, sprawdź logowanie, dokument i wskazywane obrazy/pliki. `check --read-data` potwierdza integralność archiwum, ale nie zastępuje takiego testu. Pełne odtworzenie produkcji nadal wymaga osobnej zgody na konkretny zakres i zachowania aktualnych authority/cutover/odwołań uprawnień; nie jest częścią automatycznego wycofania kodu.
 
 Po starcie sprawdź: `/health/deployment`, admin `/ready` i logi lifecycle; rejestracja adresu spoza listy nie tworzy konta; logowanie do kont i reset hasła; utworzenie projektu oraz dokumentu; zapis, zamknięcie i ponowne otwarcie na drugim urządzeniu; odmowa dostępu do cudzego dokumentu; restart API i usług danych bez utraty stanu; upload większego dokumentu; działanie WebSocketów przez Tunnel z aplikacji macOS; kopia i próbne przywrócenie. Przy pierwszym wdrożeniu API uruchamiaj w jednym procesie — obecny tus ma blokadę `singleInstance`. To ogranicza liczbę replik API, a nie liczbę użytkowników.
 
-
 Jawny etap legacy `TEAMS_CATALOG_V2=false` zachowuje katalog istniejących kont; trwały marker cutover nadal wybiera V2. Pełne V2 umożliwia współpracę między kontami przez zwykły przepływ Teams invitations, membership i aktualne resource capabilities. Istniejące projekty z lokalnego katalogu nie są automatycznie importowane do nowego konta; migrację legacy wykonuje się wyłącznie dla zatwierdzonego zakresu według prywatnego runbooka.
-
 
 ## Teams między aplikacjami macOS: kontrolowany odbiór
 

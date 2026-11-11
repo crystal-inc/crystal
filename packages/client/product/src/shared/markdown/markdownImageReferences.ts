@@ -1,7 +1,4 @@
-import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkRehype from 'remark-rehype';
-import { MARKDOWN_REMARK_PLUGINS } from './markdownSyntax';
+import { markdownDocument } from './markdownDocument';
 
 export interface MarkdownImageReference {
   readonly reference: string;
@@ -14,18 +11,11 @@ type MarkdownNode = {
   readonly position?: { readonly start: { readonly offset?: number } };
 };
 
-// Frozen syntax processor, not a content cache. Input/results live only in the call.
-const parser = unified()
-  .use(remarkParse)
-  .use(MARKDOWN_REMARK_PLUGINS)
-  .use(remarkRehype)
-  .freeze();
-
 /** Inspect emitted image nodes, so unused footnotes, code and autolinks cannot swallow a card. */
 export function markdownImageReferences(
   text: string,
 ): readonly MarkdownImageReference[] {
-  const tree = parser.runSync(parser.parse(text));
+  const tree = markdownDocument(text);
   const images: MarkdownImageReference[] = [];
   const visit = (node: MarkdownNode): void => {
     const reference = node.properties?.src;

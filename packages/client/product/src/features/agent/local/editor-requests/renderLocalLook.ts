@@ -1,5 +1,6 @@
 import {
   LocalAgentEditorRequestSchema,
+  type LocalAgentEditorWorkObserver,
   type LocalAgentEditorRequest,
   type LocalAgentRenderResult,
 } from '@repo/api-contracts/local-ai/helper';
@@ -11,6 +12,7 @@ import {
   subtreeIds,
 } from '@repo/design-render/rasterScene';
 import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
+import { AtomicError, WorkspaceActionRunner } from '@repo/workspace';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
@@ -25,6 +27,7 @@ import {
   devTrace,
   devTraceId,
 } from '@repo/shared';
+import { localAgentEditorWork } from './localAgentEditorWork';
 import { captureLiveLook, type LocalLookCapture } from './captureLiveLook';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -61,6 +64,7 @@ export interface LocalLookDeps {
   images(key: string): Promise<Uint8Array | undefined>;
   readonly fonts: FontResourceSource;
   readonly signal?: AbortSignal;
+  readonly observer?: LocalAgentEditorWorkObserver;
 }
 
 type RenderRequest = Extract<LocalAgentEditorRequest, { op: 'render' }>;
@@ -85,6 +89,7 @@ export async function renderLocalLook(
   request: RenderRequest,
   deps: LocalLookDeps,
 ): Promise<LocalAgentRenderResult> {
+  const work = localAgentEditorWork(deps.observer, deps.signal);
   const traceId = devTraceId('look');
   const start = performance.now();
   let phaseStart = start;
@@ -104,6 +109,7 @@ export async function renderLocalLook(
   };
   const provider = deps.provider;
   if (!provider) throw canvasNotReady();
+  work.start('parse', 'sync');
   const checked = LocalAgentEditorRequestSchema.safeParse(request);
   if (!checked.success)
     return failure(
@@ -117,7 +123,9 @@ export async function renderLocalLook(
     );
   deps.signal?.throwIfAborted();
   const parsed = parse(request.crystal, { mode: 'lenient' });
+  work.end();
   tracePhase('parse');
+  work.start('resources', 'sync', { itemCount: request.images?.length ?? 0 });
   const referenced = referencedImageKeys(parsed.doc);
   const suppliedImages = new Map<string, Uint8Array>();
   for (const resource of request.images ?? []) {
@@ -136,11 +144,14 @@ export async function renderLocalLook(
       return failure('render-failed', 'request-owned image checksum mismatch');
     suppliedImages.set(resource.key, bytes);
   }
+  work.end('completed', { byteCount: [...suppliedImages.values()].reduce((total, bytes) => total + bytes.byteLength, 0) });
+  work.start('build', 'async');
   const built = await buildRasterScene(parsed.doc, {
     ...(request.pageId === undefined ? {} : { pageId: request.pageId }),
     rootIds: request.rootIds,
     maxNodes: LOCAL_LOOK_MAX_NODES,
   });
+  work.end(built.ok ? 'completed' : 'failed');
   if (!built.ok) return failure(built.reason, built.detail);
   const { scene } = built;
   tracePhase('build-scene');
@@ -152,7 +163,15 @@ export async function renderLocalLook(
       nodeIds.map((id) => [id, graph.getNode(id)!.components.transform]),
     );
 
+    work.start('fonts', 'async');
     const fonts = await collectSceneFonts(graph, deps.fonts, deps.signal);
+    work.end('completed', {
+      itemCount: fonts.faces.length,
+      byteCount: fonts.faces.reduce(
+        (total, face) => total + face.bytes.byteLength,
+        0,
+      ),
+    });
     tracePhase('collect-fonts');
     const unpaintedRoots = scene.roots.filter((id) =>
       rootPaintsNothing(graph, id),
@@ -175,8 +194,10 @@ export async function renderLocalLook(
           CANDIDATE_RENDER_LIMITS.maxInputResourceBytes -
           fontResources.reduce((total, font) => total + font.bytes.length, 0),
       },
+      deps.observer,
     );
     tracePhase('collect-images');
+    work.start('snapshot', 'sync', { itemCount: nodeIds.length });
     const selectedRoots = canonicalRoots(graph, paintedRoots);
     // Keep the page's ancestor and sibling layout until the candidate session has
     // prepared canonical geometry. Extracting roots here loses parent Flex placement.
@@ -218,6 +239,7 @@ export async function renderLocalLook(
         detail,
       );
     }
+    work.end();
     tracePhase('encode-snapshot');
     let rendered:
       | SceneRasterizerResultV1
@@ -225,6 +247,7 @@ export async function renderLocalLook(
     try {
       const rasterRequest: SceneRasterizerRequestV1 = {
         materialization,
+        ...(deps.observer ? { onPhase: deps.observer } : {}),
         // Only the requested roots are drawn; component sources ride along in the snapshot.
         selection: { rootIds: selectedRoots },
         layoutContext: 'snapshot',
@@ -257,6 +280,7 @@ export async function renderLocalLook(
               parsed.doc,
               deps.liveCanvas,
               deps.pngComposer,
+              deps.observer,
             )
           : null;
       tracePhase(live ? 'capture-live' : 'capture-isolated');
@@ -286,13 +310,25 @@ export async function renderLocalLook(
         'rasterizer did not return selection framing',
       );
     // Reuse the renderer's settled layout for metadata; no second measurement or render.
-    await scene.workspace.atomic('Local look final geometry', () => {
+    work.start('geometry', 'async');
+    const geometryLabel = 'Local look final geometry';
+    const geometryResult = await new WorkspaceActionRunner(scene.workspace, {
+      ownerId: 'local-look-preview',
+    }).run(geometryLabel, (mutation) => {
+      const previewGraph = mutation.scene(scene.pageId);
       for (const { id, transform } of frame.geometry) {
-        graph.updateComponent(id, 'transform', transform, {
+        previewGraph.updateComponent(id, 'transform', transform, {
           preserveFractionalTransform: true,
         });
       }
     });
+    if (!geometryResult.ok)
+      throw new AtomicError(
+        geometryLabel,
+        geometryResult.error.cause,
+        geometryResult.error.rolledBack,
+        geometryResult.error.cleanupErrors,
+      );
     const { bounds, scale } = frame;
     const rootBounds = new Map(
       paintedRoots.map((id) => [id, getNodeRotatedVisualBounds(graph, id)]),
@@ -309,10 +345,14 @@ export async function renderLocalLook(
         `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
       );
 
+    work.end('completed', { itemCount: nodeIds.length });
+    work.start('png', 'sync', { byteCount: rendered.artifact.pngBytes.length });
+    const pngBase64 = bytesToBase64(rendered.artifact.pngBytes);
+    work.end();
     return {
       op: 'render',
       ok: true,
-      pngBase64: bytesToBase64(rendered.artifact.pngBytes),
+      pngBase64,
       width: rendered.artifact.width,
       height: rendered.artifact.height,
       scale,
@@ -345,7 +385,16 @@ export async function renderLocalLook(
       diagnostics: boundedDiagnostics(diagnostics),
     };
   } finally {
-    await scene.dispose();
+    work.fail();
+    work.start('disposal', 'async');
+    let disposed = false;
+    try {
+      await scene.dispose();
+      disposed = true;
+    } finally {
+      if (disposed) work.end();
+      else work.fail();
+    }
   }
 }
 
@@ -435,7 +484,7 @@ function fontResource(face: LocalEditorFontFace) {
     family: face.family,
     weight: face.weight,
     style: face.italic ? ('italic' as const) : ('normal' as const),
-    bytes: createCanonicalByteArray(
+    bytes: face.resourceBytes ?? createCanonicalByteArray(
       face.bytes,
       NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
     ),
@@ -488,6 +537,7 @@ export async function collectLookImages(
   graph: SceneGraph,
   read: LocalLookDeps['images'],
   budget: { count: number; bytes: number },
+  observer?: LocalAgentEditorWorkObserver,
 ): Promise<{
   images: Omit<NativeSceneImageResourceV1, 'contentHash'>[];
   missingImages: string[];
@@ -495,13 +545,41 @@ export async function collectLookImages(
   const images: Omit<NativeSceneImageResourceV1, 'contentHash'>[] = [];
   const missingImages: string[] = [];
   let bytesLeft = budget.bytes;
-  for (const key of sceneImageKeys(graph)) {
+  const keys = sceneImageKeys(graph);
+  const startedAt = performance.now();
+  let slowestItemMs = 0;
+  const emit = (event: Parameters<LocalAgentEditorWorkObserver>[0]) => {
+    try {
+      observer?.(event);
+    } catch {
+      /* Best effort. */
+    }
+  };
+  emit({
+    stage: 'images',
+    state: 'started',
+    elapsedMs: 0,
+    execution: 'async',
+    itemCount: keys.length,
+  });
+  let itemIndex = 0;
+  for (const key of keys) {
+    emit({
+      stage: 'images',
+      state: 'progress',
+      elapsedMs: performance.now() - startedAt,
+      execution: 'async',
+      itemIndex: itemIndex++,
+      slowestItemMs,
+    });
+    const itemStartedAt = performance.now();
     let bytes: Uint8Array | undefined;
     try {
       bytes = await read(key);
     } catch {
       bytes = undefined;
     }
+    slowestItemMs = Math.max(slowestItemMs, performance.now() - itemStartedAt);
     const mimeType = bytes ? sniffImageMime(bytes) : null;
     if (
       !bytes ||
@@ -530,6 +608,15 @@ export async function collectLookImages(
       missingImages.push(key);
     }
   }
+  emit({
+    stage: 'images',
+    state: 'completed',
+    elapsedMs: performance.now() - startedAt,
+    execution: 'async',
+    itemCount: images.length,
+    byteCount: budget.bytes - bytesLeft,
+    slowestItemMs,
+  });
   return { images, missingImages };
 }
 

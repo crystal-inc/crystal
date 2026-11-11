@@ -5,7 +5,7 @@
  */
 import fc from 'fast-check';
 import * as Y from 'yjs';
-import { DESIGN_AGENT_COMMITS } from '../../../../src/doc/workspaceRoots';
+import { DESIGN_AGENT_COMMITS } from '../../../../src/design-document/workspaceRoots';
 
 export type RawUpdateOp =
   | {

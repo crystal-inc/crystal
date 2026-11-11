@@ -1,4 +1,4 @@
-import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import type { UndoStackItem } from '../undo/Undo';
 
 /**

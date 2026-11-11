@@ -32,6 +32,8 @@ export interface AgentCanvasRun {
   readonly key: string;
   readonly turnId: string;
   readonly frameIds: readonly string[];
+  /** A worker's full assignment, retained across writes to individual frames. */
+  readonly assignedFrameIds?: readonly string[];
   readonly frameWork?: boolean;
   readonly pageIds: readonly string[];
   readonly frameTargets?: readonly { pageId: string; nodeId: string }[];
@@ -99,6 +101,8 @@ const CANVAS_LIFECYCLE_KINDS = new Set<AgentSessionEvent['payload']['kind']>([
 /** Document-owned live work, independent of chat visibility. No design or history writes. */
 export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
   const runs = new Map<string, AgentCanvasRun>();
+  // Turn-owned delegation facts survive late receipt joins and reconnects.
+  const delegatedFrames = new Map<string, Set<string>>();
   const activities = new Map<string, CanvasActivity>();
   const pending = new Map<string, CanvasActivity>();
   const connected = new Set<string>();
@@ -163,8 +167,10 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
   const capRuns = () => {
     for (const [key] of runs) {
       if (runs.size <= LIMIT) break;
-      if (!connected.has(rootOf(key)) && !locallyPending.has(key))
+      if (!connected.has(rootOf(key)) && !locallyPending.has(key)) {
         runs.delete(key);
+        delegatedFrames.delete(key);
+      }
     }
   };
   const retireWorking = (owner: string, activityId?: string) => {
@@ -176,6 +182,31 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       )
         activities.delete(key);
     }
+  };
+  // Receipt joins may enrich targets after a handoff, but cannot reclaim them.
+  const setRun = (run: AgentCanvasRun) => {
+    const delegated = delegatedFrames.get(run.key);
+    if (!delegated?.size) {
+      runs.set(run.key, run);
+      return;
+    }
+    const frameIds = run.frameIds.filter((id) => !delegated.has(id));
+    const frameTargets = run.frameTargets?.filter(
+      (target) => !delegated.has(target.nodeId),
+    );
+    runs.set(run.key, {
+      ...run,
+      frameIds,
+      frameTargets,
+      assignedFrameIds: run.assignedFrameIds?.filter(
+        (id) => !delegated.has(id),
+      ),
+      frameWork:
+        run.frameWork &&
+        ((run.frameIds.length === 0 && !run.frameTargets?.length) ||
+          frameIds.length > 0 ||
+          !!frameTargets?.length),
+    });
   };
   return {
     getSnapshot: () => snapshot,
@@ -204,7 +235,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
     },
     notePending(s, turnId, frameIds, pageId, options) {
       if (disposed || terminal.has(`${s}:${turnId}`)) return;
-      runs.set(`${s}:${turnId}`, {
+      setRun({
         key: `${s}:${turnId}`,
         taskSessionId: options?.taskSessionId ?? s,
         frameWork: options?.frameWork || runs.get(`${s}:${turnId}`)?.frameWork,
@@ -236,11 +267,12 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         payload.kind === 'turn.resumed'
       ) {
         if (!terminal.has(owner))
-          runs.set(owner, {
+          setRun({
             key: owner,
             taskSessionId: runs.get(owner)?.taskSessionId ?? s,
             turnId: event.turnId ?? '',
             frameIds: runs.get(owner)?.frameIds ?? [],
+            assignedFrameIds: runs.get(owner)?.assignedFrameIds,
             pageIds: runs.get(owner)?.pageIds ?? [],
             frameTargets: runs.get(owner)?.frameTargets,
             frameWork: runs.get(owner)?.frameWork,
@@ -252,6 +284,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         payload.kind === 'turn.paused'
       ) {
         runs.delete(owner);
+        delegatedFrames.delete(owner);
         locallyPending.delete(owner);
         acceptedTurns.delete(owner);
         if (payload.kind !== 'turn.paused') terminal.add(owner);
@@ -264,17 +297,30 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
           terminal.delete(terminal.values().next().value!);
       } else if (payload.kind === 'agent.spawned') {
         const childOwner = `${s}:${payload.childTurnId}`;
+        const frameIds =
+          payload.frameIds ??
+          (payload.frameId === null ? [] : [payload.frameId]);
+        const parent = runs.get(owner);
+        if (parent && frameIds.length) {
+          const delegated = delegatedFrames.get(owner) ?? new Set<string>();
+          for (const id of frameIds) delegated.add(id);
+          delegatedFrames.set(owner, delegated);
+          setRun(parent);
+        }
         if (fresh) acceptedTurns.add(childOwner);
-        runs.set(childOwner, {
+        setRun({
           key: childOwner,
           taskSessionId: runs.get(owner)?.taskSessionId ?? s,
           turnId: payload.childTurnId,
-          frameIds: payload.frameId === null ? [] : [payload.frameId],
+          frameIds,
+          assignedFrameIds: frameIds,
+          frameWork: frameIds.length > 0,
           pageIds: runs.get(owner)?.pageIds ?? [],
         });
       } else if (payload.kind === 'agent.completed') {
         const childOwner = `${s}:${payload.childTurnId}`;
         runs.delete(childOwner);
+        delegatedFrames.delete(childOwner);
         acceptedTurns.delete(childOwner);
         terminal.add(childOwner);
         retireWorking(childOwner);
@@ -287,20 +333,28 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         retireWorking(owner, payload.toolCallId);
       } else if (payload.kind === 'canvas.activity') {
         const run = runs.get(owner);
-        const establishesWork = payload.operation !== 'read';
+        const establishesWork =
+          payload.operation !== 'read' && payload.phase !== 'completed';
+        if (establishesWork && payload.operation === 'edit') {
+          const delegated = delegatedFrames.get(owner);
+          for (const id of payload.nodeIds) delegated?.delete(id);
+          if (delegated?.size === 0) delegatedFrames.delete(owner);
+        }
         if (run) {
-          runs.set(owner, {
+          setRun({
             ...run,
             pageIds: payload.pageId
               ? [...new Set([...run.pageIds, payload.pageId])]
               : run.pageIds,
             frameWork: establishesWork || run.frameWork,
-            frameIds:
-              establishesWork && payload.nodeIds.length
+            frameIds: run.assignedFrameIds?.length
+              ? run.assignedFrameIds
+              : establishesWork && payload.nodeIds.length
                 ? payload.nodeIds
                 : run.frameIds,
-            frameTargets:
-              establishesWork && payload.pageId
+            frameTargets: run.assignedFrameIds?.length
+              ? undefined
+              : establishesWork && payload.pageId
                 ? payload.nodeIds.map((nodeId) => ({
                     pageId: payload.pageId!,
                     nodeId,
@@ -344,11 +398,15 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
           const joined = activities.get(effect.key);
           const running = runs.get(owner);
           if (joined && running && joined.operation !== 'read')
-            runs.set(owner, {
+            setRun({
               ...running,
               frameWork: true,
-              frameIds: joined.nodeIds,
-              frameTargets: joined.targets ?? running.frameTargets,
+              frameIds: running.assignedFrameIds?.length
+                ? running.assignedFrameIds
+                : joined.nodeIds,
+              frameTargets: running.assignedFrameIds?.length
+                ? undefined
+                : (joined.targets ?? running.frameTargets),
               pageIds: [
                 ...new Set([
                   ...running.pageIds,
@@ -384,13 +442,15 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
           pending.delete(key);
           const run = runs.get(effect.owner);
           if (run && effect.operation !== 'read')
-            runs.set(effect.owner, {
+            setRun({
               ...run,
               frameWork: true,
-              frameTargets: receipt.targets ?? run.frameTargets,
-              frameIds: [
-                ...new Set([...effect.nodeIds, ...(receipt.nodeIds ?? [])]),
-              ],
+              frameTargets: run.assignedFrameIds?.length
+                ? undefined
+                : (receipt.targets ?? run.frameTargets),
+              frameIds: run.assignedFrameIds?.length
+                ? run.assignedFrameIds
+                : [...new Set([...effect.nodeIds, ...(receipt.nodeIds ?? [])])],
               pageIds: [
                 ...new Set([
                   ...run.pageIds,
@@ -416,7 +476,8 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         return;
       const key = `${owner}:${input.activityId}`;
       const run = runs.get(owner);
-      if (run) runs.set(owner, { ...run, frameWork: true });
+      if (run && !delegatedFrames.get(owner)?.has(input.nodeId))
+        setRun({ ...run, frameWork: true });
       activities.set(key, {
         key,
         owner,
@@ -462,6 +523,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       consumed.clear();
       listeners.clear();
       runs.clear();
+      delegatedFrames.clear();
       activities.clear();
       pending.clear();
       connected.clear();

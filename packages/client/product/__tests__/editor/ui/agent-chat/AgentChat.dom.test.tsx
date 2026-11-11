@@ -141,32 +141,95 @@ describe('AgentChat compounds', () => {
     expect(screen.getByText('Which app should I start?')).toBeTruthy();
   });
 
+  it('makes URLs clickable in terminal provider errors', () => {
+    const chat = value();
+    const payloads: AgentSessionEventPayload[] = [
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Make a hero',
+        attachmentIds: [],
+      },
+      { kind: 'turn.started', ordinal: 1 },
+      {
+        kind: 'turn.failed',
+        code: 'model-failed',
+        failureMessage: 'See https://example.com/account/limits.',
+      },
+    ];
+    const turns = buildAgentChatView({
+      timeline: foldAgentEvents(
+        EMPTY_AGENT_TIMELINE,
+        payloads.map((payload, index) => ({
+          seq: index + 1,
+          turnId: 'link-error',
+          sessionPath: [],
+          createdAt: '2026-11-08T10:00:00Z',
+          payload,
+        })),
+      ),
+      pending: [],
+    });
+    render(
+      <AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns } }}>
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    expect(
+      screen
+        .getByRole('link', { name: 'https://example.com/account/limits' })
+        .getAttribute('href'),
+    ).toBe('https://example.com/account/limits');
+    expect(
+      screen
+        .getByRole('link', { name: 'https://example.com/account/limits' })
+        .getAttribute('data-link-target'),
+    ).toBe('external');
+  });
+
   it('shows queued steering below live work and moves it above the next reply on delivery', () => {
     const base = value();
     const events: AgentSessionEventPayload[] = [
       { kind: 'turn.queued', ordinal: 1, text: 'Explain', attachmentIds: [] },
       { kind: 'turn.started', ordinal: 1 },
-      { kind: 'message.delta', messageId: 'before', step: 0, attempt: 1, delta: 'An out' },
-      { kind: 'message.received', pending: true, messageId: 'follow', text: 'Use blue', attachmentIds: [] },
+      {
+        kind: 'message.delta',
+        messageId: 'before',
+        step: 0,
+        attempt: 1,
+        delta: 'An out',
+      },
+      {
+        kind: 'message.received',
+        pending: true,
+        messageId: 'follow',
+        text: 'Use blue',
+        attachmentIds: [],
+      },
       { kind: 'message.completed', step: 0, text: 'An outline.' },
     ];
     const content = () => (
-      <AgentChat.Provider value={{
-        ...base,
-        state: {
-          ...base.state,
-          turns: buildAgentChatView({
-            timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, events.map((payload, index) => ({
-              seq: index + 1,
-              turnId: 'turn',
-              sessionPath: [],
-              createdAt: '2026-10-29T10:00:00Z',
-              payload,
-            }))),
-            pending: [],
-          }),
-        },
-      }}>
+      <AgentChat.Provider
+        value={{
+          ...base,
+          state: {
+            ...base.state,
+            turns: buildAgentChatView({
+              timeline: foldAgentEvents(
+                EMPTY_AGENT_TIMELINE,
+                events.map((payload, index) => ({
+                  seq: index + 1,
+                  turnId: 'turn',
+                  sessionPath: [],
+                  createdAt: '2026-10-29T10:00:00Z',
+                  payload,
+                })),
+              ),
+              pending: [],
+            }),
+          },
+        }}
+      >
         <AgentChat.Timeline />
       </AgentChat.Provider>
     );
@@ -174,7 +237,10 @@ describe('AgentChat compounds', () => {
     const work = screen.getByRole('group', { name: 'Agent activity' });
     const outline = screen.getByText('An outline.');
     expect(work.contains(outline)).toBe(true);
-    expect(work.compareDocumentPosition(screen.getByText('Use blue')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      work.compareDocumentPosition(screen.getByText('Use blue')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     events.push(
       { kind: 'message.delivered', messageId: 'follow' },
@@ -184,14 +250,18 @@ describe('AgentChat compounds', () => {
     const followUp = screen.getByText('Use blue');
     expect(screen.getAllByText('Use blue')).toHaveLength(1);
     expect(work.contains(followUp)).toBe(true);
-    expect(outline.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      outline.compareDocumentPosition(followUp) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const reply = screen.getByText(
       (_, element) =>
         element?.tagName === 'P' &&
         element.textContent === 'The outline is blue.',
     );
     expect(
-      followUp.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING,
+      followUp.compareDocumentPosition(reply) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
@@ -457,8 +527,7 @@ describe('AgentChat compounds', () => {
     const editing = screen.getByRole('group', { name: 'Editing' });
     expect(editing.querySelector('summary')).toBeNull();
     expect(
-      user.compareDocumentPosition(editing) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      user.compareDocumentPosition(editing) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(screen.queryByText('Thinking…')).toBeNull();
   });
@@ -1042,7 +1111,14 @@ describe('AgentChat compounds', () => {
       phase: 'paused',
       timing: { startedAtMs: Date.now() - 6_000, endedAtMs: null },
       outcome: null,
-      items: [{ kind: 'text', key: 'partial', text: 'Partial answer.', streaming: false }],
+      items: [
+        {
+          kind: 'text',
+          key: 'partial',
+          text: 'Partial answer.',
+          streaming: false,
+        },
+      ],
     };
     render(
       <AgentChat.Provider
@@ -1054,7 +1130,9 @@ describe('AgentChat compounds', () => {
 
     expect(screen.getByText('Paused')).toBeDefined();
     expect(screen.getByText('Partial answer.').closest('details')).toBeNull();
-    expect(screen.queryByRole('status', { name: 'Current activity' })).toBeNull();
+    expect(
+      screen.queryByRole('status', { name: 'Current activity' }),
+    ).toBeNull();
     expect(screen.queryByRole('timer')).toBeNull();
   });
 
@@ -1130,7 +1208,9 @@ describe('AgentChat compounds', () => {
       message.compareDocumentPosition(status) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
-    const readingRow = within(history).getByRole('group', { name: 'Reading page' });
+    const readingRow = within(history).getByRole('group', {
+      name: 'Reading page',
+    });
     expect(readingRow.querySelector('summary')).toBeNull();
     expect(history.querySelector('.activity-dot')).toBeNull();
   });
@@ -1487,8 +1567,9 @@ describe('AgentChat compounds', () => {
       'Searching web',
     ],
   ])(
-    'shows %s at start and immediately previews the next tool without a Done suffix',
+    'shows %s at start and previews the next tool after the hold without a Done suffix',
     async (first, firstLabel, second, secondLabel) => {
+      vi.useFakeTimers();
       const chat = value();
       const user = userEvent.setup();
       let timeline = EMPTY_AGENT_TIMELINE;
@@ -1545,9 +1626,13 @@ describe('AgentChat compounds', () => {
         lint: null,
       });
       view.rerender(content());
-      expect(screen.getByRole('group', {
-        name: firstLabel === 'Running command' ? 'Ran command' : firstLabel,
-      }).querySelector('summary')).toBeNull();
+      expect(
+        screen
+          .getByRole('group', {
+            name: firstLabel === 'Running command' ? 'Ran command' : firstLabel,
+          })
+          .querySelector('summary'),
+      ).toBeNull();
       append({
         kind: 'tool.started',
         step: 0,
@@ -1557,7 +1642,12 @@ describe('AgentChat compounds', () => {
         count: 0,
       });
       view.rerender(content());
-      expect(screen.getByRole('group', { name: 'Work between messages' }).querySelector('summary')).toBeTruthy();
+      expect(
+        screen
+          .getByRole('group', { name: 'Work between messages' })
+          .querySelector('summary'),
+      ).toBeTruthy();
+      act(() => vi.advanceTimersByTime(2_000));
       expect(
         screen.getAllByRole('status', { name: 'Current activity' }),
       ).toHaveLength(1);
@@ -1583,6 +1673,7 @@ describe('AgentChat compounds', () => {
       );
       view.rerender(content());
       const work = screen.getByRole('group', { name: 'Agent activity' });
+      vi.useRealTimers();
       await user.click(work.querySelector('summary')!);
       const finished = within(work).getByRole('group', {
         name: 'Work between messages',
@@ -1604,9 +1695,87 @@ describe('AgentChat compounds', () => {
       ).toBeNull();
     },
   );
-  it('uses the current native tool in the existing work group and freezes finished tool text', async () => {
+  it.each([true, false])(
+    'holds a live tool label for two seconds and skips finished intermediate tools (another tool running: %s)',
+    (anotherToolRunning) => {
+      vi.useFakeTimers();
+      const chat = value();
+      const tool = (
+        name: string,
+        label: string,
+        status: 'running' | 'completed',
+      ): AgentChatItemView => ({
+        kind: 'tool',
+        key: name,
+        name,
+        label,
+        status,
+        statusLabel: null,
+        detail: null,
+        changedIds: [],
+        lookAssetRefs: [],
+        photoAttribution: null,
+        subagents: [],
+      });
+      const read = tool('read', 'Reading page', 'running');
+      const command = tool('native:claude:Bash', 'Running command', 'running');
+      const edit = tool('edit', 'Editing', 'running');
+      const completed = (item: typeof read) =>
+        ({ ...item, status: 'completed' }) as const;
+      const content = (
+        items: readonly AgentChatItemView[],
+        phase: 'running' | 'completed' = 'running',
+      ) => (
+        <AgentChat.Provider value={chat}>
+          <AgentChat.Turn
+            turn={{
+              turnId: 'rapid-tools',
+              userText: null,
+              attachmentCount: 0,
+              pending: false,
+              phase,
+              timing: null,
+              outcome: null,
+              items,
+              activity: {
+                entries: [],
+                current: { kind: 'item', key: items.at(-1)!.key },
+              },
+            }}
+          />
+        </AgentChat.Provider>
+      );
+      const currentLabel = () =>
+        screen.getByRole('status', { name: 'Current activity' }).textContent;
+      const view = render(content([read]));
+      expect(currentLabel()).toBe('Reading page');
+      act(() => vi.advanceTimersByTime(50));
+      view.rerender(content([completed(read), command]));
+      expect(currentLabel()).toBe('Reading page');
+      act(() => vi.advanceTimersByTime(50));
+      const finished = [completed(read), completed(command)];
+      view.rerender(
+        content(anotherToolRunning ? [...finished, edit] : finished),
+      );
+      act(() => vi.advanceTimersByTime(1_899));
+      expect(currentLabel()).toBe('Reading page');
+      act(() => vi.advanceTimersByTime(1));
+      expect(currentLabel()).toBe(anotherToolRunning ? 'Editing' : 'Thinking…');
+      view.rerender(
+        content(
+          [completed(read), completed(command), completed(edit)],
+          'completed',
+        ),
+      );
+      expect(
+        screen.queryByRole('status', { name: 'Current activity' }),
+      ).toBeNull();
+    },
+  );
+
+  it('uses the current native tool in the existing work group and freezes finished tool text', () => {
+    vi.useFakeTimers();
     const chat = value();
-    const user = userEvent.setup();
     let timeline = EMPTY_AGENT_TIMELINE;
     let seq = 0;
     const append = (...payloads: AgentSessionEventPayload[]) => {
@@ -1660,7 +1829,8 @@ describe('AgentChat compounds', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getByRole('status').textContent).toBe('Editing files');
     const group = screen.getByRole('group', { name: 'Work between messages' });
-    await user.click(group.querySelector('summary')!);
+    fireEvent.click(group.querySelector('summary')!);
+    act(() => vi.advanceTimersByTime(0));
     const card = (name: string) => within(group).getByRole('group', { name });
     expect(
       card('Running command').querySelector('.agent-chat-current-label'),
@@ -1679,6 +1849,7 @@ describe('AgentChat compounds', () => {
       lint: null,
     });
     view.rerender(content());
+    act(() => vi.advanceTimersByTime(2_000));
     expect(screen.getByRole('status').textContent).toBe('Running command');
     expect(
       card('Editing files').querySelector('.agent-chat-current-label'),
@@ -1694,6 +1865,7 @@ describe('AgentChat compounds', () => {
       code: 'unavailable',
     });
     view.rerender(content());
+    act(() => vi.advanceTimersByTime(2_000));
     expect(screen.getByRole('status').textContent).toBe('Thinking…');
     expect(
       group.querySelector('summary .agent-chat-current-label')?.textContent,
@@ -1705,6 +1877,7 @@ describe('AgentChat compounds', () => {
   });
 
   it('lets the user toggle tool history while live work stays expanded until completion', async () => {
+    vi.useFakeTimers();
     const user = userEvent.setup();
     const chat = value();
     const tool = {
@@ -1762,7 +1935,8 @@ describe('AgentChat compounds', () => {
     expect(
       screen.getByRole('status', { name: 'Current activity' }).textContent,
     ).toBe('Reading page');
-    await user.click(activity.querySelector('summary')!);
+    fireEvent.click(activity.querySelector('summary')!);
+    act(() => vi.advanceTimersByTime(0));
     expect(activity.open).toBe(true);
     expect(screen.queryByText('Thinking', { exact: true })).toBeNull();
     const activeTool = within(activity).getByRole('group', {
@@ -1809,6 +1983,7 @@ describe('AgentChat compounds', () => {
     );
     expect(activity.open).toBe(true);
 
+    act(() => vi.advanceTimersByTime(2_000));
     expect(
       screen.getByRole('status', { name: 'Current activity' }).textContent,
     ).toBe('Thinking…');
@@ -1821,6 +1996,7 @@ describe('AgentChat compounds', () => {
     );
     expect(message.closest('details')).toBeNull();
     expect(message.parentElement?.querySelector('.activity-dot')).toBeNull();
+    vi.useRealTimers();
     await user.click(activity.querySelector('summary')!);
     expect(activity.open).toBe(false);
     expect(
@@ -2470,8 +2646,14 @@ describe('AgentChat compounds', () => {
     );
     const preview = screen.getByRole('group', { name: 'Viewed an image' });
     expect(preview.closest('[aria-label="Work between messages"]')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Reading page' }).querySelector('summary')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Guidance' }).querySelector('summary')).toBeNull();
+    expect(
+      screen
+        .getByRole('group', { name: 'Reading page' })
+        .querySelector('summary'),
+    ).toBeNull();
+    expect(
+      screen.getByRole('group', { name: 'Guidance' }).querySelector('summary'),
+    ).toBeNull();
     expect(renderLookImage).not.toHaveBeenCalled();
     expect(screen.queryByRole('img', { name: 'Design preview' })).toBeNull();
     await user.click(
@@ -3041,6 +3223,15 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
       lint: null,
     },
     {
+      kind: 'tool.completed',
+      toolCallId: 'icon',
+      name: 'place_icon',
+      subject: 'star',
+      count: 1,
+      changedIds: [],
+      lint: null,
+    },
+    {
       kind: 'tool.started',
       step: 0,
       toolCallId: 'guide',
@@ -3059,7 +3250,7 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
   ).toHaveLength(1);
   await user.click(group.querySelector('summary')!);
   expect(group.open).toBe(true);
-  expect(within(group).getByRole('group', { name: 'Guidance' })).toBeTruthy();
+  expect(within(group).queryByRole('group', { name: 'Guidance' })).toBeNull();
   append({
     kind: 'tool.completed',
     toolCallId: 'guide',
@@ -3070,6 +3261,7 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
     lint: null,
   });
   view.rerender(content());
+  expect(within(group).queryByRole('group', { name: 'Guidance' })).toBeNull();
   expect(group.querySelector('summary')!.textContent).toBe('Thinking…');
   expect(
     screen.getAllByRole('status', { name: 'Current activity' }),
@@ -3095,7 +3287,7 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
     delta: 'The next step.',
   });
   view.rerender(content());
-  expect(group.querySelector('summary')!.textContent).toBe('Guidance');
+  expect(group.querySelector('summary')!.textContent).toBe('Icon: star');
   expect(group.open).toBe(true);
   expect(
     screen.getByRole('status', { name: 'Current activity' }).textContent,
@@ -3242,7 +3434,9 @@ describe('tool grouping and search disclosure', () => {
       );
       if (presentation === 'work summary')
         await user.click(
-          screen.getByRole('group', { name: 'Agent activity' }).querySelector('summary')!,
+          screen
+            .getByRole('group', { name: 'Agent activity' })
+            .querySelector('summary')!,
         );
       const row = screen.getByRole('group', { name: 'Editing' });
       if (presentation === 'tool row') {
@@ -3439,6 +3633,7 @@ describe('tool grouping and search disclosure', () => {
   it.each([1, 2])(
     'uses one current indicator for %i live searches, then restores Thinking after success or failure',
     (count) => {
+      vi.useFakeTimers();
       const chat = value();
       const searches = Array.from({ length: count }, (_, index) => ({
         ...tool(`search-${index}`, 'search_images'),
@@ -3478,6 +3673,13 @@ describe('tool grouping and search disclosure', () => {
             })),
           ),
         );
+        if (status === 'completed') {
+          expect(
+            screen.getByRole('status', { name: 'Current activity' })
+              .textContent,
+          ).toBe('Searching images on Pexels');
+        }
+        act(() => vi.advanceTimersByTime(2_000));
         const thinking = screen.getAllByRole('status', {
           name: 'Current activity',
         });
@@ -3632,9 +3834,7 @@ it.each([
       </AgentChat.Provider>,
     );
     expect(screen.getAllByText('Visit preview')).toHaveLength(1);
-    expect(
-      screen.getAllByRole('button', { name: 'Open' }),
-    ).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Open' })).toHaveLength(1);
     if (text?.includes('Done.')) {
       const position = screen
         .getByText('Done.')
@@ -3645,41 +3845,76 @@ it.each([
 );
 
 it.each([
-  ['device:claude-code-cli:claude-sonnet-5-5', 'device:claude-code-cli:claude-opus-5-5', true],
-  ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', true],
+  [
+    'device:claude-code-cli:claude-sonnet-5-5',
+    'device:claude-code-cli:claude-opus-5-5',
+    true,
+  ],
+  [
+    'device:claude-code-cli:claude-sonnet-5-5',
+    'device:codex-cli:gpt-6.1-sol',
+    true,
+  ],
   ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-5.6-luna', false],
-] as const)('handles confirmation for a model switch from %s to %s', async (from, to, confirmation) => {
-  const user = userEvent.setup();
-  const chat = value();
-  render(
-    <AgentChat.Provider value={{
-      ...chat,
-      state: {
-        ...chat.state,
-        selectedModelId: from,
-        models: [
-          { id: from, displayName: 'Current model', executionLocation: 'device', availability: 'available', vision: true },
-          { id: to, displayName: 'Next model', executionLocation: 'device', availability: 'available', vision: true },
-        ],
-      },
-    }}>
-      <AgentChat.Composer />
-    </AgentChat.Provider>,
-  );
-  const pick = async () => {
-    await user.click(screen.getByRole('combobox', { name: 'AI model' }));
-    await user.click(await screen.findByRole('option', { name: /^Next model/ }));
-  };
-  await pick();
-  if (confirmation) {
-    expect(actions.selectModel).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole('dialog', { name: 'Switch to Next model?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Keep current' }));
-    expect(actions.selectModel).not.toHaveBeenCalled();
+] as const)(
+  'handles confirmation for a model switch from %s to %s',
+  async (from, to, confirmation) => {
+    const user = userEvent.setup();
+    const chat = value();
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            selectedModelId: from,
+            models: [
+              {
+                id: from,
+                displayName: 'Current model',
+                executionLocation: 'device',
+                availability: 'available',
+                vision: true,
+              },
+              {
+                id: to,
+                displayName: 'Next model',
+                executionLocation: 'device',
+                availability: 'available',
+                vision: true,
+              },
+            ],
+          },
+        }}
+      >
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    const pick = async () => {
+      await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+      await user.click(
+        await screen.findByRole('option', { name: /^Next model/ }),
+      );
+    };
     await pick();
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Switch model' }));
-  } else {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  }
-  expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
-});
+    if (confirmation) {
+      expect(actions.selectModel).not.toHaveBeenCalled();
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Switch to Next model?',
+      });
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Keep current' }),
+      );
+      expect(actions.selectModel).not.toHaveBeenCalled();
+      await pick();
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Switch model',
+        }),
+      );
+    } else {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
+  },
+);

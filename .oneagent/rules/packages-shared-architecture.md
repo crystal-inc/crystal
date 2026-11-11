@@ -14,11 +14,20 @@ Small shared utilities used by multiple packages. Zero-dependency TypeScript.
 ```
 @repo/shared          — framework-agnostic utilities, distributed values, canonical JSON / hashing
 @repo/shared/react    — React hooks (useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent, useHoverIntent)
+@repo/shared/compatibility — pure version-path planning for data owners
 ```
 
 The React subpath is opt-in — `react` is an optional peer dependency, so consumers that only use the framework-agnostic utilities don't pull React in.
 
 ## What's in here
+
+**Version-path planning.** `planVersionMigration(storedVersion, registry)` from
+`@repo/shared/compatibility` validates the full supported path before returning
+the original step objects in version order. Registries declare `family`,
+`minimumVersion`, `currentVersion` and adjacent immutable steps. It does no IO or
+data conversion; the owner retains validation, transactions and recovery.
+Workspace's existing document planner delegates here while preserving its public
+errors. See [compatibility authoring](../../docs/compatibility/frontend.md).
 
 **id generator with a swappable strategy:**
 

@@ -5,10 +5,10 @@ import { Download } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
 import {
   type ResourceOrigin,
+  useCatalogNavigation,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import { useCrystalImport } from '@/features/crystal-file';
-import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceImportActions } from '../../workspace-collection/WorkspaceImportActions';
 import {
   SURFACE_BUTTON_CLASS,
@@ -137,7 +137,8 @@ function DraftImports() {
 }
 
 function TargetImports({ target }: { target: ImportTarget }) {
-  const { navigate } = useNavigation();
+  // Catalog navigation carries a local file's library, without which Free has no editor route.
+  const { navigate } = useCatalogNavigation();
   const { location, origin } = target;
   const openEditor = (workspaceId: string) =>
     navigate({

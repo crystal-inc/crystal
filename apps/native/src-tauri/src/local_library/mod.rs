@@ -5,6 +5,7 @@ mod checkpoint;
 mod error;
 mod recovery;
 mod schema;
+mod schema_migrations;
 mod store;
 mod types;
 mod writer;

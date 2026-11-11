@@ -2,7 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { fromWorkspace, print } from '@repo/crystal-format';
+import { applyPatch, diff, fromWorkspace, parse, print, restrictToRenderScope } from '@repo/crystal-format';
+import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
@@ -128,6 +129,19 @@ it('uses the settled canvas export for the exact requested document and page', a
   }
 });
 
+it('uses the live renderer for an exact scoped request even when the page has unrelated frames', async () => {
+  const f = await fixture();
+  try {
+    f.graph.addNode({ ...createNode('frame', { transform: { x: 100, y: 0, width: 2, height: 2 } }), id: 'other' });
+    f.request.crystal = print(restrictToRenderScope(fromWorkspace(f.doc), { rootIds: ['root'], pageId: f.request.pageId }));
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.exportSelection).toHaveBeenCalledOnce();
+    expect(f.rasterize).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
 it('composes a transparent background with the shared PNG compositor', async () => {
   const f = await fixture();
   try {
@@ -154,6 +168,34 @@ it('renders the requested snapshot when the live document has newer changes', as
     const result = await f.render();
     expect(result).toMatchObject({ ok: true, bounds: { x: 0 } });
     expect(f.graph.getNode('root')!.components.transform.x).toBe(50);
+    expect(f.exportSelection).not.toHaveBeenCalled();
+    expect(f.rasterize).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
+
+it('rejects live capture when a default component swap dependency differs from the requested snapshot', async () => {
+  const f = await fixture();
+  try {
+    const parsed = parse(`<Crystal><Page id="${f.request.pageId}" name="Home">
+      <Frame id="root" w={2} h={2}><Instance id="outer" of="variant" ofSet="set" w={2} h={2}/></Frame>
+      <ComponentSet id="set" axes={[]} defaultVariant="variant" propDefs={[{"id":"icon","name":"Icon","type":"instanceSwap","defaultValue":"alternate"}]}>
+        <Variant id="variant" variant={{}} w={2} h={2}><Instance id="nested" of="base-variant" ofSet="base" w={2} h={2} propRefs={{"mainComponent":"icon"}}/></Variant>
+      </ComponentSet>
+      <ComponentSet id="base" axes={[]} defaultVariant="base-variant"><Variant id="base-variant" variant={{}} w={2} h={2}/></ComponentSet>
+      <ComponentSet id="alternate" axes={[]} defaultVariant="alternate-variant"><Variant id="alternate-variant" variant={{}} w={2} h={2}/></ComponentSet>
+    </Page></Crystal>`, { mode: 'strict' });
+    expect(parsed.ok).toBe(true);
+    const applied = await applyPatch(f.doc, diff(fromWorkspace(f.doc), parsed.doc), { label: 'Swap fixture', authority: { kind: 'user' } });
+    expect(applied.rejected).toEqual([]);
+    f.request.crystal = print(fromWorkspace(f.doc));
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.exportSelection).toHaveBeenCalledOnce();
+    expect(f.rasterize).not.toHaveBeenCalled();
+    f.exportSelection.mockClear();
+    f.graph.updateComponent('alternate-variant', 'transform', { width: 3 });
+    expect(await f.render()).toMatchObject({ ok: true });
     expect(f.exportSelection).not.toHaveBeenCalled();
     expect(f.rasterize).toHaveBeenCalledOnce();
   } finally {
@@ -352,8 +394,14 @@ it('keeps the requested snapshot when the canvas closes during capture', async (
   }
 });
 
-it('uses settled derived canvas geometry while keeping the authored document unchanged', async () => {
+it('keeps settled preview geometry isolated from authored data, Undo and action events', async () => {
   const f = await fixture();
+  const before = f.doc.captureSnapshot().update;
+  const undoDepth = f.doc.undo.undoStackLength;
+  const updates = vi.fn();
+  f.doc.ydoc.on('update', updates);
+  const authoredActions = vi.fn();
+  const stopActions = observeWorkspaceActions(f.doc, authoredActions);
   const layout = f.local.forOwner(Symbol('layout'), {
     role: 'derived-background',
   });
@@ -374,9 +422,15 @@ it('uses settled derived canvas geometry while keeping the authored document unc
       x: 0,
       y: 0,
     });
+    expect(f.doc.captureSnapshot().update).toEqual(before);
+    expect(f.doc.undo.undoStackLength).toBe(undoDepth);
+    expect(updates).not.toHaveBeenCalled();
+    expect(authoredActions).not.toHaveBeenCalled();
     expect(f.exportSelection).toHaveBeenCalledOnce();
     expect(f.rasterize).not.toHaveBeenCalled();
   } finally {
+    stopActions();
+    f.doc.ydoc.off('update', updates);
     layout.clear();
     await f.close();
   }

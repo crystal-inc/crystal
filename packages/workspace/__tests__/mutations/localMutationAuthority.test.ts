@@ -1,11 +1,11 @@
 import * as Y from 'yjs';
 import { SYS_NAME, SYS_INDEX } from '@repo/engine/scene';
-import { bindWorkspaceRoots } from '../../src/doc/workspaceRoots';
+import { bindWorkspaceRoots } from '../../src/design-document/workspaceRoots';
 import { createTestNode } from '@repo/engine/testing';
 import { afterEach, expect, it } from 'vitest';
 import { installLocalMutationGuard } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
-import type { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 const docs: WorkspaceDoc[] = [];
 afterEach(async () => {
   await Promise.all(docs.splice(0).map((doc) => doc.destroy()));

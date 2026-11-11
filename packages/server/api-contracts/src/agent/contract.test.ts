@@ -108,10 +108,53 @@ it('accepts the visible views of a Space without requiring a focused pane', () =
 
 describe('agent event vocabulary', () => {
   it.each([
+    { kind: 'turn.retry', attempt: 1, phase: 'access', category: 'editor', code: 'provider-secret' },
+    { kind: 'turn.retry', attempt: 1, phase: 'access', category: 'editor', message: 'provider-secret' },
+    { kind: 'turn.retry', attempt: 1, phase: 'invented', category: 'unexpected' },
+    { kind: 'agent.interrupted', attempt: 1, source: 'worker-error', category: 'provider-secret' },
+    { kind: 'agent.interrupted', attempt: 1, source: 'worker-error', category: 'unexpected', stack: 'provider-secret' },
+  ])('refuses unbounded retry or cancellation diagnostics %#', payload => {
+    expect(AgentSessionEventPayloadSchema.safeParse(payload).success).toBe(false)
+  })
+
+  it.each(['agent.spawned', 'agent.completed'] as const)(
+    'preserves every assigned frame in %s events',
+    (kind) => {
+      const payload = {
+        kind,
+        childSessionId: 'child',
+        childTurnId: 'child-turn',
+        frameId: 'variant-a',
+        frameIds: ['variant-a', 'variant-b'],
+        ...(kind === 'agent.spawned'
+          ? {
+              toolCallId: 'spawn',
+              index: 0,
+              name: null,
+              brief: 'Design both variants.',
+              modelId: 'device-model',
+            }
+          : { status: 'completed', code: null }),
+      };
+      expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload);
+      expect(
+        AgentSessionEventPayloadSchema.safeParse({
+          ...payload,
+          frameIds: ['variant-a', ''],
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it.each([
     { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] },
     { kind: 'turn.started', ordinal: 1 },
+    { kind: 'turn.retry', attempt: 2, phase: 'access', category: 'editor', code: 'timeout' },
+    { kind: 'agent.interrupted', attempt: 1, source: 'worker-error', childTurnId: 'child-turn', category: 'lease-lost' },
+    { kind: 'agent.interrupted', attempt: 1, source: 'parent-abort', category: 'cancelled' },
     { kind: 'turn.completed' },
     { kind: 'turn.failed', code: 'model-rate-limited' },
+    { kind: 'turn.failed', code: 'model-usage-limit', failureMessage: 'Fable 5.1 requires usage credits.', usageLimitResetsAt: 1793902200 },
     { kind: 'turn.failed', code: 'interrupted' },
     { kind: 'turn.cancelled' },
     { kind: 'stream.ready' },

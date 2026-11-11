@@ -3,8 +3,8 @@
  * IDB factory under node/jsdom without any browser. Each test resets the
  * fake factory so cases are independent.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { IDBFactory } from 'fake-indexeddb';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 
 import {
   loadCachedFonts,
@@ -39,6 +39,113 @@ beforeEach(async () => {
   // reset pattern recommended by fake-indexeddb's README.
   vi.stubGlobal('indexedDB', new IDBFactory());
   await _clearAllForTests();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('fontPersistence — requested tuples', () => {
+  it('reads only canonical binaries for the requested tuple across both stores', async () => {
+    const tuple = { family: 'Roboto', weight: 500, italic: true };
+    for (const source of ['google', 'upload'] as const) {
+      for (const subsetTag of [undefined, 'latin', 'cyrillic']) {
+        await persistFont(
+          makeEntry({
+            ...tuple,
+            source,
+            subsetTag,
+            axes: { wght: 500, wdth: 90 },
+          }),
+        );
+      }
+      await persistFont(
+        makeEntry({
+          family: 'Unrelated',
+          weight: 400,
+          source,
+          ttf: makeBuffer(1024 * 1024),
+        }),
+      );
+      await persistFont(makeEntry({ ...tuple, weight: 700, source }));
+      await persistFont(makeEntry({ ...tuple, italic: false, source }));
+    }
+    const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    const get = vi.spyOn(IDBObjectStore.prototype, 'get');
+
+    const entries = await loadCachedFonts([tuple, { ...tuple }]);
+
+    expect(entries).toHaveLength(4);
+    expect(
+      entries.map(({ source, subsetTag }) => ({ source, subsetTag })),
+    ).toEqual([
+      { source: 'google', subsetTag: 'latin' },
+      { source: 'google', subsetTag: undefined },
+      { source: 'upload', subsetTag: 'latin' },
+      { source: 'upload', subsetTag: undefined },
+    ]);
+    for (const entry of entries) {
+      expect(entry).toMatchObject({ ...tuple, axes: { wght: 500, wdth: 90 } });
+      expect(entry.ttf.byteLength).toBe(1024);
+    }
+    expect(getAll).not.toHaveBeenCalled();
+    expect(get.mock.calls.map(([key]) => key)).toEqual([
+      'google|Roboto|500|italic|latin',
+      'google|Roboto|500|italic|',
+      'upload|Roboto|500|italic|latin',
+      'upload|Roboto|500|italic|',
+    ]);
+  });
+
+  it('does not open IndexedDB for an empty tuple request', async () => {
+    const open = vi.spyOn(indexedDB, 'open');
+    expect(await loadCachedFonts([])).toEqual([]);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('omits missing tuples and deferred subsets without removing them from the catalog', async () => {
+    const tuple = { family: 'Roboto', weight: 400, italic: false };
+    await persistFont(makeEntry({ ...tuple, subsetTag: 'cyrillic' }));
+    await persistFont(
+      makeEntry({ family: 'MyFont', weight: 400, source: 'upload' }),
+    );
+
+    expect(
+      await loadCachedFonts([tuple, { ...tuple, family: 'Missing' }]),
+    ).toEqual([]);
+    const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    expect(await loadCachedFonts()).toHaveLength(2);
+    expect(getAll).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads updated persisted bytes on the next request', async () => {
+    const tuple = { family: 'MyFont', weight: 400, italic: false };
+    await persistFont(
+      makeEntry({ ...tuple, source: 'upload', ttf: makeBuffer(8, 1) }),
+    );
+    expect(new Uint8Array((await loadCachedFonts([tuple]))[0]!.ttf)[0]).toBe(1);
+    await persistFont(
+      makeEntry({ ...tuple, source: 'upload', ttf: makeBuffer(8, 2) }),
+    );
+    expect(new Uint8Array((await loadCachedFonts([tuple]))[0]!.ttf)[0]).toBe(2);
+  });
+
+  it('degrades gracefully when a keyed read fails', async () => {
+    await persistFont(makeEntry({ family: 'Roboto', weight: 400 }));
+    vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(() => {
+      throw new Error('read failed');
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(
+      await loadCachedFonts([{ family: 'Roboto', weight: 400, italic: false }]),
+    ).toEqual([]);
+  });
+
+  it('degrades gracefully when IndexedDB is unavailable', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(
+      await loadCachedFonts([{ family: 'Roboto', weight: 400, italic: false }]),
+    ).toEqual([]);
+  });
 });
 
 describe('fontPersistence — basic round-trip', () => {

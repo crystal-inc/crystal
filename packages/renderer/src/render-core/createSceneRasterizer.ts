@@ -19,6 +19,7 @@ import type {
 import { createFrozenSceneResourceSource } from './SceneResourceSource';
 import type {
   SceneRasterizerRequestV1,
+  SceneRasterizerPhaseEventV1,
   SceneRasterizerResultV1,
 } from './SceneRasterizer';
 import { preflightSceneRasterizerRequest } from './SceneRasterizer';
@@ -1206,9 +1207,87 @@ function createSceneRasterizerLifecycle(
         ]);
       }
 
+      // Inspect only an own data callback; diagnostics cannot invoke request getters.
+      let onPhase: ((event: SceneRasterizerPhaseEventV1) => void) | undefined;
+      try {
+        const descriptor = isObjectLike(request)
+          ? Object.getOwnPropertyDescriptor(request, 'onPhase')
+          : undefined;
+        if (
+          descriptor &&
+          'value' in descriptor &&
+          typeof descriptor.value === 'function'
+        )
+          onPhase = descriptor.value;
+      } catch {
+        /* Best effort diagnostics. */
+      }
+      let activePhase: SceneRasterizerPhaseEventV1['stage'] | undefined;
+      let activeExecution: 'sync' | 'async' = 'sync';
+      let phaseAt = performance.now();
+      let phaseBudget = 0;
+      let invocationMs: number | undefined;
+      let invocationAt: number | undefined;
+      let awaitedAt: number | undefined;
+      let awaitedMs: number | undefined;
+      const phase = (
+        stage: SceneRasterizerPhaseEventV1['stage'],
+        execution: 'sync' | 'async',
+        metrics: Partial<SceneRasterizerPhaseEventV1> = {},
+      ): void => {
+        endPhase('completed');
+        activePhase = stage;
+        activeExecution = execution;
+        phaseAt = performance.now();
+        invocationMs = undefined;
+        invocationAt = undefined;
+        awaitedAt = undefined;
+        awaitedMs = undefined;
+        emitPhase({
+          stage,
+          state: 'started',
+          elapsedMs: 0,
+          execution,
+          ...metrics,
+        });
+      };
+      const emitPhase = (event: SceneRasterizerPhaseEventV1): void => {
+        try {
+          onPhase?.(event);
+        } catch {
+          /* Diagnostics cannot fail rendering. */
+        }
+      };
+      const endPhase = (state: SceneRasterizerPhaseEventV1['state']): void => {
+        if (!activePhase) return;
+        emitPhase({
+          stage: activePhase,
+          state,
+          elapsedMs: performance.now() - phaseAt,
+          execution: activeExecution,
+          ...(invocationAt === undefined ? {} : { invocationMs: invocationMs ?? performance.now() - invocationAt }),
+          ...(awaitedMs === undefined ? {} : { awaitedMs }),
+          ...(phaseBudget === 0
+            ? {}
+            : {
+                budgetMs: phaseBudget,
+                remainingMs: Math.max(
+                  0,
+                  phaseBudget - (performance.now() - traceStartedAt),
+                ),
+              }),
+        });
+        activePhase = undefined;
+      };
+      phase('preflight', 'sync');
       const preflight = preflightSceneRasterizerRequest(request);
-      if (!preflight.ok) return failedResult([preflight.error]);
+      if (!preflight.ok) {
+        endPhase('failed');
+        return failedResult([preflight.error]);
+      }
       const prepared = preflight.value;
+      phaseBudget = prepared.timeoutMs;
+      endPhase('completed');
       const controller = new AbortController();
       const context: LifecycleContext = {
         controller,
@@ -1258,6 +1337,11 @@ function createSceneRasterizerLifecycle(
       const finishFailure = async (
         failures: readonly import('./SceneRasterizer').SceneRasterizerBoundaryFailureV1[],
       ): Promise<SceneRasterizerResultV1> => {
+        endPhase(
+          failures.some((failure) => failure.kind === 'cancelled')
+            ? 'cancelled'
+            : 'failed',
+        );
         tracePhase('terminal', 'failed');
         const interrupted = failures.some(
           (failure) =>
@@ -1265,7 +1349,9 @@ function createSceneRasterizerLifecycle(
             (failure.kind === 'operation-failed' &&
               failure.code === 'deadline-exceeded'),
         );
-        await cleanupAllocated(session, graph, context, !interrupted);
+        phase('disposal', 'async');
+        const cleanupFailure = await cleanupAllocated(session, graph, context, !interrupted);
+        endPhase(cleanupFailure ? 'failed' : 'completed');
         session = undefined;
         graph = undefined;
         return failedResult(failures);
@@ -1285,6 +1371,9 @@ function createSceneRasterizerLifecycle(
           return await finishFailure([imageLimitFailure]);
         }
         try {
+          phase('snapshot', 'sync', {
+            itemCount: prepared.snapshot.nodes.length,
+          });
           graph = decodeNativeSceneSnapshot(prepared.snapshot);
         } catch (error) {
           const status = boundaryStatus(context);
@@ -1380,6 +1469,8 @@ function createSceneRasterizerLifecycle(
           | SceneRasterizerHostSessionV1
           | Promise<SceneRasterizerHostSessionV1>;
         try {
+          phase('session', 'async');
+          invocationAt = performance.now();
           rawSessionValue = createSession(controller.signal);
         } catch (error) {
           const status = boundaryStatus(context);
@@ -1396,14 +1487,19 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
         const pendingSessionStage = awaitStage(
           rawSessionValue,
           context,
           bestEffortDisposeRaw,
         );
         const sessionStage = isStageResultPromise(pendingSessionStage)
-          ? await pendingSessionStage
+          ? await ((awaitedAt = performance.now()), pendingSessionStage)
           : pendingSessionStage;
+        if (awaitedAt !== undefined) {
+          awaitedMs = performance.now() - awaitedAt;
+          awaitedAt = undefined;
+        }
         tracePhase('create-session', sessionStage.status);
         if (sessionStage.status !== 'value') {
           return await finishFailure([
@@ -1453,6 +1549,14 @@ function createSceneRasterizerLifecycle(
         });
         let rawAcknowledgements: ReturnType<OwnedSession['registerResources']>;
         try {
+          phase('resources', 'async', {
+            itemCount: prepared.requiredResources.length,
+            byteCount: prepared.requiredResources.reduce(
+              (sum, resource) => sum + resource.byteLength,
+              0,
+            ),
+          });
+          invocationAt = performance.now();
           rawAcknowledgements = session.registerResources(registerInput);
         } catch (error) {
           const status = boundaryStatus(context);
@@ -1469,10 +1573,15 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
         const pendingRegisterStage = awaitStage(rawAcknowledgements, context);
         const registerStage = isStageResultPromise(pendingRegisterStage)
-          ? await pendingRegisterStage
+          ? await ((awaitedAt = performance.now()), pendingRegisterStage)
           : pendingRegisterStage;
+        if (awaitedAt !== undefined) {
+          awaitedMs = performance.now() - awaitedAt;
+          awaitedAt = undefined;
+        }
         tracePhase('register-resources', registerStage.status);
         if (registerStage.status !== 'value') {
           return await finishFailure([
@@ -1532,7 +1641,9 @@ function createSceneRasterizerLifecycle(
           }
           let rawGeometry: ReturnType<OwnedSession['prepareGeometry']>;
           try {
-            rawGeometry = session.prepareGeometry(
+            phase('geometry', 'async');
+            invocationAt = performance.now();
+          rawGeometry = session.prepareGeometry(
               Object.freeze({
                 signal: controller.signal,
                 remainingMs: context.deadline - context.lastNow,
@@ -1553,10 +1664,15 @@ function createSceneRasterizerLifecycle(
               ),
             ]);
           }
+          invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
           const pendingGeometryStage = awaitStage(rawGeometry, context);
           const geometryStage = isStageResultPromise(pendingGeometryStage)
-            ? await pendingGeometryStage
+            ? await ((awaitedAt = performance.now()), pendingGeometryStage)
             : pendingGeometryStage;
+          if (awaitedAt !== undefined) {
+            awaitedMs = performance.now() - awaitedAt;
+            awaitedAt = undefined;
+          }
           tracePhase('prepare-geometry', geometryStage.status);
           if (geometryStage.status !== 'value') {
             return await finishFailure([
@@ -1620,6 +1736,8 @@ function createSceneRasterizerLifecycle(
         });
         let rawApplied: ReturnType<OwnedSession['applySnapshot']>;
         try {
+          phase('apply', 'async');
+          invocationAt = performance.now();
           rawApplied = session.applySnapshot(applyInput);
         } catch (error) {
           const status = boundaryStatus(context);
@@ -1636,10 +1754,15 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
         const pendingApplyStage = awaitStage(rawApplied, context);
         const applyStage = isStageResultPromise(pendingApplyStage)
-          ? await pendingApplyStage
+          ? await ((awaitedAt = performance.now()), pendingApplyStage)
           : pendingApplyStage;
+        if (awaitedAt !== undefined) {
+          awaitedMs = performance.now() - awaitedAt;
+          awaitedAt = undefined;
+        }
         tracePhase('apply-snapshot', applyStage.status);
         if (applyStage.status !== 'value') {
           return await finishFailure([
@@ -1707,6 +1830,8 @@ function createSceneRasterizerLifecycle(
         });
         let rawSettle: ReturnType<OwnedSession['settleRender']>;
         try {
+          phase('settle', 'async');
+          invocationAt = performance.now();
           rawSettle = session.settleRender(settleInput);
         } catch (error) {
           const status = boundaryStatus(context);
@@ -1723,10 +1848,15 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
         const pendingSettleStage = awaitStage(rawSettle, context);
         const settleStage = isStageResultPromise(pendingSettleStage)
-          ? await pendingSettleStage
+          ? await ((awaitedAt = performance.now()), pendingSettleStage)
           : pendingSettleStage;
+        if (awaitedAt !== undefined) {
+          awaitedMs = performance.now() - awaitedAt;
+          awaitedAt = undefined;
+        }
         tracePhase('settle-render', settleStage.status);
         if (settleStage.status !== 'value') {
           return await finishFailure([
@@ -1791,6 +1921,9 @@ function createSceneRasterizerLifecycle(
 
         const nodeIds = new Set(prepared.nodeIds);
         const rootExports: SceneRasterizerOrderedRootExportV1[] = [];
+        phase('export', 'async', {
+          itemCount: prepared.selection.rootIds.length,
+        });
         const exportDiagnostics: CandidateRenderDiagnosticV1[] = [];
         let retainedRootBytes = 0;
         let retainedOutcomeCount = 0;
@@ -1798,10 +1931,13 @@ function createSceneRasterizerLifecycle(
         // retain the independently exported, strictly disjoint composition contract.
         // A Slice is a document-region crop, rather than an isolated subtree.
         const captureGraph = graph;
-        const jointCapture = prepared.selection.rootIds.length > 1 &&
-          prepared.selection.rootIds.every((id) => captureGraph.getNode(id)?.type !== 'slice')
-          ? session.exportSelectionPng
-          : undefined;
+        const jointCapture =
+          prepared.selection.rootIds.length > 1 &&
+          prepared.selection.rootIds.every(
+            (id) => captureGraph.getNode(id)?.type !== 'slice',
+          )
+            ? session.exportSelectionPng
+            : undefined;
         const individualRoots = jointCapture ? [] : prepared.selection.rootIds;
         for (const [index, rootId] of individualRoots.entries()) {
           const beforeExport = boundaryStatus(context);
@@ -1918,6 +2054,7 @@ function createSceneRasterizerLifecycle(
           );
         }
 
+        phase('png', 'async');
         const beforeComposerInput = boundaryStatus(context);
         if (beforeComposerInput !== 'ok') {
           return await finishFailure([
@@ -1943,6 +2080,7 @@ function createSceneRasterizerLifecycle(
           | SceneRasterizerComposeResultV1
           | Promise<SceneRasterizerComposeResultV1>;
         try {
+          invocationAt = performance.now();
           rawComposition = jointCapture
             ? jointCapture(
                 viewport,
@@ -1965,10 +2103,15 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
         const pendingCompositionStage = awaitStage(rawComposition, context);
         const compositionStage = isStageResultPromise(pendingCompositionStage)
-          ? await pendingCompositionStage
+          ? await ((awaitedAt = performance.now()), pendingCompositionStage)
           : pendingCompositionStage;
+        if (awaitedAt !== undefined) {
+          awaitedMs = performance.now() - awaitedAt;
+          awaitedAt = undefined;
+        }
         tracePhase('encode-png', compositionStage.status);
         if (compositionStage.status !== 'value') {
           return await finishFailure([
@@ -2057,6 +2200,10 @@ function createSceneRasterizerLifecycle(
             resourceReadiness.degradations,
           ),
         });
+        phase('disposal', 'async', {
+          byteCount: artifact.pngBytes.length,
+          pixelCount: artifact.width * artifact.height,
+        });
         const cleanupFailure = await cleanupAllocated(
           session,
           graph,
@@ -2065,6 +2212,7 @@ function createSceneRasterizerLifecycle(
         );
         session = undefined;
         graph = undefined;
+        endPhase(cleanupFailure ? 'failed' : 'completed');
         if (cleanupFailure) return failedResult([cleanupFailure]);
         return Object.freeze({ ok: true, artifact });
       } catch (error) {

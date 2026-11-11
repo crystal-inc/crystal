@@ -533,6 +533,51 @@ describe('harfbuzzjs Font registry', () => {
     expect(h1).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('owns one immutable resource leaf from the exact bytes admitted before registration awaits', async () => {
+    const { sha256, isCanonicalByteArray } = await import('@repo/shared');
+    const { registerFont, getRegistered, clearFontRegistry } = await importRegistry();
+    const source = new Uint8Array([1, 2, 255]);
+    const registration = registerFont('Owned binary', source.buffer);
+    source.fill(17);
+    const hash = await registration;
+    const entry = getRegistered('Owned binary')!;
+    expect(new Uint8Array(entry.buffer)).toEqual(new Uint8Array([1, 2, 255]));
+    // Read the resource leaf only after mutating both externally reachable buffers.
+    new Uint8Array(entry.buffer).fill(23);
+    const bytes = entry.resourceBytes;
+    expect(hash).toBe(sha256(new Uint8Array([1, 2, 255])));
+    expect(bytes).toEqual([1, 2, 255]);
+    expect(isCanonicalByteArray(bytes)).toBe(true);
+    expect(Object.isFrozen(bytes)).toBe(true);
+    expect(entry.resourceBytes).toBe(bytes);
+
+    await registerFont('Owned binary', new Uint8Array([1, 2, 255]).buffer);
+    expect(getRegistered('Owned binary')!.resourceBytes).toBe(bytes);
+    await registerFont('Owned binary', new Uint8Array([4, 5, 6]).buffer);
+    const replacement = getRegistered('Owned binary')!;
+    expect(replacement.resourceBytes).toEqual([4, 5, 6]);
+    expect(replacement.resourceBytes).not.toBe(bytes);
+    expect(bytes).toEqual([1, 2, 255]);
+    const replacementBytes = replacement.resourceBytes;
+    clearFontRegistry();
+    expect(getRegistered('Owned binary')).toBeNull();
+    await registerFont('Owned binary', new Uint8Array([4, 5, 6]).buffer);
+    expect(getRegistered('Owned binary')!.resourceBytes).not.toBe(replacementBytes);
+  });
+
+  it('enforces the render resource byte limit before expanding a registered binary into JSON bytes', async () => {
+    const { NATIVE_SCENE_RESOURCE_LIMITS } =
+      await import('@repo/engine/serialization');
+    const { registerFont, getRegistered } = await importRegistry();
+    await registerFont(
+      'Oversized render resource',
+      new ArrayBuffer(NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes + 1),
+    );
+    expect(() =>
+      getRegistered('Oversized render resource')!.resourceBytes,
+    ).toThrow('exceed limit');
+  });
+
   it('getRegistered returns the stored entry with face + font handles', async () => {
     const { registerFont, getRegistered } = await importRegistry();
     const buf = loadInterTtf();
@@ -718,12 +763,14 @@ describe('harfbuzzjs Font registry', () => {
     // is left at its 0 baseline so the cap equals the BASE cap.
     const cap = getCurrentCap();
     const overflow = cap + 1;
+    let evictedBytes: readonly number[] | undefined;
     expect(documentFontsDelete.mock.calls.length).toBe(0);
 
     for (let i = 0; i < overflow; i++) {
       await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, {
         weight: 400,
       });
+      if (i === 0) evictedBytes = getRegistered('Family0')!.resourceBytes;
     }
 
     // The first family is evicted; the rest remain.
@@ -733,6 +780,10 @@ describe('harfbuzzjs Font registry', () => {
     expect(documentFontsDelete).toHaveBeenCalledTimes(1);
     const deletedFace = documentFontsDelete.mock.calls[0]![0] as FakeFontFace;
     expect(deletedFace.family).toBe('Family0');
+    // Re-admission owns a new leaf; a consumer's old immutable value stays valid.
+    await registerFont('Family0', new Uint8Array([0]).buffer);
+    expect(getRegistered('Family0')!.resourceBytes).not.toBe(evictedBytes);
+    expect(evictedBytes).toEqual([0]);
   });
 
   it('LRU promotes a slot to MRU on read so a touched slot survives further inserts', async () => {

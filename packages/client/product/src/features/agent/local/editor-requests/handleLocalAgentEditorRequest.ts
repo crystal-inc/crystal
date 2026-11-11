@@ -1,5 +1,6 @@
 import {
   LOCAL_AGENT_EDITOR_TIMEOUTS,
+  type LocalAgentEditorWorkObserver,
   type LocalAgentEditorRequest,
   type LocalAgentEditorResult,
 } from '@repo/api-contracts/local-ai/helper';
@@ -18,6 +19,7 @@ import {
 import { measureLocalGeometry } from './measureLocalGeometry';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
+import { localAgentEditorWork } from './localAgentEditorWork';
 import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
@@ -27,6 +29,7 @@ import type { FontFamilyResolver } from '@repo/workspace/web-import';
 export type LocalAgentEditorRequestHandler = (
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
+  observer?: LocalAgentEditorWorkObserver,
 ) => Promise<LocalAgentEditorResult>;
 
 export interface LocalAgentEditorRequestDeps {
@@ -54,6 +57,7 @@ export async function handleLocalAgentEditorRequest(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
+  observer?: LocalAgentEditorWorkObserver,
 ): Promise<LocalAgentEditorResult> {
   const budgetMs =
     request.op === 'geometry'
@@ -74,7 +78,10 @@ export async function handleLocalAgentEditorRequest(
   );
   const bounded = AbortSignal.any([signal, deadline.signal]);
   try {
-    return await untilAborted(answer(request, bounded, deps), bounded);
+    return await untilAborted(
+      answer(request, bounded, deps, observer),
+      bounded,
+    );
   } finally {
     clearTimeout(timer);
   }
@@ -99,6 +106,7 @@ async function answer(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
+  observer?: LocalAgentEditorWorkObserver,
 ): Promise<LocalAgentEditorResult> {
   if (
     request.op === 'browser' ||
@@ -128,19 +136,38 @@ async function answer(
       resolveFontFamily: deps.resolveFontFamily ?? resolveAvailableFontFamily,
     });
   }
-  if (request.op === 'hosted-snapshot' || request.op === 'hosted-document' || request.op === 'hosted-image' || request.op === 'hosted-access')
-    throw new LocalAgentEditorRequestError('unavailable', 'Hosted document requests require a hosted origin.');
-  if (request.op === 'geometry')
-    return measureLocalGeometry(request, {
-      provider: deps.provider(),
-      fonts: deps.fonts,
-      signal,
-    });
+  if (
+    request.op === 'hosted-snapshot' ||
+    request.op === 'hosted-document' ||
+    request.op === 'hosted-image' ||
+    request.op === 'hosted-access'
+  )
+    throw new LocalAgentEditorRequestError(
+      'unavailable',
+      'Hosted document requests require a hosted origin.',
+    );
+  if (request.op === 'geometry') {
+    const work = localAgentEditorWork(observer, signal);
+    work.start('geometry', 'async');
+    try {
+      const result = await measureLocalGeometry(request, {
+        provider: deps.provider(),
+        fonts: deps.fonts,
+        signal,
+      });
+      work.end();
+      return result;
+    } catch (error) {
+      work.fail();
+      throw error;
+    }
+  }
   const reader = getWorkspaceDocumentImageReader(doc);
   return renderLocalLook(request, {
     provider: deps.provider(),
     rasterizer: deps.rasterizer(),
     liveCanvas: deps.canvas?.(doc),
+    observer,
     fonts: deps.fonts,
     signal,
     images: async (key) =>
@@ -166,6 +193,6 @@ export function createLocalAgentEditorRequestHandler(
     browser: getClientHost().browser,
     resolveFontFamily: resolveAvailableFontFamily,
   };
-  return (request, signal) =>
-    handleLocalAgentEditorRequest(request, signal, deps);
+  return (request, signal, observer) =>
+    handleLocalAgentEditorRequest(request, signal, deps, observer);
 }

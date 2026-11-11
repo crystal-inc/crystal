@@ -10,7 +10,7 @@ import {
   type PropertySourceTokenSnapshot,
   type TokenValue,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 
 export interface NodeAwareResolutionOptions {
   readonly excludePreviewOwner?: TokenPreviewOwner;

@@ -10,7 +10,7 @@
  * Pure doc / store / graph orchestration: no React, no editor state.
  */
 
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import type { ValueSource } from '@repo/engine/nodes';
 import {

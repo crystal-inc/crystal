@@ -2,6 +2,7 @@ import type { ExternalBrowserHost } from '@/platform';
 import { useRef, useState, type ReactNode } from 'react';
 import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
 import { AgentChatActionCard } from './cards/AgentChatActionCard';
+import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 
 export type ChatComponentArtifact = Extract<AgentArtifact, { kind: 'ui' }>;
 type ComponentArtifacts = {
@@ -84,12 +85,14 @@ function AgentChatComponentFrame({ errorAction, ...props }: ComponentProps) {
     >
       {renderComponent(props.artifact.component, { ...props, pending, run })}
       {typeof state === 'object' && !props.connected ? (
-        <div className='flex flex-wrap items-baseline gap-x-2 text-app-label-muted'>
-          <p role='alert'>{state.error}</p>
+        <div className='flex flex-wrap items-baseline gap-x-2'>
+          <p role='alert' className='text-app-label-muted'>
+            <TextWithLinks text={state.error} external />
+          </p>
           {errorAction ? (
             <button
               type='button'
-              className='underline'
+              className='text-app-label-muted underline'
               onClick={errorAction.onClick}
             >
               {errorAction.label}
