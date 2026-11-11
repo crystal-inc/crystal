@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { buildBenchScene, BENCH_SCENES } from '@/features/editor/bench/buildBenchScene';
@@ -49,7 +50,7 @@ describe('buildBenchScene', () => {
     const layeredNodes = [...layered.getAllNodes().values()];
     expect(layeredNodes).toHaveLength(1000);
     expect(layeredNodes.every((n) => n.components.fills?.fills.length === 2)).toBe(true);
-    expect(new Set(layeredNodes.map((n) => n.components.effects?.effects[0]?.radius))).toEqual(
+    expect(new Set(layeredNodes.map((n) => (n.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius))).toEqual(
       new Set([32, 64]),
     );
 

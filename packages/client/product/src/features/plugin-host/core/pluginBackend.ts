@@ -129,6 +129,13 @@ function toCrystalPaint(paint: Paint): CrystalPaint {
       ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
     };
   }
+  if (paint.type === 'program') {
+    return {
+      type: 'program',
+      programId: paint.programId,
+      inputs: { ...paint.inputs },
+    };
+  }
   const stops = paint.stops.map(({ position, color }) => ({
     position,
     color: { ...color },
@@ -179,6 +186,13 @@ function fromCrystalPaint(paint: CrystalPaint): Paint {
         ? { cropTransform: [...paint.cropTransform] }
         : {}),
       ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
+    };
+  }
+  if (paint.type === 'program') {
+    return {
+      type: 'program',
+      programId: paint.programId,
+      inputs: { ...paint.inputs },
     };
   }
   const stops = paint.stops.map((stop) =>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BuiltinEffect } from '@repo/paint';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import {
   TOKEN_DOMAIN,
@@ -83,7 +84,11 @@ describe('Effect tokens', () => {
         ),
       ).toBe(true);
       expect(
-        graph.getNode(node.id)?.components.effects?.effects[0]?.color,
+        (
+          graph.getNode(node.id)?.components.effects?.effects[0] as
+            | BuiltinEffect
+            | undefined
+        )?.color,
       ).toMatchObject({ r: 1, g: 0, b: 0, a: opacity ? 0.2 : 0.25 });
     },
   );

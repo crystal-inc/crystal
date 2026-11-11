@@ -39,6 +39,7 @@ import type { NodeId } from '../nodes/types';
  *  - `effect-rasterization-failed`   — raster isolation failed; vector content survived without the effect.
  *  - `image-budget-rejected`         — image bytes exist, but PDF resource budgeting omitted the image.
  *  - `effect-property-unsupported`   — one property of an otherwise vector effect is omitted.
+ *  - `program-unsupported`            — a program Fill or program Effect, which has no vector equivalent.
  *  - `unsupported-node`               — a node kind the emitter has no representation for.
  */
 export type ExportDegradationCode =
@@ -66,6 +67,7 @@ export type ExportDegradationCode =
   | 'instance-rasterized'
   | 'text-outlines-deferred'
   | 'unconverted-glyphs'
+  | 'program-unsupported'
   | 'unsupported-node';
 
 /**
@@ -94,6 +96,7 @@ export const EXPORT_DEGRADATION_CODES: readonly ExportDegradationCode[] = Object
   'instance-rasterized',
   'text-outlines-deferred',
   'unconverted-glyphs',
+  'program-unsupported',
   'unsupported-node',
 ]);
 

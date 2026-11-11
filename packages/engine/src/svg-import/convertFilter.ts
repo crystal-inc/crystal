@@ -1,6 +1,6 @@
 import type { INode } from 'svgson';
 import { cssToRgba } from '@repo/paint';
-import type { Effect } from '@repo/paint';
+import type { BuiltinEffect } from '@repo/paint';
 import type { SkipReportBuilder } from './skipReport';
 
 function num(v: string | undefined, fallback: number): number {
@@ -14,8 +14,8 @@ function num(v: string | undefined, fallback: number): number {
  * Currently supports feGaussianBlur (→ blur) and feDropShadow (→ dropShadow).
  * Unknown primitives are reported and skipped.
  */
-export function parseFilter(node: INode, report: SkipReportBuilder): Effect[] {
-  const out: Effect[] = [];
+export function parseFilter(node: INode, report: SkipReportBuilder): BuiltinEffect[] {
+  const out: BuiltinEffect[] = [];
   for (const prim of node.children ?? []) {
     if (prim.name === 'feGaussianBlur') {
       const radius = num(prim.attributes.stdDeviation, 0);
