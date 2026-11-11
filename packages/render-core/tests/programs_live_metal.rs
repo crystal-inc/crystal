@@ -7,13 +7,14 @@
 
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_FRAME, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OP_UPSERT, PAINT_PROGRAM, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
+    OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W,
+    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, PAINT_PROGRAM, SECTION_BIT_FILLS,
+    UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::REGISTER_PROGRAM_OK;
-use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+use render_core::render::{Clock, FrameType, InstantClock, RenderState, Viewport};
 
 const SIZE: i32 = 1024;
 const LIVE: u32 = 1;
@@ -50,6 +51,8 @@ struct Node {
     rect: (f32, f32, f32, f32),
     skew: f32,
     program: Option<u32>,
+    /// The variant an instance renders (`KIND_INSTANCE` only).
+    variant: u32,
 }
 
 fn node(id: u32, rect: (f32, f32, f32, f32), program: u32) -> Node {
@@ -60,6 +63,29 @@ fn node(id: u32, rect: (f32, f32, f32, f32), program: u32) -> Node {
         rect,
         skew: 0.0,
         program: Some(program),
+        variant: 0,
+    }
+}
+
+/// A frame with no fills (a variant root or a plain container).
+fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
+    Node {
+        id,
+        parent: 0,
+        kind: KIND_FRAME,
+        rect,
+        skew: 0.0,
+        program: None,
+        variant: 0,
+    }
+}
+
+/// An instance of `variant`.
+fn instance(id: u32, rect: (f32, f32, f32, f32), variant: u32) -> Node {
+    Node {
+        kind: KIND_INSTANCE,
+        variant,
+        ..frame(id, rect)
     }
 }
 
@@ -93,6 +119,7 @@ fn record(n: &Node) -> Vec<u8> {
         0
     };
     core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
+    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&n.variant.to_le_bytes());
     let mut record = vec![OP_UPSERT, 0, 0, 0];
     record.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
     record.extend_from_slice(&core);
@@ -171,21 +198,175 @@ fn visible_live_node_keeps_needs_animation_frame_true() {
     assert!(painted <= 1, "only the tile the node covers: {painted}");
 }
 
-#[test]
-fn visible_live_node_repaints_with_advancing_time() {
-    let mut state = scene(&[node(1, (100.0, 100.0, 200.0, 200.0), LIVE)]);
-    run(&mut state, 3);
-    let first = state.sample_pixels(200, 200, 1, 1)[0];
-    let mut changed = false;
-    for _ in 0..10 {
-        std::thread::sleep(std::time::Duration::from_millis(37));
-        run(&mut state, 1);
-        if state.sample_pixels(200, 200, 1, 1)[0] != first {
-            changed = true;
-            break;
+/// A clock the test moves by hand, shared by every render.
+struct TestClock(std::cell::Cell<f64>);
+
+impl TestClock {
+    fn new() -> Self {
+        Self(std::cell::Cell::new(10_000.0))
+    }
+
+    fn advance_ms(&self, ms: f64) {
+        self.0.set(self.0.get() + ms);
+    }
+}
+
+impl Clock for TestClock {
+    fn now_ms(&self) -> f64 {
+        self.0.get()
+    }
+}
+
+/// One logical frame at the clock's current time, drained to `Full`.
+fn frame_at(state: &mut RenderState, clock: &TestClock) {
+    for _ in 0..20 {
+        if state.render(1000.0, clock) == FrameType::Full {
+            return;
         }
     }
-    assert!(changed, "the time-reading fill changes without an edit");
+    panic!("frame did not finish");
+}
+
+fn red_at(state: &mut RenderState, x: i32, y: i32) -> u8 {
+    state.sample_pixels(x, y, 1, 1)[0]
+}
+
+#[test]
+fn time_comes_from_the_injected_clock() {
+    let mut state = scene(&[node(1, (100.0, 100.0, 200.0, 200.0), LIVE)]);
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    assert!(
+        red_at(&mut state, 200, 200) <= 1,
+        "time 0 at the first frame"
+    );
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    // fract(0.2 × 3) = 0.6 → 153.
+    let red = red_at(&mut state, 200, 200);
+    assert!(red.abs_diff(153) <= 1, "time 0.2 s → red {red}");
+}
+
+/// A variant (off screen at 5000,5000) whose child rect paints the time
+/// program, and `count` instances of it on screen.
+fn instanced_scene(count: u32, instance_origin: f32) -> RenderState {
+    let mut nodes = vec![
+        frame(10, (5000.0, 5000.0, 100.0, 100.0)),
+        Node {
+            parent: 10,
+            ..node(11, (0.0, 0.0, 100.0, 100.0), LIVE)
+        },
+    ];
+    for i in 0..count {
+        let at = instance_origin + 150.0 * i as f32;
+        nodes.push(instance(20 + i, (at, at, 100.0, 100.0), 10));
+    }
+    scene(&nodes)
+}
+
+fn assert_instance_animates(mut state: RenderState, x: i32, y: i32) {
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    frame_at(&mut state, &clock);
+    assert!(
+        state.needs_animation_frame(0.0),
+        "a visible live instance asks for frames"
+    );
+    let first = red_at(&mut state, x, y);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let second = red_at(&mut state, x, y);
+    assert_ne!(first, second, "the program inside the instance animates");
+}
+
+#[test]
+fn a_visible_snapshot_instance_with_a_time_program_animates() {
+    // Three instances: the variant is promoted to a cached snapshot.
+    assert_instance_animates(instanced_scene(3, 100.0), 150, 150);
+}
+
+#[test]
+fn a_visible_inline_instance_with_a_time_program_animates() {
+    // One instance: painted inline through its own lens.
+    assert_instance_animates(instanced_scene(1, 100.0), 150, 150);
+}
+
+#[test]
+fn an_off_screen_instance_with_a_time_program_asks_for_no_frames() {
+    let mut state = instanced_scene(3, 3000.0);
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    frame_at(&mut state, &clock);
+    assert!(!state.needs_animation_frame(0.0));
+    assert_eq!(frame_metrics().program_live_visible, 0);
+}
+
+#[test]
+fn an_instance_with_a_live_program_keeps_animating_while_dragged() {
+    // Three instances (snapshot path); dragging one paints it directly.
+    let mut state = instanced_scene(3, 100.0);
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    assert!(state.set_modifier_group(&[20], 20.0, 0.0));
+    frame_at(&mut state, &clock);
+    clock.advance_ms(50.0);
+    assert!(state.update_modifier_group(30.0, 0.0));
+    frame_at(&mut state, &clock);
+    let first = red_at(&mut state, 160, 150);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let second = red_at(&mut state, 160, 150);
+    assert_ne!(first, second, "the dragged instance animates while held");
+}
+
+#[test]
+fn a_live_node_keeps_animating_during_a_resize_preview() {
+    let mut state = scene(&[node(1, (100.0, 100.0, 200.0, 200.0), LIVE)]);
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    assert!(state.set_modifier_box(1, 100.0, 100.0, 260.0, 200.0, 0.0, 0.0, false));
+    frame_at(&mut state, &clock);
+    let first = red_at(&mut state, 200, 200);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let second = red_at(&mut state, 200, 200);
+    assert_ne!(first, second, "the previewed node animates while held");
+}
+
+#[test]
+fn a_live_node_keeps_animating_during_a_translation_gesture() {
+    // A second, static root keeps the drag from being a compositor-only
+    // translation of the whole page: the dragged node is painted directly.
+    let mut state = scene(&[
+        node(1, (100.0, 100.0, 200.0, 200.0), LIVE),
+        node(2, (600.0, 600.0, 100.0, 100.0), STATIC),
+    ]);
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    assert!(state.set_modifier_group(&[1], 20.0, 0.0));
+    frame_at(&mut state, &clock);
+    clock.advance_ms(50.0);
+    assert!(state.update_modifier_group(30.0, 0.0));
+    frame_at(&mut state, &clock);
+    let first = red_at(&mut state, 220, 200);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let second = red_at(&mut state, 220, 200);
+    assert_ne!(first, second, "the dragged node animates while held");
+
+    // Released: the scene presentation that bridges the release to fresh
+    // tiles must not freeze it either.
+    assert!(state.clean_modifiers());
+    frame_at(&mut state, &clock);
+    let mut seen = vec![red_at(&mut state, 220, 200)];
+    for _ in 0..3 {
+        clock.advance_ms(110.0);
+        frame_at(&mut state, &clock);
+        seen.push(red_at(&mut state, 220, 200));
+    }
+    seen.dedup();
+    assert_eq!(seen.len(), 4, "it animates after release: {seen:?}");
+    assert!(state.needs_animation_frame(0.0));
 }
 
 #[test]
@@ -225,6 +406,7 @@ fn live_node_below_48_device_px_does_not_request_frames() {
                 rect: (100.0, 100.0, 300.0, 300.0),
                 skew,
                 program: None,
+                variant: 0,
             },
             Node {
                 parent: 1,

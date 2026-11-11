@@ -1103,17 +1103,17 @@
         "unit": "us"
       },
       {
-        "id": 312,
+        "id": 1001,
         "name": "program_live_visible",
         "unit": "count"
       },
       {
-        "id": 313,
+        "id": 1002,
         "name": "program_compiles",
         "unit": "count"
       },
       {
-        "id": 314,
+        "id": 1003,
         "name": "program_effect_bakes",
         "unit": "count"
       },

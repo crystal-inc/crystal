@@ -277,7 +277,8 @@ pub struct FrameMetrics {
     pub direct_plan_builds: u32,
     // ── AGENT-WRITTEN PROGRAMS ───────────────────────────────────────────────
     /// Live program nodes on screen this logical frame: nodes whose program reads
-    /// the clock or the pointer, or steps a state pass, with a visible tile and a
+    /// the clock or the pointer, or steps a state pass, and component instances
+    /// that render such a program, each with a visible tile and a
     /// short side of at least `PROGRAM_LIVE_MIN_DEVICE_PX` device pixels. Each one
     /// keeps the loop awake and repaints its visible tiles every logical frame; 0
     /// means programs ask for no frames. Carried over the `Partial` renders that
