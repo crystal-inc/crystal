@@ -28,6 +28,85 @@ const at = (
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent chat view', () => {
+  it('hides replayed waits and failed guidance while keeping subagent management visible', () => {
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at({ kind: 'turn.started', ordinal: 1 }),
+      at({
+        kind: 'tool.started',
+        step: 1,
+        toolCallId: 'wait',
+        name: 'wait_agents',
+        subject: null,
+        count: 0,
+      }),
+      at({
+        kind: 'tool.completed',
+        toolCallId: 'wait',
+        name: 'wait_agents',
+        subject: null,
+        count: 0,
+        changedIds: [],
+        lint: null,
+      }),
+      at({
+        kind: 'tool.failed',
+        toolCallId: 'guide',
+        name: 'guide',
+        code: 'tool-error',
+      }),
+      at({
+        kind: 'tool.started',
+        step: 2,
+        toolCallId: 'send',
+        name: 'manage_agents',
+        subject: 'send',
+        count: 2,
+      }),
+      at({
+        kind: 'tool.completed',
+        toolCallId: 'send',
+        name: 'manage_agents',
+        subject: 'send',
+        count: 2,
+        changedIds: [],
+        lint: null,
+      }),
+      at({
+        kind: 'tool.started',
+        step: 3,
+        toolCallId: 'cancel',
+        name: 'manage_agents',
+        subject: 'cancel',
+        count: 1,
+      }),
+      at({
+        kind: 'tool.failed',
+        toolCallId: 'cancel',
+        name: 'manage_agents',
+        code: 'tool-error',
+      }),
+      at({
+        kind: 'tool.started',
+        step: 4,
+        toolCallId: 'legacy',
+        name: 'manage_agents',
+        subject: null,
+        count: 0,
+      }),
+    ]);
+    expect(
+      buildAgentChatView({ timeline, pending: [] })[0]?.items,
+    ).toMatchObject([
+      {
+        kind: 'tool',
+        label: 'Sending message to subagents',
+        status: 'completed',
+      },
+      { kind: 'tool', label: 'Stopping subagent', status: 'failed' },
+      { kind: 'tool', label: 'Managing subagents', status: 'running' },
+    ]);
+  });
+
   it('shows accepted attachment counts before the initial turn event arrives', () => {
     expect(
       buildAgentChatView({
@@ -151,6 +230,18 @@ describe('agent chat view', () => {
         brief: 'Zrób pierwszy wariant',
         modelId: 'crystal:test',
       }),
+      at(
+        {
+          kind: 'tool.started',
+          step: 0,
+          toolCallId: 'child-guide',
+          name: 'guide',
+          subject: null,
+          count: 0,
+        },
+        'ct1',
+        ['c1'],
+      ),
       at({ kind: 'message.completed', step: 1, text: 'Gotowe' }, 'ct1', ['c1']),
       at({
         kind: 'agent.completed',
@@ -412,7 +503,9 @@ it('shows an exhausted usage limit with the reset supplied by the provider', () 
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(usageLimitResetsAt * 1000);
-  expect(buildAgentChatView({ timeline, pending: [] })[0]?.outcome).toMatchObject({
+  expect(
+    buildAgentChatView({ timeline, pending: [] })[0]?.outcome,
+  ).toMatchObject({
     severity: 'error',
     message: `The AI usage limit was reached. Try again after ${reset}.`,
   });
@@ -422,13 +515,23 @@ it.each([
   ['model-usage-limit', 'Fable 5.1 requires usage credits.'],
   ['model-rate-limited', 'Too many requests.'],
   ['model-failed', 'Connection to the provider was lost.'],
-] as const)('shows the provider message for %s after replaying the chat', (code, failureMessage) => {
-  const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
-    at({ kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] }),
-    at({ kind: 'turn.failed', code, failureMessage, usageLimitResetsAt: 1793902200 }),
-  ]);
-  expect(buildAgentChatView({ timeline, pending: [] })[0]?.outcome).toMatchObject({
-    severity: 'error',
-    message: failureMessage,
-  });
-});
+] as const)(
+  'shows the provider message for %s after replaying the chat',
+  (code, failureMessage) => {
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at({ kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] }),
+      at({
+        kind: 'turn.failed',
+        code,
+        failureMessage,
+        usageLimitResetsAt: 1793902200,
+      }),
+    ]);
+    expect(
+      buildAgentChatView({ timeline, pending: [] })[0]?.outcome,
+    ).toMatchObject({
+      severity: 'error',
+      message: failureMessage,
+    });
+  },
+);
