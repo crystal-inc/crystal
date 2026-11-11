@@ -89,6 +89,11 @@ impl ProgramUsers {
         }
     }
 
+    /// The programs node `id` paints with (sorted; empty when none).
+    pub fn programs_of(&self, id: u32) -> &[u32] {
+        self.by_node.get(&id).map_or(&[], Vec::as_slice)
+    }
+
     /// The nodes using program `wire_id`, in ascending id order.
     pub fn users_of(&self, wire_id: u32) -> Vec<u32> {
         let mut users: Vec<u32> = self

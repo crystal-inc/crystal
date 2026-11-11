@@ -267,6 +267,9 @@ impl RenderState {
                     // A body-level failure can leave earlier records written
                     // with no list of which; re-read the program usages whole.
                     self.program_users.rebuild(&self.pool);
+                    // Which nodes were written is unknown, so no state can be
+                    // trusted to belong to the node now under its id.
+                    self.programs.clear_states();
                     return Err(error);
                 }
             }
@@ -319,6 +322,8 @@ impl RenderState {
             reindex_grid(self);
             self.baked_step = self.zoom_step;
             self.program_users.rebuild(&self.pool);
+            // A new id space: no program state belongs to a node of it.
+            self.programs.clear_states();
             return Ok(true);
         }
 
@@ -348,13 +353,19 @@ impl RenderState {
                 self.tracked_ids.remove(id);
             }
         }
+        // Program state follows the usage index: a removed node, or one that
+        // no longer paints with a program, releases its state, so a later
+        // node under the same id never inherits it.
         for &id in &applied.removed {
             self.program_users.remove_node(id);
+            self.programs.drop_node_state(id);
         }
         for &id in &applied.upserted {
             if let Some(shape) = self.pool.get(id) {
                 self.program_users.index_node(shape);
             }
+            self.programs
+                .retain_node_states(id, self.program_users.programs_of(id));
         }
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids

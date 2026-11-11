@@ -22,7 +22,8 @@ pub struct ProgramFrame {
 
 impl ProgramFrame {
     /// The built-ins for a node drawn through `world` (local → world) of size
-    /// `size`, rasterized at `factor` device pixels per world unit.
+    /// `size`, rasterized at `factor` device pixels per world unit of the
+    /// surface being drawn; `pixelScale` is that raster density in the node.
     pub fn builtins(&self, world: &Matrix, size: [f32; 2], factor: f32) -> BuiltinInputs {
         let inverse = world.invert();
         let local = |p: Option<[f32; 2]>| {
@@ -63,7 +64,9 @@ pub struct ProgramFillUse<'a> {
     pub size: [f32; 2],
     /// Local → world for the node (the walk's world matrix).
     pub world: &'a Matrix,
-    /// World → device factor of the live view.
+    /// World → device factor of the surface being drawn (the tile's bake
+    /// factor, a snapshot's bake factor). `pixelScale` is this times the
+    /// node's world scale: the raster density the shader actually lands at.
     pub factor: f32,
 }
 
@@ -112,8 +115,12 @@ impl ProgramProvider for LivePrograms<'_> {
         if !store.check_usage(fill.wire_id, super::Role::Fill, fill.knobs.len()) {
             return None;
         }
-        let state = if store.has_state_pass(fill.wire_id) {
-            let mut alloc = |w: i32, h: i32| allocate_like(canvas, w, h);
+        let state = if !store.has_state_pass(fill.wire_id) {
+            None
+        } else if canvas.recording_context().is_some() {
+            // The live tiles draw on the GPU: only a GPU canvas allocates and
+            // advances state, on its own device.
+            let mut alloc = |w: i32, h: i32| allocate_on_device(canvas, w, h);
             Some(store.step_state(
                 fill.node_id,
                 fill.wire_id,
@@ -123,7 +130,10 @@ impl ProgramProvider for LivePrograms<'_> {
                 &mut alloc,
             )?)
         } else {
-            None
+            // A raster scratch, the phantom probe or a picture recording never
+            // allocates or steps state: it samples what the GPU tiles produced,
+            // or draws nothing.
+            Some(store.current_state(fill.node_id, fill.wire_id, fill.size)?)
         };
         store.fill_shader(fill.wire_id, fill.knobs, &inputs, state.as_ref())
     }
@@ -133,11 +143,7 @@ impl ProgramProvider for LivePrograms<'_> {
     }
 }
 
-/// A surface on `canvas`'s device (a GPU tile gets a GPU buffer), or a raster
-/// one when the canvas has none (a picture recorder).
-fn allocate_like(canvas: &Canvas, w: i32, h: i32) -> Option<Surface> {
-    let info = ImageInfo::new_n32_premul((w, h), None);
-    canvas
-        .new_surface(&info, None)
-        .or_else(|| skia_safe::surfaces::raster(&info, None, None))
+/// A surface on `canvas`'s own device (the GPU the live tiles draw with).
+fn allocate_on_device(canvas: &Canvas, w: i32, h: i32) -> Option<Surface> {
+    canvas.new_surface(&ImageInfo::new_n32_premul((w, h), None), None)
 }

@@ -9,8 +9,8 @@
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
     KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID,
-    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_REMOVE, OP_UPSERT, PAINT_PROGRAM,
+    PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::{REGISTER_PROGRAM_OK, REGISTER_PROGRAM_REFUSED};
@@ -26,14 +26,18 @@ const GREEN_FILL: &str = "half4 main(float2 p) { return half4(0, 1, 0, 1); }";
 const KNOB_FILL: &str = "uniform half4 color; half4 main(float2 p) { return color; }";
 
 fn make_state() -> RenderState {
-    let (ctx, screen) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)
+    make_state_sized(SIZE, SIZE)
+}
+
+fn make_state_sized(width: i32, height: i32) -> RenderState {
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(width, height)
         .expect("real Metal device required");
     let mut state = RenderState::new(
         ctx,
         screen,
         Viewport {
-            surface_w: SIZE as f32,
-            surface_h: SIZE as f32,
+            surface_w: width as f32,
+            surface_h: height as f32,
             ..Viewport::default()
         },
     );
@@ -300,4 +304,106 @@ fn stateful_fill_steps_once_per_frame_across_tiles() {
             "quadrant at {x},{y}"
         );
     }
+}
+
+/// First step paints red, every later step blue: a stale state or a second
+/// step shows as blue.
+const GENERATION_PASS: &str =
+    "half4 main(float2 p) { return firstFrame > 0.5 ? half4(1, 0, 0, 1) : half4(0, 0, 1, 1); }";
+const STATE_MAIN: &str = "half4 main(float2 p) { return state.eval(p * bufSize / size); }";
+
+fn register_generation(state: &mut RenderState) {
+    assert_eq!(
+        state.register_program(&definition(PROGRAM, STATE_MAIN, &[], Some(GENERATION_PASS))),
+        REGISTER_PROGRAM_OK
+    );
+}
+
+fn remove(id: u32) -> Vec<u8> {
+    let mut record = vec![OP_REMOVE, 0, 0, 0];
+    record.extend_from_slice(&4u32.to_le_bytes());
+    record.extend_from_slice(&id.to_le_bytes());
+    record
+}
+
+#[test]
+fn a_stateful_nodes_state_is_released_when_it_stops_using_the_program() {
+    let mut state = make_state();
+    register_generation(&mut state);
+    let stateful = rect(1, LEFT, &[Fill::Program(PROGRAM, &[])]);
+    assert_eq!(state.apply_deltas(&delta(true, std::slice::from_ref(&stateful))), 0);
+    settle(&mut state);
+    assert_eq!(state.programs().state_count(), 1);
+
+    // Its fill becomes a solid: the state goes.
+    let solid = rect(1, LEFT, &[Fill::Solid(RED)]);
+    assert_eq!(state.apply_deltas(&delta(false, &[solid])), 0);
+    assert_eq!(state.programs().state_count(), 0, "fill no longer stateful");
+
+    // Back to the program, then removed: the state goes.
+    assert_eq!(state.apply_deltas(&delta(false, &[stateful])), 0);
+    settle(&mut state);
+    assert_eq!(state.programs().state_count(), 1);
+    assert_eq!(state.apply_deltas(&delta(false, &[remove(1)])), 0);
+    assert_eq!(state.programs().state_count(), 0, "node removed");
+}
+
+#[test]
+fn a_bulk_reusing_an_id_starts_its_state_from_the_first_frame() {
+    let mut state = make_state();
+    register_generation(&mut state);
+    let stateful = |x: f32| rect(1, (x, 40.0, 60.0, 60.0), &[Fill::Program(PROGRAM, &[])]);
+    assert_eq!(state.apply_deltas(&delta(true, &[stateful(20.0)])), 0);
+    settle(&mut state);
+    // A second step (a move repaints it): the state is past its first frame.
+    assert_eq!(state.apply_deltas(&delta(false, &[stateful(22.0)])), 0);
+    settle(&mut state);
+    assert_eq!(pixel(&mut state, 50, 70), [0, 0, 255, 255], "stepped twice");
+
+    // A new scene reuses id 1 (same size): its state starts fresh.
+    assert_eq!(state.apply_deltas(&delta(true, &[stateful(200.0)])), 0);
+    assert_eq!(
+        state.programs().state_count(),
+        0,
+        "a bulk releases every state"
+    );
+    settle(&mut state);
+    assert_eq!(
+        pixel(&mut state, 230, 70),
+        [255, 0, 0, 255],
+        "firstFrame = 1"
+    );
+}
+
+#[test]
+fn a_frame_painted_across_partial_renders_steps_once() {
+    // A row of four tiles; the node crosses the boundary between the second
+    // and third, which never share a 2×2 batch.
+    let mut state = make_state_sized(2048, 512);
+    register_generation(&mut state);
+    let records = [rect(
+        1,
+        (924.0, 40.0, 200.0, 60.0),
+        &[Fill::Program(PROGRAM, &[])],
+    )];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+
+    // A zero budget yields after every tile: the frame spans render calls.
+    let mut painted = 0;
+    let mut split = false;
+    for _ in 0..40 {
+        let kind = state.render(0.0, &InstantClock::new());
+        let now = frame_metrics().tiles_painted;
+        if now > 0 && painted > 0 {
+            split = true;
+        }
+        painted += now;
+        if kind == FrameType::Full && painted >= 2 {
+            break;
+        }
+    }
+    assert!(split, "the tiles were painted in separate render calls");
+    assert_eq!(state.programs().state_step_count(), 1);
+    assert_eq!(pixel(&mut state, 990, 70), [255, 0, 0, 255], "left tile");
+    assert_eq!(pixel(&mut state, 1060, 70), [255, 0, 0, 255], "right tile");
 }

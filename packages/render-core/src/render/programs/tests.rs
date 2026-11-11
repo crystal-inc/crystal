@@ -446,11 +446,11 @@ fn state_is_freed_by_drop_node_state() {
     let mut store = counter_store();
     step(&mut store, 10, [8.0, 8.0], 0.25, 0);
     step(&mut store, 11, [8.0, 8.0], 0.25, 0);
-    assert_eq!(store.state_node_count(), 2);
+    assert_eq!(store.state_count(), 2);
     store.drop_node_state(10);
-    assert_eq!(store.state_node_count(), 1);
+    assert_eq!(store.state_count(), 1);
     store.unregister(1);
-    assert_eq!(store.state_node_count(), 0);
+    assert_eq!(store.state_count(), 0);
 }
 
 #[test]
@@ -539,4 +539,44 @@ fn check_usage_refuses_and_reports_once_a_wrong_role_or_knob_count() {
             "program is a fill but is used as an effect"
         ]
     );
+}
+
+/// A node with two stateful program fills keeps two independent states.
+#[test]
+fn one_node_keeps_one_state_per_program() {
+    let mut store = counter_store();
+    let def = ProgramDef {
+        pass: Some(PassDef {
+            source: COUNTER_PASS.into(),
+            resolution_scale: 1.0,
+        }),
+        ..fill(STATE_MAIN, vec![("rate", 1)])
+    };
+    store.register(2, def).unwrap();
+    let step_with = |store: &mut ProgramStore, wire: u32, frame: u64| {
+        let image = store
+            .step_state(10, wire, &[0.25], &inputs(8.0, 8.0), frame, &mut raster)
+            .expect("state");
+        pixel(&image, 2, 2).r()
+    };
+    assert_eq!(step_with(&mut store, 1, 0), 0, "first frame of program 1");
+    assert_eq!(step_with(&mut store, 2, 0), 0, "first frame of program 2");
+    assert!(step_with(&mut store, 1, 1) > 0, "program 1 continues");
+    assert!(step_with(&mut store, 2, 1) > 0, "program 2 continues");
+    assert_eq!(store.state_count(), 2);
+}
+
+/// A node's states are released when it no longer paints with a program, and
+/// all of them at once when the id space is replaced.
+#[test]
+fn node_states_are_released_by_usage_and_cleared_wholesale() {
+    let mut store = counter_store();
+    step(&mut store, 10, [8.0, 8.0], 0.25, 0);
+    step(&mut store, 11, [8.0, 8.0], 0.25, 0);
+    store.retain_node_states(10, &[7]);
+    assert_eq!(store.state_count(), 1, "10 no longer uses program 1");
+    store.retain_node_states(11, &[1]);
+    assert_eq!(store.state_count(), 1, "11 still does");
+    store.clear_states();
+    assert_eq!(store.state_count(), 0);
 }
