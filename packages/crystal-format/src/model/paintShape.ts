@@ -38,14 +38,40 @@ function pointError(v: Json, label: string): string | undefined {
 const GRADIENT_TYPES = ['linear-gradient', 'radial-gradient', 'angular-gradient', 'diamond-gradient'];
 const IMAGE_SCALE_MODES = ['fill', 'fit', 'crop', 'tile'];
 
+/** A program input value: a number, a boolean, or 2..4 numbers. */
+function programInputsError(v: Json, label: string): string | undefined {
+  if (!isRecord(v)) return `${label} must be an object`;
+  for (const [name, value] of Object.entries(v)) {
+    const ok =
+      isFiniteNumber(value) ||
+      typeof value === 'boolean' ||
+      (Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every(isFiniteNumber));
+    if (!ok) return `${label}.${name} must be a number, a boolean or 2..4 numbers`;
+  }
+  return undefined;
+}
+
+function exactKeysError(v: Record<string, Json>, allowed: readonly string[], label: string): string | undefined {
+  const extra = Object.keys(v).find((key) => !allowed.includes(key));
+  return extra === undefined ? undefined : `${label}.${extra} is not a program field`;
+}
+
+function programReferenceError(v: Record<string, Json>, label: string): string | undefined {
+  if (typeof v.programId !== 'string' || v.programId === '') return `${label}.programId must be a non-empty string`;
+  return programInputsError(v.inputs, `${label}.inputs`);
+}
+
 export function paintError(v: Json, label: string): string | undefined {
   if (!isRecord(v)) return `${label} must be an object`;
   if (v.type === 'solid') return rgbaError(v.color, `${label}.color`);
+  if (v.type === 'program') {
+    return exactKeysError(v, ['type', 'programId', 'inputs'], label) ?? programReferenceError(v, label);
+  }
   if (v.type === 'image') {
     if (typeof v.imageHash !== 'string' || v.imageHash === '') return `${label}.imageHash must be a non-empty string`;
     return has(IMAGE_SCALE_MODES, v.scaleMode) ? undefined : `${label}.scaleMode must be one of ${IMAGE_SCALE_MODES.join(' | ')}`;
   }
-  if (!has(GRADIENT_TYPES, v.type)) return `${label}.type must be solid | image | ${GRADIENT_TYPES.join(' | ')}`;
+  if (!has(GRADIENT_TYPES, v.type)) return `${label}.type must be solid | image | program | ${GRADIENT_TYPES.join(' | ')}`;
   if (!Array.isArray(v.stops)) return `${label}.stops must be an array`;
   for (const [index, stop] of (v.stops as Json[]).entries()) {
     if (!isRecord(stop) || !isFiniteNumber(stop.position)) return `${label}.stops[${index}] must have a numeric position`;
@@ -89,6 +115,13 @@ export function strokeError(v: Json, label: string): string | undefined {
 
 export function effectError(v: Json, label: string): string | undefined {
   if (!isRecord(v)) return `${label} must be an object`;
+  if (v.type === 'program') {
+    if (typeof v.visible !== 'boolean') return `${label}.visible must be a boolean`;
+    if (v.referenceId !== undefined && typeof v.referenceId !== 'string') return `${label}.referenceId must be a string`;
+    return (
+      exactKeysError(v, ['type', 'programId', 'inputs', 'visible', 'referenceId'], label) ?? programReferenceError(v, label)
+    );
+  }
   if (!has(EFFECT_TYPES, v.type)) return `${label}.type must be one of ${EFFECT_TYPES.join(' | ')}`;
   if (typeof v.visible !== 'boolean') return `${label}.visible must be a boolean`;
   if (!isFiniteNumber(v.radius)) return `${label}.radius must be a number`;
