@@ -67,6 +67,18 @@ describe('validateProgramDefinition', () => {
     if (!r.ok) expect(r.errors.join()).toMatch(/pass/);
   });
 
+  it('rejects a source or pass that would close its .crystal section', () => {
+    for (const tag of ['</Source>', '</Pass>']) {
+      const r = validateProgramDefinition({ ...lineField(), source: `half4 main(float2 p) { ${tag} }` });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.errors.join()).toMatch(/source/);
+      const pass = validateProgramDefinition({ ...lineField(), pass: { source: `x ${tag}`, resolutionScale: 1 } });
+      expect(pass.ok).toBe(false);
+      if (!pass.ok) expect(pass.errors.join()).toMatch(/pass\.source/);
+    }
+    expect(validateProgramDefinition({ ...lineField(), source: 'half4 main(float2 p) { return p.x < 1 ? half4(1) : half4(0); }' }).ok).toBe(true);
+  });
+
   it('rejects more than 16 inputs', () => {
     const inputs = Array.from({ length: 17 }, (_, i) => num(`n${i}`));
     const r = validateProgramDefinition({ ...lineField(), inputs });
