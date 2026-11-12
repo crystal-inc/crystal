@@ -631,6 +631,9 @@ pub struct VramReport {
     /// `SnapshotPool` plus the on-demand occurrence bakes, `w × h × 4` each.
     /// Not on the packed frame-metrics wire.
     pub program_effect_est: usize,
+    /// Attributed program state buffers: two `w × h × 4` buffers per held
+    /// (node, program) state. Not on the packed frame-metrics wire.
+    pub program_state_est: usize,
     /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
     /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
     /// MAY be 0 when the known pools over-estimate vs Skia's packing — never

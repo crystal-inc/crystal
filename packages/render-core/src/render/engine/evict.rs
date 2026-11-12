@@ -223,6 +223,23 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 if freed >= need {
                     continue;
                 }
+                // Program states not stepped in this logical frame or the one
+                // before: their node is off screen or too small to repaint.
+                // A released state starts again (`firstFrame`) when its node
+                // is next drawn.
+                let (state_freed, released) = state
+                    .programs
+                    .evict_states(state.program_frame_id.saturating_sub(1), need - freed);
+                if released > 0 {
+                    freed += state_freed;
+                    report.program_states += released;
+                    for _ in 0..released {
+                        crate::metrics::bump_evictions();
+                    }
+                }
+                if freed >= need {
+                    continue;
+                }
                 let frame = state.frame_counter;
                 let (snap_freed, dropped) = state.snapshot_pool.evict_lru(
                     need - freed,

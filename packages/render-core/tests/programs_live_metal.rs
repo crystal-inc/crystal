@@ -961,3 +961,113 @@ fn an_animating_program_brought_on_screen_mid_frame_keeps_the_loop_awake() {
         "the time program animates"
     );
 }
+
+// ---- state buffers: budgeted and evictable ----
+
+/// Red grows by a quarter on every step after the first, which is black.
+const COUNTER: u32 = 4;
+const COUNTER_PASS: &str = "half4 main(float2 p) {\n\
+  half r = firstFrame > 0.5 ? 0 : min(prev.eval(p).r + 0.25, 1);\n\
+  return half4(r, 0, 0, 1);\n\
+}";
+
+fn incremental(nodes: &[Node]) -> Vec<u8> {
+    let mut bytes = bulk(nodes);
+    bytes[10..12].copy_from_slice(&0u16.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn program_state_bytes_appear_in_the_vram_report() {
+    let mut state = scene(&[node(1, (100.0, 100.0, 200.0, 200.0), STATEFUL)]);
+    run(&mut state, 3);
+    assert_eq!(state.programs().state_count(), 1);
+    // 200 × 200 at the pass's 0.5 resolution: two 100 × 100 RGBA buffers.
+    assert_eq!(state.programs().state_bytes(), 2 * 4 * 100 * 100);
+    assert_eq!(state.vram_report().program_state_est, 2 * 4 * 100 * 100);
+}
+
+/// Four stateful counters on one 512-px tile; the pass runs at full
+/// resolution, so each 240-unit node holds 460 KB of state.
+fn counter_scene(nodes: &[Node]) -> RenderState {
+    const SIDE: i32 = 512;
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(SIDE, SIDE)
+        .expect("real Metal device required");
+    let mut state = RenderState::new(
+        ctx,
+        screen,
+        Viewport {
+            surface_w: SIDE as f32,
+            surface_h: SIDE as f32,
+            ..Viewport::default()
+        },
+    );
+    render_core::testing::configure_test_background(&mut state);
+    state.set_fast_mode(false);
+    let mut counter = definition(COUNTER, STATE_MAIN, Some(COUNTER_PASS));
+    let len = counter.len();
+    counter[len - 4..].copy_from_slice(&1.0f32.to_le_bytes());
+    assert_eq!(state.register_program(&counter), REGISTER_PROGRAM_OK);
+    assert_eq!(state.apply_deltas(&bulk(nodes)), 0);
+    state
+}
+
+#[test]
+fn off_screen_states_are_freed_by_the_eviction_pass_and_restart_on_return() {
+    let counters = |x0: f32| -> Vec<Node> {
+        (0..4)
+            .map(|i| {
+                let (col, row) = ((i % 2) as f32, (i / 2) as f32);
+                node(
+                    10 + i,
+                    (x0 + col * 250.0, 10.0 + row * 250.0, 240.0, 240.0),
+                    COUNTER,
+                )
+            })
+            .collect()
+    };
+    let mut state = counter_scene(&counters(10.0));
+    let clock = TestClock::new();
+    let frames = |state: &mut RenderState, n: usize| {
+        for _ in 0..n {
+            clock.advance_ms(16.0);
+            frame_at(state, &clock);
+        }
+    };
+    frames(&mut state, 5);
+    assert_eq!(state.programs().state_bytes(), 4 * 2 * 4 * 240 * 240);
+    assert_eq!(
+        state.sample_pixels(130, 130, 1, 1),
+        vec![255, 0, 0, 255],
+        "the counter ran"
+    );
+
+    // A 2 MiB budget: every frame is over its soft target.
+    state.claim_resource_budget(1).expect("owner");
+    state.apply_resource_budget(1, 1, 2 << 20).expect("budget");
+    frames(&mut state, 3);
+    assert_eq!(
+        state.programs().state_count(),
+        4,
+        "states drawn every frame are kept"
+    );
+
+    assert_eq!(state.apply_deltas(&incremental(&counters(5000.0))), 0);
+    frames(&mut state, 4);
+    assert_eq!(
+        state.programs().state_count(),
+        0,
+        "off-screen states are freed"
+    );
+
+    let roomy = state.budget().cap_bytes().max(512 << 20);
+    state.apply_resource_budget(1, 2, roomy).expect("budget");
+    assert_eq!(state.apply_deltas(&incremental(&counters(10.0))), 0);
+    frames(&mut state, 1);
+    assert_eq!(state.programs().state_count(), 4);
+    assert_eq!(
+        state.sample_pixels(130, 130, 1, 1),
+        vec![0, 0, 0, 255],
+        "a freed state starts again"
+    );
+}
