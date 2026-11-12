@@ -324,7 +324,7 @@ describe('editor work space', () => {
     );
     expect(toggleHistory.parentElement).toBe(controlRail);
     expect(document.activeElement).toBe(toggleHistory);
-    await user.click(screen.getByRole('button', { name: 'Close chat' }));
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
 
@@ -374,8 +374,11 @@ describe('editor work space', () => {
     expect(input.textContent).toBe('Unsent draft');
     await waitFor(() => expect(document.activeElement).toBe(input));
 
-    await user.hover(screen.getByRole('button', { name: 'Close chat' }));
+    await user.hover(
+      screen.getByRole('button', { name: 'Hide chat', description: '⌘E' }),
+    );
     const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(tooltip.textContent).toBe('Hide chat ⌘E');
     expect(tooltip.querySelector('kbd')?.textContent).toBe('⌘E');
 
     // ⌘E is a toggle: from inside the chat's own prompt it closes the chat.
