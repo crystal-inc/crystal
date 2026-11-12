@@ -25,6 +25,10 @@ import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projecti
 import { findScenePage } from '../engine/scenePage';
 import { materializeClipboardComponents } from './materializeClipboardComponents';
 import { materializeClipboardImages } from './materializeClipboardImages';
+import { materializeClipboardPrograms } from './materializeClipboardPrograms';
+import { programSourceHash, referencedProgramIds } from '@repo/engine/programs';
+import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
+import type { ProgramDefinition } from '@repo/paint';
 type ClipboardTransferPort = NonNullable<
   NonNullable<
     ConstructorParameters<typeof ClipboardHandler>[0]
@@ -79,6 +83,7 @@ export function createWorkspaceClipboardTransfer(
         item.kind === 'subtree' ? item.nodes : [],
       );
       const resources = captureResources(doc, nodes);
+      const programs = capturePrograms(doc, nodes);
       // A clipboard snapshot must not pin the source's entire scene graph.
       // Closed sources use their captured origin's authorized read lease.
       const source = new WeakRef(doc);
@@ -106,6 +111,7 @@ export function createWorkspaceClipboardTransfer(
         literalFailure,
         resources,
         loadImage,
+        programs,
       );
     },
     async preparePaste(state, captured) {
@@ -117,6 +123,9 @@ export function createWorkspaceClipboardTransfer(
         clipboardWorkspaceKey(doc),
       );
       captured.missingResources(doc, resources);
+      // Programs are document data, not binary resources: the copy's
+      // definitions are reconciled against this file's registry by source.
+      const programs = captured.programsFor(doc, items);
       // Foreign imports restore captured bodies. Authored paste follows current
       // resources in its bound workspace, including later logical font updates.
       const preparedFonts = captured.fontsFor(doc);
@@ -128,8 +137,9 @@ export function createWorkspaceClipboardTransfer(
         });
       }
       return {
-        items,
+        items: programs.items,
         stageResources: () => {
+          stageProgramDefinitions(doc, programs.upserts);
           // Preparation can await fonts; another action can change the registry
           // before commit. Validate inside the actual target atomic too.
           const missing = captured.missingResources(
@@ -180,6 +190,7 @@ class WorkspaceClipboardSnapshot {
   private readonly literalFailure: unknown;
   private readonly resources: ReturnType<typeof captureResources>;
   private readonly loadImage: (key: string) => Promise<Uint8Array | null>;
+  private readonly programs: readonly ProgramDefinition[];
   constructor(
     workspaceKey: string,
     authored: ClipboardItems,
@@ -187,7 +198,9 @@ class WorkspaceClipboardSnapshot {
     literalFailure: unknown,
     resources: ReturnType<typeof captureResources>,
     loadImage: (key: string) => Promise<Uint8Array | null>,
+    programs: readonly ProgramDefinition[] = [],
   ) {
+    this.programs = programs;
     this.workspaceKey = workspaceKey;
     this.authored = authored;
     this.literals = literals;
@@ -213,6 +226,41 @@ class WorkspaceClipboardSnapshot {
       this.resources.images.push({ id, bytes });
       missingImages.splice(missingImages.indexOf(id), 1);
     }
+  }
+  /**
+   * The items with every program usage pointing at a definition `doc` will
+   * hold, and the definitions to write for that inside the paste's atomic.
+   * An authored paste into its own workspace follows that workspace's current
+   * definitions (as it does fonts); only one removed since the copy is carried.
+   */
+  programsFor(
+    doc: WorkspaceDoc,
+    items: ClipboardItems,
+  ): { items: ClipboardItems; upserts: readonly ProgramDefinition[] } {
+    const nodes = items.flatMap((item) =>
+      item.kind === 'subtree' ? item.nodes : [],
+    );
+    const result = materializeClipboardPrograms(
+      nodes,
+      this.isForeign(doc)
+        ? this.programs
+        : this.programs.filter((def) => !doc.programs.get(def.id)),
+      doc.programs,
+    );
+    if (result.nodes === nodes) return { items, upserts: result.upserts };
+    let offset = 0;
+    return {
+      items: items.map((item) => {
+        if (item.kind !== 'subtree') return item;
+        const rewritten = result.nodes.slice(
+          offset,
+          offset + item.nodes.length,
+        );
+        offset += item.nodes.length;
+        return { ...item, nodes: rewritten };
+      }),
+      upserts: result.upserts,
+    };
   }
   isForeign(doc: WorkspaceDoc): boolean {
     return clipboardWorkspaceKey(doc) !== this.workspaceKey;
@@ -440,6 +488,46 @@ export function createForeignClipboardSnapshot(
     },
     async () => null,
   );
+}
+
+/**
+ * The definitions of the programs the copied nodes use, at most the resource
+ * bundle's program limit; a usage whose definition is absent (or past the
+ * limit) pastes as it is and renders nothing.
+ */
+function capturePrograms(
+  doc: WorkspaceDoc,
+  nodes: readonly BaseNode[],
+): readonly ProgramDefinition[] {
+  const ids = [...referencedProgramIds(nodes)];
+  const definitions: ProgramDefinition[] = [];
+  for (const id of ids) {
+    if (definitions.length >= NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms) break;
+    const def = doc.programs.get(id);
+    if (def) definitions.push(def);
+  }
+  return definitions;
+}
+
+/**
+ * Write a paste's program definitions. Runs inside the paste's atomic, after
+ * preparation may have awaited: a definition the target gained meanwhile with
+ * the same source is kept; one with another source would leave the prepared
+ * usages pointing at the wrong program, so the paste is refused.
+ */
+function stageProgramDefinitions(
+  doc: WorkspaceDoc,
+  upserts: readonly ProgramDefinition[],
+): void {
+  for (const def of upserts) {
+    const existing = doc.programs.get(def.id);
+    if (!existing) {
+      doc.programs.upsert(def);
+      continue;
+    }
+    if (programSourceHash(existing) !== programSourceHash(def))
+      throw new Error(`Program '${def.id}' changed before paste`);
+  }
 }
 
 function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {
