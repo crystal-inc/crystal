@@ -288,6 +288,12 @@ pub trait ProgramProvider {
         None
     }
 
+    /// Whether every use among `uses` can draw (none is skipped by
+    /// [`ProgramProvider::effect_shader`]).
+    fn all_effects_usable(&self, _uses: &[&ProgramUse]) -> bool {
+        true
+    }
+
     /// The usable effects of `effect`, composed in stack order over `content`
     /// (each one's output is the next one's `content`); `None` when none can
     /// draw.
