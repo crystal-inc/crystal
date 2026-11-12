@@ -818,14 +818,18 @@ definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
   a toggle switch and `choice` is a segmented control (a select when it has
   many options).
 - **One edit, one undo step.** A scrub previews through the live-edit overlay
-  and commits once on release; a toggle, choice, colour or typed value commits
-  at once. A write starts from each layer's stored inputs, so inputs the
+  and commits once on release, and dragging inside the colour picker does the
+  same (live preview, one undo entry on release); a toggle, choice or typed
+  value commits at once. A write starts from each layer's stored inputs, so inputs the
   definition no longer lists keep their values.
-- **Mixed selections.** Across several layers the row is shown when they run
-  the same program at that position (`programInputsAcross`); a knob whose
-  values differ reads **Mixed** until edited, and an edit writes that knob to
-  every layer while leaving the others' remaining knobs alone. Different
-  programs at a position show nothing editable.
+- **Mixed selections.** Across several layers the row is shown whenever each
+  has a program at that position (`programInputsAcross`). Layers running the
+  same program show its knobs: a knob whose values differ reads **Mixed**
+  until edited, and an edit writes that knob to every layer while leaving the
+  others' remaining knobs alone. A point is decided per axis: the shared axis
+  keeps its value, and editing one axis writes it into each layer's own point,
+  never the other axis. Different programs at a position read **Mixed** with
+  no knobs.
 - **Instances.** On an instance layer a knob edit is an ordinary collection
   override (the whole Fill or Effects list), so it is reset from the instance
   menu like any other override. Once overridden, later edits of the main
