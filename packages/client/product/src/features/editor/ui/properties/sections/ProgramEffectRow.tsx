@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import type { ProgramEffect } from '@repo/paint';
+import type {
+  ProgramEffect,
+  ProgramInputSpec,
+  ProgramInputValue,
+} from '@repo/paint';
+import type { ProgramItem } from '@/features/editor/core/utils/programInputsAcross';
 import {
   ChevronDown,
   ChevronRight,
@@ -13,33 +18,39 @@ import { ProgramInputs } from '../inputs/ProgramInputs';
 import { useProgramKnobs } from '../hooks/useProgramKnobs';
 
 const MISSING_PROGRAM_LABEL = 'Missing program';
+const MIXED_PROGRAM_LABEL = 'Mixed';
 
 /**
  * An effect drawn by a program: the stack row's gutter, with the program's
- * name as the toggle that expands its knobs.
+ * name as the toggle that expands its knobs. `items` holds the row's program
+ * effect on every selected layer; when they name different programs (or a
+ * layer has no program effect there) the row reads "Mixed" and offers no knobs.
  */
 export function ProgramEffectRow({
   index,
   effect,
-  onInputsChange,
+  items,
+  onInputChange,
   onToggleVisible,
   onRemove,
 }: {
   index: number;
   effect: ProgramEffect;
-  onInputsChange: (inputs: ProgramEffect['inputs']) => void;
+  items: readonly ProgramItem[];
+  onInputChange: (
+    programId: string,
+    spec: ProgramInputSpec,
+    value: ProgramInputValue,
+  ) => void;
   onToggleVisible: () => void;
   onRemove: () => void;
 }) {
   const position = index + 1;
   const [expanded, setExpanded] = useState(false);
-  const { name, specs, values, setInput } = useProgramKnobs(
-    effect.programId,
-    effect.inputs,
-    onInputsChange,
-  );
-  const label = name ?? MISSING_PROGRAM_LABEL;
-  const canExpand = specs.length > 0;
+  const { programId, name, specs, values } = useProgramKnobs(items);
+  const label =
+    programId === null ? MIXED_PROGRAM_LABEL : (name ?? MISSING_PROGRAM_LABEL);
+  const canExpand = programId !== null && specs.length > 0;
   const Chevron = expanded && canExpand ? ChevronDown : ChevronRight;
 
   return (
@@ -82,7 +93,11 @@ export function ProgramEffectRow({
         )}
       </Properties.Field>
       {expanded && canExpand ? (
-        <ProgramInputs specs={specs} values={values} onChange={setInput} />
+        <ProgramInputs
+          specs={specs}
+          values={values}
+          onChange={(spec, value) => onInputChange(programId!, spec, value)}
+        />
       ) : null}
     </div>
   );

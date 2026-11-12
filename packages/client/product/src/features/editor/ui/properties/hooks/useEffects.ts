@@ -8,6 +8,9 @@ import {
   type BuiltinEffect,
   type EffectType,
   type ProgramEffect,
+  type ProgramInputSpec,
+  type ProgramInputValue,
+  withProgramInput,
 } from '@repo/paint';
 import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -79,6 +82,10 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
   const sourceNode = first
     ? sourceNodesByTarget.get(sceneTargetKey(first.target))
     : undefined;
+  const programEffectOf = (resolved: ResolvedSceneTarget, index: number) => {
+    const effect = itemsByTarget.get(sceneTargetKey(resolved.target))?.[index];
+    return effect && isProgramEffect(effect) ? effect : undefined;
+  };
 
   function writeColor(index: number, colorEdit: EffectColorEdit) {
     if (!pageId) return;
@@ -180,6 +187,43 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
         },
       };
     },
+    /**
+     * Every selected layer's program effect at one row, or none when some
+     * layer has no program effect there — the row then reads as programs that
+     * differ (no knobs).
+     */
+    programEffectsAt: (index: number): readonly ProgramEffect[] => {
+      const items = targets.flatMap(
+        (resolved) => programEffectOf(resolved, index) ?? [],
+      );
+      return items.length === targets.length ? items : [];
+    },
+    /**
+     * Set one knob of the row's program on every selected layer, each from its
+     * OWN stored inputs, so the other knobs keep their per-layer values. One
+     * edit: a discrete change is one undo entry, a scrub previews and commits
+     * once.
+     */
+    setProgramInput: (
+      index: number,
+      programId: string,
+      spec: ProgramInputSpec,
+      value: ProgramInputValue,
+    ) =>
+      edit(EDIT_LABEL.effect, (resolved) => {
+        const effect = programEffectOf(resolved, index);
+        const itemId = getItemId(sceneTargetKey(resolved.target), index);
+        if (effect?.programId !== programId || itemId === undefined)
+          return undefined;
+        return {
+          kind: 'update-collection-item',
+          target: resolved.target,
+          collection: 'effects',
+          itemId,
+          itemIndex: index,
+          changes: { inputs: withProgramInput(effect.inputs, spec, value) },
+        };
+      }),
     addEffect: (type: EffectType) => {
       const effect = makeDefaultEffect(type);
       edit('Add effect', ({ target }) => ({
