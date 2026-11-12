@@ -23,15 +23,27 @@ use super::provider::allocate_on_device;
 use super::{ProgramEffectUse, ProgramFillUse, ProgramFrame, ProgramProvider, ProgramStore, Role};
 use crate::scene::paint_data::ProgramUse;
 
+/// `store` is the export's PINNED store ([`ProgramStore::pinned`]), taken when
+/// the export was accepted, so a definition registered or removed while the
+/// export runs never reaches its pixels.
 pub struct ExportPrograms<'a> {
     store: RefCell<&'a mut ProgramStore>,
+    /// Nodes drawn without their program effects (their content could not be
+    /// baked), in paint order.
+    omitted: RefCell<Vec<u32>>,
 }
 
 impl<'a> ExportPrograms<'a> {
     pub fn new(store: &'a mut ProgramStore) -> Self {
         Self {
             store: RefCell::new(store),
+            omitted: RefCell::new(Vec::new()),
         }
+    }
+
+    /// The nodes this paint drew without their program effects.
+    pub fn take_omitted_effects(&self) -> Vec<u32> {
+        std::mem::take(&mut self.omitted.borrow_mut())
     }
 }
 
@@ -80,6 +92,10 @@ impl ProgramProvider for ExportPrograms<'_> {
         self.store
             .borrow()
             .compose_effects(effect.uses, &inputs, content)
+    }
+
+    fn effect_omitted(&self, node_id: u32) {
+        self.omitted.borrow_mut().push(node_id);
     }
 }
 

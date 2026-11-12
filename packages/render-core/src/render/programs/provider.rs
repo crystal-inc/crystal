@@ -336,6 +336,10 @@ pub trait ProgramProvider {
     /// An occurrence drawn without its effect for want of budget: its world
     /// region is painted again on a later frame.
     fn defer_effect(&self, _world_region: skia_safe::Rect) {}
+
+    /// Node `node_id` was drawn WITHOUT its program effects: its content could
+    /// not be baked at all. A canvas repaints it later; an export must say so.
+    fn effect_omitted(&self, _node_id: u32) {}
 }
 
 /// Draws no program (tests, and paths that do not render programs yet).

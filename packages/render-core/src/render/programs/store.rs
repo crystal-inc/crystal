@@ -5,6 +5,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use skia_safe::runtime_effect::ChildPtr;
 use skia_safe::{
@@ -63,7 +64,9 @@ pub struct ProgramStore {
     /// Compiled effects by wrapped source; only sources some registered
     /// definition uses are kept.
     cache: HashMap<String, RuntimeEffect>,
-    programs: HashMap<u32, Registered>,
+    /// Shared so an export can pin the definitions it started with
+    /// ([`ProgramStore::pinned`]) without copying sources or effects.
+    programs: HashMap<u32, Rc<Registered>>,
     /// Keyed by (node id, program wire id): a node with two stateful program
     /// fills keeps two independent states.
     states: HashMap<(u32, u32), NodeState>,
@@ -90,7 +93,7 @@ impl ProgramStore {
         let result = self.prepare(&def);
         let outcome = match result {
             Ok(registered) => {
-                self.programs.insert(wire_id, registered);
+                self.programs.insert(wire_id, Rc::new(registered));
                 self.clear_diagnostics_of(wire_id);
                 Ok(())
             }
@@ -102,6 +105,23 @@ impl ProgramStore {
         };
         self.prune_cache();
         outcome
+    }
+
+    /// The registered definitions as they stand now, in a store of their own:
+    /// what an export draws for its whole life, whatever is registered or
+    /// unregistered meanwhile. It shares the compiled effects, and holds no
+    /// state buffers and no diagnostics ([`ProgramStore::take_diagnostics`]
+    /// hands what it records back to the live store).
+    pub fn pinned(&self) -> ProgramStore {
+        ProgramStore {
+            programs: self.programs.clone(),
+            ..ProgramStore::default()
+        }
+    }
+
+    /// Drain the diagnostics recorded so far, oldest first.
+    pub fn take_diagnostics(&mut self) -> Vec<ProgramDiagnostic> {
+        std::mem::take(&mut self.diagnostics)
     }
 
     /// Detach `wire_id` and forget its diagnostics: nothing is registered under
@@ -438,6 +458,7 @@ impl ProgramStore {
         self.programs
             .get(&wire_id)
             .filter(|p| p.role == role && knobs.len() == p.knob_len)
+            .map(|p| &**p)
     }
 
     fn prepare(&mut self, def: &ProgramDef) -> Result<Registered, String> {
