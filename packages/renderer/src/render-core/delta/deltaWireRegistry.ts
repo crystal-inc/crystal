@@ -1,5 +1,9 @@
 import type { TransformComponent } from '@repo/engine/nodes';
-import { resolveProgramInputs, type ProgramInputValue } from '@repo/paint';
+import {
+  resolveProgramInputs,
+  type ProgramEffect,
+  type ProgramPaint,
+} from '@repo/paint';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import { createCacheScope } from '@repo/shared';
 import type { ProgramDefinitionLookup } from '../../types';
@@ -48,7 +52,8 @@ export class DeltaWireRegistry {
     this.programIds = programIds ?? new WireProgramIds();
     this.cacheScope.own(() => {
       this.writingAssetSources = null;
-      this.writingProgramIds = null;
+      this.writingProgramIds = undefined;
+      this.programResolutions = null;
       this.nextInternId = 1;
       this.nextAssetId = 1;
       this.nextComponentPropDefId = 1;
@@ -90,7 +95,20 @@ export class DeltaWireRegistry {
    */
   private readonly nodeProgramIds = this.cacheScope.map<string, Set<string>>();
   private readonly programUsers = this.cacheScope.map<string, Set<string>>();
-  private writingProgramIds: Set<string> | null = null;
+  /**
+   * Program ids the record being written uses: `undefined` outside a record,
+   * `null` inside one that has used none yet (allocated on its first use).
+   */
+  private writingProgramIds: Set<string> | null | undefined = undefined;
+  /**
+   * Knobs resolved per usage object for one encode batch, so measuring, the
+   * drawable check and writing a usage read its definition once. Call-local
+   * scratch: installed by `withProgramResolutions`, dropped when it returns.
+   */
+  private programResolutions: Map<
+    ProgramPaint | ProgramEffect,
+    number[] | null
+  > | null = null;
 
   private releaseNodeResources(nodeId: string): void {
     const previous = this.nodeAssetSources.get(nodeId);
@@ -117,13 +135,14 @@ export class DeltaWireRegistry {
    */
   recordNodeResources<T>(nodeId: string, write: () => T): T {
     const sources = new Set<string>();
-    const programs = new Set<string>();
     const previousSources = this.writingAssetSources;
     const previousPrograms = this.writingProgramIds;
     this.writingAssetSources = sources;
-    this.writingProgramIds = programs;
+    this.writingProgramIds = null;
     try {
       const result = write();
+      // `write` may have allocated it (TypeScript cannot see the call do so).
+      const programs = this.writingProgramIds as Set<string> | null;
       this.releaseNodeResources(nodeId);
       this.nodeAssetSources.set(nodeId, sources);
       for (const src of sources)
@@ -131,7 +150,7 @@ export class DeltaWireRegistry {
           src,
           (this.sceneAssetRefCounts.get(src) ?? 0) + 1,
         );
-      if (programs.size > 0) {
+      if (programs) {
         this.nodeProgramIds.set(nodeId, programs);
         for (const programId of programs) {
           const users = this.programUsers.get(programId);
@@ -153,15 +172,33 @@ export class DeltaWireRegistry {
    * usage draws nothing. While a record is written the use is recorded, so
    * the record is re-encoded when its definition arrives or changes.
    */
-  programKnobs(
-    programId: string,
-    inputs: Readonly<Record<string, ProgramInputValue>>,
-  ): number[] | null {
-    this.writingProgramIds?.add(programId);
-    const definition = this.programs?.get(programId);
-    return definition === undefined
-      ? null
-      : resolveProgramInputs(definition, inputs);
+  programKnobs(usage: ProgramPaint | ProgramEffect): number[] | null {
+    if (this.writingProgramIds !== undefined)
+      (this.writingProgramIds ??= new Set()).add(usage.programId);
+    const resolutions = this.programResolutions;
+    if (resolutions?.has(usage)) return resolutions.get(usage)!;
+    const definition = this.programs?.get(usage.programId);
+    const knobs =
+      definition === undefined
+        ? null
+        : resolveProgramInputs(definition, usage.inputs);
+    resolutions?.set(usage, knobs);
+    return knobs;
+  }
+
+  /**
+   * Run one encode batch with each program usage resolved once: measuring and
+   * writing a record read the same answer, even if a definition changes in
+   * between. Nested calls share the outer batch's resolutions.
+   */
+  withProgramResolutions<T>(encode: () => T): T {
+    if (this.programResolutions !== null) return encode();
+    this.programResolutions = new Map();
+    try {
+      return encode();
+    } finally {
+      this.programResolutions = null;
+    }
   }
 
   /**
