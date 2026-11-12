@@ -2,7 +2,12 @@ import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
-import { BLACK, type Effect } from '@repo/paint';
+import {
+  BLACK,
+  isProgramEffect,
+  type BuiltinEffect,
+  type EffectType,
+} from '@repo/paint';
 import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useScenePageId } from '@/features/editor/core/hooks';
@@ -17,7 +22,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { generateId } from '@repo/shared';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
 
-function makeDefaultEffect(type: Effect['type']): Effect {
+function makeDefaultEffect(type: EffectType): BuiltinEffect {
   switch (type) {
     case 'dropShadow':
       return {
@@ -44,7 +49,7 @@ function makeDefaultEffect(type: Effect['type']): Effect {
   }
 }
 
-const isShadow = (type: Effect['type']) =>
+const isShadow = (type: EffectType) =>
   type === 'dropShadow' || type === 'innerShadow';
 
 /**
@@ -81,7 +86,13 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
         const key = sceneTargetKey(resolved.target);
         const effect = itemsByTarget.get(key)?.[index];
         const itemId = getItemId(key, index);
-        if (!effect || !itemId || !isShadow(effect.type)) return undefined;
+        if (
+          !effect ||
+          !itemId ||
+          isProgramEffect(effect) ||
+          !isShadow(effect.type)
+        )
+          return undefined;
         const planned = planEffectColor({
           sceneTarget: resolved.target,
           node: sourceNodesByTarget.get(key) ?? resolved.node,
@@ -132,7 +143,9 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
       writeColor(index, { kind: 'opacity', source }),
     colorEditBinding: (index: number): PaintEditBinding => {
       const effect = effects[index];
-      let color = effect?.color ?? BLACK;
+      let color =
+        (effect && !isProgramEffect(effect) ? effect.color : undefined) ??
+        BLACK;
       if (first && pageId && effect?.referenceId) {
         const target = {
           kind: 'effect' as const,
@@ -166,7 +179,7 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
         },
       };
     },
-    addEffect: (type: Effect['type']) => {
+    addEffect: (type: EffectType) => {
       const effect = makeDefaultEffect(type);
       edit('Add effect', ({ target }) => ({
         kind: 'insert-collection-item',
@@ -192,12 +205,18 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
     /** Switch an effect's kind. Within a family (shadow ↔ shadow, blur ↔
      *  blur) its parameters carry over; across families it takes the new
      *  kind's defaults, keeping whether it is shown. */
-    changeEffectType: (index: number, type: Effect['type']) =>
+    changeEffectType: (index: number, type: EffectType) =>
       edit(EDIT_LABEL.effect, ({ target }) => {
         const itemId = getItemId(sceneTargetKey(target), index);
         const current = itemsByTarget.get(sceneTargetKey(target))?.[index];
-        if (itemId === undefined || current === undefined) return undefined;
-        const changes: Partial<Effect> =
+        // A program effect has no built-in kind to switch.
+        if (
+          itemId === undefined ||
+          current === undefined ||
+          isProgramEffect(current)
+        )
+          return undefined;
+        const changes: Partial<BuiltinEffect> =
           isShadow(current.type) === isShadow(type)
             ? { type }
             : { ...makeDefaultEffect(type), visible: current.visible };
@@ -210,7 +229,7 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
           changes,
         };
       }),
-    updateEffect: (index: number, patch: Partial<Effect>) =>
+    updateEffect: (index: number, patch: Partial<BuiltinEffect>) =>
       edit(EDIT_LABEL.effect, ({ target }) => {
         const itemId = getItemId(sceneTargetKey(target), index);
         return itemId === undefined

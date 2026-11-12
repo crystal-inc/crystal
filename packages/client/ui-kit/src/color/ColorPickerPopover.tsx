@@ -107,7 +107,8 @@ interface ColorPickerDraft {
 
 function representativeSolid(paint: Paint): SolidPaint {
   if (paint.type === 'solid') return paint;
-  if (paint.type === 'image') return { type: 'solid', color: { ...WHITE } };
+  if (paint.type === 'image' || paint.type === 'program')
+    return { type: 'solid', color: { ...WHITE } };
   return {
     type: 'solid',
     color: paint.stops[0]?.color ?? { ...WHITE },
@@ -158,7 +159,7 @@ export function ColorPickerPopover({
   const [selectedGradientStopId, setSelectedGradientStopId] = useState<
     string | undefined
   >(() =>
-    paint.type === 'solid' || paint.type === 'image'
+    paint.type === 'solid' || paint.type === 'image' || paint.type === 'program'
       ? undefined
       : paint.stops[0]?.id,
   );
@@ -204,7 +205,9 @@ export function ColorPickerPopover({
   const displayPaint = showDraft ? draft.paint : paint;
   const displayOpacity = showDraft ? draft.opacity : opacity;
   const selectedGradientStop =
-    displayPaint.type === 'solid' || displayPaint.type === 'image'
+    displayPaint.type === 'solid' ||
+    displayPaint.type === 'image' ||
+    displayPaint.type === 'program'
       ? undefined
       : (displayPaint.stops.find(
           (stop) => stop.id === selectedGradientStopId,
@@ -295,7 +298,7 @@ export function ColorPickerPopover({
           paintTypeSession.lastGradient?.type ??
           capabilities.paintTypes.find(
             (type): type is GradientPaint['type'] =>
-              type !== 'solid' && type !== 'image',
+              type !== 'solid' && type !== 'image' && type !== 'program',
           );
         if (nextType) handlePaintTypeChange(nextType);
         return;
@@ -358,7 +361,7 @@ export function ColorPickerPopover({
     [displayOpacity, handleSolidChange],
   );
   const startSampling = (request = requestColorSample) => {
-    if (sampling || !request || displayPaint.type === 'image') return;
+    if (sampling || !request || displayPaint.type === 'image' || displayPaint.type === 'program') return;
     cancelSampling.current?.();
     setSampling(true);
     let active = true;
@@ -526,7 +529,8 @@ export function ColorPickerPopover({
               />
             ) : activeCategory === 'gradient' &&
               displayPaint.type !== 'solid' &&
-              displayPaint.type !== 'image' ? (
+              displayPaint.type !== 'image' &&
+              displayPaint.type !== 'program' ? (
               <GradientPanel
                 paint={displayPaint}
                 selectedStopId={selectedGradientStopId}

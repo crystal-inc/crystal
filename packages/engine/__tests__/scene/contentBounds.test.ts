@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { uniformValue } from '@repo/shared';
-import type { Effect, Stroke } from '@repo/paint';
+import type { BuiltinEffect, Stroke } from '@repo/paint';
 import { createNode } from '../../src/nodes';
 import { getNodeRotatedVisualBounds } from '../../src/geometry';
 import { getVisibleContentBounds } from '../../src/scene';
@@ -19,7 +19,7 @@ function stroke(overrides: Partial<Stroke> = {}): Stroke {
   };
 }
 
-function effect(overrides: Partial<Effect> = {}): Effect {
+function effect(overrides: Partial<BuiltinEffect> = {}): BuiltinEffect {
   return { type: 'dropShadow', visible: true, radius: 0, ...overrides };
 }
 

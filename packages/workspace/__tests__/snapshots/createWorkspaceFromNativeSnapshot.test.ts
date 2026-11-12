@@ -33,6 +33,50 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     await second.destroy();
   });
 
+  it("hydrates the bundle's program definitions into the workspace registry", async () => {
+    const source = createStandaloneSceneGraph();
+    const rect = createNode("rect");
+    rect.id = "rect";
+    rect.components.fills = {
+      fills: [
+        {
+          paint: { type: "program", programId: "grain", inputs: { amount: 0.2 } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    source.addNode(rect);
+    const definition = {
+      id: "grain",
+      name: "Grain",
+      role: "fill" as const,
+      source: "half4 main(float2 p) { return half4(1); }",
+      inputs: [
+        { name: "amount", label: "Amount", type: "number" as const, min: 0, max: 1, default: 0.5 },
+      ],
+    };
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: [],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+      programs: [definition],
+    });
+
+    const hydrated = await createWorkspaceFromNativeSnapshot(
+      encodeNativeSceneSnapshot(source, ["rect"]),
+      resources,
+    );
+
+    expect(hydrated.workspace.programs.get("grain")).toEqual(definition);
+    expect(hydrated.workspace.programs.list()).toEqual([definition]);
+    await hydrated.dispose();
+  });
+
   it("decodes before writes, clones all state, and round-trips one isolated page exactly", async () => {
     const source = createStandaloneSceneGraph();
     const root = createNode("frame");

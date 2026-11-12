@@ -32,7 +32,7 @@ import {
   imageAdjustmentsAreNeutral,
   strokeScalarWidth,
 } from '@repo/paint';
-import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import type { BuiltinEffect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../../src/render-core/delta/DeltaSerializerV2';
 import {
@@ -93,6 +93,8 @@ function paintToDecoded(
   switch (paint.type) {
     case 'solid':
       return { type: PAINT_TYPES.solid, rgba: packRgba(paint.color) };
+    case 'program':
+      throw new Error('program paints are filtered before encoding');
     case 'image':
       return {
         type: PAINT_TYPES.image,
@@ -182,7 +184,7 @@ function strokeToDecoded(
   };
 }
 
-function effectToDecoded(effect: Effect) {
+function effectToDecoded(effect: BuiltinEffect) {
   return {
     type: EFFECT_TYPES[effect.type],
     visible: effect.visible,
@@ -295,7 +297,9 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const strokes = (node.components.strokes?.strokes ?? []).map((stroke) =>
       strokeToDecoded(stroke, assetIdFor),
     );
-    const effects = (node.components.effects?.effects ?? []).map(effectToDecoded);
+    const effects = (node.components.effects?.effects ?? [])
+      .filter((e): e is BuiltinEffect => e.type !== 'program')
+      .map(effectToDecoded);
     const pointsComp = node.components.points;
     const points =
       pointsComp !== undefined && pointsComp.points.length > 0

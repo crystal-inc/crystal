@@ -26,42 +26,44 @@ vi.mock('../../src/migrations/registry', async (original) => {
   return {
     ...registry,
     WORKSPACE_COMPACT_MIGRATIONS: {
-      family: 'workspace/compact',
+      ...registry.WORKSPACE_COMPACT_MIGRATIONS,
       minimumVersion: 3,
-      currentVersion: 5,
-      steps: [3, 4].map((fromVersion) => ({
-        id: `compact-${fromVersion + 1}`,
-        fromVersion,
-        toVersion: fromVersion + 1,
-        migrate(bytes: Uint8Array) {
-          changes.calls.push(fromVersion);
-          if (changes.failAt === fromVersion)
-            throw new Error('injected compact failure');
-          const capture = decodeCompactWorkspaceCapture(bytes);
-          const state = decodeSnapshot(capture.committed);
-          state.mergeSet(
-            state.record('meta', 'meta'),
-            'storeVersion',
-            fromVersion + 1,
-            { seq: state.headSeq + 1, op: 0 },
-          );
-          if (changes.identity)
+      steps: [
+        ...[3, 4].map((fromVersion) => ({
+          id: `compact-${fromVersion + 1}`,
+          fromVersion,
+          toVersion: fromVersion + 1,
+          migrate(bytes: Uint8Array) {
+            changes.calls.push(fromVersion);
+            if (changes.failAt === fromVersion)
+              throw new Error('injected compact failure');
+            const capture = decodeCompactWorkspaceCapture(bytes);
+            const state = decodeSnapshot(capture.committed);
             state.mergeSet(
               state.record('meta', 'meta'),
-              'workspaceId',
-              'foreign',
-              { seq: state.headSeq + 1, op: 1 },
+              'storeVersion',
+              fromVersion + 1,
+              { seq: state.headSeq + 1, op: 0 },
             );
-          if (changes.head) state.headSeq++;
-          return encodeCompactWorkspaceCapture({
-            committed: encodeSnapshot(state),
-            pending: changes.pending ? [] : capture.pending,
-            resources: changes.resource
-              ? new Uint8Array([99])
-              : capture.resources,
-          });
-        },
-      })),
+            if (changes.identity)
+              state.mergeSet(
+                state.record('meta', 'meta'),
+                'workspaceId',
+                'foreign',
+                { seq: state.headSeq + 1, op: 1 },
+              );
+            if (changes.head) state.headSeq++;
+            return encodeCompactWorkspaceCapture({
+              committed: encodeSnapshot(state),
+              pending: changes.pending ? [] : capture.pending,
+              resources: changes.resource
+                ? new Uint8Array([99])
+                : capture.resources,
+            });
+          },
+        })),
+        ...registry.WORKSPACE_COMPACT_MIGRATIONS.steps,
+      ],
     },
   };
 });
@@ -149,8 +151,13 @@ it('prepares every skipped compact migration over the full committed log and ret
   );
   expect(prepared).not.toBeNull();
   expect(changes.calls).toEqual([3, 4]);
+  expect(prepared!.appliedMigrationIds).toEqual([
+    'compact-4',
+    'compact-5',
+    'compact-006-programs',
+  ]);
   const output = decodeSnapshot(prepared!.snapshot);
-  expect(output.get('meta', 'meta', 'storeVersion')).toBe(5);
+  expect(output.get('meta', 'meta', 'storeVersion')).toBe(6);
   expect(output.get('page', 'page-one', 'sys:name')).toBe('committed log');
   expect(output.headSeq).toBe(2);
   expect(prepared!.pending).toEqual(input.pending);
@@ -166,12 +173,27 @@ it('prepares every skipped compact migration over the full committed log and ret
   expect(recovery.resources).toEqual(new Uint8Array([0, 0]));
   expect(input.snapshot).toEqual(original);
 });
+it('prepares a schema-5 source with only the programs step', () => {
+  const input = source(5);
+  const prepared = prepareCompactWorkspaceUpgrade(
+    input,
+    'workspace-one',
+    () => new Uint8Array([0, 0]),
+  )!;
+  expect(changes.calls).toEqual([]);
+  expect(prepared).toMatchObject({ fromVersion: 5, toVersion: 6, headSeq: 2 });
+  expect(prepared.appliedMigrationIds).toEqual(['compact-006-programs']);
+  const output = decodeSnapshot(prepared.snapshot);
+  expect(output.get('meta', 'meta', 'storeVersion')).toBe(6);
+  expect(output.get('page', 'page-one', 'sys:name')).toBe('committed log');
+  expect(prepared.pending).toEqual(input.pending);
+});
 it('admits a current compact source without capturing resources or encoding migration bytes', () => {
   const resources = vi.fn(() => {
     throw new Error('must stay lazy');
   });
   expect(
-    prepareCompactWorkspaceUpgrade(source(5), 'workspace-one', resources),
+    prepareCompactWorkspaceUpgrade(source(6), 'workspace-one', resources),
   ).toBeNull();
   expect(resources).not.toHaveBeenCalled();
   expect(changes.calls).toEqual([]);
@@ -225,7 +247,7 @@ it('refuses future schemas, foreign workspaces and missing committed log rows', 
 });
 
 it('borrows an already replayed current candidate without another decode, replay or destroy', () => {
-  const input = source(5);
+  const input = source(6);
   const candidate = CompactDocument.fromSnapshot(input.snapshot);
   candidate.replayCommitted(input.log);
   const replay = vi.spyOn(candidate, 'replayCommitted');

@@ -156,7 +156,7 @@ describe('convertFills', () => {
         { type, stops: [{ color: { r: 1, g: 1, b: 1, a: 1 }, position: 0 }], transform: m },
       ] as any);
       const paint = fills[0].paint;
-      if (paint.type !== 'solid' && paint.type !== 'image') {
+      if (paint.type !== 'solid' && paint.type !== 'image' && paint.type !== 'program') {
         expect(paint.transform).toEqual(want);
       }
     }

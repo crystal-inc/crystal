@@ -10,41 +10,47 @@ import {
 } from '../../src/persistence/types';
 
 const state = vi.hoisted(() => ({ calls: [] as number[], fail: false }));
-vi.mock('../../src/migrations/registry', async (original) => ({
-  ...(await original<object>()),
-  WORKSPACE_YJS_MIGRATIONS: {
-    family: 'workspace/yjs',
-    minimumVersion: 3,
-    currentVersion: 5,
-    steps: [3, 4].map((fromVersion) => ({
-      id: `test-to-${fromVersion + 1}`,
-      fromVersion,
-      toVersion: fromVersion + 1,
-      migrate(bytes: Uint8Array) {
-        state.calls.push(fromVersion);
-        if (state.fail) throw Error('conversion failed');
-        const doc = new Y.Doc();
-        try {
-          Y.applyUpdate(doc, bytes);
-          doc.getMap('meta').set('storeVersion', fromVersion + 1);
-          return Y.encodeStateAsUpdate(doc);
-        } finally {
-          doc.destroy();
-        }
-      },
-    })),
-  },
-}));
+vi.mock('../../src/migrations/registry', async (original) => {
+  const actual =
+    await original<typeof import('../../src/migrations/registry')>();
+  return {
+    ...actual,
+    WORKSPACE_YJS_MIGRATIONS: {
+      ...actual.WORKSPACE_YJS_MIGRATIONS,
+      minimumVersion: 3,
+      steps: [
+        ...[3, 4].map((fromVersion) => ({
+          id: `test-to-${fromVersion + 1}`,
+          fromVersion,
+          toVersion: fromVersion + 1,
+          migrate(bytes: Uint8Array) {
+            state.calls.push(fromVersion);
+            if (state.fail) throw Error('conversion failed');
+            const doc = new Y.Doc();
+            try {
+              Y.applyUpdate(doc, bytes);
+              doc.getMap('meta').set('storeVersion', fromVersion + 1);
+              return Y.encodeStateAsUpdate(doc);
+            } finally {
+              doc.destroy();
+            }
+          },
+        })),
+        ...actual.WORKSPACE_YJS_MIGRATIONS.steps,
+      ],
+    },
+  };
+});
 afterEach(() => {
   state.calls = [];
   state.fail = false;
 });
 
-async function fixture() {
+async function fixture(version = 3) {
   const workspaceId = crypto.randomUUID();
   const source = await WorkspaceTesting.open({ workspaceId });
   source.renamePage(source.getPages()[0]!.id, 'Retained page');
-  source.ydoc.getMap('meta').set('storeVersion', 3);
+  source.ydoc.getMap('meta').set('storeVersion', version);
   const snapshot = Y.encodeStateAsUpdate(source.ydoc);
   source.ydoc.getMap('meta').set('trailing', { preserved: true });
   const trailing = Y.encodeStateAsUpdate(
@@ -115,6 +121,7 @@ it('opens the complete native head, publishes once before runtime, and skips the
   const doc = await rig.open();
   try {
     expect(state.calls).toEqual([3, 4]);
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
     expect(doc.getPages()[0]!.name).toBe('Retained page');
     expect(doc.ydoc.getMap('meta').get('trailing')).toEqual({
       preserved: true,
@@ -146,7 +153,7 @@ it('resolves an acknowledged migration after the transport loses its reply', asy
   rig.setMode('unknown');
   const doc = await rig.open();
   try {
-    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(5);
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
     expect(rig.updates).toHaveLength(3);
   } finally {
     await doc.destroy();
@@ -178,3 +185,57 @@ it('refuses a migration source addressed to another workspace', async () => {
   await expect(rig.open()).rejects.toThrow();
   expect(rig.journal.publishMigration).not.toHaveBeenCalled();
 });
+
+it('upgrades a schema-5 native journal with only the programs step and keeps it on reopen', async () => {
+  const rig = await fixture(5);
+  const doc = await rig.open();
+  try {
+    expect(state.calls).toEqual([]);
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+    expect(doc.ydoc.getMap('programs').size).toBe(0);
+    expect(doc.getPages()[0]!.name).toBe('Retained page');
+    expect(doc.ydoc.getMap('meta').get('trailing')).toEqual({
+      preserved: true,
+    });
+    expect(rig.journal.publishMigration).toHaveBeenCalledOnce();
+    expect(rig.updates).toHaveLength(3);
+  } finally {
+    await doc.destroy();
+  }
+  const reopened = await rig.open();
+  try {
+    expect(reopened.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+    expect(rig.journal.publishMigration).toHaveBeenCalledOnce();
+  } finally {
+    await reopened.destroy();
+  }
+});
+it.each(['conflict', 'unknown-missing'] as const)(
+  'converges when an interrupted schema-5 upgrade (%s) is retried',
+  async (mode) => {
+    const rig = await fixture(5);
+    rig.setMode(mode);
+    await expect(rig.open()).rejects.toThrow();
+    expect(rig.updates).toHaveLength(2);
+    rig.setMode('ok');
+    const retried = await rig.open();
+    try {
+      expect(retried.ydoc.getMap('meta').get('storeVersion')).toBe(6);
+      expect(retried.getPages()[0]!.name).toBe('Retained page');
+      expect(retried.ydoc.getMap('meta').get('trailing')).toEqual({
+        preserved: true,
+      });
+      expect(rig.updates).toHaveLength(3);
+      expect(rig.journal.append).not.toHaveBeenCalled();
+    } finally {
+      await retried.destroy();
+    }
+    const replay = new Y.Doc();
+    try {
+      for (const update of rig.updates) Y.applyUpdate(replay, update);
+      expect(replay.getMap('meta').get('storeVersion')).toBe(6);
+    } finally {
+      replay.destroy();
+    }
+  },
+);

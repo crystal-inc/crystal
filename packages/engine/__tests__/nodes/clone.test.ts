@@ -535,3 +535,45 @@ describe('cloneNode — behavior component', () => {
     ).not.toHaveProperty('behavior');
   });
 });
+
+describe('cloneNode — program paints and effects', () => {
+  it('clonePaint deep-copies program inputs', () => {
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    node.components.fills = {
+      fills: [
+        {
+          paint: { type: 'program', programId: 'p', inputs: { speed: [1, 2] } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    const clone = cloneNode(node, 'variant');
+    const src = node.components.fills!.fills[0]!.paint as unknown as {
+      inputs: Record<string, number[]>;
+    };
+    const dst = clone.components.fills!.fills[0]!.paint as unknown as typeof src;
+    dst.inputs.speed![0] = 99;
+    expect(src.inputs.speed).toEqual([1, 2]);
+  });
+
+  it('cloneNode deep-copies program effect inputs', () => {
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    node.components.effects = {
+      effects: [
+        { type: 'program', programId: 'p', inputs: { speed: [1, 2] }, visible: true },
+      ],
+    };
+    const clone = cloneNode(node, 'variant');
+    const src = node.components.effects!.effects[0] as unknown as {
+      inputs: Record<string, number[]>;
+    };
+    const dst = clone.components.effects!.effects[0] as unknown as typeof src;
+    dst.inputs.speed![1] = 99;
+    expect(src.inputs.speed).toEqual([1, 2]);
+  });
+});

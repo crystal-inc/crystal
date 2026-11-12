@@ -1,3 +1,4 @@
+import { isWorkspaceSchemaUpgradeOrigin } from '@repo/workspace/migrations';
 import {
   createReconnectBackoff,
   type ReconnectBackoff,
@@ -2215,10 +2216,13 @@ export function createWorkspaceRealtimeClient(
     _doc: Y.Doc,
     transaction: Y.Transaction,
   ): void => {
-    // A canonical row, agent-authored included, is already on the server.
+    // A canonical row, agent-authored included, is already on the server. A
+    // schema upgrade of authoritative state is this copy's own conversion of
+    // it: kept local, never published (the server migrates its stored copy).
     if (
       origin === REMOTE_WORKSPACE_ORIGIN ||
       isAgentOrigin(origin) ||
+      isWorkspaceSchemaUpgradeOrigin(origin) ||
       disposed ||
       (!outgoingReady && !options.freezeRealtimeUpdate)
     )

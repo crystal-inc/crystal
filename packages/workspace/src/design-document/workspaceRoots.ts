@@ -3,8 +3,8 @@
  * its `meta` root and the helpers that BIND / INSPECT those roots.
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages,
- * tokenSets, tokens, themes, themeGroups, activeThemes, tokenSetStatuses, images,
- * fonts, fontBodies, pluginData, candidateCommits, designAgentCommits), plus
+ * tokenSets, tokens, themes, themeGroups, activeThemes, tokenSetStatuses, programs,
+ * images, fonts, fontBodies, pluginData, candidateCommits, designAgentCommits), plus
  * legacy roots older documents may still carry. This module
  * is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
@@ -30,6 +30,13 @@ export const MODES = 'themes';
 export const COLLECTIONS = 'themeGroups';
 export const ACTIVE_MODES = 'activeThemes';
 export const SET_STATUSES = 'tokenSetStatuses';
+/**
+ * File-level program definitions (id → record of `name`, `role`, `source`,
+ * `inputs`, `pass`, `bleed`), owned by `@repo/engine/programs`. Introduced by
+ * schema 6; document content, so it hydrates, passes raw-update protection and
+ * sits in Undo scope.
+ */
+export const PROGRAMS = 'programs';
 /**
  * LEGACY. Per-client text-editing slots that older documents stored in the
  * document. The editing target is now per-view local state (see
@@ -72,6 +79,7 @@ export const KNOWN_ROOTS = new Set([
   COLLECTIONS,
   ACTIVE_MODES,
   SET_STATUSES,
+  PROGRAMS,
   EDITING_SESSIONS,
   IMAGES,
   FONTS,
@@ -91,6 +99,7 @@ export interface WorkspaceRoots {
   readonly collections: Y.Map<Y.Map<unknown>>;
   readonly activeModes: Y.Map<string>;
   readonly setStatuses: Y.Map<string>;
+  readonly programs: Y.Map<Y.Map<unknown>>;
   readonly images: Y.Map<Uint8Array>;
   readonly fonts: Y.Map<WorkspaceStoredFontResource>;
   readonly fontBodies: Y.Map<Uint8Array>;
@@ -137,6 +146,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     collections: bindRootMap<Y.Map<unknown>>(doc, COLLECTIONS),
     activeModes: bindRootMap<string>(doc, ACTIVE_MODES),
     setStatuses: bindRootMap<string>(doc, SET_STATUSES),
+    programs: bindRootMap<Y.Map<unknown>>(doc, PROGRAMS),
     images: bindRootMap<Uint8Array>(doc, IMAGES),
     fonts: bindRootMap<WorkspaceStoredFontResource>(doc, FONTS),
     fontBodies: bindRootMap<Uint8Array>(doc, FONT_BODIES),

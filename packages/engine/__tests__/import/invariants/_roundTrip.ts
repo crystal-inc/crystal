@@ -146,6 +146,8 @@ function paintDigest(paint: Paint): string {
     }
     case 'image':
       return `image:${paint.imageHash}`;
+    case 'program':
+      return `program:${paint.programId}`;
   }
 }
 

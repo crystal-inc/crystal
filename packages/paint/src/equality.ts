@@ -14,6 +14,7 @@ import type { Fill } from './types/fill';
 import type { Stroke } from './types/stroke';
 import type { Effect } from './types/effect';
 import type { ImageAdjustments } from './types/imageAdjustments';
+import type { ProgramInputValue, ProgramPaint } from './types/program';
 import { sideValueEqual } from '@repo/shared';
 
 /**
@@ -115,6 +116,10 @@ export function equalPaint(a: Paint, b: Paint): boolean {
         equalImageAdjustments(a.adjustments, bb.adjustments)
       );
     }
+    case 'program': {
+      const bb = b as ProgramPaint;
+      return a.programId === bb.programId && equalProgramInputs(a.inputs, bb.inputs);
+    }
   }
 }
 
@@ -154,11 +159,33 @@ export function equalStroke(a: Stroke, b: Stroke): boolean {
 export function equalEffect(a: Effect, b: Effect): boolean {
   if (a.type !== b.type) return false;
   if (a.visible !== b.visible) return false;
+  if (a.type === 'program' || b.type === 'program') {
+    if (a.type !== 'program' || b.type !== 'program') return false;
+    return a.programId === b.programId && equalProgramInputs(a.inputs, b.inputs);
+  }
   if (a.radius !== b.radius) return false;
   if ((a.spread ?? 0) !== (b.spread ?? 0)) return false;
   if ((a.blendMode ?? 'normal') !== (b.blendMode ?? 'normal')) return false;
   if (!equalOptionalRGBA(a.color, b.color)) return false;
   return equalOptionalPoint(a.offset, b.offset);
+}
+
+function equalProgramInputs(
+  a: Readonly<Record<string, ProgramInputValue>>,
+  b: Readonly<Record<string, ProgramInputValue>>,
+): boolean {
+  const ak = Object.keys(a);
+  if (ak.length !== Object.keys(b).length) return false;
+  for (const k of ak) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    const x = a[k]!;
+    const y = b[k]!;
+    if (typeof x === 'object' || typeof y === 'object') {
+      if (typeof x !== 'object' || typeof y !== 'object' || x.length !== y.length) return false;
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    } else if (x !== y) return false;
+  }
+  return true;
 }
 
 function equalOptionalRGBA(a: RGBA | undefined, b: RGBA | undefined): boolean {
