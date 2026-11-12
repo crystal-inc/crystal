@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { PassBreakdown, TsStageBreakdown } from '../profilerReducers';
 
 /** A horizontal stacked bar of the per-pass µs (DOM flex, fraction-widthed). */
@@ -7,11 +8,11 @@ export function StackedBar({ breakdown }: { breakdown: PassBreakdown }) {
       {breakdown.segments
         .filter((s) => s.fraction > 0)
         .map((s) => (
-          <div
-            key={s.label}
-            title={`${s.label}: ${(s.micros / 1000).toFixed(2)}ms (${(s.fraction * 100).toFixed(1)}%)`}
-            style={{ width: `${s.fraction * 100}%`, backgroundColor: s.color }}
-          />
+          <Tooltip key={s.label} description={`${s.label}: ${(s.micros / 1000).toFixed(2)}ms (${(s.fraction * 100).toFixed(1)}%)`}>
+            <div
+              style={{ width: `${s.fraction * 100}%`, backgroundColor: s.color }}
+            />
+          </Tooltip>
         ))}
     </div>
   );
@@ -39,11 +40,11 @@ export function TsStackedBar({ breakdown }: { breakdown: TsStageBreakdown }) {
       {breakdown.segments
         .filter((s) => s.fraction > 0)
         .map((s) => (
-          <div
-            key={s.label}
-            title={`${s.label}: ${s.ms.toFixed(2)}ms (${(s.fraction * 100).toFixed(1)}%)`}
-            style={{ width: `${s.fraction * 100}%`, backgroundColor: s.color }}
-          />
+          <Tooltip key={s.label} description={`${s.label}: ${s.ms.toFixed(2)}ms (${(s.fraction * 100).toFixed(1)}%)`}>
+            <div
+              style={{ width: `${s.fraction * 100}%`, backgroundColor: s.color }}
+            />
+          </Tooltip>
         ))}
     </div>
   );

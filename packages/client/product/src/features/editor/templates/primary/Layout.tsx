@@ -79,6 +79,7 @@ import {
   AgentsListToggle,
 } from './AgentsSidePanel';
 import { Comment, SelectPoint3d } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
 import { TopBarPages } from './TopBarPages';
@@ -523,29 +524,29 @@ function PrimaryEditorBody({
                           panelCloseVisible={workSpace.tokensOpen}
                         />
                         {!inSpace || tokensAvailable ? (
-                          <button
-                            ref={tokensTrigger}
-                            type='button'
-                            aria-pressed={workSpace.tokensOpen}
-                            aria-label='Tokens'
-                            title='Tokens'
-                            data-editor-chrome-enter='top'
-                            // The Agents button's twin, on the pages' side:
-                            // the icon alone, quiet like an inactive page tab,
-                            // full ink on hover or while the panel is open.
-                            className={cn(
-                              TOP_BAR_ICON_BUTTON_CLASS_NAME,
-                              'group/tokens pointer-events-auto ml-1.5 shrink-0 items-center aria-pressed:bg-app-control',
-                            )}
-                            onClick={workSpace.showTokens}
-                          >
-                            <SelectPoint3d
-                              aria-hidden='true'
-                              size={14}
-                              strokeWidth={1.5}
-                              className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/tokens:text-foreground group-aria-pressed/tokens:text-foreground'
-                            />
-                          </button>
+                          <Tooltip label='Tokens'>
+                            <button
+                              ref={tokensTrigger}
+                              type='button'
+                              aria-pressed={workSpace.tokensOpen}
+                              data-editor-chrome-enter='top'
+                              // The Agents button's twin, on the pages' side:
+                              // the icon alone, quiet like an inactive page tab,
+                              // full ink on hover or while the panel is open.
+                              className={cn(
+                                TOP_BAR_ICON_BUTTON_CLASS_NAME,
+                                'group/tokens pointer-events-auto ml-1.5 shrink-0 items-center aria-pressed:bg-app-control',
+                              )}
+                              onClick={workSpace.showTokens}
+                            >
+                              <SelectPoint3d
+                                aria-hidden='true'
+                                size={14}
+                                strokeWidth={1.5}
+                                className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/tokens:text-foreground group-aria-pressed/tokens:text-foreground'
+                              />
+                            </button>
+                          </Tooltip>
                         ) : null}
                         <div
                           role='separator'
@@ -581,27 +582,35 @@ function PrimaryEditorBody({
                             />
                             <TopBarShare />
                             {aiAvailable ? (
-                              <button
-                                ref={chatTrigger}
-                                type='button'
-                                aria-pressed={workSpace.agentsOpen}
-                                // Quiet like an inactive page tab: the
-                                // muted label and the tabs' icon ink, full
-                                // ink only on hover or while open.
-                                className={cn(
-                                  TOP_BAR_TEXT_BUTTON_CLASS_NAME,
-                                  'group/agents ml-1.5 gap-1.5 pl-1.5 font-[420] text-app-label-muted aria-pressed:bg-app-control aria-pressed:text-foreground',
-                                )}
-                                onClick={workSpace.toggleAgents}
+                              <Tooltip
+                                description={
+                                  workSpace.agentsOpen
+                                    ? 'Hide Agents'
+                                    : 'Show Agents'
+                                }
                               >
-                                <Comment
-                                  aria-hidden='true'
-                                  size={14}
-                                  strokeWidth={1.5}
-                                  className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/agents:text-foreground group-aria-pressed/agents:text-foreground'
-                                />
-                                Agents
-                              </button>
+                                <button
+                                  ref={chatTrigger}
+                                  type='button'
+                                  aria-pressed={workSpace.agentsOpen}
+                                  // Quiet like an inactive page tab: the
+                                  // muted label and the tabs' icon ink, full
+                                  // ink only on hover or while open.
+                                  className={cn(
+                                    TOP_BAR_TEXT_BUTTON_CLASS_NAME,
+                                    'group/agents ml-1.5 gap-1.5 pl-1.5 font-[420] text-app-label-muted aria-pressed:bg-app-control aria-pressed:text-foreground',
+                                  )}
+                                  onClick={workSpace.toggleAgents}
+                                >
+                                  <Comment
+                                    aria-hidden='true'
+                                    size={14}
+                                    strokeWidth={1.5}
+                                    className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/agents:text-foreground group-aria-pressed/agents:text-foreground'
+                                  />
+                                  Agents
+                                </button>
+                              </Tooltip>
                             ) : null}
                           </div>
                           <AccountMenu compact />

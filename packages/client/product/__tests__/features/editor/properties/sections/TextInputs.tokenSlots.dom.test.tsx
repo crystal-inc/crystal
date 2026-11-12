@@ -103,7 +103,12 @@ describe('TextInputs — Token slots', () => {
     await pick(user, 'space.line');
     await waitFor(() => expect(entry(doc, 'lineHeight')).toMatchObject({ source: '{space.line}' }));
     const pill = screen.getByRole('button', { name: 'Token binding: Line height' });
-    expect(pill.getAttribute('title')).toBe('space.line');
+    expect(
+      screen.getByRole('button', {
+        name: 'Token binding: Line height',
+        description: 'space.line',
+      }),
+    ).toBe(pill);
     expect(pill.getAttribute('value')).toBe('space.line');
     expect(pill.textContent).toBe('line');
 

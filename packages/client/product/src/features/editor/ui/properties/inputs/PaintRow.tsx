@@ -8,7 +8,6 @@ import type { BindingTarget } from '@repo/engine/tokens';
 import { PropertyInput, ColorInput } from './index';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ColorOpacityRow } from '../../values/color/ColorOpacityRow';
 import { FULL_PAINT_PICKER } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 
@@ -85,24 +84,23 @@ export function PaintRow({
           own surface, with no rule between them. */}
       <ColorOpacityRow
         color={
-          <InputRow className='min-w-0 flex-1 gap-0'>
-            <ColorInput
-              paint={paint}
-              opacity={opacity}
-              onPaintChange={onPaintChange}
-              nodeId={nodeId}
-              target={paintTarget}
-              capabilities={FULL_PAINT_PICKER}
-              swatchSize={18}
-              swatchAppearance='flat'
-              ariaLabel={`${rowLabel} color`}
-              opacityBinding={{
-                target: opacityTarget,
-                label: `${rowLabel} opacity`,
-                percent: Math.round(displayedOpacity * 100),
-              }}
-            />
-          </InputRow>
+          <ColorInput
+            paint={paint}
+            opacity={opacity}
+            onPaintChange={onPaintChange}
+            nodeId={nodeId}
+            target={paintTarget}
+            capabilities={FULL_PAINT_PICKER}
+            swatchSize={18}
+            swatchAppearance='flat'
+            ariaLabel={`${rowLabel} color`}
+            rowTooltip='Color'
+            opacityBinding={{
+              target: opacityTarget,
+              label: `${rowLabel} opacity`,
+              percent: Math.round(displayedOpacity * 100),
+            }}
+          />
         }
         opacity={
           <PropertyInput
@@ -111,6 +109,7 @@ export function PaintRow({
             nodeId={nodeId}
             target={opacityTarget}
             ariaLabel={`${rowLabel} opacity`}
+            labelTooltip='Opacity'
             suffix='%'
             min={0}
             max={100}

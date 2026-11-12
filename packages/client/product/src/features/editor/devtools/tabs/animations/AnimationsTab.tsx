@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -60,9 +61,9 @@ export function AnimationsTab() {
       </p>
       <div className='min-w-0 rounded border border-border px-2 py-1.5'>
         <div className='text-foreground-muted'>Target frame</div>
-        <div className='truncate' title={target?.name}>
-          {target?.name || 'No frame selected'}
-        </div>
+        <Tooltip text={target?.name ?? ''}>
+          <div className='truncate'>{target?.name || 'No frame selected'}</div>
+        </Tooltip>
       </div>
       <div className='grid grid-cols-2 gap-2'>
         {PREVIEWS.map((kind) => (

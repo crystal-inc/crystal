@@ -10,7 +10,6 @@ export function HandTool() {
     <Toolbar.Button
       active={isActive}
       onClick={() => setSubTool('move', 'hand')}
-      title="Hand (H)"
       label="Hand"
       shortcut={SHORTCUT_KEYS['hand']}
     >

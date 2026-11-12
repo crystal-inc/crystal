@@ -12,7 +12,6 @@ export function SectionTool() {
     <Toolbar.Button
       active={isActive}
       onClick={() => setSubTool('frame', 'section')}
-      title="Section (⇧S)"
       label="Section"
       shortcut={SHORTCUT_KEYS['section']}
     >

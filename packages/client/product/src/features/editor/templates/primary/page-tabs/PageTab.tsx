@@ -12,6 +12,7 @@ import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { Command, MoreHorizontal, X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
@@ -162,6 +163,7 @@ export function PageTab({
         {workIndicator}
       </span>
     ) : null;
+  const closeLabel = `Close ${name}`;
   const closeButton = !closable ? null : hasMenu ? (
     <PageTabMenu
       name={name}
@@ -170,23 +172,23 @@ export function PageTab({
       onOpenChange={setMenuOpen}
     />
   ) : (
-    <button
-      type='button'
-      aria-label={`Close ${name}`}
-      title={`Close ${name}`}
-      data-active={showActive}
-      onClick={(event) => {
-        event.stopPropagation();
-        onClose?.();
-      }}
-      className={cn(
-        TRAILING_CONTROL_CLASS_NAME,
-        'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
-        PAGE_STRIP_FOCUS_RING_CLASS_NAME,
-      )}
-    >
-      <X aria-hidden='true' size={10} viewBox='6 6 12 12' strokeWidth={1.5} />
-    </button>
+    <Tooltip label={closeLabel}>
+      <button
+        type='button'
+        data-active={showActive}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClose?.();
+        }}
+        className={cn(
+          TRAILING_CONTROL_CLASS_NAME,
+          'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
+          PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+        )}
+      >
+        <X aria-hidden='true' size={10} viewBox='6 6 12 12' strokeWidth={1.5} />
+      </button>
+    </Tooltip>
   );
   const content = !editing ? (
     <span
@@ -222,7 +224,6 @@ export function PageTab({
     'aria-selected': active,
     'aria-keyshortcuts': shortcut ? 'Meta+' + shortcut.number : undefined,
     'aria-label': name,
-    title: name,
     onPointerDown: draggable
       ? (event: PointerEvent<HTMLButtonElement>) => {
           if (event.button === 0)
@@ -249,27 +250,29 @@ export function PageTab({
     >
       {connected ? <ConnectedPageTabSurface /> : null}
       {nameInput ?? (
-        <button
-          {...tabButtonProps}
-          className={cn(
-            'flex w-full min-w-0 items-center text-left text-label font-[420] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
-            connected
-              ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
-              : showActive
-                ? [
-                    'border border-[var(--page-tab-active-edge)]',
-                    'h-full',
-                    PAGE_TAB_RADIUS_CLASS_NAME,
-                    PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
-                  ]
-                : [
-                    'text-app-label-muted group-hover:text-foreground',
-                    'h-full',
-                    PAGE_TAB_RADIUS_CLASS_NAME,
-                  ],
-            PAGE_STRIP_FOCUS_RING_CLASS_NAME,
-          )}
-        />
+        <Tooltip text={name}>
+          <button
+            {...tabButtonProps}
+            className={cn(
+              'flex w-full min-w-0 items-center text-left text-label font-[420] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+              connected
+                ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
+                : showActive
+                  ? [
+                      'border border-[var(--page-tab-active-edge)]',
+                      'h-full',
+                      PAGE_TAB_RADIUS_CLASS_NAME,
+                      PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
+                    ]
+                  : [
+                      'text-app-label-muted group-hover:text-foreground',
+                      'h-full',
+                      PAGE_TAB_RADIUS_CLASS_NAME,
+                    ],
+              PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+            )}
+          />
+        </Tooltip>
       )}
       {content}
     </span>
@@ -290,25 +293,26 @@ function PageTabMenu({
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   return (
     <>
-      <button
-        ref={setTrigger}
-        type='button'
-        aria-label={`${name} options`}
-        title='Options'
-        aria-haspopup='menu'
-        aria-expanded={open}
-        onClick={(event) => {
-          event.stopPropagation();
-          onOpenChange(!open);
-        }}
-        className={cn(
-          TRAILING_CONTROL_CLASS_NAME,
-          'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
-          PAGE_STRIP_FOCUS_RING_CLASS_NAME,
-        )}
-      >
-        <MoreHorizontal aria-hidden='true' size={12} strokeWidth={1.75} />
-      </button>
+      <Tooltip text={open ? '' : 'Options'}>
+        <button
+          ref={setTrigger}
+          type='button'
+          aria-label={`${name} options`}
+          aria-haspopup='menu'
+          aria-expanded={open}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenChange(!open);
+          }}
+          className={cn(
+            TRAILING_CONTROL_CLASS_NAME,
+            'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
+            PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+          )}
+        >
+          <MoreHorizontal aria-hidden='true' size={12} strokeWidth={1.75} />
+        </button>
+      </Tooltip>
       {open && trigger ? (
         <Popover
           anchor={trigger}

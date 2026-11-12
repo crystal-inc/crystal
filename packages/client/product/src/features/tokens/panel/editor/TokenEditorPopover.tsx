@@ -9,6 +9,7 @@ import {
   FloatingFocusManager,
   OverlayPortal,
   useOverlay,
+  Tooltip,
 } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useMountEffect } from '@repo/shared/react';
@@ -129,6 +130,7 @@ export function TokenEditorPopover({
         ? [location.node.nodeId]
         : [],
     ) ?? [];
+  const hasPageUsages = nodesOnPage.length > 0;
   const resolved = useResolvedValue(draft.value);
 
   const allPaths = useMemo(
@@ -426,19 +428,22 @@ export function TokenEditorPopover({
             <div className='flex items-center gap-1.5 border-t-[0.5px] border-[var(--panel-separator)] px-3 py-2 text-caption text-app-label-muted'>
               <span className='truncate'>{`${setName} · ${countNoun(usageTotal, 'usage')}`}</span>
               <span className='flex-1' />
-              <button
-                type='button'
-                disabled={nodesOnPage.length === 0}
-                title={
-                  nodesOnPage.length === 0
-                    ? 'No usages on this page'
-                    : undefined
-                }
-                onClick={() => setSelection(nodeSceneTargets(nodesOnPage))}
-                className='font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-40'
+              <Tooltip
+                description={hasPageUsages ? '' : 'No usages on this page'}
               >
-                Select usages
-              </button>
+                <button
+                  type='button'
+                  aria-disabled={!hasPageUsages || undefined}
+                  onClick={
+                    hasPageUsages
+                      ? () => setSelection(nodeSceneTargets(nodesOnPage))
+                      : undefined
+                  }
+                  className='font-medium text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
+                >
+                  Select usages
+                </button>
+              </Tooltip>
             </div>
           )}
         </div>
