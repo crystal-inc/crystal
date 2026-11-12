@@ -2081,3 +2081,31 @@ describe('animation resource ordering', () => {
     host.teardown();
   });
 });
+
+describe('tauriRenderCoreHost program definitions', () => {
+  it('sends the registration payload raw, ordered before the frame that uses it', async () => {
+    const calls: Array<{ command: string; args: unknown }> = [];
+    const invoke: TauriInvoke = async (command, args) => {
+      calls.push({ command, args });
+      return 0 as never;
+    };
+    const host = make(invoke);
+    const payload = new Uint8Array([3, 0, 0, 0, 1, 0, 0, 0]);
+    host.registerProgram!(payload);
+    host.setChrome(new Uint8Array([3]));
+    host.render(0, 16);
+    host.unregisterProgram!(3);
+    await flush();
+    const commands = calls.map((call) => call.command);
+    expect(commands.indexOf('register_program')).toBeLessThan(
+      commands.indexOf('frame_commit'),
+    );
+    expect(calls.find((c) => c.command === 'register_program')!.args).toEqual(
+      payload,
+    );
+    expect(
+      calls.find((c) => c.command === 'unregister_program')!.args,
+    ).toEqual({ id: 3 });
+    host.teardown();
+  });
+});

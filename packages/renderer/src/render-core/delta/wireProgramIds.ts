@@ -37,6 +37,11 @@ export class WireProgramIds {
     return id;
   }
 
+  /** The number a program id was given, without interning one. */
+  existingIdFor(programId: string): number | undefined {
+    return this.ids.get(programId);
+  }
+
   dispose(): void {
     this.cacheScope.dispose();
   }

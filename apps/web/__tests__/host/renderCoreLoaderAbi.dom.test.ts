@@ -642,3 +642,40 @@ it('sleeps animation demand while resource-inactive or context-lost', async () =
   expect(loaded.needsAnimationFrame()).toBe(false);
   loaded.teardown();
 });
+
+describe('loadRenderCore program-definition channel', () => {
+  it('copies a registration payload onto the heap, registers it, and frees it', async () => {
+    const fake = fakeModule();
+    const seen: number[][] = [];
+    const register = vi.fn((ptr: number, len: number) => {
+      seen.push([...fake.module.HEAPU8.slice(ptr, ptr + len)]);
+      return 0;
+    });
+    const unregister = vi.fn();
+    Object.assign(fake.module, {
+      _register_program: register,
+      _unregister_program: unregister,
+    });
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    loaded.registerProgram!(new Uint8Array([7, 0, 0, 0, 1, 0]));
+    loaded.unregisterProgram!(7);
+
+    expect(register).toHaveBeenCalledWith(256, 6);
+    expect(seen).toEqual([[7, 0, 0, 0, 1, 0]]);
+    expect(fake.module._free).toHaveBeenCalledWith(256);
+    expect(unregister).toHaveBeenCalledWith(7);
+    loaded.teardown();
+  });
+
+  it('offers no program channel on a module built before programs', async () => {
+    const fake = fakeModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    expect(loaded.registerProgram).toBeUndefined();
+    expect(loaded.unregisterProgram).toBeUndefined();
+    loaded.teardown();
+  });
+});
