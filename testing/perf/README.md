@@ -477,6 +477,12 @@ scene delta (paint type 7, effect type 5) are not decoded; that would be a
 second delta reader in this package. Repaint cost needs the in-editor
 Performance tab.
 
+So the scenario GUARDS definition-channel traffic — a definition pushed twice, or
+pushed every frame, moves `hostProgramRegistrations` in `idle` — and NOT live
+re-render cost. The builder's own test holds the scene to what it claims: every
+fill node's only fill is the program paint and the effect node's only effect is
+the program effect, so the scene cannot silently degrade to plain fills.
+
 ### The modifier channel — what a live gesture actually sends
 
 A gesture in flight does not write the scene graph; it writes PRESENCE, and
@@ -724,6 +730,12 @@ every file forever, so an ancestor walk can legitimately land on one written
 several schema versions ago, and diffing across that silently is the failure
 the field exists to prevent. A refused record is reported exactly like a
 missing one — there is no usable basis either way.
+
+Version 2 exists because schema 6 (document programs) changed every committed
+scene's bytes (re-blessed in `sceneManifest.ts`) and three metrics joined the set
+(`hostProgramRegistrations`, `programLiveVisible`, `programEffectBakes`): a
+version-1 baseline reads as "no usable baseline" rather than attributing those
+moves to the pull request under review.
 
 ### What the comment says
 
