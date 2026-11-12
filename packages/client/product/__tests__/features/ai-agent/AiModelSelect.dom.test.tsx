@@ -143,8 +143,8 @@ it('names local engines and their sign-in while preserving distinct model varian
           availability: 'available',
         },
         {
-          id: 'device:codex-cli:gpt-test',
-          displayName: 'GPT Test',
+          id: 'device:codex-cli:gpt-6.1-sol',
+          displayName: 'GPT-6.1 Sol',
           executionLocation: 'device',
           availability: 'available',
         },
@@ -162,7 +162,7 @@ it('names local engines and their sign-in while preserving distinct model varian
   expect(onChange).toHaveBeenCalledWith('device:claude-code-cli:opus');
 });
 
-it('keeps an older pinned model labelled while offering only the newest two family releases', async () => {
+it('keeps an older pinned model labelled while offering only the newest family release', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   const catalogue: AgentModelSummary[] = ['5.7', '5.8', '5.9'].map(
@@ -188,7 +188,7 @@ it('keeps an older pinned model labelled while offering only the newest two fami
   let list = within(screen.getByRole('listbox'));
   expect(
     list.getAllByRole('option').map((option) => option.textContent),
-  ).toEqual(['GPT-5.8 Sol', 'GPT-5.9 Sol']);
+  ).toEqual(['GPT-5.9 Sol']);
   await user.click(list.getByRole('option', { name: 'GPT-5.9 Sol' }));
   expect(onChange).toHaveBeenCalledExactlyOnceWith('gpt-5.9-sol');
   rerender(
@@ -211,7 +211,7 @@ it('keeps an older pinned model labelled while offering only the newest two fami
   list = within(screen.getByRole('listbox'));
   expect(
     list.getAllByRole('option').map((option) => option.textContent),
-  ).toEqual(['GPT-5.9 Sol', 'GPT-5.10 Sol']);
+  ).toEqual(['GPT-5.10 Sol']);
   expect(onChange).toHaveBeenCalledTimes(1);
 });
 
@@ -235,5 +235,5 @@ it('applies availability and allowed-model constraints before limiting family re
     within(screen.getByRole('listbox'))
       .getAllByRole('option')
       .map((option) => option.textContent),
-  ).toEqual(['GPT-5.7 Sol', 'GPT-5.8 Sol']);
+  ).toEqual(['GPT-5.8 Sol']);
 });

@@ -454,8 +454,22 @@ describe('editor work space', () => {
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
   });
 
-  it('sends the canvas prompt into a new server session', async () => {
-    const fake = createFakeAgentSessionService();
+  it('starts the canvas prompt on an offered model when an excluded family is listed first', async () => {
+    const argon = {
+      ...SCRIPTED_MODEL,
+      id: 'crystal:google-vertex:gemini-4-argon',
+      displayName: 'Gemini 4 Argon',
+    };
+    const fake = createFakeAgentSessionService({
+      models: [
+        {
+          ...argon,
+          id: 'crystal:google-vertex:gemini-3.5-flash-lite',
+          displayName: 'Gemini 3.5 Flash-Lite',
+        },
+        argon,
+      ],
+    });
     const { user } = await renderEditor(fake);
     await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
     await user.click(
@@ -468,6 +482,9 @@ describe('editor work space', () => {
     );
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
     expect(fake.service.createSession).toHaveBeenCalledOnce();
+    expect(fake.service.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ model: argon }),
+    );
   });
 
   it.each([

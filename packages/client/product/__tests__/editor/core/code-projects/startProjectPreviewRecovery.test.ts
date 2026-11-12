@@ -9,11 +9,16 @@ import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceCon
 import type { WorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
 
 const local: AgentSessionModelOption = {
-  id: 'device:codex',
-  displayName: 'Codex',
+  id: 'device:codex-cli:gpt-6.1-sol',
+  displayName: 'GPT-6.1 Sol',
   executionLocation: 'device',
   availability: 'available',
   vision: false,
+};
+const hiddenModel: AgentSessionModelOption = {
+  ...local,
+  id: 'device:codex-cli:gpt-6-luna',
+  displayName: 'GPT-6 Luna',
 };
 const hosted: AgentSessionModelOption = {
   ...local,
@@ -90,7 +95,7 @@ async function fixture() {
     doc,
     editor,
     startChat,
-    models: [hosted, local],
+    models: [hosted, hiddenModel, local],
     navigate: () => {
       anchor = 'page:another:main';
     },
@@ -124,10 +129,13 @@ it('submits the approved project-specific message to an available device model',
     logs: 'x'.repeat(8000),
   });
 });
-it('does not fall back to hosted execution when no local model is available', async () => {
+it('does not fall back to hosted execution when only hidden or unavailable local models exist', async () => {
   const deps = await fixture();
   const result = await startProjectPreviewRecovery(
-    { ...deps, models: [hosted, { ...local, availability: 'unavailable' }] },
+    {
+      ...deps,
+      models: [hosted, hiddenModel, { ...local, availability: 'unavailable' }],
+    },
     ref,
     snapshot,
     new AbortController().signal,
