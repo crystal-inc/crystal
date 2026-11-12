@@ -8,12 +8,7 @@ import {
   type PointsComponent,
   type RadialShapeComponent,
 } from '@repo/engine/nodes';
-import type { BuiltinEffect, Fill } from '@repo/paint';
-import {
-  withoutProgramEffects,
-  withoutProgramFills,
-  withoutProgramStrokes,
-} from './withoutProgramItems';
+import type { Effect, Fill } from '@repo/paint';
 import { SECTION_BITS } from '../generated/deltaLayoutV2';
 import {
   type FlatComponentProps,
@@ -38,7 +33,7 @@ export interface NodeSections {
   mask: number;
   fills?: readonly Fill[];
   strokes?: readonly StrokeWireItem[];
-  effects?: readonly BuiltinEffect[];
+  effects?: readonly Effect[];
   points?: PointsComponent;
   endpoints?: EndpointComponent;
   path?: PathComponent;
@@ -73,14 +68,15 @@ export function sectionsOf(
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
-  // Program paints and effects are not drawable yet; see withoutProgramItems.
-  // (Text span fills are filtered in flattenTextDoc.)
-  const fills = withoutProgramFills(node.components.fills?.fills ?? []);
+  // Program items travel at their engine index; one whose definition the
+  // document lacks goes out as an invisible stand-in (encodeSections). Text
+  // span fills never carry programs (flattenTextDoc).
+  const fills = node.components.fills?.fills ?? [];
   if (node.components.fills !== undefined && (isInstance || fills.length > 0)) {
     sections.fills = fills;
     sections.mask |= SECTION_BITS.fills;
   }
-  const strokes = withoutProgramStrokes(node.components.strokes?.strokes ?? []);
+  const strokes = node.components.strokes?.strokes ?? [];
   if (node.components.strokes !== undefined && (isInstance || strokes.length > 0)) {
     sections.strokes = strokes.map((stroke) => ({
       stroke,
@@ -88,7 +84,7 @@ export function sectionsOf(
     }));
     sections.mask |= SECTION_BITS.strokes;
   }
-  const effects = withoutProgramEffects(node.components.effects?.effects ?? []);
+  const effects = node.components.effects?.effects ?? [];
   if (node.components.effects !== undefined && (isInstance || effects.length > 0)) {
     sections.effects = effects;
     sections.mask |= SECTION_BITS.effects;

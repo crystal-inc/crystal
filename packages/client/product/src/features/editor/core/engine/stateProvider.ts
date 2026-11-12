@@ -297,6 +297,13 @@ export function createStateProvider(
     },
     getComponentIndex: () =>
       getDocument()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
+    // The open document's program registry: the definitions program fills
+    // and effects on the canvas are encoded against. A document still waiting
+    // for the server's state has no registry (and no page to draw) yet.
+    getProgramDefinitions: () => {
+      const doc = getDocument();
+      return doc && !doc.isAwaitingAuthority() ? doc.programs : null;
+    },
 
     // Selection reads
     getSelection: () => {

@@ -94,7 +94,8 @@ function paintToDecoded(
     case 'solid':
       return { type: PAINT_TYPES.solid, rgba: packRgba(paint.color) };
     case 'program':
-      throw new Error('program paints are filtered before encoding');
+      // Program usages are pinned by programWire.test.ts, not generated here.
+      throw new Error('the arbitraries generate no program paints');
     case 'image':
       return {
         type: PAINT_TYPES.image,
@@ -194,6 +195,7 @@ function effectToDecoded(effect: BuiltinEffect) {
     offset: [effect.offset?.x ?? 0, effect.offset?.y ?? 0] as [number, number],
     radius: effect.radius,
     spread: effect.spread ?? 0,
+    program: null,
   };
 }
 
@@ -297,9 +299,11 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const strokes = (node.components.strokes?.strokes ?? []).map((stroke) =>
       strokeToDecoded(stroke, assetIdFor),
     );
-    const effects = (node.components.effects?.effects ?? [])
-      .filter((e): e is BuiltinEffect => e.type !== 'program')
-      .map(effectToDecoded);
+    const effects = (node.components.effects?.effects ?? []).map((e) => {
+      if (e.type === 'program')
+        throw new Error('the arbitraries generate no program effects');
+      return effectToDecoded(e);
+    });
     const pointsComp = node.components.points;
     const points =
       pointsComp !== undefined && pointsComp.points.length > 0

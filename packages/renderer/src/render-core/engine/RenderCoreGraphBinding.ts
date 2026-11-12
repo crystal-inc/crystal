@@ -17,6 +17,7 @@ import type { ContainerLabelSource } from '../../rendering/helpers/containerLabe
 import { ChromeProducer } from '../chrome/ChromeProducer';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import { WireFontIds } from '../delta/wireFontIds';
+import { WireProgramIds } from '../delta/wireProgramIds';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
 import { DELTA_V2_VERSION, HEADER_SIZE } from '../generated/deltaLayoutV2';
@@ -77,6 +78,12 @@ export class RenderCoreGraphBinding {
    * keeps its font table for the life of its context (see `WireFontIds`).
    */
   private readonly fontIds = new WireFontIds();
+  /**
+   * The program numbering every page's serializer writes usages against. Like
+   * `fontIds` it outlives a page switch: render-core keeps the definitions
+   * registered under it for the life of its context (see `WireProgramIds`).
+   */
+  private readonly programIds = new WireProgramIds();
   /** The render-core the current `textLayoutMetrics` provider measures through. */
   private textLayoutMetricsCore: RenderCoreHost | null = null;
   private chromeProducer: ChromeProducer | null = null;
@@ -286,6 +293,8 @@ export class RenderCoreGraphBinding {
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
     localScene.rebind(graph);
+    const programDefinitions =
+      this.context?.state.getProgramDefinitions?.() ?? null;
     const serializer = new DeltaSerializerV2(
       graph,
       localScene,
@@ -303,6 +312,18 @@ export class RenderCoreGraphBinding {
       () => this.textLayoutMetrics,
       undefined,
       this.fontIds,
+      programDefinitions
+        ? {
+            definitions: programDefinitions,
+            ids: this.programIds,
+            // A definition that arrived or changed re-encodes its users
+            // through the ordinary dirty path.
+            onDefinitionsChange: (nodeIds) => {
+              if (!this.host.isDestroyed())
+                this.host.markNodesDirty(nodeIds, 'resource-push');
+            },
+          }
+        : undefined,
     );
     serializer.setSceneStreamFocus(() => this.nodesNearView());
     this.serializer = serializer;
@@ -590,6 +611,7 @@ export class RenderCoreGraphBinding {
     this.textLayoutMetrics = null;
     this.textLayoutMetricsCore = null;
     this.fontIds.dispose();
+    this.programIds.dispose();
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge?.dispose();

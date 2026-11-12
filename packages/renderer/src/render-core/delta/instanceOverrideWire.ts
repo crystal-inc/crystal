@@ -27,11 +27,6 @@ import { instanceComponentPropsSection } from './componentPropsWire';
 import { coreBlendMode } from './coreBlendWire';
 import { resolveInstanceWireDependency, variantRef } from './nodeWireIdentity';
 import { assertU16Count } from './encodeSections';
-import {
-  withoutProgramEffects,
-  withoutProgramFills,
-  withoutProgramStrokes,
-} from './withoutProgramItems';
 import type { ComponentWireResolution } from './componentWireResolution';
 import {
   projectInstanceLayoutNode,
@@ -174,20 +169,18 @@ function overrideSections(
   );
   const sections: NodeSections = { mask: 0 };
   if (domains.has('fills') && effective.components.fills !== undefined) {
-    sections.fills = withoutProgramFills(effective.components.fills.fills);
+    sections.fills = effective.components.fills.fills;
     sections.mask |= SECTION_BITS.fills;
   }
   if (domains.has('strokes') && effective.components.strokes !== undefined) {
-    sections.strokes = withoutProgramStrokes(effective.components.strokes.strokes).map((stroke) => ({
+    sections.strokes = effective.components.strokes.strokes.map((stroke) => ({
       stroke,
       borderContour: borderContourFor(effective, stroke),
     }));
     sections.mask |= SECTION_BITS.strokes;
   }
   if (domains.has('effects') && effective.components.effects !== undefined) {
-    sections.effects = withoutProgramEffects(
-      effective.components.effects.effects,
-    );
+    sections.effects = effective.components.effects.effects;
     sections.mask |= SECTION_BITS.effects;
   }
   if (domains.has('points') && effective.components.points !== undefined) {
@@ -499,6 +492,7 @@ export function collectInstanceOverrideWire(
 
 export function measureInstanceOverrides(
   overrides: FlatInstanceOverrides,
+  registry: DeltaWireRegistry,
 ): number {
   return (
     INSTANCE_OVERRIDE_HEADER_SIZE +
@@ -507,7 +501,7 @@ export function measureInstanceOverrides(
         size +
         INSTANCE_OVERRIDE_RECORD_SIZE +
         record.scope.length * 4 +
-        measureBaseSections(record.sections),
+        measureBaseSections(record.sections, registry),
       0,
     )
   );
