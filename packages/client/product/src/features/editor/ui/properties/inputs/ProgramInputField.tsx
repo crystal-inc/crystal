@@ -62,19 +62,17 @@ export function ProgramInputField({
   const emit = (next: ProgramInputValue) =>
     onChange(spec, writeProgramInput(spec, next));
 
-  return (
-    // The controls inside carry the accessible name; the wrapper only carries the description.
-    <div
-      role='group'
-      aria-describedby={spec.description ? descriptionId : undefined}
-    >
-      {spec.description ? (
-        <span id={descriptionId} className='sr-only'>
-          {spec.description}
-        </span>
-      ) : null}
-      {renderControl(spec, mixed ? null : value, emit, disabled === true)}
-    </div>
+  return renderControl(
+    spec,
+    mixed ? null : value,
+    emit,
+    disabled === true,
+    spec.description ? descriptionId : undefined,
+    spec.description ? (
+      <span id={descriptionId} className='sr-only'>
+        {spec.description}
+      </span>
+    ) : null,
   );
 }
 
@@ -83,6 +81,24 @@ function renderControl(
   value: ProgramInputValue | null,
   emit: (next: ProgramInputValue) => void,
   disabled: boolean,
+  describedBy: string | undefined,
+  description: ReactNode,
+): ReactNode {
+  const control = renderBare(spec, value, emit, disabled, describedBy);
+  return (
+    <>
+      {control}
+      {description}
+    </>
+  );
+}
+
+function renderBare(
+  spec: ProgramInputSpec,
+  value: ProgramInputValue | null,
+  emit: (next: ProgramInputValue) => void,
+  disabled: boolean,
+  describedBy: string | undefined,
 ): ReactNode {
   const mixed = value === null;
   switch (spec.type) {
@@ -96,6 +112,7 @@ function renderControl(
               </span>
             }
             ariaLabel={spec.label}
+            ariaDescribedBy={describedBy}
             value={typeof value === 'number' ? value : (spec.default as number)}
             mixed={mixed}
             onChange={emit}
@@ -112,13 +129,15 @@ function renderControl(
         </Properties.Field>
       );
     case 'point': {
+      // A mixed point has no common value: untouched axes keep the spec default.
       const point = Array.isArray(value)
         ? (value as readonly number[])
-        : [0, 0];
+        : (spec.default as readonly number[]);
       const axis = (index: 0 | 1, name: string) => (
         <PropertyInput
           label={name}
           ariaLabel={name}
+          ariaDescribedBy={describedBy}
           value={Math.round((point[index] ?? 0) * 1000) / 10}
           mixed={mixed}
           suffix='%'
@@ -156,6 +175,7 @@ function renderControl(
               paint={{ type: 'solid', color: rgba }}
               opacity={1}
               ariaLabel={spec.label}
+              ariaDescribedBy={describedBy}
               onPaintChange={(paint) => {
                 if (paint.type !== 'solid') return;
                 const { r, g, b, a } = paint.color;
@@ -174,6 +194,7 @@ function renderControl(
         <ProgramInputRow name={spec.label}>
           <Toggle
             aria-label={spec.label}
+            aria-describedby={describedBy}
             checked={value === true}
             mixed={mixed}
             disabled={disabled}
@@ -188,6 +209,8 @@ function renderControl(
           {options.length <= SEGMENTED_CHOICE_MAX ? (
             <SegmentedControl
               value={typeof value === 'number' ? String(value) : null}
+              ariaLabel={spec.label}
+              ariaDescribedBy={describedBy}
               onChange={(next) => emit(Number(next))}
               options={options.map((option) => ({
                 value: String(option.value),
@@ -199,6 +222,7 @@ function renderControl(
           ) : (
             <Select
               aria-label={spec.label}
+              aria-describedby={describedBy}
               value={typeof value === 'number' ? String(value) : ''}
               placeholder={mixed ? 'Mixed' : undefined}
               disabled={disabled}

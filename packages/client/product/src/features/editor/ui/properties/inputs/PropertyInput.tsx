@@ -55,6 +55,8 @@ interface PropertyInputProps {
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
    * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
   ariaLabel?: string;
+  /** Id of the element describing this field; set on the input itself. */
+  ariaDescribedBy?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
   editBinding?: NumberEditBinding;
   /** Discard invalid authored text without retaining a diagnostic source. */
@@ -84,6 +86,7 @@ export function PropertyInput({
   displayValueOverride,
   onSpecialTextCommit,
   ariaLabel,
+  ariaDescribedBy,
   editBinding,
   invalidSourcePolicy,
   bindingSize,
@@ -197,10 +200,18 @@ export function PropertyInput({
             leading={valueLeading}
             className='min-w-0'
           >
-            <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
+            <Input.Value
+  id={inputId}
+  aria-label={plainInputAriaLabel}
+  aria-describedby={ariaDescribedBy}
+/>
           </IdleValueCell>
         ) : (
-          <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
+          <Input.Value
+  id={inputId}
+  aria-label={plainInputAriaLabel}
+  aria-describedby={ariaDescribedBy}
+/>
         )}
         {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
       </Input.Root>
@@ -230,6 +241,7 @@ export function PropertyInput({
       variant={variant}
       inputId={inputId}
       ariaLabel={ariaLabel}
+      ariaDescribedBy={ariaDescribedBy}
       valueLeading={valueLeading}
       beforeValue={beforeValue}
       valueOverlay={valueOverlay}
