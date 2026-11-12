@@ -41,17 +41,17 @@ const unavailable: UnavailablePerfResult = {
 
 describe('baseline store', () => {
   it('round-trips a record with no results', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: 1, results: [] };
+    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [] };
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
   it('round-trips a measured result', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: 1, results: [measured] };
+    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [measured] };
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
   it('round-trips an UNAVAILABLE result — value: null, unavailable: true, and reason all survive', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: 1, results: [unavailable] };
+    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [unavailable] };
     const roundTripped = parseBaseline(serializeBaseline(record));
     expect(roundTripped).toEqual(record);
     // Guards the exact shape a JSON/non-TS consumer depends on: value: null beside
@@ -65,14 +65,14 @@ describe('baseline store', () => {
   it('round-trips a mix of measured and unavailable results in one record', () => {
     const record: BaselineRecord = {
       sha: 'abc123',
-      harnessVersion: 1,
+      harnessVersion: PERF_HARNESS_VERSION,
       results: [measured, unavailable],
     };
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
   it('serializes to stable, key-sorted JSON — object identity and key insertion order do not affect the output', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: 1, results: [measured, unavailable] };
+    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [measured, unavailable] };
 
     // A freshly constructed object, not the same reference, rules out a cache keyed on identity.
     expect(serializeBaseline({ ...record })).toBe(serializeBaseline(record));
@@ -99,6 +99,14 @@ describe('baseline store', () => {
     expect(() => parseBaseline(stale)).toThrow(
       new RegExp(`harness version ${PERF_HARNESS_VERSION + 1}.*version ${PERF_HARNESS_VERSION}`),
     );
+  });
+
+  // Version 2: schema 6 changed every scene's bytes (re-blessed) and three metrics were
+  // added. A version-1 baseline must read as "no usable baseline", never as a diff that
+  // would blame this harness change's count moves on the pull request under review.
+  it('refuses every version-1 baseline', () => {
+    const v1 = serializeBaseline({ sha: 'abc123', harnessVersion: 1, results: [measured] });
+    expect(() => parseBaseline(v1)).toThrow(/harness version 1/);
   });
 
   it('accepts a record at the running harness version', () => {
