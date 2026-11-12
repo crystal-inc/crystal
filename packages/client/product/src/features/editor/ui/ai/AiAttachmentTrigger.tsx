@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { Tooltip, OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { File, Folder, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -47,13 +47,11 @@ export function AiAttachmentTrigger(props: {
 }) {
   if (props.attachment.kind === 'folder')
     return (
-      <span
-        className={props.className}
-        style={{ cursor: 'default' }}
-        title={props.attachment.path}
-      >
-        {props.children}
-      </span>
+      <Tooltip description={props.attachment.path ?? ''}>
+        <span className={props.className} style={{ cursor: 'default' }}>
+          {props.children}
+        </span>
+      </Tooltip>
     );
   return <FileAttachmentTrigger {...props} />;
 }
@@ -157,24 +155,29 @@ function FileAttachmentTrigger({
   };
   const width = 173;
   const height = 130;
+  const sourceHint = attachment.path ?? attachment.url;
+  const tooltip = previewOpen || open ? '' : (sourceHint ?? attachment.name);
+  const hint = sourceHint ? { description: tooltip } : { text: tooltip };
   return (
     <>
-      <button
-        ref={setAnchor}
-        {...getReferenceProps()}
-        type='button'
-        aria-label={`Preview ${attachment.name}`}
-        className={className}
-        onMouseDown={(event) => event.preventDefault()}
-        aria-expanded={previewOpen || open}
-        aria-haspopup='dialog'
-        onClick={() => {
-          setPreviewOpen(!previewOpen);
-          if (!previewOpen) preview();
-        }}
-      >
-        {children}
-      </button>
+      <Tooltip {...hint}>
+        <button
+          ref={setAnchor}
+          {...getReferenceProps()}
+          type='button'
+          aria-label={`Preview ${attachment.name}`}
+          className={className}
+          onMouseDown={(event) => event.preventDefault()}
+          aria-expanded={previewOpen || open}
+          aria-haspopup='dialog'
+          onClick={() => {
+            setPreviewOpen(!previewOpen);
+            if (!previewOpen) preview();
+          }}
+        >
+          {children}
+        </button>
+      </Tooltip>
       {previewOpen && !open ? (
         <OverlayPortal nodeId={nodeId}>
           <div

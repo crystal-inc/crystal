@@ -17,19 +17,20 @@ export function ColorPicker({
   return (
     <div className={cn('flex items-center gap-1.5', className)}>
       {colors.map((color) => (
-        <button
-          key={color}
-          type='button'
-          onClick={() => onChange(color)}
-          className={cn(
-            'w-6 h-6 rounded-full cursor-pointer border border-border transition-shadow',
-            value === color &&
-              'ring-2 ring-foreground ring-offset-1 ring-offset-surface-elevated',
-          )}
-          style={{ backgroundColor: color }}
-          title={color}
-        />
+        <Tooltip key={color} label={color}>
+          <button
+            type='button'
+            onClick={() => onChange(color)}
+            className={cn(
+              'w-6 h-6 rounded-full cursor-pointer border border-border transition-shadow',
+              value === color &&
+                'ring-2 ring-foreground ring-offset-1 ring-offset-surface-elevated',
+            )}
+            style={{ backgroundColor: color }}
+          />
+        </Tooltip>
       ))}
     </div>
   );
 }
+import { Tooltip } from '../overlays/Tooltip';

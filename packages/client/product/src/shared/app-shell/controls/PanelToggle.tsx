@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes } from 'react';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import {
   PanelLeftClose,
   PanelLeftOpen,
@@ -12,7 +13,7 @@ import { CONTROL_HEIGHT } from '../metrics';
 
 interface PanelToggleProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  'children' | 'onClick' | 'className' | 'style'
+  'children' | 'onClick' | 'className' | 'style' | 'title'
 > {
   side: 'left' | 'right';
   collapsedLabel?: string;
@@ -39,7 +40,7 @@ export function PanelToggle({
     ? (collapsedLabel ?? `Show ${side === 'left' ? 'sidebar' : 'right panel'}`)
     : (expandedLabel ?? `Hide ${side === 'left' ? 'sidebar' : 'right panel'}`);
 
-  return (
+  const button = (
     <button
       {...props}
       type='button'
@@ -70,4 +71,5 @@ export function PanelToggle({
       )}
     </button>
   );
+  return <Tooltip label={label}>{button}</Tooltip>;
 }

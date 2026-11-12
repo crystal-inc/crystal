@@ -1,4 +1,5 @@
 import { useActiveTool } from '@/features/editor/core/hooks';
+import { SHORTCUT_KEYS } from '@/features/editor/core/constants';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { MoveToolMenu } from './MoveToolMenu';
@@ -46,7 +47,7 @@ export function EditorToolBars({
   readonly aiAvailable?: boolean;
   readonly onToggleAi?: () => void;
 }) {
-  const { activeTool, setTool } = useActiveTool();
+  const { activeTool, activeSubTools, setTool } = useActiveTool();
   return (
     <div
       role='toolbar'
@@ -60,6 +61,11 @@ export function EditorToolBars({
           <Toolbar.Menu
             active={activeTool === 'frame'}
             label='Frame'
+            shortcut={
+              (activeSubTools.frame ?? 'frame') === 'frame'
+                ? SHORTCUT_KEYS.frame
+                : undefined
+            }
             onPrimaryClick={() => setTool('frame')}
           >
             <Toolbar.Menu.Trigger>
@@ -92,6 +98,11 @@ export function EditorToolBars({
           <Toolbar.Menu
             active={activeTool === 'pen'}
             label='Pen'
+            shortcut={
+              (activeSubTools.pen ?? 'pen') === 'pen'
+                ? SHORTCUT_KEYS.pen
+                : undefined
+            }
             onPrimaryClick={() => setTool('pen')}
           >
             <Toolbar.Menu.Trigger>

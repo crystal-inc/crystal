@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import type { JSX } from 'react';
 import type { FramePreset } from '@repo/engine/nodes';
@@ -47,9 +48,9 @@ export function FramePresetRow({
         className='flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left'
       >
         <AspectPreview width={preset.width} height={preset.height} />
-        <span className='min-w-0 flex-1 truncate text-label text-foreground'>
+        <OverflowFadeText className='min-w-0 flex-1 text-label text-foreground'>
           {preset.name}
-        </span>{' '}
+        </OverflowFadeText>{' '}
         <span className='shrink-0 text-label text-app-label-muted'>
           {preset.width} × {preset.height}
         </span>

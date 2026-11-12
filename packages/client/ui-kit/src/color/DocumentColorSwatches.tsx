@@ -1,4 +1,5 @@
 import { rgbaToCss, rgbaToHex, type RGBA } from '@repo/paint';
+import { Tooltip } from '../overlays/Tooltip';
 
 interface DocumentColorSwatchesProps {
   colors: readonly RGBA[];
@@ -20,15 +21,15 @@ export function DocumentColorSwatches({
         {colors.map((color) => {
           const hex = rgbaToHex(color).toUpperCase();
           return (
-            <button
-              key={`${hex}:${color.a.toFixed(3)}`}
-              type='button'
-              aria-label={`Use ${hex}`}
-              title={hex}
-              className='size-5 cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10 transition-shadow hover:ring-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground'
-              style={{ backgroundColor: rgbaToCss(color) }}
-              onClick={() => onSelect(color)}
-            />
+            <Tooltip key={`${hex}:${color.a.toFixed(3)}`} text={hex}>
+              <button
+                type='button'
+                aria-label={`Use ${hex}`}
+                className='size-5 cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10 transition-shadow hover:ring-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground'
+                style={{ backgroundColor: rgbaToCss(color) }}
+                onClick={() => onSelect(color)}
+              />
+            </Tooltip>
           );
         })}
       </div>

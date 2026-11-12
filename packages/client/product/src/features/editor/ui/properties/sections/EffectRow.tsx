@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useState } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -76,6 +77,7 @@ export function EffectRow({
     <PropertyInput
       label='Blur'
       ariaLabel={`Effect ${position} radius`}
+      labelTooltip='Blur radius'
       value={effect.radius}
       onChange={(v) => onUpdate({ radius: v })}
       min={0}
@@ -99,12 +101,14 @@ export function EffectRow({
               <IconButton
                 icon={effect.visible ? Eye : EyeOff}
                 variant='compact'
+                tooltip={effect.visible ? 'Hide effect' : 'Show effect'}
                 ariaLabel={`${effect.visible ? 'Hide' : 'Show'} effect ${position}`}
                 onClick={() => onUpdate({ visible: !effect.visible })}
               />
               <IconButton
                 icon={Minus}
                 variant='compact'
+                tooltip='Remove effect'
                 ariaLabel={`Remove effect ${position}`}
                 onClick={onRemove}
               />
@@ -112,23 +116,24 @@ export function EffectRow({
           }
         >
           <div className='flex min-w-0 items-center gap-1.5'>
-            <button
-              type='button'
-              aria-label={`Effect ${position} details`}
-              aria-pressed={expanded}
-              title='Effect settings'
-              value={EFFECT_PRESENTATION[effect.type].label}
-              onClick={() => setExpanded((value) => !value)}
-              className={cn(
-                'flex size-control shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:text-foreground',
-                expanded && PANEL_TOGGLE_ACTIVE_CLASS,
-              )}
-              style={
-                expanded ? undefined : { background: 'var(--panel-input-bg)' }
-              }
-            >
-              <SlidersHorizontal size={14} />
-            </button>
+            <Tooltip label='Effect settings' size='compact'>
+              <button
+                type='button'
+                aria-label={`Effect ${position} details`}
+                aria-pressed={expanded}
+                value={EFFECT_PRESENTATION[effect.type].label}
+                onClick={() => setExpanded((value) => !value)}
+                className={cn(
+                  'flex size-control shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:text-foreground',
+                  expanded && PANEL_TOGGLE_ACTIVE_CLASS,
+                )}
+                style={
+                  expanded ? undefined : { background: 'var(--panel-input-bg)' }
+                }
+              >
+                <SlidersHorizontal size={14} />
+              </button>
+            </Tooltip>
             <EffectTypeSelect
               label={`Effect ${position} type`}
               type={effect.type}
@@ -161,6 +166,7 @@ export function EffectRow({
                   <PropertyInput
                     label='Spread'
                     ariaLabel={`Effect ${position} spread`}
+                    labelTooltip='Spread'
                     value={effect.spread ?? 0}
                     min={0}
                     onChange={(value) => onUpdate({ spread: value })}
@@ -173,6 +179,7 @@ export function EffectRow({
                 <PropertyInput
                   label={axis.toUpperCase()}
                   ariaLabel={`Effect ${position} offset ${axis}`}
+                  labelTooltip={`${axis.toUpperCase()} offset`}
                   value={effect.offset?.[axis] ?? 0}
                   onChange={(value) =>
                     onUpdate({

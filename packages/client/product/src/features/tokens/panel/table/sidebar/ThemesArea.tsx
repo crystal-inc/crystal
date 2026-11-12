@@ -6,7 +6,7 @@ import {
   MoreHorizontal,
   Plus,
 } from '@repo/ui-kit/icons';
-import { ContextMenu } from '@repo/ui-kit/overlays';
+import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useTokensPanelView } from '@/features/editor/core/tokens';
 import { FolderRenameInput } from '../../../shared/components/FolderRenameInput';
@@ -154,18 +154,19 @@ export function ThemesArea({
                         <span className='truncate'>{group.name}</span>
                       </button>
                     </ContextMenu.Trigger>
-                    <button
-                      type='button'
-                      aria-label={`Add theme to ${group.name}`}
-                      title={`Add theme to ${group.name}`}
-                      className={SIDEBAR_ICON_BUTTON}
-                      onClick={() => {
-                        setOpen(group.id, true);
-                        createTheme(group.id);
-                      }}
-                    >
-                      <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
-                    </button>
+                    <Tooltip label={`Add theme to ${group.name}`}>
+                      <button
+                        type='button'
+                        aria-label={`Add theme to ${group.name}`}
+                        className={SIDEBAR_ICON_BUTTON}
+                        onClick={() => {
+                          setOpen(group.id, true);
+                          createTheme(group.id);
+                        }}
+                      >
+                        <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
+                      </button>
+                    </Tooltip>
                     <ContextMenu.ButtonTrigger
                       label={`More actions for ${group.name}`}
                       className={SIDEBAR_ICON_BUTTON}
@@ -256,11 +257,12 @@ export function ThemesArea({
                             <>
                               {' '}
                               <span className='sr-only'>(active)</span>
-                              <span
-                                aria-hidden='true'
-                                title='Active'
-                                className='ml-auto size-1.5 shrink-0 rounded-full bg-foreground'
-                              />
+                              <Tooltip text='Active'>
+                                <span
+                                  aria-hidden='true'
+                                  className='ml-auto size-1.5 shrink-0 rounded-full bg-foreground'
+                                />
+                              </Tooltip>
                             </>
                           ) : null}
                         </button>

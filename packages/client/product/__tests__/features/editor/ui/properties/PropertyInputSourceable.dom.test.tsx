@@ -229,8 +229,11 @@ describe('PropertyInput — sourceable delegation', () => {
     // Pill is present (rendered by PropertyInput over the idle value).
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: 'Token binding: Width' }).getAttribute('title'),
-      ).toContain('base');
+        screen.getByRole('button', {
+          name: 'Token binding: Width',
+          description: /base/,
+        }),
+      ).toBeTruthy();
     });
     // No `=` glyph alongside the pill — pure reference belongs to the pill only.
     expect(screen.queryByText('=')).toBeNull();
@@ -320,7 +323,12 @@ describe('PropertyInput — sourceable delegation', () => {
     // Bound, the pill is the field's one binding control and readout.
     expect(screen.getAllByRole('button', { name: 'Token binding: Opacity' })).toHaveLength(1);
     expect(binding.getAttribute('value')).toBe('card.opacity');
-    expect(binding.getAttribute('title')).toContain('card.opacity');
+    expect(
+      screen.getByRole('button', {
+        name: 'Token binding: Opacity',
+        description: /card\.opacity/,
+      }),
+    ).toBe(binding);
     expect(child.components.valueSources).toBeUndefined();
   });
 

@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { CurrentFrameSummary } from '../profilerReducers';
 
 /**
@@ -45,30 +46,33 @@ export function CurrentFramePanel({
       </div>
       <div className="mt-1 flex items-baseline gap-4">
         {/* HERO — the real render work this frame. THE jank signal; red over budget. */}
-        <span
-          className={`text-display font-bold tabular-nums ${overBudget ? 'text-red-400' : ''}`}
-          title="render() main-thread work this frame (sum of every pass) — THE value to watch; red when over the frame budget"
-        >
-          {renderMs !== null ? renderMs.toFixed(1) : unmeasured ? 'n/a' : '—'}
-          <span className="ml-0.5 text-title font-normal text-foreground-muted">
-            {unmeasured ? 'render — not measured on this host' : 'ms render'}
+        <Tooltip description="render() main-thread work this frame (sum of every pass) — THE value to watch; red when over the frame budget">
+          <span
+            className={`text-display font-bold tabular-nums ${overBudget ? 'text-red-400' : ''}`}
+          >
+            {renderMs !== null ? renderMs.toFixed(1) : unmeasured ? 'n/a' : '—'}
+            <span className="ml-0.5 text-title font-normal text-foreground-muted">
+              {unmeasured ? 'render — not measured on this host' : 'ms render'}
+            </span>
           </span>
-        </span>
+        </Tooltip>
         {/* Muted cadence. Large = idle gap (the loop slept) — informational, not jank. */}
-        <span
-          className="text-section-label tabular-nums text-foreground-muted"
-          title="wall-clock since the last frame. Render-on-demand sleeps when idle, so a large value is just an idle gap — NOT jank."
-        >
-          {summary ? summary.dtMs.toFixed(0) : '—'}
-          <span className="ml-0.5">ms since{idleGap ? ' · idle' : ''}</span>
-        </span>
-        <span
-          className="text-section-label tabular-nums text-foreground-muted"
-          title="render() wall-to-wall timer — counts the idle gap before a wake frame; not jank"
-        >
-          {summary?.totalFrameMs != null ? summary.totalFrameMs.toFixed(0) : '—'}
-          <span className="ml-0.5">ms wall</span>
-        </span>
+        <Tooltip description="wall-clock since the last frame. Render-on-demand sleeps when idle, so a large value is just an idle gap — NOT jank.">
+          <span
+            className="text-section-label tabular-nums text-foreground-muted"
+          >
+            {summary ? summary.dtMs.toFixed(0) : '—'}
+            <span className="ml-0.5">ms since{idleGap ? ' · idle' : ''}</span>
+          </span>
+        </Tooltip>
+        <Tooltip description="render() wall-to-wall timer — counts the idle gap before a wake frame; not jank">
+          <span
+            className="text-section-label tabular-nums text-foreground-muted"
+          >
+            {summary?.totalFrameMs != null ? summary.totalFrameMs.toFixed(0) : '—'}
+            <span className="ml-0.5">ms wall</span>
+          </span>
+        </Tooltip>
       </div>
       <div className="text-foreground-muted">
         dominant:{' '}

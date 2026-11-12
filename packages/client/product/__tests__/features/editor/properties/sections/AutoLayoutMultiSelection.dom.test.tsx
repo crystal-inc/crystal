@@ -163,15 +163,12 @@ describe('Auto Layout Properties multi-selection', () => {
     expect(sideInputs.map((input) => input.getAttribute('aria-label'))).toEqual(
       ['Padding left', 'Padding right', 'Padding top', 'Padding bottom'],
     );
-    expect(sideInputs[0]!.parentElement!.parentElement).toBe(
-      sideInputs[1]!.parentElement!.parentElement,
+    const [leftColumn, rightColumn, topColumn, bottomColumn] = sideInputs.map(
+      (input) => input.closest('[data-tooltip-field]')!.parentElement,
     );
-    expect(sideInputs[2]!.parentElement!.parentElement).toBe(
-      sideInputs[3]!.parentElement!.parentElement,
-    );
-    expect(sideInputs[0]!.parentElement!.parentElement).not.toBe(
-      sideInputs[2]!.parentElement!.parentElement,
-    );
+    expect(leftColumn).toBe(rightColumn);
+    expect(topColumn).toBe(bottomColumn);
+    expect(leftColumn).not.toBe(topColumn);
     expect(
       (screen.getByLabelText('Padding top') as HTMLInputElement).placeholder,
     ).toBe('Mixed');
@@ -446,7 +443,10 @@ describe('Auto Layout Properties multi-selection', () => {
       });
       expect(button.closest('fieldset[disabled]') !== null).toBe(hasLayout);
       if (hasLayout) {
-        expect(button.closest('fieldset')?.getAttribute('title')).toBe(
+        const descriptionId = button
+          .closest('fieldset')
+          ?.getAttribute('aria-describedby');
+        expect(document.getElementById(descriptionId ?? '')?.textContent).toBe(
           'Controlled by the main component',
         );
         for (const label of ['Gap', 'Padding left and right'])

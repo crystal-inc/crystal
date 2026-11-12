@@ -1,6 +1,8 @@
 {
   "name": "@repo/ui-kit",
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -21,6 +23,7 @@
     "./buttons/SectionAddButton": "./src/buttons/SectionAddButton.tsx",
     "./graphics/AspectPreview": "./src/graphics/AspectPreview.tsx",
     "./layout/Row": "./src/layout/Row.tsx",
+    "./layout/OverflowFadeText": "./src/layout/OverflowFadeText.tsx",
     "./layout/Section": "./src/layout/Section.tsx",
     "./inputs/ColorPicker": "./src/inputs/ColorPicker.tsx",
     "./inputs/HexInput": "./src/inputs/HexInput.tsx",

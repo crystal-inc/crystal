@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { FrameBudgetSplit } from '../profilerReducers';
 
 /** Colours for the budget bar's three buckets. */
@@ -36,30 +37,34 @@ export function BudgetBar({ label, split }: { label: string; split: FrameBudgetS
       <span className="w-14 shrink-0 text-foreground-muted">{label}</span>
       <div className="flex h-3 flex-1 overflow-hidden rounded bg-black/20">
         {measured && (
-          <div
-            title={`wasm-render ${split.wasmRenderMs!.toFixed(2)}ms`}
-            style={{ width: `${pct(split.wasmRenderMs!)}%`, backgroundColor: BUDGET_COLORS.wasm }}
-          />
+          <Tooltip description={`wasm-render ${split.wasmRenderMs!.toFixed(2)}ms`}>
+            <div
+              style={{ width: `${pct(split.wasmRenderMs!)}%`, backgroundColor: BUDGET_COLORS.wasm }}
+            />
+          </Tooltip>
         )}
-        <div
-          title={`ts-engine ${split.tsEngineMs.toFixed(2)}ms`}
-          style={{ width: `${pct(split.tsEngineMs)}%`, backgroundColor: BUDGET_COLORS.ts }}
-        />
-        <div
-          title={
+        <Tooltip description={`ts-engine ${split.tsEngineMs.toFixed(2)}ms`}>
+          <div
+            style={{ width: `${pct(split.tsEngineMs)}%`, backgroundColor: BUDGET_COLORS.ts }}
+          />
+        </Tooltip>
+        <Tooltip description={
             measured
               ? `browser/gap ${split.browserGapMs.toFixed(2)}ms`
               : `unattributed ${split.browserGapMs.toFixed(2)}ms — includes the renderer, which this host does not measure`
-          }
-          style={{ width: `${pct(split.browserGapMs)}%`, backgroundColor: BUDGET_COLORS.gap }}
-        />
+          }>
+          <div
+            style={{ width: `${pct(split.browserGapMs)}%`, backgroundColor: BUDGET_COLORS.gap }}
+          />
+        </Tooltip>
       </div>
-      <span
-        className="w-12 shrink-0 text-right tabular-nums text-foreground-muted"
-        title={intervalLabel(split)}
-      >
-        {total.toFixed(1)}
-      </span>
+      <Tooltip description={intervalLabel(split)}>
+        <span
+          className="w-12 shrink-0 text-right tabular-nums text-foreground-muted"
+        >
+          {total.toFixed(1)}
+        </span>
+      </Tooltip>
     </div>
   );
 }

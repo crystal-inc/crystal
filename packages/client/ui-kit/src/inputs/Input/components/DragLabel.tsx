@@ -25,15 +25,11 @@ export function DragLabel({ children, htmlFor, cursor }: DragLabelProps) {
     style: canScrub && cursor ? { cursor } : undefined,
   };
 
-  if (htmlFor !== undefined) {
-    return (
-      <label htmlFor={htmlFor} {...props}>
-        {children}
-      </label>
-    );
-  }
-
-  return (
+  return htmlFor === undefined ? (
     <span {...props}>{children}</span>
+  ) : (
+    <label htmlFor={htmlFor} {...props}>
+      {children}
+    </label>
   );
 }

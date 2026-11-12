@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useMemo, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { generateId } from '@repo/shared';
@@ -173,12 +174,12 @@ function SelectionColorsContent({
                         }}
                       />
                     </span>
-                    <span
-                      className='flex-1 truncate text-control text-foreground-secondary'
+                    <OverflowFadeText
                       title={entry.boundPath ?? label}
+                      className='flex-1 text-control text-foreground-secondary'
                     >
                       {label}
-                    </span>
+                    </OverflowFadeText>
                     {entry.paint.type === 'solid' &&
                       entry.occurrences.length > 0 && (
                         <button
@@ -198,6 +199,7 @@ function SelectionColorsContent({
                     <PropertyInput
                       value={Math.round(opacity * 100)}
                       ariaLabel={`Selection color ${label} opacity`}
+                      labelTooltip='Opacity'
                       suffix='%'
                       min={0}
                       max={100}
