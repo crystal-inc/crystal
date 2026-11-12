@@ -17,6 +17,7 @@ beforeEach(async () => {
   ({ doc, graph, cleanup } = await openEditorDoc('attach-test-program'));
   graph.addNode({ ...createTestNode('rect'), id: 'a' });
   graph.addNode({ ...createTestNode('ellipse'), id: 'b' });
+  graph.addNode({ ...createTestNode('text'), id: 't' });
   doc.undo.stopCapturing();
 });
 
@@ -49,6 +50,29 @@ describe('attachTestProgram', () => {
     expect(doc.programs.get(TIME_FILL_PROGRAM.id)).toBeUndefined();
     expect(graph.getNode('a')!.components.fills).toEqual(fillsBefore);
     expect(programFillsOf('b')).toEqual([]);
+  });
+
+  it('skips text layers: their paint lives in marks, not node-level fills', async () => {
+    const textFillsBefore = graph.getNode('t')!.components.fills;
+    const before = doc.undo.undoStackLength;
+    const result = await attachTestProgram({
+      doc,
+      graph,
+      nodeIds: ['a', 't'],
+    });
+
+    expect(result).toEqual({ ok: true, attached: 1 });
+    expect(programFillsOf('a')).toHaveLength(1);
+    expect(graph.getNode('t')!.components.fills).toEqual(textFillsBefore);
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+  });
+
+  it('refuses a selection of only text layers and writes nothing', async () => {
+    const before = doc.undo.undoStackLength;
+    const result = await attachTestProgram({ doc, graph, nodeIds: ['t'] });
+    expect(result.ok).toBe(false);
+    expect(doc.programs.get(TIME_FILL_PROGRAM.id)).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(before);
   });
 
   it('refuses an empty selection and writes nothing', async () => {

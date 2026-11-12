@@ -36,6 +36,26 @@ describe('buildProgramBenchScene', () => {
       );
       expect(fillUsers).toHaveLength(50);
       expect(effectUsers).toHaveLength(1);
+      // Nothing may silently degrade to a plain fill: every fill node's ONLY
+      // fill is the program paint, and the effect node's ONLY effect is the
+      // program effect.
+      const [effectNode] = effectUsers;
+      for (const node of nodes) {
+        if (node === effectNode) continue;
+        expect(node.components.fills?.fills.map((f) => f.paint.type)).toEqual([
+          'program',
+        ]);
+        expect(node.components.effects?.effects ?? []).toEqual([]);
+      }
+      expect(effectNode!.components.effects!.effects).toEqual([
+        {
+          type: 'program',
+          programId: TIME_EFFECT_PROGRAM.id,
+          inputs: {},
+          visible: true,
+          referenceId: expect.any(String),
+        },
+      ]);
       expect(doc.programs.list().map((def) => def.id)).toEqual(
         [TIME_EFFECT_PROGRAM.id, TIME_FILL_PROGRAM.id].sort(),
       );

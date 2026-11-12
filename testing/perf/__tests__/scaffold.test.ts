@@ -3,7 +3,7 @@ import { PERF_HARNESS_VERSION } from '../src/index';
 
 describe('perf harness scaffold', () => {
   it('exposes a version', () => {
-    expect(PERF_HARNESS_VERSION).toBe(1);
+    expect(PERF_HARNESS_VERSION).toBe(2);
   });
 
   it('runs in a DOM environment', () => {
