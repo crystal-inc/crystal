@@ -6,6 +6,7 @@ import {
   preflightSceneRasterizerRequest,
   type SceneRasterizerRequestV1,
 } from '@repo/renderer';
+import { programNotDrawnDiagnostic } from '@repo/renderer/render-core/channels/scenePrograms';
 import {
   collectLookImages,
   renderLocalLook,
@@ -734,4 +735,49 @@ it('a throwing request observer cannot change rendering', async () => {
       )
     ).ok,
   ).toBe(true);
+});
+
+it('carries the programs the look uses and reports each one the session could not draw', async () => {
+  const { rasterizer: inner, rasterize } = fakeRasterizer();
+  const rasterizer = {
+    rasterize: async (input: SceneRasterizerRequestV1) => {
+      const result = await inner.rasterize(input);
+      if (!result.ok) return result;
+      return {
+        ...result,
+        artifact: {
+          ...result.artifact,
+          diagnostics: [programNotDrawnDiagnostic('broken', 'error: 1: unknown identifier')],
+        },
+      };
+    },
+  };
+  const result = await renderLocalLook(
+    {
+      ...request('', ['card']),
+      crystal: `<Crystal version="1">
+  <Programs>
+    <Program id="broken" name="Broken" role="fill">
+      <Source>half4 main(float2 p) { return half4(oops); }</Source>
+    </Program>
+    <Program id="unused" name="Unused" role="fill">
+      <Source>half4 main(float2 p) { return half4(1); }</Source>
+    </Program>
+  </Programs>
+  <Page id="p1" name="Page">
+    <Rect id="card" x={0} y={0} w={20} h={20} fill={[{"paint":{"type":"program","programId":"broken","inputs":{}},"opacity":1,"visible":true}]} />
+  </Page>
+</Crystal>`,
+    },
+    { provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(sent.materialization.resources.programs?.map((program) => program.id)).toEqual(['broken']);
+  // The real rasterizer's own admission takes the request with its programs.
+  expect(preflightSceneRasterizerRequest(sent).ok).toBe(true);
+  expect(result.programsNotDrawn).toEqual([
+    { programId: 'broken', reason: 'error: 1: unknown identifier' },
+  ]);
+  expect(result.diagnostics).toEqual([]);
 });

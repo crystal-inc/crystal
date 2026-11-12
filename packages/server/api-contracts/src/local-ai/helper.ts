@@ -503,6 +503,18 @@ export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
         )
         .max(10_000),
       missingImages: z.array(z.string().max(512)).max(10_000),
+      /** Programs the editor's renderer refused; their usages draw nothing. Absent when none. */
+      programsNotDrawn: z
+        .array(
+          z
+            .object({
+              programId: z.string().min(1).max(512),
+              reason: z.string().max(500),
+            })
+            .strict(),
+        )
+        .max(256)
+        .optional(),
       diagnostics: z.array(EditorTextSchema).max(1000),
     })
     .strict(),
