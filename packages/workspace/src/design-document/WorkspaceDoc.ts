@@ -21,6 +21,7 @@ import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics'
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import { prepareYjsWorkspaceUpgrade } from '../migrations/prepareYjsWorkspaceUpgrade';
+import { WORKSPACE_SCHEMA_UPGRADE_ORIGIN } from '../migrations/schemaUpgradeOrigin';
 import {
   prepareCompactWorkspaceUpgrade,
   type PreparedCompactWorkspaceUpgrade,
@@ -2083,6 +2084,10 @@ export class WorkspaceDoc {
         const kind = this.hydrationKind();
         if (source === 'authoritative' && kind === 'fresh')
           throw new WorkspaceAuthoritativeStateEmptyError(this.workspaceId);
+        // The server may still hold the document at an older schema: run the
+        // same registered upgrade any opened copy gets, before today's schema
+        // checks, as a local write the outbox never publishes.
+        if (source === 'authoritative') this.upgradeHydratedYjsSchema();
         await this.initializeHydrated(source === 'seed' ? 'fresh' : kind);
         this.awaitingAuthority = false;
       } finally {
@@ -2233,13 +2238,7 @@ export class WorkspaceDoc {
     if (this.destroyed) return;
     // Historical shapes must be converted before today's root validators run.
     // Durable providers have already published before resolving whenSynced.
-    if (!this.persistence && !this.compactDoc) {
-      const upgrade = prepareYjsWorkspaceUpgrade(this.ydoc);
-      if (upgrade) {
-        Y.applyUpdate(this.ydoc, upgrade.update);
-        this.snapshotSchemaUpgraded = true;
-      }
-    }
+    if (!this.persistence) this.upgradeHydratedYjsSchema();
     const hydrationKind = this.hydrationKind();
     if (
       hydrationKind === 'fresh' &&
@@ -2249,6 +2248,20 @@ export class WorkspaceDoc {
       return;
     }
     await this.initializeHydrated(hydrationKind);
+  }
+
+  /**
+   * Upgrade a Yjs document holding state at an older schema in memory, under
+   * {@link WORKSPACE_SCHEMA_UPGRADE_ORIGIN}: untracked by history and skipped by
+   * the realtime outbox. Durable providers upgrade their stored copy themselves
+   * before resolving; the compact store upgrades its snapshot when it opens.
+   */
+  private upgradeHydratedYjsSchema(): void {
+    if (this.compactDoc) return;
+    const upgrade = prepareYjsWorkspaceUpgrade(this.ydoc);
+    if (!upgrade) return;
+    Y.applyUpdate(this.ydoc, upgrade.update, WORKSPACE_SCHEMA_UPGRADE_ORIGIN);
+    this.snapshotSchemaUpgraded = true;
   }
 
   /** `'fresh'` when the store holds nothing yet, else `'persisted'`. */
