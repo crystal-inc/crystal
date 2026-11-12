@@ -140,6 +140,7 @@ impl PendingPresentations {
                 presented_at_ms,
             }),
             ticket: None,
+            program_pointer_live: false,
         });
     }
 
@@ -1260,7 +1261,10 @@ fn handle(
             } else {
                 presentations.accept(reply, status, context.as_ref(), applied.identity_eligible());
             }
-            let _ = ack.send(status);
+            let _ = ack.send(super::messages::FrameCommitAck {
+                status,
+                program_pointer_live: state.program_pointer_live_visible() > 0,
+            });
             applied.visual_changed
         }
         #[cfg(all(debug_assertions, feature = "test-seams"))]

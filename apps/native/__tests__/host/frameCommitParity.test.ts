@@ -115,10 +115,12 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
     expect(decoded['status-only']).toEqual({
       status: -20,
       outcome: 'status-only',
+      programPointerLive: false,
     });
     expect(decoded['presented-safe-max']).toEqual({
       status: 0,
       outcome: 'presented',
+      programPointerLive: false,
       presented: {
         frameId: Number.MAX_SAFE_INTEGER,
         inputSeq: 7,
@@ -127,15 +129,42 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
         presentedAtMs: 118,
       },
     });
-    expect(decoded.superseded).toEqual({ status: 0, outcome: 'superseded' });
-    expect(decoded.unpainted).toEqual({ status: 0, outcome: 'unpainted' });
-    expect(decoded.unsupported).toEqual({ status: 0, outcome: 'unsupported' });
+    expect(decoded.superseded).toEqual({
+      status: 0,
+      outcome: 'superseded',
+      programPointerLive: false,
+    });
+    expect(decoded.unpainted).toEqual({
+      status: 0,
+      outcome: 'unpainted',
+      programPointerLive: false,
+    });
+    expect(decoded.unsupported).toEqual({
+      status: 0,
+      outcome: 'unsupported',
+      programPointerLive: false,
+    });
     expect(decoded['presented-unsafe-frame-id']).toBeNull();
     expect(decoded.pending).toEqual({
       status: 0,
       outcome: 'pending',
       ticket: 42,
+      programPointerLive: false,
     });
+    expect(decoded['pending-program-pointer-live']).toEqual({
+      status: 0,
+      outcome: 'pending',
+      ticket: 42,
+      programPointerLive: true,
+    });
+  });
+
+  it('rejects a reply carrying flag bits it does not know', () => {
+    const bytes = bytesFromHex(
+      rustPackedReplyFixture.cases.find((c) => c.name === 'pending')!.hex,
+    );
+    bytes[7] = 2;
+    expect(decodeFrameCommitReply(bytes)).toBeNull();
   });
 
   it('decodes the exact post-present visual identity independently of timestamps', () => {
@@ -154,6 +183,7 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
     expect(decodeFrameCommitReply(reply)).toEqual({
       status: 0,
       outcome: 'presented',
+      programPointerLive: false,
       presented: {
         frameId: 44,
         inputSeq: 7,

@@ -87,9 +87,13 @@ describe('program pointer tracking', () => {
     const graph = createStandaloneSceneGraph();
     let viewport = { x: 10, y: 20, scale: 2 };
     const state = testCanvasStateProvider(graph, {
+      getActivePageId: () => 'a',
       getViewport: () => viewport,
+      getSelection: () => nodeSelection(new Set<string>()),
+      getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
       subscribe: () => () => {},
     });
+    const publish = vi.fn();
     const presence: PresenceProvider = {
       getLocalPresence: () => null,
       setLocalPresence: () => {},
@@ -99,6 +103,7 @@ describe('program pointer tracking', () => {
       setSharedKey: () => {},
       getKeyedPresences: () => new Map(),
       subscribeKeyed: () => () => {},
+      publishLocalViewState: publish,
     };
     const pointer = new ProgramPointerTracker();
     const changed = vi.fn();
@@ -118,6 +123,7 @@ describe('program pointer tracking', () => {
       canvas,
       pointer,
       changed,
+      publish,
       off,
       setViewport: (v: typeof viewport) => {
         viewport = v;
@@ -178,5 +184,32 @@ describe('program pointer tracking', () => {
       new MouseEvent('pointermove', { clientX: 1, clientY: 1 }),
     );
     expect(changed).toHaveBeenCalledTimes(4);
+  });
+
+  it('shows collaborators the cursor gone as soon as the window blurs', () => {
+    const { canvas, publish, off } = wire();
+    canvas.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
+    );
+    expect(publish.mock.lastCall![0].cursor).toEqual({ x: 45, y: 90 });
+    window.dispatchEvent(new Event('blur'));
+    expect(publish.mock.lastCall![0].cursor).toBeNull();
+    off();
+  });
+
+  it('a cancelled pointer releases the button without moving the pointer or the cursor', () => {
+    const { canvas, changed, publish, sample, off } = wire();
+    canvas.dispatchEvent(
+      new MouseEvent('pointerdown', { clientX: 100, clientY: 200, buttons: 1 }),
+    );
+    expect(sample()).toEqual({ worldX: 45, worldY: 90, flags: 3 });
+    const published = publish.mock.calls.length;
+    canvas.dispatchEvent(
+      new MouseEvent('pointercancel', { clientX: 0, clientY: 0, buttons: 0 }),
+    );
+    expect(sample()).toEqual({ worldX: 45, worldY: 90, flags: 1 });
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledTimes(published);
+    off();
   });
 });
