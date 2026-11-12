@@ -5,6 +5,7 @@ import {
   agentTurnFailureNotice,
   GENERIC_DELIVERY_FAILURE,
 } from '@/features/ai-agent/domain/aiNotices';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import {
   captureAgentChatLaunch,
@@ -59,9 +60,7 @@ export async function chooseBehaviorRewriteModel(
     service.listModels(documentId),
     service.listSessions(documentId).catch(() => []),
   ]);
-  const available = catalog.models.filter(
-    (model) => model.availability === 'available',
-  );
+  const available = modelPickerChoices(catalog.models);
   const lastUsed = sessions[0]?.model.id;
   return (
     available.find((model) => model.id === lastUsed) ?? available[0] ?? null

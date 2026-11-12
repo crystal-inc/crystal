@@ -32,13 +32,7 @@ export function AiModelSelect({
   diagnostics?: readonly AgentAvailabilityDiagnostic[];
   allowedModelIds?: readonly string[];
 }) {
-  const selectable = modelPickerChoices(
-    models.filter(
-      (model) =>
-        model.availability === 'available' &&
-        (allowedModelIds === undefined || allowedModelIds.includes(model.id)),
-    ),
-  );
+  const selectable = modelPickerChoices(models, allowedModelIds);
   const toOption = (model: AgentModelSummary) => ({
     value: model.id,
     label: model.displayName,
