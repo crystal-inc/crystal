@@ -26,6 +26,10 @@ import type {
 } from '@repo/renderer/render-core/browserCandidateRuntime';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createScenePrograms,
+  type ScenePrograms,
+} from '@repo/renderer/render-core/channels/scenePrograms';
+import {
   createDetachedRenderCoreHostNative,
   createDetachedRenderCoreExportChannel,
   type DetachedRenderCoreHostNativeDependencies,
@@ -47,6 +51,14 @@ const identity = Object.freeze({
   buildId: `sha256:${'a'.repeat(64)}`,
   backend: 'metal-offscreen',
   colorProfile: 'srgb',
+});
+
+const WAVE = Object.freeze({
+  id: 'wave',
+  name: 'Wave',
+  role: 'fill' as const,
+  source: 'half4 main(float2 p) { return half4(1); }',
+  inputs: [],
 });
 
 const EMPTY_SOURCE = Object.freeze({
@@ -184,6 +196,9 @@ function setup(options: SetupOptions = {}) {
     whenReady: ReturnType<typeof vi.fn>;
     teardown: ReturnType<typeof vi.fn>;
   }> = [];
+  const scenePrograms: Array<
+    ScenePrograms & { readonly dispose: ReturnType<typeof vi.fn> }
+  > = [];
   const composer = {
     compose: vi.fn<DetachedPngComposer['compose']>(async () =>
       Object.freeze({
@@ -201,9 +216,10 @@ function setup(options: SetupOptions = {}) {
         return { sessionId: String(nextSession++), renderer: identity };
       case DETACHED_RENDERER_COMMANDS.destroySession:
         return { destroyed: true };
+      case DETACHED_RENDERER_COMMANDS.registerProgram:
+        return { status: 'registered', reason: null };
       case DETACHED_RENDERER_COMMANDS.registerFont:
       case DETACHED_RENDERER_COMMANDS.registerAssetRgba:
-      case DETACHED_RENDERER_COMMANDS.registerProgram:
       case DETACHED_RENDERER_COMMANDS.sealResources:
       case DETACHED_RENDERER_COMMANDS.resizeSurface:
       case DETACHED_RENDERER_COMMANDS.setViewport:
@@ -260,6 +276,12 @@ function setup(options: SetupOptions = {}) {
       return serializer;
     }),
     createExportChannel: createDetachedRenderCoreExportChannel,
+    createScenePrograms: vi.fn((definitions) => {
+      const programs = createScenePrograms(definitions);
+      const owned = { ...programs, dispose: vi.fn(() => programs.dispose()) };
+      scenePrograms.push(owned);
+      return owned;
+    }),
     createPngComposer: () => {
       if (options.composerError) throw options.composerError;
       if (options.composerUndefined)
@@ -293,6 +315,7 @@ function setup(options: SetupOptions = {}) {
     decoders,
     serializers,
     measurementCores,
+    scenePrograms,
     composer,
   };
 }
@@ -587,6 +610,89 @@ describe('createDetachedRenderCoreHostNative', () => {
     expect(programs.definitions.get('wave')).toEqual(wave);
     expect(view.getUint32(8, true)).toBe(programs.ids!.existingIdFor('wave'));
     await session.dispose();
+  });
+
+  it('reports a program render-core refused on the snapshot result', async () => {
+    const fakes = setup({
+      invoke: async (command, _args, fallback) =>
+        command === DETACHED_RENDERER_COMMANDS.registerProgram
+          ? { status: 'refused', reason: "error: unknown identifier 'x'" }
+          : fallback(),
+    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...registerInput(),
+      source: { ...EMPTY_SOURCE, listPrograms: () => [WAVE] },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    const applied = await session.readiness.applySnapshot({
+      selection: { rootIds: ['first'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+
+    expect(applied.diagnostics).toEqual([
+      {
+        kind: 'lossy-rendering',
+        feature: "program-not-drawn:wave:error: unknown identifier 'x'",
+        nodeId: null,
+      },
+    ]);
+    await session.dispose();
+  });
+
+  it('fails registerResources cleanly when program registration is rejected', async () => {
+    const fakes = setup({
+      invoke: async (command, _args, fallback) => {
+        if (command === DETACHED_RENDERER_COMMANDS.registerProgram) {
+          throw new Error('detached-renderer: host-dead');
+        }
+        return fallback();
+      },
+    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await expect(
+      session.readiness.registerResources({
+        ...registerInput(),
+        source: { ...EMPTY_SOURCE, listPrograms: () => [WAVE] },
+      }),
+    ).rejects.toThrow('detached-renderer: host-dead');
+
+    expect(fakes.scenePrograms).toHaveLength(1);
+    expect(fakes.scenePrograms[0]!.dispose).toHaveBeenCalledOnce();
+    expect(fakes.calls).toContainEqual([
+      DETACHED_RENDERER_COMMANDS.destroySession,
+      { sessionId: '1' },
+    ]);
+    expect(
+      fakes.calls.some(
+        ([command]) => command === DETACHED_RENDERER_COMMANDS.sealResources,
+      ),
+    ).toBe(false);
+    await session.dispose();
+    expect(fakes.scenePrograms[0]!.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a second registerResources without building programs again', async () => {
+    const ready = await readySession();
+    await expect(
+      ready.session.readiness.registerResources({
+        ...registerInput(),
+        source: { ...EMPTY_SOURCE, listPrograms: () => [WAVE] },
+      }),
+    ).rejects.toThrow('registerResources is only legal once');
+    expect(ready.scenePrograms).toHaveLength(1);
+    expect(ready.scenePrograms[0]!.dispose).not.toHaveBeenCalled();
+    await ready.session.dispose();
+    expect(ready.scenePrograms[0]!.dispose).toHaveBeenCalledOnce();
   });
 
   it('seals exactly once for a zero-resource scene before resize and BULK', async () => {

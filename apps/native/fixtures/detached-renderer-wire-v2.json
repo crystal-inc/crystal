@@ -118,6 +118,11 @@
       }
     },
     "responses": {
+      "programRegistered": { "status": "registered", "reason": null },
+      "programRefused": {
+        "status": "refused",
+        "reason": "error: unknown identifier 'undefinedName'"
+      },
       "createSession": {
         "sessionId": "72623859790382856",
         "renderer": {

@@ -383,9 +383,9 @@ describe('detached render-core host through Full readiness', () => {
       inputs: [],
     };
     const fakes = setup();
-    const registerProgram = vi.fn((bytes: Uint8Array) => {
+    const registerProgram = vi.fn<(bytes: Uint8Array) => number>(() => {
       fakes.order.push('register-program');
-      return new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
+      return 0;
     });
     Object.assign(fakes.core, { registerProgram });
     const session = await fakes.factory.createSession(
@@ -414,9 +414,106 @@ describe('detached render-core host through Full readiness', () => {
     const programs = vi.mocked(fakes.dependencies.createSerializer!).mock
       .calls[0]![3];
     expect(programs.definitions.get('wave')).toEqual(wave);
-    expect(programs.ids!.existingIdFor('wave')).toBe(
-      registerProgram.mock.results[0]!.value,
+    const payload = registerProgram.mock.calls[0]![0];
+    expect(
+      new DataView(payload.buffer, payload.byteOffset).getUint32(0, true),
+    ).toBe(programs.ids!.existingIdFor('wave'));
+    await session.dispose();
+  });
+
+  it('names every program the core refused, with the store reason, on the snapshot result', async () => {
+    const definition = (id: string) => ({
+      id,
+      name: id,
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [],
+    });
+    const fakes = setup();
+    const wireIds: number[] = [];
+    Object.assign(fakes.core, {
+      registerProgram: vi.fn((bytes: Uint8Array) => {
+        const wireId = new DataView(bytes.buffer, bytes.byteOffset).getUint32(
+          0,
+          true,
+        );
+        wireIds.push(wireId);
+        return wireIds.length === 1 ? 0 : 2;
+      }),
+      takeProgramDiagnostics: vi.fn(() => [
+        { wireId: 999, message: 'someone else' },
+        { wireId: wireIds.at(-1)!, message: "error: unknown identifier 'x'" },
+      ]),
+    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
     );
+    await session.readiness.registerResources({
+      ...REGISTER_INPUT,
+      source: {
+        ...EMPTY_SOURCE,
+        listPrograms: () => [definition('ok'), definition('bad')],
+      },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    const applied = await session.readiness.applySnapshot({
+      selection: { rootIds: ['first', 'second'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+
+    expect(applied.diagnostics).toEqual([
+      {
+        kind: 'lossy-rendering',
+        feature: "program-not-drawn:bad:error: unknown identifier 'x'",
+        nodeId: null,
+      },
+    ]);
+    await session.dispose();
+  });
+
+  it('names every program as not drawn on a core without a program channel', async () => {
+    const fakes = setup();
+    Object.assign(fakes.core, { registerProgram: undefined });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...REGISTER_INPUT,
+      source: {
+        ...EMPTY_SOURCE,
+        listPrograms: () => [
+          {
+            id: 'wave',
+            name: 'Wave',
+            role: 'fill' as const,
+            source: 'half4 main(float2 p) { return half4(1); }',
+            inputs: [],
+          },
+        ],
+      },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    const applied = await session.readiness.applySnapshot({
+      selection: { rootIds: ['first', 'second'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    expect(applied.diagnostics).toEqual([
+      {
+        kind: 'lossy-rendering',
+        feature: 'program-not-drawn:wave:this renderer cannot draw programs',
+        nodeId: null,
+      },
+    ]);
     await session.dispose();
   });
 

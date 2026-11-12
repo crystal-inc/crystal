@@ -126,6 +126,11 @@ pub(crate) enum Msg {
     UnregisterProgram {
         id: u32,
     },
+    /// Drains the program store's diagnostics as UTF-8 JSON,
+    /// `[{"wireId":n,"message":"…"}]` (`RenderState::take_program_diagnostics`).
+    TakeProgramDiagnostics {
+        reply: Reply<Vec<u8>>,
+    },
     RegisterFont {
         family_id: u32,
         face_id: u32,

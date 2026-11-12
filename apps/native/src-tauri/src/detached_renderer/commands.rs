@@ -2,7 +2,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::State;
 
-use super::registry::INVALID_PAYLOAD;
+use super::registry::{ProgramRegistration, INVALID_PAYLOAD};
 use super::wire::{
     parse_apply_deltas, parse_register_asset_rgba, parse_register_font, parse_register_program,
     parse_session_id,
@@ -233,11 +233,35 @@ pub(crate) async fn detached_renderer_register_asset_rgba(
     .map_err(|_| "detached-renderer: host-dead".to_owned())?
 }
 
+/// `{ status: "registered" | "refused", reason }` — `reason` says why
+/// render-core refused the definition, `null` once it is registered.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProgramRegistrationResponse {
+    status: &'static str,
+    reason: Option<String>,
+}
+
+impl From<ProgramRegistration> for ProgramRegistrationResponse {
+    fn from(registration: ProgramRegistration) -> Self {
+        match registration {
+            ProgramRegistration::Registered => Self {
+                status: "registered",
+                reason: None,
+            },
+            ProgramRegistration::Refused { reason } => Self {
+                status: "refused",
+                reason: Some(reason),
+            },
+        }
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn detached_renderer_register_program(
     state: State<'_, AppState>,
     request: Request<'_>,
-) -> Result<(), String> {
+) -> Result<ProgramRegistrationResponse, String> {
     let body = raw_body(&request)?;
     let (session_id, definition) = parse_register_program(body).map_err(str::to_owned)?;
     let registry = crate::detached_sessions_for_app_state(state.inner());
@@ -247,6 +271,7 @@ pub(crate) async fn detached_renderer_register_program(
     })
     .await
     .map_err(|_| "detached-renderer: host-dead".to_owned())?
+    .map(ProgramRegistrationResponse::from)
 }
 
 #[tauri::command]
@@ -483,6 +508,22 @@ mod tests {
             responses["destroySession"]
         );
         assert_eq!(serde_json::to_value(()).unwrap(), responses["unit"]);
+        assert_eq!(
+            serde_json::to_value(ProgramRegistrationResponse::from(
+                ProgramRegistration::Registered
+            ))
+            .unwrap(),
+            responses["programRegistered"]
+        );
+        assert_eq!(
+            serde_json::to_value(ProgramRegistrationResponse::from(
+                ProgramRegistration::Refused {
+                    reason: "error: unknown identifier 'undefinedName'".to_owned(),
+                }
+            ))
+            .unwrap(),
+            responses["programRefused"]
+        );
         assert_eq!(serde_json::json!(0), responses["applyDeltas"]);
         assert_eq!(
             serde_json::to_value(GeometryResponse {

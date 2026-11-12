@@ -566,6 +566,13 @@ impl RenderHost {
         self.send(Msg::UnregisterProgram { id })
     }
 
+    /// Drain the program diagnostics recorded so far (why a definition was
+    /// refused or failed to compile) as UTF-8 JSON,
+    /// `[{"wireId":n,"message":"…"}]`; a second call answers `[]`.
+    pub fn take_program_diagnostics(&self) -> Result<Vec<u8>, HostDead> {
+        self.request(|reply| Msg::TakeProgramDiagnostics { reply })
+    }
+
     pub fn register_font(
         &self,
         family_id: u32,

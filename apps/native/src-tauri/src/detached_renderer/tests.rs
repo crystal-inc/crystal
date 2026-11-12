@@ -1,5 +1,6 @@
 use super::registry::{
-    MAX_PROGRAM_DEFINITION_BYTES,
+    program_refusal_reason, ProgramRegistration, MAX_PROGRAM_DEFINITION_BYTES,
+    MAX_PROGRAM_REFUSAL_REASON_CHARS,
     DetachedHost, DetachedHostCancellation, DetachedRenderSessionRegistry, SessionPhase,
     ShutdownCoordinatorPhase, BACKGROUND_UNREADY, CANCELLED, HOST_DEAD, INVALID_PAYLOAD, LIMIT,
     RESOURCE_BUSY, SESSION_CAP, SHUTDOWN, UNKNOWN_SESSION,
@@ -99,6 +100,7 @@ struct FakeHost {
     registrations: Arc<AtomicUsize>,
     font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
     program_registrations: Arc<Mutex<Vec<Vec<u8>>>>,
+    refuse_programs: Arc<Mutex<Option<String>>>,
     registration_gate: Option<Arc<Gate>>,
     fail_registration: Arc<AtomicBool>,
     panic_registration_before: Arc<AtomicBool>,
@@ -165,15 +167,17 @@ impl DetachedHost for FakeHost {
         }
     }
 
-    fn register_program(&self, bytes: Vec<u8>) -> Result<(), String> {
+    fn register_program(&self, bytes: Vec<u8>) -> Result<ProgramRegistration, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.registrations.fetch_add(1, Ordering::SeqCst);
         lock(&self.program_registrations).push(bytes);
         if self.fail_registration.load(Ordering::SeqCst) {
-            Err(HOST_DEAD.to_owned())
-        } else {
-            Ok(())
+            return Err(HOST_DEAD.to_owned());
         }
+        Ok(match lock(&self.refuse_programs).clone() {
+            Some(reason) => ProgramRegistration::Refused { reason },
+            None => ProgramRegistration::Registered,
+        })
     }
 
     fn resize_surface(&self, _width: i32, _height: i32) -> Result<i32, String> {
@@ -274,6 +278,7 @@ struct FakeFacts {
     registrations: Arc<AtomicUsize>,
     font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
     program_registrations: Arc<Mutex<Vec<Vec<u8>>>>,
+    refuse_programs: Arc<Mutex<Option<String>>>,
     shutdowns: Arc<AtomicUsize>,
     barriers: Arc<AtomicUsize>,
     events: Arc<Mutex<Vec<String>>>,
@@ -309,6 +314,7 @@ impl FakeFacts {
             registrations: Arc::clone(&self.registrations),
             font_registrations: Arc::clone(&self.font_registrations),
             program_registrations: Arc::clone(&self.program_registrations),
+            refuse_programs: Arc::clone(&self.refuse_programs),
             registration_gate: lock(&self.registration_gate).clone(),
             fail_registration: Arc::clone(&self.fail_registration),
             panic_registration_before: Arc::clone(&self.panic_registration_before),
@@ -1745,9 +1751,12 @@ fn program_registration_forwards_the_definition_before_the_seal() {
     let (prepared, bytes) = registry
         .prepare_program_registration(id, &definition)
         .unwrap();
-    registry
-        .finish_program_registration(prepared, bytes)
-        .unwrap();
+    assert_eq!(
+        registry
+            .finish_program_registration(prepared, bytes)
+            .unwrap(),
+        ProgramRegistration::Registered
+    );
     assert_eq!(lock(&facts.program_registrations).as_slice(), &[definition]);
     {
         let session = registry.session(id).unwrap();
@@ -1825,4 +1834,42 @@ fn hex_bytes(value: &str) -> Vec<u8> {
         .step_by(2)
         .map(|at| u8::from_str_radix(&value[at..at + 2], 16).unwrap())
         .collect()
+}
+
+#[test]
+fn a_refused_program_is_reported_and_keeps_the_session_usable() {
+    let facts = Arc::new(FakeFacts::default());
+    *lock(&facts.refuse_programs) = Some("error: unknown identifier 'x'".to_owned());
+    let registry = registry(Arc::clone(&facts));
+    let id = registry.create_session().unwrap();
+    assert_eq!(
+        registry
+            .register_program(id, &program_definition(1, "a"))
+            .unwrap(),
+        ProgramRegistration::Refused {
+            reason: "error: unknown identifier 'x'".to_owned()
+        }
+    );
+    let session = registry.session(id).unwrap();
+    {
+        let state = lock(&session.state);
+        assert_eq!(state.phase, SessionPhase::Created);
+        assert_eq!(state.entry_count, 1);
+    }
+    registry.seal_resources(id).unwrap();
+}
+
+#[test]
+fn the_refusal_reason_is_the_latest_store_message_for_that_wire_id_bounded() {
+    let json = br#"[{"wireId":1,"message":"old"},{"wireId":2,"message":"other"},{"wireId":1,"message":"new"}]"#;
+    assert_eq!(program_refusal_reason(json, Some(1)), "new");
+    let fallback = "render-core refused the definition";
+    assert_eq!(program_refusal_reason(json, Some(3)), fallback);
+    assert_eq!(program_refusal_reason(b"not json", Some(1)), fallback);
+    assert_eq!(program_refusal_reason(json, None), fallback);
+    let long = format!(r#"[{{"wireId":1,"message":"{}"}}]"#, "e".repeat(2_000));
+    assert_eq!(
+        program_refusal_reason(long.as_bytes(), Some(1)).chars().count(),
+        MAX_PROGRAM_REFUSAL_REASON_CHARS
+    );
 }

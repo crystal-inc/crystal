@@ -17,6 +17,42 @@ const MAX_VIEWPORT_WORLD_DIMENSION: f32 = 1_048_576.0;
 /// store stays the one place a definition's CONTENT is refused; this only
 /// bounds what a session may copy before reaching it.
 pub(crate) const MAX_PROGRAM_DEFINITION_BYTES: usize = 64 * 1024;
+/// The longest refusal reason a session reports for one program, in chars.
+pub(crate) const MAX_PROGRAM_REFUSAL_REASON_CHARS: usize = 500;
+
+/// What render-core did with one program definition. A refused definition is
+/// not a session failure: its usages draw nothing, and the reason is reported
+/// so the look can say why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ProgramRegistration {
+    Registered,
+    Refused { reason: String },
+}
+
+/// The reason render-core's store recorded for `wire_id`, from its diagnostics
+/// JSON (`[{"wireId":n,"message":"…"}]`): the latest entry for that wire id,
+/// bounded, or a generic reason when the store recorded none.
+pub(crate) fn program_refusal_reason(diagnostics: &[u8], wire_id: Option<u32>) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Diagnostic {
+        wire_id: u32,
+        message: String,
+    }
+    let message = serde_json::from_slice::<Vec<Diagnostic>>(diagnostics)
+        .ok()
+        .and_then(|entries| {
+            entries
+                .into_iter()
+                .rev()
+                .find(|entry| Some(entry.wire_id) == wire_id)
+                .map(|entry| entry.message)
+        })
+        .filter(|message| !message.trim().is_empty())
+        .unwrap_or_else(|| "render-core refused the definition".to_owned());
+    message.chars().take(MAX_PROGRAM_REFUSAL_REASON_CHARS).collect()
+}
+
 pub(crate) const SESSION_CAP: &str = "detached-renderer: session-cap";
 pub(crate) const SHUTDOWN: &str = "detached-renderer: shutdown";
 pub(crate) const UNKNOWN_SESSION: &str = "detached-renderer: unknown-session";
@@ -61,8 +97,8 @@ pub(crate) trait DetachedHost: Send + 'static {
         height: u32,
     ) -> Result<(), String>;
     /// Register one program definition (already decoded by admission). A
-    /// definition the store refuses is not an error: its usages draw nothing.
-    fn register_program(&self, bytes: Vec<u8>) -> Result<(), String>;
+    /// definition the store refuses is not an error: it answers `Refused`.
+    fn register_program(&self, bytes: Vec<u8>) -> Result<ProgramRegistration, String>;
     fn resize_surface(&self, width: i32, height: i32) -> Result<i32, String>;
     #[allow(clippy::too_many_arguments)]
     fn set_viewport(
@@ -159,10 +195,18 @@ impl DetachedHost for RenderHost {
         ))
     }
 
-    fn register_program(&self, bytes: Vec<u8>) -> Result<(), String> {
-        // The `REGISTER_PROGRAM_*` status is a diagnostic on render-core's
-        // store; a refused definition leaves its usages undrawn, as on the web.
-        host_dead(RenderHost::register_program(self, bytes)).map(|_status| ())
+    fn register_program(&self, bytes: Vec<u8>) -> Result<ProgramRegistration, String> {
+        let wire_id = render_core::render::programs::program_definition_wire_id(&bytes);
+        let status = host_dead(RenderHost::register_program(self, bytes))?;
+        if status == render_core::render::programs::REGISTER_PROGRAM_OK {
+            return Ok(ProgramRegistration::Registered);
+        }
+        // The store recorded why; this session's host is its own, so draining
+        // its diagnostics takes nothing from another reader.
+        let diagnostics = host_dead(RenderHost::take_program_diagnostics(self))?;
+        Ok(ProgramRegistration::Refused {
+            reason: program_refusal_reason(&diagnostics, wire_id),
+        })
     }
 
     fn resize_surface(&self, width: i32, height: i32) -> Result<i32, String> {
@@ -1368,19 +1412,27 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         &self,
         mut prepared: PreparedResourceRegistration<H>,
         bytes: Vec<u8>,
-    ) -> Result<(), String> {
+    ) -> Result<ProgramRegistration, String> {
         let PreparedResourceMetadata::Program = prepared.metadata else {
             return Err(INVALID_PAYLOAD.to_owned());
         };
         prepared.mark_host_attempted();
-        let result = Self::with_host(&prepared.session, |host| host.register_program(bytes));
+        let mut outcome = None;
+        let result = Self::with_host(&prepared.session, |host| {
+            host.register_program(bytes)
+                .map(|registration| outcome = Some(registration))
+        });
         let result = Self::finish_resource(&prepared.session, prepared.token, result);
         prepared.disarm();
-        result
+        result.map(|()| outcome.unwrap_or(ProgramRegistration::Registered))
     }
 
     #[cfg(test)]
-    pub(crate) fn register_program(&self, session_id: u64, bytes: &[u8]) -> Result<(), String> {
+    pub(crate) fn register_program(
+        &self,
+        session_id: u64,
+        bytes: &[u8],
+    ) -> Result<ProgramRegistration, String> {
         let (prepared, bytes) = self.prepare_program_registration(session_id, bytes)?;
         self.finish_program_registration(prepared, bytes)
     }
