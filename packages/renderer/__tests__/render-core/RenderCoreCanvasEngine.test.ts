@@ -2398,6 +2398,7 @@ describe('RenderCoreCanvasEngine', () => {
         programCompiles: 0,
         programEffectBakes: 0,
         programEffectDensityReductions: 0,
+        programPointerLiveVisible: 0,
         imageUploads: 0,
         blankVisibleTiles: 0,
         blitStretchMilli: 1000,
@@ -4539,4 +4540,79 @@ it('restores an image-backed animation and its live instance after context loss'
     registerClip.mockRestore();
     registerImage.mockRestore();
   }
+});
+
+describe('program pointer', () => {
+  /** A settled engine over a core that records the program pointer it is sent. */
+  function mounted(live: { value: boolean }) {
+    const { core, calls } = recordingCore();
+    const pointers: Array<[number, number, number]> = [];
+    core.setProgramPointer = (x, y, flags) => pointers.push([x, y, flags]);
+    core.programPointerLive = () => live.value;
+    const sp = makeStateProvider(seedGraph());
+    const canvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    expect(rafQueue).toHaveLength(0);
+    calls.length = 0;
+    pointers.length = 0;
+    const move = (clientX: number, clientY: number, buttons = 0) =>
+      canvas.dispatchEvent(
+        new MouseEvent('pointermove', { clientX, clientY, buttons }),
+      );
+    return { engine, calls, pointers, sp, canvas, move };
+  }
+
+  it('pointer is published in world space after pan/zoom', () => {
+    const { engine, pointers, sp, move } = mounted({ value: true });
+    sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
+    engine.markDirty();
+    flushFrames(1);
+    move(100, 200);
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([125, 62.5, 1]);
+    // A pan under the still pointer moves it in world space.
+    sp.provider.setViewport({ x: 50, y: 75, scale: 2 });
+    engine.markDirty();
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([25, 62.5, 1]);
+    // An unchanged pointer is not sent again.
+    const sent = pointers.length;
+    engine.markDirty();
+    flushFrames(1);
+    expect(pointers).toHaveLength(sent);
+    engine.destroy();
+  });
+
+  it('pointer leave publishes absent', () => {
+    const { engine, pointers, canvas, move } = mounted({ value: true });
+    move(100, 200, 1);
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([100, 200, 3]);
+    canvas.dispatchEvent(new MouseEvent('pointerleave'));
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([0, 0, 0]);
+    engine.destroy();
+  });
+
+  it('a pointer move wakes the loop while a pointer-reading program is on screen', () => {
+    const { engine, calls, move } = mounted({ value: true });
+    move(100, 200);
+    expect(rafQueue).toHaveLength(1);
+    flushFrames(1);
+    expect(calls.filter((c) => c.kind === 'render')).toHaveLength(1);
+    engine.destroy();
+  });
+
+  it('pointer moves without visible live programs schedule no frames', () => {
+    const { engine, calls, pointers, move } = mounted({ value: false });
+    for (let i = 0; i < 10; i++) move(100 + i, 200 + i);
+    expect(rafQueue).toHaveLength(0);
+    flushFrames(3);
+    expect(calls.filter((c) => c.kind === 'render')).toHaveLength(0);
+    expect(pointers).toHaveLength(0);
+    engine.destroy();
+  });
 });

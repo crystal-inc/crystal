@@ -24,6 +24,7 @@ export const FRAME_RECORD = {
   CLEAN_MODIFIERS: 8,
   SET_MODIFIER_GROUP: 9,
   UPDATE_MODIFIER_GROUP: 10,
+  SET_PROGRAM_POINTER: 11,
 } as const;
 
 export const FRAME_ERROR = {
@@ -159,6 +160,24 @@ export function idF32Body(id: number, values: readonly number[]): Uint8Array {
   return out;
 }
 
+/**
+ * `SET_PROGRAM_POINTER` body: `f32 worldX | f32 worldY | u32 flags` (bit 0 a
+ * pointer is over the canvas, bit 1 the primary button is held). The Rust
+ * decoder is `native_api/frame_commit.rs` (`TAG_SET_PROGRAM_POINTER`).
+ */
+export function programPointerBody(
+  worldX: number,
+  worldY: number,
+  flags: number,
+): Uint8Array {
+  const out = new Uint8Array(12);
+  const view = new DataView(out.buffer);
+  view.setFloat32(0, worldX, true);
+  view.setFloat32(4, worldY, true);
+  view.setUint32(8, flags >>> 0, true);
+  return out;
+}
+
 export function u32Body(values: readonly number[]): Uint8Array {
   const out = new Uint8Array(values.length * 4);
   const view = new DataView(out.buffer);
@@ -241,6 +260,7 @@ const STATE_RECORD_TAGS = new Set<number>([
   FRAME_RECORD.CLEAN_MODIFIERS,
   FRAME_RECORD.SET_MODIFIER_GROUP,
   FRAME_RECORD.UPDATE_MODIFIER_GROUP,
+  FRAME_RECORD.SET_PROGRAM_POINTER,
 ]);
 
 function decodeOwnedFrame(bytes: Uint8Array): DecodedNativeFrame {
@@ -442,6 +462,7 @@ export function mergeStateFrameCommits(
       case FRAME_RECORD.SET_VIEWPORT:
       case FRAME_RECORD.SET_CHROME:
       case FRAME_RECORD.SET_BACKGROUND:
+      case FRAME_RECORD.SET_PROGRAM_POINTER:
         globals.set(record.tag, record);
         break;
       case FRAME_RECORD.CLEAN_MODIFIERS:
@@ -462,6 +483,7 @@ export function mergeStateFrameCommits(
     FRAME_RECORD.SET_VIEWPORT,
     FRAME_RECORD.SET_CHROME,
     FRAME_RECORD.SET_BACKGROUND,
+    FRAME_RECORD.SET_PROGRAM_POINTER,
   ]) {
     const record = globals.get(tag);
     if (record) records.push(record);

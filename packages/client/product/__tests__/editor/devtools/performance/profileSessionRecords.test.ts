@@ -60,6 +60,7 @@ function populatedSnapshot(): FrameMetricsSnapshot {
     programCompiles: 0,
     programEffectBakes: 0,
     programEffectDensityReductions: 0,
+    programPointerLiveVisible: 0,
     imageUploads: 13,
     blankVisibleTiles: 99,
     blitStretchMilli: 1_400,

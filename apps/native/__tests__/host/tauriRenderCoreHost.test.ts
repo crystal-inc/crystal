@@ -53,6 +53,7 @@ const FRAME_RECORD = {
   CLEAN_MODIFIERS: 8,
   SET_MODIFIER_GROUP: 9,
   UPDATE_MODIFIER_GROUP: 10,
+  SET_PROGRAM_POINTER: 11,
 } as const;
 
 interface DecodedRecord {
@@ -269,6 +270,24 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     expect(second).toHaveLength(1);
     expect(second[0]?.tag).toBe(FRAME_RECORD.UPDATE_MODIFIER_GROUP);
     expect(f32s(second[0]!)).toEqual([8, 9]);
+  });
+
+  it('carries the program pointer in the frame as world x, y and flags', () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
+    const host = make(invoke);
+    host.setProgramPointer?.(12.5, -3, 3);
+    host.render(0, 16);
+    const [record] = theFrame(invoke);
+    expect(record?.tag).toBe(FRAME_RECORD.SET_PROGRAM_POINTER);
+    expect(record?.body.byteLength).toBe(12);
+    const view = new DataView(
+      record!.body.buffer,
+      record!.body.byteOffset,
+      record!.body.byteLength,
+    );
+    expect(view.getFloat32(0, true)).toBe(12.5);
+    expect(view.getFloat32(4, true)).toBe(-3);
+    expect(view.getUint32(8, true)).toBe(3);
   });
 
   it('carries the delta buffer through the frame verbatim', () => {

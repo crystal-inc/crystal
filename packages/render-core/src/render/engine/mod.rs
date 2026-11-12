@@ -566,10 +566,19 @@ pub struct RenderState {
     program_clock_epoch_ms: Option<f64>,
     /// `time` of the current logical frame (every tile of it reads this one).
     program_time_s: f32,
-    /// Live program nodes on screen at the start of the current logical frame
-    /// (see `program_live_visible` in `crate::metrics`). Non-zero keeps
+    /// Animating program nodes on screen at the start of the current logical
+    /// frame (see `program_live_visible` in `crate::metrics`). Non-zero keeps
     /// `needs_animation_frame` true.
     program_live_visible: u32,
+    /// Pointer-reading program nodes on screen at the start of the current
+    /// logical frame (see `program_pointer_live_visible` in `crate::metrics`).
+    /// Non-zero makes a pointer change ask for a frame.
+    program_pointer_live_visible: u32,
+    /// The pointer as the host last published it (`set_program_pointer`).
+    program_pointer_input: crate::render::programs::ProgramPointer,
+    /// The pointer the current logical frame samples, and the one the frame
+    /// before it sampled: every tile of a frame reads this one pair.
+    program_pointer_frame: crate::render::programs::ProgramPointerFrame,
     /// `ProgramStore::compile_count` the last frame reported, so each frame
     /// reports only the compiles since.
     program_compiles_reported: u64,
@@ -765,6 +774,9 @@ impl RenderState {
             program_clock_epoch_ms: None,
             program_time_s: 0.0,
             program_live_visible: 0,
+            program_pointer_live_visible: 0,
+            program_pointer_input: crate::render::programs::ProgramPointer::default(),
+            program_pointer_frame: crate::render::programs::ProgramPointerFrame::default(),
             program_compiles_reported: 0,
             program_effect_stamps: std::collections::HashMap::new(),
             program_effect_epoch: 0,
