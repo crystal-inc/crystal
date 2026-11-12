@@ -344,6 +344,44 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     expect(invoke.mock.calls.length).toBe(calls);
   });
 
+  /** A status-only frame reply carrying the pointer-live flag. */
+  const pointerReply = (live: boolean) => {
+    const out = new Uint8Array(52);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x3150464e, true);
+    view.setUint16(4, 1, true);
+    view.setUint8(6, 0);
+    view.setUint8(7, live ? 1 : 0);
+    return out;
+  };
+
+  it('a program definition change keeps pointer liveness awake until a later frame replies', async () => {
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockImplementation(async (cmd) =>
+        cmd === 'frame_commit' ? pointerReply(false) : 0,
+      );
+    const host = make(invoke);
+    host.setProgramPointer?.(1, 1, 1);
+    host.render(0, 16);
+    await flush();
+    expect(host.programPointerLive?.()).toBe(false);
+
+    host.registerProgram!(new Uint8Array([3, 0, 0, 0]));
+    expect(host.programPointerLive?.()).toBe(true);
+    host.setProgramPointer?.(1, 1, 1);
+    host.render(0, 16);
+    await flush();
+    expect(host.programPointerLive?.()).toBe(false);
+
+    host.unregisterProgram!(3);
+    expect(host.programPointerLive?.()).toBe(true);
+    host.setProgramPointer?.(1, 1, 1);
+    host.render(0, 16);
+    await flush();
+    expect(host.programPointerLive?.()).toBe(false);
+  });
+
   it('carries the delta buffer through the frame verbatim', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const host = make(invoke);
@@ -2176,9 +2214,9 @@ describe('tauriRenderCoreHost program definitions', () => {
     expect(calls.find((c) => c.command === 'register_program')!.args).toEqual(
       payload,
     );
-    expect(
-      calls.find((c) => c.command === 'unregister_program')!.args,
-    ).toEqual({ id: 3 });
+    expect(calls.find((c) => c.command === 'unregister_program')!.args).toEqual(
+      { id: 3 },
+    );
     host.teardown();
   });
 });
