@@ -72,12 +72,14 @@ pub struct ProgramFillUse<'a> {
     pub factor: f32,
 }
 
-/// A node's subtree baked for its program effects: the image covers the
-/// node's box at `density` image pixels per node-local unit, from (0, 0).
+/// A node's subtree baked for its program effects: the image covers what the
+/// node paints, from node-local `origin`, at `density` image pixels per
+/// node-local unit.
 #[derive(Clone)]
 pub struct EffectContent {
     pub image: Image,
     pub density: f32,
+    pub origin: [f32; 2],
 }
 
 /// The program effects of one node about to be drawn, in stack order.
@@ -114,6 +116,58 @@ impl EffectBakeKey {
             occurrence,
             world: bits,
             density: density.to_bits(),
+        }
+    }
+}
+
+/// Content bakes made on demand for occurrences the frame pre-pass does not
+/// bake (component-instance occurrences, mostly), kept across renders while
+/// nothing in the scene was re-projected and the logical frame is the same
+/// — `token` names that — so a retry, a pan or the next tile reuses them.
+/// Bounded by [`MAX_OCCURRENCE_BAKE_BYTES`]: past it the store starts over.
+#[derive(Default)]
+pub struct OccurrenceBakes {
+    token: (u64, u64),
+    entries: HashMap<EffectBakeKey, EffectContent>,
+    bytes: usize,
+}
+
+/// Most bytes [`OccurrenceBakes`] holds.
+pub const MAX_OCCURRENCE_BAKE_BYTES: usize = 256 << 20;
+
+impl OccurrenceBakes {
+    /// Forget everything unless `token` (projection epoch, logical frame) is
+    /// the one the bakes were made under.
+    pub fn validate(&mut self, token: (u64, u64)) {
+        if self.token != token {
+            self.clear();
+            self.token = token;
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
+
+    /// Bytes held (for the VRAM budget).
+    pub fn byte_usage(&self) -> usize {
+        self.bytes
+    }
+
+    fn get(&self, key: &EffectBakeKey) -> Option<EffectContent> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: EffectBakeKey, content: EffectContent) {
+        let bytes = (content.image.width() as usize) * (content.image.height() as usize) * 4;
+        if self.bytes.saturating_add(bytes) > MAX_OCCURRENCE_BAKE_BYTES {
+            self.clear();
+        }
+        self.bytes = self.bytes.saturating_add(bytes);
+        if let Some(old) = self.entries.insert(key, content) {
+            let old_bytes = (old.image.width() as usize) * (old.image.height() as usize) * 4;
+            self.bytes = self.bytes.saturating_sub(old_bytes);
         }
     }
 }
@@ -155,6 +209,16 @@ pub trait ProgramProvider {
 
     /// Keep a bake for the rest of this paint.
     fn remember_effect_content(&self, _key: EffectBakeKey, _content: EffectContent) {}
+
+    /// Whether one more on-demand bake of `bytes` fits this paint's budget
+    /// (counted when it does).
+    fn admit_on_demand_bake(&self, _bytes: usize) -> bool {
+        true
+    }
+
+    /// An occurrence drawn without its effect for want of budget: its world
+    /// region is painted again on a later frame.
+    fn defer_effect(&self, _world_region: skia_safe::Rect) {}
 }
 
 /// Draws no program (tests, and paths that do not render programs yet).
@@ -175,9 +239,15 @@ pub struct LivePrograms<'a> {
     frame: ProgramFrame,
     /// What the frame's pre-pass baked, by node id.
     baked: Option<&'a HashMap<u32, EffectContent>>,
-    /// Bakes made on demand during this paint (instance occurrences, nodes the
-    /// pre-pass did not reach), so every tile of one occurrence reuses one.
-    on_demand: RefCell<HashMap<EffectBakeKey, EffectContent>>,
+    /// Bakes made on demand (instance occurrences, nodes the pre-pass did not
+    /// reach), so every tile of one occurrence reuses one: the engine's
+    /// cross-render store, or one local to this paint.
+    occurrences: Option<&'a RefCell<OccurrenceBakes>>,
+    local_occurrences: RefCell<OccurrenceBakes>,
+    /// On-demand bakes admitted this paint, and their bytes.
+    on_demand_spent: std::cell::Cell<(u32, usize)>,
+    /// World regions drawn without their effect for want of budget.
+    deferred: RefCell<Vec<skia_safe::Rect>>,
 }
 
 impl<'a> LivePrograms<'a> {
@@ -186,8 +256,27 @@ impl<'a> LivePrograms<'a> {
             store: RefCell::new(store),
             frame,
             baked: None,
-            on_demand: RefCell::new(HashMap::new()),
+            occurrences: None,
+            local_occurrences: RefCell::new(OccurrenceBakes::default()),
+            on_demand_spent: std::cell::Cell::new((0, 0)),
+            deferred: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Keep on-demand bakes in `store` (the caller validates its token).
+    pub fn with_occurrence_bakes(mut self, store: &'a RefCell<OccurrenceBakes>) -> Self {
+        self.occurrences = Some(store);
+        self
+    }
+
+    fn occurrence_store(&self) -> &RefCell<OccurrenceBakes> {
+        self.occurrences.unwrap_or(&self.local_occurrences)
+    }
+
+    /// The world regions this paint drew without their effect for want of
+    /// on-demand budget; the caller repaints them on a later frame.
+    pub fn take_deferred_effect_regions(&self) -> Vec<skia_safe::Rect> {
+        std::mem::take(&mut self.deferred.borrow_mut())
     }
 
     /// Answer `baked_effect_content` from the frame's pre-pass.
@@ -264,11 +353,26 @@ impl ProgramProvider for LivePrograms<'_> {
     }
 
     fn cached_effect_content(&self, key: &EffectBakeKey) -> Option<EffectContent> {
-        self.on_demand.borrow().get(key).cloned()
+        self.occurrence_store().borrow().get(key)
     }
 
     fn remember_effect_content(&self, key: EffectBakeKey, content: EffectContent) {
-        self.on_demand.borrow_mut().insert(key, content);
+        self.occurrence_store().borrow_mut().insert(key, content);
+    }
+
+    fn admit_on_demand_bake(&self, bytes: usize) -> bool {
+        let (count, spent) = self.on_demand_spent.get();
+        let admitted = count < super::MAX_ON_DEMAND_EFFECT_BAKES
+            && spent.saturating_add(bytes) <= super::MAX_ON_DEMAND_EFFECT_BAKE_BYTES;
+        if admitted {
+            self.on_demand_spent
+                .set((count + 1, spent.saturating_add(bytes)));
+        }
+        admitted
+    }
+
+    fn defer_effect(&self, world_region: skia_safe::Rect) {
+        self.deferred.borrow_mut().push(world_region);
     }
 }
 

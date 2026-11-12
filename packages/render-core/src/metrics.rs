@@ -291,6 +291,11 @@ pub struct FrameMetrics {
     /// Program EFFECT shaders built into tiles this frame (the effect equivalent of
     /// `effect_rebakes`). Bumped by the program effect paint path.
     pub program_effect_bakes: u32,
+    /// Program-effect bakes made at a LOWER density than the pixels they feed,
+    /// because the full density would pass the device's texture side or the
+    /// per-bake pixel budget (the output is softer than the canvas there).
+    /// Not on the packed wire yet.
+    pub program_effect_density_reductions: u32,
 }
 
 impl FrameMetrics {
@@ -462,6 +467,7 @@ thread_local! {
         program_live_visible: 0,
         program_compiles: 0,
         program_effect_bakes: 0,
+        program_effect_density_reductions: 0,
     }) };
 }
 
@@ -673,6 +679,13 @@ pub fn bump_effect_rebakes(n: u32) {
 /// reach the bake closure, so it isn't counted).
 pub fn bump_instance_rebakes() {
     with_metrics(|m| m.instance_rebakes = m.instance_rebakes.saturating_add(1));
+}
+
+/// Count one program-effect bake made at a reduced density.
+pub fn bump_program_effect_density_reductions() {
+    with_metrics(|m| {
+        m.program_effect_density_reductions = m.program_effect_density_reductions.saturating_add(1)
+    });
 }
 
 /// Add one program effect shader built into a tile to `program_effect_bakes`.

@@ -492,3 +492,33 @@ fn a_nested_promoted_variant_inside_an_off_screen_outer_source_animates() {
     ]);
     assert_instance_animates(state, 150, 150);
 }
+
+#[test]
+fn a_nested_promoted_variant_behind_a_large_outer_source_animates() {
+    // As above, but the outer variant's source holds over 10 000 other nodes
+    // beside the nested instance: reaching the inner snapshot must not depend
+    // on how much else the outer variant contains.
+    let mut nodes = vec![
+        frame(30, (6000.0, 6000.0, 100.0, 100.0)),
+        Node {
+            parent: 30,
+            ..node(31, (0.0, 0.0, 100.0, 100.0), LIVE)
+        },
+        frame(10, (5000.0, 5000.0, 100.0, 100.0)),
+        Node {
+            parent: 10,
+            ..instance(12, (0.0, 0.0, 100.0, 100.0), 30)
+        },
+    ];
+    for i in 0..10_100u32 {
+        nodes.push(Node {
+            parent: 10,
+            program: None,
+            ..frame(1_000 + i, (200.0, 200.0, 1.0, 1.0))
+        });
+    }
+    nodes.push(instance(40, (600.0, 100.0, 100.0, 20.0), 30));
+    nodes.push(instance(41, (3200.0, 3000.0, 100.0, 100.0), 30));
+    nodes.push(instance(20, (100.0, 100.0, 100.0, 100.0), 10));
+    assert_instance_animates(scene(&nodes), 150, 150);
+}

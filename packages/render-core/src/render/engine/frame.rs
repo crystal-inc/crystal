@@ -186,13 +186,21 @@ fn repaint_live_programs(
     // A program effect samples its whole subtree, so a live program anywhere
     // under it changes the effect's entire output: the effect's node is live
     // too — its bake is redone this frame and all of its tiles repaint.
+    // A host's CONTENT is live only when a live program is drawn inside it — a
+    // descendant, the host's own fills, or an override record. A host live
+    // through its own effect alone re-runs that effect over its cached content
+    // (its tiles still repaint below) and is not baked again.
     let mut live_hosts = std::collections::HashSet::new();
     for &user in &users {
-        live_hosts.extend(super::program_effects::effect_hosts_at_or_above(
-            state, user,
-        ));
+        for host in super::program_effects::effect_hosts_at_or_above(state, user) {
+            if host != user || super::program_effects::content_draws_live_program(state, host) {
+                live_hosts.insert(host);
+            }
+        }
     }
     users.extend(live_hosts.iter().copied());
+    users.sort_unstable();
+    users.dedup();
     let roots = super::delta::dependent_variant_roots(
         &state.pool,
         users.iter().copied(),
@@ -241,7 +249,7 @@ fn repaint_live_programs(
             id,
             local,
             world: context.world,
-            ancestor_filter_support: context.parent_filter_support,
+            ancestor_filter_support: context.parent_bounds_support,
         };
         let bounds = projected_paint_bounds(state, &node);
         let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr)
@@ -274,38 +282,39 @@ fn repaint_live_programs(
 }
 
 /// `seeds` (always kept: an instance may draw a live program through its own
-/// override record whatever its variant holds) and every variant reachable from
-/// them through nested instances that draws a live program (`live_roots`).
-/// Bounded by a
-/// hop cap and a visited set, like every other variant-subtree walk.
+/// override record whatever its variant holds) and every live variant
+/// (`live_roots`) a seed renders through nested instances, at any depth.
+///
+/// Walked over the variant graph rather than the seeds' subtrees: each live
+/// root's instances name the variants that contain them, so the walk visits
+/// live roots and their instances only — however many other nodes a variant
+/// holds — and the visited set bounds it.
 fn live_variant_closure(
     pool: &crate::scene::shapes_pool::ShapesPool,
     seeds: std::collections::HashSet<u32>,
     live_roots: &std::collections::HashSet<u32>,
 ) -> std::collections::HashSet<u32> {
-    const MAX_HOPS: usize = 10_000;
-    let mut stack: Vec<u32> = seeds.iter().copied().collect();
+    // containing variant → the live roots it renders an instance of.
+    let mut contained: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for &root in live_roots {
+        for instance in pool.instances_of(root) {
+            for owner in pool.owning_variants_of(instance) {
+                if owner != root {
+                    contained.entry(owner).or_default().push(root);
+                }
+            }
+        }
+    }
     let mut out = seeds;
-    let mut visited = std::collections::HashSet::new();
-    let mut hops = 0usize;
-    while let Some(id) = stack.pop() {
-        hops += 1;
-        if hops > MAX_HOPS {
-            break;
+    let mut stack: Vec<u32> = out.iter().copied().collect();
+    while let Some(variant) = stack.pop() {
+        if let Some(roots) = contained.get(&variant) {
+            for &root in roots {
+                if out.insert(root) {
+                    stack.push(root);
+                }
+            }
         }
-        if !visited.insert(id) {
-            continue;
-        }
-        let Some(shape) = pool.get(id) else {
-            continue;
-        };
-        if live_roots.contains(&id) {
-            out.insert(id);
-        }
-        if let Some(nested) = shape.instance_variant {
-            stack.push(nested);
-        }
-        stack.extend(pool.children_of(id).iter().copied());
     }
     out
 }
@@ -670,11 +679,8 @@ impl RenderState {
         // Program effects: bake each visible program-effect node's subtree once
         // (after the instance pre-pass, so nested instances blit their
         // snapshots), for every tile below to sample.
-        let program_effect_bakes = super::program_effects::bake_program_effects(
-            state,
-            &instance_images,
-            &instance_hashes,
-        );
+        let program_effect_bakes =
+            super::program_effects::bake_program_effects(state, &instance_images, &instance_hashes);
 
         // The schedule + paint operate in BAKE tile space (the stable scale the
         // grid is indexed at), NOT the live continuous scale — so a scheduled tile's
@@ -934,7 +940,7 @@ impl RenderState {
             && !state.resource_needs.uploads_pending
             && !state.resource_needs.text.pending();
         let program_frame = state.program_frame();
-        let frame_type = {
+        let (frame_type, deferred_effects) = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
             let pool = &state.pool;
@@ -970,8 +976,21 @@ impl RenderState {
             let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
             // The frame's programs: fills read their shaders (and step their
             // state, once per frame) through this.
+            // Occurrence bakes hold while nothing re-projected and, when a live
+            // program is on screen (its occurrences change every frame), only
+            // for this logical frame.
+            let live_frame = if state.program_live_visible > 0 {
+                state.program_frame_id
+            } else {
+                0
+            };
+            state
+                .program_effect_occurrences
+                .borrow_mut()
+                .validate((state.projection_epoch, live_frame));
             let programs = LivePrograms::new(&mut state.programs, program_frame)
-                .with_effect_content(&program_effect_bakes);
+                .with_effect_content(&program_effect_bakes)
+                .with_occurrence_bakes(&state.program_effect_occurrences);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;
@@ -1158,7 +1177,28 @@ impl RenderState {
                     m.phantom_us = crate::metrics::elapsed_us(phantom_start);
                 });
             }
-            frame_type_result
+            (frame_type_result, programs.take_deferred_effect_regions())
+        };
+        // Occurrences drawn without their program effect for want of this
+        // render's on-demand bake budget: repaint their tiles in place on a
+        // later render, which bakes the next share of them.
+        let frame_type = if deferred_effects.is_empty() {
+            frame_type
+        } else {
+            let bake_factor = bake_vp.factor();
+            for region in &deferred_effects {
+                let bounds = crate::tiles::grid::Bounds {
+                    x: region.left,
+                    y: region.top,
+                    w: region.width(),
+                    h: region.height(),
+                };
+                let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr);
+                for tile in range.tiles() {
+                    mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
+                }
+            }
+            FrameType::Partial
         };
 
         // METRICS (8a.1): tiles still scheduled but unpainted when the frame

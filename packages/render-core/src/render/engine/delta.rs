@@ -323,6 +323,7 @@ impl RenderState {
             // each node by a reach that includes its program effects' bleed.
             self.program_users.rebuild(&self.pool);
             self.program_effect_stamps.clear();
+            self.program_effect_extents.clear();
             let users: Vec<u32> = self.program_users.nodes().map(|(id, _)| id).collect();
             for id in users {
                 super::program_effects::stamp_program_bleed(self, id);

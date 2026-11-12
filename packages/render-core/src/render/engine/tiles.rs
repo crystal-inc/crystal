@@ -218,6 +218,7 @@ fn project_subtrees_tiles(
     // A change anywhere below a program-effect node changes everything that
     // effect may draw (it samples the whole subtree), so the node itself is
     // re-projected too: its whole output repaints and its bake goes stale.
+    state.projection_epoch = state.projection_epoch.wrapping_add(1);
     let effect_ancestors = super::program_effects::program_effect_ancestors(state, roots);
     let seeds: std::borrow::Cow<[u32]> = if effect_ancestors.is_empty() {
         std::borrow::Cow::Borrowed(roots)

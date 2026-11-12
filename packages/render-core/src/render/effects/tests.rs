@@ -1646,9 +1646,7 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
                 survives_isolation: false,
                 pdf: PdfOutcome::VectorWithoutEffect,
             },
-            // Inert until the program store lands (a later P3 task): it
-            // reaches nowhere, claims nothing and paints nothing.
-            // Paints its declared bleed past the box from a node-local image
+            // Paints its declared bleed past what the node paints from a node-local image
             // of the subtree it bakes itself, so it reads no tile margin; a
             // live program cannot be frozen into an instance snapshot, and a
             // PDF carries it as a raster island.
