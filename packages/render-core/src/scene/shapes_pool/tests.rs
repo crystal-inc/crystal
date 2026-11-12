@@ -34,7 +34,8 @@ fn effect_shape(id: u32, parent: u32, visible: bool) -> Shape {
     Shape {
         id,
         parent,
-        effects: vec![Effect { program: None,
+        effects: vec![Effect {
+            program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible,
@@ -654,6 +655,44 @@ fn instance_shape(id: u32, parent: u32, variant: Option<u32>) -> Shape {
         instance_variant: variant,
         ..Shape::default()
     }
+}
+
+#[test]
+fn variant_index_links_an_instance_to_every_variant_it_may_draw() {
+    // Instance 100 draws variant 10, swaps a nested instance to 30, and one of
+    // its override records repoints another to 40. Each is drawn by 100: an
+    // edit inside any of them must reach it. Re-pointing drops the old links.
+    let mut pool = ShapesPool::new();
+    let mut inst = instance_shape(100, ROOT_PARENT, Some(10));
+    inst.component_props = Some(vec![
+        (1, crate::scene::shape::PropValue::Ref(30)),
+        (2, crate::scene::shape::PropValue::Ref(0)),
+        (3, crate::scene::shape::PropValue::Bool(true)),
+    ]);
+    inst.instance_overrides = Some(crate::scene::shape::InstanceOverrides {
+        hash: 1,
+        records: vec![crate::scene::shape::InstanceNodeOverride {
+            source_id: 11,
+            core_mask:
+                crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
+            instance_variant: Some(40),
+            ..Default::default()
+        }],
+    });
+    pool.upsert(inst);
+    for variant in [10, 30, 40] {
+        assert_eq!(pool.instances_of(variant), vec![100], "variant {variant}");
+    }
+    assert!(
+        !pool.is_variant_key(0),
+        "an unresolved swap names no variant"
+    );
+
+    pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+    assert_eq!(pool.instances_of(10), vec![100]);
+    assert!(!pool.is_variant_key(30) && !pool.is_variant_key(40));
+    pool.remove(100);
+    assert!(!pool.is_variant_key(10));
 }
 
 #[test]

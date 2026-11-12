@@ -71,7 +71,8 @@ pub(super) struct VariantFacts {
 /// scan has not proven the subtree safe to isolate and the inline path is always
 /// correct — only slower.
 ///
-/// A nested INSTANCE contributes its own variant's effects but NOT its def-ids.
+/// A nested INSTANCE contributes its own variant's effects — and those of every
+/// variant a swap or override record may put in its place — but NOT its def-ids.
 /// The bake renders such a node through the walk's inline fallback (the snapshot
 /// pass hands it an `EmptyInstanceProvider`), so a backdrop effect one hop down
 /// lands on this isolated surface just the same. Its def-ids belong to that
@@ -108,10 +109,22 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
             {
                 needs_live_backdrop = true;
             }
+            // A nested instance's own override records draw over its variant,
+            // so an effect they carry lands in this bake just the same.
+            if s.instance_overrides
+                .as_ref()
+                .is_some_and(|overrides| normalized_overrides_force_inline(&overrides.records))
+            {
+                needs_live_backdrop = true;
+            }
             if s.text.is_some() {
                 text_ids.push(id);
             }
-            if let Some(nested) = s.instance_variant {
+            // Every variant the walk may resolve this node (or an instance under
+            // it) to: its own, and each swap / override-record target. The pool
+            // indexes all of them as drawn by this node, so an edit inside any
+            // of them invalidates these facts.
+            for nested in s.drawn_variants() {
                 stack.push((nested, false));
             }
         }
@@ -409,7 +422,15 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     // subtree walks run ONCE after an edit and are skipped on every sweep frame.
     // Output is byte-identical either way — the cached values are exactly what the
     // per-frame rebuild produced.
-    ensure_variant_facts(state, referenced.iter().copied());
+    // An instance's own values and records may swap the instances nested in its
+    // variant: the variants they select are drawn by its group too.
+    let alternates: Vec<u32> = state
+        .pool
+        .instance_ids()
+        .filter_map(|iid| state.pool.get(iid))
+        .flat_map(|s| s.alternate_variants())
+        .collect();
+    ensure_variant_facts(state, referenced.iter().copied().chain(alternates));
     let variant_facts = &state.variant_facts;
     let mut instance_hashes = HashMap::new();
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
@@ -446,10 +467,18 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
             s.instance_appearance_overrides,
             normalized_hash,
         );
+        // A variant this instance swaps in that draws an effect a snapshot
+        // cannot hold keeps the group inline, as its own variant would. A
+        // variant without facts has not been scanned: not proof of safety.
         if s.instance_appearance_overrides != 0
             || s.instance_overrides
                 .as_ref()
                 .is_some_and(|overrides| normalized_overrides_force_inline(&overrides.records))
+            || s.alternate_variants().any(|alt| {
+                variant_facts
+                    .get(&alt)
+                    .is_none_or(|facts| facts.needs_live_backdrop)
+            })
         {
             inline_only_groups.insert((vid, h));
         }
@@ -778,7 +807,8 @@ mod tests {
     fn visible_effect(
         kind: crate::scene::paint_data::EffectKind,
     ) -> crate::scene::paint_data::Effect {
-        crate::scene::paint_data::Effect { program: None,
+        crate::scene::paint_data::Effect {
+            program: None,
             kind,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -887,6 +917,52 @@ mod tests {
         assert_eq!(
             collect_variant_facts(&pool, 10).referenced_defids,
             Vec::<u32>::new()
+        );
+    }
+
+    #[test]
+    fn a_nested_instance_record_or_swap_target_with_a_live_effect_is_seen() {
+        use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, PropValue};
+        let live = || visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur);
+        // Variant 10 nests instance 11 of plain component 20. 11's own record
+        // gives 20's child 21 a live effect.
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(10, 0));
+        pool.upsert(node(20, 0));
+        pool.upsert(node(21, 20));
+        let mut nested = node(11, 10);
+        nested.kind = Kind::Instance;
+        nested.instance_variant = Some(20);
+        nested.instance_overrides = Some(InstanceOverrides {
+            hash: 1,
+            records: vec![InstanceNodeOverride {
+                source_id: 21,
+                section_mask: crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS,
+                effects: vec![live()],
+                ..InstanceNodeOverride::default()
+            }],
+        });
+        pool.upsert(nested.clone());
+        assert!(
+            collect_variant_facts(&pool, 10).needs_live_backdrop,
+            "record"
+        );
+
+        // Without the record, but with a swap value naming component 30, whose
+        // root carries the live effect.
+        let mut target = node(30, 0);
+        target.effects = vec![live()];
+        pool.upsert(target);
+        nested.instance_overrides = None;
+        nested.component_props = Some(vec![(5, PropValue::Ref(30))]);
+        pool.upsert(nested.clone());
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop, "swap");
+
+        nested.component_props = None;
+        pool.upsert(nested);
+        assert!(
+            !collect_variant_facts(&pool, 10).needs_live_backdrop,
+            "neither"
         );
     }
 
