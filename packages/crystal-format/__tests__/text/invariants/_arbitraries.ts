@@ -331,7 +331,7 @@ const themeGroupArb = (setId: string): fc.Arbitrary<CrystalThemeGroup> =>
  * other than the two it may not contain), so the raw `<Source>` body is exercised.
  */
 const programSourceArb = fc
-  .array(fc.constantFrom('half4 main(float2 p) { return half4(1); }', ' p.x < 1 ', '</Program>', '<Pass>', '\n  ', '{/* c */}', '&lt;', 'x'), { minLength: 1, maxLength: 5 })
+  .array(fc.constantFrom('half4 main(float2 p) { return half4(1); }', ' p.x < 1 ', '</Program>', '<Pass>', '</Programs>', '</Crystal>', '<Page id="x">', '</source>', '</Source >', '\n  ', '{/* c */}', '&lt;', 'x'), { minLength: 1, maxLength: 5 })
   .map((parts) => parts.join(''));
 export const programArb = (id: string): fc.Arbitrary<ProgramDefinition> =>
   fc

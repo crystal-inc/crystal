@@ -126,6 +126,22 @@ describe('programs and page fingerprints', () => {
     expect(workspacePageFingerprint(doc, page.id)).not.toBe(defined);
   });
 
+  it('a workspace without a program registry still fingerprints program references, distinctly', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: `programs-fp-bare-${sequence++}` });
+    const ws = doc;
+    const page = ws.getPage(ws.getPages()[0]!.id)!;
+    const seed = (fill: string) => parse(`<Crystal version="1"><Page id="${page.id}" name="${page.name}"><Rect id="r" x={0} y={0} w={10} h={10} fill=${fill} /></Page></Crystal>`, { mode: 'strict' }).doc;
+    const bare = { getPage: (id: string) => ws.getPage(id), getPages: () => ws.getPages(), tokenStore: ws.tokenStore, getFonts: () => ws.getFonts() };
+    await applyPatch(ws, diff(fromWorkspace(ws), seed('"#ff0000"')), { label: 'Solid' });
+    const solid = workspacePageFingerprint(bare, page.id);
+    await applyPatch(ws, diff(fromWorkspace(ws), seed('{[{"paint":{"type":"program","programId":"used","inputs":{}},"opacity":1,"visible":true}]}')), { label: 'Program' });
+    const unavailable = workspacePageFingerprint(bare, page.id);
+    // With the registry present but no definition, the reference digests as missing — another value.
+    const missing = workspacePageFingerprint(ws, page.id);
+    expect(unavailable).not.toBe(solid);
+    expect(unavailable).not.toBe(missing);
+  });
+
   it('readWindow prints only the programs its printed nodes use', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: `programs-window-${sequence++}` });
     const page = doc.getPages()[0]!;
