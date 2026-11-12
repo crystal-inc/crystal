@@ -112,6 +112,10 @@ fn f32_at(buf: &[u8], off: usize) -> f32 {
 pub(crate) struct AppliedFrame {
     pub status: i32,
     pub visual_changed: bool,
+    /// A record that can change which nodes are on screen changed something:
+    /// the scene, the camera or a gesture modifier (not chrome, the
+    /// background or the program pointer).
+    pub visibility_changed: bool,
 }
 
 impl AppliedFrame {
@@ -209,6 +213,7 @@ fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> 
     );
     let mut first_delta_error = 0i32;
     let mut visual_changed = false;
+    let mut visibility_changed = false;
     for (tag, body) in records {
         let changed = match tag {
             TAG_APPLY_DELTAS => {
@@ -261,11 +266,21 @@ fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> 
             _ => unreachable!("validate accepted an unknown tag"),
         };
         visual_changed |= changed;
+        visibility_changed |= changed && changes_visibility(tag);
     }
     AppliedFrame {
         status: first_delta_error,
         visual_changed,
+        visibility_changed,
     }
+}
+
+/// Whether a record of `tag` can change which nodes are on screen.
+fn changes_visibility(tag: u8) -> bool {
+    !matches!(
+        tag,
+        TAG_SET_CHROME | TAG_SET_BACKGROUND | TAG_SET_PROGRAM_POINTER
+    )
 }
 
 /// One `TAG_SET_MODIFIER_BOX` body, decoded.

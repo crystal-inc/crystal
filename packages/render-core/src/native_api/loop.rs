@@ -1044,6 +1044,10 @@ pub(crate) fn run_thread(
                     trace.as_mut(),
                 ) || prepared
                 {
+                    // Anything that repaints may have changed what is on
+                    // screen (an out-of-band resize, a definition, …): the
+                    // pointer-program answer stays "maybe" until counted.
+                    state.note_program_visibility_change();
                     presentation.advance();
                     dirty = true;
                 }
@@ -1227,6 +1231,9 @@ fn handle(
             reply,
         } => {
             let applied = frame_commit::apply_validated_frame(state, &buf);
+            if applied.visibility_changed {
+                state.note_program_visibility_change();
+            }
             let status = applied.status;
             #[cfg(debug_assertions)]
             if status > frame_commit::FRAME_ERR_MAGIC {
@@ -1244,6 +1251,9 @@ fn handle(
             presented: reply,
         } => {
             let applied = frame_commit::apply_validated_frame(state, &buf);
+            if applied.visibility_changed {
+                state.note_program_visibility_change();
+            }
             let status = applied.status;
             #[cfg(debug_assertions)]
             if status > frame_commit::FRAME_ERR_MAGIC {
@@ -1263,7 +1273,7 @@ fn handle(
             }
             let _ = ack.send(super::messages::FrameCommitAck {
                 status,
-                program_pointer_live: state.program_pointer_live_visible() > 0,
+                program_pointer_live: state.program_pointer_maybe_live(),
             });
             applied.visual_changed
         }
@@ -1274,6 +1284,9 @@ fn handle(
             let mut dirty = false;
             for (buf, context) in frames {
                 let applied = frame_commit::apply_validated_frame(state, &buf);
+                if applied.visibility_changed {
+                    state.note_program_visibility_change();
+                }
                 let status = applied.status;
                 if status > frame_commit::FRAME_ERR_MAGIC {
                     if let Some(trace) = trace.as_deref_mut() {
