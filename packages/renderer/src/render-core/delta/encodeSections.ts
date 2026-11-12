@@ -225,9 +225,7 @@ function paintProgramKnobs(
   paint: Paint,
   registry: DeltaWireRegistry,
 ): number[] | null | undefined {
-  return paint.type === 'program'
-    ? registry.programKnobs(paint.programId, paint.inputs)
-    : undefined;
+  return paint.type === 'program' ? registry.programKnobs(paint) : undefined;
 }
 
 /**
@@ -485,7 +483,7 @@ export function measureEffect(
   registry: DeltaWireRegistry,
 ): number {
   if (effect.type !== 'program') return EFFECT_SIZE;
-  const knobs = registry.programKnobs(effect.programId, effect.inputs);
+  const knobs = registry.programKnobs(effect);
   // No definition: the header alone, as an invisible no-op (see encodeEffect).
   return knobs ? EFFECT_SIZE + measureProgramPayload(knobs) : EFFECT_SIZE;
 }
@@ -503,7 +501,7 @@ export function encodeEffect(
   registry: DeltaWireRegistry,
 ): number {
   if (effect.type === 'program') {
-    const knobs = registry.programKnobs(effect.programId, effect.inputs);
+    const knobs = registry.programKnobs(effect);
     view.setUint8(off, knobs ? EFFECT_TYPES.program : EFFECT_TYPES.blur);
     view.setUint8(off + 1, knobs && effect.visible ? 1 : 0);
     view.setUint8(off + 2, paintBlendByte(undefined));

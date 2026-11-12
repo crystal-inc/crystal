@@ -5,7 +5,11 @@ import {
   createTestComponentIndex,
   createTestNode,
 } from '@repo/engine/testing';
-import { componentLayerId, LocalScene } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  LocalScene,
+  type ComponentIndexReader,
+} from '@repo/engine/scene';
 import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import { YjsProgramRegistry } from '@repo/engine/programs';
 import { uniformValue } from '@repo/shared';
@@ -20,7 +24,10 @@ import type { RenderCoreHost } from '../../../src/render-core/RenderCoreHost';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import {
   EFFECT_TYPES,
+  HEADER_SIZE,
+  OPS,
   PAINT_TYPES,
+  RECORD_TAG_V2_SIZE,
 } from '../../../src/render-core/generated/deltaLayoutV2';
 import { applyDeltaV2ToPool, DecodedPoolV2 } from './_deltaDecodeV2';
 
@@ -470,4 +477,229 @@ describe('graph binding — program definitions from the state provider', () => 
       },
     });
   });
+});
+
+function recordOps(buffer: ArrayBuffer): number[] {
+  const view = new DataView(buffer);
+  const result: number[] = [];
+  for (let cursor = HEADER_SIZE; cursor < buffer.byteLength; ) {
+    result.push(view.getUint8(cursor));
+    cursor += RECORD_TAG_V2_SIZE + view.getUint32(cursor + 4, true);
+  }
+  return result;
+}
+
+describe('program definition changes — fix round 1', () => {
+  it('re-installs a foreign-page component source instead of removing it', () => {
+    const consumer = createStandaloneSceneGraph();
+    const source = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'foreign-variant', variantAxes: [] },
+    });
+    set.id = 'foreign-set';
+    source.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      fills: { fills: [programFill('wave', { speed: 5 })] },
+    });
+    variant.id = 'foreign-variant';
+    source.addNode(variant, set.id);
+    const instance = createInstanceNode({
+      transform: BOX,
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'consumer-instance';
+    consumer.addNode(instance);
+    const components: ComponentIndexReader = {
+      // The set resolves from the consumer page and at its own address.
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        (pageId === 'consumer' || pageId === 'source') && nodeId === set.id
+          ? {
+              address: { pageId: 'source', nodeId: set.id },
+              node: set,
+              scene: source,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'source' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'source' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? source.getNode(variant.id)
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [{ pageId: 'consumer', nodeId: instance.id }],
+    };
+    const ydoc = new Y.Doc();
+    const programs = new YjsProgramRegistry(
+      ydoc,
+      ydoc.getMap('programs'),
+      'test',
+    );
+    const dirtied: string[] = [];
+    let foreignChanges = 0;
+    const serializer = new DeltaSerializerV2(
+      consumer,
+      new LocalScene(consumer),
+      { pageId: 'consumer', components },
+      () => foreignChanges++,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        definitions: programs,
+        onDefinitionsChange: (ids) => dirtied.push(...ids),
+      },
+    );
+    disposers.push(() => serializer.dispose());
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const variantWireId = serializer.internedId(variant.id)!;
+    expect(pool.get(variantWireId)!.fills[0]!.visible).toBe(false);
+
+    programs.upsert(WAVE);
+    // The variant lives on another page: it is not this page's to dirty.
+    expect(dirtied).toEqual([]);
+    expect(foreignChanges).toBe(1);
+    const delta = serializer.serializeIncremental(new Set(dirtied));
+    expect(recordOps(delta)).not.toContain(OPS.REMOVE);
+    applyDeltaV2ToPool(pool, delta);
+    expect(serializer.internedId(variant.id)).toBe(variantWireId);
+    expect(pool.get(variantWireId)!.fills[0]).toMatchObject({
+      visible: true,
+      paint: {
+        type: PAINT_TYPES.program,
+        program: { wireId: 1, knobs: resolveProgramInputs(WAVE, { speed: 5 }) },
+      },
+    });
+  });
+
+  it('re-encodes a LocalScene ghost when its definition arrives', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const ydoc = new Y.Doc();
+    const programs = new YjsProgramRegistry(
+      ydoc,
+      ydoc.getMap('programs'),
+      'test',
+    );
+    const dirtied: string[] = [];
+    const serializer = new DeltaSerializerV2(
+      graph,
+      local,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        definitions: programs,
+        onDefinitionsChange: (ids) => dirtied.push(...ids),
+      },
+    );
+    disposers.push(() => serializer.dispose());
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const ghost = createNode('rect', {
+      transform: BOX,
+      fills: { fills: [programFill('wave')] },
+    });
+    local.forOwner('test-preview').addGhost(ghost, null);
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set()));
+    const ghostWireId = serializer.internedId(ghost.id)!;
+    expect(pool.get(ghostWireId)!.fills[0]!.visible).toBe(false);
+
+    programs.upsert(WAVE);
+    expect(dirtied).toEqual([ghost.id]);
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set(dirtied)));
+    expect(pool.get(ghostWireId)!.fills[0]).toMatchObject({
+      visible: true,
+      paint: { type: PAINT_TYPES.program },
+    });
+  });
+
+  it('a disposed serializer no longer hears its program lookup', () => {
+    const f = setup([]);
+    const rect = createNode('rect', {
+      transform: BOX,
+      fills: { fills: [programFill('wave')] },
+    });
+    f.graph.addNode(rect);
+    f.serializer.serializeBulk();
+    let listeners = 0;
+    const lookup = {
+      get: (id: string) => f.programs.get(id),
+      subscribe: (listener: (ids: readonly string[]) => void) => {
+        listeners++;
+        const off = f.programs.subscribe(listener);
+        return () => {
+          listeners--;
+          off();
+        };
+      },
+    };
+    const changed: string[] = [];
+    const serializer = new DeltaSerializerV2(
+      f.graph,
+      new LocalScene(f.graph),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        definitions: lookup,
+        onDefinitionsChange: (ids) => changed.push(...ids),
+      },
+    );
+    serializer.serializeBulk();
+    expect(listeners).toBe(1);
+    serializer.dispose();
+    expect(listeners).toBe(0);
+    f.programs.upsert(WAVE);
+    expect(changed).toEqual([]);
+  });
+});
+
+it('resolves each program usage once per record', () => {
+  const graph = createStandaloneSceneGraph();
+  let lookups = 0;
+  const lookup = {
+    get: (id: string) => {
+      lookups++;
+      return id === WAVE.id ? WAVE : id === GLOW.id ? GLOW : undefined;
+    },
+    subscribe: () => () => {},
+  };
+  graph.addNode(
+    createNode('rect', {
+      transform: BOX,
+      fills: { fills: [programFill('wave')] },
+      effects: {
+        effects: [
+          { type: 'program', programId: 'glow', inputs: {}, visible: true },
+        ],
+      },
+    }),
+  );
+  const serializer = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { definitions: lookup },
+  );
+  disposers.push(() => serializer.dispose());
+  serializer.serializeBulk();
+  // One read per usage, shared by measuring, the drawable check and writing.
+  expect(lookups).toBe(2);
 });
