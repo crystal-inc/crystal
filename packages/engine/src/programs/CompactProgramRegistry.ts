@@ -4,7 +4,6 @@ import type {
   CompactDocument,
   DocumentChange,
 } from '../compact/CompactDocument';
-import { jsonEqual } from '../utils/equality';
 import {
   PROGRAM_FIELDS,
   programFields,
@@ -19,6 +18,8 @@ const KIND = 'program';
  * The registry over a compact document's `program` entities. Removing a
  * definition tombstones it (undo clears the tombstone); upserting a removed id
  * brings the record back as a new incarnation holding only the new fields.
+ * Every upsert writes all definition fields, so concurrent upserts resolve to
+ * one author's whole definition.
  */
 export class CompactProgramRegistry implements ProgramRegistry {
   private readonly listeners = new Set<
@@ -81,11 +82,11 @@ export class CompactProgramRegistry implements ProgramRegistry {
         });
         for (const key of stale) this.compact.set(KIND, def.id, key, undefined);
       }
-      for (const field of PROGRAM_FIELDS) {
-        const next = fields[field];
-        if (!jsonEqual(this.compact.get(KIND, def.id, field), next))
-          this.compact.set(KIND, def.id, field, next);
-      }
+      // Every field is written, changed or not (absent ones as ABSENT): the
+      // whole definition is one write, so a concurrent upsert sequenced after
+      // it replaces all of it rather than merging field by field.
+      for (const field of PROGRAM_FIELDS)
+        this.compact.set(KIND, def.id, field, fields[field]);
     });
   }
 

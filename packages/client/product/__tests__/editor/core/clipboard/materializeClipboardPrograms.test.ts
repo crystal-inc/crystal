@@ -161,6 +161,24 @@ describe('materializeClipboardPrograms', () => {
     expect(result.nodes).toBe(nodes);
   });
 
+  it('gives a pasted effect whose id the target holds with the same source but another bleed a new id', async () => {
+    const target = await workspace('programs-bleed-target');
+    await target.doc.atomic('Fixture', () =>
+      target.doc.programs.upsert({ ...effectProgram('e1'), bleed: 0 }),
+    );
+    const pasted = { ...effectProgram('e1'), bleed: 64 };
+    const result = materializeClipboardPrograms(
+      [programNode('p1', 'e1')],
+      [pasted],
+      target.doc.programs,
+    );
+    expect(result.upserts).toHaveLength(1);
+    const minted = result.upserts[0]!;
+    expect(minted.id).not.toBe('e1');
+    expect(minted).toEqual({ ...pasted, id: minted.id });
+    expect(effectIds(result.nodes)).toEqual([minted.id]);
+  });
+
   it('reuses a target definition with the same source under another id', async () => {
     const target = await workspace('programs-same-hash-target');
     await target.doc.atomic('Fixture', () =>
