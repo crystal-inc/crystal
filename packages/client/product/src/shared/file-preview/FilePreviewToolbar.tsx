@@ -35,19 +35,19 @@ export function FilePreviewToolbar({
           <IconButton
             icon={Minus}
             ariaLabel='Zoom out'
-            title='Zoom out'
+            tooltip='Zoom out'
             onClick={zoom.zoomOut}
           />
           <IconButton
             icon={Plus}
             ariaLabel='Zoom in'
-            title='Zoom in'
+            tooltip='Zoom in'
             onClick={zoom.zoomIn}
           />
           <IconButton
             icon={Maximize2}
             ariaLabel={`Fit ${kind.toLowerCase()}`}
-            title={`Fit ${kind.toLowerCase()}`}
+            tooltip={`Fit ${kind.toLowerCase()}`}
             disabled={zoom.fitted}
             onClick={zoom.fit}
           />
@@ -56,7 +56,7 @@ export function FilePreviewToolbar({
       <IconButton
         icon={X}
         ariaLabel={`Close ${kind.toLowerCase()} preview`}
-        title='Close'
+        tooltip='Close'
         onClick={onClose}
       />
     </div>

@@ -10,7 +10,6 @@ export function MoveTool() {
     <Toolbar.Button
       active={isActive}
       onClick={() => setSubTool('move', 'move')}
-      title="Move (V)"
       label="Move"
       shortcut={SHORTCUT_KEYS['move']}
     >

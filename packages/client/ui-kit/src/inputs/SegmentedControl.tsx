@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react';
+import { Tooltip } from '../overlays/Tooltip';
 import { cn } from '../utils/cn';
 
 export interface SegmentedControlOption<T extends string> {
   value: T;
   /** Tooltip text shown on hover. */
-  title?: string;
+  tooltip?: string;
+  /** Supplemental tooltip text for a segment with its own accessible name. */
+  tooltipDescription?: string;
   /** The segment's accessible name, when its content is an icon. */
   ariaLabel?: string;
   /** Content rendered inside the segment — label text, icon, or both. */
@@ -67,7 +70,7 @@ export function SegmentedControl<T extends string>({
         const previous = index > 0 ? options[index - 1] : undefined;
         const showSeparator =
           previous !== undefined && !active && previous.value !== value;
-        return (
+        const button = (
           <button
             key={option.value}
             type='button'
@@ -77,7 +80,6 @@ export function SegmentedControl<T extends string>({
             value={active ? 'selected' : 'not-selected'}
             onClick={() => !option.disabled && onChange(option.value)}
             disabled={option.disabled}
-            title={option.title}
             className={cn(
               SEGMENT_CLASS,
               active
@@ -89,6 +91,20 @@ export function SegmentedControl<T extends string>({
           >
             {option.content}
           </button>
+        );
+        if (option.tooltipDescription) {
+          return (
+            <Tooltip key={option.value} description={option.tooltipDescription}>
+              {button}
+            </Tooltip>
+          );
+        }
+        return option.tooltip ? (
+          <Tooltip key={option.value} label={option.tooltip}>
+            {button}
+          </Tooltip>
+        ) : (
+          button
         );
       })}
       {trailingAction ? (

@@ -1,4 +1,5 @@
 import { type JSX, type ElementType } from 'react';
+import { Tooltip } from '../overlays/Tooltip';
 import { cn } from '../utils/cn';
 
 interface IconButtonProps {
@@ -8,10 +9,11 @@ interface IconButtonProps {
   onClick?: () => void;
   onMouseDown?: (e: React.MouseEvent) => void;
   onMouseUp?: () => void;
-  title?: string;
+  tooltip?: string;
+  tooltipSize?: 'default' | 'compact';
   /** Accessible name for the button. Use when the visible content is icon-only
    *  and the tooltip alone shouldn't carry the name (e.g. a `Delete X` action a
-   *  test queries by role+name). Falls back to `title` when omitted. */
+   *  test queries by role+name). Falls back to the tooltip when omitted. */
   ariaLabel?: string;
   /** Exposes toggle state when this icon button selects one option. */
   ariaPressed?: boolean;
@@ -29,7 +31,8 @@ export function IconButton({
   onClick,
   onMouseDown,
   onMouseUp,
-  title,
+  tooltip,
+  tooltipSize,
   ariaLabel,
   ariaPressed,
   value,
@@ -40,14 +43,13 @@ export function IconButton({
   const isCompact = variant === 'compact';
   const iconSize = size ?? (isCompact ? 11 : 18);
 
-  return (
+  const button = (
     <button
       type='button'
       disabled={disabled}
       onClick={onClick}
       onMouseDown={onMouseDown}
       onMouseUp={onMouseUp}
-      title={title}
       aria-label={ariaLabel}
       aria-pressed={ariaPressed}
       value={value}
@@ -66,5 +68,12 @@ export function IconButton({
     >
       <Icon size={iconSize} />
     </button>
+  );
+  return tooltip ? (
+    <Tooltip label={tooltip} size={tooltipSize}>
+      {button}
+    </Tooltip>
+  ) : (
+    button
   );
 }

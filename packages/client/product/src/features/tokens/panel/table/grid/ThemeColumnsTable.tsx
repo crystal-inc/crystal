@@ -1,4 +1,5 @@
 import { useTokenSets } from '@/features/editor/core/tokens';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { groupTokensByRegistryType } from '../../../shared/domain/tokenTypeGroups';
 import type { TokenEditorController } from '../../editor/useTokenEditor';
 import type { CellPosition } from '../domain/tableNavigation';
@@ -155,48 +156,50 @@ export function ThemeColumnsTable({
                   if (!cell.supplier || !cell.face) {
                     return (
                       <td key={column.themeId} className={BODY_CELL}>
-                        <span
-                          title={`Not defined under ${column.name}`}
-                          className='px-1 text-app-label-muted'
+                        <Tooltip
+                          description={`Not defined under ${column.name}`}
                         >
-                          —
-                        </span>
+                          <span className='px-1 text-app-label-muted'>—</span>
+                        </Tooltip>
                       </td>
                     );
                   }
                   const face = cell.face;
                   return (
                     <td key={column.themeId} className={BODY_CELL}>
-                      <button
-                        type='button'
-                        aria-label={label}
-                        title={`${face.text}\nSet: ${cell.supplier.setName}`}
-                        className={CELL_BUTTON}
-                        ref={(button) => {
-                          if (button !== null && claimFocus(position))
-                            button.focus();
-                        }}
-                        onClick={async (event) => {
-                          const anchor =
-                            event.currentTarget.getBoundingClientRect();
-                          const found = tokenAt(position);
-                          if (!found) return;
-                          if (!editsValueInline(found.token)) {
-                            void editor.openEdit({
-                              setId: found.supplier.setId,
-                              tokenId: found.token.id,
-                              path: found.token.path,
-                              anchor,
-                              trigger: event.currentTarget,
-                            });
-                            return;
-                          }
-                          if (!(await editor.close())) return;
-                          open(position);
-                        }}
+                      <Tooltip
+                        description={`${face.text}\nSet: ${cell.supplier.setName}`}
                       >
-                        <ResolvedFaceView face={face} />
-                      </button>
+                        <button
+                          type='button'
+                          aria-label={label}
+                          className={CELL_BUTTON}
+                          ref={(button) => {
+                            if (button !== null && claimFocus(position))
+                              button.focus();
+                          }}
+                          onClick={async (event) => {
+                            const anchor =
+                              event.currentTarget.getBoundingClientRect();
+                            const found = tokenAt(position);
+                            if (!found) return;
+                            if (!editsValueInline(found.token)) {
+                              void editor.openEdit({
+                                setId: found.supplier.setId,
+                                tokenId: found.token.id,
+                                path: found.token.path,
+                                anchor,
+                                trigger: event.currentTarget,
+                              });
+                              return;
+                            }
+                            if (!(await editor.close())) return;
+                            open(position);
+                          }}
+                        >
+                          <ResolvedFaceView face={face} />
+                        </button>
+                      </Tooltip>
                     </td>
                   );
                 })}

@@ -1,5 +1,6 @@
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Download, Upload } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { useTokenImportFlow } from '../../shared/hooks';
@@ -12,24 +13,26 @@ export function TokensFileActions() {
 
   return (
     <div className='flex items-center gap-1'>
-      <ToolIconButton
-        className='h-[30px] w-[30px] rounded-md'
-        showIndicator={false}
-        icon={<Download aria-hidden='true' size={14} strokeWidth={1.5} />}
-        aria-label='Import tokens'
-        title='Import tokens'
-        onClick={importFlow.begin}
-      />
-      <ToolIconButton
-        className='h-[30px] w-[30px] rounded-md'
-        showIndicator={false}
-        icon={<Upload aria-hidden='true' size={14} strokeWidth={1.5} />}
-        aria-label='Export tokens'
-        title='Export tokens'
-        onClick={() =>
-          void runNotifiedAction('export tokens', () => exportTokens(doc))
-        }
-      />
+      <Tooltip label='Import tokens'>
+        <ToolIconButton
+          className='h-[30px] w-[30px] rounded-md'
+          showIndicator={false}
+          icon={<Download aria-hidden='true' size={14} strokeWidth={1.5} />}
+          aria-label='Import tokens'
+          onClick={importFlow.begin}
+        />
+      </Tooltip>
+      <Tooltip label='Export tokens'>
+        <ToolIconButton
+          className='h-[30px] w-[30px] rounded-md'
+          showIndicator={false}
+          icon={<Upload aria-hidden='true' size={14} strokeWidth={1.5} />}
+          aria-label='Export tokens'
+          onClick={() =>
+            void runNotifiedAction('export tokens', () => exportTokens(doc))
+          }
+        />
+      </Tooltip>
       {importFlow.dialog}
     </div>
   );

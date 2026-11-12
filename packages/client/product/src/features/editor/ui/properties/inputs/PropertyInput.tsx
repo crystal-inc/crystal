@@ -55,6 +55,8 @@ interface PropertyInputProps {
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
    * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
   ariaLabel?: string;
+  /** Visible field name, when it differs from the accessible name. */
+  labelTooltip?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
   editBinding?: NumberEditBinding;
   /** Discard invalid authored text without retaining a diagnostic source. */
@@ -84,6 +86,7 @@ export function PropertyInput({
   displayValueOverride,
   onSpecialTextCommit,
   ariaLabel,
+  labelTooltip,
   editBinding,
   invalidSourcePolicy,
   bindingSize,
@@ -161,6 +164,7 @@ export function PropertyInput({
     ariaLabel !== undefined && ariaLabel !== stringLabel
       ? ariaLabel
       : undefined;
+  const fieldTooltip = labelTooltip ?? ariaLabel ?? stringLabel;
 
   const plain = (
     <Input.Provider
@@ -181,7 +185,11 @@ export function PropertyInput({
       displayValueOverride={displayValueOverride}
       onSpecialTextCommit={onSpecialTextCommit}
     >
-      <Input.Root variant={variant} className={cn('group/field', className)}>
+      <Input.Root
+        variant={variant}
+        className={cn('group/field', className)}
+        tooltip={fieldTooltip}
+      >
         {label && (
           <Input.DragLabel
             htmlFor={stringLabel === undefined ? undefined : inputId}
@@ -197,10 +205,14 @@ export function PropertyInput({
             leading={valueLeading}
             className='min-w-0'
           >
-            <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
+            <Input.Value
+              id={inputId}
+              aria-label={plainInputAriaLabel}
+              fadeText
+            />
           </IdleValueCell>
         ) : (
-          <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
+          <Input.Value id={inputId} aria-label={plainInputAriaLabel} fadeText />
         )}
         {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
       </Input.Root>
@@ -230,6 +242,7 @@ export function PropertyInput({
       variant={variant}
       inputId={inputId}
       ariaLabel={ariaLabel}
+      labelTooltip={fieldTooltip}
       valueLeading={valueLeading}
       beforeValue={beforeValue}
       valueOverlay={valueOverlay}

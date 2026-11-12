@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -23,22 +24,23 @@ export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
   return (
     <>
       {path === null ? (
-        <button
-          ref={triggerRef}
-          type='button'
-          aria-label={readout}
-          value='unbound'
-          title={`Bind a ${name.toLowerCase()} token`}
-          onClick={(event) =>
-            binding.openPicker(event.currentTarget.getBoundingClientRect())
-          }
-          className={cn(
-            SECTION_HEADER_ACTION_CLASS,
-            'outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
-          )}
-        >
-          <SelectPoint3d aria-hidden='true' size={14} />
-        </button>
+        <Tooltip label={`Bind a ${name.toLowerCase()} token`}>
+          <button
+            ref={triggerRef}
+            type='button'
+            aria-label={readout}
+            value='unbound'
+            onClick={(event) =>
+              binding.openPicker(event.currentTarget.getBoundingClientRect())
+            }
+            className={cn(
+              SECTION_HEADER_ACTION_CLASS,
+              'outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
+            )}
+          >
+            <SelectPoint3d aria-hidden='true' size={14} />
+          </button>
+        </Tooltip>
       ) : (
         <BoundTokenPill
           path={path}

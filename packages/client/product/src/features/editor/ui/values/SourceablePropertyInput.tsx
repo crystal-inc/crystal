@@ -1,4 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import {
   useId,
@@ -68,6 +69,7 @@ interface SourceablePropertyInputProps {
    */
   onChange: (n: number) => void;
   label?: ReactNode;
+  labelTooltip?: string;
   suffix?: string;
   min?: number;
   max?: number;
@@ -188,8 +190,7 @@ function ScrubAwareValueSourceInput({
  * `onTokenPickerRequest` typing `{` as the first edit of a focus hands the
  * field to that picker instead of starting a reference by hand.
  *
- * `@repo/ui-kit` stays untouched — the scrub handle (`Input.DragLabel` +
- * `useScrub` inside `Input.Provider`) is composed as-is, while the value cell
+ * The scrub handle comes from `Input.DragLabel` and `Input.Provider`, while the value cell
  * is owned here so focus can swap px ↔ source string. We do NOT use
  * `Input.Value` for the value cell: it owns its own px editing draft and has no
  * way to show a source string on focus, so nesting `ValueSourceInput` inside it
@@ -205,6 +206,7 @@ export function SourceablePropertyInput({
   value,
   onChange,
   label,
+  labelTooltip,
   suffix,
   min,
   max,
@@ -499,7 +501,11 @@ export function SourceablePropertyInput({
         haptics={haptics}
         mixed={mixed}
       >
-        <Input.Root variant={variant} className={cn('group/field', className)}>
+        <Input.Root
+          variant={variant}
+          className={cn('group/field', className)}
+          tooltip={labelTooltip}
+        >
           {label && (
             <Input.DragLabel
               htmlFor={stringLabel === undefined ? undefined : inputId}
@@ -568,9 +574,9 @@ export function SourceablePropertyInput({
           severity='error'
           live='off'
           id={`${inputId}-error`}
-          className='absolute -bottom-4 left-0 max-w-full truncate'
+          className='absolute -bottom-4 left-0 max-w-full'
         >
-          Invalid value
+          <OverflowFadeText>Invalid value</OverflowFadeText>
         </InlineNotice>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { Settings2 } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
 import { AccountMenu } from './AccountMenu';
 
@@ -14,15 +15,16 @@ export function SidebarAccount() {
       <div className='min-w-0 flex-1'>
         <AccountMenu appearance='sidebar' />
       </div>
-      <button
-        type='button'
-        aria-label='Settings'
-        title='Settings'
-        onClick={openSettings}
-        className='flex size-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--dashboard-text-tertiary)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
-      >
-        <Settings2 aria-hidden='true' size={16} strokeWidth={1.5} />
-      </button>
+      <Tooltip label='Settings'>
+        <button
+          type='button'
+          aria-label='Settings'
+          onClick={openSettings}
+          className='flex size-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--dashboard-text-tertiary)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+        >
+          <Settings2 aria-hidden='true' size={16} strokeWidth={1.5} />
+        </button>
+      </Tooltip>
     </div>
   );
 }

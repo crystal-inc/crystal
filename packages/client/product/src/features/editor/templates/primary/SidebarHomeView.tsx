@@ -11,6 +11,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
+import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { SharedLayers, SharedLayersTitle } from './SharedLayers';
 import { MainTokensUnavailable } from './MainTokensUnavailable';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
@@ -423,7 +424,9 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
                 {/* The virtualized tree owns its scroll container. */}
                 {layersOpen ? (
                   <div className='flex min-h-0 flex-1 flex-col'>
-                    <SharedLayers />
+                    <TooltipSizeProvider size='compact'>
+                      <SharedLayers />
+                    </TooltipSizeProvider>
                   </div>
                 ) : null}
               </div>

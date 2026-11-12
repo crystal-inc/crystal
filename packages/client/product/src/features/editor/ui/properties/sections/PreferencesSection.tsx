@@ -23,8 +23,8 @@ export function PreferencesSection() {
             value={theme}
             onChange={setTheme}
             options={[
-              { value: 'light', title: 'Light', content: <Sun size={14} /> },
-              { value: 'dark', title: 'Dark', content: <Moon size={14} /> },
+              { value: 'light', tooltip: 'Light', content: <Sun size={14} /> },
+              { value: 'dark', tooltip: 'Dark', content: <Moon size={14} /> },
             ]}
           />
         </Properties.Field>
@@ -32,6 +32,7 @@ export function PreferencesSection() {
         <Properties.Field>
           <PropertyInput
             label={<Type size={12} />}
+            ariaLabel='Base font size'
             value={baseFontSize}
             onChange={(v) => {
               if (Number.isFinite(v) && v > 0) setBaseFontSize(v);

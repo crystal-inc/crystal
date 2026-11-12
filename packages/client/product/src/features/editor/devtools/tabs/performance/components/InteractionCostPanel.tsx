@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { InteractionCostRow } from '../profilerReducers';
 
 /** Above this many derivations per event, something is repeating work. */
@@ -39,9 +40,11 @@ export function InteractionCostPanel({ rows }: { rows: readonly InteractionCostR
           return (
             <li key={row.label}>
               <div className="grid grid-cols-[10rem_repeat(3,3rem)] gap-x-2">
-                <span className="truncate text-foreground-muted" title={row.label}>
-                  {row.label}
-                </span>
+                <Tooltip text={row.label}>
+                  <span className="truncate text-foreground-muted">
+                    {row.label}
+                  </span>
+                </Tooltip>
                 <span className="text-right tabular-nums">{row.stats.p50.toFixed(2)}</span>
                 <span className="text-right tabular-nums">{row.stats.p95.toFixed(2)}</span>
                 <span className="text-right tabular-nums text-foreground-muted">
