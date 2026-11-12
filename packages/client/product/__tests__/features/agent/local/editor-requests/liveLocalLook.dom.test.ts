@@ -109,6 +109,28 @@ async function fixture() {
   };
 }
 
+it('draws a look whose scene uses a program in an isolated session, which reports refused programs', async () => {
+  const f = await fixture();
+  try {
+    f.doc.programs.upsert({
+      id: 'wave',
+      name: 'Wave',
+      role: 'fill',
+      source: 'half4 main(float2 p) { return half4(0, 0, 1, 1); }',
+      inputs: [],
+    });
+    f.graph.updateCollectionItem('root', 'fills', 'fill-0', {
+      paint: { type: 'program', programId: 'wave', inputs: {} },
+    });
+    f.request.crystal = print(fromWorkspace(f.doc));
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.exportSelection).not.toHaveBeenCalled();
+    expect(f.rasterize).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
+
 it('uses the settled canvas export for the exact requested document and page', async () => {
   const f = await fixture();
   try {
