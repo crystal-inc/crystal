@@ -674,6 +674,14 @@ impl RenderState {
         // B.1a — the pre-pass returns the RESOLVED snapshots keyed
         // `(variant_id, props_hash)` PLUS the per-instance `props_hash` map the
         // walk reads back so its lookup key matches the bake key.
+        // On-demand effect bakes made from here on belong to this render, and
+        // share its one budget (variant snapshots, pre-pass, tiles, compose).
+        let projection_epoch = state.projection_epoch;
+        state
+            .program_effect_occurrences
+            .get_mut()
+            .begin_render(projection_epoch);
+        state.program_effect_compose_deferred = false;
         let (instance_images, instance_hashes) = snapshot_referenced_variants(state);
         crate::metrics::with_metrics(|m| {
             m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
@@ -681,13 +689,6 @@ impl RenderState {
         // Program effects: bake each visible program-effect node's subtree once
         // (after the instance pre-pass, so nested instances blit their
         // snapshots), for every tile below to sample.
-        // On-demand effect bakes made from here on belong to this render.
-        let projection_epoch = state.projection_epoch;
-        state
-            .program_effect_occurrences
-            .get_mut()
-            .begin_render(projection_epoch);
-        state.program_effect_compose_deferred = false;
         let incomplete_effect_bakes =
             super::program_effects::bake_program_effects(state, &instance_images, &instance_hashes);
 
