@@ -339,13 +339,15 @@ export class DeltaSerializerV2 {
             }
           })
         : () => {};
-    const onDefinitionsChange = programs?.onDefinitionsChange;
     this.unsubscribePrograms =
-      programs !== undefined && onDefinitionsChange !== undefined
+      programs !== undefined
         ? programs.definitions.subscribe((changedIds) => {
             if (this.disposed) return;
             const users = this.registry.programUserIds(changedIds);
-            if (users.length > 0) onDefinitionsChange(users);
+            if (users.length === 0) return;
+            const { active, foreign } = this.invalidateProgramUsers(users);
+            if (foreign) onForeignSourceChange?.();
+            if (active.length > 0) programs.onDefinitionsChange?.(active);
           })
         : () => {};
     devTrace('delta-serializer.created', () => ({
@@ -1000,6 +1002,38 @@ export class DeltaSerializerV2 {
     });
     this.invalidatedDependencies.delete(key);
     active.delete(key);
+  }
+
+  /**
+   * Split the emitted users of a changed program definition by who owns them.
+   * Dirty only active-scene ids (the page graph or its overlay): a node of an
+   * installed foreign component source belongs to another Page, and marking it
+   * dirty here would read as its removal from this one. Its dependency is
+   * invalidated instead, so the next delta re-installs it.
+   */
+  private invalidateProgramUsers(userIds: readonly string[]): {
+    active: string[];
+    foreign: boolean;
+  } {
+    const active: string[] = [];
+    let anyForeign = false;
+    for (const id of userIds) {
+      let foreign = false;
+      for (const [key, dependency] of this.installedDependencies) {
+        if (!belongsToDependency(dependency.source, dependency.nodeIds, id))
+          continue;
+        this.invalidatedDependencies.add(key);
+        foreign = true;
+      }
+      anyForeign ||= foreign;
+      if (
+        !foreign ||
+        this.graph.getNode(id) !== undefined ||
+        this.localScene.hasGhost(id)
+      )
+        active.push(id);
+    }
+    return { active, foreign: anyForeign };
   }
 
   private invalidateComponentSources(change: ComponentIndexChange): boolean {
