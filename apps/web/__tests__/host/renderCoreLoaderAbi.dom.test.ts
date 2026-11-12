@@ -681,13 +681,14 @@ describe('loadRenderCore program-definition channel', () => {
 });
 
 describe('loadRenderCore program-pointer channel', () => {
-  it('forwards the world pointer and reads pointer-program visibility', async () => {
+  it('forwards the world pointer and reads whether a pointer program may be live', async () => {
     const fake = fakeModule();
     const set = vi.fn();
     let live = 0;
     Object.assign(fake.module, {
       _set_program_pointer: set,
-      _program_pointer_live_visible: () => live,
+      // The same predicate the native reply carries: counted OR unsettled.
+      _program_pointer_maybe_live: () => live,
     });
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
@@ -695,7 +696,7 @@ describe('loadRenderCore program-pointer channel', () => {
     loaded.setProgramPointer!(12.5, -3, 3);
     expect(set).toHaveBeenCalledWith(12.5, -3, 3);
     expect(loaded.programPointerLive!()).toBe(false);
-    live = 2;
+    live = 1;
     expect(loaded.programPointerLive!()).toBe(true);
     loaded.teardown();
   });
