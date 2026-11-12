@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   resolveProgramInputs,
+  readProgramInput,
+  writeProgramInput,
+  withProgramInput,
+  ProgramInputError,
   validateProgramDefinition,
   validateProgramUsage,
   isProgramPaint,
@@ -177,5 +181,60 @@ describe('boundProgramCompileMessage', () => {
     expect(bounded).toHaveLength(MAX_PROGRAM_COMPILE_MESSAGE_CHARS);
     expect(bounded.endsWith('…')).toBe(true);
     expect(MAX_PROGRAM_COMPILE_MESSAGE_CHARS).toBe(2000);
+  });
+});
+
+describe('program input values', () => {
+  const number: ProgramInputSpec = { name: 'speed', label: 'Speed', type: 'number', min: 0, max: 2, default: 1 };
+  const choice: ProgramInputSpec = {
+    name: 'mode',
+    label: 'Mode',
+    type: 'choice',
+    options: [
+      { label: 'A', value: 1 },
+      { label: 'B', value: 2 },
+    ],
+    default: 2,
+  };
+  const point: ProgramInputSpec = { name: 'at', label: 'At', type: 'point', default: [0.5, 0.5] };
+  const color: ProgramInputSpec = { name: 'tint', label: 'Tint', type: 'color', default: [1, 0, 0, 1] };
+
+  it('readProgramInput clamps a number to min/max', () => {
+    expect(readProgramInput(number, 5)).toBe(2);
+    expect(readProgramInput(number, -1)).toBe(0);
+  });
+
+  it('returns the default for a malformed value', () => {
+    expect(readProgramInput(number, 'x')).toBe(1);
+    expect(readProgramInput(number, undefined)).toBe(1);
+    expect(readProgramInput(point, [1])).toEqual([0.5, 0.5]);
+  });
+
+  it('choice outside options returns the default', () => {
+    expect(readProgramInput(choice, 7)).toBe(2);
+    expect(readProgramInput(choice, 1)).toBe(1);
+  });
+
+  it('point is clamped to 0..1 per axis', () => {
+    expect(readProgramInput(point, [-0.5, 3])).toEqual([0, 1]);
+    expect(writeProgramInput(point, [2, 0.25])).toEqual([1, 0.25]);
+  });
+
+  it('color keeps straight RGBA', () => {
+    expect(readProgramInput(color, [0.2, 0.4, 0.6, 0.5])).toEqual([0.2, 0.4, 0.6, 0.5]);
+  });
+
+  it('writeProgramInput clamps and throws on a wrong shape', () => {
+    expect(writeProgramInput(number, 9)).toBe(2);
+    expect(() => writeProgramInput(number, true)).toThrow(ProgramInputError);
+    expect(() => writeProgramInput(color, [1, 1])).toThrow(ProgramInputError);
+  });
+
+  it('withProgramInput preserves unknown keys', () => {
+    const inputs = { speed: 1, legacy: 3 };
+    const next = withProgramInput(inputs, number, 9);
+    expect(next).toEqual({ speed: 2, legacy: 3 });
+    expect(next).not.toBe(inputs);
+    expect(inputs).toEqual({ speed: 1, legacy: 3 });
   });
 });
