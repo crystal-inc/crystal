@@ -20,7 +20,7 @@ text  ◄──────────────►  CrystalDocument  ◄─�
                           └────────── CrystalPatch ──────────── applyPatch ────┘
 ```
 
-`CrystalDocument` is `Map<id, CrystalNode>` + one sibling-order list per parent + tokens + program definitions + pages. `programs` is optional in the type, so a document built before programs existed is still one; every producer here sets it and every reader goes through `documentPrograms(doc)` (an empty map when absent). Line numbers do not exist in it: a `CrystalPatch` addresses nodes by id and attributes by name, and `merge3` merges disjoint attribute edits on the same node. `applyPatch` is the ONLY writer into Yjs: one `doc.atomic`, `canAcceptChildInGraph` before every add or move, and, for an agent, refusal to remove a page.
+`CrystalDocument` is `Map<id, CrystalNode>` + one sibling-order list per parent + tokens + program definitions + pages. `programs` is optional in the type, so a document built before programs existed is still one; every producer here sets it and every reader goes through `documentPrograms(doc)` (an empty map when absent). Both `documentPrograms` and `nodeProgramIds(node)` (the program ids a node's fills, strokes, effects and text-range paints name) are public, so a reader that prints part of a document can print exactly the definitions that part uses. Line numbers do not exist in it: a `CrystalPatch` addresses nodes by id and attributes by name, and `merge3` merges disjoint attribute edits on the same node. `applyPatch` is the ONLY writer into Yjs: one `doc.atomic`, `canAcceptChildInGraph` before every add or move, and, for an agent, refusal to remove a page.
 
 ## Folder layout
 
