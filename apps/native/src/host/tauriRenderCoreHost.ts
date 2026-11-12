@@ -287,6 +287,22 @@ function coalesceKey(cmd: string): string | null {
     : null;
 }
 
+/**
+ * Frame records that can change which nodes are on screen (and so whether a
+ * pointer-reading program is visible): the scene, the camera, gesture
+ * modifiers. Chrome, background and the pointer itself cannot.
+ */
+const VISIBILITY_RECORD_TAGS = new Set<number>([
+  FRAME_RECORD.APPLY_DELTAS,
+  FRAME_RECORD.SET_VIEWPORT,
+  FRAME_RECORD.SET_MODIFIER,
+  FRAME_RECORD.SET_MODIFIER_BOX,
+  FRAME_RECORD.SET_MODIFIER_CORNER,
+  FRAME_RECORD.CLEAN_MODIFIERS,
+  FRAME_RECORD.SET_MODIFIER_GROUP,
+  FRAME_RECORD.UPDATE_MODIFIER_GROUP,
+]);
+
 export function createTauriRenderCoreHost(
   opts: TauriHostOptions,
 ): NativeRenderCoreHost {
@@ -522,6 +538,21 @@ export function createTauriRenderCoreHost(
    */
   let pendingFrameDeltas: Array<(status: number) => void> = [];
 
+  /**
+   * Whether a pointer-reading program is on screen, as the last frame reply
+   * reported it — known without asking the render thread. A reply describes
+   * the render BEFORE its own frame was applied, so a frame that can change
+   * what is visible (a delta, the camera, a gesture modifier) leaves the
+   * answer stale until a later reply arrives: while stale the host answers
+   * true, so one pointer move sends a frame whose reply settles it.
+   */
+  let programPointerLiveReply = false;
+  /** Sequence of the last sent frame that could change what is visible. */
+  let lastVisibilityFrameSeq = 0;
+  /** Sequence of the newest frame whose reply arrived. */
+  let lastRepliedFrameSeq = 0;
+  let nextFrameSeq = 0;
+
   function bufferFrameRecord(tag: number, body: Uint8Array): void {
     if (dead) return;
     if (
@@ -661,6 +692,10 @@ export function createTauriRenderCoreHost(
       });
     }
     const resolvers = pendingFrameDeltas;
+    const frameSeq = ++nextFrameSeq;
+    if (frameRecords.some((record) => VISIBILITY_RECORD_TAGS.has(record.tag))) {
+      lastVisibilityFrameSeq = frameSeq;
+    }
     frameRecords = [];
     bufferedTextChanges = false;
     pendingFrameDeltas = [];
@@ -690,6 +725,10 @@ export function createTauriRenderCoreHost(
           latchDead(`frame_commit: frame protocol status ${status}`);
           for (const resolve of resolvers) resolve(0);
           return -100;
+        }
+        if (reply !== null) {
+          programPointerLiveReply = reply.programPointerLive;
+          lastRepliedFrameSeq = Math.max(lastRepliedFrameSeq, frameSeq);
         }
         if (visualIdentity !== null && reply !== null) {
           if (reply.outcome === 'pending' && reply.ticket !== undefined) {
@@ -831,11 +870,11 @@ export function createTauriRenderCoreHost(
         programPointerBody(worldX, worldY, flags),
       );
     },
-    // Answered from the background-warmed metrics cache (an EARLIER completed
-    // native frame); each read refreshes it, so a pointer-reading program that
-    // came on screen is seen by the next pointer move after that.
+    // Answered from the last frame reply, never by asking the render thread.
     programPointerLive(): boolean {
-      return readCache.readFrameMetrics().programPointerLiveVisible > 0;
+      if (dead) return false;
+      const stale = lastVisibilityFrameSeq >= lastRepliedFrameSeq;
+      return programPointerLiveReply || (stale && lastVisibilityFrameSeq > 0);
     },
 
     // ── out-of-band commands (NOT part of a frame) ───────────────────────────

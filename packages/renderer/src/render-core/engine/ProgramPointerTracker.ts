@@ -51,6 +51,17 @@ export class ProgramPointerTracker {
     return changed;
   }
 
+  /**
+   * The primary button no longer counts as held (a cancelled pointer). The
+   * position stays where the last real event put it: a cancel's coordinates
+   * are not a place the pointer went.
+   */
+  release(): boolean {
+    const changed = this.pressed;
+    this.pressed = false;
+    return changed;
+  }
+
   /** The pointer left the canvas or the window lost focus. */
   leave(): boolean {
     const changed = this.screen !== null || this.pressed;

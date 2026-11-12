@@ -665,3 +665,113 @@ fn a_pointer_move_repaints_only_the_pointer_programs_tiles() {
     let painted = frame_metrics().tiles_painted;
     assert_eq!(painted, 1, "only the pointer program's tile: {painted}");
 }
+
+// ── The native host ─────────────────────────────────────────────────────────
+
+/// Counts the frames the native render loop presents.
+struct CountingTarget(std::sync::mpsc::Sender<()>);
+
+impl render_core::native_api::FrameTarget for CountingTarget {
+    fn begin_frame(&mut self, _: &mut skia_safe::gpu::DirectContext, _: &mut RenderState) -> bool {
+        true
+    }
+
+    fn end_frame(
+        &mut self,
+        ctx: &mut skia_safe::gpu::DirectContext,
+    ) -> render_core::native_api::FramePresentOutcome {
+        ctx.flush_and_submit();
+        let _ = self.0.send(());
+        render_core::native_api::FramePresentOutcome::Presented
+    }
+}
+
+/// Frames presented until the loop has been quiet for a while.
+fn frames_until_quiet(frames: &std::sync::mpsc::Receiver<()>) -> usize {
+    let mut n = 0;
+    while frames
+        .recv_timeout(std::time::Duration::from_millis(400))
+        .is_ok()
+    {
+        n += 1;
+        assert!(n < 50, "the loop never slept");
+    }
+    n
+}
+
+/// One v1 frame commit holding a single `SET_PROGRAM_POINTER` record.
+fn pointer_frame(x: f32, y: f32, flags: u32) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&x.to_le_bytes());
+    body.extend_from_slice(&y.to_le_bytes());
+    body.extend_from_slice(&flags.to_le_bytes());
+    let mut out = Vec::new();
+    out.extend_from_slice(&render_core::native_api::FRAME_MAGIC.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.push(11); // TAG_SET_PROGRAM_POINTER
+    out.extend_from_slice(&[0, 0, 0]);
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
+fn reply_says_pointer_live(reply: &[u8]) -> bool {
+    render_core::native_api::decode_frame_commit_reply(reply)
+        .expect("a well-formed reply")
+        .program_pointer_live
+}
+
+#[test]
+fn a_native_pointer_commit_renders_one_catch_up_frame_and_then_sleeps() {
+    let (sender, frames) = std::sync::mpsc::channel();
+    let Ok(host) = render_core::native_api::RenderHost::spawn(
+        move || {
+            let mut built = render_core::native_api::OffscreenTarget::build_metal(SIZE, SIZE)?;
+            built.target = Box::new(CountingTarget(sender));
+            Some(built)
+        },
+        render_core::native_api::HostConfig {
+            viewport: Viewport {
+                surface_w: SIZE as f32,
+                surface_h: SIZE as f32,
+                ..Viewport::default()
+            },
+            budget: None,
+            frame_budget_ms: 1000.0,
+            render_drive: render_core::native_api::RenderDrivePolicy::Autonomous,
+        },
+    ) else {
+        eprintln!("no Metal device; skipping");
+        return;
+    };
+    assert_eq!(
+        host.register_program(definition(POINTER_X, POINTER_X_FILL, None))
+            .unwrap(),
+        REGISTER_PROGRAM_OK
+    );
+    assert_eq!(
+        host.apply_deltas(bulk(&[node(1, (100.0, 100.0, 200.0, 200.0), POINTER_X)]))
+            .unwrap(),
+        0
+    );
+    host.set_background(0xffffff, 0, 0).unwrap();
+    frames_until_quiet(&frames);
+
+    // The pointer program was on screen at the last render: the reply says so.
+    let reply = host
+        .frame_commit_presented(pointer_frame(150.0, 150.0, 1))
+        .unwrap();
+    assert!(reply_says_pointer_live(&reply));
+    // The move frame, then prevPointer catching up, then sleep.
+    assert_eq!(frames_until_quiet(&frames), 2);
+
+    // The same pointer again: nothing to draw.
+    let reply = host
+        .frame_commit_presented(pointer_frame(150.0, 150.0, 1))
+        .unwrap();
+    assert!(reply_says_pointer_live(&reply));
+    assert_eq!(frames_until_quiet(&frames), 0);
+    host.shutdown();
+}

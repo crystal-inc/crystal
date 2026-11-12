@@ -492,6 +492,14 @@ export class RenderCoreGraphBinding {
     return this.chromeProducer?.isAnimating() ?? false;
   }
 
+  /**
+   * Whether render-core holds any of the bound document's program
+   * definitions. Without one, no program can read the pointer.
+   */
+  hasRegisteredPrograms(): boolean {
+    return this.programPushChannel.hasRegistered();
+  }
+
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
     const reveals = this.reveals.flatMap((reveal) => {
       const id = this.serializer?.internedId(reveal.nodeId);

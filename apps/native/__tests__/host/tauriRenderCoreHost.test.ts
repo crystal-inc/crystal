@@ -290,6 +290,45 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     expect(view.getUint32(8, true)).toBe(3);
   });
 
+  it('answers pointer liveness from the frame reply, never asking the render thread', async () => {
+    /** A status-only frame reply carrying the pointer-live flag. */
+    const reply = (live: boolean) => {
+      const out = new Uint8Array(52);
+      const view = new DataView(out.buffer);
+      view.setUint32(0, 0x3150464e, true);
+      view.setUint16(4, 1, true);
+      view.setUint8(6, 0);
+      view.setUint8(7, live ? 1 : 0);
+      return out;
+    };
+    let live = true;
+    const invoke = vi.fn<TauriInvoke>().mockImplementation(async () => reply(live));
+    const host = make(invoke);
+    expect(host.programPointerLive?.()).toBe(false);
+
+    // A scene frame: its reply predates the render of that scene, so until a
+    // later reply arrives the answer is "maybe" — one pointer move may wake.
+    live = false;
+    host.applyDeltas(new Uint8Array([1, 2, 3]).buffer);
+    host.render(0, 16);
+    await flush();
+    expect(host.programPointerLive?.()).toBe(true);
+
+    // A pointer-only frame's reply settles it.
+    host.setProgramPointer?.(1, 2, 1);
+    host.render(0, 16);
+    await flush();
+    expect(host.programPointerLive?.()).toBe(false);
+
+    live = true;
+    host.setProgramPointer?.(3, 4, 1);
+    host.render(0, 16);
+    await flush();
+    const calls = invoke.mock.calls.length;
+    for (let i = 0; i < 20; i++) expect(host.programPointerLive?.()).toBe(true);
+    expect(invoke.mock.calls.length).toBe(calls);
+  });
+
   it('carries the delta buffer through the frame verbatim', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const host = make(invoke);

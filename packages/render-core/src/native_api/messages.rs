@@ -201,7 +201,7 @@ pub(crate) enum Msg {
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
-        ack: Reply<i32>,
+        ack: Reply<FrameCommitAck>,
         presented: Reply<FrameCommitReply>,
     },
     #[cfg(all(debug_assertions, feature = "test-seams"))]
@@ -383,4 +383,14 @@ impl Msg {
             _ => ReadDependency::None,
         }
     }
+}
+
+/// The render thread's answer once a `FrameCommitPresented` frame is APPLIED.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FrameCommitAck {
+    /// The frame's status (`apply_validated_frame`).
+    pub status: i32,
+    /// A pointer-reading program was on screen at the last render, so the
+    /// caller may wake its loop for a pointer move.
+    pub program_pointer_live: bool,
 }

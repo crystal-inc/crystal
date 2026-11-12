@@ -724,9 +724,11 @@ export class RenderCoreCanvasEngine {
    * A pointer change reaches render-core with the next frame. Only wake the
    * loop for it when render-core reported a pointer-reading program on screen:
    * otherwise nothing would repaint, and a pointer moving over a still canvas
-   * must not cost frames.
+   * must not cost frames. A document whose render-core holds no program at
+   * all is answered here, without asking the host.
    */
   private onProgramPointerChange = (): void => {
+    if (!this.graphBinding.hasRegisteredPrograms()) return;
     if (this.core?.programPointerLive?.()) {
       this.frameDriver.signalStateChange('program-pointer');
     }
@@ -1088,10 +1090,12 @@ export class RenderCoreCanvasEngine {
     );
     // ── Program pointer ──────────────────────────────────────────────────────
     // Derived from the live camera, so a pan under a still pointer moves it in
-    // world space too.
-    this.viewportPublisher.publishProgramPointer(
-      this.programPointer.sample(this.context.state.getViewport()),
-    );
+    // world space too. Only a document with programs has anyone to read it.
+    if (this.graphBinding.hasRegisteredPrograms()) {
+      this.viewportPublisher.publishProgramPointer(
+        this.programPointer.sample(this.context.state.getViewport()),
+      );
+    }
     const t5 = mark();
 
     // Capture the per-stage TS-engine timing for the profiler's frame-budget

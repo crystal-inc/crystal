@@ -4543,13 +4543,40 @@ it('restores an image-backed animation and its live instance after context loss'
 });
 
 describe('program pointer', () => {
-  /** A settled engine over a core that records the program pointer it is sent. */
-  function mounted(live: { value: boolean }) {
+  const POINTER_PROGRAM: ProgramDefinition = {
+    id: 'follow',
+    name: 'Follow',
+    role: 'fill',
+    source: 'half4 main(float2 p) { return half4(pointerInside); }',
+    inputs: [],
+  };
+
+  /**
+   * A settled engine over a core that records the program pointer it is sent.
+   * `programs`: the document's definitions (none = a document without programs).
+   */
+  function mounted(
+    live: { value: boolean },
+    programs: readonly ProgramDefinition[] = [POINTER_PROGRAM],
+  ) {
     const { core, calls } = recordingCore();
     const pointers: Array<[number, number, number]> = [];
+    const asked = { count: 0 };
+    core.registerProgram = () => {};
+    core.unregisterProgram = () => {};
     core.setProgramPointer = (x, y, flags) => pointers.push([x, y, flags]);
-    core.programPointerLive = () => live.value;
+    core.programPointerLive = () => {
+      asked.count += 1;
+      return live.value;
+    };
     const sp = makeStateProvider(seedGraph());
+    (
+      sp.provider as unknown as { getProgramDefinitions: () => unknown }
+    ).getProgramDefinitions = () => ({
+      list: () => programs,
+      get: (id: string) => programs.find((p) => p.id === id),
+      subscribe: () => () => {},
+    });
     const canvas = makeCanvas();
     const engine = new RenderCoreCanvasEngine(core, canvas);
     engine.systems.register(new ViewportManager(engine.viewportSink));
@@ -4558,13 +4585,13 @@ describe('program pointer', () => {
     expect(rafQueue).toHaveLength(0);
     calls.length = 0;
     pointers.length = 0;
+    asked.count = 0;
     const move = (clientX: number, clientY: number, buttons = 0) =>
       canvas.dispatchEvent(
         new MouseEvent('pointermove', { clientX, clientY, buttons }),
       );
-    return { engine, calls, pointers, sp, canvas, move };
+    return { engine, calls, pointers, asked, sp, canvas, move };
   }
-
   it('pointer is published in world space after pan/zoom', () => {
     const { engine, pointers, sp, move } = mounted({ value: true });
     sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
@@ -4613,6 +4640,18 @@ describe('program pointer', () => {
     flushFrames(3);
     expect(calls.filter((c) => c.kind === 'render')).toHaveLength(0);
     expect(pointers).toHaveLength(0);
+    engine.destroy();
+  });
+
+  it('a document with no programs never asks the host and sends no pointer', () => {
+    const { engine, calls, pointers, asked, move } = mounted({ value: true }, []);
+    for (let i = 0; i < 10; i++) move(100 + i, 200 + i);
+    expect(asked.count).toBe(0);
+    expect(rafQueue).toHaveLength(0);
+    engine.markDirty();
+    flushFrames(2);
+    expect(pointers).toHaveLength(0);
+    expect(calls.filter((c) => c.kind === 'render').length).toBeGreaterThan(0);
     engine.destroy();
   });
 });

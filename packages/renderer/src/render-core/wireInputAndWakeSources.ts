@@ -104,24 +104,30 @@ export function wireInputAndWakeSources(
     if (pointer.track(event, canvas)) onProgramPointerChange();
     publishView();
   };
-  // A release (or cancel) only changes what programs read (pressed); the
-  // cursor stays.
+  // A release only changes what programs read (pressed); the cursor stays.
   const releasePointer = (event: PointerEvent) => {
     if (pointer.track(event, canvas)) onProgramPointerChange();
+  };
+  // A cancelled pointer releases the button but keeps its last real position:
+  // neither the program pointer nor the cursor jumps to the cancel's
+  // coordinates.
+  const cancelPointer = () => {
+    if (pointer.release()) onProgramPointerChange();
   };
   const leavePointer = () => {
     if (pointer.leave()) onProgramPointerChange();
     publishView();
   };
-  // A window that loses focus stops reporting the pointer: programs see it
-  // gone rather than frozen where it last was.
+  // A window that loses focus stops reporting the pointer: programs and
+  // collaborators see it gone rather than frozen where it last was.
   const blurWindow = () => {
     if (pointer.leave()) onProgramPointerChange();
+    publishView();
   };
   canvas.addEventListener('pointermove', trackPointer);
   canvas.addEventListener('pointerdown', trackPointer);
   canvas.addEventListener('pointerup', releasePointer);
-  canvas.addEventListener('pointercancel', releasePointer);
+  canvas.addEventListener('pointercancel', cancelPointer);
   canvas.addEventListener('pointerleave', leavePointer);
   window.addEventListener('blur', blurWindow);
   publishView();
@@ -161,7 +167,7 @@ export function wireInputAndWakeSources(
     canvas.removeEventListener('pointermove', trackPointer);
     canvas.removeEventListener('pointerdown', trackPointer);
     canvas.removeEventListener('pointerup', releasePointer);
-    canvas.removeEventListener('pointercancel', releasePointer);
+    canvas.removeEventListener('pointercancel', cancelPointer);
     canvas.removeEventListener('pointerleave', leavePointer);
     window.removeEventListener('blur', blurWindow);
     canvas.removeEventListener('pointerdown', onPointerDown);

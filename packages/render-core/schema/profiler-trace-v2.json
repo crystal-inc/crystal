@@ -1123,6 +1123,11 @@
         "unit": "count"
       },
       {
+        "id": 1005,
+        "name": "program_pointer_live_visible",
+        "unit": "count"
+      },
+      {
         "id": 115,
         "name": "function.resource_prepare.calls",
         "unit": "count"
