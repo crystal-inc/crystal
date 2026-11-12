@@ -288,6 +288,11 @@ const CompileProgramDefinitionSchema = z.custom<ProgramDefinition>(
   { message: 'not a valid program definition' },
 );
 
+/** The most programs one `render` answer reports as not drawn. */
+export const LOCAL_AGENT_RENDER_RESULT_LIMITS = {
+  programsNotDrawn: 256,
+} as const;
+
 /** Decoded request-owned image resources, independent of the open document. */
 export const LOCAL_AGENT_RENDER_IMAGE_LIMITS = {
   count: 128,
@@ -503,7 +508,10 @@ export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
         )
         .max(10_000),
       missingImages: z.array(z.string().max(512)).max(10_000),
-      /** Programs the editor's renderer refused; their usages draw nothing. Absent when none. */
+      /**
+       * Programs the look drew nothing for — the renderer refused them, they have no definition, or
+       * the look carried too many — and why. Absent when none.
+       */
       programsNotDrawn: z
         .array(
           z
@@ -513,7 +521,7 @@ export const LocalAgentRenderResultSchema = z.discriminatedUnion('ok', [
             })
             .strict(),
         )
-        .max(256)
+        .max(LOCAL_AGENT_RENDER_RESULT_LIMITS.programsNotDrawn)
         .optional(),
       diagnostics: z.array(EditorTextSchema).max(1000),
     })

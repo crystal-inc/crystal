@@ -1,12 +1,16 @@
 import { expect, it, vi } from 'vitest';
-import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
+import { LocalAgentRenderResultSchema, type LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
 import { parse } from '@repo/crystal-format';
 import { buildRasterScene } from '@repo/design-render/rasterScene';
 import {
   preflightSceneRasterizerRequest,
   type SceneRasterizerRequestV1,
 } from '@repo/renderer';
-import { programNotDrawnDiagnostic } from '@repo/renderer/render-core/channels/scenePrograms';
+import {
+  PROGRAM_NO_DEFINITION_REASON,
+  programNotDrawnDiagnostic,
+} from '@repo/renderer/render-core/channels/scenePrograms';
+import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import {
   collectLookImages,
   renderLocalLook,
@@ -784,4 +788,44 @@ it('carries the programs the look uses and reports each one the session could no
     { programId: 'broken', reason: 'error: 1: unknown identifier' },
   ]);
   expect(result.diagnostics).toEqual([]);
+});
+
+const programFillAttr = (id: string) =>
+  `fill={[{"paint":{"type":"program","programId":"${id}","inputs":{}},"opacity":1,"visible":true}]}`;
+
+it('reports a used program with no definition as not drawn', async () => {
+  const { rasterizer } = fakeRasterizer();
+  const result = await renderLocalLook(
+    request(`<Rect id="card" x={0} y={0} w={20} h={20} ${programFillAttr('ghost')} />`, ['card']),
+    { provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  expect(result.programsNotDrawn).toEqual([{ programId: 'ghost', reason: PROGRAM_NO_DEFINITION_REASON }]);
+  expect(PROGRAM_NO_DEFINITION_REASON).toBe('no definition');
+});
+
+it('names each program past the program limit of a look as not drawn', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const limit = NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms;
+  const ids = Array.from({ length: limit + 2 }, (_, index) => `p${String(index).padStart(4, '0')}`);
+  const programs = ids
+    .map((id) => `    <Program id="${id}" name="${id}" role="fill">\n      <Source>half4 main(float2 p) { return half4(1); }</Source>\n    </Program>`)
+    .join('\n');
+  const rects = ids
+    .map((id, index) => `    <Rect id="r${index}" x={${index}} y={0} w={1} h={1} ${programFillAttr(id)} />`)
+    .join('\n');
+  const result = await renderLocalLook(
+    {
+      ...request('', ['card']),
+      crystal: `<Crystal version="1">\n  <Programs>\n${programs}\n  </Programs>\n  <Page id="p1" name="Page">\n    <Frame id="card" x={0} y={0} w={300} h={10}>\n${rects}\n    </Frame>\n  </Page>\n</Crystal>`,
+    },
+    { provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts },
+  );
+  if (!result.ok) throw new Error(result.detail);
+  const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
+  expect(sent.materialization.resources.programs).toHaveLength(limit);
+  expect(result.programsNotDrawn).toEqual(
+    ids.slice(limit).map((programId) => ({ programId, reason: 'too many programs in one look' })),
+  );
+  expect(LocalAgentRenderResultSchema.safeParse(result).success).toBe(true);
 });

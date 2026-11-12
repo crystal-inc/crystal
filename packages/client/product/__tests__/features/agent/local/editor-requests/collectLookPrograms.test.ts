@@ -14,7 +14,7 @@ const def = (id: string): ProgramDefinition => ({
 const usage = (programId: string) => ({ type: 'program', programId, inputs: {} });
 
 describe('collectLookPrograms', () => {
-  it('returns each referenced definition once, ordered by id, skipping unknown ids', () => {
+  it('returns each referenced definition once, ordered by id, and names the ids with no definition', () => {
     const registry = new Map([def('b'), def('a'), def('unused')].map((d) => [d.id, d]));
     const snapshot = {
       nodes: [
@@ -26,6 +26,7 @@ describe('collectLookPrograms', () => {
     const result = collectLookPrograms(snapshot, { get: (id) => registry.get(id) });
     expect(result.programs.map((d) => d.id)).toEqual(['a', 'b']);
     expect(result.omittedIds).toEqual([]);
+    expect(result.undefinedIds).toEqual(['gone']);
   });
 
   it('carries at most the resource bundle program limit and reports the rest', () => {
