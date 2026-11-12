@@ -4,7 +4,6 @@ import type {
   LocalMcpHostAuthorization,
 } from '@repo/api-contracts/mcp-host/authority';
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
-import type { HapticFeedback } from '@repo/ui-kit/feedback/haptics';
 import type { LocalLibraryHost } from './localLibrary';
 export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
 import type { BrowserHost } from './BrowserHost';
@@ -504,11 +503,6 @@ export interface ColorSamplerHost {
   sample(signal?: AbortSignal): Promise<RGBA | null>;
 }
 
-export interface HapticsHost {
-  /** Play one feedback on the device's haptic hardware; never blocks or fails. */
-  perform(feedback: HapticFeedback): void;
-}
-
 /** An agent write into an open document, or word that one was lost and the document must be re-sent. */
 export type LocalAgentUpdate =
   | { kind: 'legacy-history-retained'; documentId: string; libraryId?: string }
@@ -631,8 +625,6 @@ export interface ClientHost {
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
-  /** Present when the host can drive haptic hardware, such as a Force Touch trackpad. */
-  haptics?: HapticsHost;
   /** Present when the host can sample colors outside the application. */
   colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */
