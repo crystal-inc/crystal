@@ -3,10 +3,12 @@
 //! frame's [`ProgramStore`]; [`NoPrograms`] draws no program anywhere.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
-use skia_safe::{Canvas, ImageInfo, Matrix, Shader, Surface};
+use skia_safe::{Canvas, Image, ImageInfo, Matrix, Shader, Surface};
 
-use super::{BuiltinInputs, ProgramStore};
+use super::{BuiltinInputs, ProgramStore, Role};
+use crate::scene::paint_data::ProgramUse;
 
 /// The per-frame inputs every program reads, in WORLD space. The paint walk
 /// maps the pointer into each node's local space.
@@ -70,6 +72,52 @@ pub struct ProgramFillUse<'a> {
     pub factor: f32,
 }
 
+/// A node's subtree baked for its program effects: the image covers the
+/// node's box at `density` image pixels per node-local unit, from (0, 0).
+#[derive(Clone)]
+pub struct EffectContent {
+    pub image: Image,
+    pub density: f32,
+}
+
+/// The program effects of one node about to be drawn, in stack order.
+pub struct ProgramEffectUse<'a> {
+    pub node_id: u32,
+    pub uses: &'a [&'a ProgramUse],
+    /// The node's local box.
+    pub size: [f32; 2],
+    /// Local → world for the node.
+    pub world: &'a Matrix,
+    /// Device pixels per node-local unit of the surface the output lands on.
+    pub pixel_scale: f32,
+}
+
+/// Identity of one on-demand effect bake within a paint: the node, the
+/// occurrence drawing it (an instance's override lens, 0 for none), its world
+/// placement and the density it was baked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectBakeKey {
+    pub node_id: u32,
+    pub occurrence: u64,
+    pub world: [u32; 9],
+    pub density: u32,
+}
+
+impl EffectBakeKey {
+    pub fn new(node_id: u32, occurrence: u64, world: &Matrix, density: f32) -> Self {
+        let mut bits = [0u32; 9];
+        for (i, slot) in bits.iter_mut().enumerate() {
+            *slot = world[i].to_bits();
+        }
+        Self {
+            node_id,
+            occurrence,
+            world: bits,
+            density: density.to_bits(),
+        }
+    }
+}
+
 pub trait ProgramProvider {
     /// The node-local shader of a program fill, or `None` to draw nothing (an
     /// unregistered or failed program, a knob count that does not match the
@@ -79,6 +127,34 @@ pub trait ProgramProvider {
 
     /// Record that a program use was refused by the walk (e.g. on text).
     fn refuse(&self, wire_id: u32, message: &str);
+
+    /// How far the usable effects among `uses` may reach outside the box (the
+    /// widest declared bleed), or `None` when none of them can draw — the node
+    /// is then painted as if it carried none. Unusable uses are diagnosed.
+    fn effect_bleed(&self, _uses: &[&ProgramUse]) -> Option<f32> {
+        None
+    }
+
+    /// The usable effects of `effect`, composed in stack order over `content`
+    /// (each one's output is the next one's `content`); `None` when none can
+    /// draw.
+    fn effect_shader(&self, _effect: &ProgramEffectUse, _content: Shader) -> Option<Shader> {
+        None
+    }
+
+    /// The subtree of node `node_id` as the frame's pre-pass baked it, when it
+    /// did (the canvas occurrence only — never an instance's).
+    fn baked_effect_content(&self, _node_id: u32) -> Option<EffectContent> {
+        None
+    }
+
+    /// A bake this paint already made under `key`.
+    fn cached_effect_content(&self, _key: &EffectBakeKey) -> Option<EffectContent> {
+        None
+    }
+
+    /// Keep a bake for the rest of this paint.
+    fn remember_effect_content(&self, _key: EffectBakeKey, _content: EffectContent) {}
 }
 
 /// Draws no program (tests, and paths that do not render programs yet).
@@ -97,6 +173,11 @@ impl ProgramProvider for NoPrograms {
 pub struct LivePrograms<'a> {
     store: RefCell<&'a mut ProgramStore>,
     frame: ProgramFrame,
+    /// What the frame's pre-pass baked, by node id.
+    baked: Option<&'a HashMap<u32, EffectContent>>,
+    /// Bakes made on demand during this paint (instance occurrences, nodes the
+    /// pre-pass did not reach), so every tile of one occurrence reuses one.
+    on_demand: RefCell<HashMap<EffectBakeKey, EffectContent>>,
 }
 
 impl<'a> LivePrograms<'a> {
@@ -104,7 +185,15 @@ impl<'a> LivePrograms<'a> {
         Self {
             store: RefCell::new(store),
             frame,
+            baked: None,
+            on_demand: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// Answer `baked_effect_content` from the frame's pre-pass.
+    pub fn with_effect_content(mut self, baked: &'a HashMap<u32, EffectContent>) -> Self {
+        self.baked = Some(baked);
+        self
     }
 }
 
@@ -140,6 +229,46 @@ impl ProgramProvider for LivePrograms<'_> {
 
     fn refuse(&self, wire_id: u32, message: &str) {
         self.store.borrow_mut().report(wire_id, message.to_owned());
+    }
+
+    fn effect_bleed(&self, uses: &[&ProgramUse]) -> Option<f32> {
+        let mut store = self.store.borrow_mut();
+        let mut bleed: Option<f32> = None;
+        for program in uses {
+            if store.check_usage(program.wire_id, Role::Effect, program.knobs.len()) {
+                let b = store.effect_bleed(program.wire_id).unwrap_or(0.0);
+                bleed = Some(bleed.map_or(b, |prev| prev.max(b)));
+            }
+        }
+        bleed
+    }
+
+    fn effect_shader(&self, effect: &ProgramEffectUse, content: Shader) -> Option<Shader> {
+        let mut inputs = self.frame.builtins(effect.world, effect.size, 1.0);
+        inputs.pixel_scale = effect.pixel_scale;
+        let store = self.store.borrow();
+        let mut out: Option<Shader> = None;
+        for program in effect.uses {
+            let input = out.clone().unwrap_or_else(|| content.clone());
+            if let Some(shader) =
+                store.effect_shader(program.wire_id, &program.knobs, &inputs, input)
+            {
+                out = Some(shader);
+            }
+        }
+        out
+    }
+
+    fn baked_effect_content(&self, node_id: u32) -> Option<EffectContent> {
+        self.baked?.get(&node_id).cloned()
+    }
+
+    fn cached_effect_content(&self, key: &EffectBakeKey) -> Option<EffectContent> {
+        self.on_demand.borrow().get(key).cloned()
+    }
+
+    fn remember_effect_content(&self, key: EffectBakeKey, content: EffectContent) {
+        self.on_demand.borrow_mut().insert(key, content);
     }
 }
 

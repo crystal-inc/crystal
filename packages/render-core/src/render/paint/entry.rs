@@ -436,6 +436,7 @@ fn paint_region_root_slice_inner(
         // for a `snapshot_variant` bake. Ordinary tile content has no instance in
         // scope, so top-level nodes resolve no `visible` refs.
         overrides: None,
+        program_content_root: None,
     };
 
     let identity = Matrix::new_identity();
@@ -666,6 +667,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
         path_simplify_area: path_simplify_threshold(lod, factor),
         fast_mode,
         overrides: None,
+        program_content_root: None,
     };
 
     canvas.save();
@@ -771,6 +773,7 @@ pub fn snapshot_variant(
         // B.1a — the group's per-instance override lens, applied to the whole
         // variant subtree so the baked snapshot honors this group's hidden children.
         overrides,
+        program_content_root: None,
     };
     let Some(variant) = pool.get(variant_id) else {
         return;
@@ -786,6 +789,60 @@ pub fn snapshot_variant(
     let mut active = ActivePath::default();
     let _ = paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0, &mut active);
     canvas.restore();
+}
+
+/// Bake node `id`'s subtree into `canvas` as the input of its program effects
+/// — the canvas occurrence, for the frame's program-effect pre-pass. `canvas`
+/// covers the node's box at `density` pixels per node-local unit. Full detail,
+/// like a snapshot: no LOD, no fast mode, no tile prune. Nested instances blit
+/// the frame's resolved snapshots through `instances`.
+#[allow(clippy::too_many_arguments)]
+pub fn bake_program_effect_content(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
+    id: u32,
+    density: f32,
+) {
+    let Some(shape) = pool.get(id) else {
+        canvas.clear(Color::TRANSPARENT);
+        return;
+    };
+    let eff = modifiers.effective_local(shape);
+    let pass = PaintPass {
+        scene_reveals: &[],
+        pool,
+        modifiers,
+        tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+        factor: density,
+        blur_sigma_cap: f32::INFINITY,
+        show_shadows: true,
+        screen_scale: 1.0,
+        paint_slice_guides: true,
+        images,
+        instances,
+        relevant: None,
+        text_layout,
+        programs,
+        path_simplify_area: 0.0,
+        fast_mode: false,
+        overrides: None,
+        program_content_root: Some(id),
+    };
+    let mut active = ActivePath::default();
+    let _ = super::program_effect::paint_effect_content(
+        canvas,
+        &pass,
+        id,
+        &eff,
+        density,
+        0,
+        &mut active,
+    );
 }
 
 /// Render node `id`'s subtree into `canvas` for an OFFSCREEN EXPORT (X2 — PNG/JPG
@@ -1073,6 +1130,7 @@ fn try_paint_root_slice_scope(
         // No instance-override lens at the export root (the walk enters one itself
         // inside any nested instance's subtree).
         overrides: None,
+        program_content_root: None,
     };
     // Pre-concat the world→surface CTM onto the canvas — the `paint_subtree`
     // contract (see walk.rs: "The canvas already carries the tile transform …

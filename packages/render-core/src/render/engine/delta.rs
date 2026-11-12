@@ -319,9 +319,16 @@ impl RenderState {
             // (bounds the per-tile candidate set at extreme zoom-out; inert at
             // working zoom). The blit re-projects to the live scale.
             self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
+            // The usage index and the stamped bleeds first: the grid indexes
+            // each node by a reach that includes its program effects' bleed.
+            self.program_users.rebuild(&self.pool);
+            self.program_effect_stamps.clear();
+            let users: Vec<u32> = self.program_users.nodes().map(|(id, _)| id).collect();
+            for id in users {
+                super::program_effects::stamp_program_bleed(self, id);
+            }
             reindex_grid(self);
             self.baked_step = self.zoom_step;
-            self.program_users.rebuild(&self.pool);
             // A new id space: no program state belongs to a node of it.
             self.programs.clear_states();
             return Ok(true);
@@ -359,8 +366,10 @@ impl RenderState {
         for &id in &applied.removed {
             self.program_users.remove_node(id);
             self.programs.drop_node_state(id);
+            self.program_effect_stamps.remove(&id);
         }
         for &id in &applied.upserted {
+            super::program_effects::stamp_program_bleed(self, id);
             if let Some(shape) = self.pool.get(id) {
                 self.program_users.index_node(shape);
             }
@@ -371,6 +380,20 @@ impl RenderState {
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
+        // A node that moved out of, or was removed from, under a program
+        // effect changed that effect's input: re-project the effect's node.
+        let left_hosts: Vec<u32> = applied
+            .previous_ancestors
+            .iter()
+            .chain(&applied.removed_ancestors)
+            .copied()
+            .filter(|&id| self.program_users.is_effect_host(id))
+            .collect::<std::collections::BTreeSet<u32>>()
+            .into_iter()
+            .collect();
+        if !left_hosts.is_empty() {
+            update_subtrees_tiles_and_invalidate(self, &left_hosts);
+        }
         // C.7 + #2/#3: a change inside a variant subtree drops the variant's shared
         // snapshot AND re-rasterizes every on-screen instance that blits it (the
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty

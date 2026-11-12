@@ -30,7 +30,9 @@
 use crate::render::arrows::ARROWHEAD_LENGTH;
 use crate::scene::paint_data::{EndpointKind, StrokePosition};
 
-use super::registry::{claims_bleed_margin, reach_contribution, wraps_subtree, ReachContribution};
+use super::registry::{
+    claims_bleed_margin, reach_contribution, reads_node_image, wraps_subtree, ReachContribution,
+};
 use crate::scene::shape::{Kind, Shape};
 
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
@@ -171,8 +173,14 @@ pub fn body_painted_outset_per_side(shape: &Shape) -> [f32; 4] {
 
 /// Reach contributed by effects that wrap the complete subtree, without the
 /// node's stroke/body reach. Apply this once to the union of body + descendants.
+///
+/// An effect drawn from a node-local image of the subtree is not part of this:
+/// its output covers only the node's own box grown by its bleed, which the
+/// node's own reach already states, and it samples its own image rather than
+/// the pixels around a descendant — so it widens no descendant and claims no
+/// tile margin.
 pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
-    painted_outset_per_side_where(shape, wraps_subtree, false)
+    painted_outset_per_side_where(shape, |e| wraps_subtree(e) && !reads_node_image(e), false)
 }
 
 /// Sample support for the node's filter chain, in local units. Subtree filters
@@ -218,6 +226,9 @@ fn painted_outset_per_side_where(
     // filters compose sequentially around that union, so their support adds.
     let mut fx = [0.0_f32; 4];
     let mut filter_reach = 0.0;
+    // A program effect's output covers exactly the box grown by its declared
+    // bleed, whatever the rest of the node reaches — so it floors every side.
+    let mut declared: f32 = 0.0;
     for effect in shape
         .effects
         .iter()
@@ -236,6 +247,12 @@ fn painted_outset_per_side_where(
             }
             ReachContribution::UniformBlurTail => {
                 filter_reach += blur_write_reach(effect.radius.max(0.0));
+            }
+            ReachContribution::DeclaredBleed => {
+                let bleed = effect.program.as_ref().map_or(0.0, |p| p.bleed);
+                if bleed.is_finite() {
+                    declared = declared.max(bleed.max(0.0));
+                }
             }
             // Confined to the silhouette: an inner shadow is clipped into it and
             // a backdrop filter draws only inside it. A backdrop filter READS
@@ -286,7 +303,7 @@ fn painted_outset_per_side_where(
         }
     }
 
-    reach.map(|side| side + filter_reach)
+    reach.map(|side| (side + filter_reach).max(declared))
 }
 
 /// Scalar painted reach: the max over [`painted_outset_per_side`]'s four sides.

@@ -232,7 +232,11 @@ pub(super) fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
         let spread = c.f32()?;
         let program = if kind == EffectKind::Program {
             let (wire_id, knobs) = parse_program_payload(c)?;
-            Some(ProgramUse { wire_id, knobs })
+            Some(ProgramUse {
+                wire_id,
+                knobs,
+                bleed: 0.0,
+            })
         } else {
             None
         };
