@@ -94,19 +94,17 @@ pub struct ProgramEffectUse<'a> {
     pub pixel_scale: f32,
 }
 
-/// Identity of one on-demand effect bake within a paint: the node, the
-/// occurrence drawing it (an instance's override lens, 0 for none), its world
-/// placement and the density it was baked at.
+/// One occurrence of a program-effect node: the node, the occurrence drawing
+/// it (an instance's override lens, 0 for none) and its world placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct EffectBakeKey {
+pub struct EffectOccurrence {
     pub node_id: u32,
     pub occurrence: u64,
     pub world: [u32; 9],
-    pub density: u32,
 }
 
-impl EffectBakeKey {
-    pub fn new(node_id: u32, occurrence: u64, world: &Matrix, density: f32) -> Self {
+impl EffectOccurrence {
+    pub fn new(node_id: u32, occurrence: u64, world: &Matrix) -> Self {
         let mut bits = [0u32; 9];
         for (i, slot) in bits.iter_mut().enumerate() {
             *slot = world[i].to_bits();
@@ -115,60 +113,144 @@ impl EffectBakeKey {
             node_id,
             occurrence,
             world: bits,
-            density: density.to_bits(),
         }
     }
 }
 
-/// Content bakes made on demand for occurrences the frame pre-pass does not
-/// bake (component-instance occurrences, mostly), kept across renders while
-/// nothing in the scene was re-projected and the logical frame is the same
-/// — `token` names that — so a retry, a pan or the next tile reuses them.
-/// Bounded by [`MAX_OCCURRENCE_BAKE_BYTES`]: past it the store starts over.
-#[derive(Default)]
-pub struct OccurrenceBakes {
-    token: (u64, u64),
-    entries: HashMap<EffectBakeKey, EffectContent>,
-    bytes: usize,
+/// What one on-demand bake shows: an occurrence's CONTENT, at the raster
+/// density it is drawn at. `epoch` is the scene's re-projection count (any
+/// content change moves it) and `frame` the logical frame for content that
+/// changes on its own (a live program inside it), else 0 — so a live EFFECT
+/// over static content keeps its bake from frame to frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectBakeKey {
+    pub occurrence: EffectOccurrence,
+    pub pixel_scale: u32,
+    pub epoch: u64,
+    pub frame: u64,
 }
 
-/// Most bytes [`OccurrenceBakes`] holds.
+/// Content bakes made on demand for occurrences the frame pre-pass does not
+/// bake (component-instance occurrences, mostly), kept across renders: a bake
+/// stays valid for as long as its key does, and the newest bake of each
+/// occurrence is kept as the stand-in drawn while a fresher one waits for
+/// budget. Bounded by [`MAX_OCCURRENCE_BAKE_BYTES`] with least-recently-used
+/// eviction that never drops a bake used in the current render (a tile with
+/// several large occurrences converges render by render instead of evicting
+/// its own earlier bakes).
+#[derive(Default)]
+pub struct OccurrenceBakes {
+    entries: HashMap<EffectBakeKey, OccurrenceEntry>,
+    latest: HashMap<EffectOccurrence, EffectBakeKey>,
+    bytes: usize,
+    epoch: u64,
+    render: u64,
+}
+
+struct OccurrenceEntry {
+    content: EffectContent,
+    bytes: usize,
+    last_used: u64,
+}
+
+/// Most bytes [`OccurrenceBakes`] holds beyond what the current render uses.
 pub const MAX_OCCURRENCE_BAKE_BYTES: usize = 256 << 20;
 
 impl OccurrenceBakes {
-    /// Forget everything unless `token` (projection epoch, logical frame) is
-    /// the one the bakes were made under.
-    pub fn validate(&mut self, token: (u64, u64)) {
-        if self.token != token {
-            self.clear();
-            self.token = token;
-        }
+    /// Open a render at scene re-projection count `epoch`: bakes used from
+    /// here on are this render's.
+    pub fn begin_render(&mut self, epoch: u64) {
+        self.render = self.render.wrapping_add(1);
+        self.epoch = epoch;
+    }
+
+    /// The scene re-projection count of the current render.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
     }
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.latest.clear();
         self.bytes = 0;
     }
 
-    /// Bytes held (for the VRAM budget).
+    /// Bytes held (for the VRAM report).
     pub fn byte_usage(&self) -> usize {
         self.bytes
     }
 
-    fn get(&self, key: &EffectBakeKey) -> Option<EffectContent> {
-        self.entries.get(key).cloned()
+    /// Drop every bake the current render has not used; the bytes freed.
+    pub fn evict_unused(&mut self) -> usize {
+        let render = self.render;
+        let before = self.bytes;
+        let stale: Vec<EffectBakeKey> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| e.last_used != render)
+            .map(|(k, _)| *k)
+            .collect();
+        for key in stale {
+            self.remove(&key);
+        }
+        before - self.bytes
+    }
+
+    fn remove(&mut self, key: &EffectBakeKey) {
+        if let Some(old) = self.entries.remove(key) {
+            self.bytes = self.bytes.saturating_sub(old.bytes);
+            if self.latest.get(&key.occurrence) == Some(key) {
+                self.latest.remove(&key.occurrence);
+            }
+        }
+    }
+
+    fn get(&mut self, key: &EffectBakeKey) -> Option<EffectContent> {
+        let render = self.render;
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = render;
+        Some(entry.content.clone())
+    }
+
+    /// The newest bake of `occurrence`, whatever it was keyed by.
+    fn latest(&mut self, occurrence: &EffectOccurrence) -> Option<EffectContent> {
+        let key = *self.latest.get(occurrence)?;
+        self.get(&key)
     }
 
     fn insert(&mut self, key: EffectBakeKey, content: EffectContent) {
+        // A new bake of an occurrence supersedes its previous one.
+        if let Some(previous) = self.latest.get(&key.occurrence).copied() {
+            self.remove(&previous);
+        }
+        self.remove(&key);
         let bytes = (content.image.width() as usize) * (content.image.height() as usize) * 4;
         if self.bytes.saturating_add(bytes) > MAX_OCCURRENCE_BAKE_BYTES {
-            self.clear();
+            let render = self.render;
+            let mut cold: Vec<(u64, EffectBakeKey)> = self
+                .entries
+                .iter()
+                .filter(|(_, e)| e.last_used != render)
+                .map(|(k, e)| (e.last_used, *k))
+                .collect();
+            cold.sort_by_key(|&(used, _)| used);
+            for (_, cold_key) in cold {
+                if self.bytes.saturating_add(bytes) <= MAX_OCCURRENCE_BAKE_BYTES {
+                    break;
+                }
+                self.remove(&cold_key);
+            }
         }
         self.bytes = self.bytes.saturating_add(bytes);
-        if let Some(old) = self.entries.insert(key, content) {
-            let old_bytes = (old.image.width() as usize) * (old.image.height() as usize) * 4;
-            self.bytes = self.bytes.saturating_sub(old_bytes);
-        }
+        self.latest.insert(key.occurrence, key);
+        self.entries.insert(
+            key,
+            OccurrenceEntry {
+                content,
+                bytes,
+                last_used: self.render,
+            },
+        );
     }
 }
 
@@ -202,9 +284,27 @@ pub trait ProgramProvider {
         None
     }
 
-    /// A bake this paint already made under `key`.
+    /// A bake made under `key` (this render or an earlier one).
     fn cached_effect_content(&self, _key: &EffectBakeKey) -> Option<EffectContent> {
         None
+    }
+
+    /// The newest bake of `occurrence` under any key — a stand-in while a
+    /// fresher one waits for budget.
+    fn latest_effect_content(&self, _occurrence: &EffectOccurrence) -> Option<EffectContent> {
+        None
+    }
+
+    /// The scene re-projection count bakes made now are keyed by.
+    fn effect_epoch(&self) -> u64 {
+        0
+    }
+
+    /// The logical frame a bake of node `node_id`'s content is keyed by: the
+    /// current one when a live program is drawn inside that content (or in
+    /// `override_wires`, the occurrence's override records), else 0.
+    fn effect_content_frame(&self, _node_id: u32, _override_wires: &[u32]) -> u64 {
+        0
     }
 
     /// Keep a bake for the rest of this paint.
@@ -244,6 +344,9 @@ pub struct LivePrograms<'a> {
     /// cross-render store, or one local to this paint.
     occurrences: Option<&'a RefCell<OccurrenceBakes>>,
     local_occurrences: RefCell<OccurrenceBakes>,
+    /// Program-effect nodes whose content draws a live program this logical
+    /// frame (their bakes are keyed by the frame).
+    live_content: Option<&'a std::collections::HashSet<u32>>,
     /// On-demand bakes admitted this paint, and their bytes.
     on_demand_spent: std::cell::Cell<(u32, usize)>,
     /// World regions drawn without their effect for want of budget.
@@ -258,6 +361,7 @@ impl<'a> LivePrograms<'a> {
             baked: None,
             occurrences: None,
             local_occurrences: RefCell::new(OccurrenceBakes::default()),
+            live_content: None,
             on_demand_spent: std::cell::Cell::new((0, 0)),
             deferred: RefCell::new(Vec::new()),
         }
@@ -266,6 +370,12 @@ impl<'a> LivePrograms<'a> {
     /// Keep on-demand bakes in `store` (the caller validates its token).
     pub fn with_occurrence_bakes(mut self, store: &'a RefCell<OccurrenceBakes>) -> Self {
         self.occurrences = Some(store);
+        self
+    }
+
+    /// Key bakes of these nodes' content by the logical frame.
+    pub fn with_live_content(mut self, nodes: &'a std::collections::HashSet<u32>) -> Self {
+        self.live_content = Some(nodes);
         self
     }
 
@@ -353,7 +463,27 @@ impl ProgramProvider for LivePrograms<'_> {
     }
 
     fn cached_effect_content(&self, key: &EffectBakeKey) -> Option<EffectContent> {
-        self.occurrence_store().borrow().get(key)
+        self.occurrence_store().borrow_mut().get(key)
+    }
+
+    fn latest_effect_content(&self, occurrence: &EffectOccurrence) -> Option<EffectContent> {
+        self.occurrence_store().borrow_mut().latest(occurrence)
+    }
+
+    fn effect_epoch(&self) -> u64 {
+        self.occurrence_store().borrow().epoch()
+    }
+
+    fn effect_content_frame(&self, node_id: u32, override_wires: &[u32]) -> u64 {
+        let live = self.live_content.is_some_and(|set| set.contains(&node_id)) || {
+            let store = self.store.borrow();
+            override_wires.iter().any(|&w| store.is_live(w))
+        };
+        if live {
+            self.frame.frame
+        } else {
+            0
+        }
     }
 
     fn remember_effect_content(&self, key: EffectBakeKey, content: EffectContent) {
@@ -379,4 +509,79 @@ impl ProgramProvider for LivePrograms<'_> {
 /// A surface on `canvas`'s own device (the GPU the live tiles draw with).
 fn allocate_on_device(canvas: &Canvas, w: i32, h: i32) -> Option<Surface> {
     canvas.new_surface(&ImageInfo::new_n32_premul((w, h), None), None)
+}
+
+#[cfg(test)]
+mod occurrence_tests {
+    use super::*;
+    use skia_safe::surfaces;
+
+    fn content(side: i32) -> EffectContent {
+        let mut surface = surfaces::raster_n32_premul((side, side)).unwrap();
+        EffectContent {
+            image: surface.image_snapshot(),
+            density: 1.0,
+            origin: [0.0, 0.0],
+        }
+    }
+
+    fn key(node_id: u32) -> EffectBakeKey {
+        EffectBakeKey {
+            occurrence: EffectOccurrence::new(node_id, 1, &Matrix::new_identity()),
+            pixel_scale: 1.0f32.to_bits(),
+            epoch: 0,
+            frame: 0,
+        }
+    }
+
+    #[test]
+    fn bakes_used_this_render_survive_the_byte_cap_and_cold_ones_go_first() {
+        // 4096² RGBA = 64 MiB: four fill the cap.
+        let mut one_render = OccurrenceBakes::default();
+        one_render.begin_render(0);
+        for id in 0..5 {
+            one_render.insert(key(id), content(4096));
+        }
+        assert_eq!(
+            one_render.entries.len(),
+            5,
+            "all used this render: none evicted"
+        );
+
+        // One bake per render, the oldest coldest.
+        let mut store = OccurrenceBakes::default();
+        for id in 0..5 {
+            store.begin_render(0);
+            store.insert(key(id), content(4096));
+        }
+        assert!(store.get(&key(0)).is_none(), "the coldest went first");
+        assert!(store.bytes <= MAX_OCCURRENCE_BAKE_BYTES);
+        store.begin_render(0);
+        assert!(store.get(&key(4)).is_some());
+        store.insert(key(5), content(4096));
+        assert!(
+            store.get(&key(4)).is_some(),
+            "the bake this render drew with stays"
+        );
+        assert!(store.get(&key(1)).is_none(), "the next coldest went");
+        // Eviction under VRAM pressure sheds every bake this render did not use.
+        assert_eq!(store.evict_unused(), 2 * 4096 * 4096 * 4);
+        assert_eq!(store.entries.len(), 2, "this render's two remain");
+    }
+
+    #[test]
+    fn a_newer_bake_of_an_occurrence_replaces_it_and_stands_in() {
+        let mut store = OccurrenceBakes::default();
+        store.begin_render(0);
+        store.insert(key(1), content(8));
+        let fresh = EffectBakeKey { epoch: 1, ..key(1) };
+        assert!(store.get(&fresh).is_none());
+        assert!(
+            store.latest(&fresh.occurrence).is_some(),
+            "the old bake stands in"
+        );
+        store.insert(fresh, content(8));
+        assert_eq!(store.entries.len(), 1, "superseded");
+        assert_eq!(store.byte_usage(), 8 * 8 * 4);
+    }
 }

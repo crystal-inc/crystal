@@ -952,7 +952,10 @@ fn paint_release_raster_tiles(
     let images = super::providers::ExportAssets(&state.assets);
     let instances = crate::render::instances::EmptyInstanceProvider;
     let text = TextLayouts(&state.text_layout, &state.text_override_layout);
-    let programs = crate::render::programs::LivePrograms::new(&mut state.programs, program_frame);
+    let programs = crate::render::programs::LivePrograms::new(&mut state.programs, program_frame)
+        .with_effect_content(&state.program_effect_frame_bakes)
+        .with_occurrence_bakes(&state.program_effect_occurrences)
+        .with_live_content(&state.program_live_content);
     let size = TILE_SIZE as i32;
     let info = skia_safe::ImageInfo::new(
         (size, size),
@@ -1009,6 +1012,11 @@ fn paint_release_raster_tiles(
         );
         sampled_bytes = sampled_bytes.saturating_add(pixels.len());
     }
+    // An effect occurrence left for want of budget: this presentation is
+    // painted again on a later render.
+    let deferred = !programs.take_deferred_effect_regions().is_empty();
+    drop(programs);
+    state.program_effect_compose_deferred |= deferred;
     Some(sampled_bytes)
 }
 
@@ -1123,6 +1131,10 @@ fn paint_direct_scene(
         direct_paint_plan,
         chrome,
         programs,
+        program_effect_frame_bakes,
+        program_effect_occurrences,
+        program_live_content,
+        program_effect_compose_deferred,
         ..
     } = &mut *state;
     let target = output.unwrap_or_else(|| screen.canvas());
@@ -1137,7 +1149,10 @@ fn paint_direct_scene(
     let images = DecodedAssets(assets);
     let instances = RenderedInstances(instance_images, instance_hashes.as_ref());
     let text = TextLayouts(text_layout, text_override_layout);
-    let programs = crate::render::programs::LivePrograms::new(programs, program_frame);
+    let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
+        .with_effect_content(program_effect_frame_bakes)
+        .with_occurrence_bakes(program_effect_occurrences)
+        .with_live_content(program_live_content);
     let plan = &direct_paint_plan
         .as_ref()
         .expect("direct paint plan must exist")
@@ -1177,6 +1192,9 @@ fn paint_direct_scene(
     if isolate_scene && !has_scratch {
         canvas.restore();
     }
+    // An effect occurrence left for want of budget: present this scene again
+    // on a later render, where it bakes.
+    *program_effect_compose_deferred |= !programs.take_deferred_effect_regions().is_empty();
     let mut sampled_bytes = 0;
     if let Some(surface) = &mut scratch {
         sampled_bytes = (surface.width() as usize)

@@ -1118,6 +1118,11 @@
         "unit": "count"
       },
       {
+        "id": 1004,
+        "name": "program_effect_density_reductions",
+        "unit": "count"
+      },
+      {
         "id": 115,
         "name": "function.resource_prepare.calls",
         "unit": "count"

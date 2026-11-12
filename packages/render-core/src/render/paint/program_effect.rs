@@ -27,7 +27,7 @@ use skia_safe::{
 use crate::render::effects::{content_outset_per_side, reads_node_image};
 use crate::render::instances::resolved_painted_outset_per_side;
 use crate::render::programs::{
-    EffectBakeKey, EffectContent, ProgramEffectUse, FALLBACK_MAX_TEXTURE_SIDE,
+    EffectBakeKey, EffectContent, EffectOccurrence, ProgramEffectUse, FALLBACK_MAX_TEXTURE_SIDE,
     MAX_EFFECT_BAKE_PIXELS,
 };
 use crate::render::text::{text_paint_extent, TextLayoutProvider};
@@ -39,7 +39,7 @@ use crate::scene::shapes_pool::ShapeSource;
 
 use super::cull::rects_touch;
 use super::walk::{paint_subtree, ActivePath, NodeScope, PaintWalkError};
-use super::PaintPass;
+use super::{OverrideContext, PaintPass};
 
 /// Most descendants the painted-extent walk visits; past it the extent is
 /// what was found so far (content beyond it is cut off), never unbounded work.
@@ -93,20 +93,23 @@ fn body_rect(shape: &Shape, w: f32, h: f32, text: &dyn TextLayoutProvider) -> Re
 /// What node `shape` (drawn at `eff`) PAINTS before its program effects, in
 /// its own local units: its body grown by its own strokes and canvas effects,
 /// united with every visible descendant's painted bounds unless the node clips
-/// its children. Descendants are read from `pool` as committed (an instance's
-/// override lens is not applied to them).
+/// its children. Inside a component instance, `overrides` is the occurrence's
+/// lens: a descendant is measured as that occurrence draws it (an override
+/// that moves, grows, unhides it or gives it a shadow counts). The second
+/// value is whether the walk stopped at [`MAX_EXTENT_NODES`].
 pub(crate) fn effect_content_extent(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     text: &dyn TextLayoutProvider,
+    overrides: Option<&OverrideContext>,
     shape: &Shape,
     eff: &EffectiveLocal,
-) -> Rect {
+) -> (Rect, bool) {
     let [l, t, r, b] = content_outset_per_side(shape);
     let body = body_rect(shape, eff.w, eff.h, text);
     let mut extent = Rect::new(body.left - l, body.top - t, body.right + r, body.bottom + b);
     if matches!(shape.kind, Kind::Frame) && shape.clip_content {
-        return extent;
+        return (extent, false);
     }
     let mut stack: Vec<(u32, Matrix)> = pool
         .children_of(shape.id)
@@ -117,12 +120,15 @@ pub(crate) fn effect_content_extent(
     while let Some((id, parent)) = stack.pop() {
         visited += 1;
         if visited > MAX_EXTENT_NODES {
-            break;
+            return (extent, true);
         }
-        let Some(child) = pool.get(id) else {
+        let Some(source) = pool.get(id) else {
             continue;
         };
-        if !child.visible {
+        let overridden = overrides.and_then(|o| o.apply_shape(id, source));
+        let child = overridden.as_ref().unwrap_or(source);
+        let visible = overrides.map_or(child.visible, |o| o.resolve_shape_visible(child));
+        if !visible {
             continue;
         }
         let local = modifiers.effective_local(child);
@@ -135,7 +141,7 @@ pub(crate) fn effect_content_extent(
             stack.extend(pool.children_of(id).iter().map(|&c| (c, m)));
         }
     }
-    extent
+    (extent, false)
 }
 
 /// How a node's content is baked: `density` image pixels per local unit over
@@ -266,22 +272,6 @@ pub(super) fn paint_through_program_effects(
     }
     let bleed = pass.programs.effect_bleed(&uses)?;
     let first_wire = uses.first().map_or(0, |p| p.wire_id);
-    // The frame's bake states the extent it covers; only an occurrence baked
-    // here has its extent measured here.
-    let baked = pass
-        .overrides
-        .is_none()
-        .then(|| pass.programs.baked_effect_content(shape.id))
-        .flatten();
-    let extent = match &baked {
-        Some(content) => content_extent(content),
-        None => effect_content_extent(pass.pool, pass.modifiers, pass.text_layout, shape, eff),
-    };
-    let output = extent.with_outset((bleed, bleed));
-    let world_output = world.map_rect(output).0;
-    if !rects_touch(world_output, pass.tile_world) {
-        return Some(Ok(()));
-    }
 
     let local = local_matrix(eff);
     canvas.save();
@@ -289,33 +279,31 @@ pub(super) fn paint_through_program_effects(
     // The output's raster density: what `pixelScale` reports and what an
     // on-demand bake aims for, so its image is as sharp as the pixels it feeds.
     let pixel_scale = linear_scale(&canvas.local_to_device_as_3x3());
-    let content = match baked {
-        Some(content) => Ok(Content::Ready(content)),
-        None => {
-            let request = ContentRequest {
-                id: shape.id,
-                eff,
-                world,
-                extent,
-                pixel_scale,
-                first_wire,
-            };
-            bake_on_demand(canvas, pass, &request, depth, active)
+    let request = ContentRequest {
+        id: shape.id,
+        shape,
+        eff,
+        world,
+        pixel_scale,
+        first_wire,
+    };
+    let content = match effect_content(canvas, pass, &request, bleed, depth, active) {
+        Ok(content) => content,
+        Err(error) => {
+            canvas.restore();
+            return Some(Err(error));
         }
     };
     let content = match content {
-        Ok(Content::Ready(content)) => content,
-        Ok(Content::Deferred) => {
+        Content::Ready(content) => content,
+        Content::Culled | Content::Deferred => {
+            // Culled: nothing of it lands in this tile. Deferred: no bake of
+            // this occurrence exists yet and the budget is spent — it is NOT
+            // drawn without its effect; its region is painted again later.
             canvas.restore();
-            pass.programs.defer_effect(world_output);
-            pass.programs.refuse(
-                first_wire,
-                "on-demand effect bake budget of one render exhausted; \
-                 occurrences drawn without the effect until a later frame",
-            );
-            return None;
+            return Some(Ok(()));
         }
-        Ok(Content::Failed) => {
+        Content::Failed => {
             canvas.restore();
             pass.programs.refuse(
                 first_wire,
@@ -326,11 +314,8 @@ pub(super) fn paint_through_program_effects(
             );
             return None;
         }
-        Err(error) => {
-            canvas.restore();
-            return Some(Err(error));
-        }
     };
+    let output = content_extent(&content).with_outset((bleed, bleed));
     let sampling = SamplingOptions::new(FilterMode::Linear, MipmapMode::None);
     // Image pixels → node-local units.
     let to_local = Matrix::translate((content.origin[0], content.origin[1]))
@@ -367,16 +352,18 @@ pub(super) fn paint_through_program_effects(
 
 struct ContentRequest<'a> {
     id: u32,
+    shape: &'a Shape,
     eff: &'a EffectiveLocal,
     world: &'a Matrix,
-    extent: Rect,
     pixel_scale: f32,
     first_wire: u32,
 }
 
 enum Content {
     Ready(EffectContent),
-    /// Over this paint's on-demand budget: try again on a later frame.
+    /// Its output does not reach this tile.
+    Culled,
+    /// No bake exists and the paint's on-demand budget is spent: drawn later.
     Deferred,
     /// Nothing can be baked (a degenerate extent, an allocation failure).
     Failed,
@@ -393,19 +380,88 @@ fn content_extent(content: &EffectContent) -> Rect {
     )
 }
 
-/// Bake the node's subtree now (kept for the rest of this paint), if the
-/// paint's on-demand budget allows.
-fn bake_on_demand(
+fn culled(pass: &PaintPass, world: &Matrix, extent: Rect, bleed: f32) -> bool {
+    !rects_touch(
+        world.map_rect(extent.with_outset((bleed, bleed))).0,
+        pass.tile_world,
+    )
+}
+
+/// The occurrence's content: the frame pre-pass bake for the canvas
+/// occurrence; else a bake keyed by the occurrence's content (made in an
+/// earlier render or tile, or now within the paint's budget); else, past the
+/// budget, the occurrence's newest earlier bake as a stand-in.
+fn effect_content(
     canvas: &Canvas,
     pass: &PaintPass,
     request: &ContentRequest,
+    bleed: f32,
     depth: usize,
     active: &mut ActivePath,
 ) -> Result<Content, PaintWalkError> {
+    if pass.overrides.is_none() {
+        if let Some(content) = pass.programs.baked_effect_content(request.id) {
+            return Ok(
+                if culled(pass, request.world, content_extent(&content), bleed) {
+                    Content::Culled
+                } else {
+                    Content::Ready(content)
+                },
+            );
+        }
+    }
+    let occurrence = EffectOccurrence::new(
+        request.id,
+        pass.overrides.map_or(0, |o| o.occurrence_key()),
+        request.world,
+    );
+    let override_wires = pass
+        .overrides
+        .map(|o| o.program_wire_ids())
+        .unwrap_or_default();
+    let key = EffectBakeKey {
+        occurrence,
+        pixel_scale: request.pixel_scale.to_bits(),
+        epoch: pass.programs.effect_epoch(),
+        frame: pass
+            .programs
+            .effect_content_frame(request.id, &override_wires),
+    };
+    if let Some(content) = pass.programs.cached_effect_content(&key) {
+        return Ok(
+            if culled(pass, request.world, content_extent(&content), bleed) {
+                Content::Culled
+            } else {
+                Content::Ready(content)
+            },
+        );
+    }
+    // Measured only for a bake about to be made.
+    let (extent, truncated) = effect_content_extent(
+        pass.pool,
+        pass.modifiers,
+        pass.text_layout,
+        pass.overrides,
+        request.shape,
+        request.eff,
+    );
+    if truncated {
+        pass.programs.refuse(
+            request.first_wire,
+            &format!(
+                "node {}: its painted extent was measured over the first {MAX_EXTENT_NODES} \
+                 descendants only",
+                request.id
+            ),
+        );
+    }
+    let world_output = request.world.map_rect(extent.with_outset((bleed, bleed))).0;
+    if !rects_touch(world_output, pass.tile_world) {
+        return Ok(Content::Culled);
+    }
     let max_side = canvas
         .recording_context()
         .map_or(FALLBACK_MAX_TEXTURE_SIDE, |c| c.max_texture_size());
-    let extent = request.extent;
     let Some(size) = bake_density(
         extent.width(),
         extent.height(),
@@ -414,14 +470,21 @@ fn bake_on_demand(
     ) else {
         return Ok(Content::Failed);
     };
-    let occurrence = pass.overrides.map_or(0, |o| o.occurrence_key());
-    let key = EffectBakeKey::new(request.id, occurrence, request.world, size.density);
-    if let Some(content) = pass.programs.cached_effect_content(&key) {
-        return Ok(Content::Ready(content));
-    }
     let bytes = (size.iw as usize) * (size.ih as usize) * 4;
     if !pass.programs.admit_on_demand_bake(bytes) {
-        return Ok(Content::Deferred);
+        // Past the budget: repaint this region later, and meanwhile draw the
+        // occurrence's newest earlier bake if it has one (its content may be
+        // a frame old), never the occurrence without its effect.
+        pass.programs.defer_effect(world_output);
+        pass.programs.refuse(
+            request.first_wire,
+            "on-demand effect bake budget of one render exhausted; \
+             the rest bake on later renders",
+        );
+        return Ok(match pass.programs.latest_effect_content(&occurrence) {
+            Some(content) => Content::Ready(content),
+            None => Content::Deferred,
+        });
     }
     let Some(mut surface) =
         canvas.new_surface(&ImageInfo::new_n32_premul((size.iw, size.ih), None), None)

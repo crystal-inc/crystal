@@ -22,7 +22,7 @@
 //! whenever the node or the definition changes; the node's painted reach — what
 //! schedules its tiles — then reads it off the shape like any other reach.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::paint_bounds::{ContextMemo, ProjectedNode};
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
@@ -159,26 +159,30 @@ pub(super) fn content_draws_live_program(state: &RenderState, id: u32) -> bool {
         })
 }
 
-/// The frame's bakes, by node id, for the tile walk.
-pub(super) type ProgramEffectBakes = HashMap<u32, EffectContent>;
-
 /// Bake every program-effect node whose output reaches the interest range
 /// (visible tiles and the ring the schedule pre-bakes) and whose bake is not
 /// valid any more. A node the pre-pass cannot bake is left to the walk, which
 /// bakes it on demand or draws the subtree without the effect, diagnosed.
+///
+/// The bakes are left in `state.program_effect_frame_bakes` for every paint
+/// of this render; the returned regions belong to bakes left incomplete (an
+/// effect occurrence inside could not be baked within budget) and must be
+/// painted again.
 pub(super) fn bake_program_effects(
     state: &mut RenderState,
     instance_images: &ResolvedSnapshots,
     instance_hashes: &InstancePropsHashes,
-) -> ProgramEffectBakes {
-    let mut out = ProgramEffectBakes::new();
+) -> Vec<crate::tiles::grid::Bounds> {
+    let mut out = std::mem::take(&mut state.program_effect_frame_bakes);
+    out.clear();
     // Bakes of nodes that no longer carry a program effect are released.
     let users = &state.program_users;
     state
         .snapshot_pool
         .retain_program_effects(|id| users.is_effect_host(id));
     if !state.program_users.has_effect_hosts() {
-        return out;
+        state.program_effect_frame_bakes = out;
+        return Vec::new();
     }
     let mut hosts: Vec<u32> = state.program_users.effect_hosts().collect();
     hosts.sort_unstable();
@@ -201,10 +205,11 @@ pub(super) fn bake_program_effects(
         world: skia_safe::Matrix,
         extent: skia_safe::Rect,
         reduced: bool,
+        bounds: crate::tiles::grid::Bounds,
     }
     let mut plans = Vec::new();
     let max_side = state.ctx.max_texture_size();
-    let mut measured: Vec<(u32, u64, skia_safe::Rect)> = Vec::new();
+    let mut measured: Vec<(u32, u64, skia_safe::Rect, bool)> = Vec::new();
     {
         let mut memo = ContextMemo::new(&state.pool, modifiers);
         let text = TextLayouts(&state.text_layout, &state.text_override_layout);
@@ -249,14 +254,15 @@ pub(super) fn bake_program_effects(
             let extent = match state.program_effect_extents.get(&id) {
                 Some(&(at, extent)) if at == stamp => extent,
                 _ => {
-                    let extent = crate::render::paint::program_effect_content_extent(
+                    let (extent, truncated) = crate::render::paint::program_effect_content_extent(
                         &state.pool,
                         modifiers,
                         &text,
+                        None,
                         shape,
                         &local,
                     );
-                    measured.push((id, stamp, extent));
+                    measured.push((id, stamp, extent, truncated));
                     extent
                 }
             };
@@ -282,11 +288,24 @@ pub(super) fn bake_program_effects(
                 world,
                 extent,
                 reduced: size.reduced,
+                bounds,
             });
         }
     }
-    for (id, stamp, extent) in measured {
+    for (id, stamp, extent, truncated) in measured {
         state.program_effect_extents.insert(id, (stamp, extent));
+        if truncated {
+            if let Some(wire_id) = state.pool.get(id).and_then(|s| {
+                crate::render::paint::program_effects_of(s)
+                    .first()
+                    .map(|p| p.wire_id)
+            }) {
+                state.programs.report(
+                    wire_id,
+                    format!("node {id}: its painted extent was measured over part of its subtree"),
+                );
+            }
+        }
     }
     let users = &state.program_users;
     state
@@ -305,6 +324,8 @@ pub(super) fn bake_program_effects(
         text_override_layout,
         programs,
         compositor_translation,
+        program_effect_occurrences,
+        program_live_content,
         ..
     } = state;
     let modifiers = if compositor_translation.is_some() {
@@ -317,8 +338,11 @@ pub(super) fn bake_program_effects(
     let text = TextLayouts(text_layout, text_override_layout);
     let mut failed: Vec<(u32, (i32, i32))> = Vec::new();
     let mut reduced: Vec<u32> = Vec::new();
+    let mut incomplete: Vec<crate::tiles::grid::Bounds> = Vec::new();
     {
-        let programs = crate::render::programs::LivePrograms::new(programs, program_frame);
+        let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
+            .with_occurrence_bakes(program_effect_occurrences)
+            .with_live_content(program_live_content);
         for plan in &plans {
             let key = SnapshotKey::ProgramEffect { node_id: plan.id };
             let (iw, ih) = plan.size;
@@ -344,6 +368,13 @@ pub(super) fn bake_program_effects(
                     Some((surface.image_snapshot(), (iw as usize) * (ih as usize) * 4))
                 })
                 .cloned();
+            // An effect occurrence inside this content that could not be baked
+            // within the budget makes the bake incomplete: it is drawn this
+            // frame but not kept for its content stamp, and its tiles repaint.
+            if !programs.take_deferred_effect_regions().is_empty() {
+                snapshot_pool.invalidate(key);
+                incomplete.push(plan.bounds);
+            }
             if baked && plan.reduced {
                 crate::metrics::bump_program_effect_density_reductions();
                 reduced.push(plan.id);
@@ -387,5 +418,6 @@ pub(super) fn bake_program_effects(
             );
         }
     }
-    out
+    state.program_effect_frame_bakes = out;
+    incomplete
 }
