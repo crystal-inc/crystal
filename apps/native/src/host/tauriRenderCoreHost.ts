@@ -539,19 +539,27 @@ export function createTauriRenderCoreHost(
   let pendingFrameDeltas: Array<(status: number) => void> = [];
 
   /**
-   * Whether a pointer-reading program is on screen, as the last frame reply
-   * reported it — known without asking the render thread. A reply describes
-   * the render BEFORE its own frame was applied, so a frame that can change
-   * what is visible (a delta, the camera, a gesture modifier) leaves the
-   * answer stale until a later reply arrives: while stale the host answers
-   * true, so one pointer move sends a frame whose reply settles it.
+   * Whether a pointer-reading program may be on screen, known without asking
+   * the render thread. The newest frame reply says it: render-core answers
+   * "yes" whenever something that can change what is on screen was applied
+   * since its last count, so a reply never errs toward asleep. Until the
+   * replies have caught up with what this host SENT — a visibility frame still
+   * in flight, or an out-of-band resize / output-rect change not yet followed
+   * by a replied frame — the answer is "yes" too. Every error is toward one
+   * extra frame, never toward a program that stops following the pointer.
    */
   let programPointerLiveReply = false;
   /** Sequence of the last sent frame that could change what is visible. */
   let lastVisibilityFrameSeq = 0;
+  /** The first frame whose reply postdates the last out-of-band change. */
+  let outOfBandSettledBySeq = 0;
   /** Sequence of the newest frame whose reply arrived. */
   let lastRepliedFrameSeq = 0;
   let nextFrameSeq = 0;
+  /** An out-of-band command that can change what is on screen was sent. */
+  function noteOutOfBandVisibilityChange(): void {
+    outOfBandSettledBySeq = nextFrameSeq + 1;
+  }
 
   function bufferFrameRecord(tag: number, body: Uint8Array): void {
     if (dead) return;
@@ -873,8 +881,11 @@ export function createTauriRenderCoreHost(
     // Answered from the last frame reply, never by asking the render thread.
     programPointerLive(): boolean {
       if (dead) return false;
-      const stale = lastVisibilityFrameSeq >= lastRepliedFrameSeq;
-      return programPointerLiveReply || (stale && lastVisibilityFrameSeq > 0);
+      return (
+        programPointerLiveReply ||
+        lastVisibilityFrameSeq > lastRepliedFrameSeq ||
+        outOfBandSettledBySeq > lastRepliedFrameSeq
+      );
     },
 
     // ── out-of-band commands (NOT part of a frame) ───────────────────────────
@@ -882,6 +893,7 @@ export function createTauriRenderCoreHost(
     // repaint DURING a window drag rather than wait for a TS frame.
     resizeSurface(width, height): Promise<number> {
       if (dead) return Promise.resolve(-100);
+      noteOutOfBandVisibilityChange();
       return orderedInvoke('resize_surface', { width, height }).then(
         (status) => Number(status),
         (error) => {
@@ -1016,6 +1028,7 @@ export function createTauriRenderCoreHost(
 
     // ── native layer lifecycle ───────────────────────────────────────────────
     setCanvasRect(rect): void {
+      noteOutOfBandVisibilityChange();
       fireVoid('set_canvas_output_rect', { rect });
     },
 

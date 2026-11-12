@@ -574,6 +574,10 @@ pub struct RenderState {
     /// logical frame (see `program_pointer_live_visible` in `crate::metrics`).
     /// Non-zero makes a pointer change ask for a frame.
     program_pointer_live_visible: u32,
+    /// Something that can change what is on screen was applied after
+    /// `program_pointer_live_visible` was counted (see
+    /// `program_pointer_maybe_live`). Starts set: nothing has been counted.
+    program_pointer_unsettled: bool,
     /// The pointer as the host last published it (`set_program_pointer`).
     program_pointer_input: crate::render::programs::ProgramPointer,
     /// The pointer the current logical frame samples, and the one the frame
@@ -775,6 +779,7 @@ impl RenderState {
             program_time_s: 0.0,
             program_live_visible: 0,
             program_pointer_live_visible: 0,
+            program_pointer_unsettled: true,
             program_pointer_input: crate::render::programs::ProgramPointer::default(),
             program_pointer_frame: crate::render::programs::ProgramPointerFrame::default(),
             program_compiles_reported: 0,

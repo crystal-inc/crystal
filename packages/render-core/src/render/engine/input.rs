@@ -130,6 +130,23 @@ impl RenderState {
         self.program_pointer_live_visible
     }
 
+    /// Whether a pointer-reading program MAY be on screen: one was counted at
+    /// the current logical frame, or something that can change what is on
+    /// screen was applied since that count was taken. Errs only toward "yes",
+    /// so a host that skips waking for a pointer move when this is false never
+    /// misses a program that came on screen.
+    pub fn program_pointer_maybe_live(&self) -> bool {
+        self.program_pointer_live_visible > 0 || self.program_pointer_unsettled
+    }
+
+    /// Something that can change which nodes are on screen was applied (the
+    /// scene, the camera, a gesture modifier, the surface, a definition):
+    /// [`program_pointer_maybe_live`](Self::program_pointer_maybe_live) answers
+    /// "yes" until the next logical frame counts the programs again.
+    pub fn note_program_visibility_change(&mut self) {
+        self.program_pointer_unsettled = true;
+    }
+
     /// Recreate the ON-SCREEN surface at a new framebuffer size, reusing the live
     /// GPU `DirectContext` + every offscreen pool (tiles / snapshots / fonts /
     /// assets live in the same context but are independent of the screen target,
