@@ -18,6 +18,8 @@ export const ANALYTICS_FEATURES = [
   'tool.pen',
   'tool.text',
   'tool.comment',
+  'comments',
+  'comments.agent',
   'tool.components',
   'agent.panel',
   'tokens.panel',
