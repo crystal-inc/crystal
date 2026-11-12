@@ -874,3 +874,65 @@ fn a_tile_with_several_large_occurrences_converges() {
     assert!(converged, "converges to Full");
     assert_rgb_near(pixel(&mut state, 500, 500), [0, 0, 255], 2, "the content");
 }
+
+#[test]
+fn a_component_with_many_effect_layers_shows_every_effect_in_every_instance() {
+    // A variant holding twenty effect layers, used by three instances (enough
+    // for the variant to be a snapshot candidate).
+    let mut nodes = vec![frame(10, (5000.0, 5000.0, 400.0, 160.0))];
+    for i in 0..20u32 {
+        let (x, y) = (10.0 + 40.0 * (i % 10) as f32, 10.0 + 80.0 * (i / 10) as f32);
+        nodes.push(
+            rect(11 + i, (x, y, 20.0, 20.0), BLUE)
+                .with_effect(FLOOD)
+                .child_of(10),
+        );
+    }
+    for k in 0..3u32 {
+        nodes.push(instance(
+            100 + k,
+            (20.0, 20.0 + 200.0 * k as f32, 400.0, 160.0),
+            10,
+        ));
+    }
+    let (mut state, _) = scene(&nodes);
+    // The variant is drawn inline in each instance (a program effect is never
+    // frozen into a variant snapshot), so each occurrence bakes its own.
+    assert_eq!(state.vram_report().snapshot_variant_count, 0);
+    for k in 0..3i32 {
+        for i in [0i32, 9, 19] {
+            let (x, y) = (
+                20 + 10 + 40 * (i % 10) + 10,
+                20 + 200 * k + 10 + 80 * (i / 10) + 10,
+            );
+            assert_rgb_near(
+                pixel(&mut state, x, y),
+                [0, 255, 0],
+                2,
+                "every layer, every instance",
+            );
+        }
+    }
+}
+
+#[test]
+fn one_render_spends_one_on_demand_budget_across_paths() {
+    // Twenty effect instances inside a canvas effect host (baked by the
+    // pre-pass) and twenty more on the canvas (baked by the tile pass): one
+    // render makes at most one budget of on-demand bakes, plus the host's own.
+    let mut nodes = vec![
+        rect(10, (5000.0, 5000.0, 20.0, 20.0), BLUE).with_effect(FLOOD),
+        frame(1, (0.0, 0.0, 450.0, 200.0)).with_effect(IDENTITY),
+    ];
+    for i in 0..20u32 {
+        let (x, y) = (10.0 + 40.0 * (i % 10) as f32, 10.0 + 80.0 * (i / 10) as f32);
+        nodes.push(instance(100 + i, (x, y, 20.0, 20.0), 10).child_of(1));
+        nodes.push(instance(200 + i, (x, 400.0 + y, 20.0, 20.0), 10));
+    }
+    let mut state = make_state();
+    register_all(&mut state);
+    assert_eq!(state.apply_deltas(&delta(true, &nodes)), 0);
+    state.render(1000.0, &TestClock::new());
+    let bakes = frame_metrics().program_effect_bakes;
+    assert!(bakes <= 16 + 1, "one budget per render: {bakes}");
+}

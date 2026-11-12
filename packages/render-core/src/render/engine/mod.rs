@@ -598,8 +598,9 @@ pub struct RenderState {
     /// The program-effect bakes of the current render's pre-pass, for every
     /// paint of the render (tiles, direct scene, release raster).
     program_effect_frame_bakes: std::collections::HashMap<u32, crate::render::programs::EffectContent>,
-    /// A paint after the tile pass (direct scene, release raster) left an
-    /// effect occurrence for a later render: the frame is `Partial`.
+    /// A paint outside the tile pass (a variant snapshot, the direct scene,
+    /// the release raster) left an effect occurrence for a later render: the
+    /// frame is `Partial`.
     program_effect_compose_deferred: bool,
 }
 

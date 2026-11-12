@@ -674,11 +674,18 @@ pub(super) fn snapshot_referenced_variants(
             text_layout,
             text_override_layout,
             programs,
+            program_effect_occurrences,
+            program_live_content,
             ..
         } = state;
-        // Program fills inside the variant draw as they do on the canvas
-        // (frozen at the bake; live snapshots are a later task).
-        let programs = crate::render::programs::LivePrograms::new(programs, program_frame);
+        // Program fills inside the variant draw as they do on the canvas. A
+        // variant holding a program EFFECT is kept off this path (registry
+        // `RequiresLiveFrame`); should one reach it anyway, its occurrences
+        // bake within the render's shared budget, and a bake that had to leave
+        // one out is not kept (below).
+        let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
+            .with_occurrence_bakes(program_effect_occurrences)
+            .with_live_content(program_live_content);
         // The layouts this frame's text pre-pass produced — the same ones a tile
         // paint reads. The pre-pass runs FIRST for exactly this reason.
         let text = TextLayouts(text_layout, text_override_layout);
@@ -719,6 +726,15 @@ pub(super) fn snapshot_referenced_variants(
                 Some((snapshot, bytes))
             })
             .cloned();
+        // An effect occurrence the bake could not include within budget:
+        // draw this snapshot now, but do not keep it — it bakes again on the
+        // next render (which the frame is kept `Partial` for).
+        let incomplete = !programs.take_deferred_effect_regions().is_empty();
+        drop(programs);
+        if incomplete {
+            snapshot_pool.invalidate(key);
+            state.program_effect_compose_deferred = true;
+        }
 
         if let Some(image) = image {
             out.insert((vid, h), (image, blit));

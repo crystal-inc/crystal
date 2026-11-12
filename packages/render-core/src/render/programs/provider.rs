@@ -145,6 +145,10 @@ pub struct OccurrenceBakes {
     bytes: usize,
     epoch: u64,
     render: u64,
+    /// On-demand bakes admitted in the current render, and their bytes: ONE
+    /// budget for every paint of the render that shares this store (frame
+    /// pre-pass, variant snapshots, tiles, direct scene, release raster).
+    spent: (u32, usize),
 }
 
 struct OccurrenceEntry {
@@ -162,6 +166,19 @@ impl OccurrenceBakes {
     pub fn begin_render(&mut self, epoch: u64) {
         self.render = self.render.wrapping_add(1);
         self.epoch = epoch;
+        self.spent = (0, 0);
+    }
+
+    /// Whether one more on-demand bake of `bytes` fits the current render's
+    /// budget (counted when it does).
+    fn admit(&mut self, bytes: usize) -> bool {
+        let (count, spent) = self.spent;
+        let admitted = count < super::MAX_ON_DEMAND_EFFECT_BAKES
+            && spent.saturating_add(bytes) <= super::MAX_ON_DEMAND_EFFECT_BAKE_BYTES;
+        if admitted {
+            self.spent = (count + 1, spent.saturating_add(bytes));
+        }
+        admitted
     }
 
     /// The scene re-projection count of the current render.
@@ -347,8 +364,6 @@ pub struct LivePrograms<'a> {
     /// Program-effect nodes whose content draws a live program this logical
     /// frame (their bakes are keyed by the frame).
     live_content: Option<&'a std::collections::HashSet<u32>>,
-    /// On-demand bakes admitted this paint, and their bytes.
-    on_demand_spent: std::cell::Cell<(u32, usize)>,
     /// World regions drawn without their effect for want of budget.
     deferred: RefCell<Vec<skia_safe::Rect>>,
 }
@@ -362,7 +377,6 @@ impl<'a> LivePrograms<'a> {
             occurrences: None,
             local_occurrences: RefCell::new(OccurrenceBakes::default()),
             live_content: None,
-            on_demand_spent: std::cell::Cell::new((0, 0)),
             deferred: RefCell::new(Vec::new()),
         }
     }
@@ -491,14 +505,7 @@ impl ProgramProvider for LivePrograms<'_> {
     }
 
     fn admit_on_demand_bake(&self, bytes: usize) -> bool {
-        let (count, spent) = self.on_demand_spent.get();
-        let admitted = count < super::MAX_ON_DEMAND_EFFECT_BAKES
-            && spent.saturating_add(bytes) <= super::MAX_ON_DEMAND_EFFECT_BAKE_BYTES;
-        if admitted {
-            self.on_demand_spent
-                .set((count + 1, spent.saturating_add(bytes)));
-        }
-        admitted
+        self.occurrence_store().borrow_mut().admit(bytes)
     }
 
     fn defer_effect(&self, world_region: skia_safe::Rect) {
