@@ -1,4 +1,9 @@
 import { EDIT_LABEL } from '@/features/editor/core/constants';
+import {
+  equalFillListsAcrossPrograms,
+  withProgramKnobEdit,
+  type ProgramKnobEdit,
+} from '@/features/editor/core/utils/programInputsAcross';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import {
@@ -8,16 +13,13 @@ import {
 } from '@/features/editor/core/utils/mixed';
 import {
   isProgramPaint,
-  withProgramInput,
   type Fill,
   type Paint,
   type ProgramInputSpec,
-  type ProgramInputValue,
   type ProgramPaint,
 } from '@repo/paint';
 import { generateId } from '@repo/shared';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
-import { equalFillListsAcrossPrograms } from '@/features/editor/core/utils/programInputsAcross';
 import {
   createSetPropertyIntent,
   type EditIntent,
@@ -155,7 +157,7 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
       index: number,
       programId: string,
       spec: ProgramInputSpec,
-      value: ProgramInputValue,
+      value: ProgramKnobEdit,
     ) =>
       edit(EDIT_LABEL.fill, (resolved) => {
         const paint = programPaintOf(resolved, index);
@@ -163,7 +165,7 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
         return updateIntent(resolved, index, {
           paint: {
             ...paint,
-            inputs: withProgramInput(paint.inputs, spec, value),
+            inputs: withProgramKnobEdit(paint.inputs, spec, value),
           },
         });
       }),

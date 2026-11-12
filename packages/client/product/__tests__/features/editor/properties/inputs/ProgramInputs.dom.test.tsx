@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
-import type { ProgramInputSpec, ProgramInputValue } from '@repo/paint';
+import type { ProgramInputSpec } from '@repo/paint';
+import type { ProgramKnobValue } from '@/features/editor/core/utils/programInputsAcross';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { ProgramInputs } from '@/features/editor/ui/properties/inputs/ProgramInputs';
 import { renderWithDoc } from '../../../../_test-utils';
 
 afterEach(cleanup);
 
-type Values = Record<string, ProgramInputValue | typeof MIXED>;
+type Values = Record<string, ProgramKnobValue>;
 
 function numberSpec(extra: Partial<ProgramInputSpec> = {}): ProgramInputSpec {
   return {
@@ -194,7 +195,27 @@ describe('ProgramInputs', () => {
     expect(describe(screen.getByLabelText('Y'))).toBe('Point help');
   });
 
-  it('keeps the default for the untouched axis when a mixed point is edited', async () => {
+  it('shows a mixed point per axis and emits only the edited axis', async () => {
+    const spec: ProgramInputSpec = {
+      name: 'center',
+      label: 'Center',
+      type: 'point',
+      default: [0.25, 0.75],
+    };
+    const { user, onChange } = await show([spec], {
+      center: [MIXED, 0.7],
+    });
+    const x = screen.getByLabelText('X') as HTMLInputElement;
+    const y = screen.getByLabelText('Y') as HTMLInputElement;
+    expect(x.placeholder).toBe('Mixed');
+    expect(x.value).toBe('');
+    expect(y.value).toBe('70');
+    await user.click(x);
+    await user.type(x, '50{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(spec, { axis: 0, value: 0.5 });
+  });
+
+  it('shows both axes Mixed for a wholly mixed point', async () => {
     const spec: ProgramInputSpec = {
       name: 'center',
       label: 'Center',
@@ -202,9 +223,12 @@ describe('ProgramInputs', () => {
       default: [0.25, 0.75],
     };
     const { user, onChange } = await show([spec], { center: MIXED });
+    expect((screen.getByLabelText('Y') as HTMLInputElement).placeholder).toBe(
+      'Mixed',
+    );
     const x = screen.getByLabelText('X');
     await user.click(x);
     await user.type(x, '50{Enter}');
-    expect(onChange).toHaveBeenLastCalledWith(spec, [0.5, 0.75]);
+    expect(onChange).toHaveBeenLastCalledWith(spec, { axis: 0, value: 0.5 });
   });
 });

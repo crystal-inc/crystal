@@ -1,10 +1,10 @@
-import type { ProgramInputSpec, ProgramInputValue } from '@repo/paint';
+import type { ProgramInputSpec } from '@repo/paint';
 import { useProgramDefinition } from '@/features/editor/core/hooks/useProgramDefinition';
-import type { MIXED } from '@/features/editor/core/utils/mixed';
 import {
   commonProgramId,
   commonProgramInputs,
   type ProgramItem,
+  type ProgramKnobValue,
 } from '@/features/editor/core/utils/programInputsAcross';
 
 /**
@@ -22,7 +22,7 @@ export function useProgramKnobs(items: readonly ProgramItem[]): {
   /** `null` while the program has no definition in the document. */
   readonly name: string | null;
   readonly specs: readonly ProgramInputSpec[];
-  readonly values: Readonly<Record<string, ProgramInputValue | typeof MIXED>>;
+  readonly values: Readonly<Record<string, ProgramKnobValue>>;
 } {
   const programId = commonProgramId(items);
   const definition = useProgramDefinition(programId);

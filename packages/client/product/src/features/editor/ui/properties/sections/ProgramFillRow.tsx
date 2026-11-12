@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import type { Fill, ProgramInputSpec, ProgramInputValue } from '@repo/paint';
-import type { ProgramItem } from '@/features/editor/core/utils/programInputsAcross';
+import type { Fill, ProgramInputSpec } from '@repo/paint';
+import type {
+  ProgramItem,
+  ProgramKnobEdit,
+} from '@/features/editor/core/utils/programInputsAcross';
 import {
   ChevronDown,
   ChevronRight,
@@ -38,7 +41,7 @@ export function ProgramFillRow({
   onInputChange: (
     programId: string,
     spec: ProgramInputSpec,
-    value: ProgramInputValue,
+    value: ProgramKnobEdit,
   ) => void;
   onOpacityChange: (opacity: number) => void;
   onToggleVisibility: () => void;
