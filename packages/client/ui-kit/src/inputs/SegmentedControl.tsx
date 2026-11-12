@@ -60,7 +60,11 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   return (
     <div
-      role={ariaLabel === undefined && ariaDescribedBy === undefined ? undefined : 'group'}
+      role={
+        ariaLabel === undefined && ariaDescribedBy === undefined
+          ? undefined
+          : 'group'
+      }
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       className={cn('flex overflow-hidden rounded-md', className)}
