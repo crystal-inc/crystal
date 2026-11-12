@@ -14,6 +14,7 @@ import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/tokens';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { createDefaultShapeFill } from '@repo/engine/nodes';
+import { ProgramFillRow } from './ProgramFillRow';
 
 // The fill "+" seeds when collapsing a mixed selection — matches `useFill`'s
 // own `newFill` gray, so "Add fill" and "collapse mixed" land the same paint.
@@ -113,22 +114,37 @@ function FillSection({
             {/* Index keys keep an open picker mounted when an imported,
                 unkeyed Fill acquires its stable referenceId. Removing a middle
                 Fill can reuse row UI state; edits still address paint identities. */}
-            {fills.map((fill, i) => (
-              <FillRow
-                key={i}
-                index={i}
-                nodeId={nodeId}
-                fill={fill}
-                range={range}
-                onPaintChange={(paint, opacity) =>
-                  updateFill(i, { paint, opacity })
-                }
-                onOpacityChange={(opacity) => updateFill(i, { opacity })}
-                onBlendModeChange={(blendMode) => updateFill(i, { blendMode })}
-                onToggleVisibility={() => toggleFillVisibility(i)}
-                onRemove={() => removeFill(i)}
-              />
-            ))}
+            {fills.map((fill, i) =>
+              fill.paint.type === 'program' ? (
+                <ProgramFillRow
+                  key={i}
+                  fill={fill}
+                  paint={fill.paint}
+                  position={i + 1}
+                  onPaintChange={(paint) => updateFill(i, { paint })}
+                  onOpacityChange={(opacity) => updateFill(i, { opacity })}
+                  onToggleVisibility={() => toggleFillVisibility(i)}
+                  onRemove={() => removeFill(i)}
+                />
+              ) : (
+                <FillRow
+                  key={i}
+                  index={i}
+                  nodeId={nodeId}
+                  fill={fill}
+                  range={range}
+                  onPaintChange={(paint, opacity) =>
+                    updateFill(i, { paint, opacity })
+                  }
+                  onOpacityChange={(opacity) => updateFill(i, { opacity })}
+                  onBlendModeChange={(blendMode) =>
+                    updateFill(i, { blendMode })
+                  }
+                  onToggleVisibility={() => toggleFillVisibility(i)}
+                  onRemove={() => removeFill(i)}
+                />
+              ),
+            )}
           </>
         )}
       </Properties.Stack>
