@@ -2,7 +2,6 @@ import { useId, type ReactNode } from 'react';
 import {
   writeProgramInput,
   type ProgramInputSpec,
-  type ProgramInputValue,
   type RGBA,
 } from '@repo/paint';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
@@ -10,6 +9,11 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 import { MIXED } from '@/features/editor/core/utils/mixed';
+import {
+  isAxisEdit,
+  type ProgramKnobEdit,
+  type ProgramKnobValue,
+} from '@/features/editor/core/utils/programInputsAcross';
 import { Properties } from '../index';
 import { ColorInput } from './ColorInput';
 import { PropertyInput } from './PropertyInput';
@@ -20,9 +24,12 @@ const MAX_SHOWN_DECIMALS = 4;
 
 export interface ProgramInputFieldProps {
   spec: ProgramInputSpec;
-  value: ProgramInputValue | typeof MIXED;
-  /** Receives the value already clamped to the spec. */
-  onChange(spec: ProgramInputSpec, value: ProgramInputValue): void;
+  value: ProgramKnobValue;
+  /**
+   * Receives the value already clamped to the spec. A point whose axes are not
+   * both known (a selection that shares only one) emits the edited axis alone.
+   */
+  onChange(spec: ProgramInputSpec, value: ProgramKnobEdit): void;
   disabled?: boolean;
 }
 
@@ -58,13 +65,21 @@ export function ProgramInputField({
   disabled,
 }: ProgramInputFieldProps) {
   const descriptionId = useId();
-  const mixed = value === MIXED;
-  const emit = (next: ProgramInputValue) =>
+  const emit = (next: ProgramKnobEdit) => {
+    if (isAxisEdit(next)) {
+      const point = writeProgramInput(spec, [next.value, next.value]) as [
+        number,
+        number,
+      ];
+      onChange(spec, { axis: next.axis, value: point[0] });
+      return;
+    }
     onChange(spec, writeProgramInput(spec, next));
+  };
 
   return renderControl(
     spec,
-    mixed ? null : value,
+    value === MIXED ? null : value,
     emit,
     disabled === true,
     spec.description ? descriptionId : undefined,
@@ -78,8 +93,8 @@ export function ProgramInputField({
 
 function renderControl(
   spec: ProgramInputSpec,
-  value: ProgramInputValue | null,
-  emit: (next: ProgramInputValue) => void,
+  value: Exclude<ProgramKnobValue, typeof MIXED> | null,
+  emit: (next: ProgramKnobEdit) => void,
   disabled: boolean,
   describedBy: string | undefined,
   description: ReactNode,
@@ -95,8 +110,8 @@ function renderControl(
 
 function renderBare(
   spec: ProgramInputSpec,
-  value: ProgramInputValue | null,
-  emit: (next: ProgramInputValue) => void,
+  value: Exclude<ProgramKnobValue, typeof MIXED> | null,
+  emit: (next: ProgramKnobEdit) => void,
   disabled: boolean,
   describedBy: string | undefined,
 ): ReactNode {
@@ -129,30 +144,47 @@ function renderBare(
         </Properties.Field>
       );
     case 'point': {
-      // A mixed point has no common value: untouched axes keep the spec default.
-      const point = Array.isArray(value)
-        ? (value as readonly number[])
-        : (spec.default as readonly number[]);
-      const axis = (index: 0 | 1, name: string) => (
-        <PropertyInput
-          label={name}
-          ariaLabel={name}
-          ariaDescribedBy={describedBy}
-          value={Math.round((point[index] ?? 0) * 1000) / 10}
-          mixed={mixed}
-          suffix='%'
-          min={0}
-          max={100}
-          step={1}
-          precision={decimalsOf(Math.round((point[index] ?? 0) * 1000) / 10)}
-          readOnly={disabled}
-          onChange={(percent) => {
-            const next: [number, number] = [point[0] ?? 0, point[1] ?? 0];
-            next[index] = percent / 100;
-            emit(next);
-          }}
-        />
-      );
+      // Each axis is a number or MIXED; a wholly mixed point (null) has both
+      // axes mixed. An axis the layers share keeps showing its value.
+      const axes: readonly (number | typeof MIXED)[] =
+        value === null
+          ? [MIXED, MIXED]
+          : (value as readonly (number | typeof MIXED)[]);
+      const whole = axes.every((axis) => axis !== MIXED)
+        ? (axes as readonly number[])
+        : null;
+      const axis = (index: 0 | 1, name: string) => {
+        const own = axes[index];
+        const shown =
+          own === MIXED || own === undefined
+            ? ((spec.default as readonly number[])[index] ?? 0)
+            : own;
+        const percent = Math.round(shown * 1000) / 10;
+        return (
+          <PropertyInput
+            label={name}
+            ariaLabel={name}
+            ariaDescribedBy={describedBy}
+            value={percent}
+            mixed={own === MIXED}
+            suffix='%'
+            min={0}
+            max={100}
+            step={1}
+            precision={decimalsOf(percent)}
+            readOnly={disabled}
+            onChange={(next) => {
+              if (whole === null) {
+                emit({ axis: index, value: next / 100 });
+                return;
+              }
+              const point: [number, number] = [whole[0] ?? 0, whole[1] ?? 0];
+              point[index] = next / 100;
+              emit(point);
+            }}
+          />
+        );
+      };
       return (
         <ProgramInputRow name={spec.label}>
           <div className='flex min-w-0 flex-1 gap-1.5'>

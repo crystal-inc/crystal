@@ -1,4 +1,8 @@
 import { useMemo } from 'react';
+import {
+  withProgramKnobEdit,
+  type ProgramKnobEdit,
+} from '@/features/editor/core/utils/programInputsAcross';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
@@ -9,8 +13,6 @@ import {
   type EffectType,
   type ProgramEffect,
   type ProgramInputSpec,
-  type ProgramInputValue,
-  withProgramInput,
 } from '@repo/paint';
 import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -208,7 +210,7 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
       index: number,
       programId: string,
       spec: ProgramInputSpec,
-      value: ProgramInputValue,
+      value: ProgramKnobEdit,
     ) =>
       edit(EDIT_LABEL.effect, (resolved) => {
         const effect = programEffectOf(resolved, index);
@@ -221,7 +223,7 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
           collection: 'effects',
           itemId,
           itemIndex: index,
-          changes: { inputs: withProgramInput(effect.inputs, spec, value) },
+          changes: { inputs: withProgramKnobEdit(effect.inputs, spec, value) },
         };
       }),
     addEffect: (type: EffectType) => {
