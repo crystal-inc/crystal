@@ -73,6 +73,7 @@ export function EffectsInputs({
               key={i}
               index={i}
               effect={effect}
+              onInputsChange={(inputs) => updateEffect(i, { inputs })}
               onToggleVisible={() =>
                 updateEffect(i, { visible: !effect.visible })
               }

@@ -11,7 +11,7 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { ProgramInputs } from '../inputs/ProgramInputs';
-import { useProgramFillKnobs } from '../hooks/useProgramFillKnobs';
+import { useProgramKnobs } from '../hooks/useProgramKnobs';
 
 const MISSING_PROGRAM_LABEL = 'Missing program';
 
@@ -37,9 +37,10 @@ export function ProgramFillRow({
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { name, specs, values, setInput } = useProgramFillKnobs(
-    paint,
-    onPaintChange,
+  const { name, specs, values, setInput } = useProgramKnobs(
+    paint.programId,
+    paint.inputs,
+    (inputs) => onPaintChange({ ...paint, inputs }),
   );
   const label = name ?? MISSING_PROGRAM_LABEL;
   const rowLabel = `Fill ${position}`;
