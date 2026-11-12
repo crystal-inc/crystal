@@ -3,8 +3,9 @@
 // as a child list on the shape.
 
 use crate::delta::generated_layout_v2::{
-    KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE, KIND_LINE,
-    KIND_PATH, KIND_POLYGON, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_STAR, KIND_TEXT,
+    INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT, KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_GROUP,
+    KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH, KIND_POLYGON, KIND_RECT, KIND_SECTION,
+    KIND_SLICE, KIND_STAR, KIND_TEXT,
 };
 
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, Paint, PathData, PointsData, Stroke};
@@ -103,6 +104,17 @@ pub enum PropValue {
     Bool(bool),
     Text(String),
     Ref(u32),
+}
+
+/// The swap values among component-property `values`: `(definition, target)`
+/// for every `Ref` naming a variant (`0` names none). The one statement of
+/// which values swap a nested instance, read by the paint walk's swap lens and
+/// by every index of which variants a node may draw.
+pub fn swap_values(values: &[(u32, PropValue)]) -> impl Iterator<Item = (u32, u32)> + '_ {
+    values.iter().filter_map(|(definition, value)| match value {
+        PropValue::Ref(target) if *target != 0 => Some((*definition, *target)),
+        _ => None,
+    })
 }
 
 /// Canonical per-instance values projected onto source nodes while painting an
@@ -270,19 +282,73 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// The variants this node may draw INSTEAD of its own `instance_variant`,
+    /// itself or through an instance nested under it: every swap target among
+    /// its component-property values (whichever definition selects it), and
+    /// every variant an override record carries (with the record's own swap
+    /// values). A superset of what the paint walk resolves, because which
+    /// definition a nested instance binds is a fact of another node.
+    pub fn alternate_variants(&self) -> impl Iterator<Item = u32> + '_ {
+        let records = self
+            .instance_overrides
+            .as_ref()
+            .map(|overrides| overrides.records.as_slice())
+            .unwrap_or(&[]);
+        swap_values(self.component_props.as_deref().unwrap_or(&[]))
+            .map(|(_, target)| target)
+            .chain(records.iter().flat_map(|record| {
+                let variant = (record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT
+                    != 0)
+                    .then_some(record.instance_variant)
+                    .flatten();
+                variant.into_iter().chain(
+                    swap_values(record.component_props.as_deref().unwrap_or(&[]))
+                        .map(|(_, target)| target),
+                )
+            }))
+    }
+
+    /// Every variant this node may draw: its own `instance_variant` and its
+    /// `alternate_variants`, without repeats.
+    pub fn drawn_variants(&self) -> Vec<u32> {
+        let mut out: Vec<u32> = self
+            .instance_variant
+            .into_iter()
+            .chain(self.alternate_variants())
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     pub fn visible_image_refs(&self) -> impl Iterator<Item = &ImageRef> {
-        self.image.iter().chain(self.fills.iter().filter_map(|fill| {
-            if !fill.visible {
-                return None;
-            }
-            match &fill.paint {
-                Paint::Image { image } => Some(image),
-                _ => None,
-            }
-        })).chain(self.text.iter().flat_map(|text| text.paragraphs.iter()).flat_map(|paragraph| paragraph.spans.iter()).flat_map(|span| span.fills.iter()).filter_map(|fill| {
-            if !fill.visible { return None; }
-            match &fill.paint { Paint::Image { image } => Some(image), _ => None }
-        }))
+        self.image
+            .iter()
+            .chain(self.fills.iter().filter_map(|fill| {
+                if !fill.visible {
+                    return None;
+                }
+                match &fill.paint {
+                    Paint::Image { image } => Some(image),
+                    _ => None,
+                }
+            }))
+            .chain(
+                self.text
+                    .iter()
+                    .flat_map(|text| text.paragraphs.iter())
+                    .flat_map(|paragraph| paragraph.spans.iter())
+                    .flat_map(|span| span.fills.iter())
+                    .filter_map(|fill| {
+                        if !fill.visible {
+                            return None;
+                        }
+                        match &fill.paint {
+                            Paint::Image { image } => Some(image),
+                            _ => None,
+                        }
+                    }),
+            )
     }
 }
 

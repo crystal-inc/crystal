@@ -11,8 +11,8 @@ use render_core::delta::generated_layout_v2::{
     EFFECT_PROGRAM, HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE,
     OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT,
     OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_REMOVE,
-    OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_INSTANCE_OVERRIDES, UPSERT_CORE_SIZE,
+    OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_INSTANCE_OVERRIDES, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::REGISTER_PROGRAM_OK;
@@ -115,8 +115,10 @@ struct Node {
     effects: Vec<EffectSpec>,
     variant: u32,
     skew: f32,
-    /// An instance's override record giving source node `.0` a shadow.
-    shadow_override: Option<(u32, f32, f32)>,
+    /// An instance's override record giving source node `.0` the effect `.1`.
+    effect_override: Option<(u32, EffectSpec)>,
+    /// A raw component-props section (refs, then an instance's values).
+    component_props: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Copy)]
@@ -136,7 +138,8 @@ fn rect(id: u32, rect: (f32, f32, f32, f32), fill: u32) -> Node {
         effects: vec![],
         variant: 0,
         skew: 0.0,
-        shadow_override: None,
+        effect_override: None,
+        component_props: None,
     }
 }
 
@@ -150,7 +153,8 @@ fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
         effects: vec![],
         variant: 0,
         skew: 0.0,
-        shadow_override: None,
+        effect_override: None,
+        component_props: None,
     }
 }
 
@@ -178,8 +182,34 @@ impl Node {
         self
     }
 
-    fn overriding_shadow(mut self, source: u32, dx: f32, dy: f32) -> Self {
-        self.shadow_override = Some((source, dx, dy));
+    fn overriding_shadow(self, source: u32, dx: f32, dy: f32) -> Self {
+        self.overriding_effect(source, EffectSpec::Shadow(dx, dy))
+    }
+
+    fn overriding_effect(mut self, source: u32, effect: EffectSpec) -> Self {
+        self.effect_override = Some((source, effect));
+        self
+    }
+
+    /// Bind this nested instance's main component to swap definition `def`.
+    fn swapped_by(mut self, def: u32) -> Self {
+        let mut b = Vec::new();
+        for slot in [0u32, 0, def] {
+            b.extend_from_slice(&slot.to_le_bytes());
+        }
+        b.extend_from_slice(&0u16.to_le_bytes()); // no own values
+        self.component_props = Some(b);
+        self
+    }
+
+    /// Give this instance the value `target` for swap definition `def`.
+    fn swapping(mut self, def: u32, target: u32) -> Self {
+        let mut b = vec![0u8; 12]; // no refs of its own
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&def.to_le_bytes());
+        b.push(2); // PROP_VALUE_REF
+        b.extend_from_slice(&target.to_le_bytes());
+        self.component_props = Some(b);
         self
     }
 
@@ -191,6 +221,28 @@ impl Node {
     fn with_fills(mut self, fills: Vec<FillKind>) -> Self {
         self.fills = fills;
         self
+    }
+}
+
+fn effect_bytes(sections: &mut Vec<u8>, effect: EffectSpec) {
+    match effect {
+        EffectSpec::Program(wire_id) => {
+            sections.extend_from_slice(&[EFFECT_PROGRAM, 1, BLEND_NORMAL, 0]);
+            sections.extend_from_slice(&0u32.to_le_bytes()); // rgba
+            for _ in 0..4 {
+                sections.extend_from_slice(&0.0f32.to_le_bytes());
+            }
+            sections.extend_from_slice(&wire_id.to_le_bytes());
+            sections.extend_from_slice(&0u16.to_le_bytes());
+            sections.extend_from_slice(&0u16.to_le_bytes());
+        }
+        EffectSpec::Shadow(dx, dy) => {
+            sections.extend_from_slice(&[EFFECT_DROP_SHADOW, 1, BLEND_NORMAL, 0]);
+            sections.extend_from_slice(&0x000000FFu32.to_le_bytes());
+            for v in [dx, dy, 0.0, 0.0] {
+                sections.extend_from_slice(&v.to_le_bytes());
+            }
+        }
     }
 }
 
@@ -221,28 +273,14 @@ fn record(n: &Node) -> Vec<u8> {
         mask |= SECTION_BIT_EFFECTS;
         sections.extend_from_slice(&(n.effects.len() as u16).to_le_bytes());
         for effect in &n.effects {
-            match *effect {
-                EffectSpec::Program(wire_id) => {
-                    sections.extend_from_slice(&[EFFECT_PROGRAM, 1, BLEND_NORMAL, 0]);
-                    sections.extend_from_slice(&0u32.to_le_bytes()); // rgba
-                    for _ in 0..4 {
-                        sections.extend_from_slice(&0.0f32.to_le_bytes());
-                    }
-                    sections.extend_from_slice(&wire_id.to_le_bytes());
-                    sections.extend_from_slice(&0u16.to_le_bytes());
-                    sections.extend_from_slice(&0u16.to_le_bytes());
-                }
-                EffectSpec::Shadow(dx, dy) => {
-                    sections.extend_from_slice(&[EFFECT_DROP_SHADOW, 1, BLEND_NORMAL, 0]);
-                    sections.extend_from_slice(&0x000000FFu32.to_le_bytes());
-                    for v in [dx, dy, 0.0, 0.0] {
-                        sections.extend_from_slice(&v.to_le_bytes());
-                    }
-                }
-            }
+            effect_bytes(&mut sections, *effect);
         }
     }
-    if let Some((source, dx, dy)) = n.shadow_override {
+    if let Some(props) = &n.component_props {
+        mask |= SECTION_BIT_COMPONENT_PROPS;
+        sections.extend_from_slice(props);
+    }
+    if let Some((source, effect)) = n.effect_override {
         mask |= SECTION_BIT_INSTANCE_OVERRIDES;
         sections.extend_from_slice(&0u32.to_le_bytes()); // hash high
         sections.extend_from_slice(&7u32.to_le_bytes()); // hash low
@@ -259,11 +297,7 @@ fn record(n: &Node) -> Vec<u8> {
             sections.extend_from_slice(&0.0f32.to_le_bytes()); // radii, smoothing, w, h, x, y
         }
         sections.extend_from_slice(&1u16.to_le_bytes());
-        sections.extend_from_slice(&[EFFECT_DROP_SHADOW, 1, BLEND_NORMAL, 0]);
-        sections.extend_from_slice(&0x000000FFu32.to_le_bytes());
-        for v in [dx, dy, 0.0, 0.0] {
-            sections.extend_from_slice(&v.to_le_bytes());
-        }
+        effect_bytes(&mut sections, effect);
     }
     let (x, y, w, h) = n.rect;
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
@@ -935,4 +969,66 @@ fn one_render_spends_one_on_demand_budget_across_paths() {
     state.render(1000.0, &TestClock::new());
     let bakes = frame_metrics().program_effect_bakes;
     assert!(bakes <= 16 + 1, "one budget per render: {bakes}");
+}
+
+/// Two logical frames apart, the red channel at `(x, y)` — the clock effect's
+/// output — must differ, and nothing may sit in a variant snapshot.
+fn assert_animates_unsnapshotted(state: &mut RenderState, clock: &TestClock, x: i32, y: i32) {
+    frame_at(state, clock);
+    let first = pixel(state, x, y);
+    clock.advance_ms(200.0);
+    frame_at(state, clock);
+    let second = pixel(state, x, y);
+    assert_ne!(first[0], second[0], "the effect animates in every instance");
+    assert_eq!(
+        state.vram_report().snapshot_variant_count,
+        0,
+        "a variant drawing a program effect is never snapshotted"
+    );
+    assert_eq!(second[2], 255, "the content shows through");
+}
+
+#[test]
+fn a_nested_instance_override_effect_keeps_its_outer_variant_live() {
+    // Variant 10 holds an instance of component 30, and that nested instance's
+    // own override gives 30's child a clock effect. Three instances of 10.
+    let mut nodes = vec![
+        frame(30, (5000.0, 5000.0, 100.0, 100.0)),
+        rect(31, (0.0, 0.0, 100.0, 100.0), BLUE).child_of(30),
+        frame(10, (6000.0, 5000.0, 100.0, 100.0)),
+        instance(11, (0.0, 0.0, 100.0, 100.0), 30)
+            .child_of(10)
+            .overriding_effect(31, EffectSpec::Program(CLOCK)),
+    ];
+    for i in 0..3u32 {
+        let at = 100.0 + 150.0 * i as f32;
+        nodes.push(instance(20 + i, (at, 100.0, 100.0, 100.0), 10));
+    }
+    let (mut state, clock) = scene(&nodes);
+    assert_animates_unsnapshotted(&mut state, &clock, 150, 150);
+}
+
+#[test]
+fn a_swap_to_a_component_with_a_program_effect_keeps_the_variant_live() {
+    // Variant 10 holds an instance of plain component 40 whose main component
+    // binds swap definition 2. Three instances of 10 swap it to component 30,
+    // whose child carries a clock effect.
+    let mut nodes = vec![
+        frame(30, (5000.0, 5000.0, 100.0, 100.0)),
+        rect(31, (0.0, 0.0, 100.0, 100.0), BLUE)
+            .with_effect(CLOCK)
+            .child_of(30),
+        frame(40, (5200.0, 5000.0, 100.0, 100.0)),
+        rect(41, (0.0, 0.0, 100.0, 100.0), RED).child_of(40),
+        frame(10, (6000.0, 5000.0, 100.0, 100.0)),
+        instance(11, (0.0, 0.0, 100.0, 100.0), 40)
+            .child_of(10)
+            .swapped_by(2),
+    ];
+    for i in 0..3u32 {
+        let at = 100.0 + 150.0 * i as f32;
+        nodes.push(instance(20 + i, (at, 100.0, 100.0, 100.0), 10).swapping(2, 30));
+    }
+    let (mut state, clock) = scene(&nodes);
+    assert_animates_unsnapshotted(&mut state, &clock, 150, 150);
 }

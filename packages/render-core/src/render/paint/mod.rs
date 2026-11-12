@@ -122,9 +122,9 @@ mod cull;
 mod entry;
 mod fills;
 mod group;
+mod image_resources;
 mod occurrence;
 mod program_effect;
-mod image_resources;
 pub(crate) use image_resources::ImageResourceCursor;
 mod slice;
 mod telemetry;
@@ -136,9 +136,9 @@ mod tests;
 
 pub use cull::relevant_ids_for_tile;
 pub use entry::{
-    bake_program_effect_content, paint_export_root_slice, paint_export_roots,
-    paint_export_subtree, paint_tile, snapshot_variant, try_paint_export_root_slice,
-    try_paint_export_roots, try_paint_export_subtree,
+    bake_program_effect_content, paint_export_root_slice, paint_export_roots, paint_export_subtree,
+    paint_tile, snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
+    try_paint_export_subtree,
 };
 pub(crate) use entry::{
     paint_region, paint_region_root_slice, paint_viewport, paint_viewport_revealed,
@@ -188,10 +188,8 @@ impl<'a> OverridePolicyView<'a> {
     }
 
     pub(crate) fn resolve_swap(&self, definition: u32) -> Option<u32> {
-        self.values.iter().find_map(|(id, value)| match value {
-            PropValue::Ref(target) if *id == definition && *target != 0 => Some(*target),
-            _ => None,
-        })
+        crate::scene::shape::swap_values(self.values)
+            .find_map(|(id, target)| (id == definition).then_some(target))
     }
 }
 
