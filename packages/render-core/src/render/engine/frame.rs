@@ -10,11 +10,10 @@ use super::resource_needs::layout_resource_text;
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
-use crate::render::programs::ProgramStore;
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
-    retile_needed,
-    screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile, visible_interest_rects,
+    retile_needed, screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile,
+    visible_interest_rects,
 };
 use super::tiles::{drop_tile, projected_paint_bounds, start_settle_retile};
 use super::{
@@ -23,6 +22,7 @@ use super::{
 };
 use crate::render::paint::reset_save_layer_count;
 use crate::render::programs::LivePrograms;
+use crate::render::programs::ProgramStore;
 use crate::render::{next_lod_flags, run_frame, Clock, FrameType, Viewport};
 use crate::tiles::grid::Tile;
 use crate::tiles::pending::{PendingTiles, TileBatch};
@@ -226,7 +226,8 @@ fn repaint_drawers(
     let mut live_hosts = std::collections::HashSet::new();
     for &user in &users {
         for host in super::program_effects::effect_hosts_at_or_above(state, user) {
-            if host != user || super::program_effects::content_draws_live_program(state, host, |w| {
+            if host != user
+                || super::program_effects::content_draws_live_program(state, host, |w| {
                     is_live(&state.programs, w)
                 })
             {
@@ -235,7 +236,9 @@ fn repaint_drawers(
         }
     }
     if repaint {
-        state.program_live_content.extend(live_hosts.iter().copied());
+        state
+            .program_live_content
+            .extend(live_hosts.iter().copied());
     }
     users.extend(live_hosts.iter().copied());
     users.sort_unstable();
@@ -677,6 +680,7 @@ impl RenderState {
             let shown = repaint_live_programs(state, &visible, &bake_vp, pointer_moved);
             state.program_live_visible = shown.animating;
             state.program_pointer_live_visible = shown.pointer;
+            state.program_pointer_unsettled = false;
         }
         let live_programs = state.program_live_visible;
         let pointer_programs = state.program_pointer_live_visible;
@@ -1400,7 +1404,9 @@ impl RenderState {
                                 return true;
                             }
                             textures.contains(t)
-                                && bake_factors.get(&t).is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
+                                && bake_factors
+                                    .get(&t)
+                                    .is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
                         })
                 },
             );

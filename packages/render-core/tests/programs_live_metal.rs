@@ -775,3 +775,86 @@ fn a_native_pointer_commit_renders_one_catch_up_frame_and_then_sleeps() {
     assert_eq!(frames_until_quiet(&frames), 0);
     host.shutdown();
 }
+
+/// One v1 frame commit holding a scene delta, then a pointer record.
+fn delta_frame(delta: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&render_core::native_api::FRAME_MAGIC.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.push(1); // TAG_APPLY_DELTAS
+    out.extend_from_slice(&[0, 0, 0]);
+    out.extend_from_slice(&(delta.len() as u32).to_le_bytes());
+    out.extend_from_slice(delta);
+    out
+}
+
+#[test]
+fn a_frame_applied_before_the_render_that_reflects_a_visibility_change_never_reports_asleep() {
+    // Explicit drive: frames render only when the test asks, so V (brings a
+    // pointer program on screen) and C (a pointer move) both apply before the
+    // render that would count the program.
+    let Ok(host) = render_core::native_api::RenderHost::spawn(
+        move || render_core::native_api::OffscreenTarget::build_metal(SIZE, SIZE),
+        render_core::native_api::HostConfig {
+            viewport: Viewport {
+                surface_w: SIZE as f32,
+                surface_h: SIZE as f32,
+                ..Viewport::default()
+            },
+            budget: None,
+            frame_budget_ms: 1000.0,
+            render_drive: render_core::native_api::RenderDrivePolicy::Explicit,
+        },
+    ) else {
+        eprintln!("no Metal device; skipping");
+        return;
+    };
+    assert_eq!(
+        host.register_program(definition(POINTER_X, POINTER_X_FILL, None))
+            .unwrap(),
+        REGISTER_PROGRAM_OK
+    );
+    host.set_background(0xffffff, 0, 0).unwrap();
+    assert_eq!(host.apply_deltas(bulk(&[])).unwrap(), 0);
+    host.wait_until_full(10, 5000.0).unwrap();
+
+    let v = host
+        .frame_commit_presented(delta_frame(&bulk(&[node(
+            1,
+            (100.0, 100.0, 200.0, 200.0),
+            POINTER_X,
+        )])))
+        .unwrap();
+    let c = host
+        .frame_commit_presented(pointer_frame(150.0, 150.0, 1))
+        .unwrap();
+    assert!(reply_says_pointer_live(&v), "V changed what is visible");
+    assert!(
+        reply_says_pointer_live(&c),
+        "C applied before the render that counts V's program: still unknown"
+    );
+    host.wait_until_full(10, 5000.0).unwrap();
+    // After that render the program is counted; pure pointer moves still wake.
+    let d = host
+        .frame_commit_presented(pointer_frame(160.0, 150.0, 1))
+        .unwrap();
+    assert!(reply_says_pointer_live(&d));
+    host.shutdown();
+}
+
+#[test]
+fn the_reply_settles_to_asleep_once_a_render_reflects_the_program_leaving() {
+    let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), POINTER_X)]);
+    let clock = TestClock::new();
+    assert!(state.program_pointer_maybe_live(), "nothing rendered yet");
+    settle(&mut state, &clock);
+    assert!(state.program_pointer_maybe_live());
+    // Pan the program off screen: unknown until a render counts it.
+    state.set_viewport(-4000.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+    state.note_program_visibility_change();
+    assert!(state.program_pointer_maybe_live());
+    settle(&mut state, &clock);
+    assert!(!state.program_pointer_maybe_live());
+}

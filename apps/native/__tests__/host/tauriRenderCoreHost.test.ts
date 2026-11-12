@@ -301,24 +301,39 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
       view.setUint8(7, live ? 1 : 0);
       return out;
     };
-    let live = true;
-    const invoke = vi.fn<TauriInvoke>().mockImplementation(async () => reply(live));
+    let live = false;
+    let release: (() => void) | null = null;
+    let hold = false;
+    const invoke = vi.fn<TauriInvoke>().mockImplementation(async (cmd) => {
+      if (cmd !== 'frame_commit') return 0;
+      if (hold) await new Promise<void>((resolve) => (release = resolve));
+      return reply(live);
+    });
     const host = make(invoke);
     expect(host.programPointerLive?.()).toBe(false);
 
-    // A scene frame: its reply predates the render of that scene, so until a
-    // later reply arrives the answer is "maybe" — one pointer move may wake.
-    live = false;
+    // A scene frame in flight: what it shows is unknown until its reply.
+    hold = true;
     host.applyDeltas(new Uint8Array([1, 2, 3]).buffer);
     host.render(0, 16);
     await flush();
     expect(host.programPointerLive?.()).toBe(true);
+    hold = false;
+    release!();
+    await flush();
+    // render-core's reply is the answer (it never errs toward asleep).
+    expect(host.programPointerLive?.()).toBe(false);
 
-    // A pointer-only frame's reply settles it.
+    // An out-of-band resize: unknown until a frame sent after it replies.
+    void host.resizeSurface?.(10, 10);
+    await flush();
+    expect(host.programPointerLive?.()).toBe(true);
     host.setProgramPointer?.(1, 2, 1);
     host.render(0, 16);
     await flush();
     expect(host.programPointerLive?.()).toBe(false);
+    host.setCanvasRect?.({ x: 0, y: 0, width: 10, height: 10 } as never);
+    expect(host.programPointerLive?.()).toBe(true);
 
     live = true;
     host.setProgramPointer?.(3, 4, 1);
