@@ -184,6 +184,16 @@ export interface RenderCoreHost {
    * first paint; re-registering an id replaces it (stale-asset recovery).
    */
   registerAsset(assetId: number, bytes: Uint8Array): void;
+  /**
+   * Register one program definition: the registration payload
+   * (`encodeProgramDefinition`) carries its wire id, the number the scene
+   * delta's program usages name it by. Re-registering an id replaces the
+   * definition and repaints its users. Ordered before any delta that uses the
+   * id. Optional — a host without it draws no program usage.
+   */
+  registerProgram?(bytes: Uint8Array): void;
+  /** Drop the definition behind `wireId`; its usages then draw nothing. */
+  unregisterProgram?(wireId: number): void;
   /** Immutable clip definition; ordered before any frame that references it. */
   registerAnimationClip(clipId: number, bytes: Uint8Array): void;
   /**

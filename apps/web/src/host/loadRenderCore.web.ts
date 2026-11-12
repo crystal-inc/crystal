@@ -143,6 +143,11 @@ export interface RenderCoreModule {
     h: number,
   ) => void;
   _unregister_asset: (id: number) => void;
+  // Program channel — a definition's registration payload (its wire id is in
+  // the payload); returns a `REGISTER_PROGRAM_*` status. Absent from a module
+  // built before programs: that host draws no program usage.
+  _register_program?: (ptr: number, len: number) => number;
+  _unregister_program?: (id: number) => void;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
   // decoded face on the alias `{id}-{weight}-{style}` (`font_alias`), the SAME
@@ -542,6 +547,33 @@ function readSessionStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The program-definition channel over `module`'s exports, or nothing when the
+ * module predates programs (its host then draws no program usage).
+ */
+function programChannel(
+  module: RenderCoreModule,
+): Pick<LoadedRenderCore, 'registerProgram' | 'unregisterProgram'> {
+  const register = module._register_program;
+  const unregister = module._unregister_program;
+  if (typeof register !== 'function' || typeof unregister !== 'function')
+    return {};
+  return {
+    registerProgram: (bytes) => {
+      // Same heap dance as registerAsset: the core decodes and copies the
+      // definition before returning, so freeing here is safe.
+      const ptr = module._malloc(bytes.length);
+      try {
+        module.HEAPU8.set(bytes, ptr);
+        register.call(module, ptr, bytes.length);
+      } finally {
+        module._free(ptr);
+      }
+    },
+    unregisterProgram: (wireId) => unregister.call(module, wireId),
+  };
 }
 
 /**
@@ -1016,6 +1048,7 @@ export async function loadRenderCore(
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
+    ...programChannel(module),
     registerFont: (familyId, faceId, bytes, opts) =>
       pushFont(module, familyId, faceId, bytes, opts),
     unregisterFont: (fontId, weight, italic) =>

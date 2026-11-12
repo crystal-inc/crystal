@@ -35,6 +35,17 @@ export interface ProgramDefinitionLookup {
   subscribe(listener: (changedIds: readonly string[]) => void): () => void;
 }
 
+/**
+ * Every program definition of the open document, for the channel that keeps
+ * render-core's program table in step with it (`programPushChannel`). The
+ * product passes its document registry (`doc.programs`).
+ */
+export interface ProgramDefinitionSource {
+  /** Every valid definition, ordered by id. */
+  list(): readonly ProgramDefinition[];
+  subscribe(listener: (changedIds: readonly string[]) => void): () => void;
+}
+
 type StickyCreationPropertySources = {
   [Type in NodeType as CreationPropertiesFor<Type> extends null
     ? never
@@ -118,7 +129,9 @@ export interface CanvasStateProvider {
    * The open document's program definitions. Omitted (or `null`) by a host
    * without any: every program usage then draws nothing.
    */
-  getProgramDefinitions?(): ProgramDefinitionLookup | null;
+  getProgramDefinitions?():
+    | (ProgramDefinitionLookup & ProgramDefinitionSource)
+    | null;
 
   // Other reads
   getViewport(): ViewportState;

@@ -13,6 +13,7 @@ import {
 } from '../channels/assetPushChannel';
 import { AssetRegistry } from '../channels/assetRegistry';
 import { createFontPushChannel } from '../channels/fontPushChannel';
+import { createProgramPushChannel } from '../channels/programPushChannel';
 import type { ContainerLabelSource } from '../../rendering/helpers/containerLabelPresentation';
 import { ChromeProducer } from '../chrome/ChromeProducer';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
@@ -113,6 +114,7 @@ export class RenderCoreGraphBinding {
   private needsBulk = true;
   private disposeFontPush: (() => void) | null = null;
   private disposeAssetPush: (() => void) | null = null;
+  private disposeProgramPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
   private sourceGeneration: object = {};
   private resourceGeneration: object = {};
@@ -173,6 +175,20 @@ export class RenderCoreGraphBinding {
     onFontPushed: () => {
       const provider = this.textLayoutMetrics;
       if (provider) clearTextIntrinsicMetricsCache(provider);
+    },
+  });
+
+  /**
+   * The bound document's program definitions, registered under `programIds`.
+   * Like fonts, they outlive a page switch; a document switch re-syncs them.
+   */
+  private readonly programPushChannel = createProgramPushChannel({
+    getCore: () => this.host.getCore(),
+    getSource: () => this.context?.state.getProgramDefinitions?.() ?? null,
+    ids: this.programIds,
+    // Render-core repaints a re-registered definition's users itself.
+    onPushed: () => {
+      if (!this.host.isDestroyed()) this.host.requestRender();
     },
   });
 
@@ -336,6 +352,10 @@ export class RenderCoreGraphBinding {
     this.disposeFontPush = this.fontPushChannel.install();
     this.disposeAssetPush?.();
     this.disposeAssetPush = this.assetPushChannel.install();
+    // Before this binding's first delta: every definition a usage names is
+    // registered by the time the bulk reaches render-core.
+    this.disposeProgramPush?.();
+    this.disposeProgramPush = this.programPushChannel.install();
     this.textLayoutSource = installTextLayoutSource(
       this.host.getCore(),
       serializer,
@@ -544,6 +564,7 @@ export class RenderCoreGraphBinding {
     this.needsBulk = true;
     this.fontPushChannel.pushAll();
     this.assetPushChannel.pushAll();
+    this.programPushChannel.pushAll();
     // Start clip readiness after pushAll invalidates the old resource generation.
     this.canvasAnimations.rebind();
   }
@@ -601,6 +622,8 @@ export class RenderCoreGraphBinding {
     this.disposeFontPush = null;
     this.disposeAssetPush?.();
     this.disposeAssetPush = null;
+    this.programPushChannel.dispose();
+    this.disposeProgramPush = null;
     if (this.host.publishLegacyTextSources?.() ?? true) {
       if (getActiveTextLayoutSource() === this.textLayoutSource)
         setActiveTextLayoutSource(null);
