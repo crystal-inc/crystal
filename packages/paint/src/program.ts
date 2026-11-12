@@ -264,39 +264,86 @@ function clamp(v: number, lo: number | undefined, hi: number | undefined): numbe
   return r;
 }
 
-function defaultFloats(spec: ProgramInputSpec): number[] {
-  const d = spec.default;
-  if (typeof d === 'boolean') return [d ? 1 : 0];
-  if (typeof d === 'number') return [d];
-  return [...d];
+/** Thrown by `writeProgramInput` when a value does not have the shape its spec's type takes. */
+export class ProgramInputError extends Error {
+  constructor(
+    readonly inputName: string,
+    message: string,
+  ) {
+    super(`program input "${inputName}": ${message}`);
+    this.name = 'ProgramInputError';
+  }
 }
 
-function floatsFor(spec: ProgramInputSpec, v: ProgramInputValue | undefined): number[] {
+function isShapeOf(spec: ProgramInputSpec, v: unknown): v is ProgramInputValue {
   switch (spec.type) {
     case 'number':
-      if (isFiniteNumber(v)) return [clamp(v, spec.min, spec.max)];
-      break;
     case 'choice':
-      if (isFiniteNumber(v)) return [v];
-      break;
+      return isFiniteNumber(v);
     case 'toggle':
-      if (typeof v === 'boolean') return [v ? 1 : 0];
-      break;
+      return typeof v === 'boolean';
     case 'point':
-      if (isNumberTuple(v, 2)) return [...(v as readonly number[])];
-      break;
+      return isNumberTuple(v, 2);
     case 'color':
-      if (isNumberTuple(v, 4)) return [...(v as readonly number[])];
-      break;
+      return isNumberTuple(v, 4);
   }
-  return defaultFloats(spec);
+}
+
+function defaultValue(spec: ProgramInputSpec): ProgramInputValue {
+  const d = spec.default;
+  return typeof d === 'object' ? [...d] : d;
+}
+
+/** The one clamp/default rule, for a value already known to have the spec's shape. */
+function normalize(spec: ProgramInputSpec, v: ProgramInputValue): ProgramInputValue {
+  switch (spec.type) {
+    case 'number':
+      return clamp(v as number, spec.min, spec.max);
+    case 'choice':
+      return spec.options?.some((o) => o.value === v) ? v : defaultValue(spec);
+    case 'point':
+      return (v as readonly number[]).map((axis) => clamp(axis, 0, 1));
+    case 'toggle':
+    case 'color':
+      return Array.isArray(v) ? [...v] : v;
+  }
+}
+
+/**
+ * One input's effective value: `raw` clamped to the spec (number to min/max, point to 0..1 per
+ * axis, choice to its options), or the spec default when `raw` is missing or malformed. Color
+ * stays straight RGBA as given.
+ */
+export function readProgramInput(spec: ProgramInputSpec, raw: unknown): ProgramInputValue {
+  return isShapeOf(spec, raw) ? normalize(spec, raw) : defaultValue(spec);
+}
+
+/** The value to store for an edit: clamped like `readProgramInput`, but a wrong shape throws. */
+export function writeProgramInput(spec: ProgramInputSpec, value: ProgramInputValue): ProgramInputValue {
+  if (!isShapeOf(spec, value)) throw new ProgramInputError(spec.name, `expected a ${spec.type} value`);
+  return normalize(spec, value);
+}
+
+/** `inputs` with one input replaced by its written value; every other key, unknown names included, is kept. */
+export function withProgramInput(
+  inputs: Readonly<Record<string, ProgramInputValue>>,
+  spec: ProgramInputSpec,
+  value: ProgramInputValue,
+): Readonly<Record<string, ProgramInputValue>> {
+  return { ...inputs, [spec.name]: writeProgramInput(spec, value) };
+}
+
+function toFloats(v: ProgramInputValue): number[] {
+  if (typeof v === 'boolean') return [v ? 1 : 0];
+  if (typeof v === 'number') return [v];
+  return [...v];
 }
 
 /**
  * Flattens knob values to the float array the renderer receives, in
- * `def.inputs` order: number/choice → 1 float (number clamped to min/max),
- * toggle → 1 (0|1), point → 2, color → 4 (straight RGBA). A missing or
- * malformed value uses the spec default; unknown names are ignored.
+ * `def.inputs` order: number/choice → 1 float, toggle → 1 (0|1), point → 2,
+ * color → 4 (straight RGBA). Each value goes through `readProgramInput`;
+ * unknown names are ignored.
  */
 export function resolveProgramInputs(
   def: ProgramDefinition,
@@ -305,7 +352,7 @@ export function resolveProgramInputs(
   const out: number[] = [];
   for (const spec of def.inputs) {
     const v = Object.prototype.hasOwnProperty.call(inputs, spec.name) ? inputs[spec.name] : undefined;
-    out.push(...floatsFor(spec, v));
+    out.push(...toFloats(readProgramInput(spec, v)));
   }
   return out;
 }
