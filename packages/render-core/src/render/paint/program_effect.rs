@@ -270,7 +270,17 @@ pub(super) fn paint_through_program_effects(
     if uses.is_empty() {
         return None;
     }
-    let bleed = pass.programs.effect_bleed(&uses)?;
+    let Some(bleed) = pass.programs.effect_bleed(&uses) else {
+        // No effect of the stack can draw (unregistered, refused, wrong knob
+        // count): the node is painted as if it carried none — and an export
+        // says so.
+        pass.programs.effect_omitted(shape.id);
+        return None;
+    };
+    if !pass.programs.all_effects_usable(&uses) {
+        // Some of the stack draws; the rest is left out.
+        pass.programs.effect_omitted(shape.id);
+    }
     let first_wire = uses.first().map_or(0, |p| p.wire_id);
 
     let local = local_matrix(eff);

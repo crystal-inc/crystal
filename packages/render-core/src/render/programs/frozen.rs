@@ -86,6 +86,12 @@ impl ProgramProvider for ExportPrograms<'_> {
         self.store.borrow_mut().usable_effects_bleed(uses)
     }
 
+    fn all_effects_usable(&self, uses: &[&ProgramUse]) -> bool {
+        let store = self.store.borrow();
+        uses.iter()
+            .all(|p| store.is_usable(p.wire_id, Role::Effect, p.knobs.len()))
+    }
+
     fn effect_shader(&self, effect: &ProgramEffectUse, content: Shader) -> Option<Shader> {
         let mut inputs = FROZEN.builtins(effect.world, effect.size, 1.0);
         inputs.pixel_scale = effect.pixel_scale;
