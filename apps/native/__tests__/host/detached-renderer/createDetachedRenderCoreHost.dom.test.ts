@@ -1547,3 +1547,54 @@ it('places two Slice crop images at their prepared world anchors rather than bot
   await session.dispose();
   scene.destroy();
 });
+
+describe('native detached host compile check', () => {
+  const BROKEN = Object.freeze({ ...WAVE, id: 'broken', name: 'Broken' });
+
+  it('compiles in a session of its own, answers each refusal, and destroys the session', async () => {
+    const fakes = setup({
+      invoke: async (command, args, fallback) => {
+        if (command === DETACHED_RENDERER_COMMANDS.registerProgram) {
+          const registered = fakes.calls.filter(([seen]) => seen === command).length;
+          return registered === 2
+            ? { status: 'refused', reason: "compile error: error: 2: unknown identifier 'oops'" }
+            : { status: 'registered', reason: null };
+        }
+        void args;
+        return fallback();
+      },
+    });
+    const programs = createScenePrograms([WAVE, BROKEN]);
+    const refused = await fakes.factory.compilePrograms!(
+      programs.registrations,
+      new AbortController().signal,
+    );
+    programs.dispose();
+    expect(refused).toEqual([
+      { programId: 'broken', reason: "compile error: error: 2: unknown identifier 'oops'" },
+    ]);
+    expect(fakes.calls.map(([command]) => command)).toEqual([
+      DETACHED_RENDERER_COMMANDS.createSession,
+      DETACHED_RENDERER_COMMANDS.registerProgram,
+      DETACHED_RENDERER_COMMANDS.registerProgram,
+      DETACHED_RENDERER_COMMANDS.destroySession,
+    ]);
+  });
+
+  it('rejects, and still destroys its session, when the host cannot register', async () => {
+    const fakes = setup({
+      invoke: async (command, _args, fallback) => {
+        if (command === DETACHED_RENDERER_COMMANDS.registerProgram) {
+          throw new Error('detached-renderer: host-dead');
+        }
+        return fallback();
+      },
+    });
+    const programs = createScenePrograms([WAVE]);
+    await expect(
+      fakes.factory.compilePrograms!(programs.registrations, new AbortController().signal),
+    ).rejects.toThrow('host-dead');
+    programs.dispose();
+    expect(fakes.calls.at(-1)?.[0]).toBe(DETACHED_RENDERER_COMMANDS.destroySession);
+  });
+});

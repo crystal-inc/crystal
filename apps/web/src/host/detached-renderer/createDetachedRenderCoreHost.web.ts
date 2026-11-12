@@ -34,6 +34,7 @@ import {
 import {
   createScenePrograms,
   programNotDrawnDiagnostic,
+  type ProgramNotDrawn,
   type ScenePrograms,
   type SceneProgramRegistration,
 } from '@repo/renderer/render-core/channels/scenePrograms';
@@ -281,24 +282,18 @@ function viewportsMatch(
 }
 
 /**
- * Register a frozen scene's program definitions with its session core, and
- * answer one diagnostic per definition the core did not take: refused (with
- * the store's reason), or every definition when the core has no program
- * channel. Its usages draw nothing either way.
+ * Register program definitions with a core and answer one entry per
+ * definition it did not take: refused (with the store's reason), or every
+ * definition when the core has no program channel.
  */
-function registerScenePrograms(
+function refusedPrograms(
   core: Pick<DetachedCore, 'registerProgram' | 'takeProgramDiagnostics'>,
   registrations: readonly SceneProgramRegistration[],
-): readonly CandidateRenderDiagnosticV1[] {
-  const notDrawn: CandidateRenderDiagnosticV1[] = [];
+): ProgramNotDrawn[] {
+  const refused: ProgramNotDrawn[] = [];
   for (const { programId, payload } of registrations) {
     if (!core.registerProgram) {
-      notDrawn.push(
-        programNotDrawnDiagnostic(
-          programId,
-          'this renderer cannot draw programs',
-        ),
-      );
+      refused.push({ programId, reason: 'this renderer cannot draw programs' });
       continue;
     }
     if (core.registerProgram(payload) === 0) continue;
@@ -311,14 +306,73 @@ function registerScenePrograms(
       .takeProgramDiagnostics?.()
       .filter((entry) => entry.wireId === wireId)
       .at(-1)?.message;
-    notDrawn.push(
-      programNotDrawnDiagnostic(
-        programId,
-        reason ?? 'render-core refused the definition',
-      ),
-    );
+    refused.push({
+      programId,
+      reason: reason ?? 'render-core refused the definition',
+    });
   }
-  return Object.freeze(notDrawn);
+  return refused;
+}
+
+/**
+ * Register a frozen scene's program definitions with its session core, and
+ * answer one diagnostic per definition the core did not take. Its usages draw
+ * nothing either way.
+ */
+function registerScenePrograms(
+  core: Pick<DetachedCore, 'registerProgram' | 'takeProgramDiagnostics'>,
+  registrations: readonly SceneProgramRegistration[],
+): readonly CandidateRenderDiagnosticV1[] {
+  return Object.freeze(
+    refusedPrograms(core, registrations).map(({ programId, reason }) =>
+      programNotDrawnDiagnostic(programId, reason),
+    ),
+  );
+}
+
+/**
+ * A compile check in a render-core of its own: one 1×1 canvas and core,
+ * registered with the definitions, read for refusals, and torn down. It never
+ * touches the editor's canvas or a candidate session.
+ */
+async function compileProgramsInFreshCore(
+  dependencies: DetachedRenderCoreHostDependencies,
+  registrations: readonly SceneProgramRegistration[],
+  signal: AbortSignal,
+): Promise<readonly ProgramNotDrawn[]> {
+  if (signal.aborted) throw abortError();
+  const canvas = dependencies.createCanvas();
+  canvas.width = 1;
+  canvas.height = 1;
+  let core: DetachedCore | undefined;
+  let torn = false;
+  const teardown = (target: DetachedCore): void => {
+    if (torn) return;
+    torn = true;
+    target.teardown();
+  };
+  try {
+    core = await awaitAbortable(
+      Promise.resolve(dependencies.loadCore(canvas, {})),
+      [signal],
+      abortError,
+      (late) => teardown(late),
+    );
+    if (signal.aborted) throw abortError();
+    if (!core.registerProgram)
+      throw new Error('This renderer cannot compile programs.');
+    // Diagnostics from loading are not this check's.
+    core.takeProgramDiagnostics?.();
+    return Object.freeze(refusedPrograms(core, registrations));
+  } finally {
+    let retained: unknown;
+    try {
+      if (core) teardown(core);
+    } catch (error) {
+      retained = error;
+    }
+    resetCanvas(canvas, retained);
+  }
 }
 
 export function createDetachedRenderCoreHost(
@@ -327,6 +381,10 @@ export function createDetachedRenderCoreHost(
   const dependencies = { ...defaultDependencies, ...overrides };
 
   return Object.freeze({
+    compilePrograms: (
+      registrations: readonly SceneProgramRegistration[],
+      signal: AbortSignal,
+    ) => compileProgramsInFreshCore(dependencies, registrations, signal),
     async createSession(
       initialSignal: AbortSignal,
     ): Promise<SceneRasterizerHostSessionV1> {

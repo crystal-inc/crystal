@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
 import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
@@ -273,7 +274,19 @@ export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
   browserMs: 35_000,
   projectPreviewMs: 35_000,
   imageSearchMs: 20_000,
+  compileProgramsMs: 15_000,
 } as const;
+
+/** Program definitions one `compile-programs` request carries, and failures its answer may list. */
+export const LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS = {
+  programs: 32,
+  messageChars: 2_000,
+} as const;
+
+const CompileProgramDefinitionSchema = z.custom<ProgramDefinition>(
+  (value) => validateProgramDefinition(value).ok,
+  { message: 'not a valid program definition' },
+);
 
 /** Decoded request-owned image resources, independent of the open document. */
 export const LOCAL_AGENT_RENDER_IMAGE_LIMITS = {
@@ -376,6 +389,22 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
       documentId: LocalAiIdSchema,
       libraryId: LocalAiIdSchema.optional(),
       url: z.string().min(1).max(8192),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('compile-programs'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+      /** Each a `ProgramDefinition`, checked by `validateProgramDefinition`; ids unique. */
+      programs: z
+        .array(CompileProgramDefinitionSchema)
+        .min(1)
+        .max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.programs)
+        .superRefine((programs, context) => {
+          const ids = programs.map((program) => program.id);
+          if (new Set(ids).size !== ids.length) context.addIssue({ code: 'custom', message: 'program ids must be unique' });
+        }),
     })
     .strict(),
   z
@@ -571,6 +600,26 @@ export type LocalAgentImageSearchResult = z.infer<
   typeof LocalAgentImageSearchResultSchema
 >;
 
+/** One entry per definition the editor's render-core refused; an empty list means all compiled. */
+export const LocalAgentCompileProgramsResultSchema = z
+  .object({
+    op: z.literal('compile-programs'),
+    failures: z
+      .array(
+        z
+          .object({
+            programId: EditorIdSchema,
+            message: z.string().min(1).max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.messageChars),
+          })
+          .strict(),
+      )
+      .max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.programs),
+  })
+  .strict();
+export type LocalAgentCompileProgramsResult = z.infer<
+  typeof LocalAgentCompileProgramsResultSchema
+>;
+
 export const LocalAgentEditorResultSchema = z.union([
   z.object({
     op: z.literal('hosted-snapshot'),
@@ -590,6 +639,7 @@ export const LocalAgentEditorResultSchema = z.union([
   LocalAgentGeometryResultSchema,
   LocalAgentRenderResultSchema,
   LocalAgentCaptureResultSchema,
+  LocalAgentCompileProgramsResultSchema,
 ]);
 export type LocalAgentEditorResult = z.infer<
   typeof LocalAgentEditorResultSchema
