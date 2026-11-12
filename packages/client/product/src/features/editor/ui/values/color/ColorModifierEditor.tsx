@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useState } from 'react';
 import {
   WHITE,
@@ -74,27 +75,31 @@ export function ColorModifierEditor({
         <span className='text-caption font-medium text-[var(--foreground-secondary)]'>
           Modify
         </span>
-        <button
-          type='button'
-          onClick={onRemove}
-          className='h-7 rounded-md px-2 text-caption text-[var(--foreground-muted)] transition-colors hover:bg-[var(--panel-bg)] hover:text-[var(--foreground)]'
-          title='Remove modifier'
-        >
-          Remove
-        </button>
+        <Tooltip text='Remove modifier'>
+          <button
+            type='button'
+            onClick={onRemove}
+            className='h-7 rounded-md px-2 text-caption text-[var(--foreground-muted)] transition-colors hover:bg-[var(--panel-bg)] hover:text-[var(--foreground)]'
+          >
+            Remove
+          </button>
+        </Tooltip>
       </div>
 
       <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Amount</span>
-        <TokenInput
-          {...bindings}
-          aria-invalid={error !== null || undefined}
-          title={error ?? 'Amount — number 0–1 or {token} reference'}
-          className={cn(
-            'w-full bg-[var(--panel-bg)] text-right',
-            error && 'ring-1 ring-danger/60 focus:ring-danger',
-          )}
-        />
+        <Tooltip
+          description={error ?? 'Amount — number 0–1 or {token} reference'}
+        >
+          <TokenInput
+            {...bindings}
+            aria-invalid={error !== null || undefined}
+            className={cn(
+              'w-full bg-[var(--panel-bg)] text-right',
+              error && 'ring-1 ring-danger/60 focus:ring-danger',
+            )}
+          />
+        </Tooltip>
       </label>
 
       <label className={MODIFIER_FIELD_CLASS_NAME}>

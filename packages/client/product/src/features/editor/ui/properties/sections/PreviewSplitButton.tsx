@@ -1,6 +1,6 @@
 import { useOpenBrowserPreviewSpace } from '@/features/editor/ui/editor/components/useOpenBrowserPreviewSpace';
 import { ChevronDown, Globe, Maximize2 } from '@repo/ui-kit/icons';
-import { ContextMenu } from '@repo/ui-kit/overlays';
+import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
@@ -75,31 +75,31 @@ export function PreviewSplitButton({
   const canBrowse = canOpenSelectionInBrowser(selection);
   const focus = () => void openSelectionInFocus(canvas ?? undefined);
   const openInBrowser = () => openBrowser(selection.nodeIds, graph, canvas);
-  const focusTitle = `Focus (${formatShortcutKeys(FOCUS_KEYS)})`;
+  const focusShortcut = formatShortcutKeys(FOCUS_KEYS);
 
   return (
     <div role='group' aria-label='Preview' className='flex items-center'>
       {canBrowse ? (
-        <button
-          type='button'
-          aria-label='Open in browser'
-          title='Open in browser'
-          onClick={openInBrowser}
-          className={PREVIEW_ACTION_CLASS}
-        >
-          <Globe size={14} aria-hidden='true' />
-        </button>
+        <Tooltip label='Open in browser' size='default'>
+          <button
+            type='button'
+            onClick={openInBrowser}
+            className={PREVIEW_ACTION_CLASS}
+          >
+            <Globe size={14} aria-hidden='true' />
+          </button>
+        </Tooltip>
       ) : (
-        <button
-          type='button'
-          aria-label='Focus'
-          title={focusTitle}
-          disabled={!canFocus}
-          onClick={focus}
-          className={PREVIEW_ACTION_CLASS}
-        >
-          <Maximize2 size={14} aria-hidden='true' />
-        </button>
+        <Tooltip label='Focus' shortcut={focusShortcut} size='default'>
+          <button
+            type='button'
+            disabled={!canFocus}
+            onClick={focus}
+            className={PREVIEW_ACTION_CLASS}
+          >
+            <Maximize2 size={14} aria-hidden='true' />
+          </button>
+        </Tooltip>
       )}
       <ContextMenu appearance='inverted'>
         <ContextMenu.ButtonTrigger
@@ -118,7 +118,7 @@ export function PreviewSplitButton({
             icon={<Maximize2 />}
             disabled={!canFocus}
             onSelect={focus}
-            shortcut={formatShortcutKeys(FOCUS_KEYS)}
+            shortcut={focusShortcut}
           >
             Focus
           </ContextMenu.Item>

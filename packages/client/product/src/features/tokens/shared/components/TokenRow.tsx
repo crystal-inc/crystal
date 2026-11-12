@@ -6,7 +6,7 @@ import {
   type Token,
   type TokenType,
 } from '@repo/engine/tokens';
-import { ContextMenu } from '@repo/ui-kit/overlays';
+import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useTokenTargetSelection } from '../hooks/useTokenTargetSelection';
 import { useApplyToken } from '../hooks';
@@ -238,9 +238,9 @@ export function TokenRow({
   const press = applicable ? handleClick : undefined;
   const inertProps = applicable ? {} : { 'aria-disabled': true as const };
 
-  const button = (() => {
+  const trigger = (() => {
     // A chip shows the Token's NAME. That is what a designer scans for, and it
-    // is the one thing every type has; the value is a hover away in `title`,
+    // is the one thing every type has; the value is a hover away in the tooltip,
     // and for a colour it is also right there in the swatch.
     //
     // The swatch shows what the Token RESOLVES to, not what its source string
@@ -254,7 +254,6 @@ export function TokenRow({
     return (
       <button
         type='button'
-        title={tooltip}
         // Not a toggle: pressed says "this Token is on the selection", which is
         // exactly what `aria-pressed` means for an apply control.
         aria-pressed={applied}
@@ -298,6 +297,7 @@ export function TokenRow({
       </button>
     );
   })();
+  const button = <Tooltip description={tooltip}>{trigger}</Tooltip>;
 
   if (!withContextMenu) return button;
 

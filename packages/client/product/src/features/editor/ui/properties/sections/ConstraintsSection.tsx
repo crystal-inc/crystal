@@ -1,5 +1,6 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { ReactNode } from 'react';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { Properties } from '../index';
 import { useConstraints } from '../hooks/useConstraints';
@@ -203,12 +204,12 @@ function AxisConstraint({
   onChange,
 }: AxisConstraintProps) {
   return (
-    <Select
+    <PropertySelect
       aria-label={ariaLabel}
       leadingIcon={
-        <span className='flex text-foreground-muted' title={ariaLabel}>
-          {icon}
-        </span>
+        <Tooltip text={ariaLabel} size='compact'>
+          <span className='flex text-foreground-muted'>{icon}</span>
+        </Tooltip>
       }
       value={mixed ? MIXED_SENTINEL : (value ?? 'min')}
       onChange={(v) => onChange(v as ConstraintValue)}

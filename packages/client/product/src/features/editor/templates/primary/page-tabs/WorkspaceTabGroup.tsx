@@ -4,6 +4,7 @@ import {
 } from '@/features/workspace-catalog';
 import type { ReactNode } from 'react';
 import { Folder, X } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { PAGE_STRIP_FOCUS_RING_CLASS_NAME } from './styles';
 import { PageTabLabel } from './PageTabLabel';
 export function WorkspaceTabGroup({
@@ -28,18 +29,17 @@ export function WorkspaceTabGroup({
         aria-hidden='true'
         className='pointer-events-none absolute inset-0 -z-10 rounded-xl border border-[var(--page-tab-active-edge)] bg-[var(--workspace-tab-group-bg)]'
       />
-      <span
-        className='flex h-[30px] max-w-[80px] shrink-0 items-center gap-1 px-1.5 text-caption text-foreground-secondary'
-        title={name}
-      >
-        <Folder size={12} className='shrink-0' aria-hidden='true' />
-        <RequireWorkspaceCatalog
-          pending={fallbackLabel}
-          failed={() => fallbackLabel}
-        >
-          <WorkspaceName workspaceId={workspaceId} fallback={name} />
-        </RequireWorkspaceCatalog>
-      </span>
+      <Tooltip text={name}>
+        <span className='flex h-[30px] max-w-[80px] shrink-0 items-center gap-1 px-1.5 text-caption text-foreground-secondary'>
+          <Folder size={12} className='shrink-0' aria-hidden='true' />
+          <RequireWorkspaceCatalog
+            pending={fallbackLabel}
+            failed={() => fallbackLabel}
+          >
+            <WorkspaceName workspaceId={workspaceId} fallback={name} />
+          </RequireWorkspaceCatalog>
+        </span>
+      </Tooltip>
       <span
         role='separator'
         aria-orientation='vertical'
@@ -51,15 +51,15 @@ export function WorkspaceTabGroup({
         aria-orientation='vertical'
         className='h-3.5 w-px shrink-0 bg-[var(--page-tab-active-edge)]'
       />
-      <button
-        type='button'
-        onClick={onClose}
-        title={`Close ${name} tabs`}
-        aria-label={`Close ${name} tabs`}
-        className={`relative flex size-[26px] shrink-0 items-center justify-center rounded-lg text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground ${PAGE_STRIP_FOCUS_RING_CLASS_NAME}`}
-      >
-        <X size={13} aria-hidden='true' />
-      </button>
+      <Tooltip label={`Close ${name} tabs`}>
+        <button
+          type='button'
+          onClick={onClose}
+          className={`relative flex size-[26px] shrink-0 items-center justify-center rounded-lg text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground ${PAGE_STRIP_FOCUS_RING_CLASS_NAME}`}
+        >
+          <X size={13} aria-hidden='true' />
+        </button>
+      </Tooltip>
     </div>
   );
 }

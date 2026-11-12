@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { Ref } from 'react';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -89,50 +90,53 @@ export function FieldTokenTrigger({
   const fadeAtStart = placement === 'end';
   const backgroundMask = fadeAtStart ? LEADING_FADE_MASK : TRAILING_FADE_MASK;
   return (
-    <button
-      ref={triggerRef}
-      type='button'
-      aria-label={`Token binding: ${fieldLabel}`}
-      value={bound ?? 'unbound'}
-      title={
+    <Tooltip
+      description={
         bound === null
           ? 'Bind token'
           : binding.fromComposite
             ? `From style ${bound}`
             : bound
       }
-      onClick={(event) =>
-        binding.openPicker(
-          anchor?.() ?? event.currentTarget.getBoundingClientRect(),
-        )
-      }
-      className={cn(
-        PLACEMENT_CLASS[placement],
-        'flex size-4 shrink-0 items-center justify-center rounded-sm outline-none transition-opacity duration-150',
-        'text-app-label-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-foreground/30',
-        pinned ? 'opacity-100' : 'opacity-0 group-hover/field:opacity-100',
-        'group-has-[input:focus]/field:invisible',
-        className,
-      )}
     >
-      <span
-        aria-hidden='true'
+      <button
+        ref={triggerRef}
+        type='button'
+        aria-label={`Token binding: ${fieldLabel}`}
+        value={bound ?? 'unbound'}
+        onClick={(event) =>
+          binding.openPicker(
+            anchor?.() ?? event.currentTarget.getBoundingClientRect(),
+          )
+        }
         className={cn(
-          'pointer-events-none absolute inset-y-0 rounded-sm',
-          fadeAtStart ? '-left-px right-0' : 'left-0 -right-px',
+          PLACEMENT_CLASS[placement],
+          'flex size-4 shrink-0 items-center justify-center rounded-sm outline-none transition-opacity duration-150',
+          'text-app-label-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-foreground/30',
+          pinned ? 'opacity-100' : 'opacity-0 group-hover/field:opacity-100',
+          'group-has-[input:focus]/field:invisible',
+          className,
         )}
-        style={{
-          background: SURFACE_BACKGROUND[surface],
-          maskImage: backgroundMask,
-          WebkitMaskImage: backgroundMask,
-        }}
-      />
-      <SelectPoint3d
-        aria-hidden='true'
-        size={12}
-        strokeWidth={1.5}
-        className='relative'
-      />
-    </button>
+      >
+        <span
+          aria-hidden='true'
+          className={cn(
+            'pointer-events-none absolute inset-y-0 rounded-sm',
+            fadeAtStart ? '-left-px right-0' : 'left-0 -right-px',
+          )}
+          style={{
+            background: SURFACE_BACKGROUND[surface],
+            maskImage: backgroundMask,
+            WebkitMaskImage: backgroundMask,
+          }}
+        />
+        <SelectPoint3d
+          aria-hidden='true'
+          size={12}
+          strokeWidth={1.5}
+          className='relative'
+        />
+      </button>
+    </Tooltip>
   );
 }

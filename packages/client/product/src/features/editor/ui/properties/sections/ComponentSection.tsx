@@ -1,9 +1,11 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useComponentSection } from '../hooks/useComponentSection';
 import {
   usePageActions,
   useSelectionActions,
 } from '@/features/editor/core/hooks';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
@@ -36,12 +38,12 @@ function InstanceRow({
 }) {
   return (
     <div className='flex min-w-0 items-center gap-2'>
-      <span
+      <OverflowFadeText
         title={label}
-        className='w-[72px] shrink-0 truncate text-control text-foreground-secondary'
+        className='w-[72px] shrink-0 text-control text-foreground-secondary'
       >
         {label}
-      </span>
+      </OverflowFadeText>
       <div className='min-w-0 flex-1'>{children}</div>
     </div>
   );
@@ -134,7 +136,7 @@ function VariantList({
                 className='shrink-0 text-component'
                 fill={current ? 'currentColor' : 'none'}
               />
-              <span className='truncate'>{variant.name}</span>
+              <OverflowFadeText>{variant.name}</OverflowFadeText>
             </button>
           </li>
         );
@@ -289,18 +291,19 @@ export function ComponentSection({
         label='Component'
         action={
           goToComponent ? (
-            <button
-              type='button'
-              aria-label='Go to Component'
-              title='Go to Component'
-              className={SECTION_HEADER_ACTION_CLASS}
-              onClick={() => {
-                setActivePage(goToComponent.pageId);
-                select(nodeSceneTarget(goToComponent.nodeId));
-              }}
-            >
-              <ArrowRight size={14} />
-            </button>
+            <Tooltip label='Go to Component' size='compact'>
+              <button
+                type='button'
+                aria-label='Go to Component'
+                className={SECTION_HEADER_ACTION_CLASS}
+                onClick={() => {
+                  setActivePage(goToComponent.pageId);
+                  select(nodeSceneTarget(goToComponent.nodeId));
+                }}
+              >
+                <ArrowRight size={14} />
+              </button>
+            </Tooltip>
           ) : undefined
         }
       >
@@ -311,7 +314,7 @@ export function ComponentSection({
                 PROPERTY_TARGET.instance.componentSetId,
               )}
             >
-              <Select
+              <PropertySelect
                 aria-label='Swap component'
                 leadingIcon={<Component size={14} className='text-component' />}
                 value={data.componentSetId}
@@ -331,7 +334,7 @@ export function ComponentSection({
                   )}
                 >
                   <InstanceRow label={axis.def.name}>
-                    <Select
+                    <PropertySelect
                       aria-label={axis.def.name}
                       value={axis.value}
                       onChange={(value) => data.setAxis(axis.def.id, value)}
@@ -349,7 +352,7 @@ export function ComponentSection({
                   )}
                 >
                   <InstanceRow label='Variant'>
-                    <Select
+                    <PropertySelect
                       aria-label='Variant'
                       value={data.variantId}
                       onChange={data.switchVariant}
@@ -386,7 +389,7 @@ export function ComponentSection({
               )}
             >
               <InstanceRow label={s.def.name}>
-                <Select
+                <PropertySelect
                   aria-label={s.def.name}
                   value={s.value}
                   onChange={(value) => data.setSwap(s.def.id, value)}
@@ -400,7 +403,7 @@ export function ComponentSection({
               authored inside a component definition. */}
           {(data.applySwapDefs.length > 0 || data.mainComponentRef) && (
             <InstanceRow label='Instance swap'>
-              <Select
+              <PropertySelect
                 aria-label='Apply instance-swap property'
                 value={data.mainComponentRef ?? ''}
                 onChange={(value) =>
@@ -471,7 +474,7 @@ export function ComponentSection({
       <Properties.Section label='Component Property'>
         <Properties.Stack>
           {showBoolean && (
-            <Select
+            <PropertySelect
               aria-label='Apply boolean property'
               value={data.visibleRef ?? ''}
               onChange={(value) =>
@@ -488,7 +491,7 @@ export function ComponentSection({
             />
           )}
           {showText && (
-            <Select
+            <PropertySelect
               aria-label='Apply text property'
               value={data.charactersRef ?? ''}
               onChange={(value) =>

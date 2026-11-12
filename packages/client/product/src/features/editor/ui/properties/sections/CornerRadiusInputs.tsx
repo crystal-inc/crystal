@@ -96,7 +96,7 @@ export function CornerRadiusFields({
   const modeButton = supportsPerCorner ? (
     <PropertyModeButton
       onClick={toggleMode}
-      title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
+      label={perCorner ? 'Uniform radius' : 'Per-corner radius'}
       active={perCorner}
       icon={perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
     />
@@ -129,7 +129,7 @@ export function CornerRadiusFields({
   const smoothingButton = offerSmoothing ? (
     <PropertyModeButton
       onClick={toggleSmoothing}
-      title={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
+      label={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
       active={smoothingVisible}
       icon={<SmoothingIcon />}
     />
@@ -234,6 +234,7 @@ export function CornerRadiusFields({
                 nodeId={nodeId}
                 label={<SmoothingIcon />}
                 ariaLabel='Corner smoothing amount'
+                labelTooltip='Corner smoothing'
                 value={Math.round(smoothing * 100)}
                 onChange={setSmoothing}
                 suffix='%'

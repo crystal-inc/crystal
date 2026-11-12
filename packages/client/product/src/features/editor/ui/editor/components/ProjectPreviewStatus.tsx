@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   AlertCircle,
@@ -102,9 +103,9 @@ export function ProjectPreviewStatus({
         </div>
 
         <div className='project-preview-status__copy'>
-          <p className='project-preview-status__project' title={name}>
-            {name}
-          </p>
+          <Tooltip text={name}>
+            <p className='project-preview-status__project'>{name}</p>
+          </Tooltip>
           <div role='status' aria-live='polite' aria-atomic='true'>
             <h2 className='project-preview-status__title'>
               {agentWaiting

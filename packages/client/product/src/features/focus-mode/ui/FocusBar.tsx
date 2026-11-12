@@ -133,7 +133,7 @@ function Close() {
   return (
     <IconButton
       ariaLabel='Exit Focus'
-      title='Exit Focus'
+      tooltip='Exit Focus'
       icon={X}
       onClick={actions.exit}
     />

@@ -1,9 +1,12 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { AlertTriangle, Minus, SelectPoint3d } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { AggregatedBehaviorRow } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
 import { Properties } from '../index';
 import {
+  BEHAVIOR_KIND_LABELS,
   BEHAVIOR_ROW_CLASS,
   BehaviorKindIcon,
   behaviorWarningText,
@@ -29,57 +32,61 @@ export function BehaviorAggregateRow({
   const first = row.owners[0];
   const ownerName = first?.name ?? '';
   return (
-    <div role='group' aria-label={count > 1 ? `${title} ×${count}` : title}>
-      <Properties.Stack gap='1'>
-        <Properties.Field
-          gutter={
-            <>
-              <IconButton
-                icon={SelectPoint3d}
-                variant='compact'
-                ariaLabel={`Select ${title} owners`}
-                onClick={onSelect}
-              />
-              {row.warning && !row.inherited && (
+    <Tooltip description={BEHAVIOR_KIND_LABELS[row.kind]} size='compact'>
+      <div role='group' aria-label={count > 1 ? `${title} ×${count}` : title}>
+        <Properties.Stack gap='1'>
+          <Properties.Field
+            gutter={
+              <>
                 <IconButton
-                  icon={Minus}
+                  icon={SelectPoint3d}
                   variant='compact'
-                  ariaLabel={`Remove broken behavior on ${ownerName}`}
-                  onClick={onRemove}
+                  tooltip='Select behavior owners'
+                  ariaLabel={`Select ${title} owners`}
+                  onClick={onSelect}
+                />
+                {row.warning && !row.inherited && (
+                  <IconButton
+                    icon={Minus}
+                    variant='compact'
+                    tooltip='Remove broken behavior'
+                    ariaLabel={`Remove broken behavior on ${ownerName}`}
+                    onClick={onRemove}
+                  />
+                )}
+              </>
+            }
+          >
+            <div
+              className={cn(BEHAVIOR_ROW_CLASS, !row.enabled && 'opacity-50')}
+              style={{ background: 'var(--panel-input-bg)' }}
+            >
+              <BehaviorKindIcon kind={row.kind} />
+              <OverflowFadeText className='min-w-0 flex-1 text-label text-foreground'>
+                {title}
+              </OverflowFadeText>
+              <OverflowFadeText className='max-w-[50%] shrink-0 text-caption text-foreground-muted'>
+                {ownerName}
+                {count > 1 ? ` +${count - 1}` : ''}
+              </OverflowFadeText>
+              {row.warning && (
+                <AlertTriangle
+                  size={12}
+                  aria-hidden
+                  className='shrink-0 text-danger'
                 />
               )}
-            </>
-          }
-        >
-          <div
-            className={cn(BEHAVIOR_ROW_CLASS, !row.enabled && 'opacity-50')}
-            style={{ background: 'var(--panel-input-bg)' }}
-          >
-            <BehaviorKindIcon kind={row.kind} />
-            <span className='min-w-0 flex-1 truncate text-label text-foreground'>
-              {title}
-            </span>
-            <span className='shrink-0 truncate text-caption text-foreground-muted'>
-              {ownerName}
-              {count > 1 ? ` +${count - 1}` : ''}
-            </span>
-            {row.warning && (
-              <AlertTriangle
-                size={12}
-                aria-hidden
-                className='shrink-0 text-danger'
-              />
-            )}
-          </div>
-        </Properties.Field>
-        {row.warning && (
-          <Properties.Field>
-            <span className='text-caption text-danger'>
-              {behaviorWarningText(row.warning)}
-            </span>
+            </div>
           </Properties.Field>
-        )}
-      </Properties.Stack>
-    </div>
+          {row.warning && (
+            <Properties.Field>
+              <span className='text-caption text-danger'>
+                {behaviorWarningText(row.warning)}
+              </span>
+            </Properties.Field>
+          )}
+        </Properties.Stack>
+      </div>
+    </Tooltip>
   );
 }

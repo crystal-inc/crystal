@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useRef, useState } from 'react';
 import { Grid3X3, Square } from '@repo/ui-kit/icons';
 import { rgbaToHex, hexToRgba, type Paint } from '@repo/paint';
@@ -57,10 +58,14 @@ export function PageSection() {
             options={[
               {
                 value: 'dots',
-                title: 'Dotted',
+                tooltip: 'Dotted',
                 content: <Grid3X3 size={14} />,
               },
-              { value: 'plain', title: 'Plain', content: <Square size={14} /> },
+              {
+                value: 'plain',
+                tooltip: 'Plain',
+                content: <Square size={14} />,
+              },
             ]}
           />
         </Properties.Field>
@@ -75,9 +80,9 @@ export function PageSection() {
             }}
           >
             <ColorSwatch paint={paint} size={14} />
-            <span className='tabular-nums truncate flex-1 text-left'>
+            <OverflowFadeText className='tabular-nums flex-1 text-left'>
               {hex}
-            </span>
+            </OverflowFadeText>
           </button>
         </Properties.Field>
         {anchorElement && (

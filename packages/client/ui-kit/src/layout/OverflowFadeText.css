@@ -9,14 +9,24 @@
   display: inline-block;
 }
 
+.overflow-fade-text[data-align-end] {
+  display: flex;
+  justify-content: flex-end;
+  --overflow-fade-direction: to left;
+}
+
+.overflow-fade-text[data-align-end] > span {
+  flex: none;
+}
+
 .overflow-fade-text[data-overflowing] {
   mask-image: linear-gradient(
-    to right,
+    var(--overflow-fade-direction, to right),
     #000 calc(100% - var(--overflow-fade-width, 8px)),
     transparent
   );
   -webkit-mask-image: linear-gradient(
-    to right,
+    var(--overflow-fade-direction, to right),
     #000 calc(100% - var(--overflow-fade-width, 8px)),
     transparent
   );

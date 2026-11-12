@@ -1,6 +1,7 @@
 import type { CSSProperties, RefObject } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import {
   Comment,
   Compose,
@@ -8,6 +9,7 @@ import {
   PanelRightOpen,
   X,
 } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import {
   APP_SHELL_FOREGROUND_Z_INDEX,
   CONTROL_HEIGHT,
@@ -79,20 +81,20 @@ export function AgentsListToggle({
         zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
       }}
     >
-      <button
-        type='button'
-        aria-label={label}
-        title={label}
-        aria-expanded={listOpen}
-        aria-controls={AGENTS_LIST_ID}
-        className={HEADER_BUTTON_CLASS}
-        onClick={() => {
-          toggleList();
-          if (!chatOpen) agentsTrigger.current?.focus();
-        }}
-      >
-        <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
-      </button>
+      <Tooltip label={label}>
+        <button
+          type='button'
+          aria-expanded={listOpen}
+          aria-controls={AGENTS_LIST_ID}
+          className={HEADER_BUTTON_CLASS}
+          onClick={() => {
+            toggleList();
+            if (!chatOpen) agentsTrigger.current?.focus();
+          }}
+        >
+          <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -269,15 +271,18 @@ function AgentsChat({
           height: HEADER_TOP * 2 + CONTROL_HEIGHT,
         }}
       >
-        <button
-          type='button'
-          aria-label='Close chat'
-          title='Close chat'
-          className={HEADER_BUTTON_CLASS}
-          onClick={workSpace.toggleChat}
+        <Tooltip
+          label='Hide chat'
+          shortcut={isApplePlatform ? '⌘E' : undefined}
         >
-          <X aria-hidden='true' size={16} strokeWidth={1.5} />
-        </button>
+          <button
+            type='button'
+            className={HEADER_BUTTON_CLASS}
+            onClick={workSpace.toggleChat}
+          >
+            <X aria-hidden='true' size={16} strokeWidth={1.5} />
+          </button>
+        </Tooltip>
         {/* -translate-y-px is optical: the lowercase that fills the line sits a
             pixel below the icons' centre without it. */}
         <h2 className='min-w-0 max-w-[280px] -translate-y-px text-label font-[420] text-app-label-muted'>
