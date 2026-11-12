@@ -7,6 +7,7 @@ import {
   isProgramEffect,
   type BuiltinEffect,
   type EffectType,
+  type ProgramEffect,
 } from '@repo/paint';
 import { getNodeAwareResolutionSnapshot } from '@repo/workspace';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -229,7 +230,12 @@ export function useEffects(targets: readonly ResolvedSceneTarget[]) {
           changes,
         };
       }),
-    updateEffect: (index: number, patch: Partial<BuiltinEffect>) =>
+    updateEffect: (
+      index: number,
+      patch:
+        | Partial<BuiltinEffect>
+        | Partial<Pick<ProgramEffect, 'inputs' | 'visible'>>,
+    ) =>
       edit(EDIT_LABEL.effect, ({ target }) => {
         const itemId = getItemId(sceneTargetKey(target), index);
         return itemId === undefined
