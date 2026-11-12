@@ -1,5 +1,6 @@
 import { collectLookPrograms } from './collectLookPrograms';
 import {
+  LOCAL_AGENT_RENDER_RESULT_LIMITS,
   LocalAgentEditorRequestSchema,
   type LocalAgentEditorWorkObserver,
   type LocalAgentEditorRequest,
@@ -44,7 +45,12 @@ import {
   parseCandidateImageDimensions,
 } from '@repo/renderer/render-core/browserCandidateRuntime';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
-import { parseProgramNotDrawn } from '@repo/renderer/render-core/channels/scenePrograms';
+import {
+  PROGRAM_NO_DEFINITION_REASON,
+  parseProgramNotDrawn,
+  programNotDrawn,
+  type ProgramNotDrawn,
+} from '@repo/renderer/render-core/channels/scenePrograms';
 import { boundedDiagnostics, canvasNotReady } from './measureLocalGeometry';
 import {
   collectSceneFonts,
@@ -55,6 +61,8 @@ import {
 /** The server rasterizer's scene bound (`render-core-design-rasterizer`). */
 export const LOCAL_LOOK_MAX_NODES = 5000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+/** Why a defined program past the resource bundle's program limit draws nothing in a look. */
+const TOO_MANY_PROGRAMS_REASON = 'too many programs in one look';
 
 export interface LocalLookDeps {
   /** The canvas's canonical text metrics; `null` until the canvas is ready. */
@@ -220,11 +228,17 @@ export async function renderLocalLook(
     const snapshotRoots = withComponentSources(graph, layoutRoots);
     let materialization;
     let usesPrograms = false;
+    // Programs this look draws nothing for before any renderer runs.
+    const unrendered: ProgramNotDrawn[] = [];
     try {
       const snapshot = encodeNativeSceneSnapshot(graph, snapshotRoots);
       const programs = collectLookPrograms(snapshot, scene.workspace.programs);
       if (programs.omittedIds.length > 0)
         diagnostics.add(`programs-omitted:${programs.omittedIds.length}`);
+      for (const id of programs.undefinedIds)
+        unrendered.push(programNotDrawn(id, PROGRAM_NO_DEFINITION_REASON));
+      for (const id of programs.omittedIds)
+        unrendered.push(programNotDrawn(id, TOO_MANY_PROGRAMS_REASON));
       usesPrograms =
         programs.programs.length > 0 || programs.omittedIds.length > 0;
       materialization = {
@@ -353,7 +367,9 @@ export async function renderLocalLook(
         !sameBox(stated.get(id)!, graph.getNode(id)!.components.transform),
     );
     // One entry per program, whatever the session reported more than once.
-    const programsNotDrawn = new Map<string, { programId: string; reason: string }>();
+    const programsNotDrawn = new Map<string, { programId: string; reason: string }>(
+      unrendered.map((entry) => [entry.programId, { ...entry }]),
+    );
     for (const entry of rendered.artifact.diagnostics) {
       // A program the session refused is answered as such, not as an opaque diagnostic.
       const feature = (entry as { feature?: unknown }).feature;
@@ -407,7 +423,12 @@ export async function renderLocalLook(
       })),
       missingImages,
       ...(programsNotDrawn.size > 0
-        ? { programsNotDrawn: [...programsNotDrawn.values()] }
+        ? {
+            programsNotDrawn: [...programsNotDrawn.values()].slice(
+              0,
+              LOCAL_AGENT_RENDER_RESULT_LIMITS.programsNotDrawn,
+            ),
+          }
         : {}),
       diagnostics: boundedDiagnostics(diagnostics),
     };
