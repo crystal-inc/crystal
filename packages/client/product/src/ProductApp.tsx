@@ -134,7 +134,6 @@ const E2EDistributionBridge =
       )
     : null;
 import { useMountEffect } from '@repo/shared/react';
-import { installHapticPerformer } from '@repo/ui-kit/feedback/haptics';
 import { installTextEditingPolicy } from '@/shared/dom/installTextEditingPolicy';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
@@ -704,12 +703,6 @@ function ProductRuntime({ composition }: ProductAppProps) {
   });
   useMountEffect(() => getClientHost().configureViewport(document));
   useMountEffect(() => installTextEditingPolicy(document));
-  useMountEffect(() => {
-    const haptics = getClientHost().haptics;
-    return haptics
-      ? installHapticPerformer((feedback) => haptics.perform(feedback))
-      : undefined;
-  });
   const { auth } = composition;
   const [activeRuntime, setActiveRuntime] =
     useState<ActiveProductRuntime | null>(null);
