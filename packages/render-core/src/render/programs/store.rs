@@ -18,7 +18,7 @@ use crate::scene::paint_data::ProgramUse;
 use super::{
     reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role,
     Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_INPUTS, MAX_SOURCE_BYTES,
-    MAX_STATE_SIDE,
+    MAX_STATE_BYTES, MAX_STATE_SIDE,
 };
 
 /// Where `pointer` / `prevPointer` read when there is no pointer: far outside
@@ -63,6 +63,13 @@ struct NodeState {
     current: Image,
 }
 
+impl NodeState {
+    /// The two buffers' RGBA bytes.
+    fn bytes(&self) -> usize {
+        state_bytes(self.dims)
+    }
+}
+
 #[derive(Default)]
 pub struct ProgramStore {
     /// Compiled effects by wrapped source; only sources some registered
@@ -77,6 +84,8 @@ pub struct ProgramStore {
     diagnostics: Vec<ProgramDiagnostic>,
     compiles: u64,
     state_steps: u64,
+    /// Replaces [`MAX_STATE_BYTES`] (tests).
+    state_byte_cap: Option<usize>,
 }
 
 impl ProgramStore {
@@ -268,6 +277,15 @@ impl ProgramStore {
         let first = reuse.is_none();
         if first {
             self.states.remove(&key);
+            let cap = self.state_byte_cap.unwrap_or(MAX_STATE_BYTES);
+            if self.state_bytes() + state_bytes(dims) > cap {
+                let message = format!(
+                    "state buffers would exceed {} MiB together; the state is not allocated",
+                    cap >> 20
+                );
+                self.record(wire_id, message);
+                return None;
+            }
             let mut a = alloc(dims.0, dims.1)?;
             let mut b = alloc(dims.0, dims.1)?;
             a.canvas().clear(Color::TRANSPARENT);
@@ -419,6 +437,40 @@ impl ProgramStore {
     /// Release every state (a new id space).
     pub fn clear_states(&mut self) {
         self.states.clear();
+    }
+
+    /// Release the states last stepped before logical frame `before`, oldest
+    /// first, until at least `need` bytes are freed. A released state starts
+    /// again (`firstFrame`) when its node is next drawn. Returns the bytes
+    /// freed and how many states were released.
+    pub fn evict_states(&mut self, before: u64, need: usize) -> (usize, u32) {
+        let mut cold: Vec<((u32, u32), u64, usize)> = self
+            .states
+            .iter()
+            .filter(|(_, s)| s.last_frame < before)
+            .map(|(&key, s)| (key, s.last_frame, s.bytes()))
+            .collect();
+        cold.sort_by_key(|&(key, last_frame, _)| (last_frame, key));
+        let (mut freed, mut dropped) = (0, 0);
+        for (key, _, bytes) in cold {
+            if freed >= need {
+                break;
+            }
+            self.states.remove(&key);
+            freed += bytes;
+            dropped += 1;
+        }
+        (freed, dropped)
+    }
+
+    /// The bytes every held state's buffers take together.
+    pub fn state_bytes(&self) -> usize {
+        self.states.values().map(NodeState::bytes).sum()
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_state_byte_cap(&mut self, cap: usize) {
+        self.state_byte_cap = Some(cap);
     }
 
     /// Whether a node painting with `wire_id` changes on every frame by
@@ -607,6 +659,11 @@ impl ProgramStore {
         }
         self.diagnostics.push(diagnostic);
     }
+}
+
+/// What a state of buffer `dims` holds: two RGBA buffers.
+fn state_bytes(dims: (i32, i32)) -> usize {
+    2 * 4 * dims.0.max(0) as usize * dims.1.max(0) as usize
 }
 
 /// A state buffer's pixel dims for a layer of `size` at `scale` buffer pixels

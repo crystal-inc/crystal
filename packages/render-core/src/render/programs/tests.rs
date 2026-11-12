@@ -594,3 +594,73 @@ fn node_states_are_released_by_usage_and_cleared_wholesale() {
     store.clear_states();
     assert_eq!(store.state_count(), 0);
 }
+
+// ---- state budget ----
+
+#[test]
+fn state_bytes_count_both_buffers_of_every_state() {
+    let mut store = counter_store();
+    step(&mut store, 10, [8.0, 8.0], 0.25, 0);
+    step(&mut store, 11, [4.0, 2.0], 0.25, 0);
+    assert_eq!(store.state_bytes(), 2 * 4 * (8 * 8 + 4 * 2));
+}
+
+#[test]
+fn a_state_past_the_byte_cap_is_reported_once_and_not_allocated() {
+    let mut store = counter_store();
+    // Room for one 8 × 8 state (512 bytes), not two.
+    store.set_state_byte_cap(800);
+    step(&mut store, 10, [8.0, 8.0], 0.25, 0);
+    let mut allocations = 0;
+    let mut counting = |w: i32, h: i32| {
+        allocations += 1;
+        raster(w, h)
+    };
+    for frame in 1..4 {
+        let refused = store.step_state(11, 1, &[0.25], &inputs(8.0, 8.0), frame, &mut counting);
+        assert!(refused.is_none(), "frame {frame}");
+    }
+    assert_eq!(allocations, 0, "nothing is allocated past the cap");
+    assert_eq!(store.state_count(), 1);
+    let reports = store
+        .diagnostics()
+        .iter()
+        .filter(|d| d.wire_id == 1 && d.message.contains("state buffers would exceed"))
+        .count();
+    assert_eq!(reports, 1, "{:?}", store.diagnostics());
+    // The held state keeps stepping.
+    assert!(pixel(&step(&mut store, 10, [8.0, 8.0], 0.25, 1), 2, 2).r() > 0);
+}
+
+#[test]
+fn evicted_states_are_the_cold_ones_and_restart_on_return() {
+    let mut store = counter_store();
+    step(&mut store, 10, [8.0, 8.0], 0.25, 0);
+    step(&mut store, 11, [8.0, 8.0], 0.25, 0);
+    step(&mut store, 10, [8.0, 8.0], 0.25, 1);
+    assert!(pixel(&step(&mut store, 11, [8.0, 8.0], 0.25, 2), 2, 2).r() > 0);
+    // 10 was last stepped at frame 1, 11 at frame 2.
+    let (freed, dropped) = store.evict_states(2, usize::MAX);
+    assert_eq!((freed, dropped), (512, 1));
+    assert_eq!(store.state_count(), 1);
+    assert_eq!(
+        pixel(&step(&mut store, 10, [8.0, 8.0], 0.25, 3), 2, 2).r(),
+        0,
+        "a released state starts again"
+    );
+    assert!(pixel(&step(&mut store, 11, [8.0, 8.0], 0.25, 3), 2, 2).r() > 0);
+}
+
+#[test]
+fn state_eviction_stops_once_enough_is_freed_oldest_first() {
+    let mut store = counter_store();
+    for (node, frame) in [(10, 0), (11, 1), (12, 2)] {
+        step(&mut store, node, [8.0, 8.0], 0.25, frame);
+    }
+    assert_eq!(store.evict_states(10, 1), (512, 1));
+    assert!(
+        store.current_state(10, 1, [8.0, 8.0]).is_none(),
+        "the oldest goes"
+    );
+    assert!(store.current_state(11, 1, [8.0, 8.0]).is_some());
+}
