@@ -78,6 +78,8 @@ interface ColorInputProps {
   showHexPrefix?: boolean;
   valueAlign?: 'left' | 'right';
   ariaLabel?: string;
+  /** Id of the element describing the hex input. */
+  ariaDescribedBy?: string;
   /** The paint's opacity, bindable from inside the picker: its Token control
    *  sits at the end of the opacity slider, and opens the Tokens tab for it. */
   opacityBinding?: {
@@ -103,6 +105,7 @@ export function ColorInput({
   showHexPrefix = true,
   valueAlign = 'right',
   ariaLabel = 'Edit color',
+  ariaDescribedBy,
   opacityBinding,
   editBinding,
 }: ColorInputProps) {
@@ -475,6 +478,7 @@ export function ColorInput({
       {paint.type === 'solid' ? (
         <HexInput
           aria-label={`Hex color: ${ariaLabel}`}
+          aria-describedby={ariaDescribedBy}
           value={rgbaToHex(baseRgba ?? paint.color)
             .toUpperCase()
             .slice(showHexPrefix ? 0 : 1)}
