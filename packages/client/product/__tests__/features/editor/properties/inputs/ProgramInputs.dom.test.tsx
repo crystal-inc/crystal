@@ -149,13 +149,62 @@ describe('ProgramInputs', () => {
     expect(screen.getAllByText('Motion')).toHaveLength(1);
   });
 
-  it('exposes the description as the accessible description', async () => {
-    const spec = numberSpec({ description: 'How strong the effect is' });
-    await show([spec], { amount: 5 });
-    const group = screen.getByRole('group');
-    const ids = group.getAttribute('aria-describedby')?.split(' ') ?? [];
-    expect(
-      ids.map((id) => document.getElementById(id)?.textContent).join(' '),
-    ).toBe('How strong the effect is');
+  it('describes the focused control, not a wrapper', async () => {
+    const describe = (el: HTMLElement) =>
+      (el.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(' ');
+    const options = Array.from({ length: 6 }, (_, i) => ({
+      label: `Opt ${i}`,
+      value: i,
+    }));
+    await show(
+      [
+        numberSpec({ description: 'Number help' }),
+        {
+          name: 'on',
+          label: 'Enabled',
+          type: 'toggle',
+          default: false,
+          description: 'Toggle help',
+        },
+        {
+          name: 'm',
+          label: 'Mode',
+          type: 'choice',
+          options,
+          default: 0,
+          description: 'Choice help',
+        },
+        {
+          name: 'p',
+          label: 'Center',
+          type: 'point',
+          default: [0.5, 0.5],
+          description: 'Point help',
+        },
+      ],
+      { amount: 5, on: false, m: 0, p: [0.5, 0.5] },
+    );
+    expect(describe(screen.getByLabelText('Amount'))).toBe('Number help');
+    expect(describe(screen.getByLabelText('Enabled'))).toBe('Toggle help');
+    expect(describe(screen.getByLabelText('Mode'))).toBe('Choice help');
+    expect(describe(screen.getByLabelText('X'))).toBe('Point help');
+    expect(describe(screen.getByLabelText('Y'))).toBe('Point help');
+  });
+
+  it('keeps the default for the untouched axis when a mixed point is edited', async () => {
+    const spec: ProgramInputSpec = {
+      name: 'center',
+      label: 'Center',
+      type: 'point',
+      default: [0.25, 0.75],
+    };
+    const { user, onChange } = await show([spec], { center: MIXED });
+    const x = screen.getByLabelText('X');
+    await user.click(x);
+    await user.type(x, '50{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(spec, [0.5, 0.75]);
   });
 });
