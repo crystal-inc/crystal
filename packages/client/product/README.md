@@ -429,8 +429,11 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   A look is drawn by the detached rasterizer (`ClientHost.detachedRenderer`) from
   a scene that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
-  scale instead of refused. When the editor cannot answer (no canvas yet, the
-  file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  scale instead of refused. The scene carries the program definitions it uses,
+  drawn as an export draws them (time 0, no pointer); a definition the session
+  refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
+  so a look that uses programs is never taken from it. When the editor cannot
+  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the

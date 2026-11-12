@@ -44,6 +44,7 @@ import {
   parseCandidateImageDimensions,
 } from '@repo/renderer/render-core/browserCandidateRuntime';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import { parseProgramNotDrawn } from '@repo/renderer/render-core/channels/scenePrograms';
 import { boundedDiagnostics, canvasNotReady } from './measureLocalGeometry';
 import {
   collectSceneFonts,
@@ -218,11 +219,14 @@ export async function renderLocalLook(
     ]);
     const snapshotRoots = withComponentSources(graph, layoutRoots);
     let materialization;
+    let usesPrograms = false;
     try {
       const snapshot = encodeNativeSceneSnapshot(graph, snapshotRoots);
       const programs = collectLookPrograms(snapshot, scene.workspace.programs);
       if (programs.omittedIds.length > 0)
         diagnostics.add(`programs-omitted:${programs.omittedIds.length}`);
+      usesPrograms =
+        programs.programs.length > 0 || programs.omittedIds.length > 0;
       materialization = {
         snapshot,
         resources: createNativeSceneResourceBundle({
@@ -275,7 +279,10 @@ export async function renderLocalLook(
         },
         ...(deps.signal ? { signal: deps.signal } : {}),
       };
+      // The canvas reports no program it refused, so a look that uses programs is drawn in an
+      // isolated session, which reports each one (`program-not-drawn:` diagnostics).
       const live =
+        !usesPrograms &&
         deps.liveCanvas?.document.id === request.documentId &&
         missingImages.length === 0 &&
         fonts.missing.length === 0 &&
@@ -345,10 +352,18 @@ export async function renderLocalLook(
       (id) =>
         !sameBox(stated.get(id)!, graph.getNode(id)!.components.transform),
     );
-    for (const entry of rendered.artifact.diagnostics)
-      diagnostics.add(
-        `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
-      );
+    const programsNotDrawn: { programId: string; reason: string }[] = [];
+    for (const entry of rendered.artifact.diagnostics) {
+      // A program the session refused is answered as such, not as an opaque diagnostic.
+      const feature = (entry as { feature?: unknown }).feature;
+      const refused =
+        typeof feature === 'string' ? parseProgramNotDrawn(feature) : null;
+      if (refused) programsNotDrawn.push({ ...refused });
+      else
+        diagnostics.add(
+          `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
+        );
+    }
 
     work.end('completed', { itemCount: nodeIds.length });
     work.start('png', 'sync', { byteCount: rendered.artifact.pngBytes.length });
@@ -387,6 +402,7 @@ export async function renderLocalLook(
         reason: 'unknown-family' as const,
       })),
       missingImages,
+      ...(programsNotDrawn.length > 0 ? { programsNotDrawn } : {}),
       diagnostics: boundedDiagnostics(diagnostics),
     };
   } finally {
