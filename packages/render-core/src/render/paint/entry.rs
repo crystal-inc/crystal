@@ -806,6 +806,8 @@ pub fn bake_program_effect_content(
     text_layout: &dyn TextLayoutProvider,
     programs: &dyn ProgramProvider,
     id: u32,
+    world: &Matrix,
+    extent: Rect,
     density: f32,
 ) {
     let Some(shape) = pool.get(id) else {
@@ -839,6 +841,8 @@ pub fn bake_program_effect_content(
         &pass,
         id,
         &eff,
+        world,
+        extent,
         density,
         0,
         &mut active,

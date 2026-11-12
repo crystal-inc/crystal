@@ -306,6 +306,11 @@ impl SnapshotPool {
         }
     }
 
+    /// The step `key`'s cached snapshot was baked at, if one is cached.
+    pub fn step_of(&self, key: SnapshotKey) -> Option<f32> {
+        self.entries.get(&key).map(|e| e.step)
+    }
+
     /// Drop every `ProgramEffect` entry whose node FAILS `keep` (the node left
     /// the scene or no longer carries a program effect). Keeps the byte
     /// accounting in lockstep.

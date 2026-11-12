@@ -582,6 +582,16 @@ pub struct RenderState {
     /// Program-effect nodes that are live this logical frame (their effect, or
     /// a live program under them, changes on its own): baked every frame.
     program_live_hosts: std::collections::HashSet<u32>,
+    /// Per program-effect node, the node-local extent it paints, measured at
+    /// the content stamp it was measured for.
+    program_effect_extents: std::collections::HashMap<u32, (u64, skia_safe::Rect)>,
+    /// Bumped on every scene re-projection: the validity of on-demand
+    /// occurrence bakes (`program_effect_occurrences`).
+    projection_epoch: u64,
+    /// On-demand program-effect bakes of occurrences the pre-pass does not
+    /// bake, kept across renders while `projection_epoch` and the logical
+    /// frame hold.
+    program_effect_occurrences: std::cell::RefCell<crate::render::programs::OccurrenceBakes>,
 }
 
 /// Add every active translated subtree to an indexed candidate set. Gesture
@@ -749,6 +759,9 @@ impl RenderState {
             program_effect_stamps: std::collections::HashMap::new(),
             program_effect_epoch: 0,
             program_live_hosts: std::collections::HashSet::new(),
+            program_effect_extents: std::collections::HashMap::new(),
+            projection_epoch: 0,
+            program_effect_occurrences: Default::default(),
         }
     }
 }

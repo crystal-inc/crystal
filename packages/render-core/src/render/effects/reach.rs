@@ -173,14 +173,23 @@ pub fn body_painted_outset_per_side(shape: &Shape) -> [f32; 4] {
 
 /// Reach contributed by effects that wrap the complete subtree, without the
 /// node's stroke/body reach. Apply this once to the union of body + descendants.
-///
-/// An effect drawn from a node-local image of the subtree is not part of this:
-/// its output covers only the node's own box grown by its bleed, which the
-/// node's own reach already states, and it samples its own image rather than
-/// the pixels around a descendant — so it widens no descendant and claims no
-/// tile margin.
 pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, wraps_subtree, false)
+}
+
+/// The subtree effects that SAMPLE neighbouring tile pixels — what the tile
+/// scratch margin must hold. An effect drawn from a node-local image of the
+/// subtree samples its own image, so it reads no tile margin; it still widens
+/// where its descendants' output may land (`subtree_effect_outset_per_side`).
+pub fn subtree_sample_outset_per_side(shape: &Shape) -> [f32; 4] {
     painted_outset_per_side_where(shape, |e| wraps_subtree(e) && !reads_node_image(e), false)
+}
+
+/// What a node paints outside its box BEFORE its node-image effects: the
+/// extent of the image those effects read (its own strokes and canvas
+/// effects; descendants are added by the caller).
+pub fn content_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, |e| !reads_node_image(e), true)
 }
 
 /// Sample support for the node's filter chain, in local units. Subtree filters
@@ -188,7 +197,7 @@ pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
 /// feed that same subtree chain. The tile scratch covers output and input
 /// support (6σ), twice the Gaussian's write support.
 pub(crate) fn filter_sample_reach(shape: &Shape) -> f32 {
-    let subtree = 2.0 * subtree_effect_outset_per_side(shape)[0];
+    let subtree = 2.0 * subtree_sample_outset_per_side(shape)[0];
     let backdrop = shape
         .effects
         .iter()
@@ -226,8 +235,8 @@ fn painted_outset_per_side_where(
     // filters compose sequentially around that union, so their support adds.
     let mut fx = [0.0_f32; 4];
     let mut filter_reach = 0.0;
-    // A program effect's output covers exactly the box grown by its declared
-    // bleed, whatever the rest of the node reaches — so it floors every side.
+    // A program effect's output covers what the node paints (box, strokes,
+    // canvas effects) grown by its declared bleed: it adds to every side.
     let mut declared: f32 = 0.0;
     for effect in shape
         .effects
@@ -303,7 +312,7 @@ fn painted_outset_per_side_where(
         }
     }
 
-    reach.map(|side| (side + filter_reach).max(declared))
+    reach.map(|side| side + filter_reach + declared)
 }
 
 /// Scalar painted reach: the max over [`painted_outset_per_side`]'s four sides.

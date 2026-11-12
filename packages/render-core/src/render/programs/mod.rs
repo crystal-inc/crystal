@@ -19,8 +19,8 @@ mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
 pub use provider::{
-    EffectBakeKey, EffectContent, LivePrograms, NoPrograms, ProgramEffectUse, ProgramFillUse,
-    ProgramFrame, ProgramProvider,
+    EffectBakeKey, EffectContent, LivePrograms, NoPrograms, OccurrenceBakes, ProgramEffectUse,
+    ProgramFillUse, ProgramFrame, ProgramProvider, MAX_OCCURRENCE_BAKE_BYTES,
 };
 pub use store::ProgramStore;
 pub use users::ProgramUsers;
@@ -42,6 +42,17 @@ pub const MAX_INPUTS: usize = 16;
 pub const MAX_BLEED: f32 = 512.0;
 /// Longest side of a state buffer, in pixels.
 pub const MAX_STATE_SIDE: i32 = 2048;
+/// Most pixels one program-effect content bake may hold (64 MiB RGBA). A bake
+/// that would need more is made at a lower density, and reported.
+pub const MAX_EFFECT_BAKE_PIXELS: u64 = 16_777_216;
+/// The longest texture side assumed when the surface's device cannot say (a
+/// raster or recording canvas).
+pub const FALLBACK_MAX_TEXTURE_SIDE: i32 = 4096;
+/// Most on-demand effect bakes (component-instance occurrences and other
+/// occurrences the frame pre-pass does not bake) one `render()` may make.
+pub const MAX_ON_DEMAND_EFFECT_BAKES: u32 = 16;
+/// Most bytes those on-demand bakes may allocate in one `render()`.
+pub const MAX_ON_DEMAND_EFFECT_BAKE_BYTES: usize = 64 << 20;
 /// How many diagnostics the store keeps (the newest win).
 pub const MAX_DIAGNOSTICS: usize = 64;
 
