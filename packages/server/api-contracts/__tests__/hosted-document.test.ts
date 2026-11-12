@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HostedAgentDocumentRequestSchema, HostedDocumentRequestSchema, HostedExternalDocumentRequestSchema } from '../src/agent/hosted-document';
+import { HostedAgentDocumentProjectionSchema, HostedAgentDocumentRequestSchema, HostedDocumentRequestSchema, HostedExternalDocumentRequestSchema } from '../src/agent/hosted-document';
 
 const request = {
   action: 'prepare-write', documentId: 'document-1', turnId: 'turn-1', commandId: 'command-1',
@@ -71,5 +71,25 @@ describe('hosted external MCP ownership', () => {
   it('does not admit external owners to agent Undo', () => {
     expect(HostedExternalDocumentRequestSchema.safeParse({ action: 'undo', documentId: request.documentId, externalOwner }).success).toBe(false);
     expect(HostedExternalDocumentRequestSchema.safeParse({ ...external }).success).toBe(false);
+  });
+});
+
+
+describe('hosted agent document projection programs', () => {
+  const base = { version: 1, baseFontSize: 16, tokenSets: [], themeGroups: [], pages: [], nodes: [], childOrder: [] };
+  const glow = { id: 'glow', name: 'Glow', role: 'fill', source: 'half4 main(float2 p) { return half4(1); }', inputs: [] };
+
+  it('round-trips programs and leaves a projection without them untouched', () => {
+    const withPrograms = { ...base, programs: [['glow', glow]] };
+    expect(HostedAgentDocumentProjectionSchema.parse(withPrograms)).toEqual(withPrograms);
+    const parsed = HostedAgentDocumentProjectionSchema.parse(base);
+    expect(parsed).toEqual(base);
+    expect(JSON.stringify(parsed)).toBe(JSON.stringify(base));
+  });
+
+  it('refuses a definition that does not validate, and a key that is not its id', () => {
+    expect(HostedAgentDocumentProjectionSchema.safeParse({ ...base, programs: [['glow', { ...glow, role: 'sky' }]] }).success).toBe(false);
+    expect(HostedAgentDocumentProjectionSchema.safeParse({ ...base, programs: [['glow', { id: 'glow' }]] }).success).toBe(false);
+    expect(HostedAgentDocumentProjectionSchema.safeParse({ ...base, programs: [['other', glow]] }).success).toBe(false);
   });
 });
