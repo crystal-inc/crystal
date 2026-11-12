@@ -65,6 +65,8 @@ pub const MAX_ON_DEMAND_EFFECT_BAKES: u32 = 16;
 pub const MAX_ON_DEMAND_EFFECT_BAKE_BYTES: usize = 64 << 20;
 /// How many diagnostics the store keeps (the newest win).
 pub const MAX_DIAGNOSTICS: usize = 64;
+/// The most bytes one [`ProgramStore::take_diagnostics_json`] read returns.
+pub const MAX_DIAGNOSTICS_JSON_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {

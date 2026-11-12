@@ -17,7 +17,7 @@ use crate::scene::paint_data::ProgramUse;
 
 use super::{
     reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role,
-    Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_INPUTS, MAX_SOURCE_BYTES,
+    Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS, MAX_SOURCE_BYTES,
     MAX_STATE_BYTES, MAX_STATE_SIDE,
 };
 
@@ -135,6 +135,43 @@ impl ProgramStore {
     /// Drain the diagnostics recorded so far, oldest first.
     pub fn take_diagnostics(&mut self) -> Vec<ProgramDiagnostic> {
         std::mem::take(&mut self.diagnostics)
+    }
+
+    /// Drain the diagnostics as UTF-8 JSON, `[{"wireId":n,"message":"…"}]`,
+    /// oldest first, at most [`MAX_DIAGNOSTICS_JSON_BYTES`]. Entries that do
+    /// not fit are dropped (they are drained either way); an oversized message
+    /// is cut on a character boundary.
+    pub fn take_diagnostics_json(&mut self) -> Vec<u8> {
+        let mut out = Vec::from(&b"["[..]);
+        for (index, diagnostic) in self.take_diagnostics().into_iter().enumerate() {
+            let mut message = diagnostic.message.as_str();
+            let entry = loop {
+                let entry = format!(
+                    "{{\"wireId\":{},\"message\":{}}}",
+                    diagnostic.wire_id,
+                    json_string(message)
+                );
+                let separator = usize::from(index > 0);
+                if out.len() + separator + entry.len() < MAX_DIAGNOSTICS_JSON_BYTES {
+                    break Some((separator, entry));
+                }
+                if message.is_empty() {
+                    break None;
+                }
+                let mut cut = message.len() / 2;
+                while !message.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                message = &message[..cut];
+            };
+            let Some((separator, entry)) = entry else { break };
+            if separator == 1 {
+                out.push(b',');
+            }
+            out.extend_from_slice(entry.as_bytes());
+        }
+        out.push(b']');
+        out
     }
 
     /// Detach `wire_id` and forget its diagnostics: nothing is registered under
@@ -659,6 +696,28 @@ impl ProgramStore {
         }
         self.diagnostics.push(diagnostic);
     }
+}
+
+/// `text` as a JSON string literal (the crate carries no JSON writer outside tests).
+fn json_string(text: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// What a state of buffer `dims` holds: two RGBA buffers.
