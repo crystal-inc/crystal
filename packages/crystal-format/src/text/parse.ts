@@ -448,6 +448,16 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           report(body.truncated && index === body.errors.length - 1 ? 'truncated' : 'program', error.message, error.offset));
         if (!top || top.kind !== 'programs') break;
         const id = str(tag, 'id');
+        const attrSubject = id === undefined || id === '' ? {} : { nodeId: id };
+        // An attribute no program tag knows is reported and dropped, as on a node — whether
+        // or not the program itself survives its id checks.
+        const known: Record<string, CrystalAttrValue> = {};
+        for (const [key, value] of Object.entries(tag.attrs)) {
+          if (PROGRAM_ATTRS.includes(key)) known[key] = value;
+          else report('unknown-attr', `unknown attribute "${key}" on <Program>`, tag.start, { ...attrSubject, attr: key });
+        }
+        for (const unknown of body.unknownAttrs)
+          report('unknown-attr', `unknown attribute "${unknown.attr}" on <${unknown.tag}>`, unknown.offset, { ...attrSubject, attr: unknown.attr });
         if (id === undefined || id === '') {
           report('missing-id', '<Program> has no id', tag.start);
           break;
@@ -456,14 +466,6 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           report('duplicate-id', `duplicate program id "${id}"`, tag.start, { nodeId: id });
           break;
         }
-        // An attribute no program tag knows is reported and dropped, as on a node.
-        const known: Record<string, CrystalAttrValue> = {};
-        for (const [key, value] of Object.entries(tag.attrs)) {
-          if (PROGRAM_ATTRS.includes(key)) known[key] = value;
-          else report('unknown-attr', `unknown attribute "${key}" on <Program>`, tag.start, { nodeId: id, attr: key });
-        }
-        for (const unknown of body.unknownAttrs)
-          report('unknown-attr', `unknown attribute "${unknown.attr}" on <${unknown.tag}>`, unknown.offset, { nodeId: id, attr: unknown.attr });
         const built = programFromParts(known, body);
         if (!built.ok) {
           for (const error of built.errors) report('program', `program "${id}": ${error}`, tag.start, { nodeId: id });
