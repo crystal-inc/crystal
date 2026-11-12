@@ -1,5 +1,4 @@
 import * as Y from 'yjs';
-import { withoutProgramFills } from '../delta/withoutProgramItems';
 import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_STYLE,
@@ -8,7 +7,7 @@ import {
   resolveTextRunFills,
 } from '@repo/engine/nodes';
 import type { BaseNode, TextComponent } from '@repo/engine/nodes';
-import { cssToRgba, type Fill, type RGBA } from '@repo/paint';
+import { cssToRgba, isProgramPaint, type Fill, type RGBA } from '@repo/paint';
 import {
   packRgbaStraight,
   type FlatTextDoc,
@@ -395,7 +394,6 @@ function resolveMarks(
     span: {
       fontSize,
       fontWeight: weight,
-      // Program fills (node default or a fills mark) have no wire encoding yet.
       fills: withoutProgramFills(resolveTextRunFills(marks, defaultFills)),
       letterSpacing: letterSpacing.value,
       letterSpacingUnit: letterSpacing.unit,
@@ -595,4 +593,13 @@ export function flattenTextNode(
   const text = node.components.text;
   if (text === undefined) return undefined;
   return flattenTextDoc(text, internFont, undefined, undefined, node.components.fills?.fills ?? []);
+}
+
+/**
+ * Text never draws a program fill — the node default or a `fills` mark —
+ * render-core only diagnoses one — so a span leaves program fills off the
+ * wire. (Node fills, strokes and effects keep theirs, at their engine index.)
+ */
+function withoutProgramFills(fills: readonly Fill[]): Fill[] {
+  return fills.filter((fill) => !isProgramPaint(fill.paint));
 }

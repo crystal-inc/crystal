@@ -14,7 +14,7 @@ import {
 } from '@repo/paint';
 import type {
   ColorStop,
-  BuiltinEffect,
+  Effect,
   Fill,
   GradientTransform,
   ImageAdjustments,
@@ -188,16 +188,66 @@ function writeGradientTransform(
   return off;
 }
 
-function measurePaint(paint: Paint): number {
+// ---------------------------------------------------------------------------
+// PROGRAM usage payload (shared by program paints and program effects)
+// ---------------------------------------------------------------------------
+
+/** programWireId u32 + floatCount u16 + pad u16, then floatCount × f32. */
+const PROGRAM_PAYLOAD_HEADER_SIZE = 8;
+
+function measureProgramPayload(knobs: readonly number[]): number {
+  return PROGRAM_PAYLOAD_HEADER_SIZE + knobs.length * 4;
+}
+
+function writeProgramPayload(
+  view: DataView,
+  off: number,
+  programId: string,
+  knobs: readonly number[],
+  registry: DeltaWireRegistry,
+): number {
+  view.setUint32(off, registry.programIdFor(programId), true);
+  view.setUint16(off + 4, assertU16Count(knobs.length, 'program knob'), true);
+  // pad u16 @6 stays zero.
+  off += PROGRAM_PAYLOAD_HEADER_SIZE;
+  for (const knob of knobs) {
+    setWireF32(view, off, knob, true);
+    off += 4;
+  }
+  return off;
+}
+
+/**
+ * The knobs a paint sends when it is a program, `null` when it is a program
+ * the document holds no definition for, `undefined` when it is no program.
+ */
+function paintProgramKnobs(
+  paint: Paint,
+  registry: DeltaWireRegistry,
+): number[] | null | undefined {
+  return paint.type === 'program'
+    ? registry.programKnobs(paint.programId, paint.inputs)
+    : undefined;
+}
+
+/**
+ * Whether a fill/stroke can draw at all. A program usage without a definition
+ * keeps its slot — so every other item keeps its engine index — but goes out
+ * invisible, with the transparent solid `writePaint` stands in for it.
+ */
+function paintIsDrawable(paint: Paint, registry: DeltaWireRegistry): boolean {
+  return paintProgramKnobs(paint, registry) !== null;
+}
+
+function measurePaint(paint: Paint, registry: DeltaWireRegistry): number {
   switch (paint.type) {
     case 'solid':
       return 1 + 4; // paintType + rgba
-    case 'program':
-      // Program paints are filtered where fills/strokes become sections
-      // (withoutProgramItems: node sections, instance overrides, text spans).
-      // A paint that still arrives is sized as the transparent solid
-      // writePaint emits, so it cannot corrupt the layout.
-      return 1 + 4;
+    case 'program': {
+      const knobs = paintProgramKnobs(paint, registry);
+      // No definition: the transparent solid writePaint stands in with.
+      return knobs ? 1 + measureProgramPayload(knobs) : 1 + 4;
+    }
     case 'image':
       return 1 + measureImageRef(imagePaintWireInput(paint));
     case 'linear-gradient':
@@ -253,12 +303,17 @@ function writePaint(
       view.setUint8(off, PAINT_TYPES.solid);
       view.setUint32(off + 1, packRgbaStraight(paint.color), true);
       return off + 5;
-    case 'program':
-      // See measurePaint: defensive only; a transparent solid keeps the wire
-      // valid for a program paint no producer filtered.
-      view.setUint8(off, PAINT_TYPES.solid);
-      view.setUint32(off + 1, 0, true);
-      return off + 5;
+    case 'program': {
+      const knobs = paintProgramKnobs(paint, registry);
+      if (!knobs) {
+        // No definition: a transparent solid holds the slot (see paintIsDrawable).
+        view.setUint8(off, PAINT_TYPES.solid);
+        view.setUint32(off + 1, 0, true);
+        return off + 5;
+      }
+      view.setUint8(off, PAINT_TYPES.program);
+      return writeProgramPayload(view, off + 1, paint.programId, knobs, registry);
+    }
     case 'image':
       view.setUint8(off, PAINT_TYPES.image);
       return encodeImageRef(
@@ -318,8 +373,8 @@ function writePaint(
 // FILL
 // ---------------------------------------------------------------------------
 
-export function measureFill(fill: Fill): number {
-  return FILL_HEADER_SIZE + measurePaint(fill.paint);
+export function measureFill(fill: Fill, registry: DeltaWireRegistry): number {
+  return FILL_HEADER_SIZE + measurePaint(fill.paint, registry);
 }
 
 export function encodeFill(
@@ -328,7 +383,10 @@ export function encodeFill(
   fill: Fill,
   registry: DeltaWireRegistry,
 ): number {
-  view.setUint8(off, fill.visible ? 1 : 0);
+  view.setUint8(
+    off,
+    fill.visible && paintIsDrawable(fill.paint, registry) ? 1 : 0,
+  );
   view.setUint8(off + 1, paintBlendByte(fill.blendMode));
   // _pad u16 @2 stays zero (fresh buffer).
   setWireF32(view, off + 4, fill.opacity, true);
@@ -356,10 +414,14 @@ export interface StrokeWireItem {
 /** Byte offset (within the stroke header) of the per-side flag — the former _pad. */
 const STROKE_PER_SIDE_FLAG_OFFSET = 18;
 
-export function measureStroke(item: StrokeWireItem): number {
+export function measureStroke(
+  item: StrokeWireItem,
+  registry: DeltaWireRegistry,
+): number {
   const { stroke, borderContour } = item;
   const dashLen = stroke.dashPattern?.length ?? 0;
-  let size = STROKE_HEADER_SIZE + dashLen * 4 + measurePaint(stroke.paint);
+  let size =
+    STROKE_HEADER_SIZE + dashLen * 4 + measurePaint(stroke.paint, registry);
   if (borderContour !== undefined) {
     size += measurePath({ fillRule: 'evenodd', subPaths: borderContour });
   }
@@ -373,7 +435,10 @@ export function encodeStroke(
   registry: DeltaWireRegistry,
 ): number {
   const { stroke, borderContour } = item;
-  view.setUint8(off, stroke.visible ? 1 : 0);
+  view.setUint8(
+    off,
+    stroke.visible && paintIsDrawable(stroke.paint, registry) ? 1 : 0,
+  );
   view.setUint8(off + 1, paintBlendByte(stroke.blendMode));
   view.setUint8(off + 2, STROKE_POSITIONS[stroke.position]);
   // cap @3 (reuses the old _pad byte). Absent → butt.
@@ -415,15 +480,43 @@ export function encodeStroke(
 // EFFECT
 // ---------------------------------------------------------------------------
 
-export function measureEffect(_effect: BuiltinEffect): number {
-  return EFFECT_SIZE;
+export function measureEffect(
+  effect: Effect,
+  registry: DeltaWireRegistry,
+): number {
+  if (effect.type !== 'program') return EFFECT_SIZE;
+  const knobs = registry.programKnobs(effect.programId, effect.inputs);
+  // No definition: the header alone, as an invisible no-op (see encodeEffect).
+  return knobs ? EFFECT_SIZE + measureProgramPayload(knobs) : EFFECT_SIZE;
 }
 
+/**
+ * A program effect is the 24-byte header (type, visibility, normal blend, the
+ * rest zero) followed by its program payload. One whose program the document
+ * does not define keeps its slot — so every other effect keeps its engine
+ * index — as an invisible zero-radius blur, which draws and reaches nothing.
+ */
 export function encodeEffect(
   view: DataView,
   off: number,
-  effect: BuiltinEffect,
+  effect: Effect,
+  registry: DeltaWireRegistry,
 ): number {
+  if (effect.type === 'program') {
+    const knobs = registry.programKnobs(effect.programId, effect.inputs);
+    view.setUint8(off, knobs ? EFFECT_TYPES.program : EFFECT_TYPES.blur);
+    view.setUint8(off + 1, knobs && effect.visible ? 1 : 0);
+    view.setUint8(off + 2, paintBlendByte(undefined));
+    // rgba, offset, radius and spread stay zero (fresh buffer).
+    if (!knobs) return off + EFFECT_SIZE;
+    return writeProgramPayload(
+      view,
+      off + EFFECT_SIZE,
+      effect.programId,
+      knobs,
+      registry,
+    );
+  }
   view.setUint8(off, EFFECT_TYPES[effect.type]);
   view.setUint8(off + 1, effect.visible ? 1 : 0);
   // blendMode @2 (same absent→normal mapping fills/strokes use); _pad u8 @3 stays zero.
@@ -719,14 +812,17 @@ function utf8ByteLength(text: string): number {
   return utf8Encoder.encode(text).length;
 }
 
-export function measureText(doc: FlatTextDoc): number {
+export function measureText(
+  doc: FlatTextDoc,
+  registry: DeltaWireRegistry = new DeltaWireRegistry(),
+): number {
   let size = TEXT_CONTAINER_HEADER_SIZE;
   for (const paragraph of doc.paragraphs) {
     size +=
       TEXT_PARAGRAPH_HEADER_SIZE +
       paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
     for (const span of paragraph.spans)
-      size += utf8ByteLength(span.text) + 2 + span.fills.reduce((n, fill) => n + measureFill(fill), 0);
+      size += utf8ByteLength(span.text) + 2 + span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0);
   }
   return size;
 }
@@ -774,7 +870,7 @@ export function encodeText(
     start +
     doc.paragraphs.reduce(
       (n, p) =>
-        n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.reduce((sum, span) => sum + TEXT_SPAN_RECORD_SIZE + 2 + span.fills.reduce((size, fill) => size + measureFill(fill), 0), 0),
+        n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.reduce((sum, span) => sum + TEXT_SPAN_RECORD_SIZE + 2 + span.fills.reduce((size, fill) => size + measureFill(fill, registry), 0), 0),
       0,
     );
   blobOff += start; // back to absolute
@@ -828,7 +924,7 @@ export function encodeText(
       view.setUint32(off + TEXT_SPAN_OFFSETS.byteLen, bytes.length, true);
       setWireF32(view, off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
-      view.setUint32(off + TEXT_SPAN_OFFSETS.fillsByteLength, 2 + span.fills.reduce((n, fill) => n + measureFill(fill), 0), true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.fillsByteLength, 2 + span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0), true);
       setWireF32(
         view,
         off + TEXT_SPAN_OFFSETS.letterSpacing,

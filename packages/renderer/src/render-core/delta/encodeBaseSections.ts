@@ -22,29 +22,32 @@ import {
 import type { NodeSections } from './collectNodeSections';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 
-export function measureBaseSections(sections: NodeSections): number {
+export function measureBaseSections(
+  sections: NodeSections,
+  registry: DeltaWireRegistry,
+): number {
   let size = 0;
   if (sections.fills !== undefined)
     size +=
-      2 + sections.fills.reduce((sum, fill) => sum + measureFill(fill), 0);
+      2 + sections.fills.reduce((sum, fill) => sum + measureFill(fill, registry), 0);
   if (sections.strokes !== undefined)
     size +=
       2 +
       sections.strokes.reduce(
-        (sum, stroke) => sum + measureStroke(stroke),
+        (sum, stroke) => sum + measureStroke(stroke, registry),
         0,
       );
   if (sections.effects !== undefined)
     size +=
       2 +
       sections.effects.reduce(
-        (sum, effect) => sum + measureEffect(effect),
+        (sum, effect) => sum + measureEffect(effect, registry),
         0,
       );
   if (sections.points !== undefined) size += measurePoints(sections.points);
   if (sections.path !== undefined) size += measurePath(sections.path);
   if (sections.image !== undefined) size += measureImageRef(sections.image);
-  if (sections.text !== undefined) size += measureText(sections.text);
+  if (sections.text !== undefined) size += measureText(sections.text, registry);
   if (sections.componentProps !== undefined)
     size += measureComponentProps(sections.componentProps);
   if (sections.radial !== undefined) size += measureRadial(sections.radial);
@@ -82,7 +85,7 @@ export function encodeBaseSections(
     );
     off += 2;
     for (const effect of sections.effects)
-      off = encodeEffect(view, off, effect);
+      off = encodeEffect(view, off, effect, registry);
   }
   if (sections.points !== undefined)
     off = encodePoints(view, off, sections.points, sections.endpoints);

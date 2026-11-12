@@ -137,8 +137,15 @@ export type DecodedGradientTransformV2 =
   | [number, number, number, number, number, number]
   | null;
 
+/** A program use: its interned wire id and its knob floats. */
+export interface DecodedProgramUseV2 {
+  wireId: number;
+  knobs: number[];
+}
+
 export type DecodedPaintV2 =
   | { type: typeof PAINT_TYPES.solid; rgba: number }
+  | { type: typeof PAINT_TYPES.program; program: DecodedProgramUseV2 }
   | ({ type: typeof PAINT_TYPES.image } & DecodedImageV2)
   | {
       type: typeof PAINT_TYPES.linear;
@@ -197,6 +204,8 @@ export interface DecodedEffectV2 {
   offset: [number, number];
   radius: number;
   spread: number;
+  /** The program payload a program effect (type 5) carries; `null` otherwise. */
+  program: DecodedProgramUseV2 | null;
 }
 
 export interface DecodedPointsV2 {
@@ -487,9 +496,21 @@ class Cursor {
 
 // -- section parsers (mirror apply_delta_v2.rs) ------------------------------
 
+/** wireId u32 + floatCount u16 + pad u16 + floats f32[floatCount]. */
+function parseProgramPayload(c: Cursor): DecodedProgramUseV2 {
+  const wireId = c.u32();
+  const floatCount = c.u16();
+  c.skip(2); // pad
+  const knobs: number[] = [];
+  for (let i = 0; i < floatCount; i++) knobs.push(c.f32());
+  return { wireId, knobs };
+}
+
 function parsePaint(c: Cursor): DecodedPaintV2 {
   const type = c.u8();
   if (type === PAINT_TYPES.solid) return { type, rgba: c.u32() };
+  if (type === PAINT_TYPES.program)
+    return { type, program: parseProgramPayload(c) };
   if (type === PAINT_TYPES.image) return { type, ...parseImage(c) };
   if (
     type !== PAINT_TYPES.linear &&
@@ -588,14 +609,21 @@ function parseEffects(c: Cursor): DecodedEffectV2[] {
     const visible = c.u8() !== 0;
     const blendMode = assertKnown(c.u8(), KNOWN_BLEND_BYTES, 'blend');
     c.skip(1); // pad
+    const rgba = c.u32();
+    const offset: [number, number] = [c.f32(), c.f32()];
+    const radius = c.f32();
+    const spread = c.f32();
+    const program =
+      type === EFFECT_TYPES.program ? parseProgramPayload(c) : null;
     effects.push({
       type,
       visible,
       blendMode,
-      rgba: c.u32(),
-      offset: [c.f32(), c.f32()],
-      radius: c.f32(),
-      spread: c.f32(),
+      rgba,
+      offset,
+      radius,
+      spread,
+      program,
     });
   }
   return effects;
@@ -1173,10 +1201,20 @@ function transformBitsJson(transform: DecodedGradientTransformV2): string {
   return `,"transform_bits":[${transform.map((v) => f32Bits(v)).join(',')}]`;
 }
 
+/** Mirrors dump.rs `write_program`: wire id, then the knobs as f32 bits. */
+function programJson(program: DecodedProgramUseV2): string {
+  return (
+    `{"wire_id":${program.wireId}` +
+    `,"knob_bits":[${program.knobs.map(f32Bits).join(',')}]}`
+  );
+}
+
 function paintJson(paint: DecodedPaintV2): string {
   switch (paint.type) {
     case PAINT_TYPES.solid:
       return `{"type":${paint.type},"rgba":${paint.rgba}}`;
+    case PAINT_TYPES.program:
+      return `{"type":${paint.type},"program":${programJson(paint.program)}}`;
     case PAINT_TYPES.image:
       return `{"type":${paint.type},"image":${imageJson(paint)}}`;
     case PAINT_TYPES.linear:
@@ -1223,7 +1261,8 @@ function effectJson(effect: DecodedEffectV2): string {
     `{"type":${effect.type},"visible":${effect.visible},"blend_mode":${effect.blendMode}` +
     `,"rgba":${effect.rgba}` +
     `,"offset_bits":${pairBitsJson(effect.offset)},"radius_bits":${f32Bits(effect.radius)}` +
-    `,"spread_bits":${f32Bits(effect.spread)}}`
+    `,"spread_bits":${f32Bits(effect.spread)}` +
+    `${effect.program ? `,"program":${programJson(effect.program)}` : ''}}`
   );
 }
 
