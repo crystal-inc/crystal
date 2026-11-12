@@ -105,10 +105,11 @@ pub use reach::{
 };
 pub(crate) use reach::filter_sample_reach;
 pub use registry::{
-    blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
-    hidden_without_shadows, reach_contribution, requires_live_backdrop, requires_pdf_raster,
-    shadows_text_glyphs, wraps_subtree, BleedContribution, EffectApplication, EffectDefinition,
-    EffectScope, LodGate, PdfEmission, ReachContribution, SnapshotFidelity,
+    bakes_into_snapshot, blocks_blur_fusion, claims_bleed_margin, definition_for_kind,
+    degrades_in_pdf, hidden_without_shadows, reach_contribution, reads_node_image,
+    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, wraps_subtree,
+    BleedContribution, EffectApplication, EffectDefinition, EffectInput, EffectScope, LodGate,
+    PdfEmission, ReachContribution, SnapshotFidelity,
 };
 
 /// Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —

@@ -198,6 +198,9 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 freed += shrink_oversized_images(state, need - freed, &mut report);
             }
             EvictPool::Level2Layers => {
+                // P3: shed cold PROGRAM-EFFECT bakes (any not drawn this frame
+                // — `evict_lru` never takes one stamped this frame), oldest
+                // first; the pre-pass bakes them again when they come back.
                 // 8d.1: shed cold EFFECT-LEAF snapshots from the unified
                 // SnapshotPool (the variant snapshots shed at the ColdInstances /
                 // NearStatics slots above/below — keep them protected here so the
@@ -340,6 +343,8 @@ fn evict_cold_instances(
             SnapshotKey::ResolvedInstance { variant_id, .. } => {
                 warm.warm_variants.contains(variant_id)
             }
+            // Program-effect bakes shed at the `Level2Layers` slot.
+            SnapshotKey::ProgramEffect { .. } => true,
         },
         frame,
     );

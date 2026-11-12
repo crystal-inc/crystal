@@ -37,6 +37,8 @@ struct Registered {
     /// Total knob floats a usage must supply (the sum of `inputs` counts).
     knob_len: usize,
     live: bool,
+    /// Effect only: how far its output may reach outside the box.
+    bleed: f32,
     /// Identity of what the state buffers hold: a change of either source
     /// restarts every node's state.
     state_key: u64,
@@ -332,6 +334,15 @@ impl ProgramStore {
             .is_some_and(|p| p.live || p.pass.is_some())
     }
 
+    /// The declared bleed of the EFFECT registered under `wire_id`, or `None`
+    /// when no effect is registered there (unregistered, refused, or a fill).
+    pub fn effect_bleed(&self, wire_id: u32) -> Option<f32> {
+        self.programs
+            .get(&wire_id)
+            .filter(|p| p.role == Role::Effect)
+            .map(|p| p.bleed)
+    }
+
     /// What went wrong, oldest first; at most [`MAX_DIAGNOSTICS`], the newest win.
     pub fn diagnostics(&self) -> &[ProgramDiagnostic] {
         &self.diagnostics
@@ -433,6 +444,11 @@ impl ProgramStore {
             knob_len: def.inputs.iter().map(|(_, c)| *c as usize).sum(),
             inputs: def.inputs.clone(),
             live,
+            bleed: if def.role == Role::Effect {
+                def.bleed
+            } else {
+                0.0
+            },
             state_key: hasher.finish(),
         })
     }

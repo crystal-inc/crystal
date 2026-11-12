@@ -335,6 +335,11 @@ impl RenderState {
 
     fn repaint_program_users(&mut self, wire_id: u32) {
         let users = self.program_users.users_of(wire_id);
+        // An effect's declared bleed comes with its definition: restamp it
+        // before the users re-project, so their tiles follow the new reach.
+        for &id in &users {
+            super::program_effects::stamp_program_bleed(self, id);
+        }
         super::resource_needs::invalidate_resource_roots(self, users);
     }
 

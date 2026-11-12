@@ -1,0 +1,564 @@
+//! Program effects draw from a NODE-LOCAL image of the node's subtree: the
+//! subtree is baked (without the effect) into an offscreen image covering the
+//! node's box, and the effect program samples it as its `content` child, in
+//! node-local units, decal outside the box. The output covers the box grown by
+//! the definition's declared bleed and nothing else. One bake serves every
+//! tile, so a program that samples across a tile boundary does not seam.
+#![cfg(all(target_os = "macos", feature = "metal"))]
+
+use render_core::delta::generated_layout_v2::{
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_PROGRAM,
+    HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS,
+    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
+    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID,
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+};
+use render_core::metrics::frame_metrics;
+use render_core::render::programs::REGISTER_PROGRAM_OK;
+use render_core::render::{Clock, FrameType, RenderState, Viewport};
+
+/// Four 512-px tiles in a square.
+const SIZE: i32 = 1024;
+const RED: u32 = 0xFF0000FF;
+const BLUE: u32 = 0x0000FFFF;
+
+/// `p` across the node, as colour: red runs 0 → 1 left to right.
+const PROBE: u32 = 1;
+const PROBE_SRC: &str = "half4 main(float2 p) { return half4(p.x / size.x, p.y / size.y, 0, 1); }";
+/// Samples the content 20 units to the right.
+const SHIFT: u32 = 2;
+const SHIFT_SRC: &str = "half4 main(float2 p) { return content.eval(p + float2(20, 0)); }";
+/// Opaque green everywhere it is asked; declared bleed 10.
+const FLOOD: u32 = 3;
+const FLOOD_SRC: &str = "half4 main(float2 p) { return half4(0, 1, 0, 1); }";
+/// The content as it is.
+const IDENTITY: u32 = 4;
+const IDENTITY_SRC: &str = "half4 main(float2 p) { return content.eval(p); }";
+/// Red follows the clock, green and blue come from the content.
+const CLOCK: u32 = 5;
+const CLOCK_SRC: &str =
+    "half4 main(float2 p) { half4 c = content.eval(p); return half4(fract(time * 3.0), c.g, c.b, 1); }";
+/// Opaque green; declared bleed 100.
+const WIDE_FLOOD: u32 = 9;
+/// Samples the content 300 units to the right.
+const FAR_SHIFT: u32 = 8;
+const FAR_SHIFT_SRC: &str = "half4 main(float2 p) { return content.eval(p + float2(300, 0)); }";
+/// A FILL program, used here as an effect: unusable.
+const A_FILL: u32 = 6;
+/// A live fill (red follows the clock).
+const TIME_FILL: u32 = 7;
+const TIME_FILL_SRC: &str = "half4 main(float2 p) { return half4(fract(time * 3.0), 0, 0, 1); }";
+
+fn make_state() -> RenderState {
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)
+        .expect("real Metal device required");
+    let mut state = RenderState::new(
+        ctx,
+        screen,
+        Viewport {
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        },
+    );
+    render_core::testing::configure_test_background(&mut state);
+    state.set_fast_mode(false);
+    state
+}
+
+/// role 0 fill, 1 effect.
+fn definition(wire_id: u32, role: u8, source: &str, bleed: f32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&wire_id.to_le_bytes());
+    b.extend_from_slice(&[role, 0, 0, 0]);
+    b.extend_from_slice(&bleed.to_le_bytes());
+    b.extend_from_slice(&(source.len() as u32).to_le_bytes());
+    b.extend_from_slice(source.as_bytes());
+    b.extend_from_slice(&0u16.to_le_bytes());
+    b
+}
+
+fn register_all(state: &mut RenderState) {
+    for (id, role, source, bleed) in [
+        (PROBE, 1, PROBE_SRC, 0.0),
+        (SHIFT, 1, SHIFT_SRC, 0.0),
+        (FLOOD, 1, FLOOD_SRC, 10.0),
+        (IDENTITY, 1, IDENTITY_SRC, 0.0),
+        (CLOCK, 1, CLOCK_SRC, 0.0),
+        (A_FILL, 0, FLOOD_SRC, 0.0),
+        (TIME_FILL, 0, TIME_FILL_SRC, 0.0),
+        (FAR_SHIFT, 1, FAR_SHIFT_SRC, 0.0),
+        (WIDE_FLOOD, 1, FLOOD_SRC, 100.0),
+    ] {
+        assert_eq!(
+            state.register_program(&definition(id, role, source, bleed)),
+            REGISTER_PROGRAM_OK,
+            "register {id}"
+        );
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FillKind {
+    Solid(u32),
+    Program(u32),
+}
+
+#[derive(Clone)]
+struct Node {
+    id: u32,
+    parent: u32,
+    kind: u8,
+    rect: (f32, f32, f32, f32),
+    fills: Vec<FillKind>,
+    effects: Vec<u32>,
+    variant: u32,
+}
+
+fn rect(id: u32, rect: (f32, f32, f32, f32), fill: u32) -> Node {
+    Node {
+        id,
+        parent: 0,
+        kind: KIND_RECT,
+        rect,
+        fills: vec![FillKind::Solid(fill)],
+        effects: vec![],
+        variant: 0,
+    }
+}
+
+fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
+    Node {
+        id,
+        parent: 0,
+        kind: KIND_FRAME,
+        rect,
+        fills: vec![],
+        effects: vec![],
+        variant: 0,
+    }
+}
+
+fn instance(id: u32, rect: (f32, f32, f32, f32), variant: u32) -> Node {
+    Node {
+        kind: KIND_INSTANCE,
+        variant,
+        ..frame(id, rect)
+    }
+}
+
+impl Node {
+    fn child_of(mut self, parent: u32) -> Self {
+        self.parent = parent;
+        self
+    }
+
+    fn with_effect(mut self, wire_id: u32) -> Self {
+        self.effects.push(wire_id);
+        self
+    }
+
+    fn with_fills(mut self, fills: Vec<FillKind>) -> Self {
+        self.fills = fills;
+        self
+    }
+}
+
+fn record(n: &Node) -> Vec<u8> {
+    let mut sections = Vec::new();
+    let mut mask = 0u16;
+    if !n.fills.is_empty() {
+        mask |= SECTION_BIT_FILLS;
+        sections.extend_from_slice(&(n.fills.len() as u16).to_le_bytes());
+        for fill in &n.fills {
+            sections.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
+            sections.extend_from_slice(&1.0f32.to_le_bytes());
+            match fill {
+                FillKind::Solid(rgba) => {
+                    sections.push(PAINT_SOLID);
+                    sections.extend_from_slice(&rgba.to_le_bytes());
+                }
+                FillKind::Program(wire_id) => {
+                    sections.push(PAINT_PROGRAM);
+                    sections.extend_from_slice(&wire_id.to_le_bytes());
+                    sections.extend_from_slice(&0u16.to_le_bytes());
+                    sections.extend_from_slice(&0u16.to_le_bytes());
+                }
+            }
+        }
+    }
+    if !n.effects.is_empty() {
+        mask |= SECTION_BIT_EFFECTS;
+        sections.extend_from_slice(&(n.effects.len() as u16).to_le_bytes());
+        for wire_id in &n.effects {
+            sections.extend_from_slice(&[EFFECT_PROGRAM, 1, BLEND_NORMAL, 0]);
+            sections.extend_from_slice(&0u32.to_le_bytes()); // rgba
+            for _ in 0..4 {
+                sections.extend_from_slice(&0.0f32.to_le_bytes()); // offset, radius, spread
+            }
+            sections.extend_from_slice(&wire_id.to_le_bytes());
+            sections.extend_from_slice(&0u16.to_le_bytes());
+            sections.extend_from_slice(&0u16.to_le_bytes());
+        }
+    }
+    let (x, y, w, h) = n.rect;
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&n.id.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&n.parent.to_le_bytes());
+    core[OFFSET_KIND] = n.kind;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
+    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&n.variant.to_le_bytes());
+    let mut record = vec![OP_UPSERT, 0, 0, 0];
+    record.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
+    record.extend_from_slice(&core);
+    record.extend_from_slice(&sections);
+    record
+}
+
+fn delta(bulk: bool, nodes: &[Node]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
+    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(nodes.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
+    for n in nodes {
+        bytes.extend_from_slice(&record(n));
+    }
+    bytes
+}
+
+/// A clock the test moves by hand.
+struct TestClock(std::cell::Cell<f64>);
+
+impl TestClock {
+    fn new() -> Self {
+        Self(std::cell::Cell::new(10_000.0))
+    }
+
+    fn advance_ms(&self, ms: f64) {
+        self.0.set(self.0.get() + ms);
+    }
+}
+
+impl Clock for TestClock {
+    fn now_ms(&self) -> f64 {
+        self.0.get()
+    }
+}
+
+/// Render until nothing is pending.
+fn settle(state: &mut RenderState, clock: &TestClock) {
+    let mut quiet = 0;
+    for _ in 0..80 {
+        let kind = state.render(1000.0, clock);
+        let m = frame_metrics();
+        if kind == FrameType::Full && m.tiles_pending_remaining == 0 && m.blank_visible_tiles == 0 {
+            quiet += 1;
+        } else {
+            quiet = 0;
+        }
+        if quiet == 3 {
+            return;
+        }
+    }
+    panic!("scene did not settle");
+}
+
+/// One logical frame at the clock's current time, drained to `Full`; the
+/// program effect bakes it made.
+fn frame_at(state: &mut RenderState, clock: &TestClock) -> u32 {
+    let mut bakes = 0;
+    for _ in 0..20 {
+        let kind = state.render(1000.0, clock);
+        bakes += frame_metrics().program_effect_bakes;
+        if kind == FrameType::Full {
+            return bakes;
+        }
+    }
+    panic!("frame did not finish");
+}
+
+fn scene(nodes: &[Node]) -> (RenderState, TestClock) {
+    let mut state = make_state();
+    register_all(&mut state);
+    assert_eq!(state.apply_deltas(&delta(true, nodes)), 0);
+    let clock = TestClock::new();
+    settle(&mut state, &clock);
+    (state, clock)
+}
+
+fn pixel(state: &mut RenderState, x: i32, y: i32) -> [u8; 4] {
+    let px = state.sample_pixels(x, y, 1, 1);
+    [px[0], px[1], px[2], px[3]]
+}
+
+fn assert_rgb_near(got: [u8; 4], want: [u8; 3], tol: u8, what: &str) {
+    for c in 0..3 {
+        assert!(
+            got[c].abs_diff(want[c]) <= tol,
+            "{what}: got {got:?}, want ≈{want:?}"
+        );
+    }
+}
+
+#[test]
+fn effect_p_runs_0_to_size_across_the_node() {
+    // Zoom 1: the node spans screen x 100..500.
+    let (mut state, _) = scene(&[frame(1, (100.0, 100.0, 400.0, 300.0)).with_effect(PROBE)]);
+    let left = pixel(&mut state, 101, 250);
+    let right = pixel(&mut state, 498, 250);
+    assert!(left[0] <= 4, "red ≈ 0 at the left edge: {left:?}");
+    assert!(right[0] >= 250, "red ≈ 1 at the right edge: {right:?}");
+    let top = pixel(&mut state, 300, 101);
+    let bottom = pixel(&mut state, 300, 398);
+    assert!(top[1] <= 4, "green ≈ 0 at the top edge: {top:?}");
+    assert!(bottom[1] >= 250, "green ≈ 1 at the bottom edge: {bottom:?}");
+
+    // Zoom 3.7: the node (20,20 200×200) spans screen 74..814; p is still in
+    // node units, so red still runs 0 → 1 across it.
+    let (mut zoomed, clock) = scene(&[frame(1, (20.0, 20.0, 200.0, 200.0)).with_effect(PROBE)]);
+    assert!(zoomed.set_viewport(0.0, 0.0, 3.7, SIZE as f32, SIZE as f32, 1.0));
+    settle(&mut zoomed, &clock);
+    let left = pixel(&mut zoomed, 76, 400);
+    let right = pixel(&mut zoomed, 812, 400);
+    assert!(left[0] <= 4, "zoom 3.7: red ≈ 0 at the left edge: {left:?}");
+    assert!(
+        right[0] >= 250,
+        "zoom 3.7: red ≈ 1 at the right edge: {right:?}"
+    );
+}
+
+#[test]
+fn no_seam_across_a_tile_boundary() {
+    // Centred on the tile boundary at x = 512 (node-local x = 100). The node
+    // is blue with a red child from local x 110; the program samples 20 units
+    // to the right, so red starts at local x 90 — the left tile shows content
+    // that lives in the right tile.
+    let (mut state, _) = scene(&[
+        rect(1, (412.0, 100.0, 200.0, 200.0), BLUE).with_effect(SHIFT),
+        rect(2, (110.0, 0.0, 90.0, 200.0), RED).child_of(1),
+    ]);
+    for y in [120, 200, 280] {
+        let left = pixel(&mut state, 511, y);
+        let right = pixel(&mut state, 512, y);
+        assert_rgb_near(left, [255, 0, 0], 2, "left of the boundary is red");
+        for c in 0..3 {
+            assert!(
+                left[c].abs_diff(right[c]) < 2,
+                "row {y}: left {left:?} vs right {right:?}"
+            );
+        }
+    }
+    // Still blue where the shifted content is blue.
+    assert_rgb_near(pixel(&mut state, 480, 200), [0, 0, 255], 2, "blue body");
+}
+
+#[test]
+fn output_is_clipped_to_the_box_plus_bleed() {
+    let (mut state, _) = scene(&[frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(FLOOD)]);
+    let (mut empty, _) = scene(&[frame(1, (100.0, 100.0, 200.0, 200.0))]);
+    // Inside the bleed (10 units) the program paints.
+    for (x, y) in [(95, 150), (305, 150), (150, 95), (150, 305)] {
+        assert_rgb_near(pixel(&mut state, x, y), [0, 255, 0], 2, "inside the bleed");
+    }
+    // Just outside it, the canvas is untouched.
+    for (x, y) in [(88, 150), (312, 150), (150, 88), (150, 312)] {
+        assert_eq!(
+            pixel(&mut state, x, y),
+            pixel(&mut empty, x, y),
+            "outside the bleed at {x},{y}"
+        );
+    }
+}
+
+#[test]
+fn effect_wraps_children() {
+    let (mut state, _) = scene(&[
+        frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(IDENTITY),
+        rect(2, (50.0, 50.0, 100.0, 100.0), RED).child_of(1),
+    ]);
+    assert_rgb_near(pixel(&mut state, 200, 200), [255, 0, 0], 2, "the child");
+}
+
+#[test]
+fn live_effect_inside_a_component_instance_animates() {
+    // Three instances of a variant whose root carries a clock effect.
+    let mut nodes = vec![rect(10, (5000.0, 5000.0, 100.0, 100.0), BLUE).with_effect(CLOCK)];
+    for i in 0..3u32 {
+        let at = 100.0 + 150.0 * i as f32;
+        nodes.push(instance(20 + i, (at, 100.0, 100.0, 100.0), 10));
+    }
+    let (mut state, clock) = scene(&nodes);
+    frame_at(&mut state, &clock);
+    let first = pixel(&mut state, 150, 150);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let second = pixel(&mut state, 150, 150);
+    assert_ne!(
+        first[0], second[0],
+        "the effect inside the instance animates"
+    );
+    assert_eq!(second[2], 255, "the content shows through");
+}
+
+#[test]
+fn a_static_effect_rebakes_only_when_its_content_changes() {
+    let (mut state, clock) = scene(&[
+        frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(IDENTITY),
+        rect(2, (0.0, 0.0, 100.0, 100.0), RED).child_of(1),
+    ]);
+    clock.advance_ms(100.0);
+    assert_eq!(frame_at(&mut state, &clock), 0, "nothing changed: no bake");
+
+    // Recolour the child: the bake runs again and shows it.
+    assert_eq!(
+        state.apply_deltas(&delta(
+            false,
+            &[rect(2, (0.0, 0.0, 100.0, 100.0), BLUE).child_of(1)]
+        )),
+        0
+    );
+    settle(&mut state, &clock);
+    assert_rgb_near(
+        pixel(&mut state, 150, 150),
+        [0, 0, 255],
+        2,
+        "the edit shows",
+    );
+    clock.advance_ms(100.0);
+    assert_eq!(frame_at(&mut state, &clock), 0, "settled again: no bake");
+}
+
+#[test]
+fn a_live_effect_rebakes_every_frame_while_visible() {
+    let (mut state, clock) =
+        scene(&[rect(1, (100.0, 100.0, 200.0, 200.0), BLUE).with_effect(CLOCK)]);
+    assert!(state.needs_animation_frame(0.0));
+    for _ in 0..3 {
+        clock.advance_ms(50.0);
+        assert!(frame_at(&mut state, &clock) >= 1, "a live effect re-bakes");
+    }
+}
+
+#[test]
+fn a_live_fill_under_a_static_effect_animates() {
+    let (mut state, clock) = scene(&[
+        frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(IDENTITY),
+        rect(2, (0.0, 0.0, 200.0, 200.0), 0)
+            .child_of(1)
+            .with_fills(vec![FillKind::Program(TIME_FILL)]),
+    ]);
+    assert!(state.needs_animation_frame(0.0));
+    frame_at(&mut state, &clock);
+    let first = pixel(&mut state, 200, 200);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let second = pixel(&mut state, 200, 200);
+    assert_ne!(first[0], second[0], "the fill inside the effect animates");
+}
+
+#[test]
+fn an_unusable_effect_draws_the_subtree_without_it() {
+    // A fill program used as an effect: reported, and the node still draws.
+    let (mut state, _) = scene(&[
+        frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(A_FILL),
+        rect(2, (50.0, 50.0, 100.0, 100.0), RED).child_of(1),
+    ]);
+    assert_rgb_near(pixel(&mut state, 200, 200), [255, 0, 0], 2, "the child");
+    assert!(state
+        .programs()
+        .diagnostics()
+        .iter()
+        .any(|d| d.wire_id == A_FILL));
+}
+
+#[test]
+fn a_node_too_large_for_one_bake_still_draws_its_effect() {
+    // 6000 × 300 at zoom 1 is wider than one bake may be: the bake drops its
+    // resolution rather than its size, and the effect still covers the node.
+    let (mut state, _) = scene(&[rect(1, (0.0, 100.0, 6000.0, 300.0), RED).with_effect(IDENTITY)]);
+    assert_rgb_near(pixel(&mut state, 500, 250), [255, 0, 0], 2, "the content");
+}
+
+#[test]
+fn bleed_reaching_past_a_tile_boundary_paints_in_the_next_tile() {
+    // The box ends at x = 470; its 100-unit bleed reaches 58 units into the
+    // next tile.
+    let (mut state, _) = scene(&[frame(1, (270.0, 100.0, 200.0, 200.0)).with_effect(WIDE_FLOOD)]);
+    assert_rgb_near(
+        pixel(&mut state, 560, 150),
+        [0, 255, 0],
+        2,
+        "bleed past the tile edge",
+    );
+}
+
+#[test]
+fn panning_a_static_effect_reuses_its_bake() {
+    // Wider than the view: panning paints tiles that were never painted.
+    let (mut state, clock) =
+        scene(&[rect(1, (0.0, 100.0, 3000.0, 300.0), BLUE).with_effect(IDENTITY)]);
+    assert!(state.set_viewport(-1200.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0));
+    let mut bakes = 0;
+    for _ in 0..12 {
+        bakes += frame_at(&mut state, &clock);
+    }
+    assert_rgb_near(
+        pixel(&mut state, 500, 250),
+        [0, 0, 255],
+        2,
+        "the panned content",
+    );
+    assert_eq!(bakes, 0, "nothing in the node changed: its bake is reused");
+}
+
+#[test]
+fn a_live_descendant_refreshes_the_whole_effect_output() {
+    // The node spans the tile boundary at 512 (x 300..700). Its live child
+    // sits at world x 600..700 (the right tile only); the program shows it
+    // 300 units to the left, at world x 300..400 — in the LEFT tile.
+    let (mut state, clock) = scene(&[
+        frame(1, (300.0, 100.0, 400.0, 200.0)).with_effect(FAR_SHIFT),
+        rect(2, (300.0, 0.0, 100.0, 200.0), 0)
+            .child_of(1)
+            .with_fills(vec![FillKind::Program(TIME_FILL)]),
+    ]);
+    frame_at(&mut state, &clock);
+    let first = pixel(&mut state, 350, 200);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let second = pixel(&mut state, 350, 200);
+    assert_ne!(first[0], second[0], "the shifted live content animates");
+}
+
+#[test]
+fn removing_a_child_rebakes_the_effect_everywhere_it_draws() {
+    // The child sits in the right tile; the program shows it 300 units to the
+    // left, in the left tile, which the child's own removal never touches.
+    let (mut state, clock) = scene(&[
+        frame(1, (300.0, 100.0, 400.0, 200.0)).with_effect(FAR_SHIFT),
+        rect(2, (300.0, 0.0, 100.0, 200.0), RED).child_of(1),
+    ]);
+    assert_rgb_near(pixel(&mut state, 350, 200), [255, 0, 0], 2, "shifted child");
+    let mut remove = vec![OP_REMOVE, 0, 0, 0];
+    remove.extend_from_slice(&4u32.to_le_bytes());
+    remove.extend_from_slice(&2u32.to_le_bytes());
+    let mut buf = delta(false, &[]);
+    buf[6..10].copy_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&remove);
+    assert_eq!(state.apply_deltas(&buf), 0);
+    settle(&mut state, &clock);
+    let (mut empty, _) = scene(&[frame(1, (300.0, 100.0, 400.0, 200.0)).with_effect(FAR_SHIFT)]);
+    assert_eq!(
+        pixel(&mut state, 350, 200),
+        pixel(&mut empty, 350, 200),
+        "the child is gone"
+    );
+}

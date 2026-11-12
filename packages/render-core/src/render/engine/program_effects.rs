@@ -1,0 +1,304 @@
+//! The frame's program-effect pre-pass, and the bookkeeping it reads.
+//!
+//! A node whose effects include a program is drawn from a node-local image of
+//! its subtree (`paint::program_effect`). For the canvas occurrence of such a
+//! node — the one tiles draw — this pre-pass bakes that image ONCE per change,
+//! before the tile walk, and keeps it in the budgeted `SnapshotPool`
+//! (`SnapshotKey::ProgramEffect`): a pan that paints new tiles of the node, or a
+//! second tile of the same frame, samples the same bake.
+//!
+//! A bake is valid while three things hold:
+//! - its **content stamp** — bumped whenever anything in the node's subtree is
+//!   re-projected into the tile grid (an edit, a removal, a resource that
+//!   arrived, a gesture), see [`note_projected`];
+//! - its **density** — the bake factor × the node's world scale, capped so no
+//!   side exceeds the state side limit;
+//! - for a node that is **live this logical frame** (its own effect, or a live
+//!   program anywhere under it, reads the clock or the pointer) the logical
+//!   frame id, so it is baked again every frame while it is visible.
+//!
+//! The declared bleed of a program effect is the definition's, not the wire's,
+//! so it is stamped onto the node's `ProgramUse` here ([`stamp_program_bleed`])
+//! whenever the node or the definition changes; the node's painted reach — what
+//! schedules its tiles — then reads it off the shape like any other reach.
+
+use std::collections::{HashMap, HashSet};
+
+use super::paint_bounds::{ContextMemo, ProjectedNode};
+use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
+use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
+use super::tile_space::visible_interest_rects;
+use super::tiles::projected_paint_bounds;
+use super::{alloc_render_target, RenderState};
+use crate::render::programs::EffectContent;
+use crate::render::snapshot_cache::SnapshotKey;
+use crate::scene::paint_data::Effect;
+use crate::scene::shape::Shape;
+
+/// Stamp node `id`'s program effects (its own and its override records') with
+/// the bleed their definitions declare. Writes only when a value changes.
+pub(super) fn stamp_program_bleed(state: &mut RenderState, id: u32) {
+    let Some(shape) = state.pool.get(id) else {
+        return;
+    };
+    let programs = &state.programs;
+    let stale = |effects: &[Effect]| {
+        effects.iter().any(|e| {
+            e.program.as_ref().is_some_and(|p| {
+                p.bleed.to_bits() != programs.effect_bleed(p.wire_id).unwrap_or(0.0).to_bits()
+            })
+        })
+    };
+    let stale_shape = stale(&shape.effects)
+        || shape
+            .instance_overrides
+            .as_ref()
+            .is_some_and(|o| o.records.iter().any(|r| stale(&r.effects)));
+    if !stale_shape {
+        return;
+    }
+    let mut next: Shape = shape.clone();
+    let stamp = |effects: &mut [Effect]| {
+        for program in effects.iter_mut().filter_map(|e| e.program.as_mut()) {
+            program.bleed = programs.effect_bleed(program.wire_id).unwrap_or(0.0);
+        }
+    };
+    stamp(&mut next.effects);
+    if let Some(overrides) = next.instance_overrides.as_mut() {
+        for record in &mut overrides.records {
+            stamp(&mut record.effects);
+        }
+    }
+    state.pool.upsert(next);
+}
+
+/// Program-effect nodes among `roots`' ANCESTORS: a change below such a node
+/// changes everything its effect may draw, so the node itself is re-projected
+/// (its whole output re-painted) and its bake is stale.
+pub(super) fn program_effect_ancestors(state: &RenderState, roots: &[u32]) -> Vec<u32> {
+    if !state.program_users.has_effect_hosts() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for &root in roots {
+        let mut current = state.pool.get(root).map(|s| s.parent);
+        let mut hops = 0;
+        while let Some(id) = current {
+            if id == crate::scene::shapes_pool::ROOT_PARENT || hops > 10_000 || !seen.insert(id) {
+                break;
+            }
+            if state.program_users.is_effect_host(id) {
+                out.push(id);
+            }
+            current = state.pool.get(id).map(|s| s.parent);
+            hops += 1;
+        }
+    }
+    out
+}
+
+/// Node `id` was re-projected: if it carries a program effect, its bake is
+/// stale.
+pub(super) fn note_projected(state: &mut RenderState, id: u32) {
+    if state.program_users.is_effect_host(id) {
+        state.program_effect_epoch = state.program_effect_epoch.wrapping_add(1);
+        state
+            .program_effect_stamps
+            .insert(id, state.program_effect_epoch);
+    }
+}
+
+/// Program-effect nodes at or above `id` (bounded walk).
+pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    if !state.program_users.has_effect_hosts() {
+        return out;
+    }
+    let mut current = Some(id);
+    let mut hops = 0;
+    while let Some(node) = current {
+        if node == crate::scene::shapes_pool::ROOT_PARENT || hops > 10_000 {
+            break;
+        }
+        if state.program_users.is_effect_host(node) {
+            out.push(node);
+        }
+        current = state.pool.get(node).map(|s| s.parent);
+        hops += 1;
+    }
+    out
+}
+
+/// The frame's bakes, by node id, for the tile walk.
+pub(super) type ProgramEffectBakes = HashMap<u32, EffectContent>;
+
+/// Bake every program-effect node whose output reaches the interest range
+/// (visible tiles and the ring the schedule pre-bakes) and whose bake is not
+/// valid any more. A node the pre-pass cannot bake is left to the walk, which
+/// bakes it on demand or draws the subtree without the effect, diagnosed.
+pub(super) fn bake_program_effects(
+    state: &mut RenderState,
+    instance_images: &ResolvedSnapshots,
+    instance_hashes: &InstancePropsHashes,
+) -> ProgramEffectBakes {
+    let mut out = ProgramEffectBakes::new();
+    // Bakes of nodes that no longer carry a program effect are released.
+    let users = &state.program_users;
+    state
+        .snapshot_pool
+        .retain_program_effects(|id| users.is_effect_host(id));
+    if !state.program_users.has_effect_hosts() {
+        return out;
+    }
+    let mut hosts: Vec<u32> = state.program_users.effect_hosts().collect();
+    hosts.sort_unstable();
+
+    let bake_vp = state.bake_viewport();
+    let (_, interest) = visible_interest_rects(&bake_vp);
+    let committed = crate::scene::modifiers::Modifiers::default();
+    let modifiers = if state.compositor_translation.is_some() {
+        &committed
+    } else {
+        &state.modifiers
+    };
+    // Decide what to bake before baking: the decisions read the pool, the
+    // bakes need it mutably borrowed alongside the GPU context.
+    struct Plan {
+        id: u32,
+        density: f32,
+        size: (i32, i32),
+        version: u64,
+    }
+    let mut plans = Vec::new();
+    {
+        let mut memo = ContextMemo::new(&state.pool, modifiers);
+        for id in hosts {
+            if !super::frame::shown_with_ancestors(&state.pool, id) {
+                continue;
+            }
+            let Some(shape) = state.pool.get(id) else {
+                continue;
+            };
+            let uses: Vec<_> = crate::render::paint::program_effects_of(shape);
+            if !uses
+                .iter()
+                .any(|p| state.programs.effect_bleed(p.wire_id).is_some())
+            {
+                continue;
+            }
+            let Some(context) = memo.context(id) else {
+                continue;
+            };
+            let local = modifiers.effective_local(shape);
+            let node = ProjectedNode {
+                id,
+                local,
+                world: context.world,
+                ancestor_filter_support: context.parent_filter_support,
+            };
+            let bounds = projected_paint_bounds(state, &node);
+            let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr);
+            if range.intersection(&interest).is_empty() {
+                continue;
+            }
+            let (xx, xy) = context.world.map_vector(1.0, 0.0);
+            let (yx, yy) = context.world.map_vector(0.0, 1.0);
+            let world_scale = (xx * yy - xy * yx).abs().sqrt();
+            let Some((density, iw, ih)) = crate::render::paint::program_effect_bake_density(
+                local.w,
+                local.h,
+                bake_vp.factor() * world_scale,
+            ) else {
+                continue;
+            };
+            let stamp = state.program_effect_stamps.get(&id).copied().unwrap_or(0);
+            let version = if state.program_live_hosts.contains(&id) {
+                // Mixed so a live frame never equals any content stamp.
+                stamp ^ (state.program_frame_id << 32) ^ 0x8000_0000_0000_0000
+            } else {
+                stamp
+            };
+            plans.push(Plan {
+                id,
+                density,
+                size: (iw, ih),
+                version,
+            });
+        }
+    }
+
+    let frame = state.frame_counter;
+    let program_frame = state.program_frame();
+    let RenderState {
+        ctx,
+        snapshot_pool,
+        pool,
+        assets,
+        modifiers: state_modifiers,
+        text_layout,
+        text_override_layout,
+        programs,
+        compositor_translation,
+        ..
+    } = state;
+    let modifiers = if compositor_translation.is_some() {
+        &committed
+    } else {
+        &*state_modifiers
+    };
+    let images = DecodedAssets(assets);
+    let instances = RenderedInstances(instance_images, instance_hashes);
+    let text = TextLayouts(text_layout, text_override_layout);
+    let mut failed: Vec<(u32, (i32, i32))> = Vec::new();
+    {
+        let programs = crate::render::programs::LivePrograms::new(programs, program_frame);
+        for plan in &plans {
+            let key = SnapshotKey::ProgramEffect { node_id: plan.id };
+            let (iw, ih) = plan.size;
+            let image = snapshot_pool
+                .get_or_bake(key, plan.density, plan.version, frame, || {
+                    let mut surface = alloc_render_target(ctx, iw, ih)?;
+                    crate::render::paint::bake_program_effect_content(
+                        surface.canvas(),
+                        pool,
+                        modifiers,
+                        &images,
+                        &instances,
+                        &text,
+                        &programs,
+                        plan.id,
+                        plan.density,
+                    );
+                    crate::metrics::bump_program_effect_bakes();
+                    Some((surface.image_snapshot(), (iw as usize) * (ih as usize) * 4))
+                })
+                .cloned();
+            match image {
+                Some(image) => {
+                    out.insert(
+                        plan.id,
+                        EffectContent {
+                            image,
+                            density: plan.density,
+                        },
+                    );
+                }
+                None => failed.push((plan.id, plan.size)),
+            }
+        }
+    }
+    for (id, (iw, ih)) in failed {
+        if let Some(wire_id) = state.pool.get(id).and_then(|s| {
+            crate::render::paint::program_effects_of(s)
+                .first()
+                .map(|p| p.wire_id)
+        }) {
+            state.programs.report(
+                wire_id,
+                format!("node {id}: a {iw}x{ih} effect bake could not be allocated"),
+            );
+        }
+    }
+    out
+}

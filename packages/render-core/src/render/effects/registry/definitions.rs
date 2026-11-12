@@ -7,8 +7,8 @@
 use crate::scene::paint_data::EffectKind;
 
 use super::types::{
-    BleedContribution, EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission,
-    ReachContribution, SnapshotFidelity,
+    BleedContribution, EffectApplication, EffectDefinition, EffectInput, EffectScope, LodGate,
+    PdfEmission, ReachContribution, SnapshotFidelity,
 };
 
 /// A shadow cast onto whatever is behind the node: it sits below the body, casts
@@ -24,6 +24,7 @@ const DROP_SHADOW: EffectDefinition = EffectDefinition {
     shadows_text_glyphs: true,
     snapshot: SnapshotFidelity::Bakeable,
     pdf: PdfEmission::Rasterize,
+    input: EffectInput::Canvas,
 };
 
 /// The inverse: clipped INTO the silhouette, so it never leaves the box.
@@ -39,6 +40,7 @@ const INNER_SHADOW: EffectDefinition = EffectDefinition {
     shadows_text_glyphs: false,
     snapshot: SnapshotFidelity::Bakeable,
     pdf: PdfEmission::Rasterize,
+    input: EffectInput::Canvas,
 };
 
 /// Blurs the node together with its descendants, so it wraps the whole subtree
@@ -55,6 +57,7 @@ const LAYER_BLUR: EffectDefinition = EffectDefinition {
     shadows_text_glyphs: false,
     snapshot: SnapshotFidelity::Bakeable,
     pdf: PdfEmission::Rasterize,
+    input: EffectInput::Canvas,
 };
 
 /// Blurs what is BEHIND the node and lets the body paint over the result, so it
@@ -77,20 +80,26 @@ const BACKGROUND_BLUR: EffectDefinition = EffectDefinition {
     shadows_text_glyphs: false,
     snapshot: SnapshotFidelity::RequiresLiveBackdrop,
     pdf: PdfEmission::VectorWithoutEffect,
+    input: EffectInput::Canvas,
 };
 
-/// A user-authored program effect. INERT until the program store lands (a later
-/// P3 task sets real values): no reach, no bleed, nothing painted.
+/// A user-authored program effect. It wraps the node and its descendants: the
+/// subtree is baked into a node-local image (clipped to the box) that the
+/// program samples as `content`, and the output covers the box grown by the
+/// definition's declared bleed. The image is its own input, so it reads no tile
+/// margin; and since it may read the clock it can never be frozen into an
+/// instance snapshot. A PDF carries it as a raster island.
 const PROGRAM: EffectDefinition = EffectDefinition {
-    application: EffectApplication::Draw,
-    scope: EffectScope::OverSubtree,
-    reach: ReachContribution::None,
+    application: EffectApplication::Layer,
+    scope: EffectScope::AroundSubtree,
+    reach: ReachContribution::DeclaredBleed,
     bleed: BleedContribution::None,
     lod: LodGate::Always,
-    blocks_blur_fusion: false,
+    blocks_blur_fusion: true,
     shadows_text_glyphs: false,
-    snapshot: SnapshotFidelity::Bakeable,
-    pdf: PdfEmission::VectorWithoutEffect,
+    snapshot: SnapshotFidelity::RequiresLiveFrame,
+    pdf: PdfEmission::Rasterize,
+    input: EffectInput::NodeImage,
 };
 
 /// The registry. Exhaustive by construction — a new `EffectKind` variant does

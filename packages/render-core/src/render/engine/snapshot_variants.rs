@@ -6,7 +6,7 @@ use super::providers::{DecodedAssets, TextLayouts};
 use super::tiles::update_subtree_tiles;
 use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME};
 use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
-use crate::render::effects::requires_live_backdrop;
+use crate::render::effects::bakes_into_snapshot;
 use crate::render::instances::{
     referenced_variant_ids, resolved_painted_outset, snapshot_bake_bounds, snapshot_blit_rect,
     snapshot_factor_stepped,
@@ -104,7 +104,7 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
             }
             if s.effects
                 .iter()
-                .any(|e| e.visible && requires_live_backdrop(e))
+                .any(|e| e.visible && !bakes_into_snapshot(e))
             {
                 needs_live_backdrop = true;
             }
@@ -130,13 +130,13 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
     }
 }
 
-fn normalized_overrides_need_live_backdrop(overrides: &[InstanceNodeOverride]) -> bool {
+fn normalized_overrides_force_inline(overrides: &[InstanceNodeOverride]) -> bool {
     overrides.iter().any(|override_| {
         override_.section_mask & SECTION_BIT_EFFECTS != 0
             && override_
                 .effects
                 .iter()
-                .any(|effect| effect.visible && requires_live_backdrop(effect))
+                .any(|effect| effect.visible && !bakes_into_snapshot(effect))
     })
 }
 
@@ -447,9 +447,9 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
             normalized_hash,
         );
         if s.instance_appearance_overrides != 0
-            || s.instance_overrides.as_ref().is_some_and(|overrides| {
-                normalized_overrides_need_live_backdrop(&overrides.records)
-            })
+            || s.instance_overrides
+                .as_ref()
+                .is_some_and(|overrides| normalized_overrides_force_inline(&overrides.records))
         {
             inline_only_groups.insert((vid, h));
         }
@@ -884,7 +884,7 @@ mod tests {
             ..InstanceNodeOverride::default()
         };
 
-        assert!(normalized_overrides_need_live_backdrop(&[override_]));
+        assert!(normalized_overrides_force_inline(&[override_]));
     }
 
     #[test]
