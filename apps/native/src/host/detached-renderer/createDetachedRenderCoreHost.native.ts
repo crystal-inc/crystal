@@ -49,7 +49,9 @@ import {
 import {
   createScenePrograms,
   programNotDrawnDiagnostic,
+  type ProgramNotDrawn,
   type ScenePrograms,
+  type SceneProgramRegistration,
 } from '@repo/renderer/render-core/channels/scenePrograms';
 import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
 import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
@@ -348,6 +350,64 @@ export function createDetachedRenderCoreHostNative(
   const dependencies = { ...defaultDependencies, ...overrides };
 
   return Object.freeze({
+    /**
+     * A compile check in a detached native session of its own: created,
+     * handed each definition (the session answers `registered` or `refused`
+     * with the store's reason), and destroyed. Nothing is drawn and the
+     * editor's own canvas is never touched.
+     */
+    async compilePrograms(
+      registrations: readonly SceneProgramRegistration[],
+      signal: AbortSignal,
+    ): Promise<readonly ProgramNotDrawn[]> {
+      if (signal.aborted) throw abortError();
+      const lateDestroy = (response: unknown): void => {
+        const sessionId = extractDetachedSessionId(response);
+        if (sessionId === null) return;
+        void dependencies
+          .invoke(
+            DETACHED_RENDERER_COMMANDS.destroySession,
+            buildSessionRequest(sessionId),
+          )
+          .catch(() => undefined);
+      };
+      const rawResponse = await awaitAbortable(
+        dependencies.invoke(
+          DETACHED_RENDERER_COMMANDS.createSession,
+          buildCreateSessionRequest(),
+        ),
+        [signal],
+        undefined,
+        lateDestroy,
+      );
+      const sessionId = extractDetachedSessionId(rawResponse);
+      if (sessionId === null)
+        throw new Error('Detached native session answered no session id.');
+      try {
+        const refused: ProgramNotDrawn[] = [];
+        for (const { programId, payload } of registrations) {
+          const registration = parseDetachedProgramRegistration(
+            await awaitAbortable(
+              dependencies.invoke(
+                DETACHED_RENDERER_COMMANDS.registerProgram,
+                packRegisterProgram(sessionId, payload),
+              ),
+              [signal],
+            ),
+          );
+          if (registration.status === 'refused')
+            refused.push({ programId, reason: registration.reason });
+        }
+        return Object.freeze(refused);
+      } finally {
+        await dependencies
+          .invoke(
+            DETACHED_RENDERER_COMMANDS.destroySession,
+            buildSessionRequest(sessionId),
+          )
+          .catch(() => undefined);
+      }
+    },
     async createSession(
       initialSignal: AbortSignal,
     ): Promise<SceneRasterizerHostSessionV1> {

@@ -22,6 +22,7 @@ import {
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.web';
 import type { DecodedCandidateResources, DetachedPngComposer } from '@repo/renderer/render-core/browserCandidateRuntime';
 import {
+  createScenePrograms,
   parseProgramNotDrawn,
   programNotDrawnDiagnostic,
 } from '@repo/renderer/render-core/channels/scenePrograms';
@@ -1544,4 +1545,61 @@ it('places two Slice crop images at their prepared world anchors rather than bot
   expect(composed.roots.map(root => root.geometry.deviceTop)).toEqual([0, 20]);
   await session.dispose();
   scene.destroy();
+});
+
+describe('detached render-core host compile check', () => {
+  const definition = (id: string) => ({
+    id,
+    name: id,
+    role: 'fill' as const,
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [],
+  });
+
+  it('compiles in a core of its own, answers each refusal with its reason, and tears the core down', async () => {
+    const fakes = setup();
+    const wireIds: number[] = [];
+    Object.assign(fakes.core, {
+      registerProgram: vi.fn((bytes: Uint8Array) => {
+        wireIds.push(new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true));
+        return wireIds.length === 2 ? 2 : 0;
+      }),
+      takeProgramDiagnostics: vi.fn(() =>
+        wireIds.length === 2
+          ? [{ wireId: wireIds[1]!, message: "compile error: error: 2: unknown identifier 'oops'" }]
+          : [],
+      ),
+    });
+    const programs = createScenePrograms([definition('ok'), definition('bad')]);
+    const refused = await fakes.factory.compilePrograms!(
+      programs.registrations,
+      new AbortController().signal,
+    );
+    programs.dispose();
+    expect(refused).toEqual([
+      { programId: 'bad', reason: "compile error: error: 2: unknown identifier 'oops'" },
+    ]);
+    expect(fakes.core.teardown).toHaveBeenCalledTimes(1);
+    expect(fakes.canvases).toHaveLength(1);
+    expect([fakes.canvases[0]!.width, fakes.canvases[0]!.height]).toEqual([0, 0]);
+  });
+
+  it('rejects, rather than passing, on a core without a program channel', async () => {
+    const fakes = setup();
+    Object.assign(fakes.core, { registerProgram: undefined });
+    const programs = createScenePrograms([definition('ok')]);
+    await expect(
+      fakes.factory.compilePrograms!(programs.registrations, new AbortController().signal),
+    ).rejects.toThrow('cannot compile programs');
+    programs.dispose();
+    expect(fakes.core.teardown).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an aborted check without loading a core', async () => {
+    const fakes = setup();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(fakes.factory.compilePrograms!([], controller.signal)).rejects.toThrow();
+    expect(fakes.dependencies.loadCore).not.toHaveBeenCalled();
+  });
 });
