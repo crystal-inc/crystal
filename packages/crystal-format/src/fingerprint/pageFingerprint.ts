@@ -16,11 +16,18 @@ export const PAGE_PREVIEW_VERSION = 1;
 
 /**
  * The workspace surface a fingerprint reads — nothing that a view or a peer owns.
- * `programs` is optional for callers that predate program definitions: without it a
- * used program reads as undefined (`null` digest), so its edits do not move the value.
+ *
+ * `programs` is optional only so callers that predate program definitions still
+ * compile. A caller MUST pass it for a program edit to move the fingerprint: without
+ * it every program a page uses is digested as {@link PROGRAMS_UNAVAILABLE} — the page
+ * still differs from one that uses no program, but editing the definition changes
+ * nothing, so its preview would not follow.
  */
 export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts'> &
   Partial<Pick<WorkspaceDoc, 'programs'>>;
+
+/** A used program's digest when the caller passed no `programs` registry. */
+export const PROGRAMS_UNAVAILABLE = 'unavailable';
 
 /** What one node contributes to a fingerprint. */
 interface NodeReading {
@@ -272,14 +279,19 @@ class FingerprintRun {
    * `[id, digest]` per used program in id order, the digest of its canonical definition
    * (name included: a program is drawn the same whatever it is called, but hashing the
    * whole definition keeps this one rule rather than a list of fields), or `null` for an
-   * id the registry does not hold — a reference that draws nothing until it does.
+   * id the registry does not hold — a reference that draws nothing until it does — or
+   * {@link PROGRAMS_UNAVAILABLE} when the caller passed no registry at all.
    */
   private readPrograms(ids: ReadonlySet<string>): [string, string | null][] {
     return [...ids].sort().map((id) => {
       let digest = this.programDigests.get(id);
       if (digest === undefined) {
-        const def = this.workspace.programs?.get(id);
-        digest = def ? sha256(canonicalString(canonicalProgramDefinition(def))) : null;
+        const registry = this.workspace.programs;
+        if (registry === undefined) digest = PROGRAMS_UNAVAILABLE;
+        else {
+          const def = registry.get(id);
+          digest = def ? sha256(canonicalString(canonicalProgramDefinition(def))) : null;
+        }
         this.programDigests.set(id, digest);
       }
       return [id, digest];

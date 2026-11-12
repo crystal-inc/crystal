@@ -257,7 +257,11 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
       const setId = ofSetOf(doc, memberId);
       if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId) && !added.has(setId)) setExpansion(setId, added);
     }
-    const newPrograms = usedPrograms(added);
+    // Every line the admission newly prints: the added nodes, and each one's children —
+    // the collapsed siblings an expanded set ancestor shows included.
+    const newlyPrinted = new Set(added);
+    for (const id of added) for (const child of childrenOf(doc, `node:${id}`)) newlyPrinted.add(child);
+    const newPrograms = usedPrograms(newlyPrinted);
     const marginal = marginalCost(added) + programCost(newPrograms);
     if (used + marginal > options.maxChars) continue;
     commit(added);

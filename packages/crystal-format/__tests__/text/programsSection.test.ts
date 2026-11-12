@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ProgramDefinition } from '@repo/paint';
+import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
 import { documentEquals, documentPrograms, emptyDocument } from '../../src/model/document';
-import { programsById } from '../../src/model/programs';
+import { canonicalProgramDefinition, programsById } from '../../src/model/programs';
 import type { CrystalDocument } from '../../src/model/types';
 import { parse } from '../../src/text/parse';
 import { print } from '../../src/text/print';
@@ -124,5 +124,24 @@ describe('<Programs>', () => {
       id: 'p', name: 'P', role: 'fill', source: 'half4 main(float2 p) { return half4(1); }', inputs: [],
       pass: { source: 'half4 main(float2 p) { return half4(0); }', resolutionScale: 0.5 },
     });
+  });
+
+  it('reports unknown <Program> attributes even when the id is missing or repeated', () => {
+    const body = '<Source>half4 main(float2 p) { return half4(1); }</Source></Program>';
+    const parsed = parse(`<Crystal version="1"><Programs><Program name="X" role="fill" bogus="1">${body}<Program id="d" name="D" role="fill">${body}<Program id="d" name="D2" role="fill" extra={2}>${body}</Programs></Crystal>`, { mode: 'lenient' });
+    expect(parsed.diagnostics.filter((d) => d.code === 'unknown-attr').map((d) => d.attr)).toEqual(['bogus', 'extra']);
+    expect(parsed.diagnostics.some((d) => d.code === 'missing-id')).toBe(true);
+    expect(parsed.diagnostics.some((d) => d.code === 'duplicate-id')).toBe(true);
+  });
+
+  it('keeps a definition valid when rounding to 4 decimals would invalidate it', () => {
+    const tiny: ProgramDefinition = { ...lineField, pass: { source: lineField.pass!.source, resolutionScale: 0.00001 } };
+    const canonical = canonicalProgramDefinition(tiny);
+    expect(canonical.pass?.resolutionScale).toBe(0.0001);
+    expect(validateProgramDefinition(canonical).ok).toBe(true);
+    const text = print(docWith(canonical));
+    const parsed = parse(text, { mode: 'strict' });
+    expect(parsed.diagnostics).toEqual([]);
+    expect(documentPrograms(parsed.doc).get('line-field')).toEqual(canonical);
   });
 });

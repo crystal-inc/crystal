@@ -2,10 +2,18 @@ import type { ProgramDefinition } from '@repo/paint';
 import { canonicalizeValue } from './numbers';
 import type { CrystalAttrValue, CrystalNode } from './types';
 
+/** The smallest `pass.resolutionScale` the format's 4 decimals can state. */
+export const MIN_RESOLUTION_SCALE = 0.0001;
+
 /**
  * A definition as the format holds it: every number at the format's 4 decimals,
  * object keys in canonical order, and no `undefined` members — what `print`
  * writes and `parse` reads back, so `parse(print(doc))` is `doc`.
+ *
+ * Rounding keeps a valid definition valid. It is monotonic, so number inputs keep
+ * `min <= default <= max` and a choice default still equals one of its (equally rounded)
+ * option values; the one bound rounding can break is `pass.resolutionScale > 0`, which is
+ * clamped to {@link MIN_RESOLUTION_SCALE}. Pinned by `__tests__/text/programsSection.test.ts`.
  */
 export function canonicalProgramDefinition(def: ProgramDefinition): ProgramDefinition {
   const canonical: Record<string, unknown> = {
@@ -16,7 +24,10 @@ export function canonicalProgramDefinition(def: ProgramDefinition): ProgramDefin
     inputs: canonicalizeValue(JSON.parse(JSON.stringify(def.inputs)) as CrystalAttrValue),
   };
   if (def.pass !== undefined) {
-    canonical.pass = { source: def.pass.source, resolutionScale: canonicalizeValue(def.pass.resolutionScale) };
+    // `resolutionScale` lies in (0, 1]: a scale below the format's precision would round
+    // to 0, so it is clamped to the smallest one the format can state.
+    const scale = canonicalizeValue(def.pass.resolutionScale) as number;
+    canonical.pass = { source: def.pass.source, resolutionScale: Math.max(MIN_RESOLUTION_SCALE, scale) };
   }
   if (def.bleed !== undefined) canonical.bleed = canonicalizeValue(def.bleed);
   return canonical as unknown as ProgramDefinition;
