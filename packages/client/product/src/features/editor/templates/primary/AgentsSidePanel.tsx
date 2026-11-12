@@ -263,7 +263,7 @@ function AgentsChat({
         }}
       >
         <Tooltip
-          label='Close chat'
+          label='Hide chat'
           shortcut={isApplePlatform ? '⌘E' : undefined}
         >
           <button
