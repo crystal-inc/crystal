@@ -21,6 +21,21 @@ const encoder = new TextEncoder();
  */
 export const RESERVED_SOURCE_TAGS = { source: '</Source>', pass: '</Pass>' } as const;
 
+/**
+ * The longest compiler message one refused definition carries back to whoever asked for the
+ * compile check (an agent's `edit`), on every host. SkSL errors name the line, so 2000 characters
+ * keeps several of them.
+ */
+export const MAX_PROGRAM_COMPILE_MESSAGE_CHARS = 2000;
+
+/** A compiler message bounded for a tool result: trimmed, cut with `…`, or a generic reason when empty. */
+export function boundProgramCompileMessage(message: string): string {
+  const trimmed = message.trim() || 'render-core refused the definition';
+  return trimmed.length > MAX_PROGRAM_COMPILE_MESSAGE_CHARS
+    ? `${trimmed.slice(0, MAX_PROGRAM_COMPILE_MESSAGE_CHARS - 1)}…`
+    : trimmed;
+}
+
 export function isProgramPaint(p: Paint): p is ProgramPaint {
   return p.type === 'program';
 }

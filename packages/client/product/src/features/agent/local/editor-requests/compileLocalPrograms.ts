@@ -1,8 +1,8 @@
 import {
-  LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS,
   type LocalAgentCompileProgramsResult,
   type LocalAgentEditorRequest,
 } from '@repo/api-contracts/local-ai/helper';
+import { boundProgramCompileMessage } from '@repo/paint';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createScenePrograms } from '@repo/renderer/render-core/channels/scenePrograms';
 import { LocalAgentEditorRequestError } from '@/platform';
@@ -17,12 +17,6 @@ export interface CompileLocalProgramsDeps {
   readonly compile: SceneRasterizerHostFactoryV1['compilePrograms'];
   readonly signal: AbortSignal;
 }
-
-const bound = (message: string): string => {
-  const trimmed = message.trim() || 'render-core refused the definition';
-  const max = LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.messageChars;
-  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
-};
 
 /**
  * Compiles the on-device agent's program definitions with this editor's own
@@ -46,7 +40,7 @@ export async function compileLocalPrograms(
       op: 'compile-programs',
       failures: refused.map(({ programId, reason }) => ({
         programId,
-        message: bound(reason),
+        message: boundProgramCompileMessage(reason),
       })),
     };
   } catch (error) {

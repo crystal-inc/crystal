@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
+import {
+  MAX_PROGRAM_COMPILE_MESSAGE_CHARS,
+  validateProgramDefinition,
+  type ProgramDefinition,
+} from '@repo/paint';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
 import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
@@ -279,8 +283,9 @@ export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
 
 /** Program definitions one `compile-programs` request carries, and failures its answer may list. */
 export const LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS = {
+  /** As many as one `edit` may change; the server pins this to its own per-edit bound. */
   programs: 32,
-  messageChars: 2_000,
+  messageChars: MAX_PROGRAM_COMPILE_MESSAGE_CHARS,
 } as const;
 
 const CompileProgramDefinitionSchema = z.custom<ProgramDefinition>(
