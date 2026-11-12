@@ -1315,3 +1315,55 @@ fn a_pdf_island_whose_effect_could_not_draw_is_reported_failed() {
         );
     }
 }
+
+/// No definition is registered under this id (valid in a file: the
+/// definition may never arrive).
+const UNREGISTERED: u32 = 99;
+
+/// An effect that cannot be used at all, and a stack where one of two can.
+fn unusable_scene() -> Vec<Node> {
+    vec![
+        frame(1, (0.0, 0.0, 400.0, 400.0)),
+        rect(9, (40.0, 40.0, 100.0, 100.0), BLUE)
+            .with_effect(UNREGISTERED)
+            .child_of(1),
+        rect(10, (240.0, 40.0, 100.0, 100.0), BLUE)
+            .with_effect(FLOOD)
+            .with_effect(UNREGISTERED)
+            .child_of(1),
+    ]
+}
+
+#[test]
+fn a_raster_export_reports_unusable_program_effects() {
+    let (mut state, _) = scene(&unusable_scene());
+    let id = begin_png(&mut state, 1, 1.0);
+    let (bytes, omitted) = finish_png(&mut state, id);
+    assert_eq!(omitted, vec![9, 10], "both nodes lost an effect");
+    // The usable effect of the stack still draws.
+    let image = decode_rgba(&bytes);
+    assert_rgb_near(at(&image, 290, 90), [0, 255, 0], 2, "the usable flood");
+}
+
+#[test]
+fn a_pdf_island_with_an_unusable_program_effect_is_reported_failed() {
+    use render_core::export::pdf::DegradationCode;
+    let (mut state, _) = scene(&unusable_scene());
+    let (_, report) = state.export_node_pdf(1, true).expect("pdf export");
+    for node in [9, 10] {
+        let has = |code: DegradationCode| {
+            report
+                .degradations
+                .iter()
+                .any(|d| d.node == node && d.code == code)
+        };
+        assert!(
+            has(DegradationCode::EffectRasterizationFailed),
+            "node {node}: reported failed: {report:?}"
+        );
+        assert!(
+            !has(DegradationCode::EffectRasterized),
+            "node {node}: never claimed rasterized: {report:?}"
+        );
+    }
+}

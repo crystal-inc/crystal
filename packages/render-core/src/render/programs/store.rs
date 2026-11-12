@@ -163,6 +163,14 @@ impl ProgramStore {
         false
     }
 
+    /// Whether a usage of `wire_id` in `role` with `knob_len` floats can draw,
+    /// without recording anything ([`ProgramStore::check_usage`] diagnoses).
+    pub fn is_usable(&self, wire_id: u32, role: Role, knob_len: usize) -> bool {
+        self.programs
+            .get(&wire_id)
+            .is_some_and(|p| p.role == role && p.knob_len == knob_len)
+    }
+
     /// Whether `wire_id` is a fill with a state pass (it must be stepped
     /// before its shader can be built).
     pub fn has_state_pass(&self, wire_id: u32) -> bool {
