@@ -9,6 +9,7 @@ import type {
 } from '@repo/engine/export';
 import {
   type CandidateRendererIdentityV1,
+  type CandidateRenderDiagnosticV1,
   type CandidateRenderGeometryResultV1,
   createRenderCoreExportChannel,
   type ExportChannel,
@@ -32,7 +33,9 @@ import {
 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   createScenePrograms,
+  programNotDrawnDiagnostic,
   type ScenePrograms,
+  type SceneProgramRegistration,
 } from '@repo/renderer/render-core/channels/scenePrograms';
 import { sha256Bytes } from '@repo/shared';
 import {
@@ -59,6 +62,7 @@ type DetachedCore = Pick<
   | 'registerAsset'
   | 'registerAssetRgba'
   | 'registerProgram'
+  | 'takeProgramDiagnostics'
   | 'resizeSurface'
   | 'setViewport'
   | 'setBackground'
@@ -276,6 +280,47 @@ function viewportsMatch(
   );
 }
 
+/**
+ * Register a frozen scene's program definitions with its session core, and
+ * answer one diagnostic per definition the core did not take: refused (with
+ * the store's reason), or every definition when the core has no program
+ * channel. Its usages draw nothing either way.
+ */
+function registerScenePrograms(
+  core: Pick<DetachedCore, 'registerProgram' | 'takeProgramDiagnostics'>,
+  registrations: readonly SceneProgramRegistration[],
+): readonly CandidateRenderDiagnosticV1[] {
+  const notDrawn: CandidateRenderDiagnosticV1[] = [];
+  for (const { programId, payload } of registrations) {
+    if (!core.registerProgram) {
+      notDrawn.push(
+        programNotDrawnDiagnostic(
+          programId,
+          'this renderer cannot draw programs',
+        ),
+      );
+      continue;
+    }
+    if (core.registerProgram(payload) === 0) continue;
+    const wireId = new DataView(
+      payload.buffer,
+      payload.byteOffset,
+      payload.byteLength,
+    ).getUint32(0, true);
+    const reason = core
+      .takeProgramDiagnostics?.()
+      .filter((entry) => entry.wireId === wireId)
+      .at(-1)?.message;
+    notDrawn.push(
+      programNotDrawnDiagnostic(
+        programId,
+        reason ?? 'render-core refused the definition',
+      ),
+    );
+  }
+  return Object.freeze(notDrawn);
+}
+
 export function createDetachedRenderCoreHost(
   overrides: Partial<DetachedRenderCoreHostDependencies> = {},
 ): SceneRasterizerHostFactoryV1 {
@@ -305,6 +350,9 @@ export function createDetachedRenderCoreHost(
       let serializer: DetachedSerializer | null = null;
       /** The candidate scene's program definitions, registered with this session's core. */
       let scenePrograms: ScenePrograms | null = null;
+      /** One diagnostic per definition the core refused, carried on the snapshot result. */
+      let programsNotDrawn: readonly CandidateRenderDiagnosticV1[] =
+        Object.freeze([]);
       let registeredGraph: SceneGraph | null = null;
       let candidateMetrics: TextLayoutMetricsProvider | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
@@ -530,7 +578,10 @@ export function createDetachedRenderCoreHost(
           // Before any delta: the snapshot's program usages name these numbers.
           assertCoreAvailable();
           assertSignal(input.signal);
-          scenePrograms.registerAll(sessionCore);
+          programsNotDrawn = registerScenePrograms(
+            sessionCore,
+            scenePrograms.registrations,
+          );
           stage = 'resources-ready';
           return resources.acknowledgements;
         } catch (error) {
@@ -654,7 +705,7 @@ export function createDetachedRenderCoreHost(
           stage = 'snapshot-applied';
           return Object.freeze({
             rootBounds: Object.freeze(rootBounds),
-            diagnostics: Object.freeze([]),
+            diagnostics: programsNotDrawn,
           });
         } catch (error) {
           terminal = asError(error);

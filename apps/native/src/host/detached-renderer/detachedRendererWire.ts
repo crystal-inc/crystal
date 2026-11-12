@@ -375,6 +375,32 @@ export function validateDetachedUnitResponse(
   }
 }
 
+/**
+ * What render-core did with one program definition: `refused` carries why
+ * (`detached_renderer_register_program`'s `ProgramRegistrationResponse`).
+ */
+export type DetachedProgramRegistration =
+  | { readonly status: 'registered' }
+  | { readonly status: 'refused'; readonly reason: string };
+
+export function parseDetachedProgramRegistration(
+  value: unknown,
+): DetachedProgramRegistration {
+  const record = asObject(value, 'program registration');
+  assertOwnKeys(record, ['status', 'reason'], 'program registration');
+  if (record.status === 'registered' && record.reason === null) {
+    return Object.freeze({ status: 'registered' });
+  }
+  if (
+    record.status === 'refused' &&
+    typeof record.reason === 'string' &&
+    record.reason.length > 0
+  ) {
+    return Object.freeze({ status: 'refused', reason: record.reason });
+  }
+  throw new Error('Detached native program registration is invalid.');
+}
+
 export function validateDetachedApplyStatus(value: unknown): void {
   if (value !== 0) {
     throw new Error(`Detached native applyDeltas returned ${String(value)}.`);

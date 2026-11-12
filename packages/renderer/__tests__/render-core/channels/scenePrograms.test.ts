@@ -3,7 +3,11 @@ import type { ProgramDefinition } from '@repo/paint';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createScenePrograms } from '../../../src/render-core/channels/scenePrograms';
+import {
+  createScenePrograms,
+  MAX_PROGRAM_NOT_DRAWN_REASON,
+  programNotDrawnDiagnostic,
+} from '../../../src/render-core/channels/scenePrograms';
 import { encodeProgramDefinition } from '../../../src/render-core/channels/programDefinitionCodec';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { applyDeltaV2ToPool, DecodedPoolV2 } from '../delta/_deltaDecodeV2';
@@ -54,10 +58,9 @@ describe('scenePrograms', () => {
       undefined,
       programs.serializer,
     );
-    const registered: number[][] = [];
-    programs.registerAll({
-      registerProgram: (bytes) => registered.push([...bytes]),
-    });
+    const registered = programs.registrations.map(({ payload }) => [
+      ...payload,
+    ]);
 
     const pool = new DecodedPoolV2();
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
@@ -74,14 +77,29 @@ describe('scenePrograms', () => {
       ...encodeProgramDefinition(WAVE, wireId),
     ]);
     expect(registered).toHaveLength(2);
+    expect(programs.registrations.map(({ programId }) => programId)).toEqual([
+      'glow',
+      'wave',
+    ]);
 
     serializer.dispose();
     programs.dispose();
   });
 
-  it('does nothing on a host without program registration', () => {
-    const programs = createScenePrograms([WAVE]);
-    expect(() => programs.registerAll({})).not.toThrow();
-    programs.dispose();
+  it('names a refused program and why in one bounded candidate diagnostic', () => {
+    expect(
+      programNotDrawnDiagnostic('wave', ' error: unknown identifier '),
+    ).toEqual({
+      kind: 'lossy-rendering',
+      feature: 'program-not-drawn:wave:error: unknown identifier',
+      nodeId: null,
+    });
+    expect(programNotDrawnDiagnostic('wave', '   ').feature).toBe(
+      'program-not-drawn:wave:render-core refused the definition',
+    );
+    const long = programNotDrawnDiagnostic('wave', 'e'.repeat(2_000));
+    expect(long.feature).toHaveLength(
+      'program-not-drawn:wave:'.length + MAX_PROGRAM_NOT_DRAWN_REASON,
+    );
   });
 });

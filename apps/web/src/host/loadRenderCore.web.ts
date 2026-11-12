@@ -148,6 +148,10 @@ export interface RenderCoreModule {
   // built before programs: that host draws no program usage.
   _register_program?: (ptr: number, len: number) => number;
   _unregister_program?: (id: number) => void;
+  // Drains the program store's diagnostics as UTF-8 JSON
+  // (`[{"wireId":n,"message":"…"}]`); length read straight after.
+  _take_program_diagnostics?: () => number;
+  _program_diagnostics_len?: () => number;
   // Program pointer — the WORLD-space pointer programs read (`flags` bit 0
   // present, bit 1 pressed), and whether a pointer-reading program may be on
   // screen. Absent from a module built before them.
@@ -286,8 +290,21 @@ export interface NodeExportGeometry {
   readonly deviceHeight: number;
 }
 
+/** Why render-core's program store refused or failed a definition. */
+export interface ProgramDiagnostic {
+  readonly wireId: number;
+  readonly message: string;
+}
+
 export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   module: RenderCoreModule;
+  /** Register one program definition; answers a `REGISTER_PROGRAM_*` status (0 = registered). */
+  registerProgram?: (bytes: Uint8Array) => number;
+  /**
+   * Drain the program store's diagnostics, oldest first; absent from a module
+   * built before them. A malformed drain answers none.
+   */
+  takeProgramDiagnostics?: () => readonly ProgramDiagnostic[];
   /** SHA-256 identity embedded in this exact wasm module at compile time. */
   readonly rendererBuildId: string;
   /** Exact integer device placement shared with the Rust raster export. */
@@ -560,11 +577,16 @@ function readSessionStorage(): Storage | null {
  */
 function programChannel(
   module: RenderCoreModule,
-): Pick<LoadedRenderCore, 'registerProgram' | 'unregisterProgram'> {
+): Pick<
+  LoadedRenderCore,
+  'registerProgram' | 'unregisterProgram' | 'takeProgramDiagnostics'
+> {
   const register = module._register_program;
   const unregister = module._unregister_program;
   if (typeof register !== 'function' || typeof unregister !== 'function')
     return {};
+  const take = module._take_program_diagnostics;
+  const takeLen = module._program_diagnostics_len;
   return {
     registerProgram: (bytes) => {
       // Same heap dance as registerAsset: the core decodes and copies the
@@ -572,13 +594,45 @@ function programChannel(
       const ptr = module._malloc(bytes.length);
       try {
         module.HEAPU8.set(bytes, ptr);
-        register.call(module, ptr, bytes.length);
+        return register.call(module, ptr, bytes.length);
       } finally {
         module._free(ptr);
       }
     },
     unregisterProgram: (wireId) => unregister.call(module, wireId),
+    ...(typeof take === 'function' && typeof takeLen === 'function'
+      ? {
+          takeProgramDiagnostics: () => {
+            const ptr = take.call(module);
+            if (ptr === 0) return [];
+            const len = takeLen.call(module);
+            return parseProgramDiagnostics(
+              new TextDecoder().decode(
+                module.HEAPU8.slice(ptr, ptr + len),
+              ),
+            );
+          },
+        }
+      : {}),
   };
+}
+
+/** `[{"wireId":n,"message":"…"}]`, keeping only well-formed entries. */
+function parseProgramDiagnostics(json: string): readonly ProgramDiagnostic[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const { wireId, message } = entry as Record<string, unknown>;
+    return Number.isInteger(wireId) && typeof message === 'string'
+      ? [Object.freeze({ wireId: wireId as number, message })]
+      : [];
+  });
 }
 
 /**

@@ -1347,6 +1347,10 @@ fn handle(
             state.unregister_program(id);
             true
         }
+        Msg::TakeProgramDiagnostics { reply } => {
+            let _ = reply.send(state.take_program_diagnostics());
+            false
+        }
         Msg::RegisterFont {
             family_id,
             face_id,

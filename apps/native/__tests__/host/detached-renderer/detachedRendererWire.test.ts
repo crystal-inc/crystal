@@ -27,6 +27,7 @@ import {
   packRegisterAssetRgba,
   packRegisterFont,
   packRegisterProgram,
+  parseDetachedProgramRegistration,
   parseDetachedCreateResponse,
   parseDetachedExportResponse,
   parseDetachedGeometryResponse,
@@ -190,6 +191,28 @@ describe('detached renderer wire v2', () => {
     expect(() =>
       packRegisterProgram(fixture.session.decimal, new Uint8Array(3)),
     ).toThrow(fixture.errors.invalidPayload);
+  });
+
+  it('reads a program registration answer exactly', () => {
+    const responses = fixture.json.responses;
+    expect(
+      parseDetachedProgramRegistration(responses.programRegistered),
+    ).toEqual({ status: 'registered' });
+    expect(parseDetachedProgramRegistration(responses.programRefused)).toEqual({
+      status: 'refused',
+      reason: responses.programRefused.reason,
+    });
+    for (const invalid of [
+      undefined,
+      { status: 'registered' },
+      { status: 'registered', reason: 'x' },
+      { status: 'refused', reason: '' },
+      { status: 'refused', reason: null },
+      { status: 'ok', reason: null },
+      { status: 'refused', reason: 'x', extra: 1 },
+    ]) {
+      expect(() => parseDetachedProgramRegistration(invalid)).toThrow();
+    }
   });
 
   it('packs exact little-endian font, RGBA, and delta payloads', () => {

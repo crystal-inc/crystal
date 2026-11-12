@@ -659,13 +659,39 @@ describe('loadRenderCore program-definition channel', () => {
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
 
-    loaded.registerProgram!(new Uint8Array([7, 0, 0, 0, 1, 0]));
+    expect(loaded.registerProgram!(new Uint8Array([7, 0, 0, 0, 1, 0]))).toBe(
+      0,
+    );
     loaded.unregisterProgram!(7);
 
     expect(register).toHaveBeenCalledWith(256, 6);
     expect(seen).toEqual([[7, 0, 0, 0, 1, 0]]);
     expect(fake.module._free).toHaveBeenCalledWith(256);
     expect(unregister).toHaveBeenCalledWith(7);
+    loaded.teardown();
+  });
+
+  it('answers the status and drains the store diagnostics', async () => {
+    const fake = fakeModule();
+    const json = new TextEncoder().encode(
+      '[{"wireId":7,"message":"error: bad"},{"wireId":"x","message":1}]',
+    );
+    Object.assign(fake.module, {
+      _register_program: vi.fn(() => 2),
+      _unregister_program: vi.fn(),
+      _take_program_diagnostics: vi.fn(() => {
+        fake.module.HEAPU8.set(json, 512);
+        return 512;
+      }),
+      _program_diagnostics_len: vi.fn(() => json.length),
+    });
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    expect(loaded.registerProgram!(new Uint8Array([7, 0, 0, 0]))).toBe(2);
+    expect(loaded.takeProgramDiagnostics!()).toEqual([
+      { wireId: 7, message: 'error: bad' },
+    ]);
     loaded.teardown();
   });
 
