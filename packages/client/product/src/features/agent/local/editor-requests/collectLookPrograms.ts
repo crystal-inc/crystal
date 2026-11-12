@@ -13,13 +13,15 @@ export interface LookPrograms {
   readonly programs: ProgramDefinition[];
   /** Defined programs past that limit: not carried, so they render as absent. */
   readonly omittedIds: string[];
+  /** Referenced ids the registry holds no definition for: their usages draw nothing. */
+  readonly undefinedIds: string[];
 }
 
 /**
  * The program definitions a snapshot's nodes refer to (`referencedProgramIds`),
  * read from the document's registry and ordered by id. A reference the registry
- * does not hold is skipped: the renderer treats an unresolved program as
- * absent, and the resource collector reports it as a missing resource. At most
+ * does not hold is listed in `undefinedIds`: the renderer treats an unresolved
+ * program as absent, so the look reports it as not drawn. At most
  * `NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms` definitions are carried (the
  * bundle refuses more), as the clipboard capture does; the rest are reported.
  */
@@ -30,12 +32,16 @@ export function collectLookPrograms(
   const ids = referencedProgramIds(snapshot.nodes);
   const programs: ProgramDefinition[] = [];
   const omittedIds: string[] = [];
+  const undefinedIds: string[] = [];
   for (const id of [...ids].sort()) {
     const definition = registry.get(id);
-    if (!definition) continue;
+    if (!definition) {
+      undefinedIds.push(id);
+      continue;
+    }
     if (programs.length < NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms)
       programs.push(definition);
     else omittedIds.push(id);
   }
-  return { programs, omittedIds };
+  return { programs, omittedIds, undefinedIds };
 }

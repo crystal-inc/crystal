@@ -74,6 +74,12 @@ const PROGRAM_NOT_DRAWN_PREFIX = `${PROGRAM_NOT_DRAWN_FEATURE}:`;
 /** The longest reason a program-not-drawn diagnostic carries, in code units. */
 export const MAX_PROGRAM_NOT_DRAWN_REASON = 500;
 
+/**
+ * The reason a usage of a program id the document defines nowhere is reported
+ * with: render-core never sees such a program, so no host can refuse it.
+ */
+export const PROGRAM_NO_DEFINITION_REASON = 'no definition';
+
 /** A program the candidate's render-core did not draw, and why. */
 export interface ProgramNotDrawn {
   readonly programId: string;
