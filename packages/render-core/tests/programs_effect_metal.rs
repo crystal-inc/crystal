@@ -7,11 +7,12 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_PROGRAM,
-    HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS,
-    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
-    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID,
-    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_DROP_SHADOW,
+    EFFECT_PROGRAM, HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE,
+    OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT,
+    OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_REMOVE,
+    OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
+    UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::REGISTER_PROGRAM_OK;
@@ -111,8 +112,16 @@ struct Node {
     kind: u8,
     rect: (f32, f32, f32, f32),
     fills: Vec<FillKind>,
-    effects: Vec<u32>,
+    effects: Vec<EffectSpec>,
     variant: u32,
+    skew: f32,
+}
+
+#[derive(Clone, Copy)]
+enum EffectSpec {
+    Program(u32),
+    /// Opaque black drop shadow, offset, no blur.
+    Shadow(f32, f32),
 }
 
 fn rect(id: u32, rect: (f32, f32, f32, f32), fill: u32) -> Node {
@@ -124,6 +133,7 @@ fn rect(id: u32, rect: (f32, f32, f32, f32), fill: u32) -> Node {
         fills: vec![FillKind::Solid(fill)],
         effects: vec![],
         variant: 0,
+        skew: 0.0,
     }
 }
 
@@ -136,6 +146,7 @@ fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
         fills: vec![],
         effects: vec![],
         variant: 0,
+        skew: 0.0,
     }
 }
 
@@ -154,7 +165,17 @@ impl Node {
     }
 
     fn with_effect(mut self, wire_id: u32) -> Self {
-        self.effects.push(wire_id);
+        self.effects.push(EffectSpec::Program(wire_id));
+        self
+    }
+
+    fn with_shadow(mut self, dx: f32, dy: f32) -> Self {
+        self.effects.push(EffectSpec::Shadow(dx, dy));
+        self
+    }
+
+    fn skewed(mut self, degrees: f32) -> Self {
+        self.skew = degrees;
         self
     }
 
@@ -190,15 +211,26 @@ fn record(n: &Node) -> Vec<u8> {
     if !n.effects.is_empty() {
         mask |= SECTION_BIT_EFFECTS;
         sections.extend_from_slice(&(n.effects.len() as u16).to_le_bytes());
-        for wire_id in &n.effects {
-            sections.extend_from_slice(&[EFFECT_PROGRAM, 1, BLEND_NORMAL, 0]);
-            sections.extend_from_slice(&0u32.to_le_bytes()); // rgba
-            for _ in 0..4 {
-                sections.extend_from_slice(&0.0f32.to_le_bytes()); // offset, radius, spread
+        for effect in &n.effects {
+            match *effect {
+                EffectSpec::Program(wire_id) => {
+                    sections.extend_from_slice(&[EFFECT_PROGRAM, 1, BLEND_NORMAL, 0]);
+                    sections.extend_from_slice(&0u32.to_le_bytes()); // rgba
+                    for _ in 0..4 {
+                        sections.extend_from_slice(&0.0f32.to_le_bytes());
+                    }
+                    sections.extend_from_slice(&wire_id.to_le_bytes());
+                    sections.extend_from_slice(&0u16.to_le_bytes());
+                    sections.extend_from_slice(&0u16.to_le_bytes());
+                }
+                EffectSpec::Shadow(dx, dy) => {
+                    sections.extend_from_slice(&[EFFECT_DROP_SHADOW, 1, BLEND_NORMAL, 0]);
+                    sections.extend_from_slice(&0x000000FFu32.to_le_bytes());
+                    for v in [dx, dy, 0.0, 0.0] {
+                        sections.extend_from_slice(&v.to_le_bytes());
+                    }
+                }
             }
-            sections.extend_from_slice(&wire_id.to_le_bytes());
-            sections.extend_from_slice(&0u16.to_le_bytes());
-            sections.extend_from_slice(&0u16.to_le_bytes());
         }
     }
     let (x, y, w, h) = n.rect;
@@ -212,6 +244,7 @@ fn record(n: &Node) -> Vec<u8> {
     core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
     core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
     core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_SKEW..OFFSET_SKEW + 4].copy_from_slice(&n.skew.to_le_bytes());
     core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
     core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
     core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&n.variant.to_le_bytes());
@@ -437,14 +470,23 @@ fn a_static_effect_rebakes_only_when_its_content_changes() {
 }
 
 #[test]
-fn a_live_effect_rebakes_every_frame_while_visible() {
+fn a_live_effect_over_static_content_repaints_without_rebaking_it() {
     let (mut state, clock) =
         scene(&[rect(1, (100.0, 100.0, 200.0, 200.0), BLUE).with_effect(CLOCK)]);
     assert!(state.needs_animation_frame(0.0));
-    for _ in 0..3 {
-        clock.advance_ms(50.0);
-        assert!(frame_at(&mut state, &clock) >= 1, "a live effect re-bakes");
+    let mut seen = vec![pixel(&mut state, 200, 200)[0]];
+    let mut bakes = 0;
+    for _ in 0..4 {
+        clock.advance_ms(70.0);
+        bakes += frame_at(&mut state, &clock);
+        seen.push(pixel(&mut state, 200, 200)[0]);
     }
+    seen.dedup();
+    assert!(seen.len() > 1, "the effect follows the clock: {seen:?}");
+    assert_eq!(
+        bakes, 0,
+        "the static content is baked once, not every frame"
+    );
 }
 
 #[test]
@@ -459,7 +501,10 @@ fn a_live_fill_under_a_static_effect_animates() {
     frame_at(&mut state, &clock);
     let first = pixel(&mut state, 200, 200);
     clock.advance_ms(200.0);
-    frame_at(&mut state, &clock);
+    assert!(
+        frame_at(&mut state, &clock) >= 1,
+        "live content is baked again"
+    );
     let second = pixel(&mut state, 200, 200);
     assert_ne!(first[0], second[0], "the fill inside the effect animates");
 }
@@ -477,6 +522,128 @@ fn an_unusable_effect_draws_the_subtree_without_it() {
         .diagnostics()
         .iter()
         .any(|d| d.wire_id == A_FILL));
+}
+
+#[test]
+fn a_tall_node_bakes_at_full_density_within_the_pixel_budget() {
+    // 1440 × 5000 = 7.2 M pixels at 1×: one side past 2048, well under the
+    // device's texture side and the per-bake pixel budget.
+    let (mut state, _) = scene(&[rect(1, (0.0, 0.0, 1440.0, 5000.0), RED).with_effect(IDENTITY)]);
+    assert_eq!(state.program_effect_bake_density(1), Some(1.0));
+    assert_eq!(frame_metrics().program_effect_density_reductions, 0);
+    assert!(state
+        .programs()
+        .diagnostics()
+        .iter()
+        .all(|d| !d.message.contains("density")));
+}
+
+#[test]
+fn a_bake_past_the_pixel_budget_lowers_its_density_and_reports_it() {
+    // At 2×, 2880 × 10000 = 28.8 M pixels: over the 16 M budget.
+    let mut state = make_state();
+    register_all(&mut state);
+    assert!(state.set_viewport(0.0, 0.0, 2.0, SIZE as f32, SIZE as f32, 1.0));
+    assert_eq!(
+        state.apply_deltas(&delta(
+            true,
+            &[rect(1, (0.0, 0.0, 1440.0, 5000.0), RED).with_effect(IDENTITY)]
+        )),
+        0
+    );
+    let clock = TestClock::new();
+    let mut reductions = 0;
+    for _ in 0..6 {
+        state.render(1000.0, &clock);
+        reductions += frame_metrics().program_effect_density_reductions;
+    }
+    let density = state.program_effect_bake_density(1).expect("baked");
+    assert!(density < 2.0, "density {density}");
+    let pixels = (1440.0 * density).ceil() * (5000.0 * density).ceil();
+    assert!(pixels <= 16_777_216.0, "{pixels} pixels");
+    assert!(reductions >= 1, "the reduction is counted");
+    let reports = state
+        .programs()
+        .diagnostics()
+        .iter()
+        .filter(|d| d.message.contains("density"))
+        .count();
+    assert_eq!(reports, 1, "reported once");
+    assert_rgb_near(pixel(&mut state, 500, 500), [255, 0, 0], 2, "still drawn");
+}
+
+#[test]
+fn the_bake_density_follows_the_nodes_own_transform() {
+    // A node sheared by 60° by its OWN transform covers cos 60° of the area per
+    // unit, so its pixels are √cos 60° as dense along a side — the walk's
+    // `pixelScale` — and the pre-pass bakes at exactly that density.
+    let (state, _) = scene(&[
+        rect(1, (100.0, 100.0, 200.0, 200.0), BLUE)
+            .with_effect(IDENTITY)
+            .skewed(60.0),
+        rect(2, (500.0, 100.0, 200.0, 200.0), BLUE).with_effect(IDENTITY),
+    ]);
+    let sheared = state.program_effect_bake_density(1).expect("baked");
+    let expected = 60f32.to_radians().cos().sqrt();
+    assert!(
+        (sheared - expected).abs() < 1e-3,
+        "density {sheared} vs {expected}"
+    );
+    assert_eq!(
+        state.program_effect_bake_density(2),
+        Some(1.0),
+        "upright control"
+    );
+}
+
+#[test]
+fn content_covers_the_painted_extent_not_just_the_box() {
+    // A shadow 30 units to the right, and a child overflowing the box: both
+    // are part of what the node paints, so the identity program shows them.
+    let (mut state, _) = scene(&[
+        frame(1, (100.0, 100.0, 200.0, 200.0))
+            .with_fills(vec![FillKind::Solid(BLUE)])
+            .with_shadow(30.0, 0.0)
+            .with_effect(IDENTITY),
+        rect(2, (180.0, 150.0, 60.0, 40.0), RED).child_of(1),
+    ]);
+    assert_rgb_near(pixel(&mut state, 320, 120), [0, 0, 0], 2, "the shadow");
+    assert_rgb_near(pixel(&mut state, 330, 270), [255, 0, 0], 2, "the overflow");
+}
+
+#[test]
+fn on_demand_bakes_are_budgeted_per_render_and_retried() {
+    // Forty instances of a variant carrying an effect: each occurrence bakes
+    // its own content, more than one render may.
+    let mut nodes = vec![rect(10, (5000.0, 5000.0, 20.0, 20.0), BLUE).with_effect(FLOOD)];
+    for i in 0..40u32 {
+        let (x, y) = (40.0 + 50.0 * (i % 8) as f32, 40.0 + 50.0 * (i / 8) as f32);
+        nodes.push(instance(100 + i, (x, y, 20.0, 20.0), 10));
+    }
+    let mut state = make_state();
+    register_all(&mut state);
+    assert_eq!(state.apply_deltas(&delta(true, &nodes)), 0);
+    let clock = TestClock::new();
+    state.render(1000.0, &clock);
+    let first = frame_metrics().program_effect_bakes;
+    assert!(first > 0 && first <= 16, "budgeted: {first}");
+    let budget_reports = state
+        .programs()
+        .diagnostics()
+        .iter()
+        .filter(|d| d.message.contains("budget"))
+        .count();
+    assert_eq!(budget_reports, 1, "reported once");
+    settle(&mut state, &clock);
+    for i in [0u32, 20, 39] {
+        let (x, y) = (50 + 50 * (i % 8) as i32, 50 + 50 * (i / 8) as i32);
+        assert_rgb_near(
+            pixel(&mut state, x, y),
+            [0, 255, 0],
+            2,
+            "every occurrence, eventually",
+        );
+    }
 }
 
 #[test]

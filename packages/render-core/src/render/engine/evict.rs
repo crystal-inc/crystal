@@ -211,6 +211,17 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 // snapshot is protected without a per-id warm set. Cold leaves shed
                 // LRU-oldest first; they re-bake on next reference (safe). When
                 // 8d.2a adds level-2 layers they share this same pool + slot.
+                // On-demand occurrence bakes are rebuilt on the next paint
+                // that needs them: shed them all here.
+                let occurrence_bytes = state.program_effect_occurrences.get_mut().byte_usage();
+                if occurrence_bytes > 0 {
+                    state.program_effect_occurrences.get_mut().clear();
+                    freed += occurrence_bytes;
+                    crate::metrics::bump_evictions();
+                }
+                if freed >= need {
+                    continue;
+                }
                 let frame = state.frame_counter;
                 let (snap_freed, dropped) = state.snapshot_pool.evict_lru(
                     need - freed,

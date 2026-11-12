@@ -354,6 +354,14 @@ impl RenderState {
         }
     }
 
+    /// TEST PROBE: the density (image pixels per node-local unit) node
+    /// `node_id`'s program-effect content is currently baked at by the frame's
+    /// pre-pass, if it is.
+    pub fn program_effect_bake_density(&self, node_id: u32) -> Option<f32> {
+        self.snapshot_pool
+            .step_of(crate::render::snapshot_cache::SnapshotKey::ProgramEffect { node_id })
+    }
+
     /// TEST PROBE: the nodes indexed as using program `wire_id`.
     pub fn program_users_of(&self, wire_id: u32) -> Vec<u32> {
         self.program_users.users_of(wire_id)

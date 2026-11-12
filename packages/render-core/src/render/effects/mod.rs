@@ -100,8 +100,8 @@ pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;
 pub(crate) use inner_shadow::warm_inner_shadow_shaders;
 pub use reach::{
-    body_painted_outset_per_side, painted_outset, painted_outset_per_side,
-    subtree_effect_outset_per_side,
+    body_painted_outset_per_side, content_outset_per_side, painted_outset,
+    painted_outset_per_side, subtree_effect_outset_per_side, subtree_sample_outset_per_side,
 };
 pub(crate) use reach::filter_sample_reach;
 pub use registry::{

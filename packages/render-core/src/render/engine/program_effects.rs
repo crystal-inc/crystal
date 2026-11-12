@@ -130,6 +130,35 @@ pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32>
     out
 }
 
+/// Whether node `id` draws a live program INTO its own effect content: through
+/// its fills or an override record (its program effects are its output).
+pub(super) fn content_draws_live_program(state: &RenderState, id: u32) -> bool {
+    let Some(shape) = state.pool.get(id) else {
+        return false;
+    };
+    let live_fill = |fills: &[crate::scene::paint_data::Fill]| {
+        fills.iter().any(|fill| match &fill.paint {
+            crate::scene::paint_data::Paint::Program { wire_id, .. } => {
+                state.programs.is_live(*wire_id)
+            }
+            _ => false,
+        })
+    };
+    let live_effect = |effects: &[Effect]| {
+        effects.iter().any(|e| {
+            e.program
+                .as_ref()
+                .is_some_and(|p| state.programs.is_live(p.wire_id))
+        })
+    };
+    live_fill(&shape.fills)
+        || shape.instance_overrides.as_ref().is_some_and(|o| {
+            o.records
+                .iter()
+                .any(|r| live_fill(&r.fills) || live_effect(&r.effects))
+        })
+}
+
 /// The frame's bakes, by node id, for the tile walk.
 pub(super) type ProgramEffectBakes = HashMap<u32, EffectContent>;
 
@@ -169,10 +198,16 @@ pub(super) fn bake_program_effects(
         density: f32,
         size: (i32, i32),
         version: u64,
+        world: skia_safe::Matrix,
+        extent: skia_safe::Rect,
+        reduced: bool,
     }
     let mut plans = Vec::new();
+    let max_side = state.ctx.max_texture_size();
+    let mut measured: Vec<(u32, u64, skia_safe::Rect)> = Vec::new();
     {
         let mut memo = ContextMemo::new(&state.pool, modifiers);
+        let text = TextLayouts(&state.text_layout, &state.text_override_layout);
         for id in hosts {
             if !super::frame::shown_with_ancestors(&state.pool, id) {
                 continue;
@@ -195,24 +230,44 @@ pub(super) fn bake_program_effects(
                 id,
                 local,
                 world: context.world,
-                ancestor_filter_support: context.parent_filter_support,
+                ancestor_filter_support: context.parent_bounds_support,
             };
             let bounds = projected_paint_bounds(state, &node);
             let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr);
             if range.intersection(&interest).is_empty() {
                 continue;
             }
+            let (ox, oy) = context.world.map_point(0.0, 0.0);
             let (xx, xy) = context.world.map_vector(1.0, 0.0);
             let (yx, yy) = context.world.map_vector(0.0, 1.0);
-            let world_scale = (xx * yy - xy * yx).abs().sqrt();
-            let Some((density, iw, ih)) = crate::render::paint::program_effect_bake_density(
-                local.w,
-                local.h,
+            // The node's own local → world (its own transform included), as
+            // the walk composes it: the bake aims for the walk's pixel density.
+            let world = skia_safe::Matrix::new_all(xx, yx, ox, xy, yy, oy, 0.0, 0.0, 1.0);
+            let world_scale = crate::render::paint::program_effect_linear_scale(&world);
+            let stamp = state.program_effect_stamps.get(&id).copied().unwrap_or(0);
+            // What the node paints is measured once per content stamp.
+            let extent = match state.program_effect_extents.get(&id) {
+                Some(&(at, extent)) if at == stamp => extent,
+                _ => {
+                    let extent = crate::render::paint::program_effect_content_extent(
+                        &state.pool,
+                        modifiers,
+                        &text,
+                        shape,
+                        &local,
+                    );
+                    measured.push((id, stamp, extent));
+                    extent
+                }
+            };
+            let Some(size) = crate::render::paint::program_effect_bake_density(
+                extent.width(),
+                extent.height(),
                 bake_vp.factor() * world_scale,
+                max_side,
             ) else {
                 continue;
             };
-            let stamp = state.program_effect_stamps.get(&id).copied().unwrap_or(0);
             let version = if state.program_live_hosts.contains(&id) {
                 // Mixed so a live frame never equals any content stamp.
                 stamp ^ (state.program_frame_id << 32) ^ 0x8000_0000_0000_0000
@@ -221,12 +276,22 @@ pub(super) fn bake_program_effects(
             };
             plans.push(Plan {
                 id,
-                density,
-                size: (iw, ih),
+                density: size.density,
+                size: (size.iw, size.ih),
                 version,
+                world,
+                extent,
+                reduced: size.reduced,
             });
         }
     }
+    for (id, stamp, extent) in measured {
+        state.program_effect_extents.insert(id, (stamp, extent));
+    }
+    let users = &state.program_users;
+    state
+        .program_effect_extents
+        .retain(|id, _| users.is_effect_host(*id));
 
     let frame = state.frame_counter;
     let program_frame = state.program_frame();
@@ -251,13 +316,16 @@ pub(super) fn bake_program_effects(
     let instances = RenderedInstances(instance_images, instance_hashes);
     let text = TextLayouts(text_layout, text_override_layout);
     let mut failed: Vec<(u32, (i32, i32))> = Vec::new();
+    let mut reduced: Vec<u32> = Vec::new();
     {
         let programs = crate::render::programs::LivePrograms::new(programs, program_frame);
         for plan in &plans {
             let key = SnapshotKey::ProgramEffect { node_id: plan.id };
             let (iw, ih) = plan.size;
+            let mut baked = false;
             let image = snapshot_pool
                 .get_or_bake(key, plan.density, plan.version, frame, || {
+                    baked = true;
                     let mut surface = alloc_render_target(ctx, iw, ih)?;
                     crate::render::paint::bake_program_effect_content(
                         surface.canvas(),
@@ -268,12 +336,18 @@ pub(super) fn bake_program_effects(
                         &text,
                         &programs,
                         plan.id,
+                        &plan.world,
+                        plan.extent,
                         plan.density,
                     );
                     crate::metrics::bump_program_effect_bakes();
                     Some((surface.image_snapshot(), (iw as usize) * (ih as usize) * 4))
                 })
                 .cloned();
+            if baked && plan.reduced {
+                crate::metrics::bump_program_effect_density_reductions();
+                reduced.push(plan.id);
+            }
             match image {
                 Some(image) => {
                     out.insert(
@@ -281,11 +355,24 @@ pub(super) fn bake_program_effects(
                         EffectContent {
                             image,
                             density: plan.density,
+                            origin: [plan.extent.left, plan.extent.top],
                         },
                     );
                 }
                 None => failed.push((plan.id, plan.size)),
             }
+        }
+    }
+    for id in reduced {
+        if let Some(wire_id) = state.pool.get(id).and_then(|s| {
+            crate::render::paint::program_effects_of(s)
+                .first()
+                .map(|p| p.wire_id)
+        }) {
+            state.programs.report(
+                wire_id,
+                crate::render::paint::program_effect_density_message(id),
+            );
         }
     }
     for (id, (iw, ih)) in failed {
