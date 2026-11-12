@@ -80,19 +80,33 @@ export interface ProgramNotDrawn {
   readonly reason: string;
 }
 
+/**
+ * A program render-core refused, stated once: its reason trimmed and bounded
+ * to `MAX_PROGRAM_NOT_DRAWN_REASON` code units, or a generic reason when the
+ * core gave none. Every host reporting a refusal goes through this.
+ */
+export function programNotDrawn(
+  programId: string,
+  reason: string,
+): ProgramNotDrawn {
+  return Object.freeze({
+    programId,
+    reason:
+      reason.trim().slice(0, MAX_PROGRAM_NOT_DRAWN_REASON) ||
+      'render-core refused the definition',
+  });
+}
+
 /** The candidate diagnostic for a program render-core refused to register. */
 export function programNotDrawnDiagnostic(
   programId: string,
   reason: string,
 ): CandidateRenderDiagnosticV1 {
-  const bounded =
-    reason.trim().slice(0, MAX_PROGRAM_NOT_DRAWN_REASON) ||
-    'render-core refused the definition';
   return Object.freeze({
     kind: 'lossy-rendering',
     feature:
       PROGRAM_NOT_DRAWN_PREFIX +
-      JSON.stringify({ programId, reason: bounded }),
+      JSON.stringify(programNotDrawn(programId, reason)),
     nodeId: null,
   });
 }

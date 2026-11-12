@@ -352,13 +352,17 @@ export async function renderLocalLook(
       (id) =>
         !sameBox(stated.get(id)!, graph.getNode(id)!.components.transform),
     );
-    const programsNotDrawn: { programId: string; reason: string }[] = [];
+    // One entry per program, whatever the session reported more than once.
+    const programsNotDrawn = new Map<string, { programId: string; reason: string }>();
     for (const entry of rendered.artifact.diagnostics) {
       // A program the session refused is answered as such, not as an opaque diagnostic.
       const feature = (entry as { feature?: unknown }).feature;
       const refused =
         typeof feature === 'string' ? parseProgramNotDrawn(feature) : null;
-      if (refused) programsNotDrawn.push({ ...refused });
+      if (refused) {
+        if (!programsNotDrawn.has(refused.programId))
+          programsNotDrawn.set(refused.programId, { ...refused });
+      }
       else
         diagnostics.add(
           `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
@@ -402,7 +406,9 @@ export async function renderLocalLook(
         reason: 'unknown-family' as const,
       })),
       missingImages,
-      ...(programsNotDrawn.length > 0 ? { programsNotDrawn } : {}),
+      ...(programsNotDrawn.size > 0
+        ? { programsNotDrawn: [...programsNotDrawn.values()] }
+        : {}),
       diagnostics: boundedDiagnostics(diagnostics),
     };
   } finally {

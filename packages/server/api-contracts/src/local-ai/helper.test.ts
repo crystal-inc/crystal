@@ -410,3 +410,16 @@ it('validates local browser and project preview editor requests and results stri
     }).success,
   ).toBe(false);
 });
+
+it('carries the programs a render could not draw, bounded', () => {
+  const parse = (programsNotDrawn?: unknown) =>
+    LocalAgentEditorResultSchema.safeParse(
+      programsNotDrawn === undefined ? renderOk : { ...renderOk, programsNotDrawn },
+    ).success;
+  expect(parse()).toBe(true);
+  expect(parse([{ programId: 'wave', reason: 'error: 1: oops' }])).toBe(true);
+  expect(parse([{ programId: 'wave', reason: 'r'.repeat(500) }])).toBe(true);
+  expect(parse([{ programId: 'wave', reason: 'r'.repeat(501) }])).toBe(false);
+  expect(parse([{ programId: '', reason: 'x' }])).toBe(false);
+  expect(parse([{ programId: 'wave', reason: 'x', extra: 1 }])).toBe(false);
+});
