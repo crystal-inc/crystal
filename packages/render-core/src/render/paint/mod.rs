@@ -513,6 +513,31 @@ struct BorrowedOverrideLayers<'context, 'scene> {
 }
 
 impl<'a> OverrideContext<'a> {
+    /// The program wire ids this lens's override records (and every enclosing
+    /// lens's) paint with — what makes an occurrence's content live beyond
+    /// its source.
+    pub(crate) fn program_wire_ids(&self) -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut current = Some(self);
+        while let Some(context) = current {
+            for record in context.normalized {
+                for fill in &record.fills {
+                    if let crate::scene::paint_data::Paint::Program { wire_id, .. } = &fill.paint {
+                        out.push(*wire_id);
+                    }
+                }
+                out.extend(
+                    record
+                        .effects
+                        .iter()
+                        .filter_map(|e| e.program.as_ref().map(|p| p.wire_id)),
+                );
+            }
+            current = context.parent;
+        }
+        out
+    }
+
     /// Which occurrence this lens paints: its instance and every enclosing one,
     /// hashed. Two occurrences of one source node differ here even when their
     /// variant is the same.

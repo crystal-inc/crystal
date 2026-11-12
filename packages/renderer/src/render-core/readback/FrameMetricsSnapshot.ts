@@ -214,6 +214,11 @@ export interface FrameMetricsSnapshot {
   /** Program effect shaders built into tiles this frame. */
   programEffectBakes: number;
   /**
+   * Program-effect content bakes made below the pixel density they feed (the
+   * device's texture side or the per-bake pixel budget was hit).
+   */
+  programEffectDensityReductions: number;
+  /**
    * Image GPU-texture (re)uploads this frame (8e.2). Distinct from
    * {@link imageDecodes}: a re-upload after eviction / a zoom-band crossing
    * uploads WITHOUT decoding. Capped per frame by the upload timeslice budget;
@@ -454,13 +459,21 @@ export interface NativePresentMetrics {
  * commit); the length-gate constants below guard a short buffer, they are NOT a
  * cross-version compatibility scheme.
  */
-export const FRAME_METRICS_BYTES = 340;
+export const FRAME_METRICS_BYTES = 344;
+
+/**
+ * Layout size through the first program counters (`programLiveVisible` …
+ * `programEffectBakes`). A buffer this long but shorter than
+ * {@link FRAME_METRICS_BYTES} is an older wasm:
+ * `programEffectDensityReductions` reads 0.
+ */
+export const FRAME_METRICS_PROGRAM_BYTES = 340;
 
 /**
  * Layout size through the frame-timing residual-closure block — everything that
  * existed before the program counters (`programLiveVisible` … `programEffectBakes`).
- * A buffer this long but shorter than {@link FRAME_METRICS_BYTES} is an older
- * wasm: the three program counters read 0.
+ * A buffer this long but shorter than {@link FRAME_METRICS_PROGRAM_BYTES} is an
+ * older wasm: the program counters read 0.
  */
 export const FRAME_METRICS_RESIDUAL_BYTES = 328;
 
@@ -594,7 +607,8 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   ── agent-written programs ──
  *   328  u32   programLiveVisible   (live program nodes on screen this logical frame)
  *   332  u32   programCompiles      (program sources compiled since the last frame)
- *   336  u32   programEffectBakes   (program effect shaders built into tiles; 340 = FRAME_METRICS_BYTES)
+ *   336  u32   programEffectBakes   (program effect shaders built into tiles)
+ *   340  u32   programEffectDensityReductions (bakes below their pixel density; 344 = FRAME_METRICS_BYTES)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -618,7 +632,8 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasTextInstr = buf.byteLength >= FRAME_METRICS_TEXT_BYTES;
   const hasRetain = buf.byteLength >= 296; // through retainedTiles (the final f64 is not parsed)
   const hasResidual = buf.byteLength >= FRAME_METRICS_RESIDUAL_BYTES;
-  const hasPrograms = buf.byteLength >= FRAME_METRICS_BYTES;
+  const hasPrograms = buf.byteLength >= FRAME_METRICS_PROGRAM_BYTES;
+  const hasProgramDensity = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -659,6 +674,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     programLiveVisible: hasPrograms ? view.getUint32(328, true) : 0,
     programCompiles: hasPrograms ? view.getUint32(332, true) : 0,
     programEffectBakes: hasPrograms ? view.getUint32(336, true) : 0,
+    programEffectDensityReductions: hasProgramDensity ? view.getUint32(340, true) : 0,
     imageUploads: view.getUint32(144, true),
     blankVisibleTiles: view.getUint32(148, true),
     blitStretchMilli: view.getUint32(152, true),

@@ -15,7 +15,7 @@ use skia_safe::{AlphaType, ColorType, ImageInfo};
 /// both sides — the TS parser throws on a buffer shorter than this, and the
 /// round-trip test pins the layout. Fields are ADDED at the END; existing
 /// offsets never move.
-pub const FRAME_METRICS_BYTES: usize = 340;
+pub const FRAME_METRICS_BYTES: usize = 344;
 
 /// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed
 /// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
@@ -139,6 +139,7 @@ pub fn pack_frame_metrics(
     put_u32(out, o, m.program_live_visible);
     put_u32(out, o, m.program_compiles);
     put_u32(out, o, m.program_effect_bakes);
+    put_u32(out, o, m.program_effect_density_reductions);
     debug_assert_eq!(*o, FRAME_METRICS_BYTES);
 }
 
@@ -293,8 +294,14 @@ impl RenderState {
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known
         // pools — Skia text resources and internal buffers. Saturating sub
         // clamps at 0 when the known-pool estimate exceeds Skia's packed bytes.
-        let text_atlas_residual =
-            resource_bytes.saturating_sub(tile_est + instance_est + image_est + retained_est);
+        // PROGRAM EFFECTS: pre-pass content bakes (pool) + on-demand occurrence
+        // bakes. Their GPU surfaces are Skia-budgeted, so they are inside
+        // `resource_bytes` — the number eviction decides on — already.
+        let program_effect_est = self.snapshot_pool.program_effect_byte_usage()
+            + self.program_effect_occurrences.borrow().byte_usage();
+        let text_atlas_residual = resource_bytes.saturating_sub(
+            tile_est + instance_est + image_est + retained_est + program_effect_est,
+        );
 
         crate::metrics::VramReport {
             resource_count,
@@ -304,6 +311,7 @@ impl RenderState {
             instance_est,
             image_est,
             retained_est,
+            program_effect_est,
             text_atlas_residual,
             snapshot_variant_count: self.snapshot_pool.variant_count(),
             effect_node_count: self.pool.effect_node_count(),
@@ -371,20 +379,22 @@ mod tests {
             tile_paint_us: 1234,  // off 124 (mid-buffer u32)
             total_frame_us: 9999, // off 140
             // The CRY-132 residual-closure block, appended after the final f64.
-            override_text_us: 11,      // off 304
-            asset_upgrade_us: 22,      // off 308
-            eviction_us: 33,           // off 312
-            housekeeping_us: 44,       // off 316
-            staleness_us: 55,          // off 320
-            unattributed_frame_us: 66, // off 324
-            program_live_visible: 3,   // off 328
-            program_compiles: 4,       // off 332
-            program_effect_bakes: 5,   // off 336
+            override_text_us: 11,                 // off 304
+            asset_upgrade_us: 22,                 // off 308
+            eviction_us: 33,                      // off 312
+            housekeeping_us: 44,                  // off 316
+            staleness_us: 55,                     // off 320
+            unattributed_frame_us: 66,            // off 324
+            program_live_visible: 3,              // off 328
+            program_compiles: 4,                  // off 332
+            program_effect_bakes: 5,              // off 336
+            program_effect_density_reductions: 6, // off 340
             ..Default::default()
         };
         let v = VramReport {
             resource_bytes: big_bytes, // off 60  (mid-buffer f64, the GATE number)
             retained_est: big_bytes,   // off 296 (last field, f64)
+            program_effect_est: 0,
             ..Default::default()
         };
 
@@ -414,5 +424,6 @@ mod tests {
         assert_eq!(u32_at(328), 3, "program_live_visible @328");
         assert_eq!(u32_at(332), 4, "program_compiles @332");
         assert_eq!(u32_at(336), 5, "program_effect_bakes @336");
+        assert_eq!(u32_at(340), 6, "program_effect_density_reductions @340");
     }
 }

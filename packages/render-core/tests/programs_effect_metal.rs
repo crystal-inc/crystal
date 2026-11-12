@@ -12,7 +12,7 @@ use render_core::delta::generated_layout_v2::{
     OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT,
     OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_REMOVE,
     OP_UPSERT, PAINT_PROGRAM, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    UPSERT_CORE_SIZE,
+    SECTION_BIT_INSTANCE_OVERRIDES, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::REGISTER_PROGRAM_OK;
@@ -115,6 +115,8 @@ struct Node {
     effects: Vec<EffectSpec>,
     variant: u32,
     skew: f32,
+    /// An instance's override record giving source node `.0` a shadow.
+    shadow_override: Option<(u32, f32, f32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -134,6 +136,7 @@ fn rect(id: u32, rect: (f32, f32, f32, f32), fill: u32) -> Node {
         effects: vec![],
         variant: 0,
         skew: 0.0,
+        shadow_override: None,
     }
 }
 
@@ -147,6 +150,7 @@ fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
         effects: vec![],
         variant: 0,
         skew: 0.0,
+        shadow_override: None,
     }
 }
 
@@ -171,6 +175,11 @@ impl Node {
 
     fn with_shadow(mut self, dx: f32, dy: f32) -> Self {
         self.effects.push(EffectSpec::Shadow(dx, dy));
+        self
+    }
+
+    fn overriding_shadow(mut self, source: u32, dx: f32, dy: f32) -> Self {
+        self.shadow_override = Some((source, dx, dy));
         self
     }
 
@@ -231,6 +240,29 @@ fn record(n: &Node) -> Vec<u8> {
                     }
                 }
             }
+        }
+    }
+    if let Some((source, dx, dy)) = n.shadow_override {
+        mask |= SECTION_BIT_INSTANCE_OVERRIDES;
+        sections.extend_from_slice(&0u32.to_le_bytes()); // hash high
+        sections.extend_from_slice(&7u32.to_le_bytes()); // hash low
+        sections.extend_from_slice(&1u16.to_le_bytes()); // one record
+        sections.extend_from_slice(&source.to_le_bytes());
+        sections.extend_from_slice(&0u16.to_le_bytes()); // core mask
+        sections.extend_from_slice(&SECTION_BIT_EFFECTS.to_le_bytes());
+        sections.extend_from_slice(&0u16.to_le_bytes()); // scope count
+        sections.extend_from_slice(&0u16.to_le_bytes()); // pad
+        sections.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+        sections.extend_from_slice(&[1, 0, BLEND_NORMAL, 0]);
+        sections.extend_from_slice(&0u32.to_le_bytes()); // variant
+        for _ in 0..9 {
+            sections.extend_from_slice(&0.0f32.to_le_bytes()); // radii, smoothing, w, h, x, y
+        }
+        sections.extend_from_slice(&1u16.to_le_bytes());
+        sections.extend_from_slice(&[EFFECT_DROP_SHADOW, 1, BLEND_NORMAL, 0]);
+        sections.extend_from_slice(&0x000000FFu32.to_le_bytes());
+        for v in [dx, dy, 0.0, 0.0] {
+            sections.extend_from_slice(&v.to_le_bytes());
         }
     }
     let (x, y, w, h) = n.rect;
@@ -728,4 +760,117 @@ fn removing_a_child_rebakes_the_effect_everywhere_it_draws() {
         pixel(&mut empty, 350, 200),
         "the child is gone"
     );
+}
+
+#[test]
+fn live_effect_instances_over_static_content_bake_once() {
+    // Forty instances of a variant whose clock effect runs over static blue.
+    let mut nodes = vec![rect(10, (5000.0, 5000.0, 60.0, 60.0), BLUE).with_effect(CLOCK)];
+    for i in 0..40u32 {
+        let (x, y) = (40.0 + 70.0 * (i % 8) as f32, 40.0 + 70.0 * (i / 8) as f32);
+        nodes.push(instance(100 + i, (x, y, 60.0, 60.0), 10));
+    }
+    let (mut state, clock) = scene(&nodes);
+    // The fill-in (at most 16 bakes a render) is over once settled.
+    let mut seen = vec![pixel(&mut state, 70, 70)[0]];
+    let mut bakes = 0;
+    for _ in 0..4 {
+        clock.advance_ms(70.0);
+        bakes += frame_at(&mut state, &clock);
+        seen.push(pixel(&mut state, 70, 70)[0]);
+    }
+    seen.dedup();
+    assert!(seen.len() > 1, "the effects follow the clock: {seen:?}");
+    assert_eq!(bakes, 0, "static content is not baked again per frame");
+    assert_eq!(pixel(&mut state, 70, 70)[2], 255, "the content shows");
+}
+
+#[test]
+fn effect_instances_inside_a_canvas_effect_host_all_show_the_effect() {
+    // Twenty effect instances (more than one render's on-demand budget) inside
+    // a canvas node that itself carries an effect.
+    let mut nodes = vec![
+        rect(10, (5000.0, 5000.0, 20.0, 20.0), BLUE).with_effect(FLOOD),
+        frame(1, (0.0, 0.0, 600.0, 600.0)).with_effect(IDENTITY),
+    ];
+    for i in 0..20u32 {
+        let (x, y) = (40.0 + 50.0 * (i % 8) as f32, 40.0 + 50.0 * (i / 8) as f32);
+        nodes.push(instance(100 + i, (x, y, 20.0, 20.0), 10).child_of(1));
+    }
+    let (mut state, _) = scene(&nodes);
+    for i in 0..20u32 {
+        let (x, y) = (50 + 50 * (i % 8) as i32, 50 + 50 * (i / 8) as i32);
+        assert_rgb_near(pixel(&mut state, x, y), [0, 255, 0], 2, "every occurrence");
+    }
+}
+
+#[test]
+fn effect_nodes_keep_their_effect_while_dragged() {
+    // Twenty canvas effect nodes moved together; a static node beside them
+    // keeps the move from being a compositor-only translation.
+    let mut nodes = vec![rect(900, (800.0, 800.0, 50.0, 50.0), RED)];
+    let mut ids = Vec::new();
+    for i in 0..20u32 {
+        let (x, y) = (40.0 + 50.0 * (i % 8) as f32, 40.0 + 50.0 * (i / 8) as f32);
+        nodes.push(rect(100 + i, (x, y, 30.0, 30.0), BLUE).with_effect(FLOOD));
+        ids.push(100 + i);
+    }
+    let (mut state, clock) = scene(&nodes);
+    assert!(state.set_modifier_group(&ids, 5.0, 0.0));
+    frame_at(&mut state, &clock);
+    for step in 0..3 {
+        assert!(state.update_modifier_group(10.0 + step as f32, 0.0));
+        frame_at(&mut state, &clock);
+        let dx = 10 + step;
+        for i in [0u32, 10, 19] {
+            let (x, y) = (55 + dx + 50 * (i % 8) as i32, 55 + 50 * (i / 8) as i32);
+            assert_rgb_near(
+                pixel(&mut state, x, y),
+                [0, 255, 0],
+                2,
+                "dragged with its effect",
+            );
+        }
+    }
+}
+
+#[test]
+fn an_override_shadow_inside_an_effect_instance_is_part_of_its_content() {
+    // The child's override gives it a shadow 40 units right, past the
+    // instance box (100..200): the identity effect must show it.
+    let (mut state, _) = scene(&[
+        rect(10, (5000.0, 5000.0, 100.0, 100.0), BLUE).with_effect(IDENTITY),
+        rect(11, (60.0, 20.0, 30.0, 30.0), RED).child_of(10),
+        instance(20, (100.0, 100.0, 100.0, 100.0), 10).overriding_shadow(11, 40.0, 0.0),
+    ]);
+    assert_rgb_near(
+        pixel(&mut state, 215, 135),
+        [0, 0, 0],
+        2,
+        "the override shadow",
+    );
+}
+
+#[test]
+fn a_tile_with_several_large_occurrences_converges() {
+    // Five ~64 MiB occurrences on one tile: one bakes per render, and the
+    // earlier ones are never evicted from under the tile that needs them.
+    let mut nodes = vec![rect(10, (5000.0, 5000.0, 4000.0, 4000.0), BLUE).with_effect(IDENTITY)];
+    for i in 0..5u32 {
+        nodes.push(instance(100 + i, (0.0, 0.0, 4000.0, 4000.0), 10));
+    }
+    let mut state = make_state();
+    register_all(&mut state);
+    assert_eq!(state.apply_deltas(&delta(true, &nodes)), 0);
+    let clock = TestClock::new();
+    let mut converged = false;
+    for _ in 0..30 {
+        let kind = state.render(1000.0, &clock);
+        if kind == FrameType::Full && frame_metrics().tiles_pending_remaining == 0 {
+            converged = true;
+            break;
+        }
+    }
+    assert!(converged, "converges to Full");
+    assert_rgb_near(pixel(&mut state, 500, 500), [0, 0, 255], 2, "the content");
 }

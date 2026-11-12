@@ -212,11 +212,12 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 // LRU-oldest first; they re-bake on next reference (safe). When
                 // 8d.2a adds level-2 layers they share this same pool + slot.
                 // On-demand occurrence bakes are rebuilt on the next paint
-                // that needs them: shed them all here.
-                let occurrence_bytes = state.program_effect_occurrences.get_mut().byte_usage();
-                if occurrence_bytes > 0 {
-                    state.program_effect_occurrences.get_mut().clear();
-                    freed += occurrence_bytes;
+                // that needs them: shed every one the last render did not use
+                // (never one it drew with, or a tile holding several large
+                // occurrences would never converge).
+                let occurrence_freed = state.program_effect_occurrences.get_mut().evict_unused();
+                if occurrence_freed > 0 {
+                    freed += occurrence_freed;
                     crate::metrics::bump_evictions();
                 }
                 if freed >= need {
