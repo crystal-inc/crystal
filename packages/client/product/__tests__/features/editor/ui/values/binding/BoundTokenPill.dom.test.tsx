@@ -37,13 +37,15 @@ function pill(path: string, handlers = { onOpen: vi.fn(), onDetach: vi.fn() }) {
 }
 
 describe('<BoundTokenPill>', () => {
-  it('shows the leaf name with the full path as its title, and opens / detaches', async () => {
+  it('shows the leaf name, describes the full path, and opens / detaches', async () => {
     const handlers = { onOpen: vi.fn(), onDetach: vi.fn() };
     const { user } = await renderWithDoc(pill('space.lg', handlers), { setup: seed });
 
-    const open = screen.getByRole('button', { name: 'Change token for Width' });
+    const open = screen.getByRole('button', {
+      name: 'Change token for Width',
+      description: 'space.lg',
+    });
     expect(open.textContent).toBe('lg');
-    expect(open.getAttribute('title')).toBe('space.lg');
     expect(open.parentElement!.classList.contains('text-foreground')).toBe(true);
     expect(open.parentElement!.classList.contains('text-danger')).toBe(false);
 
@@ -55,8 +57,10 @@ describe('<BoundTokenPill>', () => {
 
   it('marks a binding whose Token is gone as unresolved', async () => {
     await renderWithDoc(pill('space.gone'), { setup: seed });
-    const open = screen.getByRole('button', { name: 'Change token for Width' });
-    expect(open.getAttribute('title')).toBe('space.gone — unresolved');
+    const open = screen.getByRole('button', {
+      name: 'Change token for Width',
+      description: 'space.gone — unresolved',
+    });
     expect(open.textContent).toBe('gone?');
     const surface = open.parentElement!;
     expect(surface.classList.contains('text-danger')).toBe(true);

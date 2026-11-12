@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { TokenType } from '@repo/engine/tokens';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useTokenSets, useTokenVersion } from '@/features/editor/core/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
@@ -90,11 +91,7 @@ function TokenRowView({
   const source = tokenValueToSourceText(entry.token.value);
   const reason = inactiveReasonText(entry.inactiveReason, entry.setName);
 
-  const cell = (
-    column: ValueModeColumn,
-    display: ReactNode,
-    title?: string,
-  ) => (
+  const cell = (column: ValueModeColumn, display: ReactNode, hint?: string) => (
     <td className={BODY_CELL}>
       {editing === column ? (
         <TokenCellEditor
@@ -106,33 +103,31 @@ function TokenRowView({
           registerFlush={registerFlush}
         />
       ) : (
-        <button
-          type='button'
-          aria-label={`${COLUMN_LABEL[column]} of ${path}`}
-          title={title}
-          className={CELL_BUTTON}
-          ref={(button) => {
-            if (button !== null && claimFocus(column)) button.focus();
-          }}
-          onClick={(event) =>
-            onOpen(
-              column,
-              event.currentTarget.getBoundingClientRect(),
-              event.currentTarget,
-            )
-          }
-        >
-          {display}
-        </button>
+        <Tooltip description={hint ?? ''}>
+          <button
+            type='button'
+            aria-label={`${COLUMN_LABEL[column]} of ${path}`}
+            className={CELL_BUTTON}
+            ref={(button) => {
+              if (button !== null && claimFocus(column)) button.focus();
+            }}
+            onClick={(event) =>
+              onOpen(
+                column,
+                event.currentTarget.getBoundingClientRect(),
+                event.currentTarget,
+              )
+            }
+          >
+            {display}
+          </button>
+        </Tooltip>
       )}
     </td>
   );
 
   return (
-    <tr
-      className={cn(!entry.applicable && 'opacity-60')}
-      title={reason ?? undefined}
-    >
+    <tr className={cn(!entry.applicable && 'opacity-60')}>
       <td className={BODY_CELL}>
         <TokenTableRowMenu
           entry={entry}
@@ -149,23 +144,25 @@ function TokenRowView({
               registerFlush={registerFlush}
             />
           ) : (
-            <button
-              type='button'
-              aria-label={`Name of ${path}`}
-              className={CELL_BUTTON}
-              ref={(button) => {
-                if (button && claimFocus('name')) button.focus();
-              }}
-              onClick={(event) =>
-                onOpen(
-                  'name',
-                  event.currentTarget.getBoundingClientRect(),
-                  event.currentTarget,
-                )
-              }
-            >
-              <span className='truncate'>{path}</span>
-            </button>
+            <Tooltip description={reason ?? ''}>
+              <button
+                type='button'
+                aria-label={`Name of ${path}`}
+                className={CELL_BUTTON}
+                ref={(button) => {
+                  if (button && claimFocus('name')) button.focus();
+                }}
+                onClick={(event) =>
+                  onOpen(
+                    'name',
+                    event.currentTarget.getBoundingClientRect(),
+                    event.currentTarget,
+                  )
+                }
+              >
+                <span className='truncate'>{path}</span>
+              </button>
+            </Tooltip>
           )}
         </TokenTableRowMenu>
       </td>

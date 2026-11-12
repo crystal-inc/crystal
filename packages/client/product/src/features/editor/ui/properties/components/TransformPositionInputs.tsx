@@ -96,6 +96,7 @@ export function TransformPositionInputs({
             positionReadOnly ? undefined : { kind: 'transform', field: axis }
           }
           label={axis.toUpperCase()}
+          labelTooltip={axis === 'x' ? 'X position' : 'Y position'}
           showUnboundTokenPicker={false}
           value={valueOrFallback<number>(position[axis], 0)}
           onChange={axis === 'x' ? setX : setY}

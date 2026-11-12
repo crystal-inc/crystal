@@ -191,8 +191,11 @@ describe('properties panel component toggle', () => {
         (componentToggle('Remove component') as HTMLButtonElement).disabled,
       ).toBe(true),
     );
-    expect(componentToggle('Remove component').getAttribute('title')).toMatch(
-      /1 instance/,
-    );
+    expect(
+      screen.getByRole('group', {
+        name: 'Remove component',
+        description: /1 instance/,
+      }),
+    ).toBeTruthy();
   });
 });

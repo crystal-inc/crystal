@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
@@ -101,6 +102,10 @@ export function LayersRow({
 
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
+  const visibilityAction = isVisible ? 'Hide layer' : 'Show layer';
+  const visibilityActionClass = isVisible
+    ? 'w-0 overflow-hidden opacity-0 pointer-events-none transition-opacity group-hover/layer-row:w-auto group-hover/layer-row:opacity-100 group-hover/layer-row:pointer-events-auto group-focus-visible/layer-row:w-auto group-focus-visible/layer-row:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto'
+    : '';
   const isCollapsed = collapsedKeys.has(key);
   const nodeId = target.kind === 'node' ? target.nodeId : null;
   const isRenaming = nodeId !== null && renamingNodeId === nodeId;
@@ -191,7 +196,7 @@ export function LayersRow({
           selectRow(e.shiftKey);
         }
       }}
-      className={`group flex items-center justify-between gap-1 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`group/layer-row flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-foreground bg-primary/8 text-primary'
           : isSelected
@@ -228,32 +233,28 @@ export function LayersRow({
             onComplete={() => setRenamingNodeId(null)}
           />
         ) : (
-          <span className='min-w-0 truncate' title={nodeName}>
-            {nodeName}
-          </span>
+          <OverflowFadeText title={nodeName}>{nodeName}</OverflowFadeText>
         )}
       </span>
 
-      <span className='flex shrink-0 items-center gap-0.5'>
-        {/* The eye is an action, shown while the row is pointed at or focused.
+      <span className='flex shrink-0 items-center'>
+        {/* The eye is an action, shown on hover or keyboard focus.
             A hidden layer keeps its crossed eye: that is the row's state. */}
         <span
-          className={
-            isVisible
-              ? 'opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100'
-              : undefined
-          }
+          className={`flex shrink-0 ${visibilityActionClass}`}
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
           onClick={(e: React.MouseEvent) => e.stopPropagation()}
         >
           <IconButton
             icon={isVisible ? Eye : EyeOff}
             variant='compact'
+            className='ml-1'
             size={12}
-            ariaLabel={`${isVisible ? 'Hide' : 'Show'} layer ${nodeName}`}
+            ariaLabel={`${visibilityAction} ${nodeName}`}
+            tooltip={visibilityAction}
             onClick={() => {
               void commitEditIntents(
-                `${isVisible ? 'Hide' : 'Show'} layer`,
+                visibilityAction,
                 [
                   createSetPropertyIntent(
                     target,
@@ -272,7 +273,7 @@ export function LayersRow({
         {/* Disclosure sits on the far edge only when there are children. */}
         {hasChildren ? (
           <span
-            className='flex h-4 w-4 shrink-0 items-center justify-center'
+            className='ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center'
             onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
             onClick={(e: React.MouseEvent) => {
               e.stopPropagation();

@@ -30,6 +30,16 @@ describe('PaddingPairInputs', () => {
     expect(horizontal.value).toBe('8');
     expect(vertical.value).toBe('12');
 
+    await user.hover(horizontal);
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toBe('padding left/right');
+    await user.unhover(horizontal);
+    await user.hover(vertical);
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toBe('padding top/bottom');
+
     await user.click(horizontal);
     const horizontalEdit = screen.getByRole('textbox', {
       name: 'Padding left and right',

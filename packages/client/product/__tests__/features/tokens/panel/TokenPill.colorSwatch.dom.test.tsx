@@ -104,7 +104,7 @@ describe('Tokens panel — colour pills show the resolved colour', () => {
   });
 
   it('an unresolvable reference paints no colour, keeps a hollow dot, and says why', async () => {
-    await renderTokensPanel({ setup: seedReferencedColors });
+    const { user } = await renderTokensPanel({ setup: seedReferencedColors });
 
     const broken = chip('broken');
 
@@ -115,14 +115,18 @@ describe('Tokens panel — colour pills show the resolved colour', () => {
     expect(dot?.textContent).toBe('');
     expect(dot!.style.backgroundColor).toBe('');
     expect(swatchHex(broken)).toBeNull();
-    expect(broken.getAttribute('title')).toContain(
-      'Resolved: unresolved — missing “palette.missing”',
-    );
+    await user.hover(broken);
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toContain('Resolved: unresolved — missing “palette.missing”');
   });
 
   it('a resolved chip reports the colour it resolved to in its tooltip', async () => {
-    await renderTokensPanel({ setup: seedReferencedColors });
+    const { user } = await renderTokensPanel({ setup: seedReferencedColors });
 
-    expect(chip('brand').getAttribute('title')).toContain('Resolved: #ff6d00');
+    await user.hover(chip('brand'));
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toContain('Resolved: #ff6d00');
   });
 });

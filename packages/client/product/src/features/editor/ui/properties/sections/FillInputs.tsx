@@ -8,7 +8,7 @@ import { Properties } from '../index';
 import { PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/tokens';
@@ -203,7 +203,7 @@ function FillRow({
         {fill.blendMode && fill.blendMode !== 'normal' && (
           <Properties.Field>
             <InputRow>
-              <Select
+              <PropertySelect
                 aria-label={`Fill ${position} blend mode`}
                 value={fill.blendMode}
                 onChange={(v) => onBlendModeChange(v as BlendMode)}

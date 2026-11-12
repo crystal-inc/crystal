@@ -9,10 +9,11 @@ import {
   type ReactNode,
   type ReactElement,
 } from 'react';
-import { OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { OverlayPortal, Tooltip, useOverlay } from '@repo/ui-kit/overlays';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { formatShortcutKeys } from '@/shared/utils/keyboard';
 import { useToolbarContext } from '../context/ToolbarContext';
 import { useLongPress } from '../hooks/useLongPress';
 import { SelectionBubble } from './SelectionBubble';
@@ -58,6 +59,7 @@ export interface ToolbarMenuProps {
    *  derives distinct names for the chevron (`'Move menu'`) and the opened
    *  sub-tool list (`'Move options'`). */
   label?: string;
+  shortcut?: string[];
   children: ReactNode;
   className?: string;
 }
@@ -89,6 +91,7 @@ function ToolbarMenuRoot({
   active = false,
   onPrimaryClick,
   label,
+  shortcut,
   children,
   className,
 }: ToolbarMenuProps) {
@@ -165,6 +168,54 @@ function ToolbarMenuRoot({
   const { trigger, items } = extractSlots(children);
   const ownsSelection =
     isUnifiedHorizontal && active && state.selectionOwner === 'tool';
+  const menuLabel = label ? `${label} menu` : undefined;
+  const primaryButton = (
+    <button
+      type='button'
+      aria-label={label}
+      aria-pressed={label ? active : undefined}
+      onMouseDown={handleMouseDown}
+      onMouseUp={handleMouseUp}
+      onClick={handleClick}
+      className={cn(
+        'flex items-center justify-center transition-[width,height,color,background-color] duration-300 cursor-pointer',
+        isUnifiedHorizontal ? 'rounded-lg' : 'rounded-full',
+        toolbarControlGeometryClassName(isCompact, isUnifiedHorizontal),
+        active
+          ? isUnifiedHorizontal
+            ? 'text-white'
+            : 'text-primary [&_svg]:fill-current'
+          : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+        className,
+      )}
+    >
+      {trigger}
+    </button>
+  );
+  const chevronButton = (
+    <button
+      type='button'
+      aria-label={menuLabel}
+      aria-haspopup='menu'
+      aria-expanded={open}
+      onClick={handleChevronClick}
+      className={cn(
+        'flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300',
+        isCompact
+          ? 'h-5 w-3.5'
+          : isUnifiedHorizontal
+            ? 'h-10 w-[18px]'
+            : 'h-8 w-3.5',
+        active
+          ? isUnifiedHorizontal
+            ? 'text-white'
+            : 'text-primary/60'
+          : 'text-foreground-muted hover:text-foreground',
+      )}
+    >
+      <ChevronDown size={isCompact ? 9 : 10} />
+    </button>
+  );
 
   return (
     <div className='relative flex items-center'>
@@ -182,50 +233,17 @@ function ToolbarMenuRoot({
             active && !isCompact && !isUnifiedHorizontal && '-translate-y-0.5',
           )}
         >
-          <button
-            type='button'
-            aria-label={label}
-            aria-pressed={label ? active : undefined}
-            onMouseDown={handleMouseDown}
-            onMouseUp={handleMouseUp}
-            onClick={handleClick}
-            className={cn(
-              'flex items-center justify-center transition-[width,height,color,background-color] duration-300 cursor-pointer',
-              isUnifiedHorizontal ? 'rounded-lg' : 'rounded-full',
-              toolbarControlGeometryClassName(isCompact, isUnifiedHorizontal),
-              active
-                ? isUnifiedHorizontal
-                  ? 'text-white'
-                  : 'text-primary [&_svg]:fill-current'
-                : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
-              className,
-            )}
+          <Tooltip
+            text={open ? '' : (label ?? '')}
+            shortcut={
+              !open && shortcut ? formatShortcutKeys(shortcut) : undefined
+            }
           >
-            {trigger}
-          </button>
-
-          <button
-            type='button'
-            aria-label={label ? `${label} menu` : undefined}
-            aria-haspopup='menu'
-            aria-expanded={open}
-            onClick={handleChevronClick}
-            className={cn(
-              'flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300',
-              isCompact
-                ? 'h-5 w-3.5'
-                : isUnifiedHorizontal
-                  ? 'h-10 w-[18px]'
-                  : 'h-8 w-3.5',
-              active
-                ? isUnifiedHorizontal
-                  ? 'text-white'
-                  : 'text-primary/60'
-                : 'text-foreground-muted hover:text-foreground',
-            )}
-          >
-            <ChevronDown size={isCompact ? 9 : 10} />
-          </button>
+            {primaryButton}
+          </Tooltip>
+          <Tooltip text={open ? '' : (menuLabel ?? '')}>
+            {chevronButton}
+          </Tooltip>
         </div>
         {!isCompact && !isUnifiedHorizontal && (
           <span

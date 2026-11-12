@@ -42,7 +42,7 @@ describe('PageSection (empty-state canvas properties section)', () => {
     expect(screen.getByText('Canvas properties')).toBeTruthy();
     expect(screen.queryByText('Canvas', { exact: true })).toBeNull();
     // The body (pattern segmented control) is NOT rendered while collapsed.
-    expect(screen.queryByTitle('Dotted')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dotted' })).toBeNull();
   });
 
   it("commits a typed canvas color to the active page, not the reader's default", async () => {
@@ -70,7 +70,7 @@ describe('PageSection (empty-state canvas properties section)', () => {
       useActivePageStore.setState({ activePageId: doc.getPages()[1]!.id }),
     );
     await user.click(screen.getByRole('button', { name: 'Canvas properties' }));
-    await user.click(screen.getByTitle('Dotted'));
+    await user.click(screen.getByRole('button', { name: 'Dotted' }));
 
     await waitFor(() => expect(pageBackground(doc, 1)?.pattern).toBe('dots'));
     expect(pageBackground(doc, 0)).toBe(null);

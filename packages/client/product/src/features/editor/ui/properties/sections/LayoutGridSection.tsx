@@ -6,7 +6,7 @@ import type {
   LayoutGridPattern,
 } from '@repo/engine/nodes';
 import type { RGBA } from '@repo/paint';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ColorSwatch } from '@repo/ui-kit/color';
@@ -148,19 +148,19 @@ function GridRow({
             <IconButton
               icon={grid.visible ? Eye : EyeOff}
               variant='compact'
-              title={grid.visible ? 'Hide grid' : 'Show grid'}
+              tooltip={grid.visible ? 'Hide grid' : 'Show grid'}
               onClick={onToggleVisible}
             />
             <IconButton
               icon={X}
               variant='compact'
-              title='Remove grid'
+              tooltip='Remove grid'
               onClick={onRemove}
             />
           </>
         }
       >
-        <Select
+        <PropertySelect
           aria-label='Grid pattern'
           value={grid.pattern}
           onChange={(v) => onUpdate({ pattern: v as LayoutGridPattern })}
@@ -221,7 +221,7 @@ function GridRow({
           <Properties.Field>
             <div className='flex items-center gap-1.5'>
               <div className='flex-1'>
-                <Select
+                <PropertySelect
                   aria-label='Grid alignment'
                   value={grid.alignment}
                   onChange={(v) =>

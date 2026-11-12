@@ -11,7 +11,6 @@ export function SliceTool() {
     <Toolbar.Button
       active={isActive}
       onClick={() => setSubTool('frame', 'slice')}
-      title="Slice (S)"
       label="Slice"
       shortcut={SHORTCUT_KEYS['slice']}
     >

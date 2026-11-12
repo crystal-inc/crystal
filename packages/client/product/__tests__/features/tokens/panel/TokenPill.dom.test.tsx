@@ -110,15 +110,17 @@ afterEach(() => {
 
 describe('TokenPill', () => {
   it('shows the leaf name with the resolved value and a path-first tooltip', async () => {
-    await renderWithDoc(
+    const { user } = await renderWithDoc(
       <PillHarness path='space.md' actions={spyActions()} />,
       { setup: seed },
     );
     const button = pill('md');
     expect(button.textContent).toContain('16');
     expect(description(button)).toBeNull();
-    expect(button.getAttribute('title')!.split('\n')[0]).toBe('space.md');
-    expect(button.getAttribute('title')).toContain('Set: Core');
+    await user.hover(button);
+    const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(tooltip.textContent?.split('\n')[0]).toBe('space.md');
+    expect(tooltip.textContent).toContain('Set: Core');
   });
 
   it('draws a border radius into the pill, clamped', async () => {
@@ -145,7 +147,7 @@ describe('TokenPill', () => {
   });
 
   it('marks an unresolved token with ? and says why', async () => {
-    await renderWithDoc(
+    const { user } = await renderWithDoc(
       <PillHarness path='text.link' actions={spyActions()} />,
       { setup: seed },
     );
@@ -154,7 +156,10 @@ describe('TokenPill', () => {
     // The mark is visual; the name stays the leaf and the state is described.
     expect(screen.getByRole('button', { name: 'link' })).toBe(button);
     expect(description(button)).toBe('Unresolved');
-    expect(button.getAttribute('title')).toContain('Resolved: unresolved');
+    await user.hover(button);
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toContain('Resolved: unresolved');
   });
 
   it('applies on click when something is selected', async () => {
@@ -250,7 +255,10 @@ describe('TokenPill', () => {
     // It still opens the editor, so it is described as inert rather than disabled.
     expect(button.hasAttribute('aria-disabled')).toBe(false);
     expect(description(button)).toContain('is disabled');
-    expect(button.getAttribute('title')).toContain('is disabled');
+    await user.hover(button);
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toContain('is disabled');
     await user.click(button);
     expect(actions.apply).not.toHaveBeenCalled();
     expect(actions.edit).not.toHaveBeenCalled();

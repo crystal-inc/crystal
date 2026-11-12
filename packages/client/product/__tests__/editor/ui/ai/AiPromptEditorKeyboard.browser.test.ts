@@ -308,7 +308,12 @@ it('follows the same canvas node in the draft and sent message across pages', as
     });
     await expect.element(input).toHaveTextContent('See New Hero.');
     await expect
-      .poll(() => host.querySelectorAll('[title="New Hero"]').length)
+      .poll(
+        () =>
+          [...host.querySelectorAll('.chat-inline-canvas-reference')].filter(
+            (reference) => reference.textContent === 'New Hero',
+          ).length,
+      )
       .toBe(2);
 
     const longName =

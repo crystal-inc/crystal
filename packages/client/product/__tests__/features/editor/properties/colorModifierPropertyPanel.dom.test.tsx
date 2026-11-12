@@ -19,6 +19,7 @@ import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import {
+  act,
   screen,
   cleanup,
   fireEvent,
@@ -220,6 +221,28 @@ describe('Fill row layout', () => {
 
     expect(screen.getByDisplayValue('#D9D9D9')).toBeTruthy();
   });
+
+  it.each([false, true])(
+    'shows Color on the fill field with a token bound: %s',
+    async (bound) => {
+      const { user } = await (bound ? setupBoundFill() : setupPlainFill());
+      const hex = screen.getByRole('textbox', {
+        name: 'Hex color: Fill 1 color',
+      });
+      const color = hex.closest('[data-tooltip-field]');
+      expect(color).toBeTruthy();
+
+      act(() => screen.getByRole('button', { name: 'Fill 1 color' }).focus());
+      await user.hover(color!);
+      const colorHint = await screen.findByRole('tooltip', { hidden: true });
+      expect(colorHint.textContent).toBe('Color');
+
+      await user.unhover(color!);
+      await user.hover(screen.getByRole('textbox', { name: 'Fill 1 opacity' }));
+      const opacityHint = await screen.findByRole('tooltip', { hidden: true });
+      expect(opacityHint.textContent).toBe('Opacity');
+    },
+  );
 
   it('uses standard panel typography and right-aligns the hex value', async () => {
     await setupPlainFill();

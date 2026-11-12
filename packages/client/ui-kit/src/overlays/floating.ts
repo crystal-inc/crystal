@@ -13,6 +13,7 @@ export {
   useListNavigation,
   useTypeahead,
   useHover,
+  useFocus,
   safePolygon,
   useMergeRefs,
   FloatingPortal,
