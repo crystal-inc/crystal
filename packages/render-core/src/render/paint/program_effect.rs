@@ -312,6 +312,7 @@ pub(super) fn paint_through_program_effects(
                     shape.id
                 ),
             );
+            pass.programs.effect_omitted(shape.id);
             return None;
         }
     };

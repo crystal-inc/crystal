@@ -1043,14 +1043,30 @@ fn a_swap_to_a_component_with_a_program_effect_keeps_the_variant_live() {
 const PNG: u32 = 0;
 
 fn export_png(state: &mut RenderState, node_id: u32, scale: f32) -> Vec<u8> {
-    use render_core::render::{ExportOutcome, ExportStatus, InstantClock, NodeExportRequest};
-    let id = state.begin_node_export(NodeExportRequest {
+    let id = begin_png(state, node_id, scale);
+    finish_png(state, id).0
+}
+
+fn begin_png(
+    state: &mut RenderState,
+    node_id: u32,
+    scale: f32,
+) -> render_core::render::ExportRequestId {
+    state.begin_node_export(render_core::render::NodeExportRequest {
         node_id,
         scale,
         format: PNG,
         quality: 100,
         contents_only: true,
-    });
+    })
+}
+
+/// The PNG bytes and the nodes drawn without their program effects.
+fn finish_png(
+    state: &mut RenderState,
+    id: render_core::render::ExportRequestId,
+) -> (Vec<u8>, Vec<u32>) {
+    use render_core::render::{ExportOutcome, ExportStatus, InstantClock};
     let clock = InstantClock::default();
     for _ in 0..1000 {
         match state.export_status(id) {
@@ -1059,7 +1075,9 @@ fn export_png(state: &mut RenderState, node_id: u32, scale: f32) -> Vec<u8> {
                 state.export_step(f64::INFINITY, &clock);
             }
             _ => match state.take_export_outcome(id).expect("outcome") {
-                ExportOutcome::Completed(artifact) => return artifact.bytes,
+                ExportOutcome::Completed(artifact) => {
+                    return (artifact.bytes.clone(), artifact.effects_omitted.clone())
+                }
                 other => panic!("expected a completed export, got {other:?}"),
             },
         }
@@ -1195,4 +1213,105 @@ fn pdf_rgba(bytes: &[u8]) -> (i32, i32, Vec<u8>) {
         &settings,
     );
     decode_rgba(&pixmap.into_png().expect("png"))
+}
+
+/// The live fill program redefined as opaque green.
+fn redefine_time_fill_green(state: &mut RenderState) {
+    assert_eq!(
+        state.register_program(&definition(TIME_FILL, 0, FLOOD_SRC, 0.0)),
+        REGISTER_PROGRAM_OK
+    );
+}
+
+#[test]
+fn a_raster_export_draws_the_definitions_it_was_accepted_with() {
+    let (mut reference, _) = scene(&export_scene());
+    let expected = export_png(&mut reference, 1, 1.0);
+
+    let (mut state, _) = scene(&export_scene());
+    let id = begin_png(&mut state, 1, 1.0);
+    // One step of no budget: the job is under way, nothing painted yet.
+    state.export_step(0.0, &render_core::render::InstantClock::default());
+    redefine_time_fill_green(&mut state);
+    let (bytes, omitted) = finish_png(&mut state, id);
+    assert!(
+        bytes == expected,
+        "a definition registered mid-export does not reach it"
+    );
+    assert!(omitted.is_empty());
+    // The next export draws the new definition.
+    let after = decode_rgba(&export_png(&mut state, 1, 1.0));
+    assert_rgb_near(at(&after, 90, 90), [0, 255, 0], 2, "the new definition");
+}
+
+#[test]
+fn a_pdf_export_draws_the_definitions_it_was_accepted_with() {
+    use render_core::render::InstantClock;
+    let (mut state, _) = scene(&export_scene());
+    let id = state.begin_node_pdf_export(1, true);
+    state.export_step(0.0, &InstantClock::default());
+    redefine_time_fill_green(&mut state);
+    let mut outcome = None;
+    for _ in 0..64 {
+        state.export_step(f64::INFINITY, &InstantClock::default());
+        if let Some(done) = state.take_pdf_export_outcome(id) {
+            outcome = Some(done);
+            break;
+        }
+    }
+    let (bytes, _) = outcome.expect("terminal outcome").expect("pdf export");
+    let image = pdf_rgba(&bytes);
+    assert_rgb_near(at(&image, 90, 90), [0, 0, 0], 8, "the accepted definition");
+}
+
+/// A node with no height under a flood effect (bleed 10): its content has no
+/// extent to bake, so the effect cannot draw.
+fn unbakeable_scene() -> Vec<Node> {
+    vec![
+        frame(1, (0.0, 0.0, 400.0, 400.0)),
+        rect(2, (40.0, 40.0, 100.0, 100.0), BLUE).child_of(1),
+        rect(6, (240.0, 240.0, 100.0, 0.0), BLUE)
+            .with_effect(FLOOD)
+            .child_of(1),
+        // The same inside a shadowed parent: the parent's island would be
+        // baked without the child's effect.
+        rect(7, (40.0, 240.0, 100.0, 100.0), BLUE)
+            .with_shadow(4.0, 4.0)
+            .child_of(1),
+        rect(8, (10.0, 10.0, 50.0, 0.0), RED)
+            .with_effect(FLOOD)
+            .child_of(7),
+    ]
+}
+
+#[test]
+fn a_raster_export_reports_an_effect_it_could_not_draw() {
+    let (mut state, _) = scene(&unbakeable_scene());
+    let id = begin_png(&mut state, 1, 1.0);
+    let (_, omitted) = finish_png(&mut state, id);
+    assert_eq!(omitted, vec![6, 8], "in paint order");
+}
+
+#[test]
+fn a_pdf_island_whose_effect_could_not_draw_is_reported_failed() {
+    use render_core::export::pdf::DegradationCode;
+    let (mut state, _) = scene(&unbakeable_scene());
+    let (_, report) = state.export_node_pdf(1, true).expect("pdf export");
+    let has = |node: u32, code: DegradationCode| {
+        report
+            .degradations
+            .iter()
+            .any(|d| d.node == node && d.code == code)
+    };
+    // 6 is its own island; 7's island holds 8, whose effect could not draw.
+    for node in [6, 7] {
+        assert!(
+            has(node, DegradationCode::EffectRasterizationFailed),
+            "node {node}: the failure is reported: {report:?}"
+        );
+        assert!(
+            !has(node, DegradationCode::EffectRasterized),
+            "node {node}: never claimed rasterized: {report:?}"
+        );
+    }
 }

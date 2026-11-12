@@ -60,6 +60,9 @@ pub(super) struct AcceptedExport {
     pub modifiers: Modifiers,
     /// Text-layout working memory the job may admit (`export_text_working_bytes`).
     pub text_working_bytes: usize,
+    /// The program definitions registered when the export was accepted: what
+    /// it draws however long it waits or runs (`ProgramStore::pinned`).
+    pub programs: crate::render::programs::ProgramStore,
 }
 
 impl AcceptedExport {
@@ -70,6 +73,7 @@ impl AcceptedExport {
             pin,
             modifiers,
             text_working_bytes: DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+            programs: crate::render::programs::ProgramStore::default(),
         }
     }
 }
