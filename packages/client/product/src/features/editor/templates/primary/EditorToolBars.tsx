@@ -18,7 +18,6 @@ import {
   PencilTool,
   TextTool,
   CommentTool,
-  ComponentsTool,
   AiTool,
 } from '@/features/editor/ui/toolbar/tools';
 import {
@@ -116,7 +115,6 @@ export function EditorToolBars({
           <TextTool />
           <Toolbar.Separator />
           <CommentTool />
-          <ComponentsTool />
         </Toolbar.Bar>
       </ReactProfilerBoundary>
       {aiAvailable ? (
