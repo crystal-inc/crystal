@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen } from '@testing-library/react';
+import type { ProgramInputSpec, ProgramInputValue } from '@repo/paint';
+import { MIXED } from '@/features/editor/core/utils/mixed';
+import { ProgramInputs } from '@/features/editor/ui/properties/inputs/ProgramInputs';
+import { renderWithDoc } from '../../../../_test-utils';
+
+afterEach(cleanup);
+
+type Values = Record<string, ProgramInputValue | typeof MIXED>;
+
+function numberSpec(extra: Partial<ProgramInputSpec> = {}): ProgramInputSpec {
+  return {
+    name: 'amount',
+    label: 'Amount',
+    type: 'number',
+    min: 0,
+    max: 100,
+    step: 1,
+    default: 10,
+    ...extra,
+  };
+}
+
+async function show(specs: ProgramInputSpec[], values: Values) {
+  const onChange = vi.fn();
+  const result = await renderWithDoc(
+    <ProgramInputs specs={specs} values={values} onChange={onChange} />,
+  );
+  return { ...result, onChange };
+}
+
+describe('ProgramInputs', () => {
+  it('clamps a typed number to the spec range and shows its unit', async () => {
+    const spec = numberSpec({ unit: 'px' });
+    const { user, onChange } = await show([spec], { amount: 10 });
+    expect(screen.getByText('px')).toBeTruthy();
+    const input = screen.getByLabelText('Amount');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '250{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(spec, 100);
+  });
+
+  it('shows Mixed for a mixed number', async () => {
+    await show([numberSpec()], { amount: MIXED });
+    expect(screen.getByPlaceholderText('Mixed')).toBeTruthy();
+  });
+
+  it('emits a boolean from a toggle and shows mixed state', async () => {
+    const spec: ProgramInputSpec = {
+      name: 'on',
+      label: 'Enabled',
+      type: 'toggle',
+      default: false,
+    };
+    const { user, onChange } = await show([spec], { on: false });
+    await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));
+    expect(onChange).toHaveBeenCalledWith(spec, true);
+    cleanup();
+    await show([spec], { on: MIXED });
+    expect(
+      screen
+        .getByRole('checkbox', { name: 'Enabled' })
+        .getAttribute('aria-checked'),
+    ).toBe('mixed');
+  });
+
+  it('renders three options as a segmented control and six as a select', async () => {
+    const opts = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ label: `Opt ${i}`, value: i }));
+    const three: ProgramInputSpec = {
+      name: 'mode',
+      label: 'Mode',
+      type: 'choice',
+      options: opts(3),
+      default: 0,
+    };
+    const { user, onChange } = await show([three], { mode: 0 });
+    await user.click(screen.getByRole('button', { name: 'Opt 2' }));
+    expect(onChange).toHaveBeenCalledWith(three, 2);
+    cleanup();
+    const six: ProgramInputSpec = { ...three, options: opts(6) };
+    const second = await show([six], { mode: 0 });
+    expect(screen.queryByRole('button', { name: 'Opt 2' })).toBeNull();
+    await second.user.click(screen.getByRole('combobox', { name: 'Mode' }));
+    await second.user.click(screen.getByRole('option', { name: 'Opt 4' }));
+    expect(second.onChange).toHaveBeenCalledWith(six, 4);
+  });
+
+  it('shows an empty select with a Mixed placeholder', async () => {
+    const options = Array.from({ length: 6 }, (_, i) => ({
+      label: `Opt ${i}`,
+      value: i,
+    }));
+    await show(
+      [{ name: 'm', label: 'Mode', type: 'choice', options, default: 0 }],
+      {
+        m: MIXED,
+      },
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Mode' }).textContent,
+    ).toContain('Mixed');
+  });
+
+  it('edits a point as X and Y percent of a 0..1 value', async () => {
+    const spec: ProgramInputSpec = {
+      name: 'center',
+      label: 'Center',
+      type: 'point',
+      default: [0.5, 0.5],
+    };
+    const { user, onChange } = await show([spec], { center: [0.2, 0.8] });
+    const x = screen.getByLabelText('X');
+    const y = screen.getByLabelText('Y');
+    expect((y as HTMLInputElement).value).toBe('80');
+    await user.click(x);
+    await user.clear(x);
+    await user.type(x, '50{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith(spec, [0.5, 0.8]);
+  });
+
+  it('emits straight RGBA 0..1 from a color input', async () => {
+    const spec: ProgramInputSpec = {
+      name: 'tint',
+      label: 'Tint',
+      type: 'color',
+      default: [1, 0, 0, 1],
+    };
+    const { user, onChange } = await show([spec], { tint: [1, 0, 0, 1] });
+    const hex = screen.getByRole('textbox', { name: 'Hex color: Tint' });
+    await user.click(hex);
+    await user.clear(hex);
+    await user.type(hex, '#0000ff{Enter}');
+    const [, value] = onChange.mock.calls.at(-1)!;
+    expect(value.map((c: number) => Math.round(c * 100) / 100)).toEqual([
+      0, 0, 1, 1,
+    ]);
+  });
+
+  it('renders a group heading once before its first input', async () => {
+    const specs = [
+      numberSpec({ name: 'a', label: 'A', group: 'Motion' }),
+      numberSpec({ name: 'b', label: 'B', group: 'Motion' }),
+      numberSpec({ name: 'c', label: 'C' }),
+    ];
+    await show(specs, { a: 1, b: 2, c: 3 });
+    expect(screen.getAllByText('Motion')).toHaveLength(1);
+  });
+
+  it('exposes the description as the accessible description', async () => {
+    const spec = numberSpec({ description: 'How strong the effect is' });
+    await show([spec], { amount: 5 });
+    const group = screen.getByRole('group');
+    const ids = group.getAttribute('aria-describedby')?.split(' ') ?? [];
+    expect(
+      ids.map((id) => document.getElementById(id)?.textContent).join(' '),
+    ).toBe('How strong the effect is');
+  });
+});

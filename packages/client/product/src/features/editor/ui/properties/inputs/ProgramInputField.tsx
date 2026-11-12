@@ -1,0 +1,238 @@
+import { useId, type ReactNode } from 'react';
+import {
+  writeProgramInput,
+  type ProgramInputSpec,
+  type ProgramInputValue,
+  type RGBA,
+} from '@repo/paint';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { Select } from '@repo/ui-kit/inputs/Select';
+import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
+import { Toggle } from '@repo/ui-kit/inputs/Toggle';
+import { MIXED } from '@/features/editor/core/utils/mixed';
+import { Properties } from '../index';
+import { ColorInput } from './ColorInput';
+import { PropertyInput } from './PropertyInput';
+
+/** A choice with at most this many options reads as a segmented control; more become a select. */
+const SEGMENTED_CHOICE_MAX = 4;
+const MAX_SHOWN_DECIMALS = 4;
+
+export interface ProgramInputFieldProps {
+  spec: ProgramInputSpec;
+  value: ProgramInputValue | typeof MIXED;
+  /** Receives the value already clamped to the spec. */
+  onChange(spec: ProgramInputSpec, value: ProgramInputValue): void;
+  disabled?: boolean;
+}
+
+function decimalsOf(...values: readonly (number | undefined)[]): number {
+  let decimals = 0;
+  for (const value of values) {
+    if (value === undefined || !Number.isFinite(value)) continue;
+    const text = String(value);
+    const point = text.indexOf('.');
+    if (point >= 0) decimals = Math.max(decimals, text.length - point - 1);
+  }
+  return Math.min(decimals, MAX_SHOWN_DECIMALS);
+}
+
+function toRgba(value: readonly number[]): RGBA {
+  return {
+    r: value[0] ?? 0,
+    g: value[1] ?? 0,
+    b: value[2] ?? 0,
+    a: value[3] ?? 1,
+  };
+}
+
+/**
+ * One program input spec as one property control. Presentational: the caller
+ * owns where the value is stored. Every emitted value is clamped by
+ * `writeProgramInput`, so a typed 250 on a 0..100 number arrives as 100.
+ */
+export function ProgramInputField({
+  spec,
+  value,
+  onChange,
+  disabled,
+}: ProgramInputFieldProps) {
+  const descriptionId = useId();
+  const mixed = value === MIXED;
+  const emit = (next: ProgramInputValue) =>
+    onChange(spec, writeProgramInput(spec, next));
+
+  return (
+    // The controls inside carry the accessible name; the wrapper only carries the description.
+    <div
+      role='group'
+      aria-describedby={spec.description ? descriptionId : undefined}
+    >
+      {spec.description ? (
+        <span id={descriptionId} className='sr-only'>
+          {spec.description}
+        </span>
+      ) : null}
+      {renderControl(spec, mixed ? null : value, emit, disabled === true)}
+    </div>
+  );
+}
+
+function renderControl(
+  spec: ProgramInputSpec,
+  value: ProgramInputValue | null,
+  emit: (next: ProgramInputValue) => void,
+  disabled: boolean,
+): ReactNode {
+  const mixed = value === null;
+  switch (spec.type) {
+    case 'number':
+      return (
+        <Properties.Field>
+          <PropertyInput
+            label={
+              <span className='max-w-28 truncate' title={spec.label}>
+                {spec.label}
+              </span>
+            }
+            ariaLabel={spec.label}
+            value={typeof value === 'number' ? value : (spec.default as number)}
+            mixed={mixed}
+            onChange={emit}
+            suffix={spec.unit || undefined}
+            min={spec.min}
+            max={spec.max}
+            step={spec.step}
+            precision={decimalsOf(
+              spec.step,
+              typeof value === 'number' ? value : undefined,
+            )}
+            readOnly={disabled}
+          />
+        </Properties.Field>
+      );
+    case 'point': {
+      const point = Array.isArray(value)
+        ? (value as readonly number[])
+        : [0, 0];
+      const axis = (index: 0 | 1, name: string) => (
+        <PropertyInput
+          label={name}
+          ariaLabel={name}
+          value={Math.round((point[index] ?? 0) * 1000) / 10}
+          mixed={mixed}
+          suffix='%'
+          min={0}
+          max={100}
+          step={1}
+          precision={decimalsOf(Math.round((point[index] ?? 0) * 1000) / 10)}
+          readOnly={disabled}
+          onChange={(percent) => {
+            const next: [number, number] = [point[0] ?? 0, point[1] ?? 0];
+            next[index] = percent / 100;
+            emit(next);
+          }}
+        />
+      );
+      return (
+        <ProgramInputRow name={spec.label}>
+          <div className='flex min-w-0 flex-1 gap-1.5'>
+            {axis(0, 'X')}
+            {axis(1, 'Y')}
+          </div>
+        </ProgramInputRow>
+      );
+    }
+    case 'color': {
+      const rgba = toRgba(
+        Array.isArray(value)
+          ? (value as readonly number[])
+          : (spec.default as readonly number[]),
+      );
+      return (
+        <ProgramInputRow name={spec.label}>
+          <InputRow>
+            <ColorInput
+              paint={{ type: 'solid', color: rgba }}
+              opacity={1}
+              ariaLabel={spec.label}
+              onPaintChange={(paint) => {
+                if (paint.type !== 'solid') return;
+                const { r, g, b, a } = paint.color;
+                emit([r, g, b, a]);
+              }}
+            />
+            {mixed ? (
+              <span className='text-foreground-muted'>Mixed</span>
+            ) : null}
+          </InputRow>
+        </ProgramInputRow>
+      );
+    }
+    case 'toggle':
+      return (
+        <ProgramInputRow name={spec.label}>
+          <Toggle
+            aria-label={spec.label}
+            checked={value === true}
+            mixed={mixed}
+            disabled={disabled}
+            onChange={emit}
+          />
+        </ProgramInputRow>
+      );
+    case 'choice': {
+      const options = spec.options ?? [];
+      return (
+        <ProgramInputRow name={spec.label}>
+          {options.length <= SEGMENTED_CHOICE_MAX ? (
+            <SegmentedControl
+              value={typeof value === 'number' ? String(value) : null}
+              onChange={(next) => emit(Number(next))}
+              options={options.map((option) => ({
+                value: String(option.value),
+                content: option.label,
+                disabled,
+              }))}
+              className='min-w-0 flex-1'
+            />
+          ) : (
+            <Select
+              aria-label={spec.label}
+              value={typeof value === 'number' ? String(value) : ''}
+              placeholder={mixed ? 'Mixed' : undefined}
+              disabled={disabled}
+              onChange={(next) => emit(Number(next))}
+              options={options.map((option) => ({
+                value: String(option.value),
+                label: option.label,
+              }))}
+              className='min-w-0 flex-1'
+            />
+          )}
+        </ProgramInputRow>
+      );
+    }
+  }
+}
+
+function ProgramInputRow({
+  name,
+  children,
+}: {
+  name: string;
+  children: ReactNode;
+}) {
+  return (
+    <Properties.Field>
+      <div className='flex min-w-0 items-center gap-1.5'>
+        <Properties.Label className='w-20 shrink-0 truncate'>
+          {name}
+        </Properties.Label>
+        <div className='flex min-w-0 flex-1 items-center justify-end'>
+          {children}
+        </div>
+      </div>
+    </Properties.Field>
+  );
+}
