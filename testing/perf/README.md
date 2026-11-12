@@ -5,7 +5,7 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> The editor boots, its frames are steppable and counted, eleven committed
+> The editor boots, its frames are steppable and counted, thirteen committed
 > scenario scripts drive real input through it, and `runScenario` loads a
 > scene, runs a script, and turns the result into `PerfResult[]` — one record
 > per (phase, metric). Two classes of CI check ride on that: **scaling gates**
@@ -296,7 +296,7 @@ collateral diff this rule (see `SCRIPT_LABELS`'s doc comment) exists to avoid.
 ## Counter collection: `runScenario`
 
 `src/metrics/result.ts` defines the closed v1 metric set — `PERF_METRICS`, a
-fixed array of 17 identifiers, each tagged with its unit (`'count'` or
+fixed array of 20 identifiers, each tagged with its unit (`'count'` or
 `'bytes'`; nothing in this set is a duration — see "Why counters, not
 timings" above) — and the `PerfResult` record shape: one
 `{ target, scene, script, phase, metric, label, value, unit, lowerIsBetter }`
@@ -409,11 +409,11 @@ implying coverage this harness does not have. So `PerfResult` is a
 discriminated union: `MeasuredPerfResult` (`value: number`, `unavailable:
 false`) or `UnavailablePerfResult` (`value: null`, `unavailable: true`,
 `reason: string`). `collect.ts`'s `UNAVAILABLE_METRICS` map is the single
-source for which of the 16 metrics fall in the second bucket and why — the
+source for which of the metrics fall in the second bucket and why — the
 result-building loop reads it, and `collect.test.ts`'s
-`'marks exactly the four undrainable metrics as unavailable…'` test asserts
-the emitted set matches it exactly, so a fifth metric going dark (or one of
-these four becoming readable) has to fail that test before it can pass
+`'marks exactly the undrainable metrics as unavailable…'` test asserts
+the emitted set matches it exactly, so another metric going dark (or one of
+these becoming readable) has to fail that test before it can pass
 silently.
 
 Both fields being REQUIRED (never omitted, never optional) rather than an
@@ -444,12 +444,38 @@ Closing either gap is a `@repo/renderer` change (a getter that exposes the
 already-computed last-frame counters, mirroring `setFrameMetricsSink`'s
 shape), not something reachable from outside the package.
 
+`programLiveVisible` / `programEffectBakes` are unavailable for a third reason:
+they are render-core's own frame counters, reached only through
+`RenderCoreHost.readFrameMetrics`, and no render-core runs behind the recording
+host. Closing this one needs a real render-core, not a renderer getter.
+
 `deltaRecords` has no such gap: `recordingHost.ts` reads it straight out of
 the delta header's `count` u32 (byte offset 6, alongside the `flags` u16 at
 offset 10 `bulkCalls` already reads) — the same bytes `applyDeltas` already
 receives. Verified against a real load: loading `mixed-1506` reports a bulk
 delta of exactly `1506` records; adding one node afterward reports exactly
 `1` incremental record.
+
+### Live programs — what the harness can and cannot see
+
+`live-programs.json` idles 120 frames over `programs-51`
+(`buildProgramBenchScene` from `@repo/product/bench/programs`: 50 rects whose
+fill reads `time`, one rect with a `time`-reading program effect, all inside the
+1200 × 800 viewport). A scene builder receives the generation document's
+`ProgramRegistry` beside its graph, and `loadScene` upserts the scene's
+definitions into the booted document before any node.
+
+The recording host implements `registerProgram` / `unregisterProgram` and counts
+calls, the distinct wire ids they carry (the payload's leading u32) and
+unregistrations; `hostProgramRegistrations` publishes the first.
+`livePrograms.test.ts` pins that each definition is registered exactly once at
+load, that 120 idle frames push none again, and — the limit — that the loop
+SLEEPS through those frames: a visible live program keeps render-core busy by
+returning nonzero from `render`, and the recording host's `render` returns 0,
+so the live re-render path is never exercised here. Program usages inside the
+scene delta (paint type 7, effect type 5) are not decoded; that would be a
+second delta reader in this package. Repaint cost needs the in-editor
+Performance tab.
 
 ### The modifier channel — what a live gesture actually sends
 

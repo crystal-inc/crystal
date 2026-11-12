@@ -50,6 +50,18 @@ export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
       "An external drain would steal the engine's signal rather than provide " +
       'an independent read.',
   ],
+  [
+    'programLiveVisible',
+    'Counted by render-core and read through RenderCoreHost.readFrameMetrics. No ' +
+      'render-core runs in this harness: the recording host implements no ' +
+      'readFrameMetrics, and its render() always returns 0, so the live re-render ' +
+      'loop a visible program drives never runs here either.',
+  ],
+  [
+    'programEffectBakes',
+    'Same source as programLiveVisible — a render-core frame counter reached only ' +
+      'through readFrameMetrics, which the recording host does not implement.',
+  ],
 ]);
 
 /** Fixed viewport every scenario boots against; committed scripts assume `1200 × 800`. */
@@ -68,6 +80,7 @@ interface HostCountsSnapshot {
   renderCalls: number;
   modifierPushes: number;
   modifierIds: number;
+  programRegistrations: number;
 }
 
 function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
@@ -81,6 +94,7 @@ function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
     renderCalls: c.renderCalls,
     modifierPushes: c.modifierPushes,
     modifierIds: c.modifierIds,
+    programRegistrations: c.programRegistrations,
   };
 }
 
@@ -118,7 +132,7 @@ function withFrameTally(booted: BootedEditor): {
  * `PerfResult` per (phase, metric). Counters are snapshotted before/after EACH step (not the
  * whole script) so two steps sharing a phase combine into one record; an unsupported step
  * contributes nothing, and a phase named only by such a step is absent from the result rather
- * than reported as zero. The four `UNAVAILABLE_METRICS` are emitted as `UnavailablePerfResult`
+ * than reported as zero. The `UNAVAILABLE_METRICS` are emitted as `UnavailablePerfResult`
  * (`value: null`) instead of a measured `0`, which a comparator would otherwise read as
  * "genuinely untouched" forever — see that map for why each is unreadable.
  *
@@ -179,6 +193,8 @@ export async function runScenario(opts: {
     totals.hostRenderCalls += after.renderCalls - before.renderCalls;
     totals.hostModifierPushes += after.modifierPushes - before.modifierPushes;
     totals.hostModifierIds += after.modifierIds - before.modifierIds;
+    totals.hostProgramRegistrations +=
+      after.programRegistrations - before.programRegistrations;
     totals.framesRendered += after.renderCalls - before.renderCalls;
     totals.framesSignalled += frames;
   }

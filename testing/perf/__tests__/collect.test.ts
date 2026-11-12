@@ -14,6 +14,8 @@ const EXPECTED_UNAVAILABLE_METRICS: readonly PerfMetric[] = [
   'geometryPasses',
   'dirtyNodes',
   'dirtyTouches',
+  'programLiveVisible',
+  'programEffectBakes',
 ];
 
 describe('runScenario', () => {
@@ -70,7 +72,7 @@ describe('runScenario', () => {
     }
   });
 
-  it('marks exactly the four undrainable metrics as unavailable — never a measured zero, always with a reason', async () => {
+  it('marks exactly the undrainable metrics as unavailable — never a measured zero, always with a reason', async () => {
     const results = await runScenario({
       scene: 'mixed-1506',
       script: {
