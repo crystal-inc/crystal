@@ -13,6 +13,7 @@ export const DETACHED_RENDERER_COMMANDS = Object.freeze({
   destroySession: 'detached_renderer_destroy_session',
   registerFont: 'detached_renderer_register_font',
   registerAssetRgba: 'detached_renderer_register_asset_rgba',
+  registerProgram: 'detached_renderer_register_program',
   sealResources: 'detached_renderer_seal_resources',
   resizeSurface: 'detached_renderer_resize_surface',
   setViewport: 'detached_renderer_set_viewport',
@@ -535,6 +536,18 @@ export function packRegisterAssetRgba(input: {
   packed.view.setUint32(12, input.width, true);
   packed.view.setUint32(16, input.height, true);
   return packed.bytes;
+}
+
+/**
+ * A program-definition registration payload (the programs contract's byte
+ * layout, `encodeProgramDefinition`) behind the session header.
+ */
+export function packRegisterProgram(
+  sessionId: string,
+  definition: Uint8Array,
+): Uint8Array {
+  if (definition.byteLength < 4) invalidPayload();
+  return allocateWithSession(sessionId, 8, definition).bytes;
 }
 
 export function packApplyDeltas(

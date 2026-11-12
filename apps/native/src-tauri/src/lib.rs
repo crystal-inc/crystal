@@ -830,6 +830,7 @@ pub fn run() {
             detached_renderer::detached_renderer_destroy_session,
             detached_renderer::detached_renderer_register_font,
             detached_renderer::detached_renderer_register_asset_rgba,
+            detached_renderer::detached_renderer_register_program,
             detached_renderer::detached_renderer_seal_resources,
             detached_renderer::detached_renderer_resize_surface,
             detached_renderer::detached_renderer_set_viewport,

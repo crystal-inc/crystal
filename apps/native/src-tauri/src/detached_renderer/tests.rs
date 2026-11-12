@@ -1,4 +1,5 @@
 use super::registry::{
+    MAX_PROGRAM_DEFINITION_BYTES,
     DetachedHost, DetachedHostCancellation, DetachedRenderSessionRegistry, SessionPhase,
     ShutdownCoordinatorPhase, BACKGROUND_UNREADY, CANCELLED, HOST_DEAD, INVALID_PAYLOAD, LIMIT,
     RESOURCE_BUSY, SESSION_CAP, SHUTDOWN, UNKNOWN_SESSION,
@@ -97,6 +98,7 @@ struct FakeHost {
     calls: Arc<AtomicUsize>,
     registrations: Arc<AtomicUsize>,
     font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
+    program_registrations: Arc<Mutex<Vec<Vec<u8>>>>,
     registration_gate: Option<Arc<Gate>>,
     fail_registration: Arc<AtomicBool>,
     panic_registration_before: Arc<AtomicBool>,
@@ -156,6 +158,17 @@ impl DetachedHost for FakeHost {
     ) -> Result<(), String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.registrations.fetch_add(1, Ordering::SeqCst);
+        if self.fail_registration.load(Ordering::SeqCst) {
+            Err(HOST_DEAD.to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn register_program(&self, bytes: Vec<u8>) -> Result<(), String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.registrations.fetch_add(1, Ordering::SeqCst);
+        lock(&self.program_registrations).push(bytes);
         if self.fail_registration.load(Ordering::SeqCst) {
             Err(HOST_DEAD.to_owned())
         } else {
@@ -234,14 +247,14 @@ impl DetachedHost for FakeHost {
         _contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]) })
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new() })
     }
 
     fn export_selection(
         &self, _node_ids: Vec<u32>, _scale: f32, _format: u32, _quality: u32, _contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]) })
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new() })
     }
 
     fn shutdown(&mut self) {
@@ -260,6 +273,7 @@ struct FakeFacts {
     calls: Arc<AtomicUsize>,
     registrations: Arc<AtomicUsize>,
     font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
+    program_registrations: Arc<Mutex<Vec<Vec<u8>>>>,
     shutdowns: Arc<AtomicUsize>,
     barriers: Arc<AtomicUsize>,
     events: Arc<Mutex<Vec<String>>>,
@@ -294,6 +308,7 @@ impl FakeFacts {
             calls: Arc::clone(&self.calls),
             registrations: Arc::clone(&self.registrations),
             font_registrations: Arc::clone(&self.font_registrations),
+            program_registrations: Arc::clone(&self.program_registrations),
             registration_gate: lock(&self.registration_gate).clone(),
             fail_registration: Arc::clone(&self.fail_registration),
             panic_registration_before: Arc::clone(&self.panic_registration_before),
@@ -1698,4 +1713,116 @@ mod metal {
             assert!(registry.destroy_session(extra_id).unwrap());
         }
     }
+}
+
+/// A minimal well-formed program-definition payload (the programs contract's
+/// byte layout): `wire_id`, a fill, no pass, no bleed, `source`, no inputs.
+fn program_definition(wire_id: u32, source: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&wire_id.to_le_bytes());
+    bytes.extend_from_slice(&[0, 0, 0, 0]);
+    bytes.extend_from_slice(&0f32.to_le_bytes());
+    bytes.extend_from_slice(&(source.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(source.as_bytes());
+    bytes.extend_from_slice(&0u16.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn program_registration_forwards_the_definition_before_the_seal() {
+    let fixture = wire_fixture();
+    let payload = hex_bytes(
+        fixture["binary"]["registerProgram"]["payloadHex"]
+            .as_str()
+            .unwrap(),
+    );
+    let shared = super::wire::parse_register_program(&payload).unwrap();
+    assert_eq!(shared.0, 0x0102_0304_0506_0708);
+    let facts = Arc::new(FakeFacts::default());
+    let registry = registry(Arc::clone(&facts));
+    let id = registry.create_session().unwrap();
+    let definition = program_definition(7, "half4 main(float2 p) { return half4(1); }");
+    let (prepared, bytes) = registry
+        .prepare_program_registration(id, &definition)
+        .unwrap();
+    registry
+        .finish_program_registration(prepared, bytes)
+        .unwrap();
+    assert_eq!(lock(&facts.program_registrations).as_slice(), &[definition]);
+    {
+        let session = registry.session(id).unwrap();
+        assert_eq!(lock(&session.state).entry_count, 1);
+    }
+    registry
+        .register_program(id, shared.1)
+        .expect_err("the fixture names wire id 7 again");
+    registry.seal_resources(id).unwrap();
+    assert_eq!(
+        registry
+            .register_program(id, &program_definition(8, "x"))
+            .unwrap_err(),
+        INVALID_PAYLOAD
+    );
+}
+
+#[test]
+fn program_registration_refuses_malformed_duplicate_and_oversized_without_host_work() {
+    let facts = Arc::new(FakeFacts::default());
+    let registry = registry(Arc::clone(&facts));
+    let id = registry.create_session().unwrap();
+    registry
+        .register_program(id, &program_definition(1, "a"))
+        .unwrap();
+    let before = facts.calls.load(Ordering::SeqCst);
+    // Same wire id twice in one session.
+    assert_eq!(
+        registry
+            .register_program(id, &program_definition(1, "b"))
+            .unwrap_err(),
+        LIMIT
+    );
+    // Not the contract's shape: truncated, trailing byte, unknown role.
+    let mut trailing = program_definition(2, "a");
+    trailing.push(0);
+    let mut role = program_definition(3, "a");
+    role[4] = 9;
+    for malformed in [vec![1, 0, 0], trailing, role] {
+        assert_eq!(
+            registry.register_program(id, &malformed).unwrap_err(),
+            INVALID_PAYLOAD
+        );
+    }
+    let oversized = program_definition(4, &"a".repeat(MAX_PROGRAM_DEFINITION_BYTES));
+    assert_eq!(
+        registry.register_program(id, &oversized).unwrap_err(),
+        LIMIT
+    );
+    assert_eq!(facts.calls.load(Ordering::SeqCst), before);
+    let session = registry.session(id).unwrap();
+    assert_eq!(lock(&session.state).entry_count, 1);
+}
+
+#[test]
+fn program_host_failure_rolls_back_and_terminalizes() {
+    let facts = Arc::new(FakeFacts::default());
+    facts.fail_registration.store(true, Ordering::SeqCst);
+    let registry = registry(Arc::clone(&facts));
+    let id = registry.create_session().unwrap();
+    assert_eq!(
+        registry
+            .register_program(id, &program_definition(1, "a"))
+            .unwrap_err(),
+        HOST_DEAD
+    );
+    let session = registry.session(id).unwrap();
+    let state = lock(&session.state);
+    assert_eq!(state.phase, SessionPhase::Closing);
+    assert_eq!(state.entry_count, 0);
+}
+
+fn hex_bytes(value: &str) -> Vec<u8> {
+    (0..value.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&value[at..at + 2], 16).unwrap())
+        .collect()
 }

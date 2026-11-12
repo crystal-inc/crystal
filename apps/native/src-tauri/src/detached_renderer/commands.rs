@@ -4,7 +4,8 @@ use tauri::State;
 
 use super::registry::INVALID_PAYLOAD;
 use super::wire::{
-    parse_apply_deltas, parse_register_asset_rgba, parse_register_font, parse_session_id,
+    parse_apply_deltas, parse_register_asset_rgba, parse_register_font, parse_register_program,
+    parse_session_id,
 };
 use crate::AppState;
 
@@ -227,6 +228,22 @@ pub(crate) async fn detached_renderer_register_asset_rgba(
     )?;
     tauri::async_runtime::spawn_blocking(move || {
         registry.finish_asset_rgba_registration(prepared, rgba)
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_register_program(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let body = raw_body(&request)?;
+    let (session_id, definition) = parse_register_program(body).map_err(str::to_owned)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let (prepared, bytes) = registry.prepare_program_registration(session_id, definition)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        registry.finish_program_registration(prepared, bytes)
     })
     .await
     .map_err(|_| "detached-renderer: host-dead".to_owned())?

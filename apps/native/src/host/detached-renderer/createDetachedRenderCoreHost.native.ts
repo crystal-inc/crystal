@@ -41,7 +41,14 @@ import {
   type DecodedCandidateResources,
   type DetachedPngComposer,
 } from '@repo/renderer/render-core/browserCandidateRuntime';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import {
+  DeltaSerializerV2,
+  type SerializerPrograms,
+} from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import {
+  createScenePrograms,
+  type ScenePrograms,
+} from '@repo/renderer/render-core/channels/scenePrograms';
 import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
 import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
 import {
@@ -64,6 +71,7 @@ import {
   extractDetachedSessionId,
   packApplyDeltas,
   packRegisterAssetRgba,
+  packRegisterProgram,
   packRegisterFont,
   parseDetachedCreateResponse,
   parseDetachedExportResponse,
@@ -161,6 +169,7 @@ export interface DetachedRenderCoreHostNativeDependencies {
     graph: SceneGraph,
     localScene: unknown,
     textLayoutMetrics: TextLayoutMetricsProvider,
+    programs: SerializerPrograms,
   ) => DetachedSerializer;
   readonly createExportChannel: (
     host: DetachedRenderCoreExport,
@@ -180,7 +189,7 @@ const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
     tauriInvoke(command, args as Parameters<typeof tauriInvoke>[1]),
   createResourceDecoder: () => createCandidateResourceDecoder(),
   createLocalScene: (graph) => new LocalScene(graph),
-  createSerializer: (graph, localScene, textLayoutMetrics) =>
+  createSerializer: (graph, localScene, textLayoutMetrics, programs) =>
     new DeltaSerializerV2(
       graph,
       localScene as LocalScene,
@@ -189,6 +198,8 @@ const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
       undefined,
       () => textLayoutMetrics,
       MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+      undefined,
+      programs,
     ),
   createExportChannel: createDetachedRenderCoreExportChannel,
   createPngComposer: () => createDetachedPngComposer(),
@@ -438,6 +449,8 @@ export function createDetachedRenderCoreHostNative(
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
       let registeredGraph: SceneGraph | null = null;
+      /** The candidate scene's program definitions, registered with this session's host. */
+      let scenePrograms: ScenePrograms | null = null;
       let candidateMetrics: TextLayoutMetricsProvider | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
@@ -457,6 +470,9 @@ export function createDetachedRenderCoreHostNative(
         decoder.dispose();
       };
       const disposeSerializer = (): void => {
+        const ownedPrograms = scenePrograms;
+        scenePrograms = null;
+        ownedPrograms?.dispose();
         if (serializerDisposed || serializer === null) return;
         serializerDisposed = true;
         const ownedSerializer = serializer;
@@ -632,10 +648,15 @@ export function createDetachedRenderCoreHostNative(
               serializer!.resolveFontId(family, weight, italic),
           );
           candidateMetrics = textLayoutMetrics;
+          const nextPrograms = createScenePrograms(
+            input.source.listPrograms(),
+          );
+          scenePrograms = nextPrograms;
           const nextSerializer = dependencies.createSerializer(
             input.graph,
             localScene,
             textLayoutMetrics,
+            nextPrograms.serializer,
           );
           serializer = nextSerializer;
           registeredGraph = input.graph;
@@ -699,6 +720,26 @@ export function createDetachedRenderCoreHostNative(
                 deadline,
               ),
               'RGBA registration',
+            );
+          }
+          tracePhase();
+          traceOperation = 'program-upload';
+          // Before any delta: the snapshot's program usages name these numbers.
+          const programPayloads: Uint8Array[] = [];
+          nextPrograms.registerAll({
+            registerProgram: (bytes) => {
+              programPayloads.push(bytes);
+            },
+          });
+          for (const definition of programPayloads) {
+            validateDetachedUnitResponse(
+              await invokeBounded(
+                DETACHED_RENDERER_COMMANDS.registerProgram,
+                packRegisterProgram(sessionId, definition),
+                input.signal,
+                deadline,
+              ),
+              'program registration',
             );
           }
           tracePhase();

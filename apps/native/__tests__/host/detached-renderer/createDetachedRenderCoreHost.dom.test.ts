@@ -203,6 +203,7 @@ function setup(options: SetupOptions = {}) {
         return { destroyed: true };
       case DETACHED_RENDERER_COMMANDS.registerFont:
       case DETACHED_RENDERER_COMMANDS.registerAssetRgba:
+      case DETACHED_RENDERER_COMMANDS.registerProgram:
       case DETACHED_RENDERER_COMMANDS.sealResources:
       case DETACHED_RENDERER_COMMANDS.resizeSurface:
       case DETACHED_RENDERER_COMMANDS.setViewport:
@@ -544,6 +545,48 @@ describe('createDetachedRenderCoreHostNative', () => {
       DETACHED_RENDERER_COMMANDS.applyDeltas,
       DETACHED_RENDERER_COMMANDS.nodeExportGeometry,
     ]);
+  });
+
+  it('registers the scene program definitions after images and before the seal', async () => {
+    const wave = {
+      id: 'wave',
+      name: 'Wave',
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [],
+    };
+    const fakes = setup({ decoded: WITH_RESOURCES });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...registerInput(),
+      graph: graph(),
+      source: { ...EMPTY_SOURCE, listPrograms: () => [wave] },
+    });
+
+    const commands = fakes.calls
+      .map(([command]) => command)
+      .filter(
+        (command) => command !== DETACHED_RENDERER_COMMANDS.createSession,
+      );
+    expect(commands).toEqual([
+      DETACHED_RENDERER_COMMANDS.registerFont,
+      DETACHED_RENDERER_COMMANDS.registerAssetRgba,
+      DETACHED_RENDERER_COMMANDS.registerProgram,
+      DETACHED_RENDERER_COMMANDS.sealResources,
+    ]);
+    const payload = fakes.calls.find(
+      ([command]) => command === DETACHED_RENDERER_COMMANDS.registerProgram,
+    )![1] as Uint8Array;
+    const view = new DataView(payload.buffer, payload.byteOffset);
+    expect(view.getBigUint64(0, true)).toBe(1n);
+    // The serializer encodes usages against the same definitions and numbers.
+    const programs = vi.mocked(fakes.dependencies.createSerializer!).mock
+      .calls[0]![3];
+    expect(programs.definitions.get('wave')).toEqual(wave);
+    expect(view.getUint32(8, true)).toBe(programs.ids!.existingIdFor('wave'));
+    await session.dispose();
   });
 
   it('seals exactly once for a zero-resource scene before resize and BULK', async () => {
@@ -1328,6 +1371,7 @@ it('reports registration phase timings without font or image contents', async ()
       'serializer-create',
       'font-upload',
       'image-upload',
+      'program-upload',
       'resource-seal',
       'measurement-ready',
     ]);
