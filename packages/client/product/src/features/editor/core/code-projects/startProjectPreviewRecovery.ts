@@ -1,5 +1,6 @@
 import type { AgentSessionModelOption } from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import { getCurrentDoc } from '../engine/currentDoc';
 import type { EditorPane } from '../workspace/EditorSpaceContext';
 import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
@@ -29,10 +30,8 @@ export async function startProjectPreviewRecovery(
   snapshot: CodePreviewSnapshot,
   signal: AbortSignal,
 ): Promise<string | null> {
-  const model = models.find(
-    (candidate) =>
-      candidate.executionLocation === 'device' &&
-      candidate.availability === 'available',
+  const model = modelPickerChoices(models).find(
+    (candidate) => candidate.executionLocation === 'device',
   );
   const admitted = () => {
     if (
