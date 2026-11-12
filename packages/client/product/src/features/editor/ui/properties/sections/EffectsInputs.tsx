@@ -26,6 +26,8 @@ export function EffectsInputs({
     opacitySource,
     updateOpacity,
     colorEditBinding,
+    programEffectsAt,
+    setProgramInput,
   } = useEffects(selection.targets);
   const nodeId = selection.bindingNodeId ?? '';
 
@@ -73,7 +75,10 @@ export function EffectsInputs({
               key={i}
               index={i}
               effect={effect}
-              onInputsChange={(inputs) => updateEffect(i, { inputs })}
+              items={programEffectsAt(i)}
+              onInputChange={(programId, spec, value) =>
+                setProgramInput(i, programId, spec, value)
+              }
               onToggleVisible={() =>
                 updateEffect(i, { visible: !effect.visible })
               }
