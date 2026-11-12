@@ -1,25 +1,41 @@
 import type { ProgramDefinition } from '@repo/paint';
-import type { NativeSceneSnapshotV4 } from '@repo/engine/serialization';
+import {
+  NATIVE_SCENE_RESOURCE_LIMITS,
+  type NativeSceneSnapshotV4,
+} from '@repo/engine/serialization';
 import {
   referencedProgramIds,
   type ProgramRegistry,
 } from '@repo/engine/programs';
 
+export interface LookPrograms {
+  /** The definitions to carry, ordered by id, at most the bundle's program limit. */
+  readonly programs: ProgramDefinition[];
+  /** Defined programs past that limit: not carried, so they render as absent. */
+  readonly omittedIds: string[];
+}
+
 /**
  * The program definitions a snapshot's nodes refer to (`referencedProgramIds`),
  * read from the document's registry and ordered by id. A reference the registry
  * does not hold is skipped: the renderer treats an unresolved program as
- * absent, and the resource collector reports it as a missing resource.
+ * absent, and the resource collector reports it as a missing resource. At most
+ * `NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms` definitions are carried (the
+ * bundle refuses more), as the clipboard capture does; the rest are reported.
  */
 export function collectLookPrograms(
   snapshot: NativeSceneSnapshotV4,
   registry: Pick<ProgramRegistry, 'get'>,
-): ProgramDefinition[] {
+): LookPrograms {
   const ids = referencedProgramIds(snapshot.nodes);
-  const definitions: ProgramDefinition[] = [];
+  const programs: ProgramDefinition[] = [];
+  const omittedIds: string[] = [];
   for (const id of [...ids].sort()) {
     const definition = registry.get(id);
-    if (definition) definitions.push(definition);
+    if (!definition) continue;
+    if (programs.length < NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms)
+      programs.push(definition);
+    else omittedIds.push(id);
   }
-  return definitions;
+  return { programs, omittedIds };
 }

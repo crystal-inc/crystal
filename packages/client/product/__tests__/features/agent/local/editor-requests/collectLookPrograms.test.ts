@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgramDefinition } from '@repo/paint';
+import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { collectLookPrograms } from '../../../../../src/features/agent/local/editor-requests/collectLookPrograms';
 
 const def = (id: string): ProgramDefinition => ({
@@ -10,10 +11,11 @@ const def = (id: string): ProgramDefinition => ({
   inputs: [],
 });
 
+const usage = (programId: string) => ({ type: 'program', programId, inputs: {} });
+
 describe('collectLookPrograms', () => {
   it('returns each referenced definition once, ordered by id, skipping unknown ids', () => {
     const registry = new Map([def('b'), def('a'), def('unused')].map((d) => [d.id, d]));
-    const usage = (programId: string) => ({ type: 'program', programId, inputs: {} });
     const snapshot = {
       nodes: [
         { components: { fills: { fills: [{ paint: usage('b') }] }, effects: { effects: [{ ...usage('a'), visible: true }, { ...usage('gone'), visible: true }] } } },
@@ -21,6 +23,20 @@ describe('collectLookPrograms', () => {
         { components: {} },
       ],
     } as never;
-    expect(collectLookPrograms(snapshot, { get: (id) => registry.get(id) }).map((d) => d.id)).toEqual(['a', 'b']);
+    const result = collectLookPrograms(snapshot, { get: (id) => registry.get(id) });
+    expect(result.programs.map((d) => d.id)).toEqual(['a', 'b']);
+    expect(result.omittedIds).toEqual([]);
+  });
+
+  it('carries at most the resource bundle program limit and reports the rest', () => {
+    const limit = NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms;
+    const ids = Array.from({ length: limit + 2 }, (_, i) => `p${String(i).padStart(4, '0')}`);
+    const registry = new Map(ids.map((id) => [id, def(id)]));
+    const snapshot = {
+      nodes: [{ components: { fills: { fills: ids.map((id) => ({ paint: usage(id) })) } } }],
+    } as never;
+    const result = collectLookPrograms(snapshot, { get: (id) => registry.get(id) });
+    expect(result.programs.map((d) => d.id)).toEqual(ids.slice(0, limit));
+    expect(result.omittedIds).toEqual(ids.slice(limit));
   });
 });
