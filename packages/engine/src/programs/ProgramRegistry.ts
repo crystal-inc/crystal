@@ -15,7 +15,6 @@ import * as Y from 'yjs';
 import { hashCanonicalJsonValue, type CanonicalJsonValue } from '@repo/shared';
 import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
 import { transact } from '../crdt/transact';
-import { jsonEqual } from '../utils/equality';
 
 export interface ProgramRegistry {
   get(id: string): ProgramDefinition | undefined;
@@ -42,11 +41,13 @@ export class ProgramDefinitionError extends Error {
 }
 
 /**
- * The identity of what a program DOES: role, source, pass and inputs — not its
- * id or name — so two definitions that would render alike hash alike.
+ * The identity of what a program DOES: role, source, pass, inputs and bleed —
+ * not its id or name — so two definitions that would render alike hash alike.
+ * `bleed` is in it because it decides how far an effect's output reaches: the
+ * same source with another bleed paints another area.
  */
 export function programSourceHash(
-  def: Pick<ProgramDefinition, 'role' | 'source' | 'pass' | 'inputs'>,
+  def: Pick<ProgramDefinition, 'role' | 'source' | 'pass' | 'inputs' | 'bleed'>,
 ): string {
   const value: Record<string, unknown> = {
     role: def.role,
@@ -54,6 +55,7 @@ export function programSourceHash(
     inputs: def.inputs,
   };
   if (def.pass !== undefined) value.pass = def.pass;
+  if (def.bleed !== undefined) value.bleed = def.bleed;
   return hashCanonicalJsonValue(toPlainJson(value) as CanonicalJsonValue);
 }
 
@@ -150,24 +152,27 @@ export class YjsProgramRegistry implements ProgramRegistry {
     return out;
   }
 
+  /**
+   * A definition is ONE value: an upsert replaces the whole record, so two peers
+   * upserting concurrently converge on one author's definition rather than a
+   * field-wise merge neither wrote (Yjs resolves the two records at the same key
+   * as a unit). Keys a newer writer stored outside the definition carry over.
+   */
   upsert(def: ProgramDefinition): void {
     const fields = programFields(def);
     transact(this.ydoc, this.origin, () => {
       const existing = this.root.get(def.id);
-      if (!(existing instanceof Y.Map)) {
-        const record = new Y.Map<unknown>();
-        for (const field of PROGRAM_FIELDS)
-          if (fields[field] !== undefined) record.set(field, fields[field]);
-        this.root.set(def.id, record);
-        return;
-      }
-      for (const field of PROGRAM_FIELDS) {
-        const next = fields[field];
-        if (next === undefined) {
-          if (existing.has(field)) existing.delete(field);
-        } else if (!jsonEqual(existing.get(field), next))
-          existing.set(field, next);
-      }
+      const record = new Y.Map<unknown>();
+      if (existing instanceof Y.Map)
+        for (const [key, value] of existing.entries())
+          if (
+            !(PROGRAM_FIELDS as readonly string[]).includes(key) &&
+            !(value instanceof Y.AbstractType)
+          )
+            record.set(key, value);
+      for (const field of PROGRAM_FIELDS)
+        if (fields[field] !== undefined) record.set(field, fields[field]);
+      this.root.set(def.id, record);
     });
   }
 

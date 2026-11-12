@@ -259,6 +259,43 @@ describe('programs (compact)', () => {
     await Promise.all([a.destroy(), b.destroy(), seed.destroy()]);
   });
 
+  it('concurrent upserts converge on one author\'s whole definition', async () => {
+    const seed = await WorkspaceTesting.openCompact({
+      workspaceId: 'programs-compact-concurrent',
+    });
+    await flush();
+    seed.compactDocument!.loadAllPages();
+    const bytes = encodeSnapshot(seed.compactDocument!.committed, {
+      clocks: true,
+    });
+    const server = new CompactLoopbackServer({ state: decodeSnapshot(bytes) });
+    const open = () =>
+      WorkspaceTesting.openCompact({
+        workspaceId: 'programs-compact-concurrent',
+        compact: { transport: server, snapshot: bytes },
+      });
+    const a = await open();
+    const b = await open();
+    await a.atomic('Add', () => a.programs.upsert(grain));
+    await flush();
+    expect(b.programs.get('grain')).toEqual(grain);
+
+    // A changes source + inputs, B changes only the source, neither seeing the other.
+    const fromA: ProgramDefinition = { ...grain, source: 'half4 main(float2 p) { return half4(0.2); }', inputs: [] };
+    const fromB: ProgramDefinition = { ...grain, source: 'half4 main(float2 p) { return half4(0.7); }' };
+    const releaseA = a.compactDocument!.holdOutbound();
+    const releaseB = b.compactDocument!.holdOutbound();
+    await a.atomic('Edit', () => a.programs.upsert(fromA));
+    await b.atomic('Edit', () => b.programs.upsert(fromB));
+    releaseA();
+    releaseB();
+    await flush();
+    await flush();
+    expect(a.programs.get('grain')).toEqual(b.programs.get('grain'));
+    expect([fromA, fromB]).toContainEqual(a.programs.get('grain'));
+    await Promise.all([a.destroy(), b.destroy(), seed.destroy()]);
+  });
+
   it('converting a Yjs document carries its programs', async () => {
     const source = await WorkspaceTesting.open({
       workspaceId: 'programs-convert',

@@ -165,6 +165,37 @@ describe.each(backends)('%s program registry', (_name, open) => {
   });
 });
 
+describe('concurrent upserts on the yjs registry', () => {
+  // A changes source + inputs, B (concurrently) changes only source. Whichever
+  // peer Yjs lets win, both must end on exactly one author's whole definition —
+  // never B's source with A's inputs.
+  const a: ProgramDefinition = { ...fill, source: 'half4 main(float2 p) { return half4(0.2); }', inputs: [] };
+  const b: ProgramDefinition = { ...fill, source: 'half4 main(float2 p) { return half4(0.7); }' };
+
+  it.each([
+    [1, 2],
+    [2, 1],
+  ])('converges on one whole definition (client ids %i / %i)', (idA, idB) => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    docA.clientID = idA;
+    docB.clientID = idB;
+    const regA = new YjsProgramRegistry(docA, docA.getMap('programs'), 'origin');
+    const regB = new YjsProgramRegistry(docB, docB.getMap('programs'), 'origin');
+    regA.upsert(fill);
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+    regA.upsert(a);
+    regB.upsert(b);
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA, Y.encodeStateVector(docB)));
+    Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB, Y.encodeStateVector(docA)));
+    const onA = regA.get('p1');
+    expect(onA).toEqual(regB.get('p1'));
+    expect([a, b]).toContainEqual(onA);
+    regA.destroy();
+    regB.destroy();
+  });
+});
+
 describe('programSourceHash', () => {
   it('covers role, source, pass and inputs but not identity or name', () => {
     const base = programSourceHash(fill);
@@ -180,5 +211,11 @@ describe('programSourceHash', () => {
     expect(programSourceHash({ ...fill, inputs: [] })).not.toBe(base);
     expect(programSourceHash({ ...fill, pass: undefined })).not.toBe(base);
     expect(base).toMatch(/^sha256:/);
+  });
+
+  it('covers bleed: the same source reaching further renders differently', () => {
+    expect(programSourceHash({ ...effect, bleed: 64 })).not.toBe(
+      programSourceHash({ ...effect, bleed: 0 }),
+    );
   });
 });
