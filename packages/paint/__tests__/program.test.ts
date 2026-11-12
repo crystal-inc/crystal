@@ -5,6 +5,8 @@ import {
   validateProgramUsage,
   isProgramPaint,
   isProgramEffect,
+  boundProgramCompileMessage,
+  MAX_PROGRAM_COMPILE_MESSAGE_CHARS,
 } from '../src/program';
 import { PROGRAM_LIMITS, type ProgramDefinition, type ProgramInputSpec } from '../src/types/program';
 
@@ -158,5 +160,22 @@ describe('validateProgramUsage', () => {
     expect(validateProgramUsage({ ...paint, inputs: many }, 'paint').ok).toBe(false);
     expect(validateProgramUsage({ ...effect, visible: 'yes' }, 'effect').ok).toBe(false);
     expect(validateProgramUsage({ ...effect, referenceId: 3 }, 'effect').ok).toBe(false);
+  });
+});
+
+describe('boundProgramCompileMessage', () => {
+  it('keeps a short message, trimmed', () => {
+    expect(boundProgramCompileMessage("  error: 1: unknown identifier 'oops'\n")).toBe("error: 1: unknown identifier 'oops'");
+  });
+
+  it('names a generic reason for an empty message', () => {
+    expect(boundProgramCompileMessage('   ')).toBe('render-core refused the definition');
+  });
+
+  it('cuts a long message to the bound, marking the cut', () => {
+    const bounded = boundProgramCompileMessage('x'.repeat(MAX_PROGRAM_COMPILE_MESSAGE_CHARS + 10));
+    expect(bounded).toHaveLength(MAX_PROGRAM_COMPILE_MESSAGE_CHARS);
+    expect(bounded.endsWith('…')).toBe(true);
+    expect(MAX_PROGRAM_COMPILE_MESSAGE_CHARS).toBe(2000);
   });
 });
