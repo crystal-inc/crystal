@@ -148,11 +148,9 @@ pub(super) fn content_draws_live_program(
         })
     };
     let live_effect = |effects: &[Effect]| {
-        effects.iter().any(|e| {
-            e.program
-                .as_ref()
-                .is_some_and(|p| is_live(p.wire_id))
-        })
+        effects
+            .iter()
+            .any(|e| e.program.as_ref().is_some_and(|p| is_live(p.wire_id)))
     };
     live_fill(&shape.fills)
         || shape.instance_overrides.as_ref().is_some_and(|o| {
@@ -423,4 +421,54 @@ pub(super) fn bake_program_effects(
     }
     state.program_effect_frame_bakes = out;
     incomplete
+}
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod extent_tests {
+    use super::super::RenderState;
+    use crate::delta::generated_layout_v2::{
+        DELTA_MAGIC_BYTES, DELTA_V2_VERSION, OP_REMOVE, REMOVE_SIZE,
+    };
+    use crate::render::Viewport;
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ROOT_PARENT;
+
+    /// An incremental delta removing `id`.
+    fn remove(id: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
+        bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&[OP_REMOVE, 0, 0, 0]);
+        bytes.extend_from_slice(&(REMOVE_SIZE as u32).to_le_bytes());
+        bytes.extend_from_slice(&id.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn an_incremental_removal_forgets_the_nodes_measured_extent() {
+        let (ctx, surface) =
+            crate::platform::metal::offscreen_pair(64, 64).expect("real Metal device required");
+        let mut state = RenderState::new(ctx, surface, Viewport::default());
+        for id in [5, 6] {
+            state.pool.upsert(Shape {
+                id,
+                parent: ROOT_PARENT,
+                kind: Kind::Rect,
+                w: 10.0,
+                h: 10.0,
+                ..Default::default()
+            });
+            state
+                .program_effect_extents
+                .insert(id, (0, skia_safe::Rect::from_wh(10.0, 10.0)));
+        }
+        assert_eq!(state.apply_deltas(&remove(5)), 0);
+        assert!(!state.program_effect_extents.contains_key(&5));
+        assert!(
+            state.program_effect_extents.contains_key(&6),
+            "only the removed node"
+        );
+    }
 }
