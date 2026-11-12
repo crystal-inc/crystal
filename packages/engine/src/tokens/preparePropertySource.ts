@@ -17,7 +17,7 @@ import {
   withCornerValue,
   withSideValue,
 } from '@repo/shared';
-import { isRGBA, type Effect, type Paint, type RGBA } from '@repo/paint';
+import { isProgramEffect, isRGBA, type BuiltinEffect, type Paint, type RGBA } from '@repo/paint';
 import type {
   ClearBindingIntent,
   EditIntent,
@@ -987,8 +987,16 @@ function prepareEffect(
     target.effectKey === undefined &&
     target.itemIndex === undefined;
   const index = createsEffect ? currentEffects.length : addressedIndex;
-  const previous: Effect | undefined =
-    currentEffects[index] ??
+  const existingEffect = currentEffects[index];
+  if (existingEffect && isProgramEffect(existingEffect)) {
+    return failure(
+      propertyTarget,
+      'incompatible-target-shape',
+      'Program effects have no built-in properties',
+    );
+  }
+  const previous: BuiltinEffect | undefined =
+    existingEffect ??
     (createsEffect ? { type, radius: 0, visible: true } : undefined);
   if (
     !input.currentNode ||
@@ -1021,7 +1029,9 @@ function prepareEffect(
         effects: createsEffect
           ? [...currentEffects, previous]
           : currentEffects.map((effect, i) =>
-              i === index ? { ...effect, type } : effect,
+              i === index && !isProgramEffect(effect)
+                ? { ...effect, type }
+                : effect,
             ),
       },
     },
@@ -1118,7 +1128,7 @@ function prepareEffect(
   );
   const materialized = (key: string, fallback: unknown) =>
     overridden.has(key) ? fallback : values[key];
-  const next: Effect = {
+  const next: BuiltinEffect = {
     referenceId: effectKey,
     type,
     radius: materialized('radius', previous.radius) as number,
@@ -1459,8 +1469,7 @@ function validateColorTargetShape(
       items?.[target.itemIndex ?? -1];
     if (!item) return `Color target '${key}' does not exist`;
     if (target.stopId !== undefined) {
-      return item.paint.type !== 'solid' &&
-        item.paint.type !== 'image' &&
+      return item.paint.type !== 'solid' && item.paint.type !== 'image' && item.paint.type !== 'program' &&
         item.paint.stops.some((stop) => stop.id === target.stopId)
         ? null
         : `Gradient stop '${target.stopId}' does not exist`;
@@ -1568,7 +1577,7 @@ function materializedIntent(
           ({ referenceId }) => referenceId === target.effectKey,
         ) ??
         input.currentNode?.components.effects?.effects[target.itemIndex ?? -1];
-      const offset = effect?.offset ?? { x: 0, y: 0 };
+      const offset = (effect && !isProgramEffect(effect) ? effect.offset : undefined) ?? { x: 0, y: 0 };
       return updateCollection(
         input,
         target.effectKey,

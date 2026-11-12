@@ -1,4 +1,4 @@
-import { rgbaToHex, type Effect } from '@repo/paint';
+import { isProgramEffect, rgbaToHex, type BuiltinEffect, type Effect } from '@repo/paint';
 import { assertNever } from '../utils/assert';
 import { fmt } from './format';
 import type { SerializeContext } from './context';
@@ -10,14 +10,14 @@ function stdDev(radius: number, precision: number): string {
   return fmt(Math.max(radius, 0) / 2, precision);
 }
 
-function dropShadowPrimitive(e: Effect, precision: number): string {
+function dropShadowPrimitive(e: BuiltinEffect, precision: number): string {
   const c = e.color ?? DEFAULT_SHADOW_COLOR;
   const dx = fmt(e.offset?.x ?? 0, precision);
   const dy = fmt(e.offset?.y ?? 0, precision);
   return `<feDropShadow dx="${dx}" dy="${dy}" stdDeviation="${stdDev(e.radius, precision)}" flood-color="${rgbaToHex(c)}" flood-opacity="${fmt(c.a, precision)}"/>`;
 }
 
-function innerShadowPrimitives(e: Effect, precision: number): string {
+function innerShadowPrimitives(e: BuiltinEffect, precision: number): string {
   const c = e.color ?? DEFAULT_SHADOW_COLOR;
   const dx = fmt(e.offset?.x ?? 0, precision);
   const dy = fmt(e.offset?.y ?? 0, precision);
@@ -54,6 +54,10 @@ export function emitEffectsFilter(
   const prims: string[] = [];
   for (const e of effects) {
     if (!e.visible) continue;
+    if (isProgramEffect(e)) {
+      ctx.addDegradation('program-unsupported', 'program effect has no SVG equivalent');
+      continue;
+    }
     // CRY-88's never-silent tightening is scoped to document-region export.
     // Ordinary subtree SVG reporting is an established public behavior and the
     // ticket explicitly requires it to remain unchanged.
@@ -91,7 +95,7 @@ export function emitEffectsFilter(
         // A new effect type must state its SVG mapping — or say it has none, as
         // backgroundBlur does. Falling through silently would drop it from the
         // export with no error anywhere.
-        assertNever(e.type);
+        assertNever(e);
     }
   }
   if (prims.length === 0) return null;
@@ -124,7 +128,7 @@ export function expandEffectBounds(
   let maxX = bounds.x + bounds.width;
   let maxY = bounds.y + bounds.height;
   for (const effect of effects) {
-    if (!effect.visible) continue;
+    if (!effect.visible || isProgramEffect(effect)) continue;
     const blurPad = Math.max(effect.radius, 0) * 1.5;
     if (effect.type === 'blur') {
       minX -= blurPad;

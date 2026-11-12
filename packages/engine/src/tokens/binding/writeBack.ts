@@ -1,4 +1,4 @@
-import type { Effect } from '@repo/paint';
+import { isProgramEffect, type Effect } from '@repo/paint';
 import { inheritedTextFillSources } from './textFillSources';
 import { cloneTextDocFragment } from '../../nodes/text/textDocFragment';
 import { resolveTextRange } from '../../nodes/text/textRange';
@@ -206,7 +206,7 @@ export function writeResolvedValue(
                 if (target.stopId === undefined)
                   return { ...fill, paint: narrowPaint(literal) };
                 const paint = fill.paint;
-                return paint.type === 'solid' || paint.type === 'image'
+                return paint.type === 'solid' || paint.type === 'image' || paint.type === 'program'
                   ? fill
                   : {
                       ...fill,
@@ -253,7 +253,7 @@ export function writeResolvedValue(
       if (target.field === 'paint') {
         if (target.stopId !== undefined) {
           const paint = current.paint;
-          if (!paint || paint.type === 'solid' || paint.type === 'image') break;
+          if (!paint || paint.type === 'solid' || paint.type === 'image' || paint.type === 'program') break;
           graph.updateCollectionItem(nodeId, 'fills', itemId, {
             paint: {
               ...paint,
@@ -285,7 +285,7 @@ export function writeResolvedValue(
       if (target.field === 'paint') {
         if (target.stopId !== undefined) {
           const paint = current.paint;
-          if (!paint || paint.type === 'solid' || paint.type === 'image') break;
+          if (!paint || paint.type === 'solid' || paint.type === 'image' || paint.type === 'program') break;
           graph.updateCollectionItem(nodeId, 'strokes', itemId, {
             paint: {
               ...paint,
@@ -339,7 +339,8 @@ export function writeResolvedValue(
       // `cur.offset` is read LIVE to preserve the untouched axis on
       // offsetX/offsetY writes, so two axis writes in one transaction compose.
       const cur = graph.getCollectionItem(nodeId, 'effects', itemId);
-      if (!cur) break;
+      // A program effect carries no built-in fields to bind.
+      if (!cur || isProgramEffect(cur)) break;
       switch (target.field) {
         case 'type':
           graph.updateCollectionItem(nodeId, 'effects', itemId, {

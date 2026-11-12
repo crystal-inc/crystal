@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -453,7 +454,8 @@ describe('applyToken — shadow (composite fanout to first effect)', () => {
       }),
     ).toBe(true);
 
-    const effect = graph.getNode(node.id)!.components.effects!.effects[0]!;
+    const effect = graph.getNode(node.id)!.components.effects!
+      .effects[0]! as BuiltinEffect;
     expect(effect.offset).toEqual({ x: 2, y: 6 });
     expect(effect.radius).toBe(12);
     expect(effect.spread).toBe(1);

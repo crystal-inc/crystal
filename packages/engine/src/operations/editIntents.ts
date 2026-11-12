@@ -119,8 +119,13 @@ export function createSetPropertyIntent<
   } as SetPropertyIntent<Property>;
 }
 
+/** `Omit` that keeps each union member's own fields (`Effect` is a union). */
+type OmitReferenceId<Item> = Item extends unknown
+  ? Omit<Item, 'referenceId'>
+  : never;
+
 type CollectionChanges<Key extends CollectionKey> = Partial<
-  Omit<CollectionItem<Key>, 'referenceId'>
+  OmitReferenceId<CollectionItem<Key>>
 >;
 
 export type UpdateCollectionItemIntent<
@@ -145,7 +150,7 @@ export type InsertCollectionItemIntent<
       readonly target: SceneTarget;
       readonly collection: Key;
       readonly itemId: string;
-      readonly item: Omit<CollectionItem<Key>, 'referenceId'>;
+      readonly item: OmitReferenceId<CollectionItem<Key>>;
       readonly index?: number;
     }
   : never;

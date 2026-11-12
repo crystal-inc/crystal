@@ -41,6 +41,7 @@ import {
   MODES,
   PAGE_GROUPS,
   PAGES,
+  PROGRAMS,
   SET_STATUSES,
   SETS,
 } from '../design-document/workspaceRoots';
@@ -146,7 +147,7 @@ export function compactFromWorkspaceDoc(
     }
   }
 
-  // Token Sets, then every token flat (legacy nested ones included), then themes.
+  // Token Sets, then every token flat (legacy nested ones included), then themes, then program definitions.
   const ySets = ydoc.getMap<Y.Map<unknown>>(SETS);
   const tokens = new Map<string, Record<string, JsonValue>>();
   for (const [id, ySet] of ySets) {
@@ -166,6 +167,8 @@ export function compactFromWorkspaceDoc(
     ops.push({ op: 'create', id, kind: 'themeGroup', props: plainRecord(yGroup, id, recordSkip) });
   for (const [id, yTheme] of ydoc.getMap<Y.Map<unknown>>(MODES))
     ops.push({ op: 'create', id, kind: 'theme', props: plainRecord(yTheme, id, recordSkip) });
+  for (const [id, yProgram] of ydoc.getMap<Y.Map<unknown>>(PROGRAMS))
+    ops.push({ op: 'create', id, kind: 'program', props: plainRecord(yProgram, id, recordSkip) });
 
   const state = new CompactDocumentState();
   const chunk = DOCUMENT_OPS_LIMITS.maxOpsPerBatch;

@@ -16,6 +16,7 @@ import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
 import { Unavailable } from '../../errors';
 import { assertScalarValue } from '../scalarValue';
 import { crystalConverter } from '../../convert/crystal';
+import type { DegradeSink } from '../../degrade';
 import type {
   CrystalCornerRadius,
   CrystalFill,
@@ -260,43 +261,73 @@ const toNeutralFill = (f: CrystalFill): Paint => {
  * A raw {@link CrystalRichNode} → the neutral {@link RichNodeSnapshot}. Fills /
  * strokes / effects route through the host→neutral converters, so an unmappable
  * host paint / gradient stroke / effect throws a typed {@link Unavailable} at the
- * READ boundary — never a silent drop.
+ * READ boundary — never a silent drop. A program fill / stroke / effect has no
+ * neutral form, so it is omitted from the snapshot with a `programItem`
+ * {@link DegradeWarning} instead of failing the whole read.
  */
 export const crystalRichNodeToNeutral = (
   g: CrystalRichNode,
-): RichNodeSnapshot => ({
-  id: nodeId(g.id),
-  kind: g.type,
-  x: g.x,
-  y: g.y,
-  width: g.width,
-  height: g.height,
-  rotation: g.rotation,
-  name: g.name,
-  opacity: g.opacity,
-  visible: g.visible,
-  locked: g.locked,
-  fills: g.fills.map(toNeutralFill),
-  strokes: g.strokes.map((s) => crystalConverter.strokeToNeutral(s)),
-  cornerRadius: toNeutralCorner(g.cornerRadius),
-  effects: g.effects.map((e) => crystalConverter.effectToNeutral(e)),
-  blendMode: g.blendMode as BlendMode,
-  parentId: g.parentId === null ? null : nodeId(g.parentId),
-  childrenIds: g.childrenIds.map((id) => nodeId(id)),
-  ...(g.characters !== undefined ? { characters: g.characters } : {}),
-  ...(g.renderedBounds !== undefined
-    ? { renderedBounds: g.renderedBounds }
-    : {}),
-  // Component/variant properties pass straight through — `CrystalRichNode` already
-  // carries the neutral `{ type, value }` shape (the host resolved def types +
-  // active-variant axes before crossing), so no per-property conversion here.
-  ...(g.variantProperties !== undefined
-    ? { variantProperties: g.variantProperties }
-    : {}),
-  ...(g.componentProperties !== undefined
-    ? { componentProperties: g.componentProperties }
-    : {}),
-});
+  onDegrade?: DegradeSink,
+): RichNodeSnapshot => {
+  const omitted = (item: { programId: string }, kind: 'fill' | 'stroke' | 'effect'): void => {
+    onDegrade?.({
+      field: 'programItem',
+      reason: `program ${kind} "${item.programId}" is omitted: programs are not exposed to plugins`,
+      from: item,
+      to: null,
+      host: 'crystal',
+      ref: nodeId(g.id),
+    });
+  };
+  const fills = g.fills.filter((f) => {
+    if (f.paint.type !== 'program') return true;
+    omitted(f.paint, 'fill');
+    return false;
+  });
+  const strokes = g.strokes.filter((s) => {
+    if (s.paint.type !== 'program') return true;
+    omitted(s.paint, 'stroke');
+    return false;
+  });
+  const effects = g.effects.filter((e) => {
+    if (e.type !== 'program') return true;
+    omitted(e, 'effect');
+    return false;
+  });
+  return {
+    id: nodeId(g.id),
+    kind: g.type,
+    x: g.x,
+    y: g.y,
+    width: g.width,
+    height: g.height,
+    rotation: g.rotation,
+    name: g.name,
+    opacity: g.opacity,
+    visible: g.visible,
+    locked: g.locked,
+    fills: fills.map(toNeutralFill),
+    strokes: strokes.map((s) => crystalConverter.strokeToNeutral(s)),
+    cornerRadius: toNeutralCorner(g.cornerRadius),
+    effects: effects.map((e) => crystalConverter.effectToNeutral(e)),
+    blendMode: g.blendMode as BlendMode,
+    parentId: g.parentId === null ? null : nodeId(g.parentId),
+    childrenIds: g.childrenIds.map((id) => nodeId(id)),
+    ...(g.characters !== undefined ? { characters: g.characters } : {}),
+    ...(g.renderedBounds !== undefined
+      ? { renderedBounds: g.renderedBounds }
+      : {}),
+    // Component/variant properties pass straight through — `CrystalRichNode` already
+    // carries the neutral `{ type, value }` shape (the host resolved def types +
+    // active-variant axes before crossing), so no per-property conversion here.
+    ...(g.variantProperties !== undefined
+      ? { variantProperties: g.variantProperties }
+      : {}),
+    ...(g.componentProperties !== undefined
+      ? { componentProperties: g.componentProperties }
+      : {}),
+  };
+};
 
 /**
  * The ONLY crystal-specific backend code. Buffers every mutation into a
@@ -306,6 +337,7 @@ export const crystalRichNodeToNeutral = (
  */
 export function crystalAdapter(
   surface: CrystalSurface,
+  onDegrade?: DegradeSink,
 ): HostAdapter<CrystalHandle, CrystalVariableSetHandle, CrystalVariableHandle> {
   let counter = 0;
 
@@ -628,18 +660,20 @@ export function crystalAdapter(
     // --- rich read port (R1): map CrystalRichNode → RichNodeSnapshot via the converters ---
     getNodeRich: async (id) => {
       const g = await surface.getNodeRich(String(id));
-      return g === null ? null : crystalRichNodeToNeutral(g);
+      return g === null ? null : crystalRichNodeToNeutral(g, onDegrade);
     },
     findAll: async (filter) => {
       const all = await surface.findAll();
-      const rich = all.map(crystalRichNodeToNeutral);
+      const rich = all.map((g) => crystalRichNodeToNeutral(g, onDegrade));
       return filter ? rich.filter(filter) : rich;
     },
     getSelectionRich: async () =>
-      (await surface.getSelectionRich()).map(crystalRichNodeToNeutral),
+      (await surface.getSelectionRich()).map((g) =>
+        crystalRichNodeToNeutral(g, onDegrade),
+      ),
     getPageRoot: async () => {
       const g = await surface.getPageRoot();
-      return g === null ? null : crystalRichNodeToNeutral(g);
+      return g === null ? null : crystalRichNodeToNeutral(g, onDegrade);
     },
 
     // --- deferred host: drain the buffered handles into awaited surface calls ---

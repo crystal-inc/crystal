@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { type ReactNode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
@@ -209,7 +210,7 @@ it('Apply uses inherited root Effect, Fill and Stroke rows and recognizes the ap
       position: 'inside',
     });
     expect(
-      graph.getNode(variant.id)!.components.effects!.effects[0]!.radius,
+      (graph.getNode(variant.id)!.components.effects!.effects[0]! as BuiltinEffect).radius,
     ).toBe(2);
     let repeated;
     await act(async () => {

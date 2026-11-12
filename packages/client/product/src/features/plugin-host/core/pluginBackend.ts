@@ -12,6 +12,7 @@ import type {
 import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createTokenId } from '@repo/engine/tokens';
 import {
+  cloneCanonicalJson,
   createCacheScope,
   generateId,
   isUniformValue,
@@ -21,6 +22,8 @@ import {
 import {
   createColorStop,
   strokeScalarWidth,
+  validateProgramUsage,
+  type Effect,
   type Fill,
   type Paint,
   type Stroke,
@@ -129,6 +132,13 @@ function toCrystalPaint(paint: Paint): CrystalPaint {
       ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
     };
   }
+  if (paint.type === 'program') {
+    return {
+      type: 'program',
+      programId: paint.programId,
+      inputs: cloneCanonicalJson(paint.inputs),
+    };
+  }
   const stops = paint.stops.map(({ position, color }) => ({
     position,
     color: { ...color },
@@ -179,6 +189,13 @@ function fromCrystalPaint(paint: CrystalPaint): Paint {
         ? { cropTransform: [...paint.cropTransform] }
         : {}),
       ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
+    };
+  }
+  if (paint.type === 'program') {
+    return {
+      type: 'program',
+      programId: paint.programId,
+      inputs: cloneCanonicalJson(paint.inputs),
     };
   }
   const stops = paint.stops.map((stop) =>
@@ -276,9 +293,96 @@ function fromCrystalNodeComponents(
   return result as Partial<NodeComponents>;
 }
 
+// ── Program items at the write boundary ──────────────────────────────────────
+
+type CollectionName = 'fills' | 'strokes' | 'effects';
+
+/** A program usage the plugin write path refuses, as the backend's typed result error. */
+interface InvalidProgramUsageError {
+  code: 'invalid-program-usage';
+  message: string;
+}
+
+/** The program usage an item of `collection` carries (its paint, or the effect itself). */
+function programUsageOf(collection: CollectionName, item: unknown): unknown {
+  if (item === null || typeof item !== 'object') return undefined;
+  const usage =
+    collection === 'effects' ? item : (item as { paint?: unknown }).paint;
+  return usage !== null &&
+    typeof usage === 'object' &&
+    (usage as { type?: unknown }).type === 'program'
+    ? usage
+    : undefined;
+}
+
+/**
+ * Runs `@repo/paint`'s one usage validator over every program item a write carries —
+ * the check `.crystal` parsing and the native snapshot validator run — and answers the
+ * first refusal, or `null`.
+ */
+function programUsageRefusal(
+  collection: CollectionName,
+  items: unknown,
+): InvalidProgramUsageError | null {
+  if (!Array.isArray(items)) return null;
+  for (const [index, item] of items.entries()) {
+    const usage = programUsageOf(collection, item);
+    if (usage === undefined) continue;
+    const result =
+      collection === 'effects'
+        ? validateProgramUsage(usage, 'effect')
+        : validateProgramUsage(usage, 'paint');
+    if (!result.ok) {
+      return {
+        code: 'invalid-program-usage',
+        message: `${collection}[${index}]: ${result.errors[0]}`,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * A plugin never sees program items (the read boundary omits them), so a collection it
+ * writes back is the collection WITHOUT them. Replacing the stored collection with it
+ * would delete every program item it was never shown. Each stored program item the write
+ * does not carry itself (by `referenceId`) is put back at its original index, the
+ * plugin's items filling the other positions in order; an index past the end appends.
+ */
+function keepProgramItems<T>(
+  collection: CollectionName,
+  stored: readonly T[],
+  incoming: readonly T[],
+): T[] {
+  const carried = new Set(
+    incoming.flatMap((item) => {
+      const id = (item as { referenceId?: unknown }).referenceId;
+      return typeof id === 'string' ? [id] : [];
+    }),
+  );
+  const result = [...incoming];
+  stored.forEach((item, index) => {
+    if (programUsageOf(collection, item) === undefined) return;
+    const id = (item as { referenceId?: unknown }).referenceId;
+    if (typeof id === 'string' && carried.has(id)) return;
+    result.splice(Math.min(index, result.length), 0, item);
+  });
+  return result;
+}
+
+function storedCollection(
+  node: BaseNode | null,
+  collection: CollectionName,
+): readonly (Fill | Stroke | Effect)[] {
+  if (!node) return [];
+  if (collection === 'fills') return node.components.fills?.fills ?? [];
+  if (collection === 'strokes') return node.components.strokes?.strokes ?? [];
+  return node.components.effects?.effects ?? [];
+}
+
 type NormalizeCrystalInsertNodeResult =
   | { ok: true; value: InsertNodeInput }
-  | { ok: false; error: InvalidNodeGeometryError };
+  | { ok: false; error: InvalidNodeGeometryError | InvalidProgramUsageError };
 
 export function normalizeCrystalInsertNode(
   input: Parameters<CrystalSurface['insertNode']>[0],
@@ -286,6 +390,13 @@ export function normalizeCrystalInsertNode(
   const geometry = parseNodeTransformGeometry(input, 'complete');
   if (!geometry.ok) return { ok: false, error: geometry.error };
   const node = geometry.value.node;
+  const overrides = geometry.value.componentOverrides as
+    | Record<string, unknown>
+    | undefined;
+  for (const collection of ['fills', 'strokes', 'effects'] as const) {
+    const refusal = programUsageRefusal(collection, overrides?.[collection]);
+    if (refusal) return { ok: false, error: refusal };
+  }
   const componentOverrides =
     fromCrystalNodeComponents(geometry.value.componentOverrides) ?? {};
   return {
@@ -305,7 +416,7 @@ export function normalizeCrystalInsertNode(
   };
 }
 
-function baseNodeToCrystalRich(
+export function baseNodeToCrystalRich(
   node: BaseNode,
   childrenIds: readonly string[],
 ): CrystalRichNode {
@@ -526,20 +637,41 @@ function createCrystalSurface(
           }
         : result;
     },
-    replaceCollectionItems: (input) => {
+    replaceCollectionItems: async (input) => {
+      const refusal = programUsageRefusal(input.collection, input.items);
+      if (refusal) return { ok: false, error: refusal };
+      const stored = storedCollection(
+        await surface.reads.getNode(input.nodeId),
+        input.collection,
+      );
       if (input.collection === 'fills') {
         return getActions().replaceCollectionItems({
           ...input,
-          items: input.items.map(fromCrystalFill),
+          items: keepProgramItems(
+            'fills',
+            stored as readonly Fill[],
+            input.items.map(fromCrystalFill),
+          ),
         });
       }
       if (input.collection === 'strokes') {
         return getActions().replaceCollectionItems({
           ...input,
-          items: input.items.map(fromCrystalStroke),
+          items: keepProgramItems(
+            'strokes',
+            stored as readonly Stroke[],
+            input.items.map(fromCrystalStroke),
+          ),
         });
       }
-      return getActions().replaceCollectionItems(input);
+      return getActions().replaceCollectionItems({
+        ...input,
+        items: keepProgramItems(
+          'effects',
+          stored as readonly Effect[],
+          input.items as readonly Effect[],
+        ),
+      });
     },
     setTextContent: (input) => getActions().setTextContent(input),
     setInstanceProperty: (input) =>
@@ -588,7 +720,7 @@ function createCrystalSurface(
       surface.reads.getSelection(),
     ]);
     const tree = treeFromSnapshot(snapshot, cacheScope.isCurrent(generation));
-    const all = [...tree.values()].map(crystalRichNodeToNeutral);
+    const all = [...tree.values()].map((node) => crystalRichNodeToNeutral(node));
     const byId = new Map(all.map((node) => [String(node.id), node]));
     const selectionIds = selected.map((id) => nodeId(String(id)));
     const selection = selectionIds.flatMap((id) => {

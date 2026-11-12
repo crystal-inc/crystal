@@ -1483,15 +1483,64 @@ describe('collectSceneResources', () => {
     ]);
   });
 
+  it('collectSceneResources includes referenced program definitions once', () => {
+    const programDef = (id: string) => ({
+      id,
+      name: id,
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [],
+    });
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'root'));
+    graph.addNode(
+      node('rect', 'a', {
+        fills: { fills: [{ paint: { type: 'program', programId: 'p1', inputs: {} }, opacity: 1, visible: true }] },
+        effects: { effects: [{ type: 'program', programId: 'p2', inputs: {}, visible: true }] },
+      } as never),
+      'root',
+    );
+    graph.addNode(
+      node('rect', 'b', {
+        fills: { fills: [{ paint: { type: 'program', programId: 'p1', inputs: {} }, opacity: 1, visible: true }] },
+        effects: { effects: [{ type: 'program', programId: 'missing', inputs: {}, visible: true }] },
+      } as never),
+      'root',
+    );
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+    const bundle = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: [],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+      programs: [programDef('p1'), programDef('p2'), programDef('unused')],
+    });
+    for (const collect of [collectSceneResources, collectOwnedSceneResources]) {
+      const result = collect(snapshot, bundle, { rootIds: ['root'] });
+      expect(result.resources.programs?.map(({ id }) => id)).toEqual(['p1', 'p2']);
+      expect(result.diagnostics).toEqual([
+        {
+          kind: 'missing-resource',
+          resourceKind: 'program',
+          resourceId: 'missing',
+          referencedBy: { kind: 'node', id: 'b' },
+        },
+      ]);
+    }
+  });
+
   it('W6 exposes the exact frozen current-component traversal policy only at the deep seam', () => {
     // Mutation caught: add/remove/rename a NativeSceneNodeComponentsSnapshot key
     // without making an explicit resource traversal decision.
     expect(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1).toEqual({
       transform: 'none',
       appearance: 'none',
-      fills: 'image',
-      strokes: 'image',
-      effects: 'none',
+      fills: 'image-program',
+      strokes: 'image-program',
+      effects: 'program',
       cornerRadius: 'none',
       cornerSmoothing: 'none',
       radialShape: 'none',

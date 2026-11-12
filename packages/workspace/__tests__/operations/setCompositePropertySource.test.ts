@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
@@ -668,7 +669,7 @@ describe('setPropertySource composite lifecycle', () => {
       );
       expect(initial.ok && initial.value.ok).toBe(true);
       expect(
-        graph.getNode(existing.id)!.components.effects!.effects[0]!.color!.a,
+        (graph.getNode(existing.id)!.components.effects!.effects[0]! as BuiltinEffect).color!.a,
       ).toBeCloseTo(0.4);
 
       const propagated = await runner.run('Update nested Color', (mutation) => {

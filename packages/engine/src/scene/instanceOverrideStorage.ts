@@ -199,7 +199,7 @@ export function setInstancePropertyOverride(
         fill === undefined
           ? undefined
           : 'stopId' in property
-            ? fill.paint.type === 'solid' || fill.paint.type === 'image'
+            ? fill.paint.type === 'solid' || fill.paint.type === 'image' || fill.paint.type === 'program'
               ? undefined
               : fill.paint.stops.find((stop) => stop.id === property.stopId)
                   ?.color
@@ -284,7 +284,7 @@ function reconcileGradientStopOverrides(
             (item) => item.referenceId === stopProperty.itemId,
           )?.paint
         : (value as Paint | undefined);
-    if (!paint || paint.type === 'solid' || paint.type === 'image') return [];
+    if (!paint || paint.type === 'solid' || paint.type === 'image' || paint.type === 'program') return [];
     const stop = paint.stops.find((stop) => stop.id === stopProperty.stopId);
     if (!stop) return [];
     return current.value.kind === 'value' &&
