@@ -106,8 +106,31 @@ it('focuses an ordinary frame from the header button beside Create component', a
   expect(focus.parentElement!.nextElementSibling).toBe(
     screen.getByRole('button', { name: 'Create component' }),
   );
+  expect(focus.hasAttribute('title')).toBe(false);
+  await user.hover(focus);
+  const tooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(tooltip.textContent).toContain('Focus');
+  expect(tooltip.querySelector('kbd')?.textContent).toBeTruthy();
+  expect(tooltip.classList.contains('text-label')).toBe(true);
   await user.click(focus);
   expect(useFocusModeStore.getState().frameId).toBe('node');
+});
+
+it('shows the selected layer type in a compact tooltip beside its name', async () => {
+  const { user } = await renderHeader('frame');
+  const typeIcon = screen.getByRole('img', { name: 'Frame' });
+  await user.hover(typeIcon);
+  const tooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(tooltip.textContent).toBe('Frame');
+  expect(tooltip.classList.contains('text-caption')).toBe(true);
+});
+
+it('shows a standard tooltip for Create component', async () => {
+  const { user } = await renderHeader('frame');
+  await user.hover(screen.getByRole('button', { name: 'Create component' }));
+  const tooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(tooltip.textContent).toBe('Create component');
+  expect(tooltip.classList.contains('text-label')).toBe(true);
 });
 
 it('on a web host the menu lists Focus only', async () => {

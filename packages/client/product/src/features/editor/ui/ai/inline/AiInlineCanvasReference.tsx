@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -39,10 +40,12 @@ export function AiInlineCanvasReference({
         text: `[${label}]`,
       }}
     >
-      <span className='chat-inline-canvas-reference mx-0.5' title={label}>
-        <Icon aria-hidden='true' size={13} />
-        <OverflowFadeText>{label}</OverflowFadeText>
-      </span>
+      <Tooltip text={label}>
+        <span className='chat-inline-canvas-reference mx-0.5'>
+          <Icon aria-hidden='true' size={13} />
+          <OverflowFadeText>{label}</OverflowFadeText>
+        </span>
+      </Tooltip>
     </ChatInlineNode>
   );
 }

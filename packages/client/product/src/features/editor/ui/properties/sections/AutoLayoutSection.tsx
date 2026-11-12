@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useState, type ComponentType } from 'react';
 import { PropertyInput } from '../inputs';
 import { PaddingPairInputs } from '../inputs/PaddingPairInputs';
@@ -5,13 +6,16 @@ import { PanelToggleButton } from '../components/PanelToggleButton';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { autoLayoutCreationAvailability } from '@/features/editor/core/operations/autoLayoutSelectionAction';
 import { type FlexDistribution, type FlexStacking } from '@repo/engine/layout';
-import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
+import { type SelectOption } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
   AlignHorizontalDistributeCenter,
   AlignVerticalDistributeCenter,
   Columns3,
   LinkCornersIcon,
+  MoveHorizontal,
+  MoveVertical,
   PaddingTopIcon,
   PaddingRightIcon,
   PaddingBottomIcon,
@@ -67,19 +71,19 @@ const DISTRIBUTION_OPTIONS: SelectOption[] = [
 const STACKING_OPTIONS: readonly {
   value: FlexStacking;
   label: string;
-  title: string;
+  description: string;
   Icon: ModeIcon;
 }[] = [
   {
     value: 'last-on-top',
     label: 'Last on top',
-    title: 'Last on top: later layers cover earlier ones',
+    description: 'Later layers cover earlier ones',
     Icon: LastOnTopIcon,
   },
   {
     value: 'first-on-top',
     label: 'First on top',
-    title: 'First on top: earlier layers cover later ones',
+    description: 'Earlier layers cover later ones',
     Icon: FirstOnTopIcon,
   },
 ];
@@ -90,19 +94,19 @@ type InsideStroke = 'included' | 'excluded';
 const INSIDE_STROKE_OPTIONS: readonly {
   value: InsideStroke;
   label: string;
-  title: string;
+  description: string;
   Icon: ModeIcon;
 }[] = [
   {
     value: 'included',
     label: 'Included',
-    title: 'Inside stroke included: it pushes content in like padding',
+    description: 'Inside stroke pushes content in like padding',
     Icon: StrokeIncludedIcon,
   },
   {
     value: 'excluded',
     label: 'Excluded',
-    title: 'Inside stroke excluded: content runs under it',
+    description: 'Content runs under the inside stroke',
     Icon: StrokeExcludedIcon,
   },
 ];
@@ -165,19 +169,23 @@ export function AutoLayoutModeSelector({
       <Properties.Field
         gutter={
           showWrap ? (
-            <ToolIconButton
-              icon={<WrapText size={12} />}
-              active={wrapActive}
-              showIndicator={false}
-              aria-label='Wrap'
-              aria-pressed={isMixed(layout!.wrap) ? 'mixed' : wrapActive}
-              title={wrapActive ? 'Disable wrap' : 'Enable wrap'}
-              className={cn(
-                'h-5 w-5 rounded-md',
-                wrapActive && PANEL_TOGGLE_ACTIVE_CLASS,
-              )}
-              onClick={() => setWrap(isMixed(layout!.wrap) || !layout!.wrap)}
-            />
+            <Tooltip
+              label={wrapActive ? 'Disable wrap' : 'Enable wrap'}
+              size='compact'
+            >
+              <ToolIconButton
+                icon={<WrapText size={12} />}
+                active={wrapActive}
+                showIndicator={false}
+                aria-label='Wrap'
+                aria-pressed={isMixed(layout!.wrap) ? 'mixed' : wrapActive}
+                className={cn(
+                  'h-5 w-5 rounded-md',
+                  wrapActive && PANEL_TOGGLE_ACTIVE_CLASS,
+                )}
+                onClick={() => setWrap(isMixed(layout!.wrap) || !layout!.wrap)}
+              />
+            </Tooltip>
           ) : undefined
         }
       >
@@ -186,7 +194,7 @@ export function AutoLayoutModeSelector({
           onChange={handleModeClick}
           options={MODE_BUTTONS.map(({ value, title, Icon }) => ({
             value,
-            title,
+            tooltip: title,
             content: <Icon size={14} />,
           }))}
         />
@@ -237,6 +245,8 @@ export function AutoLayoutDetails({
     : layout!.distribution === 'packed'
       ? ''
       : layout!.distribution;
+  const SpacingIcon =
+    layout!.direction === 'vertical' ? MoveVertical : MoveHorizontal;
   const gapMode = layout!.gapMode;
   const autoGap = gapMode === 'auto';
   const gapModeAvailability = selection.property(
@@ -316,7 +326,7 @@ export function AutoLayoutDetails({
           PROPERTY_TARGET.children.flexLayoutLeaf.counterAxis.mode,
         )}
       >
-        <Select
+        <PropertySelect
           aria-label='Row gap mode'
           appearance='plain'
           className='w-4 shrink-0 [&>span]:sr-only'
@@ -377,7 +387,7 @@ export function AutoLayoutDetails({
           PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
         )}
       >
-        <Select
+        <PropertySelect
           aria-label='Gap mode'
           appearance='plain'
           className='w-4 shrink-0 [&>span]:sr-only'
@@ -430,8 +440,16 @@ export function AutoLayoutDetails({
                   PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
                 )}
               >
-                <Select
+                <PropertySelect
                   aria-label='Spacing'
+                  tooltip='Spacing'
+                  leadingIcon={
+                    <SpacingIcon
+                      size={12}
+                      aria-hidden='true'
+                      className='text-foreground-muted'
+                    />
+                  }
                   className='w-full min-w-0'
                   menuMinWidth={128}
                   value={distribution}
@@ -559,19 +577,20 @@ export function AutoLayoutSettingsToggle({
   onToggle: () => void;
 }) {
   return (
-    <ToolIconButton
-      icon={<Settings2 size={12} />}
-      active={open}
-      showIndicator={false}
-      aria-label='Auto layout settings'
-      aria-pressed={open}
-      title='Auto layout settings'
-      className={cn('h-5 w-5 rounded-md', open && PANEL_TOGGLE_ACTIVE_CLASS)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggle();
-      }}
-    />
+    <Tooltip label='Auto layout settings' size='compact'>
+      <ToolIconButton
+        icon={<Settings2 size={12} />}
+        active={open}
+        showIndicator={false}
+        aria-label='Auto layout settings'
+        aria-pressed={open}
+        className={cn('h-5 w-5 rounded-md', open && PANEL_TOGGLE_ACTIVE_CLASS)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+      />
+    </Tooltip>
   );
 }
 
@@ -600,12 +619,14 @@ export function AutoLayoutSettings({
             ariaLabel='Canvas stacking'
             value={isMixed(layout!.stacking) ? null : layout!.stacking}
             onChange={setStacking}
-            options={STACKING_OPTIONS.map(({ value, label, title, Icon }) => ({
-              value,
-              ariaLabel: label,
-              title,
-              content: <Icon size={14} />,
-            }))}
+            options={STACKING_OPTIONS.map(
+              ({ value, label, description, Icon }) => ({
+                value,
+                ariaLabel: label,
+                tooltipDescription: description,
+                content: <Icon size={14} />,
+              }),
+            )}
           />
         </PropertyDecisionBoundary>
         <PropertyDecisionBoundary
@@ -626,10 +647,10 @@ export function AutoLayoutSettings({
               setStrokesIncludedInLayout(value === 'included')
             }
             options={INSIDE_STROKE_OPTIONS.map(
-              ({ value, label, title, Icon }) => ({
+              ({ value, label, description, Icon }) => ({
                 value,
                 ariaLabel: label,
-                title,
+                tooltipDescription: description,
                 content: <Icon size={14} />,
               }),
             )}

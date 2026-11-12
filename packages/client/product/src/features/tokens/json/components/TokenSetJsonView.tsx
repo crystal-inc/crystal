@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Copy } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useTokenSet } from '@/features/editor/core/tokens';
 import { projectTokenSetToDtcgJson } from '../domain/setJsonProjection';
 
@@ -36,17 +37,18 @@ export function TokenSetJsonView({ setId }: TokenSetJsonViewProps) {
           {set.name} — DTCG JSON
         </span>
         {projection.kind === 'json' ? (
-          <button
-            type='button'
-            aria-label='Copy JSON to clipboard'
-            title='Copy to clipboard'
-            className='shrink-0 rounded-md p-1 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
-            onClick={async () => {
-              await navigator.clipboard.writeText(projection.text);
-            }}
-          >
-            <Copy aria-hidden='true' size={12} />
-          </button>
+          <Tooltip label='Copy to clipboard'>
+            <button
+              type='button'
+              aria-label='Copy JSON to clipboard'
+              className='shrink-0 rounded-md p-1 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+              onClick={async () => {
+                await navigator.clipboard.writeText(projection.text);
+              }}
+            >
+              <Copy aria-hidden='true' size={12} />
+            </button>
+          </Tooltip>
         ) : null}
       </div>
 

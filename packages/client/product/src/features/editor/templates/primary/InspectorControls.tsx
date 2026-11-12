@@ -7,6 +7,7 @@ import {
 import { useStore } from 'zustand';
 import { ChevronRight, Grid3X3, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { InspectorContent } from '@/features/editor/core/hooks';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -44,32 +45,35 @@ export function CanvasInspectorTrigger({
   expanded,
   onToggle,
 }: CanvasInspectorTriggerProps) {
+  const hint = `${expanded ? 'Hide' : 'Show'} canvas settings`;
   return (
-    <button
-      type='button'
-      aria-label={`${expanded ? 'Hide' : 'Show'} canvas settings`}
-      aria-expanded={expanded}
-      aria-controls={CANVAS_INSPECTOR_ID}
-      onClick={onToggle}
-      style={{ height: CONTROL_HEIGHT }}
-      className={cn(
-        CONTROL_TILE_CLASS,
-        'w-full justify-between gap-1.5 px-2.5 text-section-label font-medium',
-        expanded ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
-      )}
-    >
-      <Grid3X3 aria-hidden='true' size={14} strokeWidth={1.75} />
-      <span>Canvas</span>
-      <ChevronRight
-        aria-hidden='true'
-        size={12}
-        strokeWidth={1.75}
+    <Tooltip text={hint}>
+      <button
+        type='button'
+        aria-label={hint}
+        aria-expanded={expanded}
+        aria-controls={CANVAS_INSPECTOR_ID}
+        onClick={onToggle}
+        style={{ height: CONTROL_HEIGHT }}
         className={cn(
-          'transition-transform',
-          expanded ? 'rotate-90' : 'rotate-0',
+          CONTROL_TILE_CLASS,
+          'w-full justify-between gap-1.5 px-2.5 text-section-label font-medium',
+          expanded ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
         )}
-      />
-    </button>
+      >
+        <Grid3X3 aria-hidden='true' size={14} strokeWidth={1.75} />
+        <span>Canvas</span>
+        <ChevronRight
+          aria-hidden='true'
+          size={12}
+          strokeWidth={1.75}
+          className={cn(
+            'transition-transform',
+            expanded ? 'rotate-90' : 'rotate-0',
+          )}
+        />
+      </button>
+    </Tooltip>
   );
 }
 

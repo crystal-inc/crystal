@@ -1,4 +1,5 @@
 import { Plus } from '../icons';
+import { Tooltip } from '../overlays/Tooltip';
 import { cn } from '../utils/cn';
 
 /**
@@ -37,19 +38,19 @@ export function SectionAddButton({
   disabled,
 }: SectionAddButtonProps) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      className={cn(
-        SECTION_HEADER_ACTION_CLASS,
-        disabled && 'opacity-40 hover:bg-transparent',
-        className,
-      )}
-    >
-      <Plus size={14} />
-    </button>
+    <Tooltip label={label}>
+      <button
+        type='button'
+        onClick={onClick}
+        disabled={disabled}
+        className={cn(
+          SECTION_HEADER_ACTION_CLASS,
+          disabled && 'opacity-40 hover:bg-transparent',
+          className,
+        )}
+      >
+        <Plus size={14} />
+      </button>
+    </Tooltip>
   );
 }

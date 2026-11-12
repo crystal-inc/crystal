@@ -1,4 +1,5 @@
 export { ContextMenu } from './context-menu/ContextMenu';
+export { Tooltip, TooltipSizeProvider, type TooltipProps } from './Tooltip';
 export {
   OverlayProvider,
   OverlayPortal,

@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import type { ReactNode } from 'react';
@@ -133,15 +134,16 @@ function AlignButton({
   disabled?: boolean;
 }) {
   return (
-    <button
-      type='button'
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      className='inline-flex h-6 w-6 items-center justify-center rounded text-foreground-secondary hover:bg-bg-tertiary disabled:opacity-30 disabled:hover:bg-transparent'
-    >
-      {icon}
-    </button>
+    <Tooltip label={label} size='compact'>
+      <button
+        type='button'
+        aria-label={label}
+        onClick={onClick}
+        disabled={disabled}
+        className='inline-flex h-6 w-6 items-center justify-center rounded text-foreground-secondary hover:bg-bg-tertiary disabled:opacity-30 disabled:hover:bg-transparent'
+      >
+        {icon}
+      </button>
+    </Tooltip>
   );
 }

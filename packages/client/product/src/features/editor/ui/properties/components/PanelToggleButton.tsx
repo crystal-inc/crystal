@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 /** A panel toggle's on state: the inverted surface (black in the light theme),
@@ -25,7 +26,8 @@ export function PanelToggleButton({
   className,
   tone = 'inverted',
   disabled = false,
-  title,
+  description,
+  tooltipSize,
 }: {
   active: boolean;
   icon: ReactNode;
@@ -36,14 +38,14 @@ export function PanelToggleButton({
   tone?: 'inverted' | 'component';
   disabled?: boolean;
   /** Tooltip, when it should say more than the label (e.g. why it is disabled). */
-  title?: string;
+  description?: string;
+  tooltipSize?: 'default' | 'compact';
 }) {
-  return (
+  const button = (
     <button
       type='button'
       onClick={onClick}
       aria-label={label}
-      title={title ?? label}
       aria-pressed={active}
       disabled={disabled}
       className={cn(
@@ -53,10 +55,36 @@ export function PanelToggleButton({
             ? COMPONENT_TOGGLE_ACTIVE_CLASS
             : PANEL_TOGGLE_ACTIVE_CLASS),
         disabled && 'opacity-50',
+        disabled && description && 'pointer-events-none',
         className,
       )}
     >
       {icon}
     </button>
+  );
+
+  if (description) {
+    return (
+      <Tooltip description={description} size={tooltipSize}>
+        {disabled ? (
+          <span
+            role='group'
+            aria-label={label}
+            tabIndex={0}
+            className='inline-flex shrink-0'
+          >
+            {button}
+          </span>
+        ) : (
+          button
+        )}
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Tooltip label={label} size={tooltipSize}>
+      {button}
+    </Tooltip>
   );
 }

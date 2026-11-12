@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { File, Globe, LayoutGrid } from '@repo/ui-kit/icons';
 import { editorTabWorkspaceKey } from '@/features/editor/core/editor-tabs/editorTabs';
@@ -84,34 +85,35 @@ export function PanelSpaceRecent({
     >
       <h2 className='text-title font-medium'>Recent</h2>
       {featured && (
-        <button
-          type='button'
-          aria-label={featured.title}
-          title={featured.title}
-          onClick={() => onChoose(featured)}
-          className={`group/recent-preview relative h-[103px] w-full overflow-hidden rounded-[10px] bg-app-surface [box-shadow:var(--app-surface-shadow)] ${FOCUS_CLASS}`}
-        >
-          {foreign ? (
-            (!featured.reference || foreignReference) && (
-              <WorkspaceCanvasDocument
-                key={recentViewKey(featured)}
-                workspaceId={featured.workspaceId}
-                reference={foreignReference}
-                quiet
-              >
-                <RecentCanvasPreview pageId={featured.pageId} format='png' />
-              </WorkspaceCanvasDocument>
-            )
-          ) : (
-            <RecentCanvasPreview pageId={featured.pageId} format='png' />
-          )}
-          <span
-            aria-hidden='true'
-            className={`${RECENT_CHIP_CLASS} pointer-events-none absolute top-2 left-2 max-w-[min(200px,calc(100%-1rem))] group-hover/recent-preview:bg-app-control-hover`}
+        <Tooltip text={featured.title}>
+          <button
+            type='button'
+            aria-label={featured.title}
+            onClick={() => onChoose(featured)}
+            className={`group/recent-preview relative h-[103px] w-full overflow-hidden rounded-[10px] bg-app-surface [box-shadow:var(--app-surface-shadow)] ${FOCUS_CLASS}`}
           >
-            <RecentChipLabel title={featured.title} icon={File} />
-          </span>
-        </button>
+            {foreign ? (
+              (!featured.reference || foreignReference) && (
+                <WorkspaceCanvasDocument
+                  key={recentViewKey(featured)}
+                  workspaceId={featured.workspaceId}
+                  reference={foreignReference}
+                  quiet
+                >
+                  <RecentCanvasPreview pageId={featured.pageId} format='png' />
+                </WorkspaceCanvasDocument>
+              )
+            ) : (
+              <RecentCanvasPreview pageId={featured.pageId} format='png' />
+            )}
+            <span
+              aria-hidden='true'
+              className={`${RECENT_CHIP_CLASS} pointer-events-none absolute top-2 left-2 max-w-[min(200px,calc(100%-1rem))] group-hover/recent-preview:bg-app-control-hover`}
+            >
+              <RecentChipLabel title={featured.title} icon={File} />
+            </span>
+          </button>
+        </Tooltip>
       )}
       {earlier.length > 0 && (
         <RecentChips views={earlier} onChoose={onChoose} />
@@ -166,17 +168,17 @@ function RecentChips({
             view.title ||
             (view.kind === 'web' ? new URL(view.url).host || view.url : 'Page');
           return (
-            <button
-              key={recentViewKey(view)}
-              type='button'
-              title={title}
-              inert={index >= count}
-              style={{ visibility: index >= count ? 'hidden' : undefined }}
-              onClick={() => onChoose(view)}
-              className={`${RECENT_CHIP_CLASS} max-w-[min(200px,100%)] shrink-0 hover:bg-app-control-hover ${FOCUS_CLASS}`}
-            >
-              <RecentChipLabel title={title} icon={Icon} />
-            </button>
+            <Tooltip key={recentViewKey(view)} text={title}>
+              <button
+                type='button'
+                inert={index >= count}
+                style={{ visibility: index >= count ? 'hidden' : undefined }}
+                onClick={() => onChoose(view)}
+                className={`${RECENT_CHIP_CLASS} max-w-[min(200px,100%)] shrink-0 hover:bg-app-control-hover ${FOCUS_CLASS}`}
+              >
+                <RecentChipLabel title={title} icon={Icon} />
+              </button>
+            </Tooltip>
           );
         })}
       </div>

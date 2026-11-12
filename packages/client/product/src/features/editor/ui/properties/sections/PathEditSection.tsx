@@ -132,11 +132,13 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
               <Properties.Grid>
                 <PropertyInput
                   label='X'
+                  labelTooltip='Vertex X position'
                   value={currentVertex.x}
                   onChange={(v) => updateVertex(sel.si, sel.vi, { x: v })}
                 />
                 <PropertyInput
                   label='Y'
+                  labelTooltip='Vertex Y position'
                   value={currentVertex.y}
                   onChange={(v) => updateVertex(sel.si, sel.vi, { y: v })}
                 />

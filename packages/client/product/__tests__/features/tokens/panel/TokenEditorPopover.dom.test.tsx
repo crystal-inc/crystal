@@ -513,12 +513,18 @@ describe('TokenEditorPopover — edit', () => {
   });
 
   it('disables Select usages when nothing on this page uses the Token', async () => {
-    await renderTokenEditor(sizingTarget(), { setup: seedSizing });
+    const { user } = await renderTokenEditor(sizingTarget(), {
+      setup: seedSizing,
+    });
     expect(screen.getByText('Core · 0 usages')).toBeTruthy();
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Select usages' })
-        .disabled,
-    ).toBe(true);
+    const button = screen.getByRole('button', {
+      name: 'Select usages',
+      description: 'No usages on this page',
+    });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const selection = useSelectionStore.getState().selection;
+    await user.click(button);
+    expect(useSelectionStore.getState().selection).toBe(selection);
   });
 });
 

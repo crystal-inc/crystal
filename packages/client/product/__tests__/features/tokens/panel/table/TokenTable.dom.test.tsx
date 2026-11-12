@@ -131,10 +131,11 @@ describe('TokenTable', () => {
     expect(table().getByRole('rowheader', { name: 'brand' })).toBeTruthy();
     // A reference resolves through the reference-only Set.
     expect(
-      table()
-        .getByRole('button', { name: 'Value of ink' })
-        .getAttribute('title'),
-    ).toBe('Resolved: #0000ff');
+      table().getByRole('button', {
+        name: 'Value of ink',
+        description: 'Resolved: #0000ff',
+      }),
+    ).toBeTruthy();
   });
 
   it('edits a value cell on click and commits on Enter', async () => {

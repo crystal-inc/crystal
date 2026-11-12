@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { WakeRow } from '../profilerReducers';
 
 /**
@@ -46,9 +47,11 @@ export function WakeAttributionPanel({
       <ul className="space-y-0.5">
         {rows.map((row) => (
           <li key={row.source} className="grid grid-cols-[7rem_repeat(3,3.5rem)] gap-x-2">
-            <span className="truncate text-foreground-muted" title={row.source}>
-              {row.source}
-            </span>
+            <Tooltip text={row.source}>
+              <span className="truncate text-foreground-muted">
+                {row.source}
+              </span>
+            </Tooltip>
             <span className="text-right tabular-nums">{row.signalled || '·'}</span>
             <span className="text-right tabular-nums">{row.woke || '·'}</span>
             {/* A whole-scene resync is the expensive one — call it out. */}

@@ -1,7 +1,8 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { ReactNode } from 'react';
 import { hexToRgba, rgbaToHex, rgbaToHex8 } from '@repo/paint';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 import type { BehaviorParam, BehaviorParamValue } from '@repo/engine/nodes';
 import { Properties } from '../index';
@@ -43,10 +44,11 @@ export function BehaviorParamField({
         <Properties.Field>
           <PropertyInput
             label={
-              <span className='max-w-28 truncate' title={param.label}>
+              <OverflowFadeText className='max-w-28'>
                 {param.label}
-              </span>
+              </OverflowFadeText>
             }
+            labelTooltip={param.label}
             ariaLabel={label}
             value={param.value}
             onChange={onChange}
@@ -81,7 +83,7 @@ export function BehaviorParamField({
     case 'select':
       return (
         <BehaviorParamRow name={param.label}>
-          <Select
+          <PropertySelect
             aria-label={label}
             value={param.value}
             onChange={(next) => {
@@ -119,7 +121,9 @@ function BehaviorParamRow({
   return (
     <Properties.Field>
       <div className='flex min-w-0 items-center gap-1.5'>
-        <Properties.Label className='w-20 shrink-0 truncate'>{name}</Properties.Label>
+        <Properties.Label className='w-20 shrink-0'>
+          <OverflowFadeText>{name}</OverflowFadeText>
+        </Properties.Label>
         <div className='flex min-w-0 flex-1 items-center justify-end'>
           {children}
         </div>

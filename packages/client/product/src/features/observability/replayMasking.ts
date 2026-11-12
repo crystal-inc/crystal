@@ -17,7 +17,15 @@ export const REPLAY_PRIVATE_ATTRIBUTE = 'data-replay-private';
 /** Marks a region whose text is the user's own. */
 export const REPLAY_PRIVATE = { [REPLAY_PRIVATE_ATTRIBUTE]: '' } as const;
 
-export const REPLAY_MASK_TEXT_SELECTOR = `[${REPLAY_PRIVATE_ATTRIBUTE}], [${REPLAY_PRIVATE_ATTRIBUTE}] *`;
+// Tooltips can repeat user text outside its original region because they render
+// in a portal. Mask it just as we mask the native title attributes they replace.
+export const REPLAY_MASK_TEXT_SELECTOR = [
+  `[${REPLAY_PRIVATE_ATTRIBUTE}]`,
+  `[${REPLAY_PRIVATE_ATTRIBUTE}] *`,
+  '[role="tooltip"]',
+  '[role="tooltip"] *',
+  '[data-tooltip-description]',
+].join(', ');
 
 /** Attributes that only draw the interface. URLs among them are reduced by `sanitizeReplayProperties`. */
 const DRAWING_ATTRIBUTES = new Set([

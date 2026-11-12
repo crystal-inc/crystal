@@ -1,11 +1,18 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
-import { hasComponent, type NodeId, type NodeType } from '@repo/engine/nodes';
+import {
+  getNodeDefaultsDefinition,
+  hasComponent,
+  type NodeId,
+  type NodeType,
+} from '@repo/engine/nodes';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useNodeLocation } from '@/features/editor/core/hooks';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -50,7 +57,7 @@ export function NodeNameInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const graph = useSceneGraph();
 
-  if (nodeName == null) return null;
+  if (!resolved || nodeName == null) return null;
 
   const handleStartEdit = () => {
     setIsEditing(true);
@@ -64,7 +71,7 @@ export function NodeNameInput({
       className='sticky top-0 z-10 flex shrink-0 items-center gap-2.5 px-3 pt-2 pb-2'
       style={{ background: 'var(--floating-bg)' }}
     >
-      <NodeTypeIcon type={resolved?.node.type} />
+      <NodeTypeIcon type={resolved.node.type} />
       <div className='flex min-w-0 flex-1 flex-col'>
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.name)}
@@ -85,16 +92,16 @@ export function NodeNameInput({
               type='button'
               aria-label='Rename selected layer'
               onClick={handleStartEdit}
-              className="relative w-full min-w-0 cursor-text truncate text-left text-section-label font-medium leading-tight text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
+              className="relative w-full min-w-0 cursor-text text-left text-section-label font-medium leading-tight text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
             >
-              {nodeName}
+              <OverflowFadeText>{nodeName}</OverflowFadeText>
             </button>
           )}
         </PropertyDecisionBoundary>
         {location && (
-          <span className='truncate text-caption text-app-label-muted'>
+          <OverflowFadeText className='text-caption text-app-label-muted'>
             {location}
-          </span>
+          </OverflowFadeText>
         )}
       </div>
 
@@ -121,18 +128,16 @@ export function NodeNameInput({
   );
 }
 
-/** The node's type (Square for rect, Circle for ellipse, …), sized to the
- *  two lines beside it, in the header actions' muted tone. */
-function NodeTypeIcon({ type }: { type: NodeType | undefined }) {
-  const Icon = type ? NODE_TYPE_ICONS[type] : undefined;
+function NodeTypeIcon({ type }: { type: NodeType }) {
+  const Icon = NODE_TYPE_ICONS[type];
   if (!Icon) return null;
 
   return (
-    <Icon
-      size={20}
-      aria-hidden='true'
-      className='shrink-0 text-app-label-muted'
-    />
+    <Tooltip label={getNodeDefaultsDefinition(type).name} size='compact'>
+      <span role='img' className='flex shrink-0 text-app-label-muted'>
+        <Icon size={20} aria-hidden='true' />
+      </span>
+    </Tooltip>
   );
 }
 
@@ -163,7 +168,8 @@ function ComponentToggle({
       active={isComponent}
       tone='component'
       label={isComponent ? 'Remove component' : 'Create component'}
-      title={
+      tooltipSize={isComponent ? 'compact' : 'default'}
+      description={
         instances > 0
           ? `Remove component — first remove or detach its ${instances} instance${instances === 1 ? '' : 's'}`
           : undefined

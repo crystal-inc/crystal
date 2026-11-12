@@ -110,7 +110,12 @@ describe('TextInputs — Typography style', () => {
     expect(styleSlot().textContent).toContain('heading');
     const size = screen.getByRole('button', { name: 'Token binding: Size' });
     expect(size.getAttribute('value')).toBe('type.heading');
-    expect(size.getAttribute('title')).toBe('From style type.heading');
+    expect(
+      screen.getByRole('button', {
+        name: 'Token binding: Size',
+        description: 'From style type.heading',
+      }),
+    ).toBe(size);
     await waitFor(() =>
       expect(
         (screen.getByRole('textbox', { name: 'Size' }) as HTMLInputElement)
@@ -140,7 +145,12 @@ describe('TextInputs — Typography style', () => {
       name: 'Reset Line height to style',
     });
     await waitFor(() => expect(lineHeight.value).toBe('48'));
-    expect(dot.getAttribute('title')).toContain('re-applies the whole style');
+    expect(
+      screen.getByRole('button', {
+        name: 'Reset Line height to style',
+        description: /re-applies the whole style/,
+      }),
+    ).toBe(dot);
     await user.click(dot);
 
     await waitFor(() =>
