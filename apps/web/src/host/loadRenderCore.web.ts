@@ -149,10 +149,10 @@ export interface RenderCoreModule {
   _register_program?: (ptr: number, len: number) => number;
   _unregister_program?: (id: number) => void;
   // Program pointer — the WORLD-space pointer programs read (`flags` bit 0
-  // present, bit 1 pressed), and whether a pointer-reading program is on
+  // present, bit 1 pressed), and whether a pointer-reading program may be on
   // screen. Absent from a module built before them.
   _set_program_pointer?: (worldX: number, worldY: number, flags: number) => void;
-  _program_pointer_live_visible?: () => number;
+  _program_pointer_maybe_live?: () => number;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
   // decoded face on the alias `{id}-{weight}-{style}` (`font_alias`), the SAME
@@ -590,7 +590,7 @@ function programPointerChannel(
   module: RenderCoreModule,
 ): Pick<LoadedRenderCore, 'setProgramPointer' | 'programPointerLive'> {
   const set = module._set_program_pointer;
-  const live = module._program_pointer_live_visible;
+  const live = module._program_pointer_maybe_live;
   if (typeof set !== 'function' || typeof live !== 'function') return {};
   return {
     setProgramPointer: (worldX, worldY, flags) =>
