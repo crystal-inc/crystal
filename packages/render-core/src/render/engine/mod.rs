@@ -592,6 +592,15 @@ pub struct RenderState {
     /// bake, kept across renders while `projection_epoch` and the logical
     /// frame hold.
     program_effect_occurrences: std::cell::RefCell<crate::render::programs::OccurrenceBakes>,
+    /// Program-effect nodes whose CONTENT draws a live program this logical
+    /// frame: on-demand bakes of their occurrences are keyed by the frame.
+    program_live_content: std::collections::HashSet<u32>,
+    /// The program-effect bakes of the current render's pre-pass, for every
+    /// paint of the render (tiles, direct scene, release raster).
+    program_effect_frame_bakes: std::collections::HashMap<u32, crate::render::programs::EffectContent>,
+    /// A paint after the tile pass (direct scene, release raster) left an
+    /// effect occurrence for a later render: the frame is `Partial`.
+    program_effect_compose_deferred: bool,
 }
 
 /// Add every active translated subtree to an indexed candidate set. Gesture
@@ -762,6 +771,9 @@ impl RenderState {
             program_effect_extents: std::collections::HashMap::new(),
             projection_epoch: 0,
             program_effect_occurrences: Default::default(),
+            program_live_content: std::collections::HashSet::new(),
+            program_effect_frame_bakes: std::collections::HashMap::new(),
+            program_effect_compose_deferred: false,
         }
     }
 }

@@ -19,7 +19,7 @@ mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
 pub use provider::{
-    EffectBakeKey, EffectContent, LivePrograms, NoPrograms, OccurrenceBakes, ProgramEffectUse,
+    EffectBakeKey, EffectContent, EffectOccurrence, LivePrograms, NoPrograms, OccurrenceBakes, ProgramEffectUse,
     ProgramFillUse, ProgramFrame, ProgramProvider, MAX_OCCURRENCE_BAKE_BYTES,
 };
 pub use store::ProgramStore;

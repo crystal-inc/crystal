@@ -174,6 +174,7 @@ fn repaint_live_programs(
     bake_vp: &Viewport,
 ) -> u32 {
     state.program_live_hosts.clear();
+    state.program_live_content.clear();
     let mut users: Vec<u32> = state
         .program_users
         .nodes()
@@ -198,6 +199,7 @@ fn repaint_live_programs(
             }
         }
     }
+    state.program_live_content = live_hosts.clone();
     users.extend(live_hosts.iter().copied());
     users.sort_unstable();
     users.dedup();
@@ -679,7 +681,14 @@ impl RenderState {
         // Program effects: bake each visible program-effect node's subtree once
         // (after the instance pre-pass, so nested instances blit their
         // snapshots), for every tile below to sample.
-        let program_effect_bakes =
+        // On-demand effect bakes made from here on belong to this render.
+        let projection_epoch = state.projection_epoch;
+        state
+            .program_effect_occurrences
+            .get_mut()
+            .begin_render(projection_epoch);
+        state.program_effect_compose_deferred = false;
+        let incomplete_effect_bakes =
             super::program_effects::bake_program_effects(state, &instance_images, &instance_hashes);
 
         // The schedule + paint operate in BAKE tile space (the stable scale the
@@ -976,21 +985,10 @@ impl RenderState {
             let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
             // The frame's programs: fills read their shaders (and step their
             // state, once per frame) through this.
-            // Occurrence bakes hold while nothing re-projected and, when a live
-            // program is on screen (its occurrences change every frame), only
-            // for this logical frame.
-            let live_frame = if state.program_live_visible > 0 {
-                state.program_frame_id
-            } else {
-                0
-            };
-            state
-                .program_effect_occurrences
-                .borrow_mut()
-                .validate((state.projection_epoch, live_frame));
             let programs = LivePrograms::new(&mut state.programs, program_frame)
-                .with_effect_content(&program_effect_bakes)
-                .with_occurrence_bakes(&state.program_effect_occurrences);
+                .with_effect_content(&state.program_effect_frame_bakes)
+                .with_occurrence_bakes(&state.program_effect_occurrences)
+                .with_live_content(&state.program_live_content);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;
@@ -1182,17 +1180,20 @@ impl RenderState {
         // Occurrences drawn without their program effect for want of this
         // render's on-demand bake budget: repaint their tiles in place on a
         // later render, which bakes the next share of them.
-        let frame_type = if deferred_effects.is_empty() {
+        let frame_type = if deferred_effects.is_empty() && incomplete_effect_bakes.is_empty() {
             frame_type
         } else {
             let bake_factor = bake_vp.factor();
-            for region in &deferred_effects {
-                let bounds = crate::tiles::grid::Bounds {
+            let regions = deferred_effects
+                .iter()
+                .map(|region| crate::tiles::grid::Bounds {
                     x: region.left,
                     y: region.top,
                     w: region.width(),
                     h: region.height(),
-                };
+                })
+                .chain(incomplete_effect_bakes.iter().copied());
+            for bounds in regions {
                 let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr);
                 for tile in range.tiles() {
                     mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
@@ -1406,6 +1407,7 @@ impl RenderState {
         let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
         let effective_type = if handoff_bake_owed
+            || state.program_effect_compose_deferred
             || deferred_bakes
             || upgraded_assets
             || retile_owed

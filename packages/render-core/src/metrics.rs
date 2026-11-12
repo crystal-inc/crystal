@@ -622,6 +622,10 @@ pub struct VramReport {
     /// still SHARES the texture (Skia copy-on-write), so the true resident cost
     /// can be lower until the settle re-bake lands. Empty (0) at rest.
     pub retained_est: usize,
+    /// Attributed program-effect content bakes: the pre-pass bakes in the
+    /// `SnapshotPool` plus the on-demand occurrence bakes, `w × h × 4` each.
+    /// Not on the packed frame-metrics wire.
+    pub program_effect_est: usize,
     /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
     /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
     /// MAY be 0 when the known pools over-estimate vs Skia's packing — never

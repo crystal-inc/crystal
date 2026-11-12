@@ -9,6 +9,7 @@ import {
   FRAME_METRICS_PHANTOM_US_BYTES,
   FRAME_METRICS_PRE_RESIDUAL_BYTES,
   FRAME_METRICS_RESIDUAL_BYTES,
+  FRAME_METRICS_PROGRAM_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
   type PaintBreakdown,
@@ -54,8 +55,9 @@ function buildBuffer(
   // overrideTextUs / assetUpgradeUs / evictionUs / housekeepingUs / stalenessUs /
   // unattributedFrameUs.
   expect(residualU32.length).toBe(6);
-  // programLiveVisible / programCompiles / programEffectBakes.
-  expect(programU32.length).toBe(3);
+  // programLiveVisible / programCompiles / programEffectBakes /
+  // programEffectDensityReductions.
+  expect(programU32.length).toBe(4);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -129,8 +131,9 @@ describe('parseFrameMetrics', () => {
       // overrideTextUs / assetUpgradeUs / evictionUs / housekeepingUs / stalenessUs
       // / unattributedFrameUs — distinct so a transposed pair is caught.
       [601, 602, 603, 604, 605, 606],
-      // programLiveVisible / programCompiles / programEffectBakes.
-      [701, 702, 703],
+      // programLiveVisible / programCompiles / programEffectBakes /
+      // programEffectDensityReductions.
+      [701, 702, 703, 704],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -174,6 +177,7 @@ describe('parseFrameMetrics', () => {
       programLiveVisible: 701,
       programCompiles: 702,
       programEffectBakes: 703,
+      programEffectDensityReductions: 704,
       imageUploads: 13,
       blankVisibleTiles: 99,
       blitStretchMilli: 1400,
@@ -233,7 +237,7 @@ describe('parseFrameMetrics', () => {
       [0, 0],
       [0],
       [0, 0, 0, 0, 0, 0],
-      [0, 0, 0],
+      [0, 0, 0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });
@@ -353,6 +357,15 @@ describe('parseFrameMetrics', () => {
     expect(snap.programLiveVisible).toBe(0);
     expect(snap.programCompiles).toBe(0);
     expect(snap.programEffectBakes).toBe(0);
+    expect(snap.programEffectDensityReductions).toBe(0);
+  });
+
+  it('tolerates a buffer without the density counter (older wasm), defaulting it to 0', () => {
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_PROGRAM_BYTES));
+    view.setUint32(336, 9, true); // programEffectBakes — the older tail still reads
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.programEffectBakes).toBe(9);
+    expect(snap.programEffectDensityReductions).toBe(0);
   });
 
   it('tolerates a pre-residual buffer (older wasm), defaulting the new timers to 0', () => {
