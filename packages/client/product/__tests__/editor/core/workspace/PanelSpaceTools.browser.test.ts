@@ -119,8 +119,8 @@ it('caps Recent chips, fades only clipped names and never scrolls New tab horizo
       '[aria-label="Choose a view"]',
     )!;
     const recent = pane.querySelector('[aria-label="Recent pages"]')!;
-    const chip = recent.querySelector<HTMLButtonElement>(
-      `[title="${longTitle}"]`,
+    const chip = [...recent.querySelectorAll('button')].find(
+      (button) => button.textContent === longTitle,
     )!;
     for (const width of [390, 260, 180, 510, 320]) {
       pane.style.width = `${width}px`;

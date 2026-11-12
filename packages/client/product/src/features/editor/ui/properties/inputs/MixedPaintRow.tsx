@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useState } from 'react';
 import { Minus } from '@repo/ui-kit/icons';
 import type { Paint } from '@repo/paint';
@@ -102,9 +103,9 @@ export function MixedPaintRow({
               onInteractionCancel={cancel}
             />
           )}
-          <span className='flex-1 text-control text-foreground-muted truncate'>
+          <OverflowFadeText className='flex-1 text-control text-foreground-muted'>
             Mixed
-          </span>
+          </OverflowFadeText>
         </div>
       </InputRow>
     </Properties.Field>

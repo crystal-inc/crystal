@@ -1,6 +1,6 @@
 import { Minus } from '@repo/ui-kit/icons';
 import type { ExportSetting } from '@repo/engine/nodes';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -35,7 +35,7 @@ export function ExportRow({
         <IconButton
           icon={Minus}
           variant='compact'
-          title='Remove export'
+          tooltip='Remove export'
           ariaLabel='Remove export'
           onClick={onRemove}
         />
@@ -53,7 +53,7 @@ export function ExportRow({
             className='w-[60px] shrink-0'
           />
         )}
-        <Select
+        <PropertySelect
           aria-label='Export format'
           value={setting.format}
           onChange={(v) => {

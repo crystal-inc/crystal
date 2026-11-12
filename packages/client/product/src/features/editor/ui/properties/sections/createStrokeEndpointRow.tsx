@@ -1,5 +1,6 @@
 import { ENDPOINT_STYLES } from '@repo/engine/nodes';
-import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
+import { type SelectNode } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { StrokeEndpointIcon, Replace } from '@repo/ui-kit/icons';
 import type { useEndpoints } from '../hooks/useEndpoints';
@@ -36,7 +37,7 @@ export function createStrokeEndpointRow(
     const value = key === 'start' ? start : end;
     const set = key === 'start' ? setStart : setEnd;
     return guard(
-      <Select
+      <PropertySelect
         aria-label={key === 'start' ? 'Start point' : 'End point'}
         leadingIcon={<StrokeEndpointIcon end={key} />}
         value={typeof value === 'string' ? value : ''}
@@ -65,7 +66,7 @@ export function createStrokeEndpointRow(
               variant='compact'
               size={14}
               className='size-5'
-              title='Swap endpoints'
+              tooltip='Swap endpoints'
               ariaLabel='Swap endpoints'
               onClick={swap}
             />,

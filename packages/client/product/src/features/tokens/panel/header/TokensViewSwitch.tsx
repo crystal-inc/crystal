@@ -19,7 +19,7 @@ export function TokensViewSwitch({
         options={[
           {
             value: 'list',
-            title: 'List',
+            tooltip: 'List',
             content: (
               <>
                 <List aria-hidden='true' size={14} strokeWidth={1.5} />
@@ -29,7 +29,7 @@ export function TokensViewSwitch({
           },
           {
             value: 'table',
-            title: 'Table',
+            tooltip: 'Table',
             content: (
               <>
                 <Rows3 aria-hidden='true' size={14} strokeWidth={1.5} />

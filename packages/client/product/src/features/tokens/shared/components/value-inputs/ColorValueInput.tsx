@@ -6,6 +6,7 @@ import {
 import { rgbaToHex8, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch } from '@repo/ui-kit/color';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import {
   type ColorModifier,
   type PrimitiveTokenValue,
@@ -214,15 +215,16 @@ function ColorSourceInput({
   });
 
   return (
-    <TokenInput
-      id={id}
-      className={className}
-      aria-label={COLOR_SOURCE_LABEL}
-      aria-invalid={invalid || error !== null || undefined}
-      aria-describedby={describedBy}
-      title={error ?? undefined}
-      {...bindings}
-    />
+    <Tooltip description={error ?? ''}>
+      <TokenInput
+        id={id}
+        className={className}
+        aria-label={COLOR_SOURCE_LABEL}
+        aria-invalid={invalid || error !== null || undefined}
+        aria-describedby={describedBy}
+        {...bindings}
+      />
+    </Tooltip>
   );
 }
 
@@ -265,15 +267,16 @@ function ResolvedColorPreview({
   // anyone reading — pointer, screen reader or test.
   const reason = color?.reason ?? 'Not a colour Token';
   return (
-    <span
-      role='img'
-      aria-label={`Unresolved color — ${reason}`}
-      title={reason}
-      className='h-6 w-6 shrink-0 rounded-[5px] border border-border'
-      style={{
-        background:
-          'linear-gradient(to bottom right, transparent calc(50% - 1px), var(--foreground-muted) calc(50% - 1px), var(--foreground-muted) calc(50% + 1px), transparent calc(50% + 1px))',
-      }}
-    />
+    <Tooltip text={reason}>
+      <span
+        role='img'
+        aria-label={`Unresolved color — ${reason}`}
+        className='h-6 w-6 shrink-0 rounded-[5px] border border-border'
+        style={{
+          background:
+            'linear-gradient(to bottom right, transparent calc(50% - 1px), var(--foreground-muted) calc(50% - 1px), var(--foreground-muted) calc(50% + 1px), transparent calc(50% + 1px))',
+        }}
+      />
+    </Tooltip>
   );
 }

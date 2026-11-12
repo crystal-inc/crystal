@@ -56,7 +56,7 @@ export function PaintCategoryControl({
     .filter((category) => available.has(category))
     .map((category) => ({
       value: category,
-      title:
+      tooltip:
         category === 'solid'
           ? 'Solid'
           : category === 'gradient'
@@ -67,7 +67,7 @@ export function PaintCategoryControl({
   if (extra) {
     options.push({
       value: 'extra',
-      title: extra.title,
+      tooltip: extra.title,
       content: (
         <>
           {extra.icon}

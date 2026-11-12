@@ -3,6 +3,7 @@ import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import type { TokenType } from '@repo/engine/tokens';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { ChevronLeft } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import {
   useActiveTokenSet,
   useTokenSets,
@@ -131,14 +132,17 @@ export function TokensManagementView({
       <div className='flex shrink-0 items-center gap-1 px-[18px] pt-1 pb-4'>
         {/* Pulled left by its own padding so the chevron's ink, not its
             hit area, sits on the panel's 18px column. */}
-        <ToolIconButton
-          icon={<ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />}
-          showIndicator={false}
-          className='-ml-1.5 h-6 w-6 shrink-0 rounded-[7px]'
-          aria-label={selected ? 'Back to Manage' : 'Back to tokens'}
-          title={selected ? 'Back to Manage' : 'Back to tokens'}
-          onClick={() => void back()}
-        />
+        <Tooltip label={selected ? 'Back to Manage' : 'Back to tokens'}>
+          <ToolIconButton
+            icon={
+              <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
+            }
+            showIndicator={false}
+            className='-ml-1.5 h-6 w-6 shrink-0 rounded-[7px]'
+            aria-label={selected ? 'Back to Manage' : 'Back to tokens'}
+            onClick={() => void back()}
+          />
+        </Tooltip>
         <h2 className='min-w-0 truncate text-title font-medium text-foreground'>
           {title}
         </h2>

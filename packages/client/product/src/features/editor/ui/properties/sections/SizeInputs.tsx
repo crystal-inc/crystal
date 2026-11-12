@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from '@repo/ui-kit/icons';
 import type { FlexContainerSizing, FlexItemSizing } from '@repo/engine/layout';
-import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
+import { type SelectOption } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
   MIXED,
@@ -199,7 +200,7 @@ export function SizeInputs({
       current,
       select:
         choices.length > 1 ? (
-          <Select
+          <PropertySelect
             aria-label={`${horizontal ? 'Width' : 'Height'} sizing`}
             appearance='plain'
             className='w-4 shrink-0 [&>span]:sr-only'

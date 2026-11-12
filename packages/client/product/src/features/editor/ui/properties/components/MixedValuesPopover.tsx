@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { ReactNode } from 'react';
 
 export interface MixedValueItem {
@@ -28,7 +29,9 @@ export function MixedValuesPopover({
     >
       {items.map((item) => (
         <li key={item.id} className='flex justify-between gap-3'>
-          <span className='truncate text-foreground-muted'>{item.name}</span>
+          <OverflowFadeText className='text-foreground-muted'>
+            {item.name}
+          </OverflowFadeText>
           <span className='tabular-nums text-foreground-secondary'>
             {item.display}
           </span>

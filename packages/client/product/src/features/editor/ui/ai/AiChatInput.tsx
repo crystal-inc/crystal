@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import {
   useCallback,
   useImperativeHandle,
@@ -288,33 +289,35 @@ export function AiChatInput({
     surface === 'work-surface' ? (
       <div className='flex shrink-0 items-center gap-1'>
         {onAddAttachments ? (
-          <button
-            type='button'
-            title='Add images or files'
-            disabled={inputDisabled}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onAddAttachments}
-            className='flex h-6 shrink-0 cursor-pointer items-center rounded-[7px] px-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
-          >
-            Add images or files
-          </button>
+          <Tooltip label='Add images or files'>
+            <button
+              type='button'
+              disabled={inputDisabled}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={onAddAttachments}
+              className='flex h-6 shrink-0 cursor-pointer items-center rounded-[7px] px-1.5 text-label font-[420] whitespace-nowrap text-app-label-faint transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
+            >
+              Add images or files
+            </button>
+          </Tooltip>
         ) : null}
         {attachmentActions}
       </div>
     ) : (
       <div className='flex shrink-0 items-center gap-1'>
         {onAddAttachments ? (
-          <button
-            type='button'
-            aria-label='Add attachments'
-            title='Add attachments'
-            disabled={inputDisabled}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onAddAttachments}
-            className='flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
-          >
-            <Plus aria-hidden='true' size={16} strokeWidth={1.7} />
-          </button>
+          <Tooltip label='Add attachments'>
+            <button
+              type='button'
+              aria-label='Add attachments'
+              disabled={inputDisabled}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={onAddAttachments}
+              className='flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50'
+            >
+              <Plus aria-hidden='true' size={16} strokeWidth={1.7} />
+            </button>
+          </Tooltip>
         ) : null}
         {attachmentActions}
       </div>
@@ -326,27 +329,28 @@ export function AiChatInput({
       className='flex min-w-0 items-center justify-end gap-2'
     >
       {actionLeading}
-      <button
-        type='button'
-        aria-label={actionLabel}
-        title={actionLabel}
-        disabled={actionDisabled}
-        onClick={primaryAction === 'send' ? submit : onGenerationAction}
-        className={`flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed ${
-          primaryAction === 'send'
-            ? 'disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35 disabled:opacity-100'
-            : 'disabled:opacity-50'
-        }`}
-      >
-        {primaryAction === 'stop' ? (
-          <span
-            aria-hidden='true'
-            className='h-2.5 w-2.5 rounded-[2px] bg-current'
-          />
-        ) : (
-          <ActionIcon aria-hidden='true' size={16} strokeWidth={1.5} />
-        )}
-      </button>
+      <Tooltip label={actionLabel}>
+        <button
+          type='button'
+          aria-label={actionLabel}
+          disabled={actionDisabled}
+          onClick={primaryAction === 'send' ? submit : onGenerationAction}
+          className={`flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed ${
+            primaryAction === 'send'
+              ? 'disabled:bg-[var(--panel-input-bg)] disabled:text-foreground/35 disabled:opacity-100'
+              : 'disabled:opacity-50'
+          }`}
+        >
+          {primaryAction === 'stop' ? (
+            <span
+              aria-hidden='true'
+              className='h-2.5 w-2.5 rounded-[2px] bg-current'
+            />
+          ) : (
+            <ActionIcon aria-hidden='true' size={16} strokeWidth={1.5} />
+          )}
+        </button>
+      </Tooltip>
     </div>
   );
   const fieldHeight = attachments.length > 0 ? 'min-h-[192px]' : 'min-h-24';

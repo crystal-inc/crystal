@@ -165,7 +165,8 @@ export function CanvasTokensModule({
             size={12}
             variant='compact'
             ariaLabel='Open the Tokens panel'
-            title='Open the Tokens panel'
+            tooltip='Open the Tokens panel'
+            tooltipSize='default'
             onClick={onOpenPanel}
           />
 
@@ -190,7 +191,7 @@ export function CanvasTokensModule({
             variant='compact'
             active={settingsOpen}
             ariaLabel='Themes and Token Sets'
-            title='Themes and Token Sets'
+            tooltip='Themes and Token Sets'
             onClick={() => setSettingsOpen((open) => !open)}
           />
           {/* Appearing on its own means it needs a way out that does not involve
@@ -200,7 +201,8 @@ export function CanvasTokensModule({
             size={12}
             variant='compact'
             ariaLabel='Hide Tokens from the canvas'
-            title='Hide Tokens from the canvas'
+            tooltip='Hide Tokens from the canvas'
+            tooltipSize='default'
             onClick={onDismiss}
           />
         </div>
