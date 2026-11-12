@@ -17,6 +17,9 @@ use crate::scene::shapes_pool::ShapesPool;
 pub struct ProgramUsers {
     by_program: HashMap<u32, HashSet<u32>>,
     by_node: HashMap<u32, Vec<u32>>,
+    /// Nodes whose OWN effects run a program (not through an override record):
+    /// the nodes whose subtree the renderer bakes into a node-local image.
+    effect_hosts: HashSet<u32>,
 }
 
 fn fill_programs(fills: &[Fill]) -> impl Iterator<Item = u32> + '_ {
@@ -52,6 +55,9 @@ impl ProgramUsers {
     /// Re-read `shape`'s program usages, replacing what was indexed for it.
     pub fn index_node(&mut self, shape: &Shape) {
         self.remove_node(shape.id);
+        if effect_programs(&shape.effects).next().is_some() {
+            self.effect_hosts.insert(shape.id);
+        }
         let programs = programs_of(shape);
         if programs.is_empty() {
             return;
@@ -64,6 +70,7 @@ impl ProgramUsers {
 
     /// Forget node `id` (removed from the scene). No-op for an unindexed id.
     pub fn remove_node(&mut self, id: u32) {
+        self.effect_hosts.remove(&id);
         let Some(programs) = self.by_node.remove(&id) else {
             return;
         };
@@ -82,6 +89,7 @@ impl ProgramUsers {
     pub fn rebuild(&mut self, pool: &ShapesPool) {
         self.by_program.clear();
         self.by_node.clear();
+        self.effect_hosts.clear();
         for id in pool.ids() {
             if let Some(shape) = pool.get(id) {
                 self.index_node(shape);
@@ -100,6 +108,21 @@ impl ProgramUsers {
         self.by_node
             .iter()
             .map(|(&id, programs)| (id, programs.as_slice()))
+    }
+
+    /// Whether node `id`'s own effects run a program.
+    pub fn is_effect_host(&self, id: u32) -> bool {
+        self.effect_hosts.contains(&id)
+    }
+
+    /// Whether any node's own effects run a program.
+    pub fn has_effect_hosts(&self) -> bool {
+        !self.effect_hosts.is_empty()
+    }
+
+    /// Every node whose own effects run a program, in no particular order.
+    pub fn effect_hosts(&self) -> impl Iterator<Item = u32> + '_ {
+        self.effect_hosts.iter().copied()
     }
 
     /// The nodes using program `wire_id`, in ascending id order.
@@ -153,6 +176,7 @@ mod tests {
             program: Some(ProgramUse {
                 wire_id,
                 knobs: Box::new([]),
+                bleed: 0.0,
             }),
         }
     }
@@ -175,6 +199,11 @@ mod tests {
         assert_eq!(users.users_of(7), vec![1, 2]);
         assert_eq!(users.users_of(9), vec![3]);
         assert!(users.users_of(8).is_empty());
+        let mut hosts: Vec<u32> = users.effect_hosts().collect();
+        hosts.sort_unstable();
+        assert_eq!(hosts, vec![2, 3], "only nodes whose own effects run one");
+        users.remove_node(2);
+        assert!(!users.is_effect_host(2));
     }
 
     #[test]
@@ -202,6 +231,10 @@ mod tests {
         users.index_node(&instance);
         assert_eq!(users.users_of(5), vec![4]);
         assert_eq!(users.users_of(6), vec![4]);
+        assert!(
+            !users.is_effect_host(4),
+            "an override record bakes no image of the instance"
+        );
     }
 
     #[test]

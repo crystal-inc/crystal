@@ -1648,12 +1648,16 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             },
             // Inert until the program store lands (a later P3 task): it
             // reaches nowhere, claims nothing and paints nothing.
+            // Paints its declared bleed past the box from a node-local image
+            // of the subtree it bakes itself, so it reads no tile margin; a
+            // live program cannot be frozen into an instance snapshot, and a
+            // PDF carries it as a raster island.
             EffectKind::Program => EffectPolicy {
-                widens_painted_bounds: false,
+                widens_painted_bounds: true,
                 claims_tile_bleed: false,
-                blocks_blur_fusion: false,
-                survives_isolation: true,
-                pdf: PdfOutcome::VectorWithoutEffect,
+                blocks_blur_fusion: true,
+                survives_isolation: false,
+                pdf: PdfOutcome::Rasterize,
             },
         }
     }
@@ -1670,6 +1674,7 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
                 program: Some(crate::scene::paint_data::ProgramUse {
                     wire_id: 1,
                     knobs: Box::new([]),
+                    bleed: 16.0,
                 }),
                 ..layer_blur(radius)
             },
@@ -1718,10 +1723,10 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             widens_painted_bounds: outset.iter().any(|side| *side > 0.0),
             claims_tile_bleed: bleed > 0,
             blocks_blur_fusion: fused_leaf_blur_sigma(&fusable, false).is_none(),
-            survives_isolation: !node
+            survives_isolation: node
                 .effects
                 .iter()
-                .any(crate::render::effects::requires_live_backdrop),
+                .all(crate::render::effects::bakes_into_snapshot),
             pdf: match crate::export::pdf::effect_disposition(&node) {
                 crate::export::pdf::EffectDisposition::Plain => PdfOutcome::Vector,
                 crate::export::pdf::EffectDisposition::Rasterize => PdfOutcome::Rasterize,

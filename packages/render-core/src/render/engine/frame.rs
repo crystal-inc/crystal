@@ -173,7 +173,8 @@ fn repaint_live_programs(
     visible: &crate::tiles::grid::TileRange,
     bake_vp: &Viewport,
 ) -> u32 {
-    let users: Vec<u32> = state
+    state.program_live_hosts.clear();
+    let mut users: Vec<u32> = state
         .program_users
         .nodes()
         .filter(|(_, programs)| programs.iter().any(|&w| state.programs.is_live(w)))
@@ -182,6 +183,16 @@ fn repaint_live_programs(
     if users.is_empty() {
         return 0;
     }
+    // A program effect samples its whole subtree, so a live program anywhere
+    // under it changes the effect's entire output: the effect's node is live
+    // too — its bake is redone this frame and all of its tiles repaint.
+    let mut live_hosts = std::collections::HashSet::new();
+    for &user in &users {
+        live_hosts.extend(super::program_effects::effect_hosts_at_or_above(
+            state, user,
+        ));
+    }
+    users.extend(live_hosts.iter().copied());
     let roots = super::delta::dependent_variant_roots(
         &state.pool,
         users.iter().copied(),
@@ -242,6 +253,11 @@ fn repaint_live_programs(
             variants.insert(variant);
         }
         shown += 1;
+        // Only a live effect node actually repainted this frame is baked
+        // again for it; one off screen or too small keeps its last bake.
+        if live_hosts.contains(&id) {
+            state.program_live_hosts.insert(id);
+        }
         tiles.extend(range.tiles());
     }
     // A visible drawer renders its variant AND every variant nested in it: an
@@ -295,7 +311,10 @@ fn live_variant_closure(
 }
 
 /// Whether `id` and every ancestor are visible.
-fn shown_with_ancestors(pool: &crate::scene::shapes_pool::ShapesPool, mut id: u32) -> bool {
+pub(super) fn shown_with_ancestors(
+    pool: &crate::scene::shapes_pool::ShapesPool,
+    mut id: u32,
+) -> bool {
     for _ in 0..10_000 {
         let Some(shape) = pool.get(id) else {
             return true;
@@ -648,6 +667,14 @@ impl RenderState {
         crate::metrics::with_metrics(|m| {
             m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
         });
+        // Program effects: bake each visible program-effect node's subtree once
+        // (after the instance pre-pass, so nested instances blit their
+        // snapshots), for every tile below to sample.
+        let program_effect_bakes = super::program_effects::bake_program_effects(
+            state,
+            &instance_images,
+            &instance_hashes,
+        );
 
         // The schedule + paint operate in BAKE tile space (the stable scale the
         // grid is indexed at), NOT the live continuous scale — so a scheduled tile's
@@ -943,7 +970,8 @@ impl RenderState {
             let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
             // The frame's programs: fills read their shaders (and step their
             // state, once per frame) through this.
-            let programs = LivePrograms::new(&mut state.programs, program_frame);
+            let programs = LivePrograms::new(&mut state.programs, program_frame)
+                .with_effect_content(&program_effect_bakes);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;

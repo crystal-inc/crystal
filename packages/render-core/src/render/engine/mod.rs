@@ -75,6 +75,7 @@ mod resource_text;
 mod resource_walk;
 mod retained_text;
 mod retained_tiles;
+mod program_effects;
 mod snapshot_variants;
 mod text_nodes;
 mod text_overrides;
@@ -572,6 +573,15 @@ pub struct RenderState {
     /// `ProgramStore::compile_count` the last frame reported, so each frame
     /// reports only the compiles since.
     program_compiles_reported: u64,
+    /// Per program-effect node, the content stamp its bake was made against
+    /// is compared with (`program_effects`): bumped when anything in its
+    /// subtree is re-projected.
+    program_effect_stamps: std::collections::HashMap<u32, u64>,
+    /// The counter those stamps are drawn from.
+    program_effect_epoch: u64,
+    /// Program-effect nodes that are live this logical frame (their effect, or
+    /// a live program under them, changes on its own): baked every frame.
+    program_live_hosts: std::collections::HashSet<u32>,
 }
 
 /// Add every active translated subtree to an indexed candidate set. Gesture
@@ -736,6 +746,9 @@ impl RenderState {
             program_time_s: 0.0,
             program_live_visible: 0,
             program_compiles_reported: 0,
+            program_effect_stamps: std::collections::HashMap::new(),
+            program_effect_epoch: 0,
+            program_live_hosts: std::collections::HashSet::new(),
         }
     }
 }

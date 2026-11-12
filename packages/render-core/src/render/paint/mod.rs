@@ -123,6 +123,7 @@ mod entry;
 mod fills;
 mod group;
 mod occurrence;
+mod program_effect;
 mod image_resources;
 pub(crate) use image_resources::ImageResourceCursor;
 mod slice;
@@ -135,7 +136,7 @@ mod tests;
 
 pub use cull::relevant_ids_for_tile;
 pub use entry::{
-    paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile,
+    bake_program_effect_content, paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile,
     snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
@@ -151,6 +152,9 @@ pub(crate) use occurrence::{
 };
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
+pub(crate) use program_effect::{
+    bake_density as program_effect_bake_density, program_effects as program_effects_of,
+};
 pub(crate) use walk::MAX_PAINT_DEPTH;
 
 #[cfg(test)]
@@ -506,6 +510,21 @@ struct BorrowedOverrideLayers<'context, 'scene> {
 }
 
 impl<'a> OverrideContext<'a> {
+    /// Which occurrence this lens paints: its instance and every enclosing one,
+    /// hashed. Two occurrences of one source node differ here even when their
+    /// variant is the same.
+    pub(crate) fn occurrence_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut current = Some(self);
+        while let Some(context) = current {
+            context.owner.hash(&mut hasher);
+            current = context.parent;
+        }
+        // 0 is "no lens"; a real occurrence never answers it.
+        hasher.finish().max(1)
+    }
+
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
         Self::from_parts(0, values, &[])
@@ -1053,6 +1072,11 @@ struct PaintPass<'a> {
     /// variant-child anywhere in the subtree resolves its `visible` ref against the
     /// instance's values. `None` for ordinary tile content (no instance in scope).
     overrides: Option<&'a OverrideContext<'a>>,
+    /// The node whose subtree this pass bakes for its program effects
+    /// (`program_effect`), or `None`. That node paints as the effects' input:
+    /// without its own opacity, blend and program effects, which apply to the
+    /// output instead.
+    program_content_root: Option<u32>,
 }
 
 mod filtered;

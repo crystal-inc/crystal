@@ -299,7 +299,12 @@ impl Program {
         // Instances carry occurrence lenses and variant scopes that are resolved
         // by the ordinary owner. A fallback is one ordered subtree operation,
         // never a threshold or a flattening of its backdrop.
-        let fallback = matches!(s.kind, Kind::Instance);
+        // A node drawn through its program effects is drawn from an image of
+        // its subtree the walk owns (`program_effect`), never recorded here.
+        let fallback = matches!(s.kind, Kind::Instance)
+            || s.effects
+                .iter()
+                .any(|e| e.visible && crate::render::effects::reads_node_image(e));
         let scope = if fallback {
             None
         } else {
@@ -768,6 +773,7 @@ mod tests {
             path_simplify_area: 0.0,
             fast_mode: false,
             overrides: None,
+            program_content_root: None,
         }
     }
 

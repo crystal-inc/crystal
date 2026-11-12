@@ -18,7 +18,10 @@ mod store;
 mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
-pub use provider::{LivePrograms, NoPrograms, ProgramFillUse, ProgramFrame, ProgramProvider};
+pub use provider::{
+    EffectBakeKey, EffectContent, LivePrograms, NoPrograms, ProgramEffectUse, ProgramFillUse,
+    ProgramFrame, ProgramProvider,
+};
 pub use store::ProgramStore;
 pub use users::ProgramUsers;
 

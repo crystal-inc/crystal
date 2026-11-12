@@ -74,6 +74,10 @@ pub struct AppliedDelta {
     /// subtree summaries may survive without any current instance referring to
     /// their root, so the decoder preserves the old chain without filtering it.
     pub previous_ancestors: Vec<u32>,
+    /// The ancestor chains of REMOVED nodes, captured before the removal tore
+    /// them down: whatever renders a subtree as one unit (a program effect's
+    /// node image) changes when a node under it goes.
+    pub removed_ancestors: Vec<u32>,
 }
 
 /// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
@@ -221,6 +225,14 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 // links are torn down by `remove` — a post-removal walk-up can't reach
                 // them. The engine invalidates these snapshots + repaints instances.
                 applied.dirty_variants.extend(pool.owning_variants_of(id));
+                let mut current = pool.get(id).map(|shape| shape.parent);
+                for _ in 0..=10_000 {
+                    let Some(ancestor) = current.filter(|&a| a != ROOT_PARENT) else {
+                        break;
+                    };
+                    applied.removed_ancestors.push(ancestor);
+                    current = pool.get(ancestor).map(|shape| shape.parent);
+                }
                 applied.removed.extend(pool.remove(id));
             }
             OP_REORDER => {

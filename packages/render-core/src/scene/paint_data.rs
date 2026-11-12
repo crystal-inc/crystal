@@ -325,6 +325,11 @@ impl EffectKind {
 pub struct ProgramUse {
     pub wire_id: u32,
     pub knobs: Box<[f32]>,
+    /// How far an EFFECT program's output may reach outside its node's box, in
+    /// layer units: the registered definition's declared bleed. Not on the
+    /// wire — the renderer resolves it from the definition (0 until one is
+    /// registered), so the node's painted reach can be read off the shape.
+    pub bleed: f32,
 }
 
 /// One visual effect. Shadow types use color/offset/spread; blur types only

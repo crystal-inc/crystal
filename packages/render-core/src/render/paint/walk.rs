@@ -189,6 +189,11 @@ pub(super) fn paint_subtree_scope(
     } else {
         source
     };
+    // Baking this node's subtree for its own program effects: it paints as
+    // their input, without what applies to their output.
+    let content_root = (pass.program_content_root == Some(id))
+        .then(|| super::program_effect::content_root_body(s));
+    let s = content_root.as_ref().unwrap_or(s);
 
     // Skip invisible subtrees entirely (children inherit invisibility).
     //
@@ -322,6 +327,23 @@ pub(super) fn paint_subtree_scope(
     // skip the recursion.
     if clips && !intersects {
         return Ok(None);
+    }
+
+    // PROGRAM EFFECTS: drawn from a node-local image of the subtree, in place
+    // of painting it (see `program_effect`).
+    if !captures_source {
+        if let Some(result) = super::program_effect::paint_through_program_effects(
+            canvas,
+            pass,
+            s,
+            &eff,
+            &world_matrix,
+            &node_scope,
+            depth,
+            active,
+        ) {
+            return result.map(|()| None);
+        }
     }
 
     if !active.enter(id) {
@@ -488,6 +510,18 @@ pub(super) struct ScopeLayers {
 impl NodeScope {
     pub(super) fn needs_canvas_scope(&self) -> bool {
         self.clips || (!self.captures_source && self.group_paint.is_some())
+    }
+
+    /// Open only the group opacity/blend layer, for a node drawn in one piece
+    /// (from its program effects' output). Returns whether one was opened.
+    pub(super) fn begin_group(&self, canvas: &Canvas) -> bool {
+        match self.group_paint.as_ref() {
+            Some(paint) if !self.captures_source => {
+                tracked_save_layer(canvas, paint);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn begin_layers<'a>(

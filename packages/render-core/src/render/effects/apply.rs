@@ -57,8 +57,8 @@ pub fn draw_effects_at(
             // application axis — but the arm is spelled out so a kind that
             // changes axis cannot slip through silently.
             EffectKind::Blur | EffectKind::BackgroundBlur => {}
-            // Program effects are drawn by the program store (filled in by a
-            // later P3 task); until then they paint nothing.
+            // A program effect is a layered, node-image effect: the walk
+            // draws it from the node's baked subtree (`paint::program_effect`).
             EffectKind::Program => {}
         }
     }
@@ -85,6 +85,9 @@ pub fn push_effect_layers_at(
         pushed += match kind {
             EffectKind::Blur => push_layer_blurs(canvas, shape, sigma_cap, bounds),
             EffectKind::BackgroundBlur => push_background_blur(canvas, shape, eff, sigma_cap),
+            // A program effect reads a node-local image of the subtree, not a
+            // layer of the tile: the walk draws it in place of the subtree
+            // (`paint::program_effect`), so no layer opens here.
             EffectKind::DropShadow | EffectKind::InnerShadow | EffectKind::Program => 0,
         };
     }

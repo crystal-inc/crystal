@@ -462,6 +462,7 @@ fn parses_a_program_effect_after_a_built_in_effect() {
         Some(ProgramUse {
             wire_id: 9,
             knobs: vec![0.5, 2.0].into_boxed_slice(),
+            bleed: 0.0,
         }),
     );
 }

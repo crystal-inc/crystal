@@ -612,6 +612,7 @@ mod tests {
                 program: Some(ProgramUse {
                     wire_id: 1,
                     knobs: vec![0.0; n].into_boxed_slice(),
+                    bleed: 0.0,
                 }),
             }],
             ..Shape::default()
