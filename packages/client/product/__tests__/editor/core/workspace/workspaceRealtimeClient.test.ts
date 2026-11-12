@@ -11,6 +11,7 @@ import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/curren
 import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { WORKSPACE_SCHEMA_UPGRADE_ORIGIN } from '@repo/workspace/migrations';
 import {
   inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
@@ -185,6 +186,7 @@ async function startConnected(input: {
     rejected: readonly [string, ...string[]],
   ) => Promise<readonly [string, ...string[]] | null>;
   onCompactDocument?: WorkspaceRealtimeClientOptions['onCompactDocument'];
+  access?: 'owner' | 'editor' | 'commenter' | 'viewer';
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -217,7 +219,9 @@ async function startConnected(input: {
   });
   const started = client.start();
   socket.open();
-  socket.message(accepted(input.doc));
+  socket.message(
+    accepted(input.doc, input.access ? { access: input.access } : {}),
+  );
   await started;
   return { client, factory, head, socket };
 }
@@ -2897,6 +2901,38 @@ describe('canonical head reconciliation', () => {
     await client.dispose();
     server.destroy();
   });
+
+  it.each(['viewer', 'editor'] as const)(
+    'never queues the local schema upgrade of authoritative state (%s)',
+    async (access) => {
+      const doc = await openDoc();
+      // Every queued local update is frozen first: the spy sees the queue.
+      const freezeRealtimeUpdate = vi.fn(async () => undefined);
+      const { client, socket } = await startConnected({
+        doc,
+        access,
+        freezeRealtimeUpdate,
+      });
+      const sentBefore = socket.sent.length;
+      // The registered upgrade, as WorkspaceDoc applies it to a head still at 5.
+      const upgraded = new Y.Doc();
+      Y.applyUpdate(upgraded, Y.encodeStateAsUpdate(doc.ydoc));
+      const vector = Y.encodeStateVector(upgraded);
+      upgraded.getMap('meta').set('storeVersion', 6);
+      Y.applyUpdate(
+        doc.ydoc,
+        Y.encodeStateAsUpdate(upgraded, vector),
+        WORKSPACE_SCHEMA_UPGRADE_ORIGIN,
+      );
+      upgraded.destroy();
+      expect(freezeRealtimeUpdate).not.toHaveBeenCalled();
+      expect(socket.sent.slice(sentBefore)).toEqual([]);
+      // An ordinary local edit is still queued.
+      doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 'edit'), doc);
+      expect(freezeRealtimeUpdate).toHaveBeenCalledTimes(1);
+      await client.dispose();
+    },
+  );
 
   it('keeps a pending local edit unchanged across replay and retries it on reconnect', async () => {
     const doc = await openDoc();
