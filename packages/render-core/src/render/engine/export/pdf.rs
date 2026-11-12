@@ -922,6 +922,7 @@ impl RenderState {
         };
         match bake_effect_island_target(
             &mut self.ctx,
+            &mut self.programs,
             &job.assets,
             projection,
             job.island_bounds
@@ -1180,6 +1181,7 @@ impl RenderState {
         // the emit and there's no borrow clash with `&self.pool`.
         let effect_islands = Self::bake_effect_islands(
             &mut self.ctx,
+            &mut self.programs,
             &self.assets,
             &projection,
             &mut image_budget,
@@ -1276,6 +1278,7 @@ impl RenderState {
     /// bake can't capture the composited backdrop beneath it.
     fn bake_effect_islands(
         ctx: &mut skia_safe::gpu::DirectContext,
+        programs: &mut crate::render::programs::ProgramStore,
         assets: &crate::render::engine::AssetStore,
             projection: &EffectSubtreeProjection<'_>,
         budget: &mut PdfImageMemoryBudget,
@@ -1334,6 +1337,7 @@ impl RenderState {
         for (id, projected_id) in targets {
             if let Some(island) = bake_effect_island_target(
                 ctx,
+                programs,
                 assets,
                 projection,
                 &bounds,
@@ -1352,6 +1356,7 @@ impl RenderState {
 #[allow(clippy::too_many_arguments)]
 fn bake_effect_island_target(
     ctx: &mut skia_safe::gpu::DirectContext,
+    programs: &mut crate::render::programs::ProgramStore,
     assets: &crate::render::engine::AssetStore,
     projection: &EffectSubtreeProjection<'_>,
     bounds: &EffectSubtreeBoundsPlan,
@@ -1427,7 +1432,9 @@ fn bake_effect_island_target(
             &images,
             &instances,
             projection,
-            &crate::render::programs::NoPrograms,
+            // The island draws programs at the export's frozen frame, like the
+            // raster export, so a PDF and a PNG of one scene agree.
+            &crate::render::programs::ExportPrograms::new(programs),
             projected_id,
             &geo.base,
             EFFECT_ISLAND_SCALE,
