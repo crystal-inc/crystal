@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   resolveProgramInputs,
   validateProgramDefinition,
+  validateProgramUsage,
   isProgramPaint,
   isProgramEffect,
 } from '../src/program';
-import type { ProgramDefinition, ProgramInputSpec } from '../src/types/program';
+import { PROGRAM_LIMITS, type ProgramDefinition, type ProgramInputSpec } from '../src/types/program';
 
 const num = (name: string): ProgramInputSpec => ({
   name,
@@ -79,6 +80,14 @@ describe('validateProgramDefinition', () => {
     expect(validateProgramDefinition({ ...lineField(), source: 'half4 main(float2 p) { return p.x < 1 ? half4(1) : half4(0); }' }).ok).toBe(true);
   });
 
+  it('bounds the id like a document entity id', () => {
+    expect(validateProgramDefinition({ ...lineField(), id: 'x'.repeat(PROGRAM_LIMITS.idLength) }).ok).toBe(true);
+    const long = validateProgramDefinition({ ...lineField(), id: 'x'.repeat(PROGRAM_LIMITS.idLength + 1) });
+    expect(long.ok).toBe(false);
+    if (!long.ok) expect(long.errors.join()).toMatch(/^id /);
+    expect(validateProgramDefinition({ ...lineField(), id: '' }).ok).toBe(false);
+  });
+
   it('rejects more than 16 inputs', () => {
     const inputs = Array.from({ length: 17 }, (_, i) => num(`n${i}`));
     const r = validateProgramDefinition({ ...lineField(), inputs });
@@ -117,5 +126,37 @@ describe('guards', () => {
     expect(isProgramPaint({ type: 'program', programId: 'a', inputs: {} })).toBe(true);
     expect(isProgramPaint({ type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } })).toBe(false);
     expect(isProgramEffect({ type: 'blur', visible: true, radius: 1 })).toBe(false);
+  });
+});
+
+describe('validateProgramUsage', () => {
+  const paint = { type: 'program', programId: 'p', inputs: { speed: 1, on: true, at: [0.5, 0.5] } };
+  const effect = { type: 'program', programId: 'p', inputs: {}, visible: true, referenceId: 'e-1' };
+
+  it('accepts a well-formed paint and effect usage', () => {
+    expect(validateProgramUsage(paint, 'paint').ok).toBe(true);
+    expect(validateProgramUsage(effect, 'effect').ok).toBe(true);
+    expect(validateProgramUsage({ ...effect, referenceId: undefined }, 'effect').ok).toBe(true);
+  });
+
+  it('refuses an input name a definition could never declare', () => {
+    const r = validateProgramUsage({ ...paint, inputs: { 'my speed': 1 } }, 'paint');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toMatch(/my speed/);
+  });
+
+  it('refuses unknown keys, bad ids, bad values and too many inputs', () => {
+    expect(validateProgramUsage({ ...paint, extra: 1 }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...paint, visible: true }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...paint, programId: '' }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...paint, programId: 'x'.repeat(PROGRAM_LIMITS.idLength + 1) }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...paint, inputs: { a: [1] } }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...paint, inputs: { a: [1, 2, 3, 4, 5] } }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...paint, inputs: { a: Number.NaN } }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...paint, inputs: { a: 'x' } }, 'paint').ok).toBe(false);
+    const many = Object.fromEntries(Array.from({ length: PROGRAM_LIMITS.inputs + 1 }, (_, i) => [`n${i}`, 1]));
+    expect(validateProgramUsage({ ...paint, inputs: many }, 'paint').ok).toBe(false);
+    expect(validateProgramUsage({ ...effect, visible: 'yes' }, 'effect').ok).toBe(false);
+    expect(validateProgramUsage({ ...effect, referenceId: 3 }, 'effect').ok).toBe(false);
   });
 });
