@@ -410,3 +410,117 @@ fn a_frame_painted_across_partial_renders_steps_once() {
     assert_eq!(pixel(&mut state, 990, 70), [255, 0, 0, 255], "left tile");
     assert_eq!(pixel(&mut state, 1060, 70), [255, 0, 0, 255], "right tile");
 }
+
+// ─── Exports ─────────────────────────────────────────────────────────────────
+
+fn export_rgba(
+    state: &mut RenderState,
+    node_id: u32,
+    scale: f32,
+) -> (Vec<u8>, (i32, i32, Vec<u8>)) {
+    use render_core::render::{ExportOutcome, ExportStatus, NodeExportRequest};
+    use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
+    let id = state.begin_node_export(NodeExportRequest {
+        node_id,
+        scale,
+        format: 0,
+        quality: 100,
+        contents_only: true,
+    });
+    let clock = InstantClock::default();
+    let bytes = loop {
+        match state.export_status(id) {
+            ExportStatus::Unknown => panic!("request {id} disappeared"),
+            ExportStatus::Queued | ExportStatus::Active => {
+                state.export_step(f64::INFINITY, &clock);
+            }
+            _ => match state.take_export_outcome(id).expect("outcome") {
+                ExportOutcome::Completed(artifact) => break artifact.bytes,
+                other => panic!("expected a completed export, got {other:?}"),
+            },
+        }
+    };
+    let image = Image::from_encoded(Data::new_copy(&bytes)).expect("decode export");
+    let (w, h) = (image.width(), image.height());
+    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    assert!(image.read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), CachingHint::Allow));
+    (bytes, (w, h, buf))
+}
+
+fn export_pixel(image: &(i32, i32, Vec<u8>), x: i32, y: i32) -> [u8; 4] {
+    let i = ((y * image.0 + x) * 4) as usize;
+    [image.2[i], image.2[i + 1], image.2[i + 2], image.2[i + 3]]
+}
+
+#[test]
+fn a_raster_export_draws_a_stateful_fill_at_its_first_frame_not_the_canvas_state() {
+    let mut state = make_state();
+    register_generation(&mut state);
+    let records = [rect(1, LEFT, &[Fill::Program(PROGRAM, &[])])];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+    settle(&mut state);
+    assert_eq!(pixel(&mut state, 50, 70), [0, 0, 255, 255], "the canvas stepped on");
+    let steps = state.programs().state_step_count();
+
+    let (first, image) = export_rgba(&mut state, 1, 1.0);
+    assert_eq!(export_pixel(&image, 30, 30), [255, 0, 0, 255], "firstFrame = 1");
+    assert_eq!(
+        state.programs().state_step_count(),
+        steps,
+        "the export never steps the canvas state"
+    );
+    settle(&mut state);
+    let (second, _) = export_rgba(&mut state, 1, 1.0);
+    assert!(first == second, "two exports are the same bytes");
+    assert_eq!(
+        state.programs().state_count(),
+        1,
+        "the export keeps no state of its own"
+    );
+    assert_eq!(pixel(&mut state, 50, 70), [0, 0, 255, 255], "the canvas state is untouched");
+}
+
+#[test]
+fn a_raster_export_reports_its_own_density_as_pixel_scale() {
+    let mut state = make_state();
+    assert_eq!(
+        state.register_program(&definition(
+            PROGRAM,
+            "half4 main(float2 p) { return half4(pixelScale / 4.0, 0, 0, 1); }",
+            &[],
+            None,
+        )),
+        REGISTER_PROGRAM_OK
+    );
+    let records = [rect(1, LEFT, &[Fill::Program(PROGRAM, &[])])];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+    settle(&mut state);
+    let (_, image) = export_rgba(&mut state, 1, 2.0);
+    assert_eq!((image.0, image.1), (120, 120));
+    let red = export_pixel(&image, 60, 60)[0];
+    assert!(red.abs_diff(128) <= 2, "pixelScale = 2 at scale 2, got red {red}");
+}
+
+#[test]
+fn an_unregistered_or_failed_program_fill_in_an_export_draws_nothing() {
+    let mut state = make_state();
+    assert_eq!(
+        state.register_program(&definition(PROGRAM, "half4 main(float2 p) { oops }", &[], None)),
+        REGISTER_PROGRAM_REFUSED
+    );
+    let records = [
+        rect(1, LEFT, &[Fill::Solid(BLUE), Fill::Program(PROGRAM, &[])]),
+        rect(2, RIGHT, &[Fill::Solid(RED), Fill::Program(77, &[])]),
+    ];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+    settle(&mut state);
+    let (_, failed) = export_rgba(&mut state, 1, 1.0);
+    assert_eq!(export_pixel(&failed, 30, 30), [0, 0, 255, 255], "lower fill remains");
+    let (_, unregistered) = export_rgba(&mut state, 2, 1.0);
+    assert_eq!(export_pixel(&unregistered, 30, 30), [255, 0, 0, 255], "lower fill remains");
+    assert!(
+        state.programs().diagnostics().iter().any(|d| d.wire_id == PROGRAM),
+        "the failure stays diagnosed"
+    );
+}

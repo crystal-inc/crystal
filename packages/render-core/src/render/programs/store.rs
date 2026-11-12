@@ -12,6 +12,8 @@ use skia_safe::{
     SamplingOptions, Shader, Surface, TileMode,
 };
 
+use crate::scene::paint_data::ProgramUse;
+
 use super::{
     reads_live_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role, Skeleton,
     BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_INPUTS, MAX_SOURCE_BYTES, MAX_STATE_SIDE,
@@ -219,15 +221,7 @@ impl ProgramStore {
             return None;
         }
         let state_key = program.state_key;
-        let side = |v: f32| {
-            let px = (v * scale).round();
-            if px.is_finite() {
-                (px as i32).clamp(1, MAX_STATE_SIDE)
-            } else {
-                1
-            }
-        };
-        let dims = (side(inputs.size[0]), side(inputs.size[1]));
+        let dims = state_dims(inputs.size, *scale);
 
         let key = (node_id, wire_id);
         let reuse = self
@@ -289,6 +283,82 @@ impl ProgramStore {
         state.current = state.buffers[back].image_snapshot();
         state.last_frame = frame;
         Some(state.current.clone())
+    }
+
+    /// A stateful fill's FIRST frame, computed on its own: the pass runs once,
+    /// with `firstFrame` set, over cleared buffers allocated through `alloc`.
+    /// Nothing is kept and no node's state is read or advanced, so the answer
+    /// depends on the definition, the knobs and `inputs` alone (an export).
+    pub fn first_state(
+        &mut self,
+        wire_id: u32,
+        knobs: &[f32],
+        inputs: &BuiltinInputs,
+        alloc: &mut dyn FnMut(i32, i32) -> Option<Surface>,
+    ) -> Option<Image> {
+        let program = self.usable(wire_id, Role::Fill, knobs)?;
+        let (pass, scale) = program.pass.as_ref()?;
+        let dims = state_dims(inputs.size, *scale);
+        let mut prev = alloc(dims.0, dims.1)?;
+        let mut out = alloc(dims.0, dims.1)?;
+        prev.canvas().clear(Color::TRANSPARENT);
+        out.canvas().clear(Color::TRANSPARENT);
+
+        let mut values = builtin_values(inputs);
+        values.push(("bufSize", vec![dims.0 as f32, dims.1 as f32]));
+        values.push(("firstFrame", vec![1.0]));
+        let uniforms = pack_uniforms(&pass.effect, &values, &program.inputs, knobs);
+        let prev = prev.image_snapshot().to_shader(
+            (TileMode::Clamp, TileMode::Clamp),
+            SamplingOptions::default(),
+            None,
+        )?;
+        let Some(shader) = pass
+            .effect
+            .make_shader(uniforms, &[ChildPtr::Shader(prev)], None)
+        else {
+            self.record(wire_id, "state pass: shader build failed".into());
+            return None;
+        };
+        let mut paint = Paint::default();
+        paint.set_shader(shader);
+        paint.set_blend_mode(BlendMode::Src);
+        out.canvas().draw_paint(&paint);
+        Some(out.image_snapshot())
+    }
+
+    /// How far the usable effects among `uses` may reach outside the box (the
+    /// widest declared bleed), or `None` when none of them can draw. Unusable
+    /// uses are diagnosed.
+    pub fn usable_effects_bleed(&mut self, uses: &[&ProgramUse]) -> Option<f32> {
+        let mut bleed: Option<f32> = None;
+        for program in uses {
+            if self.check_usage(program.wire_id, Role::Effect, program.knobs.len()) {
+                let b = self.effect_bleed(program.wire_id).unwrap_or(0.0);
+                bleed = Some(bleed.map_or(b, |prev| prev.max(b)));
+            }
+        }
+        bleed
+    }
+
+    /// The usable effects among `uses` composed in stack order over `content`
+    /// (each one's output is the next one's `content`); `None` when none can
+    /// draw.
+    pub fn compose_effects(
+        &self,
+        uses: &[&ProgramUse],
+        inputs: &BuiltinInputs,
+        content: Shader,
+    ) -> Option<Shader> {
+        let mut out: Option<Shader> = None;
+        for program in uses {
+            let input = out.clone().unwrap_or_else(|| content.clone());
+            if let Some(shader) = self.effect_shader(program.wire_id, &program.knobs, inputs, input)
+            {
+                out = Some(shader);
+            }
+        }
+        out
     }
 
     /// The state a stateful fill last produced, without stepping it: for a
@@ -497,6 +567,20 @@ impl ProgramStore {
         }
         self.diagnostics.push(diagnostic);
     }
+}
+
+/// A state buffer's pixel dims for a layer of `size` at `scale` buffer pixels
+/// per layer unit.
+fn state_dims(size: [f32; 2], scale: f32) -> (i32, i32) {
+    let side = |v: f32| {
+        let px = (v * scale).round();
+        if px.is_finite() {
+            (px as i32).clamp(1, MAX_STATE_SIDE)
+        } else {
+            1
+        }
+    };
+    (side(size[0]), side(size[1]))
 }
 
 fn is_child(name: &str) -> bool {

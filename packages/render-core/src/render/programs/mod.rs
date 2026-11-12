@@ -13,11 +13,13 @@
 //! and draws nothing; the canvas never stops.
 
 mod codec;
+mod frozen;
 mod provider;
 mod store;
 mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
+pub use frozen::ExportPrograms;
 pub use provider::{
     EffectBakeKey, EffectContent, EffectOccurrence, LivePrograms, NoPrograms, OccurrenceBakes, ProgramEffectUse,
     ProgramFillUse, ProgramFrame, ProgramProvider, MAX_OCCURRENCE_BAKE_BYTES,

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use skia_safe::{Canvas, Image, ImageInfo, Matrix, Shader, Surface};
 
-use super::{BuiltinInputs, ProgramStore, Role};
+use super::{BuiltinInputs, ProgramStore};
 use crate::scene::paint_data::ProgramUse;
 
 /// The per-frame inputs every program reads, in WORLD space. The paint walk
@@ -445,31 +445,15 @@ impl ProgramProvider for LivePrograms<'_> {
     }
 
     fn effect_bleed(&self, uses: &[&ProgramUse]) -> Option<f32> {
-        let mut store = self.store.borrow_mut();
-        let mut bleed: Option<f32> = None;
-        for program in uses {
-            if store.check_usage(program.wire_id, Role::Effect, program.knobs.len()) {
-                let b = store.effect_bleed(program.wire_id).unwrap_or(0.0);
-                bleed = Some(bleed.map_or(b, |prev| prev.max(b)));
-            }
-        }
-        bleed
+        self.store.borrow_mut().usable_effects_bleed(uses)
     }
 
     fn effect_shader(&self, effect: &ProgramEffectUse, content: Shader) -> Option<Shader> {
         let mut inputs = self.frame.builtins(effect.world, effect.size, 1.0);
         inputs.pixel_scale = effect.pixel_scale;
-        let store = self.store.borrow();
-        let mut out: Option<Shader> = None;
-        for program in effect.uses {
-            let input = out.clone().unwrap_or_else(|| content.clone());
-            if let Some(shader) =
-                store.effect_shader(program.wire_id, &program.knobs, &inputs, input)
-            {
-                out = Some(shader);
-            }
-        }
-        out
+        self.store
+            .borrow()
+            .compose_effects(effect.uses, &inputs, content)
     }
 
     fn baked_effect_content(&self, node_id: u32) -> Option<EffectContent> {
@@ -514,7 +498,7 @@ impl ProgramProvider for LivePrograms<'_> {
 }
 
 /// A surface on `canvas`'s own device (the GPU the live tiles draw with).
-fn allocate_on_device(canvas: &Canvas, w: i32, h: i32) -> Option<Surface> {
+pub(super) fn allocate_on_device(canvas: &Canvas, w: i32, h: i32) -> Option<Surface> {
     canvas.new_surface(&ImageInfo::new_n32_premul((w, h), None), None)
 }
 

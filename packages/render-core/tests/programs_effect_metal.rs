@@ -1032,3 +1032,167 @@ fn a_swap_to_a_component_with_a_program_effect_keeps_the_variant_live() {
     let (mut state, clock) = scene(&nodes);
     assert_animates_unsnapshotted(&mut state, &clock, 150, 150);
 }
+
+// ─── Exports ─────────────────────────────────────────────────────────────────
+//
+// An export draws programs at a FROZEN frame — time 0, no pointer, a stateful
+// fill at its first frame — whatever the live canvas has run through, so two
+// exports of one scene are the same bytes. Program effects are baked through
+// the same node-local path as on the canvas.
+
+const PNG: u32 = 0;
+
+fn export_png(state: &mut RenderState, node_id: u32, scale: f32) -> Vec<u8> {
+    use render_core::render::{ExportOutcome, ExportStatus, InstantClock, NodeExportRequest};
+    let id = state.begin_node_export(NodeExportRequest {
+        node_id,
+        scale,
+        format: PNG,
+        quality: 100,
+        contents_only: true,
+    });
+    let clock = InstantClock::default();
+    for _ in 0..1000 {
+        match state.export_status(id) {
+            ExportStatus::Unknown => panic!("request {id} disappeared"),
+            ExportStatus::Queued | ExportStatus::Active => {
+                state.export_step(f64::INFINITY, &clock);
+            }
+            _ => match state.take_export_outcome(id).expect("outcome") {
+                ExportOutcome::Completed(artifact) => return artifact.bytes,
+                other => panic!("expected a completed export, got {other:?}"),
+            },
+        }
+    }
+    panic!("export did not terminalize")
+}
+
+/// `(width, height, unpremultiplied RGBA)` of an encoded image.
+fn decode_rgba(bytes: &[u8]) -> (i32, i32, Vec<u8>) {
+    use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
+    let image = Image::from_encoded(Data::new_copy(bytes)).expect("decode export");
+    let (w, h) = (image.width(), image.height());
+    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    assert!(image.read_pixels(
+        &info,
+        &mut buf,
+        (w * 4) as usize,
+        (0, 0),
+        CachingHint::Allow
+    ));
+    (w, h, buf)
+}
+
+fn at(image: &(i32, i32, Vec<u8>), x: i32, y: i32) -> [u8; 4] {
+    let i = ((y * image.0 + x) * 4) as usize;
+    [image.2[i], image.2[i + 1], image.2[i + 2], image.2[i + 3]]
+}
+
+/// A 400×400 page holding a live fill over blue, a flood effect (bleed 10)
+/// and a shift effect over a blue box with a red right part.
+fn export_scene() -> Vec<Node> {
+    vec![
+        frame(1, (0.0, 0.0, 400.0, 400.0)),
+        rect(2, (40.0, 40.0, 100.0, 100.0), BLUE)
+            .with_fills(vec![FillKind::Solid(BLUE), FillKind::Program(TIME_FILL)])
+            .child_of(1),
+        rect(3, (240.0, 40.0, 100.0, 100.0), BLUE)
+            .with_effect(FLOOD)
+            .child_of(1),
+        rect(4, (40.0, 240.0, 200.0, 100.0), BLUE)
+            .with_effect(SHIFT)
+            .child_of(1),
+        rect(5, (110.0, 0.0, 90.0, 100.0), RED).child_of(4),
+    ]
+}
+
+#[test]
+fn raster_export_of_a_time_driven_program_is_identical_across_two_exports() {
+    let (mut state, clock) = scene(&export_scene());
+    // The canvas has run its clock; the export draws time 0 regardless.
+    clock.advance_ms(1234.0);
+    frame_at(&mut state, &clock);
+    let first = export_png(&mut state, 1, 1.0);
+    clock.advance_ms(777.0);
+    frame_at(&mut state, &clock);
+    let second = export_png(&mut state, 1, 1.0);
+    assert!(
+        first == second,
+        "two exports of one scene are the same bytes"
+    );
+
+    let image = decode_rgba(&first);
+    assert_eq!((image.0, image.1), (400, 400));
+    // The live fill draws at time 0: fract(0) = 0, opaque black over the blue.
+    assert_rgb_near(at(&image, 90, 90), [0, 0, 0], 2, "time-0 program fill");
+    // The flood effect paints its box and its declared bleed, nothing past it.
+    assert_rgb_near(at(&image, 290, 90), [0, 255, 0], 2, "flood inside the box");
+    assert_rgb_near(
+        at(&image, 290, 35),
+        [0, 255, 0],
+        2,
+        "flood inside the bleed",
+    );
+    assert_eq!(at(&image, 290, 28)[3], 0, "nothing past the bleed");
+    // The shift effect samples the node-local content 20 units to the right:
+    // the red part (local x 110) shows from local x 90.
+    assert_rgb_near(at(&image, 40 + 95, 290), [255, 0, 0], 2, "shifted content");
+    assert_rgb_near(at(&image, 40 + 60, 290), [0, 0, 255], 2, "blue body");
+}
+
+#[test]
+fn pdf_export_rasterizes_program_nodes_with_their_bleed() {
+    use render_core::export::pdf::DegradationCode;
+    let (mut state, _) = scene(&export_scene());
+    let (bytes, report) = state.export_node_pdf(1, true).expect("pdf export");
+    for node in [2, 3, 4] {
+        assert!(
+            report
+                .degradations
+                .iter()
+                .any(|d| d.node == node && d.code == DegradationCode::EffectRasterized),
+            "node {node} is reported rasterized: {report:?}"
+        );
+    }
+    assert!(
+        !report.has(DegradationCode::EffectRasterizationFailed),
+        "every program node made its island: {report:?}"
+    );
+
+    let image = pdf_rgba(&bytes);
+    assert_eq!((image.0, image.1), (400, 400));
+    assert_rgb_near(at(&image, 90, 90), [0, 0, 0], 8, "time-0 program fill");
+    assert_rgb_near(at(&image, 290, 90), [0, 255, 0], 8, "flood inside the box");
+    assert_rgb_near(
+        at(&image, 290, 35),
+        [0, 255, 0],
+        8,
+        "flood inside the bleed",
+    );
+    assert_rgb_near(at(&image, 40 + 95, 290), [255, 0, 0], 8, "shifted content");
+}
+
+/// Rasterize a one-page PDF at 1 px per point, on white.
+fn pdf_rgba(bytes: &[u8]) -> (i32, i32, Vec<u8>) {
+    use hayro::hayro_interpret::hayro_syntax::Pdf;
+    use hayro::hayro_interpret::InterpreterSettings;
+    use hayro::vello_cpu::color::{AlphaColor, Srgb};
+    use hayro::{render, RenderCache, RenderSettings};
+    let pdf = Pdf::new(std::sync::Arc::new(bytes.to_vec())).expect("hayro parses the PDF");
+    let pages = pdf.pages();
+    let settings = RenderSettings {
+        x_scale: 1.0,
+        y_scale: 1.0,
+        width: None,
+        height: None,
+        bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+    };
+    let pixmap = render(
+        &pages[0],
+        &RenderCache::new(),
+        &InterpreterSettings::default(),
+        &settings,
+    );
+    decode_rgba(&pixmap.into_png().expect("png"))
+}
