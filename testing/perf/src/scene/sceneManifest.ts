@@ -28,41 +28,41 @@ export const SCENE_MANIFEST: Readonly<Record<string, SceneManifestEntry>> = {
   'mixed-1506': {
     nodeCount: 1506,
     sha256:
-      '2f199e9d7cb813e41118c7418c5560066630b7b72bebd2319fa86c7d29cdb6cc',
+      'e3574adb70b8f6f8867f31ae4b769866abbe287b1cd5ea93f1059418c759ae7a',
   },
   'mixed-4506': {
     nodeCount: 4506,
     sha256:
-      '8536432b5857d39ddf372507af6c4e331a77b4a7ec5f72b5fc81b8e8ca120153',
+      '98367f57149ad2ede5d0aed4d057abe1d655c2421e837d0b5a1cc57cbd9e36c7',
   },
   'mixed-15006': {
     nodeCount: 15006,
     sha256:
-      '3340fdca195c66faed04b0de7ee52419f2d83fe3e8e35d235ade2f5a2808886c',
+      'd11c035baf0074443545ae5bf9696c23ca81d292522ffb1f49688daecdc9531b',
   },
   'selection-mixed-10000': {
     nodeCount: 10000,
     sha256:
-      'e0b3110fd161084d9fc79e10a85a8a7e129a6ae6eb42a8a5eefb124ebbd3fc93',
+      'd6dfbd82171d26d8d6c6dc228f818d125c6132412edbee06918d777f1c774bc6',
   },
   'selection-mixed-1000': {
     nodeCount: 1000,
     sha256:
-      '53268091e546581ee13dafcf5caf22fe99244cf4453f4d3573ec4ccb1b09f49b',
+      '5f28aff4a9740fd461f1cf9341e9ef84043eb661cf7bde4b356e6bc54ae8ea59',
   },
   'selection-plain-1000': {
     nodeCount: 1000,
     sha256:
-      '309e1970b182b52ce13ba5385504784d4bcce97157633e8b3d6df281e9cb46eb',
+      '8d8dfadae7cd20c122f03e61108018067ff8945195f8a4601c533ab504e353ab',
   },
   'selection-auto-layout-1000': {
     nodeCount: 1000,
     sha256:
-      'daf87bab4f3a89740e10c7bc472eeb427419f28b6bb10400a284e08675f8230a',
+      'a79c57b385b7a7970f81517ebafaa9a2f1271d382584a430e87e84703af9add4',
   },
   'selection-instances-1000': {
     nodeCount: 1000,
     sha256:
-      'f3b3652b2f90b1eecb8dd3fa7a5be671f83eeea4a0c5ff94d1d71740ca60ed14',
+      '0fc6011bf0150262b1169832be4e8fabec277519b60d5a5b12be44cd882b50d1',
   },
 };
