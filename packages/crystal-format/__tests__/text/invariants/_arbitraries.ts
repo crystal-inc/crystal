@@ -1,12 +1,13 @@
 import { fc } from '@fast-check/vitest';
 import { BEHAVIOR_KINDS, createNode, normalizeTransformForWrite, type BehaviorEntry, type BehaviorParam, type BehaviorParamUnit, type NodeComponents, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { createDefaultStroke, solidFill, hexToRgba, type Effect, type RGBA } from '@repo/paint';
+import { createDefaultStroke, solidFill, hexToRgba, type Effect, type Fill, type ProgramDefinition, type ProgramInputValue, type RGBA } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { applyPatchToModel } from '../../../src/diff/applyToModel';
 import type { CrystalPatchOp } from '../../../src/diff/patch';
 import { attrsFromComponents, componentsFromAttrs } from '../../../src/model/attrs';
-import { childrenOf, emptyDocument, parentKey, withNode } from '../../../src/model/document';
+import { canonicalProgramDefinition, programsById } from '../../../src/model/programs';
+import { childrenOf, documentPrograms, emptyDocument, parentKey, withNode } from '../../../src/model/document';
 import type { CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../../../src/model/types';
 import { canonicalizeTextDoc } from '../../../src/text/richText';
 
@@ -70,9 +71,22 @@ function isContainer(node: CrystalNode): boolean {
 }
 
 const strokeArb = fc.record({ color: rgba, weight: finite(0, 12), position: fc.constantFrom('inside', 'outside', 'center') as fc.Arbitrary<'inside' | 'outside' | 'center'> });
-const effectArb: fc.Arbitrary<Effect> = fc
+const programInputsArb: fc.Arbitrary<Record<string, ProgramInputValue>> = fc.dictionary(
+  fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_]{0,7}$/),
+  fc.oneof(finite(-100, 100), fc.boolean(), fc.array(finite(0, 1), { minLength: 2, maxLength: 4 })),
+  { maxKeys: 3 },
+);
+const programFillArb: fc.Arbitrary<Fill> = fc
+  .record({ programId: idArb, inputs: programInputsArb, opacity: fc.constantFrom(1, 0.5) })
+  .map(({ programId, inputs, opacity }) => ({ paint: { type: 'program' as const, programId, inputs }, opacity, visible: true }));
+const fillItemArb: fc.Arbitrary<Fill> = fc.oneof({ weight: 4, arbitrary: rgba.map((c) => solidFill(c)) }, { weight: 1, arbitrary: programFillArb });
+const programEffectArb: fc.Arbitrary<Effect> = fc
+  .record({ programId: idArb, inputs: programInputsArb, visible: fc.boolean() })
+  .map(({ programId, inputs, visible }) => ({ type: 'program' as const, programId, inputs, visible }));
+const shadowEffectArb: fc.Arbitrary<Effect> = fc
   .record({ color: rgba, x: finite(-20, 20), y: finite(-20, 20), radius: finite(0, 30), spread: finite(0, 10), type: fc.constantFrom('dropShadow', 'innerShadow') as fc.Arbitrary<'dropShadow' | 'innerShadow'> })
   .map(({ color, x, y, radius, spread, type }) => ({ type, visible: true, color: color as RGBA, offset: { x, y }, radius, spread }));
+const effectArb: fc.Arbitrary<Effect> = fc.oneof({ weight: 4, arbitrary: shadowEffectArb }, { weight: 1, arbitrary: programEffectArb });
 const layoutChildArb = fc.record({
   horizontal: fc.constantFrom('fixed', 'hug', 'fill') as fc.Arbitrary<'fixed' | 'hug' | 'fill'>,
   vertical: fc.constantFrom('fixed', 'hug', 'fill') as fc.Arbitrary<'fixed' | 'hug' | 'fill'>,
@@ -179,7 +193,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
       height: finite(0, 1e4),
       rotation: finite(-360, 360),
       opacity: finite(0, 1),
-      fills: fc.option(fc.array(rgba, { maxLength: 2 }), { nil: undefined }),
+      fills: fc.option(fc.array(fillItemArb, { maxLength: 2 }), { nil: undefined }),
       strokes: fc.option(fc.array(strokeArb, { maxLength: 2 }), { nil: undefined }),
       effects: fc.option(fc.array(effectArb, { minLength: 1, maxLength: 2 }), { nil: undefined }),
       radius: fc.option(fc.oneof(finite(0, 50), fc.tuple(finite(0, 50), finite(0, 50), finite(0, 50), finite(0, 50))), { nil: undefined }),
@@ -195,7 +209,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
     })
     .map(({ x, y, width, height, rotation, opacity, fills, strokes, effects, radius, layoutChild, flexLayout, fit, subPaths, fillRule, ref, behavior }) => {
       const extra: Partial<NodeComponents> = {};
-      if (fills !== undefined) extra.fills = { fills: fills.map((c) => solidFill(c)) };
+      if (fills !== undefined) extra.fills = { fills };
       if (strokes !== undefined) {
         extra.strokes = {
           strokes: strokes.map((s) => ({ ...createDefaultStroke(), paint: { type: 'solid' as const, color: s.color }, weight: uniformValue(s.weight), position: s.position })),
@@ -312,6 +326,46 @@ const themeGroupArb = (setId: string): fc.Arbitrary<CrystalThemeGroup> =>
     themes: [{ id: 'light', name: 'Light', sets: { [setId]: 'enabled' as const } }],
   }));
 
+/**
+ * A valid program definition whose source carries markup-like text (`<`, `</`, tags
+ * other than the two it may not contain), so the raw `<Source>` body is exercised.
+ */
+const programSourceArb = fc
+  .array(fc.constantFrom('half4 main(float2 p) { return half4(1); }', ' p.x < 1 ', '</Program>', '<Pass>', '</Programs>', '</Crystal>', '<Page id="x">', '</source>', '</Source >', '\n  ', '{/* c */}', '&lt;', 'x'), { minLength: 1, maxLength: 5 })
+  .map((parts) => parts.join(''));
+export const programArb = (id: string): fc.Arbitrary<ProgramDefinition> =>
+  fc
+    .record({
+      name: fc.string({ minLength: 1, maxLength: 12 }),
+      role: fc.constantFrom('fill' as const, 'effect' as const),
+      source: programSourceArb,
+      speed: finite(0, 10),
+      tint: fc.tuple(finite(0, 1), finite(0, 1), finite(0, 1), finite(0, 1)),
+      withPass: fc.boolean(),
+      scale: fc.constantFrom(0.25, 0.5, 1),
+      bleed: fc.option(fc.integer({ min: 0, max: 512 }), { nil: undefined }),
+    })
+    .map(({ name, role, source, speed, tint, withPass, scale, bleed }) => {
+      const def: Record<string, unknown> = {
+        id,
+        name,
+        role,
+        source,
+        inputs: [
+          { name: 'speed', label: 'Speed', type: 'number', min: 0, max: 10, unit: 's', default: speed },
+          { name: 'tint', label: 'Tint', type: 'color', default: tint },
+        ],
+      };
+      if (role === 'fill' && withPass) def.pass = { source, resolutionScale: scale };
+      if (role === 'effect' && bleed !== undefined) def.bleed = bleed;
+      return canonicalProgramDefinition(def as unknown as ProgramDefinition);
+    });
+
+const programsArb: fc.Arbitrary<ReadonlyMap<string, ProgramDefinition>> = fc
+  .uniqueArray(idArb, { maxLength: 2 })
+  .chain((ids) => fc.tuple(...ids.map((id) => programArb(`prog-${id}`))))
+  .map((defs) => programsById(defs));
+
 /** One node a generator may place: its kind, attrs and (for text) document. */
 interface NodeSpec {
   readonly kind: NodeKind;
@@ -357,8 +411,9 @@ export const documentArb: fc.Arbitrary<CrystalDocument> = fc
       });
     }),
     ids: fc.uniqueArray(idArb, { minLength: 0, maxLength: 12 }),
+    programs: programsArb,
   })
-  .chain(({ baseFontSize, pageNames, tokenSets, ids }) => {
+  .chain(({ baseFontSize, pageNames, tokenSets, ids, programs }) => {
     // A theme group may only reference a token set id that exists in THIS document —
     // no theme groups at all when there are no sets to reference.
     const themeGroupsArb: fc.Arbitrary<readonly CrystalThemeGroup[]> =
@@ -372,7 +427,7 @@ export const documentArb: fc.Arbitrary<CrystalDocument> = fc
         )
         .map(([specs, parentHints, pageHints]) => {
           const pages = pageNames.map((name, i) => ({ id: `p${i}`, name }));
-          let doc: CrystalDocument = { ...emptyDocument(), baseFontSize, pages, tokenSets, themeGroups };
+          let doc: CrystalDocument = { ...emptyDocument(), baseFontSize, pages, tokenSets, themeGroups, programs };
           const placed: CrystalNode[] = [];
           ids.forEach((id, i) => {
             const spec = specs[i]!;
@@ -410,7 +465,7 @@ export interface MutationOptions {
   readonly maxEdits?: number;
 }
 
-type EditKind = 'attrs' | 'text' | 'move' | 'reorder' | 'remove' | 'add' | 'retype' | 'token' | 'tokenRemove' | 'tokenSetAdd' | 'tokenSetRemove' | 'tokenSetRename' | 'pageAdd' | 'pageRename';
+type EditKind = 'attrs' | 'text' | 'move' | 'reorder' | 'remove' | 'add' | 'retype' | 'token' | 'tokenRemove' | 'tokenSetAdd' | 'tokenSetRemove' | 'tokenSetRename' | 'pageAdd' | 'pageRename' | 'programSet' | 'programRemove';
 
 interface Edit {
   readonly kind: EditKind;
@@ -423,9 +478,10 @@ interface Edit {
   readonly token: CrystalToken;
   readonly name: string;
   readonly colour: RGBA;
+  readonly program: ProgramDefinition;
 }
 
-const EDIT_KINDS: readonly EditKind[] = ['attrs', 'text', 'move', 'reorder', 'remove', 'add', 'retype', 'token', 'tokenRemove', 'tokenSetAdd', 'tokenSetRemove', 'tokenSetRename', 'pageAdd', 'pageRename'];
+const EDIT_KINDS: readonly EditKind[] = ['attrs', 'text', 'move', 'reorder', 'remove', 'add', 'retype', 'token', 'tokenRemove', 'tokenSetAdd', 'tokenSetRemove', 'tokenSetRename', 'pageAdd', 'pageRename', 'programSet', 'programRemove'];
 
 /** The edits a scoped mutation can perform — the rest touch shared lists (pages, sets, themes). */
 const SCOPED_EDIT_KINDS: readonly EditKind[] = ['attrs', 'text', 'move', 'reorder', 'remove', 'add', 'retype', 'token', 'tokenRemove'];
@@ -441,6 +497,7 @@ const editArb = (kinds: readonly EditKind[]): fc.Arbitrary<Edit> => fc.record({
   token: tokenArb,
   name: safeNameArb,
   colour: rgba,
+  program: programArb('edit'),
 });
 
 const at = <T>(items: readonly T[], pick: number): T | undefined => (items.length === 0 ? undefined : items[pick % items.length]);
@@ -591,6 +648,18 @@ function applyEdit(doc: CrystalDocument, edit: Edit, options: MutationOptions, s
     case 'tokenSetRename': {
       const set = scope ? undefined : at(doc.tokenSets, edit.pick);
       return set ? patch({ op: 'tokenSet', action: 'update', id: set.id, name: `${edit.name}-${newId}` }) : doc;
+    }
+    case 'programSet': {
+      if (scope) return doc;
+      // Rewrite an existing program (keeping its id) or add a new one.
+      const existing = at([...documentPrograms(doc).keys(), newId], edit.pick);
+      const id = existing ?? newId;
+      const definition = { ...edit.program, id };
+      return patch({ op: 'program', action: documentPrograms(doc).has(id) ? 'update' : 'add', id, definition });
+    }
+    case 'programRemove': {
+      const id = scope ? undefined : at([...documentPrograms(doc).keys()], edit.pick);
+      return id === undefined ? doc : patch({ op: 'program', action: 'remove', id });
     }
     case 'pageAdd':
       return scope ? doc : patch({ op: 'page', action: 'add', id: newId, name: edit.name, index: doc.pages.length });

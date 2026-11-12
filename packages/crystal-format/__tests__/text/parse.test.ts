@@ -194,6 +194,15 @@ describe('parse (lenient)', () => {
     expect(diagnostics.map((d) => d.code)).toContain('truncated');
   });
 
+  it('lenient parse drops a program fill without programId with a diagnostic', () => {
+    const { doc, diagnostics } = parse(
+      '<Rect id="a" x={1} y={2} w={3} h={4} fill={[{"paint":{"type":"program","inputs":{}},"opacity":1,"visible":true}]} />',
+      { mode: 'lenient', fragment: { pageId: 'p', parentId: null } },
+    );
+    expect(doc.nodes.get('a')?.attrs).not.toHaveProperty('fill');
+    expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'fill']]);
+  });
+
   it('generates missing ids, renames duplicates and drops invalid attributes', () => {
     const { doc, diagnostics } = parse(
       '<Rect x=1 y=2 w=3 h=4 opacity="high" /><Rect id="x" x={0} y={0} w={1} h={1} /><Rect id="x" x={0} y={0} w={1} h={1} />',

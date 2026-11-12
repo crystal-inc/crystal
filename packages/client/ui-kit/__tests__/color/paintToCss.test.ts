@@ -30,3 +30,9 @@ it.each(gradients)(
     expect(paint.stops).toHaveLength(1);
   },
 );
+
+it('renders a program paint as a neutral placeholder', () => {
+  expect(
+    paintToCss({ type: 'program', programId: 'p', inputs: {} }),
+  ).toBe('#888');
+});

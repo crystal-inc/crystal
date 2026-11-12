@@ -4,24 +4,29 @@ import {
   SegmentedControl,
   type SegmentedControlOption,
 } from '../inputs/SegmentedControl';
-import { Blend, Circle, ImageIcon } from '../icons';
+import { Blend, Circle, Code, ImageIcon } from '../icons';
 import type { ColorPickerCapabilities } from './types';
 
-export type PaintCategory = 'solid' | 'gradient' | 'image';
+export type PaintCategory = 'solid' | 'gradient' | 'image' | 'program';
 /** A paint category, or the caller's extra tab. */
 export type PaintCategoryValue = PaintCategory | 'extra';
 
 export function paintCategory(paint: Paint): PaintCategory {
   if (paint.type === 'solid') return 'solid';
   if (paint.type === 'image') return 'image';
+  if (paint.type === 'program') return 'program';
   return 'gradient';
 }
 
+const CATEGORY_PRESENTATION = {
+  solid: { Icon: Circle, label: 'Solid' },
+  gradient: { Icon: Blend, label: 'Gradient' },
+  image: { Icon: ImageIcon, label: 'Image' },
+  program: { Icon: Code, label: 'Program' },
+} as const satisfies Record<PaintCategory, { Icon: unknown; label: string }>;
+
 function categoryIcon(category: PaintCategory) {
-  const Icon =
-    category === 'solid' ? Circle : category === 'gradient' ? Blend : ImageIcon;
-  const label =
-    category === 'solid' ? 'Solid' : category === 'gradient' ? 'Gradient' : 'Image';
+  const { Icon, label } = CATEGORY_PRESENTATION[category];
   return (
     <>
       <Icon aria-hidden size={16} />
@@ -46,6 +51,7 @@ export function PaintCategoryControl({
 }: PaintCategoryControlProps) {
   const available = new Set<PaintCategory>();
   for (const type of capabilities.paintTypes) {
+    if (type === 'program') continue;
     available.add(
       type === 'solid' ? 'solid' : type === 'image' ? 'image' : 'gradient',
     );
@@ -56,12 +62,7 @@ export function PaintCategoryControl({
     .filter((category) => available.has(category))
     .map((category) => ({
       value: category,
-      title:
-        category === 'solid'
-          ? 'Solid'
-          : category === 'gradient'
-            ? 'Gradient'
-            : 'Image',
+      title: CATEGORY_PRESENTATION[category].label,
       content: categoryIcon(category),
     }));
   if (extra) {

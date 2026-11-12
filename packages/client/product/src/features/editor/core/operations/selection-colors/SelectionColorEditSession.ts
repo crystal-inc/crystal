@@ -49,6 +49,7 @@ function paintForOccurrence(
   if (
     paint.type === 'solid' ||
     paint.type === 'image' ||
+    paint.type === 'program' ||
     entry.paint.type === 'solid'
   )
     return paint;

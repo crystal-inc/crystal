@@ -2,6 +2,7 @@ import {
   BLACK,
   WHITE,
   createColorStop,
+  isProgramPaint,
   type GradientPaint,
   type ImagePaint,
   type Paint,
@@ -29,12 +30,14 @@ export function rememberPaint(
 ): PaintTypeSession {
   if (paint.type === 'solid') return { ...session, lastSolid: paint };
   if (paint.type === 'image') return { ...session, lastImage: paint };
+  // A program paint is never a picker choice, so it is not remembered.
+  if (isProgramPaint(paint)) return session;
   return { ...session, lastGradient: paint };
 }
 
 function representativeColor(paint: Paint, selectedStopId?: string): RGBA {
   if (paint.type === 'solid') return paint.color;
-  if (paint.type === 'image') return { ...WHITE };
+  if (paint.type === 'image' || paint.type === 'program') return { ...WHITE };
 
   return (
     paint.stops.find((stop) => stop.id === selectedStopId)?.color ??
@@ -48,7 +51,8 @@ function toGradient(
 ): GradientPaint {
   if (paint.type === type) return paint;
 
-  const fromGradient = paint.type !== 'solid' && paint.type !== 'image';
+  const fromGradient =
+    paint.type !== 'solid' && paint.type !== 'image' && paint.type !== 'program';
   const stops = fromGradient
     ? paint.stops
     : [

@@ -14,6 +14,7 @@ import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
 import {
+  baseNodeToCrystalRich,
   createPluginBackend,
   normalizeCrystalInsertNode,
 } from '@/features/plugin-host/core/pluginBackend';
@@ -310,6 +311,26 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     },
   );
 
+  it('refuses a program usage the shared validator refuses at the host boundary', () => {
+    const transform = { x: 0, y: 0, width: 10, height: 10, rotation: 0 };
+    const node = (components: Record<string, unknown>) =>
+      ({ parentId: null, node: { type: 'rect', components: { transform, ...components } } }) as never;
+    const badPaint = { type: 'program', programId: 'p', inputs: { 'my speed': 1 } };
+    expect(
+      normalizeCrystalInsertNode(node({ fills: [{ paint: badPaint, opacity: 1, visible: true }] })),
+    ).toMatchObject({ ok: false, error: { code: 'invalid-program-usage', message: expect.stringMatching(/my speed/) } });
+    expect(
+      normalizeCrystalInsertNode(
+        node({ effects: [{ type: 'program', programId: 'p', inputs: { 'my speed': 1 }, visible: true }] }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'invalid-program-usage' } });
+    expect(
+      normalizeCrystalInsertNode(
+        node({ fills: [{ paint: { ...badPaint, inputs: { speed: 1 } }, opacity: 1, visible: true }] }),
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
   let doc: WorkspaceDoc;
   let selectionStream: ReturnType<typeof pushable>;
   let surface: WorkspaceSurface;
@@ -537,6 +558,75 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const observedStop: unknown = (pluginNode.fills[0] as { stops: unknown[] })
       .stops[0];
     expect(observedStop).not.toHaveProperty('id');
+  });
+
+  it('does not share program paint inputs with the plugin snapshot', () => {
+    const rect = createTestNode('rect');
+    rect.components.fills = {
+      fills: [
+        {
+          paint: { type: 'program', programId: 'p', inputs: { origin: [1, 2] } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+
+    const rich = baseNodeToCrystalRich(rect, []);
+    const exposed = (
+      rich.fills[0]!.paint as unknown as { inputs: { origin: number[] } }
+    ).inputs.origin;
+    exposed[0] = 99;
+
+    expect(rect.components.fills!.fills[0]!.paint).toMatchObject({
+      inputs: { origin: [1, 2] },
+    });
+  });
+
+  it('keeps program fills it never showed the plugin when the plugin replaces fills', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const rect = createTestNode('rect');
+    rect.components.fills = {
+      fills: [
+        {
+          paint: { type: 'program', programId: 'p', inputs: { speed: 1 } },
+          opacity: 1,
+          visible: true,
+          referenceId: 'program-fill',
+        },
+        {
+          paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    graph.addNode(rect);
+    useSelectionStore.setState(selectionState([rect.id]));
+
+    let seen = -1;
+    await openPlugin(
+      {
+        main(api) {
+          const figma = api as FigmaSessionLike;
+          const node = figma.currentPage.selection[0] as unknown as { fills: unknown[] };
+          seen = node.fills.length;
+          // The plugin saw only the solid: it writes it back plus one more.
+          node.fills = [
+            { type: 'SOLID', color: { r: 1, g: 0, b: 0 }, opacity: 1 },
+            { type: 'SOLID', color: { r: 0, g: 0, b: 1 }, opacity: 1 },
+          ];
+        },
+      },
+      'figma',
+      surface,
+    );
+
+    expect(seen).toBe(1);
+    const fills = graph.getNode(rect.id)!.components.fills!.fills;
+    expect(fills.map((f) => f.paint.type)).toEqual(['program', 'solid', 'solid']);
+    expect(fills[0]!.referenceId).toBe('program-fill');
+    expect(fills[2]!.paint).toMatchObject({ color: { r: 0, g: 0, b: 1 } });
   });
 
   it('creates plugin variables with workspace-owned identities inside one undoable action', async () => {

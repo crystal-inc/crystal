@@ -11,6 +11,12 @@ export interface TokenWriteScope {
   readonly grants: readonly TokenSetWriteGrant[];
   hasSet(id: string): boolean;
   hasToken(setId: string, path: string): boolean;
+  /**
+   * Whether the file already holds a program definition with this id. Without it every
+   * program op is refused: a scoped writer may only ADD a program, never change one
+   * an unscoped part of the document may already use.
+   */
+  hasProgram?(id: string): boolean;
 }
 
 const MAX_DEPTH = 10_000;
@@ -64,6 +70,8 @@ export function writeScopeAllows(op: CrystalPatchOp, scope: string | readonly st
       if (grant.allowChanges === true) return true;
       return op.action === 'set' && !tokenScope.hasToken(op.setId, op.token.path);
     }
+    case 'program':
+      return op.action === 'add' && tokenScope?.hasProgram !== undefined && !tokenScope.hasProgram(op.id);
     default:
       return false;
   }

@@ -21,7 +21,7 @@ tokens, themes, theme groups, document meta — is compact.
 
 ```
 entity  = (kind, id) + props: key → JSON value
-kind    = node | page | pageGroup | tokenSet | token | theme | themeGroup | meta
+kind    = node | page | pageGroup | tokenSet | token | theme | themeGroup | meta | program
 op      = create(kind, id, props) | set(kind, id, key, value | ABSENT)
         | tombstone(kind, id) | text(nodeId, base64 Yjs update)
 batch   = { opId, baseSeq, ops[] }            — one user action

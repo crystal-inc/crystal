@@ -27,6 +27,11 @@ import { instanceComponentPropsSection } from './componentPropsWire';
 import { coreBlendMode } from './coreBlendWire';
 import { resolveInstanceWireDependency, variantRef } from './nodeWireIdentity';
 import { assertU16Count } from './encodeSections';
+import {
+  withoutProgramEffects,
+  withoutProgramFills,
+  withoutProgramStrokes,
+} from './withoutProgramItems';
 import type { ComponentWireResolution } from './componentWireResolution';
 import {
   projectInstanceLayoutNode,
@@ -169,18 +174,20 @@ function overrideSections(
   );
   const sections: NodeSections = { mask: 0 };
   if (domains.has('fills') && effective.components.fills !== undefined) {
-    sections.fills = effective.components.fills.fills;
+    sections.fills = withoutProgramFills(effective.components.fills.fills);
     sections.mask |= SECTION_BITS.fills;
   }
   if (domains.has('strokes') && effective.components.strokes !== undefined) {
-    sections.strokes = effective.components.strokes.strokes.map((stroke) => ({
+    sections.strokes = withoutProgramStrokes(effective.components.strokes.strokes).map((stroke) => ({
       stroke,
       borderContour: borderContourFor(effective, stroke),
     }));
     sections.mask |= SECTION_BITS.strokes;
   }
   if (domains.has('effects') && effective.components.effects !== undefined) {
-    sections.effects = effective.components.effects.effects;
+    sections.effects = withoutProgramEffects(
+      effective.components.effects.effects,
+    );
     sections.mask |= SECTION_BITS.effects;
   }
   if (domains.has('points') && effective.components.points !== undefined) {

@@ -1,3 +1,4 @@
+import { collectLookPrograms } from './collectLookPrograms';
 import {
   LocalAgentEditorRequestSchema,
   type LocalAgentEditorWorkObserver,
@@ -219,6 +220,9 @@ export async function renderLocalLook(
     let materialization;
     try {
       const snapshot = encodeNativeSceneSnapshot(graph, snapshotRoots);
+      const programs = collectLookPrograms(snapshot, scene.workspace.programs);
+      if (programs.omittedIds.length > 0)
+        diagnostics.add(`programs-omitted:${programs.omittedIds.length}`);
       materialization = {
         snapshot,
         resources: createNativeSceneResourceBundle({
@@ -229,6 +233,7 @@ export async function renderLocalLook(
           themes: [],
           themeGroups: [],
           activeThemes: [],
+          programs: programs.programs,
         }),
         snapshotHash: hashNativeSceneSnapshot(snapshot),
       };

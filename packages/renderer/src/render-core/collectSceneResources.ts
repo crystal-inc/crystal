@@ -21,6 +21,7 @@ import {
   DEFAULT_ITALIC,
 } from '@repo/engine/nodes';
 import { findReferences, forEachSource } from '@repo/engine/tokens';
+import { referencedProgramIds } from '@repo/engine/programs';
 import {
   createFrozenSceneResourceSource,
   type FrozenSceneFontResourceV1,
@@ -39,6 +40,7 @@ export type SceneResourceCollectionDiagnosticV1 = {
   readonly resourceKind:
     | 'font'
     | 'image'
+    | 'program'
     | 'token'
     | 'token-set'
     | 'theme'
@@ -57,6 +59,8 @@ export interface CollectedSceneResourcesV1 {
 type SceneResourceTraversalPolicyV1 =
   | 'none'
   | 'image'
+  | 'image-program'
+  | 'program'
   | 'font-token'
   | 'component-reference'
   | 'token'
@@ -65,9 +69,9 @@ type SceneResourceTraversalPolicyV1 =
 export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   transform: 'none',
   appearance: 'none',
-  fills: 'image',
-  strokes: 'image',
-  effects: 'none',
+  fills: 'image-program',
+  strokes: 'image-program',
+  effects: 'program',
   cornerRadius: 'none',
   cornerSmoothing: 'none',
   radialShape: 'none',
@@ -110,6 +114,7 @@ type FontReferenceIndexV1 = Map<
   Map<number, Map<SceneFontKeyV1['style'], FontReferenceGroupV1>>
 >;
 type ImageReferenceIndexV1 = Map<string, Set<string>>;
+type ProgramReferenceIndexV1 = Map<string, Set<string>>;
 type TokenReferenceIdentityIndexV1 = Map<
   string,
   Map<SceneResourceReferenceV1['kind'], Set<string>>
@@ -203,7 +208,7 @@ function scanTextImages(value: unknown, nodeId: string, references: ImageReferen
       if (!isRecord(mark) || mark.type !== 'fills' || !isRecord(mark.attrs) || !Array.isArray(mark.attrs.value)) continue;
       for (const fill of mark.attrs.value) {
         if (!isRecord(fill) || !isRecord(fill.paint) || fill.paint.type !== 'image' || typeof fill.paint.imageHash !== 'string') continue;
-        addImageReference(references, fill.paint.imageHash, nodeId);
+        addResourceReference(references, fill.paint.imageHash, nodeId);
       }
     }
   }
@@ -236,8 +241,8 @@ function scanTextTokenReferences(
   }
 }
 
-function addImageReference(
-  references: ImageReferenceIndexV1,
+function addResourceReference(
+  references: Map<string, Set<string>>,
   id: string,
   nodeId: string,
 ): void {
@@ -404,6 +409,7 @@ function collectSceneResourcesWithOwnership(
   const selectedNodes = nodeIds.map((id) => nodesById.get(id)!);
   const fontReferences: FontReferenceIndexV1 = new Map();
   const imageReferences: ImageReferenceIndexV1 = new Map();
+  const programReferences: ProgramReferenceIndexV1 = new Map();
   const tokenReferences: TokenReferenceV1[] = [];
   const tokenReferenceIdentities: TokenReferenceIdentityIndexV1 =
     new Map();
@@ -420,16 +426,19 @@ function collectSceneResourcesWithOwnership(
       );
     }
     const imageId = node.components.image?.src;
-    if (imageId) addImageReference(imageReferences, imageId, node.id);
+    if (imageId) addResourceReference(imageReferences, imageId, node.id);
     for (const item of node.components.fills?.fills ?? []) {
       if (item.paint.type === 'image') {
-        addImageReference(imageReferences, item.paint.imageHash, node.id);
+        addResourceReference(imageReferences, item.paint.imageHash, node.id);
       }
     }
     for (const item of node.components.strokes?.strokes ?? []) {
       if (item.paint.type === 'image') {
-        addImageReference(imageReferences, item.paint.imageHash, node.id);
+        addResourceReference(imageReferences, item.paint.imageHash, node.id);
       }
+    }
+    for (const programId of referencedProgramIds([node])) {
+      addResourceReference(programReferences, programId, node.id);
     }
     scanNodeTokenSources(
       node,
@@ -479,6 +488,15 @@ function collectSceneResourcesWithOwnership(
   for (const { resource } of imageResolutions) {
     if (resource) images.push(resource);
   }
+  const programsById = new Map(
+    (bundle.programs ?? []).map((program) => [program.id, program] as const),
+  );
+  const programResolutions = [...programReferences.entries()]
+    .sort(([left], [right]) => compareCodeUnits(left, right))
+    .map(([id, nodeIds]) => ({ id, nodeIds, resource: programsById.get(id) }));
+  const programs = programResolutions.flatMap(({ resource }) =>
+    resource ? [resource] : [],
+  );
   const diagnostics: SceneResourceCollectionDiagnosticV1[] = [];
   const diagnosticIdentities: DiagnosticIdentityIndexV1 = new Map();
   for (const { group, resource } of fontResolutions) {
@@ -503,6 +521,16 @@ function collectSceneResourcesWithOwnership(
     if (!resource) {
       for (const nodeId of nodeIds) {
         addDiagnostic(diagnostics, diagnosticIdentities, 'image', id, {
+          kind: 'node',
+          id: nodeId,
+        });
+      }
+    }
+  }
+  for (const { id, nodeIds, resource } of programResolutions) {
+    if (!resource) {
+      for (const nodeId of nodeIds) {
+        addDiagnostic(diagnostics, diagnosticIdentities, 'program', id, {
           kind: 'node',
           id: nodeId,
         });
@@ -752,6 +780,7 @@ function collectSceneResourcesWithOwnership(
           themes: Object.freeze(themes),
           themeGroups: Object.freeze(themeGroups),
           activeThemes: Object.freeze(activeThemes),
+          ...(programs.length === 0 ? {} : { programs: Object.freeze(programs) }),
         })
       : createNativeSceneResourceBundle({
           schemaVersion: 2,
@@ -785,6 +814,7 @@ function collectSceneResourcesWithOwnership(
           themes,
           themeGroups,
           activeThemes,
+          ...(programs.length === 0 ? {} : { programs }),
         });
 
   const requiredResources = Object.freeze([

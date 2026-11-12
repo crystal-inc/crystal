@@ -406,7 +406,7 @@ function materializeCollectionItemField(
   if ('stopId' in property) {
     if (value.kind !== 'value') return node;
     const paint = item.paint as Paint;
-    if (paint.type === 'solid' || paint.type === 'image') return node;
+    if (paint.type === 'solid' || paint.type === 'image' || paint.type === 'program') return node;
     Reflect.set(item, 'paint', {
       ...paint,
       stops: paint.stops.map((stop) =>
@@ -727,8 +727,7 @@ function isSupported(
       const paint = item && 'paint' in item ? (item.paint as Paint) : undefined;
       return (
         paint !== undefined &&
-        paint.type !== 'solid' &&
-        paint.type !== 'image' &&
+        paint.type !== 'solid' && paint.type !== 'image' && paint.type !== 'program' &&
         paint.stops.some((stop) => stop.id === property.stopId)
       );
     }
@@ -737,9 +736,21 @@ function isSupported(
     // so a fill nobody has edited yet carries none. Asking for an exact id here
     // rejected every such item — which is to say, every freshly created shape —
     // for wanting the handle that this very edit would have given it.
-    return (
-      collectionItemIndexByIdentity(items, property.itemId, undefined) >= 0
+    const itemIndex = collectionItemIndexByIdentity(
+      items,
+      property.itemId,
+      undefined,
     );
+    if (itemIndex < 0) return false;
+    // A program effect carries no built-in effect fields; only its identity and
+    // visibility are editable through the property schema.
+    const item = items[itemIndex];
+    if (
+      property.component === 'effects' &&
+      (item as { type?: unknown } | undefined)?.type === 'program'
+    )
+      return property.field === 'visible' || property.field === 'referenceId';
+    return true;
   }
   return (
     canNodeTypeCarryComponent(context.node.type, component) &&

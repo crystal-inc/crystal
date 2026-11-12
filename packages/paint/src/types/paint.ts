@@ -1,5 +1,6 @@
 import type { RGBA } from './rgba';
 import type { ImageAdjustments } from './imageAdjustments';
+import type { ProgramPaint } from './program';
 
 export interface ColorStop {
   readonly id: string;
@@ -82,4 +83,4 @@ export interface ImagePaint {
   tileScale?: number;
 }
 
-export type Paint = SolidPaint | GradientPaint | ImagePaint;
+export type Paint = SolidPaint | GradientPaint | ImagePaint | ProgramPaint;
