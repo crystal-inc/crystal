@@ -2,6 +2,9 @@ use super::generated_schema_v2::*;
 
 pub const FRAME_COMMIT_REPLY_MAGIC: u32 = u32::from_le_bytes(*b"NFP1");
 pub const FRAME_COMMIT_REPLY_BYTES: usize = 52;
+/// Reply flags (byte 7): a pointer-reading program was on screen at the last
+/// render before this frame was applied, so a pointer change would repaint it.
+pub const FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE: u8 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -31,6 +34,9 @@ pub struct FrameCommitReply {
     pub presented: Option<PresentedVisualIdentity>,
     /// Present only on `Pending`: the host ticket that resolves to the final reply.
     pub ticket: Option<u64>,
+    /// A pointer-reading program was on screen at the last render before the
+    /// frame was applied (`FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE`).
+    pub program_pointer_live: bool,
 }
 
 impl FrameCommitReply {
@@ -40,6 +46,7 @@ impl FrameCommitReply {
             outcome,
             presented: None,
             ticket: None,
+            program_pointer_live: false,
         }
     }
 
@@ -49,6 +56,15 @@ impl FrameCommitReply {
             outcome: FrameCommitOutcome::Pending,
             presented: None,
             ticket: Some(ticket),
+            program_pointer_live: false,
+        }
+    }
+
+    /// The same reply, reporting whether a pointer-reading program is on screen.
+    pub fn with_program_pointer_live(self, program_pointer_live: bool) -> Self {
+        Self {
+            program_pointer_live,
+            ..self
         }
     }
 
@@ -57,6 +73,9 @@ impl FrameCommitReply {
         out[0..4].copy_from_slice(&FRAME_COMMIT_REPLY_MAGIC.to_le_bytes());
         out[4..6].copy_from_slice(&1u16.to_le_bytes());
         out[6] = self.outcome as u8;
+        if self.program_pointer_live {
+            out[7] = FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE;
+        }
         out[8..12].copy_from_slice(&self.status.to_le_bytes());
         if let Some(value) = self.presented {
             out[12..20].copy_from_slice(&value.frame_id.to_le_bytes());
@@ -88,6 +107,10 @@ pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
         5 => FrameCommitOutcome::Pending,
         _ => return None,
     };
+    if bytes[7] & !FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE != 0 {
+        return None;
+    }
+    let program_pointer_live = bytes[7] & FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE != 0;
     let status = i32::from_le_bytes(bytes[8..12].try_into().ok()?);
     let presented = if outcome == FrameCommitOutcome::Presented {
         let value = PresentedVisualIdentity {
@@ -123,6 +146,7 @@ pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
         outcome,
         presented,
         ticket,
+        program_pointer_live,
     })
 }
 

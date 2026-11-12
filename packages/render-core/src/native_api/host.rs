@@ -450,7 +450,10 @@ impl RenderHost {
         #[cfg(not(debug_assertions))]
         let context = None;
         let (presented, presentation) = mpsc::sync_channel(1);
-        let status = self.request(|ack| Msg::FrameCommitPresented {
+        let super::messages::FrameCommitAck {
+            status,
+            program_pointer_live,
+        } = self.request(|ack| Msg::FrameCommitPresented {
             buf,
             context,
             ack,
@@ -475,7 +478,10 @@ impl RenderHost {
                 crate::trace::FrameCommitReply::pending(status, ticket)
             }
         };
-        Ok(reply.pack().to_vec())
+        Ok(reply
+            .with_program_pointer_live(program_pointer_live)
+            .pack()
+            .to_vec())
     }
 
     /// Wait for the presentation result of a `Pending` frame commit. A ticket

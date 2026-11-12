@@ -12,6 +12,12 @@ export const FRAME_HEADER_SIZE = 12;
 export const FRAME_RECORD_TAG_SIZE = 8;
 export const FRAME_REPLY_MAGIC = 0x3150464e; // ASCII `NFP1`, little-endian.
 export const FRAME_REPLY_SIZE = 52;
+/**
+ * Reply flags (byte 7): a pointer-reading program was on screen at the render
+ * thread's last render before the frame was applied. Mirrors the Rust
+ * `FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE`.
+ */
+export const FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE = 1;
 
 export const FRAME_RECORD = {
   APPLY_DELTAS: 1,
@@ -68,6 +74,11 @@ export interface DecodedFrameCommitReply {
   readonly presented?: PresentedVisualIdentity;
   /** On `pending`: the ticket `frame_presentation` resolves to the final reply. */
   readonly ticket?: number;
+  /**
+   * A pointer-reading program was on screen at the last render before the
+   * frame was applied (always false on a bare status reply).
+   */
+  readonly programPointerLive: boolean;
 }
 
 const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
@@ -84,7 +95,7 @@ export function decodeFrameCommitReply(
   reply: unknown,
 ): DecodedFrameCommitReply | null {
   if (typeof reply === 'number' && Number.isInteger(reply)) {
-    return { status: reply, outcome: 'status-only' };
+    return { status: reply, outcome: 'status-only', programPointerLive: false };
   }
   const bytes = decodeNativeBytes(reply);
   if (!bytes || bytes.byteLength !== FRAME_REPLY_SIZE) return null;
@@ -93,13 +104,16 @@ export function decodeFrameCommitReply(
   if (view.getUint16(4, true) !== 1) return null;
   const outcome = REPLY_OUTCOMES[view.getUint8(6)];
   if (outcome === undefined) return null;
+  const flags = view.getUint8(7);
+  if ((flags & ~FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0) return null;
+  const programPointerLive = (flags & FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0;
   const status = view.getInt32(8, true);
   if (outcome === 'pending') {
     const ticket = Number(view.getBigUint64(12, true));
     if (!Number.isSafeInteger(ticket) || ticket < 1) return null;
-    return { status, outcome, ticket };
+    return { status, outcome, ticket, programPointerLive };
   }
-  if (outcome !== 'presented') return { status, outcome };
+  if (outcome !== 'presented') return { status, outcome, programPointerLive };
   const values = [12, 20, 28, 36].map((offset) =>
     Number(view.getBigUint64(offset, true)),
   );
@@ -116,6 +130,7 @@ export function decodeFrameCommitReply(
   return {
     status,
     outcome,
+    programPointerLive,
     presented: {
       frameId: values[0]!,
       inputSeq: values[1]!,

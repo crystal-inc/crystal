@@ -39,6 +39,8 @@ export interface ProgramPushChannel {
   install(): () => void;
   /** Push every definition again: a restored context holds none. */
   pushAll(): void;
+  /** Whether the current render-core holds at least one definition. */
+  hasRegistered(): boolean;
   dispose(): void;
 }
 
@@ -156,6 +158,10 @@ export function createProgramPushChannel(
       if (!core) return;
       resident.delete(core);
       sync();
+    },
+    hasRegistered(): boolean {
+      const core = deps.getCore();
+      return core !== null && (resident.get(core)?.size ?? 0) > 0;
     },
     dispose(): void {
       disposed = true;

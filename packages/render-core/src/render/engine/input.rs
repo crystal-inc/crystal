@@ -534,10 +534,7 @@ impl RenderState {
         // queued; in that case the existing direct ordered painter is complete.
         let canonical_tiles_ready = !self.grid.has_dirty()
             && self.rebake_tiles.is_empty()
-            && self
-                .pending
-                .as_ref()
-                .is_none_or(|pending| pending.is_empty())
+            && self.pending.as_ref().is_none_or(|pending| pending.is_empty())
             && self.inflight_metatile.is_none();
         let common = (!self.modifier_tiles_live && canonical_tiles_ready)
             .then(|| {

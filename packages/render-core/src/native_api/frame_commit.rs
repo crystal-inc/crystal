@@ -378,7 +378,7 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
                 return Err(FRAME_ERR_BODY_LEN);
             }
         } else if tag == TAG_SET_MODIFIER_GROUP {
-            if body_len < 16 || !(body_len - 12).is_multiple_of(4) {
+            if body_len < 16 || (body_len - 12) % 4 != 0 {
                 return Err(FRAME_ERR_BODY_LEN);
             }
             let count = u32_at(buf, off + FRAME_RECORD_TAG_SIZE) as usize;
