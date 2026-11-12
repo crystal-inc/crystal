@@ -6,6 +6,7 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   createScenePrograms,
   MAX_PROGRAM_NOT_DRAWN_REASON,
+  parseProgramNotDrawn,
   programNotDrawnDiagnostic,
 } from '../../../src/render-core/channels/scenePrograms';
 import { encodeProgramDefinition } from '../../../src/render-core/channels/programDefinitionCodec';
@@ -87,19 +88,56 @@ describe('scenePrograms', () => {
   });
 
   it('names a refused program and why in one bounded candidate diagnostic', () => {
-    expect(
-      programNotDrawnDiagnostic('wave', ' error: unknown identifier '),
-    ).toEqual({
-      kind: 'lossy-rendering',
-      feature: 'program-not-drawn:wave:error: unknown identifier',
-      nodeId: null,
+    const diagnostic = programNotDrawnDiagnostic(
+      'wave',
+      ' error: unknown identifier ',
+    );
+    expect(diagnostic.kind).toBe('lossy-rendering');
+    expect(diagnostic.nodeId).toBeNull();
+    expect(parseProgramNotDrawn(diagnostic.feature)).toEqual({
+      programId: 'wave',
+      reason: 'error: unknown identifier',
     });
-    expect(programNotDrawnDiagnostic('wave', '   ').feature).toBe(
-      'program-not-drawn:wave:render-core refused the definition',
+    expect(
+      parseProgramNotDrawn(programNotDrawnDiagnostic('wave', '   ').feature),
+    ).toEqual({
+      programId: 'wave',
+      reason: 'render-core refused the definition',
+    });
+    const long = parseProgramNotDrawn(
+      programNotDrawnDiagnostic('wave', 'e'.repeat(2_000)).feature,
     );
-    const long = programNotDrawnDiagnostic('wave', 'e'.repeat(2_000));
-    expect(long.feature).toHaveLength(
-      'program-not-drawn:wave:'.length + MAX_PROGRAM_NOT_DRAWN_REASON,
-    );
+    expect(long!.reason).toHaveLength(MAX_PROGRAM_NOT_DRAWN_REASON);
+  });
+
+  it('round-trips ids and reasons holding colons and quotes', () => {
+    for (const [programId, reason] of [
+      ['a:b', "error: unknown identifier 'x': at 1:4"],
+      ['say "hi"', 'reason with "quotes" and \\ backslash'],
+      [':', ':'],
+      ['program-not-drawn:wave', '{"programId":"evil"}'],
+    ] as const) {
+      expect(
+        parseProgramNotDrawn(
+          programNotDrawnDiagnostic(programId, reason).feature,
+        ),
+      ).toEqual({ programId, reason });
+    }
+  });
+
+  it('answers null for a feature that is not program-not-drawn', () => {
+    for (const feature of [
+      'missing-resource:image:x',
+      'program-not-drawn',
+      'program-not-drawn:',
+      'program-not-drawn:wave:reason',
+      'program-not-drawn:{"programId":1,"reason":"x"}',
+      'program-not-drawn:{"programId":"a"}',
+      'program-not-drawn:{"programId":"a","reason":"x","extra":1}',
+      'program-not-drawn:["a","x"]',
+      'program-not-drawn:null',
+    ]) {
+      expect(parseProgramNotDrawn(feature)).toBeNull();
+    }
   });
 });

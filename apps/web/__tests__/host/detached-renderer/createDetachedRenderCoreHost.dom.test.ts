@@ -21,6 +21,10 @@ import {
   type DetachedRenderCoreHostDependencies,
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.web';
 import type { DecodedCandidateResources, DetachedPngComposer } from '@repo/renderer/render-core/browserCandidateRuntime';
+import {
+  parseProgramNotDrawn,
+  programNotDrawnDiagnostic,
+} from '@repo/renderer/render-core/channels/scenePrograms';
 
 const EMPTY_SOURCE = Object.freeze({
   kind: 'frozen',
@@ -467,12 +471,12 @@ describe('detached render-core host through Full readiness', () => {
     });
 
     expect(applied.diagnostics).toEqual([
-      {
-        kind: 'lossy-rendering',
-        feature: "program-not-drawn:bad:error: unknown identifier 'x'",
-        nodeId: null,
-      },
+      programNotDrawnDiagnostic('bad', "error: unknown identifier 'x'"),
     ]);
+    expect(parseProgramNotDrawn(applied.diagnostics[0]!.feature)).toEqual({
+      programId: 'bad',
+      reason: "error: unknown identifier 'x'",
+    });
     await session.dispose();
   });
 
@@ -508,11 +512,7 @@ describe('detached render-core host through Full readiness', () => {
       remainingMs: 1_000,
     });
     expect(applied.diagnostics).toEqual([
-      {
-        kind: 'lossy-rendering',
-        feature: 'program-not-drawn:wave:this renderer cannot draw programs',
-        nodeId: null,
-      },
+      programNotDrawnDiagnostic('wave', 'this renderer cannot draw programs'),
     ]);
     await session.dispose();
   });

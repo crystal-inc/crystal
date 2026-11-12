@@ -60,13 +60,25 @@ export function createScenePrograms(
 
 /**
  * The `feature` of a program render-core refused (a compile error, a reserved
- * knob, a refused shape): `program-not-drawn:<programId>:<reason>`. Every
- * usage of that program draws nothing in the candidate's pixels.
+ * knob, a refused shape) starts with `program-not-drawn:` and is followed by
+ * `JSON.stringify({ programId, reason })`: both may hold any character, `:`
+ * and quotes included, so only JSON keeps them apart. Every usage of that
+ * program draws nothing in the candidate's pixels. This module is the one
+ * owner of the format: build it with `programNotDrawnDiagnostic`, read it
+ * with `parseProgramNotDrawn`.
  */
 export const PROGRAM_NOT_DRAWN_FEATURE = 'program-not-drawn';
 
+const PROGRAM_NOT_DRAWN_PREFIX = `${PROGRAM_NOT_DRAWN_FEATURE}:`;
+
 /** The longest reason a program-not-drawn diagnostic carries, in code units. */
 export const MAX_PROGRAM_NOT_DRAWN_REASON = 500;
+
+/** A program the candidate's render-core did not draw, and why. */
+export interface ProgramNotDrawn {
+  readonly programId: string;
+  readonly reason: string;
+}
 
 /** The candidate diagnostic for a program render-core refused to register. */
 export function programNotDrawnDiagnostic(
@@ -78,7 +90,33 @@ export function programNotDrawnDiagnostic(
     'render-core refused the definition';
   return Object.freeze({
     kind: 'lossy-rendering',
-    feature: `${PROGRAM_NOT_DRAWN_FEATURE}:${programId}:${bounded}`,
+    feature:
+      PROGRAM_NOT_DRAWN_PREFIX +
+      JSON.stringify({ programId, reason: bounded }),
     nodeId: null,
   });
+}
+
+/**
+ * The program and reason a `programNotDrawnDiagnostic` feature names, or
+ * `null` for any other feature (including a malformed one).
+ */
+export function parseProgramNotDrawn(feature: string): ProgramNotDrawn | null {
+  if (!feature.startsWith(PROGRAM_NOT_DRAWN_PREFIX)) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(feature.slice(PROGRAM_NOT_DRAWN_PREFIX.length));
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const keys = Object.keys(value).sort();
+  if (keys.length !== 2 || keys[0] !== 'programId' || keys[1] !== 'reason') {
+    return null;
+  }
+  const { programId, reason } = value as Record<string, unknown>;
+  if (typeof programId !== 'string' || typeof reason !== 'string') return null;
+  return Object.freeze({ programId, reason });
 }
