@@ -549,6 +549,8 @@ export function createTauriRenderCoreHost(
    * extra frame, never toward a program that stops following the pointer.
    */
   let programPointerLiveReply = false;
+  /** Sequence of the frame whose reply `programPointerLiveReply` came from. */
+  let programPointerLiveReplySeq = 0;
   /** Sequence of the last sent frame that could change what is visible. */
   let lastVisibilityFrameSeq = 0;
   /** The first frame whose reply postdates the last out-of-band change. */
@@ -735,7 +737,11 @@ export function createTauriRenderCoreHost(
           return -100;
         }
         if (reply !== null) {
-          programPointerLiveReply = reply.programPointerLive;
+          // The newest frame's answer stands, whichever reply lands last.
+          if (frameSeq > programPointerLiveReplySeq) {
+            programPointerLiveReply = reply.programPointerLive;
+            programPointerLiveReplySeq = frameSeq;
+          }
           lastRepliedFrameSeq = Math.max(lastRepliedFrameSeq, frameSeq);
         }
         if (visualIdentity !== null && reply !== null) {
@@ -924,10 +930,14 @@ export function createTauriRenderCoreHost(
     },
     // A program definition's registration payload carries its own wire id.
     // Ordered with the frame commits, so it lands before the delta naming it.
+    // A definition change can bring a pointer program on screen (or take
+    // one off) without any frame: unknown until a later frame replies.
     registerProgram(bytes): void {
+      noteOutOfBandVisibilityChange();
       fireVoid('register_program', bytes);
     },
     unregisterProgram(wireId): void {
+      noteOutOfBandVisibilityChange();
       fireVoid('unregister_program', { id: wireId });
     },
     registerAnimationClip(clipId, bytes): void {
