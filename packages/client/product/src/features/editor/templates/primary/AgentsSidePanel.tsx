@@ -1,6 +1,7 @@
 import type { CSSProperties, RefObject } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import {
   Comment,
   Compose,
@@ -261,7 +262,10 @@ function AgentsChat({
           height: HEADER_TOP * 2 + CONTROL_HEIGHT,
         }}
       >
-        <Tooltip label='Close chat'>
+        <Tooltip
+          label='Close chat'
+          shortcut={isApplePlatform ? '⌘E' : undefined}
+        >
           <button
             type='button'
             className={HEADER_BUTTON_CLASS}
