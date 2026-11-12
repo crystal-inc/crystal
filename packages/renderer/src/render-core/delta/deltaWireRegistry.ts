@@ -1,7 +1,10 @@
 import type { TransformComponent } from '@repo/engine/nodes';
+import { resolveProgramInputs, type ProgramInputValue } from '@repo/paint';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import { createCacheScope } from '@repo/shared';
+import type { ProgramDefinitionLookup } from '../../types';
 import { WireFontIds } from './wireFontIds';
+import { WireProgramIds } from './wireProgramIds';
 
 /**
  * The wire id space + structure mirror the {@link DeltaSerializerV2} writes
@@ -13,9 +16,10 @@ import { WireFontIds } from './wireFontIds';
  *
  * Reset policy mirrors the original serializer exactly:
  * - `resetIdSpace()` (a bulk) clears the NODE id space + structure mirror.
- * - the asset / font / componentPropDef intern maps are NOT reset by a bulk —
- *   their identity (what `register_font` / `register_asset` / a componentProps
- *   reference key on) outlives the node id space.
+ * - the asset / font / program / componentPropDef intern maps are NOT reset by
+ *   a bulk — their identity (what `register_font` / `register_asset` /
+ *   `register_program` / a componentProps reference key on) outlives the node
+ *   id space.
  */
 export class DeltaWireRegistry {
   private readonly onRetire: ((nodeId: string) => void) | undefined;
@@ -23,22 +27,33 @@ export class DeltaWireRegistry {
   private readonly assets: AssetRegistry | null;
   /** The binding's font numbering, or a private one for a standalone serializer. */
   private readonly fonts: WireFontIds;
+  /** The document's program definitions; `null` draws no program usage. */
+  private readonly programs: ProgramDefinitionLookup | null;
+  /** The binding's program numbering, or a private one for a standalone serializer. */
+  private readonly programIds: WireProgramIds;
 
   constructor(
     onRetire?: (nodeId: string) => void,
     assets?: AssetRegistry,
     fonts?: WireFontIds,
+    programs?: ProgramDefinitionLookup,
+    programIds?: WireProgramIds,
   ) {
     this.onRetire = onRetire;
     this.assets = assets ?? null;
     const ownFonts = fonts === undefined;
     this.fonts = fonts ?? new WireFontIds();
+    this.programs = programs ?? null;
+    const ownProgramIds = programIds === undefined;
+    this.programIds = programIds ?? new WireProgramIds();
     this.cacheScope.own(() => {
       this.writingAssetSources = null;
+      this.writingProgramIds = null;
       this.nextInternId = 1;
       this.nextAssetId = 1;
       this.nextComponentPropDefId = 1;
       if (ownFonts) this.fonts.dispose();
+      if (ownProgramIds) this.programIds.dispose();
     });
   }
 
@@ -67,7 +82,17 @@ export class DeltaWireRegistry {
   private readonly sceneAssetRefCounts = this.cacheScope.map<string, number>();
   private writingAssetSources: Set<string> | null = null;
 
-  private releaseNodeAssets(nodeId: string): void {
+  /**
+   * Program ids each live node's wire record uses — resolved or not, so the
+   * record can be re-encoded once its definition arrives or changes — and the
+   * reverse index answering who uses a program. Released with the node's
+   * record (retirement, bulk reset, re-record) like `nodeAssetSources`.
+   */
+  private readonly nodeProgramIds = this.cacheScope.map<string, Set<string>>();
+  private readonly programUsers = this.cacheScope.map<string, Set<string>>();
+  private writingProgramIds: Set<string> | null = null;
+
+  private releaseNodeResources(nodeId: string): void {
     const previous = this.nodeAssetSources.get(nodeId);
     if (previous)
       for (const src of previous) {
@@ -76,26 +101,84 @@ export class DeltaWireRegistry {
         else this.sceneAssetRefCounts.set(src, count);
       }
     this.nodeAssetSources.delete(nodeId);
+    const programs = this.nodeProgramIds.get(nodeId);
+    if (programs)
+      for (const programId of programs) {
+        const users = this.programUsers.get(programId);
+        users?.delete(nodeId);
+        if (users?.size === 0) this.programUsers.delete(programId);
+      }
+    this.nodeProgramIds.delete(nodeId);
   }
 
-  /** Track the exact image references emitted by each live node's wire record. */
-  recordNodeAssets<T>(nodeId: string, write: () => T): T {
+  /**
+   * Track the exact image and program references emitted by each live node's
+   * wire record.
+   */
+  recordNodeResources<T>(nodeId: string, write: () => T): T {
     const sources = new Set<string>();
-    const previous = this.writingAssetSources;
+    const programs = new Set<string>();
+    const previousSources = this.writingAssetSources;
+    const previousPrograms = this.writingProgramIds;
     this.writingAssetSources = sources;
+    this.writingProgramIds = programs;
     try {
       const result = write();
-      this.releaseNodeAssets(nodeId);
+      this.releaseNodeResources(nodeId);
       this.nodeAssetSources.set(nodeId, sources);
       for (const src of sources)
         this.sceneAssetRefCounts.set(
           src,
           (this.sceneAssetRefCounts.get(src) ?? 0) + 1,
         );
+      if (programs.size > 0) {
+        this.nodeProgramIds.set(nodeId, programs);
+        for (const programId of programs) {
+          const users = this.programUsers.get(programId);
+          if (users) users.add(nodeId);
+          else this.programUsers.set(programId, new Set([nodeId]));
+        }
+      }
       return result;
     } finally {
-      this.writingAssetSources = previous;
+      this.writingAssetSources = previousSources;
+      this.writingProgramIds = previousPrograms;
     }
+  }
+
+  /**
+   * The knob floats a program usage sends, flattened by its definition in
+   * spec order (`resolveProgramInputs`, the one place knob values become
+   * floats), or `null` when the document holds no definition for it — such a
+   * usage draws nothing. While a record is written the use is recorded, so
+   * the record is re-encoded when its definition arrives or changes.
+   */
+  programKnobs(
+    programId: string,
+    inputs: Readonly<Record<string, ProgramInputValue>>,
+  ): number[] | null {
+    this.writingProgramIds?.add(programId);
+    const definition = this.programs?.get(programId);
+    return definition === undefined
+      ? null
+      : resolveProgramInputs(definition, inputs);
+  }
+
+  /**
+   * The wire id of a program — the number render-core registers its
+   * definition under. NOT reset by a bulk (see `WireProgramIds`).
+   */
+  programIdFor(programId: string): number {
+    return this.programIds.programIdFor(programId);
+  }
+
+  /** Live nodes whose last wire record used any of these program ids. */
+  programUserIds(programIds: readonly string[]): string[] {
+    const users = new Set<string>();
+    for (const programId of programIds)
+      for (const nodeId of this.programUsers.get(programId) ?? [])
+        users.add(nodeId);
+    return [...users];
   }
 
   referencesAsset(src: string): boolean {
@@ -284,12 +367,14 @@ export class DeltaWireRegistry {
 
   /**
    * Bulk reset: re-establish the NODE id space + structure mirror from scratch.
-   * The asset / font / componentPropDef intern maps are deliberately NOT cleared
+   * The asset / font / program / componentPropDef intern maps are deliberately NOT cleared
    * (their identity outlives the node id space).
    */
   resetIdSpace(): void {
     this.nodeAssetSources.clear();
     this.sceneAssetRefCounts.clear();
+    this.nodeProgramIds.clear();
+    this.programUsers.clear();
     this.projectedTransforms.clear();
     this.interned.clear();
     this.nextInternId = 1;
@@ -317,7 +402,7 @@ export class DeltaWireRegistry {
    * subtree on the reader and survives the REMOVE, so it keeps its id.
    */
   retireSubtree(nodeId: string): void {
-    this.releaseNodeAssets(nodeId);
+    this.releaseNodeResources(nodeId);
     this.projectedTransforms.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {

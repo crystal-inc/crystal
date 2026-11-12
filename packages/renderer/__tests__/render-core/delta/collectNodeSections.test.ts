@@ -21,7 +21,7 @@ const TEXT_CONTAINER = {
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 
 describe('delta sections — program items', () => {
-  it('program fills and effects are not encoded until supported', () => {
+  it('program items keep their engine index on the node wire, even without a definition', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       createNode('rect', {
@@ -62,11 +62,13 @@ describe('delta sections — program items', () => {
     // proves the wire stayed valid.
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
+    // This serializer has no program definitions: each usage holds its slot
+    // as an invisible stand-in (programWire.test.ts covers defined programs).
     const shapes = pool.sortedIds().map((id) => pool.get(id)!);
     expect(shapes).toHaveLength(1);
-    expect(shapes[0]!.fills).toHaveLength(1);
-    expect(shapes[0]!.strokes).toHaveLength(0);
-    expect(shapes[0]!.effects).toHaveLength(1);
+    expect(shapes[0]!.fills.map((f) => f.visible)).toEqual([true, false]);
+    expect(shapes[0]!.strokes.map((s) => s.visible)).toEqual([false]);
+    expect(shapes[0]!.effects.map((e) => e.visible)).toEqual([true, false]);
   });
 
   it('program fills on a text node default and on a fills mark stay off the span wire', () => {
@@ -104,6 +106,7 @@ describe('delta sections — program items', () => {
       expect(span.fills).toHaveLength(1);
       expect(span.fills[0]!.paint).toMatchObject({ type: PAINT_TYPES.solid });
     }
-    expect(shape.fills).toHaveLength(1);
+    // Node fills keep the program's slot; only the spans drop it.
+    expect(shape.fills).toHaveLength(2);
   });
 });

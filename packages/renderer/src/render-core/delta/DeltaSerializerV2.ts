@@ -32,6 +32,8 @@ import {
   preserveReceiverRootOrder,
 } from './deltaWireRegistry';
 import type { WireFontIds } from './wireFontIds';
+import type { WireProgramIds } from './wireProgramIds';
+import type { ProgramDefinitionLookup } from '../../types';
 import { isSerializable } from './nodeWireIdentity';
 import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import {
@@ -62,6 +64,19 @@ import {
   type ReadyFont,
 } from '../../shapes/text/fontReadyInvalidation';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
+
+/** The program definitions a serializer encodes usages against. */
+export interface SerializerPrograms {
+  readonly definitions: ProgramDefinitionLookup;
+  /** The binding's numbering; omitted, the serializer numbers privately. */
+  readonly ids?: WireProgramIds;
+  /**
+   * Told, after a definition arrives, changes or goes, which emitted nodes use
+   * it and so owe a re-encode. The owner marks them dirty, so the next
+   * incremental includes them.
+   */
+  readonly onDefinitionsChange?: (nodeIds: readonly string[]) => void;
+}
 
 /** Call-local membership accompanies ordered dependency DFS. The array remains
  * authoritative: reconciliation/removal can replace it during nested visits. */
@@ -261,6 +276,7 @@ export class DeltaSerializerV2 {
   /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
   private readonly unsubscribeOverlay: () => void;
   private readonly unsubscribeComponents: () => void;
+  private readonly unsubscribePrograms: () => void;
 
   /**
    * `graph` is still required alongside the overlay: the dirty-pull drain and
@@ -276,6 +292,7 @@ export class DeltaSerializerV2 {
     getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
     maxInstanceTextMeasurementBytes?: number,
     fonts?: WireFontIds,
+    programs?: SerializerPrograms,
   ) {
     this.graph = graph;
     this.localScene = localScene;
@@ -287,7 +304,7 @@ export class DeltaSerializerV2 {
       // each one through the graph dirty pull. Their next interned wire ids
       // start at layout revision 1, so their serializer identities must too.
       this.textLayoutIdentity.delete(nodeId);
-    }, assets, fonts);
+    }, assets, fonts, programs?.definitions, programs?.ids);
     this.cacheScope.own(() => {
       this.registry.dispose();
       this.overlayPrev.clear();
@@ -322,6 +339,15 @@ export class DeltaSerializerV2 {
             }
           })
         : () => {};
+    const onDefinitionsChange = programs?.onDefinitionsChange;
+    this.unsubscribePrograms =
+      programs !== undefined && onDefinitionsChange !== undefined
+        ? programs.definitions.subscribe((changedIds) => {
+            if (this.disposed) return;
+            const users = this.registry.programUserIds(changedIds);
+            if (users.length > 0) onDefinitionsChange(users);
+          })
+        : () => {};
     devTrace('delta-serializer.created', () => ({
       serializerId: this.debugId,
       graph: devTraceObjectId(graph, 'graph'),
@@ -342,6 +368,7 @@ export class DeltaSerializerV2 {
     }));
     this.unsubscribeOverlay();
     this.unsubscribeComponents();
+    this.unsubscribePrograms();
     this.cacheScope.dispose();
   }
 

@@ -274,7 +274,7 @@ export function encodeRecords(
       return {
         record,
         sections,
-        bodyLen: UPSERT_CORE_SIZE + measureNodeSections(sections),
+        bodyLen: UPSERT_CORE_SIZE + measureNodeSections(sections, ctx.registry),
       };
     }
     if (record.op === OPS.POSITION)
@@ -320,7 +320,7 @@ export function encodeRecords(
         plan.record.sourcePageId,
       );
       const sections = plan.sections;
-      const end = ctx.registry.recordNodeAssets(plan.record.node.id, () =>
+      const end = ctx.registry.recordNodeResources(plan.record.node.id, () =>
         encodeNodeSections(
           view,
           bodyOff + UPSERT_CORE_SIZE,
