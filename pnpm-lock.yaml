@@ -1546,6 +1546,9 @@ importers:
       '@repo/engine':
         specifier: workspace:*
         version: link:../../engine
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../../paint
       zod:
         specifier: 'catalog:'
         version: 3.25.76
