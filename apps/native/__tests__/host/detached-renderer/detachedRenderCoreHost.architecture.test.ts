@@ -7,7 +7,7 @@ const read = (path: string): string =>
   readFileSync(resolve(root, path), 'utf8');
 
 describe('native detached render-core architecture', () => {
-  it('registers exactly the twelve detached commands and keeps them off the visible host', () => {
+  it('registers exactly the fourteen detached commands and keeps them off the visible host', () => {
     const fixture = JSON.parse(
       read('apps/native/fixtures/detached-renderer-wire-v2.json'),
     ) as { commands: string[] };
@@ -16,7 +16,7 @@ describe('native detached render-core architecture', () => {
       'apps/native/src-tauri/src/detached_renderer/commands.rs',
     );
 
-    expect(fixture.commands).toHaveLength(12);
+    expect(fixture.commands).toHaveLength(14);
     for (const command of fixture.commands) {
       expect(lib).toContain(`detached_renderer::${command}`);
       expect(commands).toContain(`fn ${command}(`);

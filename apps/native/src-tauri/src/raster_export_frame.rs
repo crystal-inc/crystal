@@ -39,6 +39,7 @@ mod tests {
         let framed = frame_raster_export(ExportOutcome::Completed(RasterExportArtifact {
             bytes: vec![3, 1, 4],
             node_geometry: Some([-7, -9, 23, 11]),
+            effects_omitted: Vec::new(),
         }));
         assert_eq!(
             framed,
@@ -54,6 +55,7 @@ mod tests {
             frame_raster_export(ExportOutcome::Completed(RasterExportArtifact {
                 bytes: vec![3, 1, 4],
                 node_geometry: None,
+                effects_omitted: Vec::new(),
             })),
             vec![1, 3, 0, 3, 1, 4]
         );

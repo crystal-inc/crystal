@@ -9,11 +9,12 @@ pub(crate) const FONT_HEADER_BYTES: usize = 28;
 pub(crate) const RGBA_HEADER_BYTES: usize = 20;
 
 #[cfg(test)]
-pub(crate) const COMMANDS: [&str; 13] = [
+pub(crate) const COMMANDS: [&str; 14] = [
     "detached_renderer_create_session",
     "detached_renderer_destroy_session",
     "detached_renderer_register_font",
     "detached_renderer_register_asset_rgba",
+    "detached_renderer_register_program",
     "detached_renderer_seal_resources",
     "detached_renderer_resize_surface",
     "detached_renderer_set_viewport",
@@ -129,6 +130,15 @@ pub(crate) fn parse_register_asset_rgba(bytes: &[u8]) -> Result<RgbaPayload<'_>,
         height,
         rgba: &bytes[RGBA_HEADER_BYTES..],
     })
+}
+
+/// The session id and the program-definition registration payload behind it.
+/// The definition's own shape is checked at admission, by render-core's decoder.
+pub(crate) fn parse_register_program(bytes: &[u8]) -> Result<(u64, &[u8]), &'static str> {
+    if bytes.len() <= SESSION_HEADER_BYTES {
+        return Err(INVALID_PAYLOAD);
+    }
+    Ok((u64_le(bytes, 0)?, &bytes[SESSION_HEADER_BYTES..]))
 }
 
 pub(crate) fn parse_apply_deltas(bytes: &[u8]) -> Result<(u64, &[u8]), &'static str> {

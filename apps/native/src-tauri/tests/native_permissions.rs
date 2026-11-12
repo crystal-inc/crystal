@@ -54,6 +54,7 @@ fn trusted_product_can_boot_and_use_native_rendering_and_services() {
         "local_mcp_start",
         "local_mcp_authorize_host",
         "detached_renderer_create_session",
+        "detached_renderer_register_program",
         "plugin_artifact_store_read",
     ] {
         assert!(

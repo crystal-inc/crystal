@@ -14,6 +14,7 @@ commands.allow = [
   "set_canvas_active", "set_toolbar_glass_rects", "host_platform", "sample_screen_color", "pick_file_entries", "perform_haptic",
   "detached_renderer_create_session", "detached_renderer_destroy_session",
   "detached_renderer_register_font", "detached_renderer_register_asset_rgba",
+  "detached_renderer_register_program",
   "detached_renderer_seal_resources", "detached_renderer_resize_surface",
   "detached_renderer_set_viewport", "detached_renderer_set_background",
   "detached_renderer_apply_deltas", "detached_renderer_node_export_geometry",
