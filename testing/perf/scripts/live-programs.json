@@ -1,0 +1,8 @@
+{
+  "id": "live-programs",
+  "scene": "programs-51",
+  "steps": [
+    { "kind": "camera", "phase": "frame", "x": 0, "y": 0, "scale": 1, "frames": 3 },
+    { "kind": "idle", "phase": "idle", "frames": 120 }
+  ]
+}

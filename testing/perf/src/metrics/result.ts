@@ -15,6 +15,7 @@ export const PERF_METRICS = [
   'hostRenderCalls',
   'hostModifierPushes',
   'hostModifierIds',
+  'hostProgramRegistrations',
   // What the engine's per-frame systems did. These four are always reported UNAVAILABLE
   // (never a measured `0`) — see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
   'geometryPatches',
@@ -29,6 +30,10 @@ export const PERF_METRICS = [
   // The frame loop itself.
   'framesRendered',
   'framesSignalled',
+  // What render-core did for agent-written programs. Always UNAVAILABLE here — no render-core
+  // runs behind the recording host; see `collect.ts`'s `UNAVAILABLE_METRICS`.
+  'programLiveVisible',
+  'programEffectBakes',
 ] as const;
 
 export type PerfMetric = (typeof PERF_METRICS)[number];
@@ -46,6 +51,7 @@ export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {
   hostRenderCalls: 'count',
   hostModifierPushes: 'count',
   hostModifierIds: 'count',
+  hostProgramRegistrations: 'count',
   geometryPatches: 'count',
   geometryPasses: 'count',
   dirtyNodes: 'count',
@@ -55,6 +61,8 @@ export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {
   hitTestGrab: 'count',
   framesRendered: 'count',
   framesSignalled: 'count',
+  programLiveVisible: 'count',
+  programEffectBakes: 'count',
 };
 
 /** Fields every (scene, script, phase, metric) record carries, regardless of
