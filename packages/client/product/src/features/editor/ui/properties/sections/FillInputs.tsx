@@ -75,6 +75,8 @@ function FillSection({
     toggleFillVisibility,
     collapseTo,
     clearAll,
+    programPaintsAt,
+    setProgramInput,
   } = state;
   // PaintRow's token-binding plumbing requires a single nodeId. Multi
   // selection currently hides that plumbing (no detach button); the underlying
@@ -119,9 +121,11 @@ function FillSection({
                 <ProgramFillRow
                   key={i}
                   fill={fill}
-                  paint={fill.paint}
+                  items={programPaintsAt(i)}
                   position={i + 1}
-                  onPaintChange={(paint) => updateFill(i, { paint })}
+                  onInputChange={(programId, spec, value) =>
+                    setProgramInput(i, programId, spec, value)
+                  }
                   onOpacityChange={(opacity) => updateFill(i, { opacity })}
                   onToggleVisibility={() => toggleFillVisibility(i)}
                   onRemove={() => removeFill(i)}

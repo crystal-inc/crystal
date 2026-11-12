@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Fill, ProgramPaint } from '@repo/paint';
+import type { Fill, ProgramInputSpec, ProgramInputValue } from '@repo/paint';
+import type { ProgramItem } from '@/features/editor/core/utils/programInputsAcross';
 import {
   ChevronDown,
   ChevronRight,
@@ -14,37 +15,41 @@ import { ProgramInputs } from '../inputs/ProgramInputs';
 import { useProgramKnobs } from '../hooks/useProgramKnobs';
 
 const MISSING_PROGRAM_LABEL = 'Missing program';
+const MIXED_PROGRAM_LABEL = 'Mixed';
 
 /**
  * A fill painted by a program: the stack row's gutter and opacity, with the
- * program's name as the toggle that expands its knobs.
+ * program's name as the toggle that expands its knobs. `items` holds the row's
+ * program paint on every selected layer; when they name different programs the
+ * row reads "Mixed" and offers no knobs.
  */
 export function ProgramFillRow({
   fill,
-  paint,
+  items,
   position,
-  onPaintChange,
+  onInputChange,
   onOpacityChange,
   onToggleVisibility,
   onRemove,
 }: {
   fill: Fill;
-  paint: ProgramPaint;
+  items: readonly ProgramItem[];
   position: number;
-  onPaintChange: (paint: ProgramPaint) => void;
+  onInputChange: (
+    programId: string,
+    spec: ProgramInputSpec,
+    value: ProgramInputValue,
+  ) => void;
   onOpacityChange: (opacity: number) => void;
   onToggleVisibility: () => void;
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { name, specs, values, setInput } = useProgramKnobs(
-    paint.programId,
-    paint.inputs,
-    (inputs) => onPaintChange({ ...paint, inputs }),
-  );
-  const label = name ?? MISSING_PROGRAM_LABEL;
+  const { programId, name, specs, values } = useProgramKnobs(items);
+  const label =
+    programId === null ? MIXED_PROGRAM_LABEL : (name ?? MISSING_PROGRAM_LABEL);
   const rowLabel = `Fill ${position}`;
-  const canExpand = specs.length > 0;
+  const canExpand = programId !== null && specs.length > 0;
   const Chevron = expanded && canExpand ? ChevronDown : ChevronRight;
 
   return (
@@ -100,7 +105,11 @@ export function ProgramFillRow({
         </div>
       </Properties.Field>
       {expanded && canExpand ? (
-        <ProgramInputs specs={specs} values={values} onChange={setInput} />
+        <ProgramInputs
+          specs={specs}
+          values={values}
+          onChange={(spec, value) => onInputChange(programId!, spec, value)}
+        />
       ) : null}
     </>
   );
