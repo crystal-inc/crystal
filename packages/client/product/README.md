@@ -799,6 +799,35 @@ selected subtrees or a component source they render.
   and Fill); H is editable in Fit viewport, automatic in the other modes.
   The wrapped document is charged against the same preview byte budget.
 
+## Program knobs
+
+A fill or effect that runs a program shows as one row in the Fill and Effects
+sections: the program's name, the usual eye and minus, and a chevron that
+expands its knobs, one control per input of the program definition in the
+definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
+
+- **Controls follow the input type.** `number` is a scrub field clamped to its
+  range, `point` is an X/Y pair, `color` opens the colour picker, `toggle` is
+  a toggle switch and `choice` is a segmented control (a select when it has
+  many options).
+- **One edit, one undo step.** A scrub previews through the live-edit overlay
+  and commits once on release; a toggle, choice, colour or typed value commits
+  at once. A write starts from each layer's stored inputs, so inputs the
+  definition no longer lists keep their values.
+- **Mixed selections.** Across several layers the row is shown when they run
+  the same program at that position (`programInputsAcross`); a knob whose
+  values differ reads **Mixed** until edited, and an edit writes that knob to
+  every layer while leaving the others' remaining knobs alone. Different
+  programs at a position show nothing editable.
+- **Instances.** On an instance layer a knob edit is an ordinary collection
+  override (the whole Fill or Effects list), so it is reset from the instance
+  menu like any other override. Once overridden, later edits of the main
+  component's fills or effects do not reach that instance until it is reset.
+- **Missing program.** A row whose program has no definition in the document
+  shows a **Missing program** placeholder with no knobs; they appear as soon
+  as the definition arrives (it may sync later than the layer), and a
+  redefined program shows its new inputs live.
+
 ## The three layers, and the rule that keeps them apart
 
 ```
