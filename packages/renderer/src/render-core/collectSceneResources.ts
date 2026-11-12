@@ -21,6 +21,7 @@ import {
   DEFAULT_ITALIC,
 } from '@repo/engine/nodes';
 import { findReferences, forEachSource } from '@repo/engine/tokens';
+import { referencedProgramIds } from '@repo/engine/programs';
 import {
   createFrozenSceneResourceSource,
   type FrozenSceneFontResourceV1,
@@ -429,21 +430,15 @@ function collectSceneResourcesWithOwnership(
     for (const item of node.components.fills?.fills ?? []) {
       if (item.paint.type === 'image') {
         addResourceReference(imageReferences, item.paint.imageHash, node.id);
-      } else if (item.paint.type === 'program') {
-        addResourceReference(programReferences, item.paint.programId, node.id);
       }
     }
     for (const item of node.components.strokes?.strokes ?? []) {
       if (item.paint.type === 'image') {
         addResourceReference(imageReferences, item.paint.imageHash, node.id);
-      } else if (item.paint.type === 'program') {
-        addResourceReference(programReferences, item.paint.programId, node.id);
       }
     }
-    for (const item of node.components.effects?.effects ?? []) {
-      if (item.type === 'program') {
-        addResourceReference(programReferences, item.programId, node.id);
-      }
+    for (const programId of referencedProgramIds([node])) {
+      addResourceReference(programReferences, programId, node.id);
     }
     scanNodeTokenSources(
       node,
