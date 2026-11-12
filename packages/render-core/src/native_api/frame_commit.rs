@@ -63,6 +63,7 @@ pub(crate) const TAG_SET_MODIFIER_CORNER: u8 = 7;
 pub(crate) const TAG_CLEAN_MODIFIERS: u8 = 8;
 pub(crate) const TAG_SET_MODIFIER_GROUP: u8 = 9;
 pub(crate) const TAG_UPDATE_MODIFIER_GROUP: u8 = 10;
+pub(crate) const TAG_SET_PROGRAM_POINTER: u8 = 11;
 
 /// Rejection codes, deliberately disjoint from the delta status codes
 /// (`-1..=-8`) so a caller can tell "the FRAME was malformed" from "the delta
@@ -130,6 +131,7 @@ trait FrameMutationTarget {
     fn set_modifier_box(&mut self, args: ModifierBoxArgs) -> bool;
     fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) -> bool;
     fn clean_modifiers(&mut self) -> bool;
+    fn set_program_pointer(&mut self, world_x: f32, world_y: f32, flags: u32) -> bool;
 }
 
 impl FrameMutationTarget for RenderState {
@@ -182,6 +184,10 @@ impl FrameMutationTarget for RenderState {
 
     fn clean_modifiers(&mut self) -> bool {
         self.clean_modifiers()
+    }
+
+    fn set_program_pointer(&mut self, world_x: f32, world_y: f32, flags: u32) -> bool {
+        self.set_program_pointer(world_x, world_y, flags)
     }
 }
 
@@ -248,6 +254,9 @@ fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> 
                 ],
             ),
             TAG_CLEAN_MODIFIERS => state.clean_modifiers(),
+            TAG_SET_PROGRAM_POINTER => {
+                state.set_program_pointer(f32_at(body, 0), f32_at(body, 4), u32_at(body, 8))
+            }
             // `validate` already rejected unknown tags.
             _ => unreachable!("validate accepted an unknown tag"),
         };
@@ -308,6 +317,7 @@ fn fixed_body_len(tag: u8) -> Option<usize> {
         TAG_SET_MODIFIER_CORNER => Some(20), // u32 id + 4 × f32
         TAG_CLEAN_MODIFIERS => Some(0),
         TAG_UPDATE_MODIFIER_GROUP => Some(8), // 2 × f32
+        TAG_SET_PROGRAM_POINTER => Some(12),  // 2 × f32 world + u32 flags
         _ => None,
     }
 }
@@ -359,6 +369,7 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
                 | TAG_CLEAN_MODIFIERS
                 | TAG_SET_MODIFIER_GROUP
                 | TAG_UPDATE_MODIFIER_GROUP
+                | TAG_SET_PROGRAM_POINTER
         ) {
             return Err(FRAME_ERR_UNKNOWN_TAG);
         }
@@ -367,7 +378,7 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
                 return Err(FRAME_ERR_BODY_LEN);
             }
         } else if tag == TAG_SET_MODIFIER_GROUP {
-            if body_len < 16 || (body_len - 12) % 4 != 0 {
+            if body_len < 16 || !(body_len - 12).is_multiple_of(4) {
                 return Err(FRAME_ERR_BODY_LEN);
             }
             let count = u32_at(buf, off + FRAME_RECORD_TAG_SIZE) as usize;
@@ -436,6 +447,7 @@ mod tests {
     struct FakeMutationTarget {
         delta_status: i32,
         changed: bool,
+        pointer: Option<(f32, f32, u32)>,
     }
 
     impl FrameMutationTarget for FakeMutationTarget {
@@ -476,6 +488,11 @@ mod tests {
         }
 
         fn clean_modifiers(&mut self) -> bool {
+            self.changed
+        }
+
+        fn set_program_pointer(&mut self, world_x: f32, world_y: f32, flags: u32) -> bool {
+            self.pointer = Some((world_x, world_y, flags));
             self.changed
         }
     }
@@ -522,6 +539,23 @@ mod tests {
                 (TAG_SET_VIEWPORT, 24),
                 (TAG_CLEAN_MODIFIERS, 0)
             ]
+        );
+    }
+
+    #[test]
+    fn a_program_pointer_record_carries_world_xy_and_flags() {
+        let mut body = Vec::new();
+        body.extend_from_slice(&12.5f32.to_le_bytes());
+        body.extend_from_slice(&(-3.0f32).to_le_bytes());
+        body.extend_from_slice(&3u32.to_le_bytes());
+        let buf = frame(&[(TAG_SET_PROGRAM_POINTER, body)]);
+        let decoded = decode_frame(&buf).expect("well-formed");
+        let mut target = FakeMutationTarget::default();
+        apply_records(&mut target, decoded.records);
+        assert_eq!(target.pointer, Some((12.5, -3.0, 3)));
+        assert_eq!(
+            decode_frame(&frame(&[(TAG_SET_PROGRAM_POINTER, vec![0; 8])])).unwrap_err(),
+            FRAME_ERR_BODY_LEN
         );
     }
 
@@ -663,6 +697,7 @@ mod tests {
         let mut target = FakeMutationTarget {
             delta_status: -3,
             changed: true,
+            ..Default::default()
         };
 
         let applied = apply_records(

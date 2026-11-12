@@ -14,12 +14,16 @@
 
 mod codec;
 mod frozen;
+mod pointer;
 mod provider;
 mod store;
 mod users;
 
 pub use codec::{decode_program_definition, program_definition_wire_id};
 pub use frozen::ExportPrograms;
+pub use pointer::{
+    ProgramPointer, ProgramPointerFrame, PROGRAM_POINTER_PRESENT, PROGRAM_POINTER_PRESSED,
+};
 pub use provider::{
     EffectBakeKey, EffectContent, EffectOccurrence, LivePrograms, NoPrograms, OccurrenceBakes, ProgramEffectUse,
     ProgramFillUse, ProgramFrame, ProgramProvider, MAX_OCCURRENCE_BAKE_BYTES,
@@ -113,14 +117,11 @@ pub(crate) const BUILTIN_NAMES: [&str; 7] = [
     "pixelScale",
 ];
 
-/// Built-ins that make a program change without any edit.
-const LIVE_NAMES: [&str; 5] = [
-    "time",
-    "pointer",
-    "prevPointer",
-    "pointerInside",
-    "pointerPressed",
-];
+/// The built-in that changes on every frame by itself.
+const TIME_NAMES: [&str; 1] = ["time"];
+
+/// Built-ins that change when the pointer does.
+const POINTER_NAMES: [&str; 4] = ["pointer", "prevPointer", "pointerInside", "pointerPressed"];
 
 // Each skeleton is ONE line with no trailing newline, so the author's first
 // line shares its line and compile errors report the author's own line numbers.
@@ -161,9 +162,14 @@ impl Skeleton {
     }
 }
 
-/// Whether `source` names any built-in that changes without an edit.
-pub(crate) fn reads_live_builtin(source: &str) -> bool {
-    LIVE_NAMES.iter().any(|name| reads_identifier(source, name))
+/// Whether `source` reads the clock, which changes on every frame.
+pub(crate) fn reads_time_builtin(source: &str) -> bool {
+    TIME_NAMES.iter().any(|name| reads_identifier(source, name))
+}
+
+/// Whether `source` reads the pointer, which changes when the pointer does.
+pub(crate) fn reads_pointer_builtin(source: &str) -> bool {
+    POINTER_NAMES.iter().any(|name| reads_identifier(source, name))
 }
 
 fn reads_identifier(source: &str, ident: &str) -> bool {

@@ -522,3 +522,146 @@ fn a_nested_promoted_variant_behind_a_large_outer_source_animates() {
     nodes.push(instance(20, (100.0, 100.0, 100.0, 100.0), 10));
     assert_instance_animates(scene(&nodes), 150, 150);
 }
+
+// ── The pointer ─────────────────────────────────────────────────────────────
+
+const POINTER_X: u32 = 4;
+const PRESSED: u32 = 5;
+const PREV_X: u32 = 6;
+
+/// Red is the pointer's x across the node's box (0 outside it, or absent).
+const POINTER_X_FILL: &str =
+    "half4 main(float2 p) { return half4(pointerInside * pointer.x / size.x, 0, 0, 1); }";
+const PRESSED_FILL: &str = "half4 main(float2 p) { return half4(pointerPressed, 0, 0, 1); }";
+/// Red is the PREVIOUS frame's pointer x across the box, clamped to it.
+const PREV_X_FILL: &str =
+    "half4 main(float2 p) { return half4(clamp(prevPointer.x / size.x, 0, 1), 0, 0, 1); }";
+
+const POINTER_PRESENT: u32 = 1;
+const POINTER_PRESSED: u32 = 2;
+
+fn pointer_scene(nodes: &[Node]) -> RenderState {
+    let mut state = make_state();
+    register_all(&mut state);
+    for (id, source) in [
+        (POINTER_X, POINTER_X_FILL),
+        (PRESSED, PRESSED_FILL),
+        (PREV_X, PREV_X_FILL),
+    ] {
+        assert_eq!(
+            state.register_program(&definition(id, source, None)),
+            REGISTER_PROGRAM_OK
+        );
+    }
+    assert_eq!(state.apply_deltas(&bulk(nodes)), 0);
+    state
+}
+
+/// Frames until the loop sleeps; how many it took.
+fn settle(state: &mut RenderState, clock: &TestClock) -> usize {
+    for n in 1..=10 {
+        frame_at(state, clock);
+        if !state.needs_animation_frame(0.0) {
+            return n;
+        }
+    }
+    panic!("the loop never slept");
+}
+
+#[test]
+fn a_pointer_program_asks_for_no_frames_while_the_pointer_holds_still() {
+    let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), POINTER_X)]);
+    let clock = TestClock::new();
+    settle(&mut state, &clock);
+    assert!(!state.needs_animation_frame(0.0));
+    let m = frame_metrics();
+    assert_eq!(m.program_live_visible, 0, "the pointer does not animate it");
+    assert_eq!(m.program_pointer_live_visible, 1);
+    assert_eq!(state.program_pointer_live_visible(), 1);
+    // The same pointer again is no change.
+    state.set_program_pointer(0.0, 0.0, 0);
+    assert!(!state.needs_animation_frame(0.0));
+}
+
+#[test]
+fn the_pointer_reaches_the_program_in_node_local_space() {
+    let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), POINTER_X)]);
+    let clock = TestClock::new();
+    settle(&mut state, &clock);
+    assert!(red_at(&mut state, 200, 200) <= 1, "no pointer yet");
+
+    // World x 150 is local x 50 of a 200-wide box: red 0.25.
+    state.set_program_pointer(150.0, 200.0, POINTER_PRESENT);
+    assert!(state.needs_animation_frame(0.0), "a pointer move wakes it");
+    frame_at(&mut state, &clock);
+    let red = red_at(&mut state, 200, 200);
+    assert!(red.abs_diff(64) <= 1, "local x 50 / 200 → red {red}");
+
+    // Leaving publishes absent: the program sees no pointer.
+    state.set_program_pointer(150.0, 200.0, 0);
+    settle(&mut state, &clock);
+    assert!(red_at(&mut state, 200, 200) <= 1, "absent pointer");
+}
+
+#[test]
+fn pressed_follows_the_flags() {
+    let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), PRESSED)]);
+    let clock = TestClock::new();
+    settle(&mut state, &clock);
+    state.set_program_pointer(150.0, 150.0, POINTER_PRESENT | POINTER_PRESSED);
+    settle(&mut state, &clock);
+    assert!(red_at(&mut state, 200, 200) >= 254, "pressed");
+    state.set_program_pointer(150.0, 150.0, POINTER_PRESENT);
+    settle(&mut state, &clock);
+    assert!(red_at(&mut state, 200, 200) <= 1, "released");
+}
+
+#[test]
+fn prev_pointer_is_the_pointer_at_the_previous_logical_frame_and_settles() {
+    let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), PREV_X)]);
+    let clock = TestClock::new();
+    state.set_program_pointer(150.0, 150.0, POINTER_PRESENT);
+    settle(&mut state, &clock);
+    // The move frame saw the old (absent) pointer as prev; one more frame
+    // brings prev up to the pointer, and then the loop sleeps.
+    state.set_program_pointer(200.0, 150.0, POINTER_PRESENT);
+    frame_at(&mut state, &clock);
+    let moving = red_at(&mut state, 200, 200);
+    assert!(moving.abs_diff(64) <= 1, "prev = local 50 → red {moving}");
+    assert!(state.needs_animation_frame(0.0), "prev still trails");
+    frame_at(&mut state, &clock);
+    let held = red_at(&mut state, 200, 200);
+    assert!(held.abs_diff(128) <= 1, "prev = local 100 → red {held}");
+    assert!(!state.needs_animation_frame(0.0), "settled");
+}
+
+#[test]
+fn pointer_moves_without_visible_pointer_programs_ask_for_no_frames() {
+    // A pointer program off screen, a time program on screen does not count,
+    // and a static one: none of them reads a pointer on screen.
+    let mut state = pointer_scene(&[
+        node(1, (5000.0, 100.0, 200.0, 200.0), POINTER_X),
+        node(2, (100.0, 100.0, 200.0, 200.0), STATIC),
+    ]);
+    let clock = TestClock::new();
+    settle(&mut state, &clock);
+    assert_eq!(state.program_pointer_live_visible(), 0);
+    state.set_program_pointer(150.0, 150.0, POINTER_PRESENT);
+    assert!(!state.needs_animation_frame(0.0));
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().tiles_painted, 0, "nothing repaints");
+}
+
+#[test]
+fn a_pointer_move_repaints_only_the_pointer_programs_tiles() {
+    let mut state = pointer_scene(&[
+        node(1, (100.0, 100.0, 200.0, 200.0), POINTER_X),
+        node(2, (600.0, 600.0, 200.0, 200.0), STATIC),
+    ]);
+    let clock = TestClock::new();
+    settle(&mut state, &clock);
+    state.set_program_pointer(150.0, 150.0, POINTER_PRESENT);
+    frame_at(&mut state, &clock);
+    let painted = frame_metrics().tiles_painted;
+    assert_eq!(painted, 1, "only the pointer program's tile: {painted}");
+}

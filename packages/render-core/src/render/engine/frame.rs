@@ -10,6 +10,7 @@ use super::resource_needs::layout_resource_text;
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
+use crate::render::programs::ProgramStore;
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
     retile_needed,
@@ -148,8 +149,39 @@ fn update_lod_flags(state: &mut RenderState) {
 /// pixels its last repaint left and asks for no frames.
 const PROGRAM_LIVE_MIN_DEVICE_PX: f32 = 48.0;
 
-/// Repaint, for this logical frame, every live program on screen, and return
-/// how many live nodes are on screen.
+/// How many program drawers a logical frame found on screen.
+#[derive(Clone, Copy, Debug, Default)]
+struct LiveProgramsShown {
+    /// Drawers of a program that changes every frame (clock or state pass).
+    animating: u32,
+    /// Drawers of a program that reads the pointer.
+    pointer: u32,
+}
+
+/// Repaint, for this logical frame, every live program on screen that changes
+/// in it: every animating one (it reads the clock or steps a state pass), and
+/// every pointer-reading one when `pointer_moved`. Counts both kinds shown.
+fn repaint_live_programs(
+    state: &mut RenderState,
+    visible: &crate::tiles::grid::TileRange,
+    bake_vp: &Viewport,
+    pointer_moved: bool,
+) -> LiveProgramsShown {
+    state.program_live_hosts.clear();
+    state.program_live_content.clear();
+    let animating = repaint_drawers(state, visible, bake_vp, ProgramStore::animates, true);
+    let pointer = repaint_drawers(
+        state,
+        visible,
+        bake_vp,
+        ProgramStore::reads_pointer,
+        pointer_moved,
+    );
+    LiveProgramsShown { animating, pointer }
+}
+
+/// Count the drawers on screen of programs `is_live` accepts and, when
+/// `repaint`, repaint them for this logical frame.
 ///
 /// A live program changes without an edit: it reads the clock or the pointer,
 /// or steps a state pass. It is drawn by the node that paints it and by every
@@ -168,17 +200,17 @@ const PROGRAM_LIVE_MIN_DEVICE_PX: f32 = 48.0;
 /// bridging a release lives within one logical frame, so one `time`.
 ///
 /// Runs before the snapshot pre-pass of the frame that opens the logical frame.
-fn repaint_live_programs(
+fn repaint_drawers(
     state: &mut RenderState,
     visible: &crate::tiles::grid::TileRange,
     bake_vp: &Viewport,
+    is_live: fn(&ProgramStore, u32) -> bool,
+    repaint: bool,
 ) -> u32 {
-    state.program_live_hosts.clear();
-    state.program_live_content.clear();
     let mut users: Vec<u32> = state
         .program_users
         .nodes()
-        .filter(|(_, programs)| programs.iter().any(|&w| state.programs.is_live(w)))
+        .filter(|(_, programs)| programs.iter().any(|&w| is_live(&state.programs, w)))
         .map(|(id, _)| id)
         .collect();
     if users.is_empty() {
@@ -194,12 +226,17 @@ fn repaint_live_programs(
     let mut live_hosts = std::collections::HashSet::new();
     for &user in &users {
         for host in super::program_effects::effect_hosts_at_or_above(state, user) {
-            if host != user || super::program_effects::content_draws_live_program(state, host) {
+            if host != user || super::program_effects::content_draws_live_program(state, host, |w| {
+                    is_live(&state.programs, w)
+                })
+            {
                 live_hosts.insert(host);
             }
         }
     }
-    state.program_live_content = live_hosts.clone();
+    if repaint {
+        state.program_live_content.extend(live_hosts.iter().copied());
+    }
     users.extend(live_hosts.iter().copied());
     users.sort_unstable();
     users.dedup();
@@ -265,7 +302,7 @@ fn repaint_live_programs(
         shown += 1;
         // Only a live effect node actually repainted this frame is baked
         // again for it; one off screen or too small keeps its last bake.
-        if live_hosts.contains(&id) {
+        if repaint && live_hosts.contains(&id) {
             state.program_live_hosts.insert(id);
         }
         tiles.extend(range.tiles());
@@ -274,11 +311,13 @@ fn repaint_live_programs(
     // inline-drawn variant reaches a nested instance's own cached snapshot, so
     // that one must follow `time` too, even when no instance of it is itself a
     // visible drawer.
-    for variant in live_variant_closure(&state.pool, variants, &roots) {
-        state.snapshot_pool.invalidate_variant(variant);
-    }
-    for tile in tiles {
-        mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
+    if repaint {
+        for variant in live_variant_closure(&state.pool, variants, &roots) {
+            state.snapshot_pool.invalidate_variant(variant);
+        }
+        for tile in tiles {
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
+        }
     }
     shown.min(u32::MAX as usize) as u32
 }
@@ -406,7 +445,15 @@ impl RenderState {
             let epoch_ms = *self.program_clock_epoch_ms.get_or_insert(now_ms);
             self.program_time_s = ((now_ms - epoch_ms).max(0.0) / 1000.0) as f32;
         }
-        let frame = self.render_pass(budget_ms, clock, opens_program_frame);
+        // The pointer too: sampled once per logical frame, the previous
+        // frame's becoming `prevPointer`.
+        let pointer_moved = opens_program_frame && {
+            let next = self.program_pointer_frame.next(self.program_pointer_input);
+            let moved = next != self.program_pointer_frame;
+            self.program_pointer_frame = next;
+            moved
+        };
+        let frame = self.render_pass(budget_ms, clock, opens_program_frame, pointer_moved);
         if frame == FrameType::Full {
             self.program_frame_open = false;
         }
@@ -418,6 +465,7 @@ impl RenderState {
         budget_ms: f64,
         clock: &impl Clock,
         opens_program_frame: bool,
+        pointer_moved: bool,
     ) -> FrameType {
         assert!(
             self.has_background(),
@@ -626,10 +674,16 @@ impl RenderState {
         if opens_program_frame {
             let bake_vp = state.bake_viewport();
             let (visible, _) = visible_interest_rects(&bake_vp);
-            state.program_live_visible = repaint_live_programs(state, &visible, &bake_vp);
+            let shown = repaint_live_programs(state, &visible, &bake_vp, pointer_moved);
+            state.program_live_visible = shown.animating;
+            state.program_pointer_live_visible = shown.pointer;
         }
         let live_programs = state.program_live_visible;
-        crate::metrics::with_metrics(|m| m.program_live_visible = live_programs);
+        let pointer_programs = state.program_pointer_live_visible;
+        crate::metrics::with_metrics(|m| {
+            m.program_live_visible = live_programs;
+            m.program_pointer_live_visible = pointer_programs;
+        });
 
         let decode_start = crate::metrics::now();
         // S1: time-gate the upload loop to a FRACTION of the frame budget so a heavy

@@ -123,6 +123,20 @@ export interface RenderCoreHost {
   render(nowMs: number, budgetMs: number): number;
   /** Only synchronous caller-driven hosts expose this. Autonomous hosts own phase cadence. */
   needsAnimationFrame?(): boolean;
+  /**
+   * The pointer agent-written programs read, in WORLD space; `flags` bit 0 a
+   * pointer is over the canvas, bit 1 the primary button is held. Part of the
+   * frame: render-core samples it once per logical frame. Optional — a host
+   * without it draws pointer-reading programs with no pointer.
+   */
+  setProgramPointer?(worldX: number, worldY: number, flags: number): void;
+  /**
+   * Whether a pointer-reading program was on screen at render-core's last
+   * logical frame, so a pointer change would repaint something. While false
+   * the engine does not wake its loop for a pointer move. An autonomous host
+   * may answer from an earlier frame. Optional — absent means never.
+   */
+  programPointerLive?(): boolean;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
   setChrome(bytes: Uint8Array): void;
   /** Push the canvas background: page color + dot color (0xRRGGBB) + pattern (0/1). */

@@ -72,6 +72,7 @@ function snapshot(): FrameMetricsSnapshot {
     programCompiles: 0,
     programEffectBakes: 0,
     programEffectDensityReductions: 0,
+    programPointerLiveVisible: 0,
     imageUploads: 0,
     blankVisibleTiles: 0,
     blitStretchMilli: 0,

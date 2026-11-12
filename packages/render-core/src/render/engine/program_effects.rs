@@ -130,17 +130,20 @@ pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32>
     out
 }
 
-/// Whether node `id` draws a live program INTO its own effect content: through
-/// its fills or an override record (its program effects are its output).
-pub(super) fn content_draws_live_program(state: &RenderState, id: u32) -> bool {
+/// Whether node `id` draws a program `is_live` accepts INTO its own effect
+/// content: through its fills or an override record (its program effects are
+/// its output).
+pub(super) fn content_draws_live_program(
+    state: &RenderState,
+    id: u32,
+    is_live: impl Fn(u32) -> bool,
+) -> bool {
     let Some(shape) = state.pool.get(id) else {
         return false;
     };
     let live_fill = |fills: &[crate::scene::paint_data::Fill]| {
         fills.iter().any(|fill| match &fill.paint {
-            crate::scene::paint_data::Paint::Program { wire_id, .. } => {
-                state.programs.is_live(*wire_id)
-            }
+            crate::scene::paint_data::Paint::Program { wire_id, .. } => is_live(*wire_id),
             _ => false,
         })
     };
@@ -148,7 +151,7 @@ pub(super) fn content_draws_live_program(state: &RenderState, id: u32) -> bool {
         effects.iter().any(|e| {
             e.program
                 .as_ref()
-                .is_some_and(|p| state.programs.is_live(p.wire_id))
+                .is_some_and(|p| is_live(p.wire_id))
         })
     };
     live_fill(&shape.fills)

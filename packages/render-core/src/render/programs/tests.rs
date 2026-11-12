@@ -285,7 +285,7 @@ fn builtins_carry_size_pointer_and_prev_pointer() {
 }
 
 #[test]
-fn reads_time_or_pointer_names_live_programs() {
+fn time_and_pointer_reads_are_told_apart() {
     let mut store = ProgramStore::default();
     store.register(1, fill(RED_FILL, vec![])).unwrap();
     store
@@ -306,10 +306,24 @@ fn reads_time_or_pointer_names_live_programs() {
             ),
         )
         .unwrap();
-    assert!(!store.reads_time_or_pointer(1));
-    assert!(store.reads_time_or_pointer(2));
-    assert!(store.reads_time_or_pointer(3));
-    assert!(!store.reads_time_or_pointer(99));
+    store
+        .register(
+            4,
+            fill(
+                "half4 main(float2 p) { return half4(pointerInside * fract(time)); }",
+                vec![],
+            ),
+        )
+        .unwrap();
+    // A static program changes only with an edit.
+    assert!(!store.animates(1) && !store.reads_pointer(1) && !store.is_live(1));
+    // The clock animates it on every frame; the pointer does not move it.
+    assert!(store.animates(2) && !store.reads_pointer(2) && store.is_live(2));
+    // The pointer moves it; nothing else does.
+    assert!(!store.animates(3) && store.reads_pointer(3) && store.is_live(3));
+    // Both.
+    assert!(store.animates(4) && store.reads_pointer(4));
+    assert!(!store.is_live(99) && !store.animates(99) && !store.reads_pointer(99));
 }
 
 #[test]

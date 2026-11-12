@@ -90,13 +90,44 @@ const MAX_SANE_DPR: f32 = 32.0;
 
 impl RenderState {
     /// Composition demand is independent of tile completion/explicit settles.
-    /// A live program on screen (see `program_live_visible`) asks for a frame
-    /// every frame: its next logical frame repaints it at the next `time`.
+    /// An animating program on screen (see `program_live_visible`) asks for a
+    /// frame every frame: its next logical frame repaints it at the next
+    /// `time`. A pointer-reading program on screen (see
+    /// `program_pointer_live_visible`) asks for one only while the pointer the
+    /// next logical frame would sample differs from the current one's.
     pub fn needs_animation_frame(&self, now_ms: f64) -> bool {
         self.animation_instances_pending
             || self.animation_player.needs_frame(now_ms)
             || self.resource_needs.animation_uploads_pending
             || self.program_live_visible > 0
+            || self.program_pointer_pending()
+    }
+
+    /// Whether a pointer-reading program on screen would draw something new
+    /// at the next logical frame.
+    fn program_pointer_pending(&self) -> bool {
+        self.program_pointer_live_visible > 0
+            && self
+                .program_pointer_frame
+                .changes_with(self.program_pointer_input)
+    }
+
+    /// Publish the pointer programs read, in WORLD space (`flags`:
+    /// `PROGRAM_POINTER_PRESENT`, `PROGRAM_POINTER_PRESSED`). It is sampled
+    /// once, when the next logical frame opens. Changes nothing on screen by
+    /// itself: only a pointer-reading program on screen turns it into a frame
+    /// (`needs_animation_frame`). Returns whether it did.
+    pub fn set_program_pointer(&mut self, world_x: f32, world_y: f32, flags: u32) -> bool {
+        self.program_pointer_input =
+            crate::render::programs::ProgramPointer::from_wire(world_x, world_y, flags);
+        self.program_pointer_pending()
+    }
+
+    /// Pointer-reading program nodes on screen at the start of the current
+    /// logical frame: while 0, a pointer move asks for no frame, so a host may
+    /// skip waking its loop for one.
+    pub fn program_pointer_live_visible(&self) -> u32 {
+        self.program_pointer_live_visible
     }
 
     /// Recreate the ON-SCREEN surface at a new framebuffer size, reusing the live
@@ -347,10 +378,13 @@ impl RenderState {
     /// `program_frame_id`), so a stateful fill steps once however many tiles,
     /// and however many `Partial` renders, draw it.
     pub(crate) fn program_frame(&self) -> crate::render::programs::ProgramFrame {
+        let pointer = self.program_pointer_frame;
         crate::render::programs::ProgramFrame {
             frame: self.program_frame_id,
             time_s: self.program_time_s,
-            ..Default::default()
+            pointer_world: pointer.current,
+            prev_pointer_world: pointer.prev,
+            pressed: pointer.pressed,
         }
     }
 
@@ -500,7 +534,10 @@ impl RenderState {
         // queued; in that case the existing direct ordered painter is complete.
         let canonical_tiles_ready = !self.grid.has_dirty()
             && self.rebake_tiles.is_empty()
-            && self.pending.as_ref().is_none_or(|pending| pending.is_empty())
+            && self
+                .pending
+                .as_ref()
+                .is_none_or(|pending| pending.is_empty())
             && self.inflight_metatile.is_none();
         let common = (!self.modifier_tiles_live && canonical_tiles_ready)
             .then(|| {
