@@ -4,6 +4,7 @@ export {
   nodeParentKey,
   childrenOf,
   emptyDocument,
+  documentPrograms,
   withNode,
   withoutNode,
   documentFingerprint,
@@ -13,6 +14,7 @@ export {
   restrictToRenderScope,
 } from './model/document';
 export { canonicalNumber, canonicalizeValue } from './model/numbers';
+export { nodeProgramIds } from './model/programs';
 export {
   ATTR_SPECS,
   ATTR_BY_NAME,
