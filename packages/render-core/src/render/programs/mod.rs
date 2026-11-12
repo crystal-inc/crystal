@@ -25,8 +25,8 @@ pub use pointer::{
     ProgramPointer, ProgramPointerFrame, PROGRAM_POINTER_PRESENT, PROGRAM_POINTER_PRESSED,
 };
 pub use provider::{
-    EffectBakeKey, EffectContent, EffectOccurrence, LivePrograms, NoPrograms, OccurrenceBakes, ProgramEffectUse,
-    ProgramFillUse, ProgramFrame, ProgramProvider, MAX_OCCURRENCE_BAKE_BYTES,
+    EffectBakeKey, EffectContent, EffectOccurrence, LivePrograms, NoPrograms, OccurrenceBakes,
+    ProgramEffectUse, ProgramFillUse, ProgramFrame, ProgramProvider, MAX_OCCURRENCE_BAKE_BYTES,
 };
 pub use store::ProgramStore;
 pub use users::ProgramUsers;
@@ -48,6 +48,10 @@ pub const MAX_INPUTS: usize = 16;
 pub const MAX_BLEED: f32 = 512.0;
 /// Longest side of a state buffer, in pixels.
 pub const MAX_STATE_SIDE: i32 = 2048;
+/// Most bytes every node's state buffers may hold together (four
+/// full-size states). A state that would push past it is not allocated, and
+/// reported.
+pub const MAX_STATE_BYTES: usize = 128 << 20;
 /// Most pixels one program-effect content bake may hold (64 MiB RGBA). A bake
 /// that would need more is made at a lower density, and reported.
 pub const MAX_EFFECT_BAKE_PIXELS: u64 = 16_777_216;
@@ -169,7 +173,9 @@ pub(crate) fn reads_time_builtin(source: &str) -> bool {
 
 /// Whether `source` reads the pointer, which changes when the pointer does.
 pub(crate) fn reads_pointer_builtin(source: &str) -> bool {
-    POINTER_NAMES.iter().any(|name| reads_identifier(source, name))
+    POINTER_NAMES
+        .iter()
+        .any(|name| reads_identifier(source, name))
 }
 
 fn reads_identifier(source: &str, ident: &str) -> bool {

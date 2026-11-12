@@ -149,6 +149,10 @@ fn update_lod_flags(state: &mut RenderState) {
 /// pixels its last repaint left and asks for no frames.
 const PROGRAM_LIVE_MIN_DEVICE_PX: f32 = 48.0;
 
+/// How many logical frames a program state may go unstepped before it is
+/// released regardless of memory pressure (about five seconds at 60 fps).
+const PROGRAM_STATE_IDLE_FRAMES: u64 = 300;
+
 /// How many program drawers a logical frame found on screen.
 #[derive(Clone, Copy, Debug, Default)]
 struct LiveProgramsShown {
@@ -702,6 +706,13 @@ impl RenderState {
         // `time`; the `Partial` renders that continue it reuse that decision.
         // Before the snapshot pre-pass, which re-bakes the instances it frees.
         if opens_program_frame {
+            // A state its node has not stepped for a while (off screen, or
+            // below the live threshold) is released without waiting for
+            // pressure; it starts again when its node is next drawn.
+            let idle_before = state
+                .program_frame_id
+                .saturating_sub(PROGRAM_STATE_IDLE_FRAMES);
+            state.programs.evict_states(idle_before, usize::MAX);
             let bake_vp = state.bake_viewport();
             let (visible, _) = visible_interest_rects(&bake_vp);
             let shown = repaint_live_programs(state, &visible, &bake_vp, pointer_moved);

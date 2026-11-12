@@ -300,8 +300,15 @@ impl RenderState {
         // `resource_bytes` — the number eviction decides on — already.
         let program_effect_est = self.snapshot_pool.program_effect_byte_usage()
             + self.program_effect_occurrences.borrow().byte_usage();
+        // PROGRAM STATES: two budgeted GPU buffers per held state.
+        let program_state_est = self.programs.state_bytes();
         let text_atlas_residual = resource_bytes.saturating_sub(
-            tile_est + instance_est + image_est + retained_est + program_effect_est,
+            tile_est
+                + instance_est
+                + image_est
+                + retained_est
+                + program_effect_est
+                + program_state_est,
         );
 
         crate::metrics::VramReport {
@@ -313,6 +320,7 @@ impl RenderState {
             image_est,
             retained_est,
             program_effect_est,
+            program_state_est,
             text_atlas_residual,
             snapshot_variant_count: self.snapshot_pool.variant_count(),
             effect_node_count: self.pool.effect_node_count(),
