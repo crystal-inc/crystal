@@ -201,17 +201,17 @@ export function PropertyInput({
             className='min-w-0'
           >
             <Input.Value
-  id={inputId}
-  aria-label={plainInputAriaLabel}
-  aria-describedby={ariaDescribedBy}
-/>
+              id={inputId}
+              aria-label={plainInputAriaLabel}
+              aria-describedby={ariaDescribedBy}
+            />
           </IdleValueCell>
         ) : (
           <Input.Value
-  id={inputId}
-  aria-label={plainInputAriaLabel}
-  aria-describedby={ariaDescribedBy}
-/>
+            id={inputId}
+            aria-label={plainInputAriaLabel}
+            aria-describedby={ariaDescribedBy}
+          />
         )}
         {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
       </Input.Root>
