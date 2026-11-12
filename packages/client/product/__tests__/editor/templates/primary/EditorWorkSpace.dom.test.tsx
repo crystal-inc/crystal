@@ -352,7 +352,7 @@ describe('editor work space', () => {
   });
 
   it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {
-    const { fake } = await renderEditor();
+    const { fake, user } = await renderEditor();
     act(() => {
       fake.service.drafts.get('workspace-1', null).setText('Unsent draft');
     });
@@ -373,6 +373,10 @@ describe('editor work space', () => {
     const input = await screen.findByRole('textbox', { name: 'Ask AI' });
     expect(input.textContent).toBe('Unsent draft');
     await waitFor(() => expect(document.activeElement).toBe(input));
+
+    await user.hover(screen.getByRole('button', { name: 'Close chat' }));
+    const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(tooltip.querySelector('kbd')?.textContent).toBe('⌘E');
 
     // ⌘E is a toggle: from inside the chat's own prompt it closes the chat.
     expect(fireEvent.keyDown(input, { key: 'e', metaKey: true })).toBe(false);
